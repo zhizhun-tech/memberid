@@ -30,12 +30,12 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 -B scripts/pr_checks.py "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.code == 'true' || steps.scope.outputs.package == 'true'
         with:
           go-version-file: go.mod
           cache: true
       - name: Install reviewed Node LTS
-        if: steps.scope.outputs.code == 'true'
+        if: steps.scope.outputs.code == 'true' || steps.scope.outputs.package == 'true'
         run: sh scripts/ci-node.sh
       - name: Check and build on Linux
         if: steps.scope.outputs.code == 'true'
@@ -43,6 +43,14 @@ jobs:
       - name: Test CI and release scripts
         if: steps.scope.outputs.automation == 'true'
         run: python3 -B -m unittest discover -s scripts -p 'test_*.py'
+      - name: Test the affected Linux distribution
+        if: steps.scope.outputs.package == 'true'
+        env:
+          TEST_IMAGE: ${{ steps.scope.outputs.image }}
+        run: |
+          image=""
+          if [ "$TEST_IMAGE" = true ]; then image="memberid-pr:$GITHUB_SHA"; fi
+          sh scripts/smoke-package.sh "sha-$GITHUB_SHA" "$RUNNER_TEMP/memberid-package" "$image"
       - name: Test affected database behavior
         if: steps.scope.outputs.integration != ''
         env:
@@ -100,14 +108,8 @@ jobs:
       - name: Package and smoke-test the SHA image
         run: |
           mkdir -p dist
-          sh scripts/package.sh "sha-$GITHUB_SHA" dist/package
-          (cd dist/package && sha256sum --check --quiet SHA256SUMS)
           image="ghcr.io/${GITHUB_REPOSITORY,,}:sha-$GITHUB_SHA"
-          docker build --tag "$image" \
-            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --label "org.opencontainers.image.version=sha-$GITHUB_SHA" dist/package
-          test "$(docker run --rm --network none "$image" version)" = "MemberID sha-$GITHUB_SHA"
+          sh scripts/smoke-package.sh "sha-$GITHUB_SHA" dist/package "$image"
           echo "MEMBERID_IMAGE=$image" >> "$GITHUB_ENV"
       - name: Sign in to GitHub Container Registry
         env:

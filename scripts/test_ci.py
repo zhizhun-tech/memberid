@@ -11,11 +11,28 @@ from run_selected_tests import verify
 class PRChecks(unittest.TestCase):
     def test_documentation_and_mixed_changes(self):
         self.assertEqual(select(["README.md", "docs/releases.md"]),
-                         {"code": "false", "automation": "false", "integration": ""})
+                         {"code": "false", "automation": "false", "package": "false",
+                          "image": "false", "integration": ""})
         self.assertEqual(select(["docs/releases.md", "web/src/app.tsx"])["code"], "true")
         self.assertTrue(select(["docs/recovery-sessions.sql"])["integration"])
         self.assertEqual(select(["web/package-lock.json"])["integration"], "")
         self.assertEqual(select(["scripts/publish_release.py"])["automation"], "true")
+
+    def test_release_automation_and_package_selection(self):
+        def checks(*paths):
+            return {key for key, value in select(paths).items() if value == "true"}
+
+        for path in ("scripts/release_version.py", "scripts/publish_release.py", "scripts/test_release.py",
+                     ".github/workflows/release.yml"):
+            self.assertEqual(checks(path), {"automation"})
+        self.assertEqual(checks("packaging/Dockerfile"), {"package", "image"})
+        self.assertEqual(checks("scripts/package.sh"), {"automation", "package", "image"})
+        self.assertEqual(checks("packaging/README.md"), {"package"})
+        self.assertEqual(checks("unknown/input"), {"code"})
+        self.assertEqual(checks("web/package.json", "scripts/release_version.py", "packaging/Dockerfile"),
+                         {"code", "automation", "package", "image"})
+        workflow = ".github/workflows/release.yml"
+        self.assertEqual(select([workflow], {workflow: "run: docker build ."})["image"], "true")
 
     def test_targeted_regressions(self):
         changed = ["internal/identity/migrations/0032_example.sql", "internal/oidcprovider/refresh.go"]
