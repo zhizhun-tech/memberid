@@ -1,0 +1,106 @@
+name: GitLab candidate validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: Successful SHA image build RUN_ID/ATTEMPT or published RC tag
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+  packages: read
+
+jobs:
+  select:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.image.outputs.sha }}
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CI_SOURCE: ${{ inputs.source }}
+        run: python3 -B scripts/full_ci.py >> "$GITHUB_OUTPUT"
+
+  session:
+    name: GitLab OIDC session
+    needs: select
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      PACKAGE_VERSION: sha-${{ needs.select.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: harness
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select.outputs.sha }}
+          path: product
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: product/go.mod
+          cache-dependency-path: product/go.sum
+      - name: Install the candidate's reviewed Node LTS
+        working-directory: product
+        run: sh scripts/ci-node.sh
+      - name: Verify the distribution against the selected registry digest
+        working-directory: product
+        env:
+          DIGEST: ${{ needs.select.outputs.digest }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          package="$RUNNER_TEMP/memberid-package"
+          sh scripts/package.sh "$PACKAGE_VERSION" "$package"
+          (cd "$package" && sha256sum --check --quiet SHA256SUMS)
+          test "$("$package/memberid" version)" = "MemberID $PACKAGE_VERSION"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}@$DIGEST"
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "$image"
+          container=$(docker create "$image" version)
+          trap 'docker rm "$container"; rm -rf -- "$DOCKER_CONFIG"' EXIT
+          docker cp "$container:/usr/local/bin/memberid" "$RUNNER_TEMP/from-image"
+          cmp "$package/memberid" "$RUNNER_TEMP/from-image"
+          echo "MEMBERID_INTEROP_PACKAGE=$package" >> "$GITHUB_ENV"
+          echo "MEMBERID_INTEROP_IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Verify the GitLab application session
+        working-directory: harness
+        shell: bash
+        env:
+          MEMBERID_TEST_SELECTION: '{"internal/interop":["TestGitLab"]}'
+        run: |
+          set -o pipefail
+          go test -json -tags=interop -run '^TestGitLab$' -count=1 -timeout=45m ./internal/interop |
+            python3 -uB scripts/run_selected_tests.py --verify
+          echo "GitLab completed its OIDC callback and authenticated the expected account. The test log records the GitLab image." >> "$GITHUB_STEP_SUMMARY"
+
+  evidence:
+    name: GitLab validation ${{ needs.select.outputs.sha }} ${{ needs.select.outputs.digest }}
+    needs: [select, session]
+    runs-on: ubuntu-24.04
+    permissions:
+      statuses: write
+    steps:
+      - name: Index this candidate's successful GitLab session
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT: ${{ needs.select.outputs.sha }}
+          DIGEST: ${{ needs.select.outputs.digest }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/statuses/$COMMIT" --method POST \
+            -f state=success -f "context=gitlab-session/$DIGEST" \
+            -f description='GitLab OIDC application session verified' \
+            -f "target_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" --silent

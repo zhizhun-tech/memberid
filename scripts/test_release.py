@@ -127,8 +127,29 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(aliases, {"0.1.0-rc.1": digest, "0.1.0": digest})
             receipt = json.loads(releases["0.1.0"]["body"].splitlines()[1])
             self.assertEqual((receipt["commit"], receipt["schemaVersion"]), (self.sha, 30))
-            self.assertEqual(receipt["fullValidation"], "321/1")
-            validate.assert_called_with(repo, "0.1.0-rc.1", self.sha, digest, "321/1", publish=True)
+            for field, check in publish.CHECKS.items():
+                self.assertEqual(receipt[field], "321/1")
+                validate.assert_any_call(repo, "0.1.0-rc.1", self.sha, digest, "321/1", publish=True, check=check)
+            self.assertIn("[GitLab validation](https://github.com/example/memberid/actions/runs/321/attempts/1)",
+                          releases["0.1.0"]["body"])
+
+    def test_direct_stable_waits_for_gitlab_before_registry_or_tag_writes(self):
+        env = {"GITHUB_REPOSITORY": "example/memberid", "RELEASE_MODE": "stable", "RELEASE_SOURCE": "123/1",
+               "CONFIRM_VERSION": "0.1.0"}
+        digest = "sha256:" + "a" * 64
+        with (patch.object(publish, "os", SimpleNamespace(environ=env)),
+              patch.object(publish, "from_run", return_value=(self.sha, digest)),
+              patch.object(publish, "validated_run") as validate, patch.object(publish, "api") as api,
+              patch.object(publish, "Registry") as registry, contextlib.redirect_stdout(io.StringIO())):
+            validate.side_effect = ["10/1", ValueError("GitLab session was skipped")]
+            with self.assertRaisesRegex(ValueError, "GitLab session"):
+                publish.main()
+            registry.assert_not_called()
+            api.assert_not_called()
+            validate.side_effect = ["10/1", "11/2"]
+            publish.main()
+            receipt = json.loads(api.call_args.args[1]["body"].splitlines()[1])
+            self.assertEqual((receipt["fullValidation"], receipt["gitlabValidation"]), ("10/1", "11/2"))
 
     def test_registry_preserves_exact_manifest(self):
         manifest = b'{"schemaVersion":2}'

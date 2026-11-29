@@ -97,16 +97,21 @@ func (f *gitlabFixture) login(clientID string) {
 				f.t.Fatal("MemberID login page failed")
 			}
 			form := url.Values{"request": {hiddenField(f.t, response.body, "request")}, "csrf": {hiddenField(f.t, response.body, "csrf")}}
+			action := matchField(f.t, response.body, `<form method="post" action="([^"]+)"`)
+			if action != "/login" && action != "/login/"+f.organizationID {
+				f.t.Fatal("unexpected organization login form action")
+			}
+			target := issuer + action
 			if strings.Contains(response.body, `value="choose-organization"`) {
 				form.Set("action", "choose-organization")
 				form.Set("organization", f.organizationID)
-				response = request(issuer+"/login", form)
+				response = request(target, form)
 				continue
 			}
 			if !verified {
 				form.Set("action", "send")
 				form.Set("phone", "19900000001")
-				response = request(issuer+"/login", form)
+				response = request(target, form)
 				if response.status != 200 || !strings.Contains(response.body, "Verification code requested") {
 					f.t.Fatal("packaged SMS request did not complete")
 				}
@@ -121,20 +126,20 @@ func (f *gitlabFixture) login(clientID string) {
 					return len(code) == 6
 				})
 				form = url.Values{"request": {hiddenField(f.t, response.body, "request")}, "csrf": {hiddenField(f.t, response.body, "csrf")}, "action": {"verify"}, "code": {code}}
-				response = request(issuer+"/login", form)
+				response = request(target, form)
 				if response.status != 200 || !strings.Contains(response.body, "No eligible Member identity is available") {
 					f.t.Fatal("verified phone did not reach explicit Member enrollment")
 				}
 				factor := object(f.t, f.operator(nil, "factor", "inspect", "--phone", "19900000001"))
 				f.operator(nil, "member", "bind-factor", "--organization", f.organizationID, "--member", f.memberID, "--factor", factor["id"].(string))
 				verified = true
-				response = request(issuer+"/login?request="+url.QueryEscape(form.Get("request")), nil)
+				response = request(target+"?request="+url.QueryEscape(form.Get("request")), nil)
 				continue
 			}
 			form.Set("action", "continue")
 			form.Set("member", f.memberID)
 			form.Set("consent", "yes")
-			response = request(issuer+"/login", form)
+			response = request(target, form)
 			continue
 		}
 		break

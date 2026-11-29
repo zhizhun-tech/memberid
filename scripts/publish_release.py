@@ -12,7 +12,7 @@ import urllib.parse
 import urllib.request
 
 from ci_image import api, from_release, from_run
-from full_ci import validated_run
+from full_ci import FULL, GITLAB, attempt_url, validated_run
 from release_version import VERSION, git, plan, tags
 
 
@@ -22,6 +22,7 @@ MEDIA = ", ".join([
     "application/vnd.oci.image.index.v1+json",
     "application/vnd.docker.distribution.manifest.list.v2+json",
 ])
+CHECKS = {"fullValidation": FULL, "gitlabValidation": GITLAB}
 
 
 class Registry:
@@ -77,14 +78,14 @@ def main():
         raise ValueError("Confirmation must be the exact proposed version")
     if any(v not in known or len(known[v]) != 3 for v in rolling):
         raise ValueError("Rolling compatibility must name existing stable version tags")
-    prior_validation = None
+    prior = {}
     if mode == "promote":
         if source not in known or len(known[source]) != 4 or rolling or declare_api:
             raise ValueError("Promotion takes an existing RC tag and inherits its metadata")
         rc = from_release(repo, source)
         if not rc:
             raise ValueError("Missing published RC")
-        prior_validation = rc.get("fullValidation")
+        prior = rc
         sha, digest, rolling = rc["commit"], rc["digest"], rc["rollingFrom"]
     elif mode in {"rc", "stable"}:
         sha, digest = from_run(repo, source)
@@ -98,8 +99,8 @@ def main():
     schema = int(schema_match[1])
     if mode != "promote":
         for name in rolling:
-            prior = from_release(repo, name)
-            if not prior or prior["schemaVersion"] != schema:
+            rolling_release = from_release(repo, name)
+            if not rolling_release or rolling_release["schemaVersion"] != schema:
                 raise ValueError("A rolling source must have the same database schema")
     metadata = {"commit": sha, "digest": digest, "image": f"ghcr.io/{repo}@{digest}",
                 "schemaVersion": schema, "rollingFrom": rolling, "operation": mode, "source": source}
@@ -107,10 +108,11 @@ def main():
     if confirm and confirm in known:
         existing = from_release(repo, confirm)
         if existing is not None:
-            evidence = existing.pop("fullValidation", None)
+            evidence = {key: existing.pop(key, None) for key in CHECKS}
             if existing != dict(metadata, version=confirm):
                 raise ValueError("Confirmed version already exists with different release metadata")
-            validated_run(repo, source, sha, digest, evidence, publish=True)
+            for key, check in CHECKS.items():
+                validated_run(repo, source, sha, digest, evidence[key], publish=True, check=check)
             Registry(repo, True).alias(digest, confirm, True)
             print("Verified existing release", confirm)
             return
@@ -124,14 +126,16 @@ def main():
         raise ValueError(f"Release plan changed. Review and confirm {version}")
     receipt = dict(metadata, version=version)
     print(f"{version} from {sha} at {digest}; schema {schema}; rolling from {rolling}")
-    evidence = validated_run(repo, source, sha, digest, prior_validation, publish=bool(confirm))
-    if evidence:
-        receipt["fullValidation"] = evidence
+    for key, check in CHECKS.items():
+        evidence = validated_run(repo, source, sha, digest, prior.get(key), publish=bool(confirm), check=check)
+        if evidence:
+            receipt[key] = evidence
     registry = Registry(repo, bool(confirm))
     registry.alias(digest, version, bool(confirm))
     if not confirm:
         return
     body = "```json\n" + json.dumps(receipt, sort_keys=True) + "\n```\n\n"
+    body += " · ".join(f"[{check.label}]({attempt_url(repo, receipt[key])})" for key, check in CHECKS.items()) + "\n\n"
     earlier = {k: v for k, v in known.items() if len(v) == 4 and
                (not base or v[:3] > known[base])}
     if earlier:
