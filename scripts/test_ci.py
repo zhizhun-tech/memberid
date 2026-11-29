@@ -82,8 +82,11 @@ class FullValidation(unittest.TestCase):
         run = {"path": ".github/workflows/full.yml", "event": "schedule", "head_branch": "main",
                "head_repository": {"full_name": self.repo}, "conclusion": "success"}
         job = {"name": f"Full validation {self.sha} {self.digest}", "conclusion": "success"}
-        with patch.object(full_ci, "api", side_effect=lambda path: {"jobs": [job]} if "/jobs?" in path else run):
+        firefox = {"name": "Password manager / Firefox credentials", "conclusion": "success"}
+        with patch.object(full_ci, "api", side_effect=lambda path: {"jobs": [job, firefox]} if "/jobs?" in path else run):
             self.assertTrue(full_ci.exact_run(self.repo, "42/1", self.sha, self.digest))
+            with patch.dict(firefox, {"conclusion": "skipped"}):
+                self.assertFalse(full_ci.exact_run(self.repo, "42/1", self.sha, self.digest))
             self.assertFalse(full_ci.exact_run(self.repo, "42/1", "3" * 40, self.digest))
             self.assertFalse(full_ci.exact_run(self.repo, "42/1", self.sha, "sha256:" + "4" * 64))
             job["conclusion"] = "skipped"
