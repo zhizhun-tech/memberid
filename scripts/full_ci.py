@@ -21,8 +21,8 @@ def exact_run(repo, run_ref, sha, digest):
                        run["head_branch"] == "main" and run["conclusion"] == "success"):
         return False
     jobs = api(endpoint + "/jobs?per_page=100")["jobs"]
-    return any(j["name"] == f"Full validation {sha} {digest}" and
-               j["conclusion"] == "success" for j in jobs)
+    successful = {job["name"] for job in jobs if job["conclusion"] == "success"}
+    return {f"Full validation {sha} {digest}", "Password manager / Firefox credentials"} <= successful
 
 
 def validated_run(repo, source, sha, digest, previous=None, *, publish):

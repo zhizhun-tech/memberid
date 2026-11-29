@@ -23,6 +23,10 @@ Release calculation, publication and their Python tests run the automation tests
 
 Full CI is scheduled for 03:17 Beijing time (19:17 UTC on the previous day). Use GitHub Actions notifications for failed runs. Open the failed job and note the selected SHA and digest before investigating. Fix reproducible regressions on a normal PR. For a transient runner failure, rerun the failed jobs for that snapshot.
 
+Full CI also requires **Password manager / Firefox credentials**. A fresh Firefox profile saves two organization-qualified accounts at one HTTPS issuer and selects each account through the browser's autocomplete popup. The check rotates one password, then renames that Member, verifies rejection of the old login and confirms both Member and organization IDs after successful sign-ins. The log names the Firefox version and operation. Pull requests changing the browser fixture exercise it directly.
+
+To reproduce on Linux, point `MEMBERID_TEST_DATABASE_URL` at disposable PostgreSQL and run `xvfb-run -a sh scripts/test-firefox.sh` from the repository root with Go, Firefox, geckodriver, Xvfb, OpenSSL, NSS certutil and Python 3 on PATH. The script trusts its one-day issuer only in the temporary profile. It removes the profile and test keys when it exits.
+
 To run the nightly path immediately, choose **Actions → Full CI → Run workflow** on `main`. An empty source selects the main commit for that run. To verify an older snapshot, enter its SHA build `RUN_ID/ATTEMPT`. To recheck a published candidate, enter its RC tag. The workflow pulls the image by digest and compares its executable byte-for-byte with the Linux package used for acceptance.
 
 A release preview reports whether matching full evidence exists. Confirming publication dispatches missing verification and waits. A failed run blocks the selected publication. Find the recorded attempt in the release's `fullValidation` field and compare its successful final job with the release commit and digest. New commits and republished images with different digests need their own evidence.
