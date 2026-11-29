@@ -25,8 +25,8 @@ func TestManagementOperationMatrix(t *testing.T) {
 			target                 string
 			supported, admin, self []string
 		}{
-			{organizationOIDCClientsResource, []string{targetOrganization}, base + "/oidcApplications", []string{"list", "create"}, []string{"list", "create"}, nil},
-			{organizationOIDCClientResource, []string{targetOrganization, "example-client"}, base + "/oidcApplications/example-client", []string{"update", "status.update", "credential.rotate", "enablement.update"}, []string{"update", "status.update", "credential.rotate", "enablement.update"}, nil},
+			{organizationOIDCClientsResource, []string{targetOrganization}, base + "/oidcApplications", []string{"list", "create", "signInPolicy.update"}, []string{"list", "create", "signInPolicy.update"}, nil},
+			{organizationOIDCClientResource, []string{targetOrganization, "example-client"}, base + "/oidcApplications/example-client", []string{"update", "status.update", "credential.rotate", "enablement.update", "signInPolicy.update"}, []string{"update", "status.update", "credential.rotate", "enablement.update", "signInPolicy.update"}, nil},
 			{oidcClientsResource, nil, "oidcApplications", []string{"create", "list"}, nil, nil},
 			{oidcClientResource, []string{"example-client"}, "oidcApplications/example-client", []string{"update", "status.update", "credential.rotate"}, nil, nil},
 			{organizationsResource, nil, "organizations", []string{"create", "list"}, nil, nil},
@@ -67,7 +67,7 @@ func TestManagementOperationMatrix(t *testing.T) {
 			if !slices.Equal(registered, expected) {
 				t.Errorf("%s: registered actions %v, want %v", test.resource, registered, expected)
 			}
-			for _, action := range []string{"create", "list", "get", "update", "delete", "status.update", "credential.rotate", "enablement.update", "read", "unknown", "*", "?"} {
+			for _, action := range []string{"create", "list", "get", "update", "delete", "status.update", "credential.rotate", "enablement.update", "signInPolicy.update", "read", "unknown", "*", "?"} {
 				required := authorization.Requirement{Target: test.target, Action: action}
 				supported := slices.Contains(test.supported, action)
 				built := test.resource.require(action, test.ids...)

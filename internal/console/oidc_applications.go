@@ -15,6 +15,7 @@ type oidcApplicationResult struct {
 }
 
 func (s *Service) registerOIDCApplicationRoutes(installation *config.Loaded) {
+	management.RegisterOIDCSignInPolicies(s.routes, "/api", s.management, func(r *http.Request) identity.Principal { return r.Context().Value(sessionKey{}).(session).principal() }, respond)
 	const collection = "/api/oidc-applications"
 	const scopedCollection = "/api/organizations/{organizationId}/oidc-applications"
 	list := func(w http.ResponseWriter, r *http.Request) {

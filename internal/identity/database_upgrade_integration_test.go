@@ -168,6 +168,7 @@ func TestDatabaseUpgradeAtomicFailureAndRetry(t *testing.T) {
 		`SELECT table_name||'.'||column_name||':'||udt_name||':'||is_nullable||':'||coalesce(column_default,'') FROM information_schema.columns WHERE table_schema='public' ORDER BY table_name,column_name`,
 		`SELECT conrelid::regclass::text||':'||conname||':'||pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace='public'::regnamespace ORDER BY conrelid::regclass::text,conname`,
 		`SELECT indexname||':'||indexdef FROM pg_indexes WHERE schemaname='public' ORDER BY indexname`,
+		`SELECT viewname||':'||definition FROM pg_views WHERE schemaname='public' ORDER BY viewname`,
 	} {
 		left, err := store.pool.Query(t.Context(), query)
 		if err != nil {

@@ -1408,6 +1408,130 @@
           }
         }
       }
+    },
+    "/v1/organizations/{organizationId}/oidc-sign-in-policy": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "organizationId",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OrganizationID"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getOIDCSignInDefault",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OIDCSignInDefault"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "setOIDCSignInDefault",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OIDCSignInDefault"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OIDCSignInDefault"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organizations/{organizationId}/oidc-applications/{clientId}/sign-in-policy": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "organizationId",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OrganizationID"
+          }
+        },
+        {
+          "in": "path",
+          "name": "clientId",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getOIDCSignInPolicy",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OIDCEffectiveSignInPolicy"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "setOIDCSignInPolicy",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OIDCSignInPolicy"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OIDCSignInPolicy"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2347,6 +2471,56 @@
             "format": "int64",
             "minimum": 0,
             "description": "Expected current revision, including zero before first assignment. Stale writes return 409."
+          }
+        }
+      },
+      "OIDCSignInDefault": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "allowEnrolledExternal"
+        ],
+        "properties": {
+          "allowEnrolledExternal": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OIDCSignInPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "policy"
+        ],
+        "properties": {
+          "policy": {
+            "type": "string",
+            "enum": [
+              "inherit",
+              "allow",
+              "block"
+            ]
+          }
+        }
+      },
+      "OIDCEffectiveSignInPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "policy",
+          "signInAllowed"
+        ],
+        "properties": {
+          "policy": {
+            "type": "string",
+            "enum": [
+              "inherit",
+              "allow",
+              "block"
+            ]
+          },
+          "signInAllowed": {
+            "type": "boolean"
           }
         }
       }

@@ -29,7 +29,7 @@ const maximumLifetime = 365 * 24 * time.Hour
 
 type client struct {
 	registration config.Client
-	sharedOwner  string
+	localPolicy  bool
 	displayName  string
 	revision     int64
 	loopback     bool
@@ -231,27 +231,26 @@ func (s *storage) registeredClient(registration identity.OIDCClientRegistration,
 	if err != nil {
 		return client{}, oidc.ErrServerError()
 	}
-	var sharedOwner string
+	localPolicy := !registration.System && registration.Client.SubjectKind == "member"
 	if registration.Published {
-		sharedOwner = registration.OwnerOrganizationID
 		registration.Client.OrganizationID = ""
 	}
 	return client{
-		sharedOwner: sharedOwner, registration: registration.Client, displayName: registration.DisplayName,
+		localPolicy: localPolicy, registration: registration.Client, displayName: registration.DisplayName,
 		revision: registration.Revision, loopback: s.service.configuration.AllowLoopbackHTTP,
 	}, nil
 }
 
-// An activation identifies one uninterrupted period of consumer enablement.
+// An activation identifies one uninterrupted period of allowed sign-in for one organization.
 func (c client) organizationActivation(ctx context.Context, db databaseReader, organizationID string) (string, error) {
 	if c.registration.OrganizationID != "" && c.registration.OrganizationID != organizationID {
 		return "", identity.ErrIneligible
 	}
-	if c.sharedOwner == "" || organizationID == c.sharedOwner {
+	if !c.localPolicy {
 		return "", nil
 	}
 	var activation string
-	err := db.QueryRow(ctx, "SELECT activation_id::text FROM oidc_application_enablements WHERE client_id=$1 AND organization_id=$2", c.GetID(), organizationID).Scan(&activation)
+	err := db.QueryRow(ctx, "SELECT coalesce(activation_id::text,'') FROM oidc_organization_application_policies WHERE client_id=$1 AND organization_id=$2 AND allowed", c.GetID(), organizationID).Scan(&activation)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", identity.ErrIneligible
 	}

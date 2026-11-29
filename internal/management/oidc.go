@@ -22,6 +22,7 @@ func (h *Handler) oidcRoutes() {
 	const applications = "/v1/organizations/{organizationId}/oidc-applications/{clientId}"
 	service := identity.NewManagementService(h.store, nil, nil, 0)
 	principal := identity.InstallationManagerPrincipal()
+	RegisterOIDCSignInPolicies(h.routes, "/v1", service, func(*http.Request) identity.Principal { return principal }, func(w http.ResponseWriter, v any, err error) { respond(w, http.StatusOK, v, err) })
 	h.routes.HandleFunc("GET "+applications+"/audience", func(w http.ResponseWriter, r *http.Request) {
 		reg, err := h.store.OIDCClient(r.Context(), r.PathValue("clientId"))
 		app := reg.Application()

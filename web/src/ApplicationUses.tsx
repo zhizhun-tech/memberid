@@ -37,6 +37,8 @@ export type ApplicationUse = (
   ownerOrganizationId: string
   ownerName: string
   enabled: boolean
+  policy?: "inherit" | "allow" | "block"
+  signInAllowed?: boolean
   use: "included" | "enabled" | "available" | "withdrawn"
 }
 
@@ -82,7 +84,11 @@ function applicationUseLabel(app: ApplicationUse) {
   if (!app.enabled) return "应用已全局停用"
   switch (app.use) {
     case "included":
-      return "clientId" in app ? "本组织拥有" : "注册策略已允许"
+      return "clientId" in app
+        ? app.policy
+          ? "本组织拥有"
+          : "系统应用"
+        : "注册策略已允许"
     case "enabled":
       return "clientId" in app ? "已接入" : "本组织已启用"
     case "withdrawn":
@@ -92,10 +98,90 @@ function applicationUseLabel(app: ApplicationUse) {
   }
 }
 
+function policyResult(app: ApplicationUse) {
+  if (!app.policy) return ""
+  if (!app.enabled) return "当前阻止，应用已全局停用"
+  const source =
+    app.policy === "inherit"
+      ? app.use === "included"
+        ? "自有应用默认策略"
+        : "组织默认策略"
+      : "应用单独设置"
+  return (app.signInAllowed ? "当前允许，来自" : "当前阻止，来自") + source
+}
+
+function SignInPolicyForm({
+  app,
+  defaultAllowed,
+  save,
+}: {
+  app?: ApplicationUse
+  defaultAllowed: boolean
+  save: (policy: string) => Promise<void>
+}) {
+  const initial = app?.policy ?? (defaultAllowed ? "allow" : "block")
+  const [value, setValue] = useState<string>(initial)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState("")
+  const blocks =
+    value === "block" ||
+    (value === "inherit" && app?.use === "enabled" && !defaultAllowed)
+  return (
+    <form
+      className="my-4 grid max-w-xl gap-2"
+      onSubmit={async (event) => {
+        event.preventDefault()
+        setPending(true)
+        setError("")
+        try {
+          await save(value)
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "保存失败，请重试。")
+        } finally {
+          setPending(false)
+        }
+      }}
+    >
+      <label className="text-sm font-medium" htmlFor="signin-policy">
+        {app ? "本组织登录策略" : "已接入外部应用的默认登录策略"}
+      </label>
+      <div className="flex items-center gap-2">
+        <select
+          className="h-8 rounded-lg border border-input bg-background px-2.5 text-sm"
+          id="signin-policy"
+          disabled={pending}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+        >
+          {app && (
+            <option value="inherit">
+              {app.use === "included" ? "使用自有应用默认策略" : "使用组织默认"}
+            </option>
+          )}
+          {app?.use !== "included" && <option value="allow">允许使用</option>}
+          <option value="block">阻止使用</option>
+        </select>
+        <Button disabled={pending || value === initial} type="submit">
+          {pending ? "正在保存…" : "保存策略"}
+        </Button>
+      </div>
+      <div className="min-h-5 text-sm" aria-live="polite">
+        {error ||
+          (value !== initial &&
+            blocks &&
+            (app
+              ? "阻止后，本组织成员对此应用的现有授权将被撤销。"
+              : "继承默认策略的外部应用将撤销本组织成员的现有授权。"))}
+      </div>
+    </form>
+  )
+}
+
 export function ApplicationUses({
   view,
   org,
   items,
+  allowEnrolledExternal,
   preview,
   csrf,
   request,
@@ -103,6 +189,7 @@ export function ApplicationUses({
 }: {
   view: ApplicationView
   org: { id: string; name: string }
+  allowEnrolledExternal?: boolean
   items?: ApplicationUse[]
   preview?: ApplicationUse | null
   csrf: string
@@ -140,64 +227,106 @@ export function ApplicationUses({
       setPending(false)
     }
   }
+  const policyForm = (app?: ApplicationUse) =>
+    allowEnrolledExternal !== undefined &&
+    (!app || app.policy) && (
+      <SignInPolicyForm
+        key={(app?.policy ?? "") + String(allowEnrolledExternal)}
+        app={app}
+        defaultAllowed={allowEnrolledExternal}
+        save={async (value) => {
+          const base = "/api/organizations/" + encodeURIComponent(org.id)
+          const path = app
+            ? "/oidc-applications/" +
+              encodeURIComponent(applicationID(app)) +
+              "/sign-in-policy"
+            : "/oidc-sign-in-policy"
+          await request(base + path, {
+            method: "PUT",
+            headers: {
+              "Content-Type": "application/json",
+              "X-CSRF-Token": csrf,
+            },
+            body: JSON.stringify(
+              app
+                ? { policy: value }
+                : { allowEnrolledExternal: value === "allow" }
+            ),
+          })
+          refresh()
+        }}
+      />
+    )
   if (items)
     return (
-      <DirectoryResults
-        count={items.length}
-        empty={
-          <DirectoryState
-            kind="empty"
-            title={
-              view === "oidc-applications"
-                ? "本组织尚未使用任何 OIDC 应用"
-                : "本组织尚未使用任何 SAML 应用"
-            }
-          />
-        }
-      >
-        <div className="overflow-hidden rounded-md border">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>应用名称</TableHead>
-                <TableHead>发布组织</TableHead>
-                <TableHead>使用状态</TableHead>
-                <TableHead className="text-right">操作</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.map((app) => (
-                <TableRow key={applicationID(app)}>
-                  <TableCell>{app.displayName}</TableCell>
-                  <TableCell>{app.ownerName}</TableCell>
-                  <TableCell>
-                    <Badge variant="secondary">
-                      {applicationUseLabel(app)}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="text-right">
-                    <Button
-                      variant="link"
-                      nativeButton={false}
-                      render={
-                        <Link
-                          href={routeURL({
-                            view,
-                            org: org.id,
-                            join: applicationID(app),
-                          })}
-                        />
-                      }
-                    >
-                      查看
-                    </Button>
-                  </TableCell>
+      <>
+        {policyForm()}
+        <DirectoryResults
+          count={items.length}
+          empty={
+            <DirectoryState
+              kind="empty"
+              title={
+                view === "oidc-applications"
+                  ? "本组织尚未使用任何 OIDC 应用"
+                  : "本组织尚未使用任何 SAML 应用"
+              }
+            />
+          }
+        >
+          <div className="overflow-hidden rounded-md border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>应用名称</TableHead>
+                  <TableHead>发布组织</TableHead>
+                  <TableHead>使用状态</TableHead>
+                  {view === "oidc-applications" && (
+                    <TableHead>成员登录</TableHead>
+                  )}
+                  <TableHead className="text-right">操作</TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      </DirectoryResults>
+              </TableHeader>
+              <TableBody>
+                {items.map((app) => (
+                  <TableRow key={applicationID(app)}>
+                    <TableCell>{app.displayName}</TableCell>
+                    <TableCell>{app.ownerName}</TableCell>
+                    <TableCell>
+                      <Badge variant="secondary">
+                        {applicationUseLabel(app)}
+                      </Badge>
+                    </TableCell>
+                    {view === "oidc-applications" && (
+                      <TableCell>
+                        {policyResult(app) ||
+                          (app.enabled ? "系统策略" : "应用已全局停用")}
+                      </TableCell>
+                    )}
+                    <TableCell className="text-right">
+                      <Button
+                        variant="link"
+                        nativeButton={false}
+                        render={
+                          <Link
+                            href={routeURL({
+                              view,
+                              org: org.id,
+                              join: applicationID(app),
+                            })}
+                          />
+                        }
+                      >
+                        查看
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </DirectoryResults>
+      </>
     )
   if (!preview)
     return (
@@ -222,7 +351,14 @@ export function ApplicationUses({
           </dd>
           <dt>使用状态</dt>
           <dd>{applicationUseLabel(preview)}</dd>
+          {preview.policy && (
+            <>
+              <dt>成员登录</dt>
+              <dd>{policyResult(preview)}</dd>
+            </>
+          )}
         </dl>
+        {policyForm(preview)}
       </CardContent>
       {(withdrawing || (preview.enabled && preview.use !== "included")) && (
         <CardFooter>
@@ -261,7 +397,9 @@ export function ApplicationUses({
                 ? view === "saml-service-providers"
                   ? `「${org.name}」的成员将无法发起新的应用登录。应用内已有会话由应用管理。`
                   : `「${org.name}」的成员将无法登录或续期，其现有授权会被撤销。其他组织可继续使用。`
-                : `允许「${org.name}」的成员登录「${preview.displayName}」。`}
+                : allowEnrolledExternal === false
+                  ? "接入后将继承本组织的默认阻止策略。"
+                  : `允许「${org.name}」的成员登录「${preview.displayName}」。`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {error && (

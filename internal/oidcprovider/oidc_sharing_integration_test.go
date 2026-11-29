@@ -57,7 +57,14 @@ func TestOIDCConsumerOnboarding(t *testing.T) {
 	check := func(want string) {
 		t.Helper()
 		value := consoleJSON(t, f, server, "GET", preview, "", "", 200)
-		if len(value) != 6 || value["ownerOrganizationId"] != a.OrganizationID || value["ownerName"] == "" || value["clientId"] != id || value["displayName"] != "Onboarding" || value["enabled"] != true || value["use"] != want {
+		fields := 6
+		if want == "enabled" {
+			fields = 8
+			if value["policy"] != "inherit" || value["signInAllowed"] != true {
+				t.Fatal("incorrect default policy", value)
+			}
+		}
+		if len(value) != fields || value["ownerOrganizationId"] != a.OrganizationID || value["ownerName"] == "" || value["clientId"] != id || value["displayName"] != "Onboarding" || value["enabled"] != true || value["use"] != want {
 			t.Fatal("unsafe or incorrect consumer preview", value)
 		}
 		list := consoleJSON(t, f, server, "GET", used(b.OrganizationID), "", "", 200)["items"].([]any)
@@ -66,7 +73,7 @@ func TestOIDCConsumerOnboarding(t *testing.T) {
 			v := item.(map[string]any)
 			if v["clientId"] == id {
 				found = true
-				if len(v) != 6 {
+				if len(v) != fields {
 					t.Fatal("unsafe directory fields")
 				}
 			}
@@ -158,6 +165,7 @@ func TestOIDCSharingWithdrawal(t *testing.T) {
 	put(b, "enablement", true, 403)
 	csrf = login(b)
 	put(b, "enablement", true, 404)
+	consoleJSON(t, f, server, "PUT", base(b)+"/"+id+"/sign-in-policy", csrf, `{"policy":"allow"}`, 404)
 	audience("enrollable", 1, 403)
 	csrf = login(owner)
 	audience("enrollable", 1, 200)
@@ -177,7 +185,89 @@ func TestOIDCSharingWithdrawal(t *testing.T) {
 	csrf = login(c)
 	put(c, "enablement", true, 200)
 	_, cRefresh := grant(c)
+	// Keep one code pending in C across B's policy changes.
+	cCode, cVerifier := code(c)
+	policy := func(m identity.Member, value string, status int) {
+		t.Helper()
+		consoleJSON(t, f, server, "PUT", base(m)+"/"+id+"/sign-in-policy", csrf, fmt.Sprintf(`{"policy":%q}`, value), status)
+	}
+	defaultPath := func(m identity.Member) string {
+		return "/api/organizations/" + m.OrganizationID + "/oidc-sign-in-policy"
+	}
+	setDefault := func(m identity.Member, value bool, status int) {
+		t.Helper()
+		consoleJSON(t, f, server, "PUT", defaultPath(m), csrf, fmt.Sprintf(`{"allowEnrolledExternal":%t}`, value), status)
+	}
+	denied := func(m identity.Member) {
+		t.Helper()
+		r, _ := page(m)
+		if !strings.Contains(r.body, "Enter a valid organization login name or ID.") {
+			t.Fatal("blocked organization accepted")
+		}
+	}
 	csrf = login(b)
+	policy(c, "block", 403)
+	setDefault(c, false, 403)
+	policy(b, "block", 200)
+	denied(b)
+	list := consoleJSON(t, f, server, "GET", "/api/organizations/"+b.OrganizationID+"/oidc-application-uses", "", "", 200)["items"].([]any)
+	foundBlocked := false
+	for _, item := range list {
+		app := item.(map[string]any)
+		if app["clientId"] == id && app["use"] == "enabled" && app["policy"] == "block" && app["signInAllowed"] == false {
+			foundBlocked = true
+		}
+	}
+	if !foundBlocked {
+		t.Fatal("local block removed enrollment or showed incorrect policy", list)
+	}
+	f.status(f.userinfo(bAccess), 401)
+	f.invalidRefresh(id, bRefresh)
+	f.status(f.exchange(id, pending, pkce), 400)
+	policy(b, "inherit", 200)
+	f.status(f.submit(interaction.body, "continue", url.Values{"member": {b.ID}, "consent": {"yes"}}), 400)
+	f.invalidRefresh(id, bRefresh)
+	_, bRefresh = grant(b)
+	pending, pkce = code(b)
+	rotating := make(chan reply, 1)
+	go func(token string) { rotating <- f.refresh(id, token, "") }(bRefresh)
+	setDefault(b, false, 200)
+	switch result := <-rotating; result.status {
+	case 200:
+		f.invalidRefresh(id, jsonObject(t, result)["refresh_token"].(string))
+	case 400:
+		if jsonObject(t, result)["error"] != "invalid_grant" {
+			t.Fatal("unexpected refresh failure during default change")
+		}
+	default:
+		t.Fatal("concurrent policy change and refresh", result.status)
+	}
+	denied(b)
+	policy(b, "allow", 200)
+	f.status(f.exchange(id, pending, pkce), 400)
+	f.invalidRefresh(id, bRefresh)
+	_, bRefresh = grant(b)
+	setDefault(b, true, 200)
+	setDefault(b, false, 200)
+	result := f.refresh(id, bRefresh, "")
+	f.status(result, 200)
+	bRefresh = jsonObject(t, result)["refresh_token"].(string)
+	setDefault(b, true, 200)
+	policy(b, "inherit", 200)
+	f.status(f.refresh(id, bRefresh, ""), 200)
+	f.status(f.exchange(id, cCode, cVerifier), 200)
+	csrf = login(owner)
+	policy(owner, "allow", 400)
+	policy(owner, "block", 200)
+	denied(owner)
+	f.invalidRefresh(id, ownerToken)
+	grant(c)
+	policy(owner, "inherit", 200)
+	_, ownerToken = grant(owner)
+	csrf = login(b)
+	bAccess, bRefresh = grant(b)
+	pending, pkce = code(b)
+	interaction, _ = page(b)
 	rotated := make(chan reply, 1)
 	go func(token string) { rotated <- f.refresh(id, token, "") }(bRefresh)
 	put(b, "enablement", false, 200)
@@ -207,6 +297,15 @@ func TestOIDCSharingWithdrawal(t *testing.T) {
 	f.invalidRefresh(id, bRefresh)
 	f.invalidRefresh(id, cRefresh)
 	f.status(f.refresh(id, ownerToken, ""), 200)
+	policy(owner, "block", 200)
+	response, _ := f.authorization(id, "openid", nil)
+	f.status(response, 302)
+	denialURL, err := url.Parse(response.header.Get("Location"))
+	if err != nil || denialURL.Query().Get("error") != "access_denied" {
+		t.Fatal("owner-only authorization was not denied", err, denialURL.Path)
+	}
+	policy(owner, "inherit", 200)
+	grant(owner)
 	audience("enrollable", 3, 200)
 	for _, m := range []identity.Member{b, c} {
 		r, _ := page(m)

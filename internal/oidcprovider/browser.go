@@ -58,7 +58,7 @@ func (service *Service) loginPolicy(ctx context.Context, request *authorizationR
 		return loginPolicy{}, identity.ErrIneligible
 	}
 	var activation func(context.Context, string) (string, error)
-	if registered.sharedOwner != "" {
+	if registered.localPolicy {
 		activation = func(ctx context.Context, org string) (string, error) {
 			return registered.organizationActivation(ctx, service.store.Database(), org)
 		}
@@ -104,7 +104,7 @@ func (service *Service) validateLoginPolicy(ctx context.Context, tx pgx.Tx, requ
 		if err != nil {
 			return err
 		}
-		if client.sharedOwner != "" {
+		if client.localPolicy {
 			if err := client.checkActivation(ctx, tx, request.ProviderOrganizationID, request.EnablementID); err != nil {
 				return err
 			}
