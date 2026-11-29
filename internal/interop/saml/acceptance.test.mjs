@@ -1039,7 +1039,7 @@ test(
                 // Compare every field except the columns intentionally changed by cutover.
                 const row =
                   {
-                    organizations: `CASE WHEN t.id='${systemID}' THEN to_jsonb(t) - 'id' ELSE to_jsonb(t) END`,
+                    organizations: `CASE WHEN t.id='${systemID}' THEN to_jsonb(t) - 'id' ELSE to_jsonb(t) END - 'oidc_external_allowed'`,
                     member_updates:
                       "to_jsonb(t) - 'original_organization_id' - 'original_member_id'",
                     organization_enrollments: "to_jsonb(t) - 'idempotency_key'",
@@ -1181,8 +1181,8 @@ test(
         ];
         const upgraded = JSON.parse(cli(...upgradeArgs));
         assert.equal(upgraded.upgraded, true);
-        assert.equal(upgraded.currentVersion, 39);
-        t.diagnostic("upgrade rehearsal: schema 39 committed");
+        assert.equal(upgraded.currentVersion, 40);
+        t.diagnostic("upgrade rehearsal: schema 40 committed");
         const { organizationId: systemID } = JSON.parse(
           cli("setup", "identities"),
         );

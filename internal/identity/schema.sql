@@ -1,7 +1,7 @@
 CREATE TABLE memberid_schema (
-    version integer PRIMARY KEY CHECK (version = 39)
+    version integer PRIMARY KEY CHECK (version = 40)
 );
-INSERT INTO memberid_schema(version) VALUES (39);
+INSERT INTO memberid_schema(version) VALUES (40);
 
 CREATE TABLE database_upgrades (
     to_version integer PRIMARY KEY,
@@ -13,6 +13,7 @@ CREATE TABLE database_upgrades (
 );
 
 CREATE TABLE organizations (
+    oidc_external_allowed boolean NOT NULL DEFAULT true,
     id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^org_[0-9bcdfghjkmnpqrstvwxz]{27}$'),
     name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 128),
     status text NOT NULL DEFAULT 'enabled' CHECK (status IN ('enabled', 'disabled')),
@@ -173,6 +174,8 @@ CREATE TABLE authentication_requests (
     CHECK (protocol='oidc' OR code_hash IS NULL)
 );
 CREATE TABLE oidc_clients (
+    owner_blocked boolean NOT NULL DEFAULT false,
+    owner_activation_id uuid,
     client_id text COLLATE "C" PRIMARY KEY CHECK (client_id ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'),
     display_name text NOT NULL CHECK (char_length(display_name) BETWEEN 1 AND 128),
     enabled boolean NOT NULL,
@@ -195,11 +198,25 @@ CREATE TABLE oidc_clients (
 );
 
 CREATE TABLE oidc_application_enablements (
+    allow_sign_in boolean,
     client_id text COLLATE "C" NOT NULL REFERENCES oidc_clients(client_id),
     organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
     activation_id uuid NOT NULL DEFAULT gen_random_uuid(),
     PRIMARY KEY (client_id, organization_id)
 );
+
+CREATE VIEW oidc_organization_application_policies AS
+SELECT c.client_id, c.owner_organization_id AS organization_id,
+       CASE WHEN c.owner_blocked THEN 'block' ELSE 'inherit' END AS policy,
+       NOT c.owner_blocked AS allowed, c.owner_activation_id AS activation_id
+FROM oidc_clients c WHERE NOT c.system AND c.registration->>'subjectKind' = 'member'
+UNION ALL
+SELECT e.client_id, e.organization_id,
+       CASE e.allow_sign_in WHEN true THEN 'allow' WHEN false THEN 'block' ELSE 'inherit' END,
+       coalesce(e.allow_sign_in, o.oidc_external_allowed), e.activation_id
+FROM oidc_application_enablements e
+JOIN oidc_clients c ON c.client_id=e.client_id AND c.published
+JOIN organizations o ON o.id=e.organization_id;
 
 CREATE TABLE application_ids (
     id text COLLATE "C" PRIMARY KEY

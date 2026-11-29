@@ -168,6 +168,7 @@ type Data = {
   authenticationEvents?: AuthenticationEventPage
   historyMember?: Member
   providers?: ProviderDirectory
+  allowEnrolledExternal?: boolean
   applicationUses?: ApplicationUse[]
   applicationPreview?: ApplicationUse | null
   oidcApplications?: OIDCApplicationDirectory
@@ -516,8 +517,16 @@ export default function App() {
             "/api/organizations/" +
             encodeURIComponent(org) +
             (saml ? "/saml-application-uses" : "/oidc-application-uses")
+          const policyRequest = saml
+            ? undefined
+            : request<{ allowEnrolledExternal: boolean }>(
+                "/api/organizations/" +
+                  encodeURIComponent(org) +
+                  "/oidc-sign-in-policy",
+                options
+              )
           if (join) {
-            const [preview, organization] = await Promise.all([
+            const [preview, organization, policy] = await Promise.all([
               request<ApplicationUse>(
                 base + "/" + encodeURIComponent(join),
                 options
@@ -527,14 +536,24 @@ export default function App() {
                 throw err
               }),
               fetchOrganization(),
+              policyRequest,
             ])
-            result = { applicationPreview: preview, organization }
+            result = {
+              applicationPreview: preview,
+              organization,
+              allowEnrolledExternal: policy?.allowEnrolledExternal,
+            }
           } else {
-            const [uses, organization] = await Promise.all([
+            const [uses, organization, policy] = await Promise.all([
               request<{ items: ApplicationUse[] }>(base, options),
               fetchOrganization(),
+              policyRequest,
             ])
-            result = { applicationUses: uses.items, organization }
+            result = {
+              applicationUses: uses.items,
+              organization,
+              allowEnrolledExternal: policy?.allowEnrolledExternal,
+            }
           }
         } else if (oidcApplications) {
           const [directory, organization] = await Promise.all([
@@ -1128,6 +1147,7 @@ export default function App() {
                 view={appView}
                 key={location}
                 org={data.organization}
+                allowEnrolledExternal={data.allowEnrolledExternal}
                 items={data.applicationUses}
                 preview={data.applicationPreview}
                 csrf={session.csrf}

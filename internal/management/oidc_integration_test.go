@@ -39,6 +39,32 @@ func TestOrdinaryOIDCAudienceAndEnrollment(t *testing.T) {
 	}
 	f.call(t, "PUT", path(owner.ID)+"/audience", `{"expectedRevision":1,"audience":"ownerOnly"}`, 409, nil)
 	f.call(t, "PUT", path(customer.ID)+"/enablement", `{"enabled":true}`, 200, nil)
+	defaultPath := "/v1/organizations/" + customer.ID + "/oidc-sign-in-policy"
+	appPath := path(customer.ID) + "/sign-in-policy"
+	var defaults struct {
+		Allowed bool `json:"allowEnrolledExternal"`
+	}
+	f.call(t, "GET", defaultPath, "", 200, &defaults)
+	if !defaults.Allowed {
+		t.Fatal("enrolled apps did not default to allowed")
+	}
+	f.call(t, "PUT", defaultPath, `{}`, 400, nil)
+	f.call(t, "PUT", defaultPath, `{"allowEnrolledExternal":false}`, 200, nil)
+	var effective struct {
+		Policy  string `json:"policy"`
+		Allowed bool   `json:"signInAllowed"`
+	}
+	f.call(t, "GET", appPath, "", 200, &effective)
+	if effective.Policy != "inherit" || effective.Allowed {
+		t.Fatal("default was not applied", effective)
+	}
+	f.call(t, "PUT", appPath, `{"policy":"allow"}`, 200, nil)
+	f.call(t, "GET", appPath, "", 200, &effective)
+	if effective.Policy != "allow" || !effective.Allowed {
+		t.Fatal("override was not applied", effective)
+	}
 	f.call(t, "PUT", path(customer.ID)+"/enablement", `{"enabled":false}`, 200, nil)
+	f.call(t, "GET", appPath, "", 404, nil)
+	f.call(t, "PUT", appPath, `{"policy":"allow"}`, 404, nil)
 	f.call(t, "PUT", path(owner.ID)+"/status", `{"expectedRevision":2,"enabled":false}`, 200, nil)
 }

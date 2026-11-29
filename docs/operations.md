@@ -10,7 +10,7 @@ memberid database init --initial-root-password-file /path/to/protected/initial-r
 
 This is an explicit installation operation. It refuses existing user relations and never resets, replaces, or migrates an existing database. Normal startup does not initialize schema.
 
-This command installs schema version 39 and provisions `system/root` with a generated password. The password output file must be new and in a protected directory. Running `database init` without the file option initializes only the schema and the reserved system organization. Existing schema 26–38 installations use [explicit forward upgrade and recovery](database-upgrades.md). See [first-time setup](administration.md#first-time-setup) for password delivery and recovery.
+This command installs schema version 40 and provisions `system/root` with a generated password. The password output file must be new and in a protected directory. Running `database init` without the file option initializes only the schema and the reserved system organization. Existing schema 26–39 installations use [explicit forward upgrade and recovery](database-upgrades.md). See [first-time setup](administration.md#first-time-setup) for password delivery and recovery.
 
 ## Check an existing database
 
@@ -103,6 +103,8 @@ Run these commands after database initialization with `MEMBERID_DATABASE_URL` se
 The [MemberID account linking page](account-linking.md) uses `--account-return` destinations independently of OIDC callbacks and logout. Callback, post-logout, and account-management return destinations are separately registered exact URLs; no wildcards, fragments, or URL user information are allowed. Repeat `--redirect`, `--post-logout-redirect`, or `--account-return` for additional destinations. A localhost alias or an arbitrary HTTP address does not qualify for the loopback exception.
 
 The installation operator can set `--owner-organization ORGANIZATION_ID` on `client add`. It defaults to the generated system organization ID and is fixed at registration. Protected system clients require that owner. The owning organization manages its ordinary Member registrations and chooses their audience.
+
+For a temporary organization-specific suspension, select the application under **本组织使用** and save **阻止使用**. The app stays enrolled and MemberID revokes only that organization's grants for it. The `client set-audience` CLI command changes which organizations can enroll the registration. To automate a local suspension or change the default for enrolled external apps, use the [private sign-in policy endpoints](management-api.md#ordinary-member-oidc-applications).
 
 Clients default to independent Member subjects. Ordinary Member registrations default to `--audience ownerOnly`. Use `--audience enrollable` to allow explicit external enrollment. To change this later, run `memberid client set-audience --directory DIR --id CLIENT_ID --expected-revision REVISION --audience ownerOnly`. Read the current revision from the application details or the private audience endpoint. Returning to owner-only removes external enrollments and revokes their grants. An explicit `--subject factor` policy represents a verified authentication factor without asserting organization membership; it requires both `--evidence-scope` and `--evidence-audience` and cannot select an organization. Ordinary Member clients cannot accidentally become factor clients.
 

@@ -118,6 +118,28 @@ export function describeEvent(event: ManagementEvent) {
     case "oidc.application.publication.update":
       label = changes.enabled ? "开放跨组织使用" : "恢复仅归属组织使用"
       break
+    case "oidc.applications.default.update":
+      label = "修改已接入外部应用的默认登录策略"
+      field("allowEnrolledExternal", label, (value) =>
+        typeof value === "boolean"
+          ? value
+            ? "允许使用"
+            : "阻止使用"
+          : undefined
+      )
+      break
+    case "oidc.application.signInPolicy.update":
+      label = "修改本组织应用登录策略"
+      field("policy", label, (value) =>
+        value === "inherit"
+          ? "使用默认策略"
+          : value === "allow"
+            ? "允许使用"
+            : value === "block"
+              ? "阻止使用"
+              : undefined
+      )
+      break
     case "saml.serviceProvider.enablement.update":
     case "oidc.application.enablement.update":
       label = changes.enabled ? "本组织启用应用" : "本组织停止使用应用"
@@ -247,7 +269,9 @@ export function describeEvent(event: ManagementEvent) {
       ? routeURL({
           view: "oidc-applications",
           org: event.organizationId,
-          used: action === "oidc.application.enablement.update",
+          used:
+            action === "oidc.application.enablement.update" ||
+            action === "oidc.application.signInPolicy.update",
         })
       : saml
         ? routeURL({

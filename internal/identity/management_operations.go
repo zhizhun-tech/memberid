@@ -82,8 +82,8 @@ var managementOperations = map[managementResource][]string{
 	authenticationEventResource:              {actionGet},
 	organizationAuthenticationEventsResource: {actionList},
 	organizationAuthenticationEventResource:  {actionGet},
-	organizationOIDCClientsResource:          {actionList, actionCreate},
-	organizationOIDCClientResource:           {actionUpdate, actionStatusUpdate, "credential.rotate", "enablement.update"},
+	organizationOIDCClientsResource:          {actionList, actionCreate, actionSignInPolicyUpdate},
+	organizationOIDCClientResource:           {actionUpdate, actionStatusUpdate, "credential.rotate", "enablement.update", actionSignInPolicyUpdate},
 	oidcClientsResource:                      {actionCreate, actionList},
 	oidcClientResource:                       {actionUpdate, actionStatusUpdate, "credential.rotate"},
 }
