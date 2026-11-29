@@ -15,6 +15,8 @@ In the November 27 rollout, the previous PostgreSQL job took six minutes on PR #
 
 The PR job selects checks from the complete change set, including removed paths. Documentation runs the title, metadata, and secret checks. Adding a code file to the same PR also selects the Linux build and unit tests. Schema and recovery changes select database upgrade cases. Go changes in identity, management, console and OIDC packages select isolation and refresh-token regressions. Maintain these path and test mappings together in `scripts/pr_checks.py`.
 
+Changes to token issuance, organization claims or refresh also select `TestMemberTokenOrganization`. New or edited top-level tests tagged `integration` run against disposable PostgreSQL. A changed shared declaration in an integration test file selects its package's integration tests. Changes to the shared database fixture select all consuming packages. Manual browser fixtures and the opt-in SQL profile use their dedicated prerequisites. The PR log reports the selected package and test names and checks Go's JSON results for an explicit pass for each one. The nightly job continues to run the full PostgreSQL suite.
+
 ## Nightly failures and release verification
 
 Full CI is scheduled for 03:17 Beijing time (19:17 UTC on the previous day). Use GitHub Actions notifications for failed runs. Open the failed job and note the selected SHA and digest before investigating. Fix reproducible regressions on a normal PR. For a transient runner failure, rerun the failed jobs for that snapshot.
