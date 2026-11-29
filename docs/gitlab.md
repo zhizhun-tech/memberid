@@ -89,7 +89,7 @@ Set `MEMBERID_INTEROP_HOLD=true` before running to retain a successful fixture f
 
 Do not publish fixture files, code values, cookies, client secrets, or raw logs. Docker containers and the configuration volume carry a per-run `memberid.interop` ownership label. Cleanup checks ownership before removing them and removes only the unique image tag created for that run. Successful runs remove their owned local directory; failed runs retain local diagnostic files. A forcibly terminated coordinator may leave resources: inspect the recorded `owner` value and labels before removing only that run's containers, volumes, image, and directory. Do not use global Docker pruning.
 
-CI compiles the optional checks on Linux and Windows. It does not run the resource-intensive GitLab deployment or inspect a browser. Those are separate opt-in acceptance steps.
+Full CI compiles the optional checks on Linux and Windows. **GitLab candidate validation** runs the actual GitLab session on a dedicated Linux runner for the selected SHA build receipt or RC tag. It verifies the package checksums, compares its executable with the selected registry image and uses that exact image for the MemberID process. Local reproduction builds the image from the package by default. To exercise an already verified registry image, also set `MEMBERID_INTEROP_IMAGE` to its full digest reference. The workflow keeps only the version, outcome and Actions run evidence. It discards private fixture diagnostics on the disposable runner, including after failure.
 
 ## Recorded acceptance and limits
 

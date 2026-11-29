@@ -116,3 +116,40 @@ class FullValidation(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(ValueError, "did not validate"):
                             full_ci.validated_run(self.repo, "10/1", self.sha, self.digest, publish=True)
+
+    def test_gitlab_requires_exact_candidate_and_successful_session_step(self):
+        run = {"path": ".github/workflows/gitlab-candidate.yml", "event": "workflow_dispatch", "head_branch": "main",
+               "head_repository": {"full_name": self.repo}, "conclusion": "success"}
+        step = {"name": "Verify the GitLab application session", "conclusion": "success"}
+        session = {"name": "GitLab OIDC session", "conclusion": "success", "steps": [step]}
+        evidence = {"name": f"GitLab validation {self.sha} {self.digest}", "conclusion": "success"}
+        jobs = [evidence, session]
+        with patch.object(full_ci, "api", side_effect=lambda path: {"jobs": jobs} if "/jobs?" in path else run):
+            def accepted(sha=self.sha, digest=self.digest):
+                return full_ci.exact_run(self.repo, "12/3", sha, digest, full_ci.GITLAB)
+            self.assertTrue(accepted())
+            with patch.object(full_ci, "gh") as dispatch:
+                self.assertEqual(full_ci.validated_run(self.repo, "0.1.0-rc.1", self.sha, self.digest, "12/3",
+                                                       publish=True, check=full_ci.GITLAB), "12/3")
+                dispatch.assert_not_called()
+            self.assertFalse(accepted(sha="f" * 40))
+            self.assertFalse(accepted(digest="sha256:" + "f" * 64))
+            for target, fields in ((step, {"conclusion": "skipped"}), (session, {"conclusion": "failure"}),
+                                   (session, {"steps": []}), (evidence, {"conclusion": "skipped"}),
+                                   (run, {"event": "schedule"}), (run, {"path": ".github/workflows/full.yml"})):
+                with patch.dict(target, fields):
+                    self.assertFalse(accepted())
+
+    def test_gitlab_preview_and_dispatch_use_the_candidate_workflow(self):
+        check = full_ci.GITLAB
+        with (patch.object(full_ci, "gh") as gh, patch.object(full_ci, "exact_run") as exact,
+              patch.object(full_ci, "api", return_value={"status": "completed", "run_attempt": 1})):
+            exact.return_value = False
+            gh.return_value = ""
+            self.assertIsNone(full_ci.validated_run(self.repo, "10/1", self.sha, self.digest, publish=False, check=check))
+            self.assertEqual(gh.call_count, 1)
+            gh.side_effect = ["", "43"]
+            exact.side_effect = [False, True]
+            result = full_ci.validated_run(self.repo, "10/1", self.sha, self.digest, publish=True, check=check)
+            self.assertEqual(result, "43/1")
+            self.assertIn(f"repos/{self.repo}/actions/workflows/gitlab-candidate.yml/dispatches", gh.call_args.args)

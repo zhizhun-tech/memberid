@@ -100,8 +100,17 @@ func TestGitLab(t *testing.T) {
 	}
 	createFixtureCertificate(t, directory, "sms")
 	createFixtureCertificate(t, directory, "issuer")
-	f.docker("build", "--tag", f.image, packageDirectory)
-	f.imageID = strings.TrimSpace(f.docker("image", "inspect", "--format", "{{.Id}}", f.image))
+	if image := os.Getenv("MEMBERID_INTEROP_IMAGE"); image != "" {
+		_, digest, ok := strings.Cut(image, "@sha256:")
+		decoded, err := hex.DecodeString(digest)
+		if !ok || err != nil || len(decoded) != sha256.Size {
+			t.Fatal("the candidate image must be pinned by digest")
+		}
+		f.image = image
+	} else {
+		f.docker("build", "--tag", f.image, packageDirectory)
+		f.imageID = strings.TrimSpace(f.docker("image", "inspect", "--format", "{{.Id}}", f.image))
+	}
 	f.docker("volume", "create", "--label", f.label(), f.volume)
 	f.volumeCreated = true
 	fixtureMount := "type=bind,source=" + fixtureBinary + ",target=/fixture,readonly"
@@ -115,10 +124,10 @@ func TestGitLab(t *testing.T) {
 	configuration := []string{"--mount", configurationMount}
 	f.operator(nil, "database", "init")
 	f.operator(configuration, "config", "init", "--directory", "/configuration/installation", "--issuer", issuer, "--allow-loopback-http")
-	client := object(t, f.operator(configuration, "client", "add", "--directory", "/configuration/installation", "--name", "GitLab", "--redirect", gitlabOrigin+"/users/auth/openid_connect/callback"))
 	organization := object(t, f.operator(nil, "organization", "create", "--name", "Example organization"))
 	member := object(t, f.operator(nil, "member", "create", "--organization", organization["id"].(string), "--name", "Example member"))
 	f.organizationID, f.memberID = organization["id"].(string), member["id"].(string)
+	client := object(t, f.operator(configuration, "client", "add", "--directory", "/configuration/installation", "--owner-organization", f.organizationID, "--name", "GitLab", "--redirect", gitlabOrigin+"/users/auth/openid_connect/callback"))
 	fixtureUser := "0:0"
 	if runtime.GOOS != "windows" {
 		fixtureUser = fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())
@@ -182,7 +191,7 @@ puts 'Synthetic GitLab account linked'
 	}
 	f.docker("exec", gitlab, "gitlab-rails", "runner", "/interop/seed.rb")
 	f.login(client["client_id"].(string))
-	t.Log("Unmodified GitLab CE 19.5.5 established its linked account session through the packaged MemberID provider.")
+	t.Logf("GitLab %s established its linked account session through the packaged MemberID provider.", gitlabImage)
 	if os.Getenv("MEMBERID_INTEROP_HOLD") == "true" {
 		if err := writeFixtureJSON(filepath.Join(directory, "manual-ready.json"), map[string]string{"issuer": issuer, "gitlab": gitlabOrigin, "phone": "19900000001"}); err != nil {
 			t.Fatal(err)
@@ -320,7 +329,7 @@ func (f *gitlabFixture) cleanup(local string) {
 			f.t.Error("image cleanup ownership check failed")
 		}
 	}
-	if f.t.Failed() {
+	if f.t.Failed() && os.Getenv("GITHUB_ACTIONS") != "true" {
 		f.t.Log("Local fixture diagnostics retained in .local/" + filepath.Base(f.directory))
 		return
 	}

@@ -23,6 +23,9 @@ def verify(selected, events):
 
 if __name__ == "__main__":
     selected = json.loads(os.environ["MEMBERID_TEST_SELECTION"])
+    if sys.argv[1:] == ["--verify"]:
+        verify(selected, sys.stdin)
+        sys.exit(0)
     for package, tests in selected.items():
         print(f"Selected {package}: {', '.join(tests)}", flush=True)
     names = sorted({name for tests in selected.values() for name in tests})

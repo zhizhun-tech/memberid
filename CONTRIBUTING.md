@@ -88,7 +88,7 @@ query budgets, and interpretation of the results.
 
 ## GitLab interoperability
 
-See [the GitLab guide](docs/gitlab.md) for the pinned unmodified client, packaged-provider fixture, local prerequisites, synthetic SMS boundary, and separate browser inspection. CI compiles `go test -tags=interop ./internal/interop`; an actual GitLab deployment requires the explicit package environment variable and is not part of that compile check.
+See [the GitLab guide](docs/gitlab.md) for the pinned unmodified client, packaged-provider fixture, local prerequisites, synthetic SMS boundary, and separate browser inspection. Full CI compiles the interoperability checks. The dedicated GitLab candidate workflow runs the real session against the selected distribution and digest. Release confirmation requires success from both workflows.
 
 ## SAML interoperability
 

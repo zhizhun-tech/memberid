@@ -5,7 +5,7 @@
 | Pull request | Repository security and PR checks, including any selected integration tests | Both GitHub Actions checks must pass to merge. |
 | Push to main or a stabilization branch | Package, check the file hashes, run the Linux image, and record its digest | A SHA snapshot becomes available for verification. |
 | Nightly or requested full run | Windows and Linux build and package checks, race tests, isolated PostgreSQL integration, packaged SAML interoperability, and upgrade and recovery rehearsal | A successful run records the tested commit and registry digest. |
-| RC or stable publication | Verify the full run for the selected commit and digest | An accepted RC can be promoted using the same evidence. |
+| RC or stable publication | Verify Full CI and the GitLab OIDC session for the selected commit and digest | An accepted RC can be promoted using the same evidence. |
 
 ## Pull request timing
 
@@ -29,6 +29,6 @@ To reproduce on Linux, point `MEMBERID_TEST_DATABASE_URL` at disposable PostgreS
 
 To run the nightly path immediately, choose **Actions → Full CI → Run workflow** on `main`. An empty source selects the main commit for that run. To verify an older snapshot, enter its SHA build `RUN_ID/ATTEMPT`. To recheck a published candidate, enter its RC tag. The workflow pulls the image by digest and compares its executable byte-for-byte with the Linux package used for acceptance.
 
-A release preview reports whether matching full evidence exists. Confirming publication dispatches missing verification and waits. A failed run blocks the selected publication. Find the recorded attempt in the release's `fullValidation` field and compare its successful final job with the release commit and digest. New commits and republished images with different digests need their own evidence.
+A release preview reports matching Full CI and GitLab evidence. To run only the GitLab check, open **Actions → GitLab candidate validation → Run workflow** on `main` and supply a SHA build `RUN_ID/ATTEMPT` or RC tag. The Linux job matches the packaged executable to the pinned registry image, runs that image with an unmodified GitLab and checks the authenticated GitLab account. Publication confirmation dispatches missing checks and waits. A missing or skipped session test blocks publication. The release links both attempts under `fullValidation` and `gitlabValidation`. A changed commit or digest requires fresh evidence.
 
 CI uses disposable test systems. See [versioned releases](releases.md) for the artifact publication procedure.

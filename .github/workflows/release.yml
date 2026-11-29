@@ -37,7 +37,7 @@ jobs:
     permissions:
       contents: write
       packages: write
-      actions: write # Dispatch full verification when the selected image has no successful result.
+      actions: write # Dispatch missing Full CI and GitLab candidate verification.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
