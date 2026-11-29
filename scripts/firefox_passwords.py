@@ -127,10 +127,14 @@ def exercise(browser, stage, issuer, accounts):
                     const panel = notice.owner.panel;
                     const button = panel.firstElementChild?.button;
                     if (panel.state !== 'open' || !button || button.disabled) return false;
+                    const delay = Services.prefs.getIntPref('security.notification_enable_delay');
+                    if (ChromeUtils.now() - notice.timeShown < delay) return false;
                     button.click();
                     return true;
                 """, prompt)
             wait_for("Firefox " + prompt + " button", confirm)
+            wait_for("Firefox to accept " + prompt, lambda: browser.script(
+                "return !window.PopupNotifications.getNotification('password')"))
 
     def select(username, offered, slug=None):
         print("Select saved account", username, flush=True)
