@@ -113,13 +113,17 @@ def exercise(browser, stage, issuer, accounts):
     def enter(username, slug, prompt, scoped=False):
         print("Enter and capture", username, prompt, flush=True)
         login_page("/login/" + slug if scoped else "/login")
-        browser.command("POST", browser.node("#username") + "/clear", {})
-        browser.keys("#username", username.split("@")[0] if scoped else username)
-        browser.keys("#username", "\ue004")  # Tab completes the visible scoped username.
-        if not browser.script("return document.querySelector('#username').value === arguments[0]", username):
-            raise RuntimeError("Qualified username mismatch")
-        browser.command("POST", browser.node("#password") + "/clear", {})
-        browser.keys("#password", accounts[slug]["password"])
+
+        def fill_credentials():
+            # Autofill can populate the first saved account after the new form gains focus.
+            browser.command("POST", browser.node("#username") + "/clear", {})
+            browser.keys("#username", username.split("@")[0] if scoped else username)
+            browser.keys("#username", "\ue004")  # Tab completes the visible scoped username.
+            browser.command("POST", browser.node("#password") + "/clear", {})
+            browser.keys("#password", accounts[slug]["password"])
+            return browser.script("return document.querySelector('#username').value === arguments[0]", username)
+
+        wait_for("manual entry of " + username, fill_credentials)
         browser.click("button[value=password]")
         identity(slug)
         with browser.chrome():
