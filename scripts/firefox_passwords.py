@@ -78,7 +78,8 @@ def launch(profile):
     try:
         wait_for("geckodriver", ready)
         options = {"args": ["-profile", str(profile)], "prefs": {
-            "signon.rememberSignons": True, "browser.formfill.enable": True, "identity.fxaccounts.enabled": False,
+            "signon.rememberSignons": True, "signon.autofillForms": True, "browser.formfill.enable": True,
+            "identity.fxaccounts.enabled": False,
             "network.dns.localDomains": "passwords.localhost",
         }}
         session = browser.command("POST", "/session", {"capabilities": {"alwaysMatch": {
@@ -86,6 +87,9 @@ def launch(profile):
         browser.url += "/session/" + session["sessionId"]
         print("Firefox", session["capabilities"]["browserVersion"], flush=True)
         try:
+            windows = subprocess.check_output(["xdotool", "search", "--onlyvisible", "--class", "firefox"],
+                                              text=True, timeout=5).splitlines()
+            subprocess.run(["xdotool", "windowfocus", windows[-1]], check=True, timeout=5)
             yield browser
         finally:
             browser.command("DELETE", "")
@@ -135,16 +139,26 @@ def exercise(browser, stage, issuer, accounts):
             wait_for("Firefox " + prompt + " button", confirm)
             wait_for("Firefox to accept " + prompt, lambda: browser.script(
                 "return !window.PopupNotifications.getNotification('password')"))
+            count = browser.script("return Services.logins.countLoginsAsync(arguments[0], '', null)", issuer)
+            print("Saved credentials for the disposable issuer:", count, flush=True)
 
     def select(username, offered, slug=None):
         print("Select saved account", username, flush=True)
         login_page()
         browser.command("POST", browser.node("#username") + "/clear", {})
-        browser.click("#username")
-        with browser.chrome():
-            open_popup = browser.script("return document.getElementById('PopupAutoComplete').state === 'open'")
-        if not open_popup:
-            browser.keys("#username", "\ue015")  # Arrow down opens native suggestions.
+        # Wait for Firefox to attach its form-fill controller after navigation.
+        def open_suggestions():
+            with browser.chrome():
+                if browser.script("return document.getElementById('PopupAutoComplete').state === 'open'"):
+                    return True
+            browser.click("#password")
+            browser.click("#username")
+            subprocess.run(["xdotool", "key", "Down"], check=True, timeout=5)
+            time.sleep(0.4)
+            with browser.chrome():
+                return browser.script("return document.getElementById('PopupAutoComplete').state === 'open'")
+
+        wait_for("Firefox to open the username suggestions", open_suggestions)
         with browser.chrome():
             def offered_row():
                 return browser.script("""

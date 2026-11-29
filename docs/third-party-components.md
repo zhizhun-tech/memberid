@@ -12,7 +12,7 @@ The toolchain includes build-only third-party material, including its Go module 
 
 ## CI and development
 
-The Firefox credential job uses the Ubuntu runner's Firefox and geckodriver installations and records their versions in the job log. Firefox and geckodriver use MPL-2.0 with the third-party notices in their distributions. NSS certutil initializes the test profile's certificate database. The job uses these tools on the runner and distributes none of them with MemberID. See [Firefox licensing](https://www.mozilla.org/about/legal/terms/firefox/), [geckodriver's license](https://github.com/mozilla/geckodriver/blob/master/LICENSE), and [NSS licensing](https://firefox-source-docs.mozilla.org/security/nss/).
+The Firefox credential job uses the Ubuntu runner's browser and driver. The November 2026 runner supplied Firefox 160.0.1 and geckodriver 0.37.1. Each run records both versions. Firefox and geckodriver use MPL-2.0 with the third-party notices in their distributions. NSS certutil initializes the test profile's certificate database. Ubuntu's xdotool sends keyboard input on the disposable X display. These CI tools remain on the runner. See [Mozilla licensing](https://www.mozilla.org/foundation/licensing/), [geckodriver's license](https://github.com/mozilla/geckodriver/blob/master/LICENSE), and [xdotool's license](https://github.com/jordansissel/xdotool/blob/master/COPYRIGHT).
 
 | Component | Exact version or revision | Terms and use |
 | --- | --- | --- |
