@@ -17,6 +17,11 @@ ISOLATION = {
 OPT_IN = {"TestConsoleBrowserFixture", "TestConsoleQueryProfile", "TestFeishuTopLevelBrowser"}
 CLAIM_PATHS = {"internal/oidcprovider/" + name + ".go" for name in ("http", "model", "storage", "refresh")}
 UPGRADE = re.compile(r"Test(?:DatabaseUpgrade|Schema[0-9]+Upgrade|InitializationRefuses)")
+RELEASE_AUTOMATION = {
+    "scripts/ci_image.py", "scripts/full_ci.py", "scripts/publish_release.py",
+    "scripts/release_version.py", "scripts/test_release.py", "scripts/test_ci.py",
+    ".github/workflows/release.yml",
+}
 
 
 def declarations(source):
@@ -80,11 +85,31 @@ def integration_tests(paths, previous):
 
 
 def select(paths, previous=None):
-    docs = all(path in {"README.md", "AGENTS.md", "CONTRIBUTING.md"} or
-               (path.startswith("docs/") and path.endswith(".md")) for path in paths)
+    previous = previous or {}
+    product = False
+    package = False
+    image = False
+    for path in paths:
+        if path in {"README.md", "AGENTS.md", "CONTRIBUTING.md"} or (path.startswith("docs/") and path.endswith(".md")):
+            continue
+        if path.startswith(".github/workflows/"):
+            # Inspect both versions: removing a build command also affects its checks.
+            file = Path(path)
+            workflow = previous.get(path, "") + "\n" + (file.read_text(encoding="utf-8") if file.is_file() else "")
+            package |= "scripts/package.sh" in workflow
+            image |= any(command in workflow for command in ("docker build", "scripts/smoke-package.sh"))
+        if path in RELEASE_AUTOMATION:
+            continue
+        if path in {"scripts/package.sh", "scripts/smoke-package.sh", "packaging/Dockerfile", "packaging/dockerignore"}:
+            image = True
+        elif path.startswith("packaging/"):
+            package = True
+        else:
+            product = True
     automation = any(path.startswith((".github/workflows/", "scripts/")) for path in paths)
-    tests = integration_tests(paths, previous or {})
-    return {"code": str(not docs).lower(), "automation": str(automation).lower(),
+    tests = integration_tests(paths, previous)
+    return {"code": str(product).lower(), "automation": str(automation).lower(),
+            "package": str(package or image).lower(), "image": str(image).lower(),
             "integration": json.dumps(tests, separators=(",", ":")) if tests else ""}
 
 
@@ -96,7 +121,7 @@ if __name__ == "__main__":
     paths, previous = [], {}
     for status, name in zip(fields[::2], fields[1::2]):
         paths.append(name)
-        if status != "A" and name.endswith("_test.go"):
+        if status != "A" and (name.endswith("_test.go") or name.startswith(".github/workflows/")):
             previous[name] = subprocess.check_output(["git", "show", base + ":" + name]).decode("utf-8")
     for key, value in select(paths, previous).items():
         print(f"{key}={value}")
