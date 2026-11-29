@@ -1,8 +1,11 @@
+import json
+from pathlib import Path
 import unittest
 from unittest.mock import patch
 
 import full_ci
 from pr_checks import select
+from run_selected_tests import verify
 
 
 class PRChecks(unittest.TestCase):
@@ -16,10 +19,41 @@ class PRChecks(unittest.TestCase):
 
     def test_targeted_regressions(self):
         changed = ["internal/identity/migrations/0032_example.sql", "internal/oidcprovider/refresh.go"]
-        pattern = select(changed)["integration"]
-        for name in ("TestSchema30UpgradePreservesOIDCRegistrations", "TestConcurrentRefreshRevokesFamily",
-                     "TestManagementOrganizationIsolationAndEligibility"):
-            self.assertRegex(name, pattern)
+        selected = json.loads(select(changed)["integration"])
+        self.assertIn("TestSchema30UpgradePreservesOIDCRegistrations", selected["internal/identity"])
+        self.assertIn("TestConcurrentRefreshRevokesFamily", selected["internal/oidcprovider"])
+        self.assertIn("TestManagementOrganizationIsolationAndEligibility", selected["internal/management"])
+
+    def test_organization_claim_changes(self):
+        changed = """cmd/memberid/configure.go docs/console.md docs/oidc.md internal/console/oidc_applications.go
+            internal/identity/oidc_client_policy.go internal/identity/oidc_clients.go
+            internal/oidcprovider/application_launch_integration_test.go internal/oidcprovider/dingtalk_integration_test.go
+            internal/oidcprovider/http.go internal/oidcprovider/http_integration_test.go internal/oidcprovider/model.go
+            internal/oidcprovider/oidc_applications_integration_test.go internal/oidcprovider/organization_claim_integration_test.go
+            internal/oidcprovider/storage.go web/src/OIDCApplications.tsx""".split()
+        for paths in (changed, ["internal/oidcprovider/storage.go"], ["internal/oidcprovider/refresh.go"]):
+            result = json.loads(select(paths)["integration"])
+            self.assertIn("TestMemberTokenOrganization", result["internal/oidcprovider"])
+
+    def test_changed_test_and_shared_helper(self):
+        path = "internal/oidcprovider/http_integration_test.go"
+        current = Path(path).read_text(encoding="utf-8")
+        for before, expected in ((current.replace("TestFactorSubjectAndAuthenticationAge(", "TestOldName("),
+                                  "TestFactorSubjectAndAuthenticationAge"),
+                                 (current.replace("func newFixture(", "func oldFixture("),
+                                  "TestMemberTokenOrganization")):
+            tests = json.loads(select([path], {path: before})["integration"])["internal/oidcprovider"]
+            self.assertIn(expected, tests)
+            self.assertNotIn("TestConsoleBrowserFixture", tests)
+
+    def test_expected_results_require_named_pass_in_correct_package(self):
+        selection = {"internal/example": ["TestSelected"]}
+        event = {"Package": "github.com/zhizhun-tech/memberid/internal/example", "Test": "TestSelected",
+                 "Action": "pass"}
+        verify(selection, [json.dumps(event)])
+        for changes in ({"Action": "skip"}, {"Action": "fail"}, {"Test": "TestOther"}, {"Package": "other"}):
+            with self.assertRaisesRegex(ValueError, "TestSelected"):
+                verify(selection, [json.dumps(event | changes)])
 
 
 class FullValidation(unittest.TestCase):

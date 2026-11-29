@@ -46,7 +46,7 @@ jobs:
       - name: Test affected database behavior
         if: steps.scope.outputs.integration != ''
         env:
-          MEMBERID_TEST_PATTERN: ${{ steps.scope.outputs.integration }}
+          MEMBERID_TEST_SELECTION: ${{ steps.scope.outputs.integration }}
         run: sh scripts/test-integration.sh
 
   security:
