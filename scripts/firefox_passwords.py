@@ -78,7 +78,7 @@ def launch(profile):
     try:
         wait_for("geckodriver", ready)
         options = {"args": ["-profile", str(profile)], "prefs": {
-            "signon.rememberSignons": True, "signon.autofillForms": False, "identity.fxaccounts.enabled": False,
+            "signon.rememberSignons": True, "browser.formfill.enable": True, "identity.fxaccounts.enabled": False,
             "network.dns.localDomains": "passwords.localhost",
         }}
         session = browser.command("POST", "/session", {"capabilities": {"alwaysMatch": {
@@ -109,10 +109,12 @@ def exercise(browser, stage, issuer, accounts):
     def enter(username, slug, prompt, scoped=False):
         print("Enter and capture", username, prompt, flush=True)
         login_page("/login/" + slug if scoped else "/login")
+        browser.command("POST", browser.node("#username") + "/clear", {})
         browser.keys("#username", username.split("@")[0] if scoped else username)
         browser.keys("#username", "\ue004")  # Tab completes the visible scoped username.
         if not browser.script("return document.querySelector('#username').value === arguments[0]", username):
             raise RuntimeError("Qualified username mismatch")
+        browser.command("POST", browser.node("#password") + "/clear", {})
         browser.keys("#password", accounts[slug]["password"])
         browser.click("button[value=password]")
         identity(slug)
@@ -133,23 +135,33 @@ def exercise(browser, stage, issuer, accounts):
     def select(username, offered, slug=None):
         print("Select saved account", username, flush=True)
         login_page()
+        browser.command("POST", browser.node("#username") + "/clear", {})
         browser.click("#username")
-        browser.keys("#username", "\ue015")  # Arrow down opens native suggestions.
+        with browser.chrome():
+            open_popup = browser.script("return document.getElementById('PopupAutoComplete').state === 'open'")
+        if not open_popup:
+            browser.keys("#username", "\ue015")  # Arrow down opens native suggestions.
         with browser.chrome():
             def offered_row():
                 return browser.script("""
                     const popup = document.getElementById('PopupAutoComplete');
                     if (popup?.state !== 'open') return null;
-                    const rows = Array.from(popup.querySelectorAll('richlistitem')).filter(r => !r.collapsed);
-                    function matches(row, user) {
-                        const item = row.querySelector('autocomplete-row-item');
-                        return [item?.label, row.getAttribute('ac-value'), row.getAttribute('ac-label'),
-                                row.textContent].some(text => text?.includes(user));
-                    }
-                    if (!arguments[1].every(user => rows.some(row => matches(row, user)))) return null;
-                    return rows.find(row => matches(row, arguments[0]));
+                    const labels = Array.from({length: popup.matchCount},
+                        (_, i) => popup.mInput.controller.getLabelAt(i));
+                    if (!arguments[1].every(user => labels.includes(user))) return null;
+                    return popup.richlistbox.children[labels.indexOf(arguments[0])];
                 """, username, offered)
-            row = wait_for("native saved-account suggestions " + ", ".join(offered), offered_row)
+            try:
+                row = wait_for("native saved-account suggestions " + ", ".join(offered), offered_row)
+            except RuntimeError:
+                state = browser.script("""
+                    const p = document.getElementById('PopupAutoComplete');
+                    return {state: p.state, rows: p.matchCount,
+                        offered: arguments[0].filter(user => Array.from({length: p.matchCount},
+                            (_, i) => p.mInput.controller.getLabelAt(i)).includes(user))};
+                """, offered)
+                print("Native suggestion menu", state, flush=True)
+                raise
             browser.command("POST", "/element/" + row["element-6066-11e4-a52e-4f735466cecf"] + "/click", {})
         wait_for("Firefox to fill the selected account", lambda: browser.script("""
             return document.querySelector('#username').value === arguments[0] &&
