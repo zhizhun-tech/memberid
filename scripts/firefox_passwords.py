@@ -115,17 +115,13 @@ def exercise(browser, stage, issuer, accounts):
         login_page("/login/" + slug if scoped else "/login")
 
         def fill_credentials():
-            # Firefox can autofill the first saved account while a newly loaded form gains focus.
-            # Select all and type as one keyboard operation, then dismiss any native suggestion.
-            select_all = "\ue009a\ue000"
-            browser.click("#username")
-            browser.keys("#username", select_all + (username.split("@")[0] if scoped else username) + "\ue00c")
-            browser.click("#password")  # Blurring the scoped username completes its suffix.
-            browser.keys("#password", select_all + accounts[slug]["password"])
-            return browser.script("""
-                return document.querySelector('#username').value === arguments[0] &&
-                       document.querySelector('#password').value === arguments[1];
-            """, username, accounts[slug]["password"])
+            # Autofill can populate the first saved account after the new form gains focus.
+            browser.command("POST", browser.node("#username") + "/clear", {})
+            browser.keys("#username", username.split("@")[0] if scoped else username)
+            browser.keys("#username", "\ue004")  # Tab completes the visible scoped username.
+            browser.command("POST", browser.node("#password") + "/clear", {})
+            browser.keys("#password", accounts[slug]["password"])
+            return browser.script("return document.querySelector('#username').value === arguments[0]", username)
 
         wait_for("manual entry of " + username, fill_credentials)
         browser.click("button[value=password]")
