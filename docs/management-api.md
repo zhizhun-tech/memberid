@@ -159,3 +159,7 @@ First acceptance commits both identities, the binding, the key and the receipt t
 2. Fetch each receipt by its known organization ID. Match the original organization, Member, binding and factor IDs before recording success. Resolve any mismatched or ambiguous result with the operator before issuing a new request.
 3. For a confirmed 404 after draining the old writers, verify the intended resources were not separately provisioned. Submit the new contract once with a persisted key. Retain both the key and the returned identity IDs. Resume writers with the new contract.
 4. If recovering the source database and executable, reconcile acceptances after the backup against the restored installation before allowing either generation of caller to write.
+
+## Ordinary Member OIDC applications
+
+Use `/v1/organizations/{organizationId}/oidc-applications/{clientId}` with the private management credential. On the owner path, `GET /audience` returns `clientId`, `ownerOrganizationId`, `audience` and `revision`. `PUT /audience` accepts `{"audience":"enrollable","expectedRevision":1}`; `ownerOnly` withdraws all external enrollments and grants. `PUT /status` accepts `enabled` and `expectedRevision` to change global registration status. A stale revision returns 409. On the consumer organization path, `PUT /enablement` accepts `{"enabled":true}` to enroll or `{"enabled":false}` to withdraw. The console applies the same operations using its organization administrator session and CSRF checks.

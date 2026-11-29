@@ -82,13 +82,13 @@ function applicationUseLabel(app: ApplicationUse) {
   if (!app.enabled) return "应用已全局停用"
   switch (app.use) {
     case "included":
-      return "注册策略已允许"
+      return "clientId" in app ? "本组织拥有" : "注册策略已允许"
     case "enabled":
-      return "本组织已启用"
+      return "clientId" in app ? "已接入" : "本组织已启用"
     case "withdrawn":
-      return "本组织已停止使用"
+      return "clientId" in app ? "已解除接入" : "本组织已停止使用"
     case "available":
-      return "本组织尚未启用"
+      return "clientId" in app ? "尚未接入" : "本组织尚未启用"
   }
 }
 
@@ -113,6 +113,7 @@ export function ApplicationUses({
   const [pending, setPending] = useState(false)
   const [error, setError] = useState("")
   const withdrawing = preview?.use === "enabled"
+  const enrollmentAction = withdrawing ? "解除接入" : "接入应用"
   async function change(app: ApplicationUse) {
     setPending(true)
     setError("")
@@ -232,7 +233,11 @@ export function ApplicationUses({
               setError("")
             }}
           >
-            {withdrawing ? "停止使用" : "为本组织启用"}
+            {view === "oidc-applications"
+              ? enrollmentAction
+              : withdrawing
+                ? "停止使用"
+                : "为本组织启用"}
           </Button>
         </CardFooter>
       )}
@@ -245,7 +250,11 @@ export function ApplicationUses({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {withdrawing ? "停止使用应用" : "为本组织启用应用"}
+              {view === "oidc-applications"
+                ? enrollmentAction
+                : withdrawing
+                  ? "停止使用应用"
+                  : "为本组织启用应用"}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {withdrawing
@@ -275,9 +284,11 @@ export function ApplicationUses({
             >
               {pending
                 ? "正在处理…"
-                : withdrawing
-                  ? "确认停止使用"
-                  : "确认启用"}
+                : view === "oidc-applications"
+                  ? enrollmentAction
+                  : withdrawing
+                    ? "确认停止使用"
+                    : "确认启用"}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -947,7 +947,7 @@ test(
       async () => {
         const oldExecutable = executable;
         // Each request uses a fresh management process against the selected installation.
-        async function management(route, body) {
+        async function withManagement(run) {
           const probe = net.createServer();
           await new Promise((resolve) => probe.listen(0, "127.0.0.1", resolve));
           const address = "127.0.0.1:" + probe.address().port;
@@ -991,13 +991,17 @@ test(
               await sleep(50);
             }
             assert.ok(ready, "private management process ready");
-            const response = await fetch("http://" + address + route, {
-              headers,
-              method: body ? "POST" : "GET",
-              body: body && JSON.stringify(body),
-            });
-            assert.equal(response.status, 200);
-            return response.json();
+            return await run(
+              async (route, body, method = body ? "POST" : "GET") => {
+                const response = await fetch("http://" + address + route, {
+                  headers,
+                  method,
+                  body: body && JSON.stringify(body),
+                });
+                assert.equal(response.status, 200);
+                return response.json();
+              },
+            );
           } finally {
             if (
               processHandle.exitCode === null &&
@@ -1007,6 +1011,8 @@ test(
             await exited;
           }
         }
+        const management = (route, body) =>
+          withManagement((request) => request(route, body));
         const factorID = organization.id.replace("org_", "af_");
         pg(
           `INSERT INTO authentication_factors(id,type,namespace,subject) VALUES('${factorID}','phone','phone:e164','+8619900000001')`,
@@ -1084,8 +1090,18 @@ test(
         async function authorizeClient(clientID) {
           authorization.searchParams.set("client_id", clientID);
           const start = await browser(authorization);
-          const page = await browser(new URL(start.headers.location, issuer));
-          const completed = await browser(`${issuer}/login`, {
+          let page = await browser(new URL(start.headers.location, issuer));
+          if (page.status === 303) {
+            const scoped = new URL(page.headers.location, issuer);
+            assert.equal(scoped.origin, issuer);
+            page = await browser(scoped);
+          }
+          assert.equal(page.status, 200);
+          const action = page.body.match(
+            /<form method="post" action="(\/login(?:\/[a-zA-Z0-9_-]+)?)"/,
+          )?.[1];
+          assert.ok(action);
+          const completed = await browser(new URL(action, issuer), {
             request: hidden(page.body, "request"),
             csrf: hidden(page.body, "csrf"),
             action: "continue",
@@ -1165,8 +1181,8 @@ test(
         ];
         const upgraded = JSON.parse(cli(...upgradeArgs));
         assert.equal(upgraded.upgraded, true);
-        assert.equal(upgraded.currentVersion, 38);
-        t.diagnostic("upgrade rehearsal: schema 38 committed");
+        assert.equal(upgraded.currentVersion, 39);
+        t.diagnostic("upgrade rehearsal: schema 39 committed");
         const { organizationId: systemID } = JSON.parse(
           cli("setup", "identities"),
         );
@@ -1198,8 +1214,6 @@ test(
           "owner-fixture",
           "--owner-organization",
           organization.id,
-          "--organization",
-          organization.id,
           "--redirect",
           `${spOrigin}/oidc-callback`,
         );
@@ -1220,7 +1234,9 @@ test(
         );
         cli("database", "backup-check", "--backup-directory", recovery);
         assert.throws(() => command(oldExecutable, ["database", "check"], env));
-        pg(`INSERT INTO organization_login_slugs(organization_id,slug) VALUES ('${organization.id}','example-team')`);
+        pg(
+          `INSERT INTO organization_login_slugs(organization_id,slug) VALUES ('${organization.id}','example-team')`,
+        );
         await startProvider();
         const alias = await browser(`${issuer}/login/example-team`);
         assert.equal(alias.status, 303);
@@ -1251,9 +1267,38 @@ test(
         );
         assert.equal(
           (await refresh(tokens.refresh_token, newAuth)).status,
+          401,
+        );
+        assert.equal((await exchange(pendingCode, newAuth)).status, 401);
+        const ownerPath = `/v1/organizations/${systemID}/oidc-applications/${clientID}`;
+        await withManagement(async (request) => {
+          const policy = await request(ownerPath + "/audience");
+          assert.equal(policy.audience, "ownerOnly");
+          const reviewed = await request(
+            ownerPath + "/audience",
+            { audience: "enrollable", expectedRevision: policy.revision },
+            "PUT",
+          );
+          await request(
+            ownerPath + "/status",
+            { enabled: true, expectedRevision: reviewed.revision },
+            "PUT",
+          );
+          await request(
+            `/v1/organizations/${organization.id}/oidc-applications/${clientID}/enablement`,
+            { enabled: true },
+            "PUT",
+          );
+        });
+        assert.equal((await exchange(pendingCode, newAuth)).status, 400);
+        assert.equal(
+          (await refresh(tokens.refresh_token, newAuth)).status,
           400,
         );
-        assert.equal((await exchange(pendingCode, newAuth)).status, 400);
+        authorization.searchParams.set(
+          "memberid_organization",
+          organization.id,
+        );
         const fresh = await exchange(await authorizeClient(clientID), newAuth);
         assert.equal(fresh.status, 200);
         const freshTokens = JSON.parse(fresh.body);
@@ -1405,7 +1450,9 @@ test(
             cli("organization", "create", "--name", label),
           );
           if (loginName)
-            pg(`INSERT INTO organization_login_slugs(organization_id,slug) VALUES ('${org.id}','${loginName}')`);
+            pg(
+              `INSERT INTO organization_login_slugs(organization_id,slug) VALUES ('${org.id}','${loginName}')`,
+            );
           const actor = JSON.parse(
             cli("member", "create", "--organization", org.id, "--name", label),
           );

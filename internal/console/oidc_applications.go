@@ -28,7 +28,7 @@ func (s *Service) registerOIDCApplicationRoutes(installation *config.Loaded) {
 	create := func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			DisplayName            string   `json:"displayName"`
-			OrganizationID         string   `json:"organizationId"`
+			Audience               string   `json:"audience"`
 			RedirectURIs           []string `json:"redirectUris"`
 			PostLogoutRedirectURIs []string `json:"postLogoutRedirectUris"`
 			AccountReturnURIs      []string `json:"accountReturnUris"`
@@ -43,7 +43,7 @@ func (s *Service) registerOIDCApplicationRoutes(installation *config.Loaded) {
 		secret := config.RandomSecret()
 		value, err := s.management.CreateOIDCApplication(r.Context(), r.Context().Value(sessionKey{}).(session).principal(), r.PathValue("organizationId"),
 			identity.OIDCApplication{
-				DisplayName: input.DisplayName, OrganizationID: input.OrganizationID,
+				DisplayName: input.DisplayName, Audience: input.Audience,
 				RedirectURIs: input.RedirectURIs, PostLogoutRedirectURIs: input.PostLogoutRedirectURIs, Refresh: input.Refresh,
 				AccountReturnURIs: input.AccountReturnURIs, Preauthorized: input.Preauthorized,
 				EvidenceScope: input.EvidenceScope, EvidenceAudience: input.EvidenceAudience,
@@ -82,7 +82,14 @@ func (s *Service) registerOIDCApplicationRoutes(installation *config.Loaded) {
 	}
 	s.routes.HandleFunc("GET "+uses, readUses)
 	s.routes.HandleFunc("GET "+uses+"/{clientId}", readUses)
-	s.routes.HandleFunc("PUT "+scopedCollection+"/{clientId}/publication", sharingHandler("clientId", s.management.SetOIDCPublication))
+	s.routes.HandleFunc("PUT "+scopedCollection+"/{clientId}/audience", func(w http.ResponseWriter, r *http.Request) {
+		var input management.OIDCAudienceInput
+		if !management.DecodeRequest(w, r, &input) {
+			return
+		}
+		value, err := s.management.SetOIDCAudience(r.Context(), r.Context().Value(sessionKey{}).(session).principal(), r.PathValue("organizationId"), r.PathValue("clientId"), input.Audience, input.ExpectedRevision)
+		respond(w, oidcApplicationResult{Application: value}, err)
+	})
 	s.routes.HandleFunc("PUT "+scopedCollection+"/{clientId}/enablement", sharingHandler("clientId", s.management.SetOIDCEnablement))
 	for _, path := range []string{collection, scopedCollection} {
 		item := path + "/{clientId}"

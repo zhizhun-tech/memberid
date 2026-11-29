@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/authevent"
-	"github.com/zhizhun-tech/memberid/internal/config"
 )
 
 func enableAuthenticationEvents(t *testing.T, f *fixture) *authevent.Recorder {
@@ -54,13 +53,15 @@ func TestSMSLoginEventCorrelationAndUnknownIdentity(t *testing.T) {
 		t.Run(map[bool]string{true: "registered organization", false: "shared login"}[restricted], func(t *testing.T) {
 			f := newFixture(t)
 			if !restricted {
-				for _, id := range []string{"example-web", "second-web"} {
-					f.updateClient(id, func(c *config.Client) { c.OrganizationID = "" })
-				}
+				f.shareExampleApplication(true)
 			}
-			registered, _ := f.service.storage.client(t.Context(), "example-web")
+
 			recorder := enableAuthenticationEvents(t, f)
 			page, _ := f.loginPage("example-web", "openid")
+			expectedOrganization := ""
+			if restricted {
+				expectedOrganization = f.member.OrganizationID
+			}
 			f.status(f.submit(page.body, "send", url.Values{"phone": {"not-a-number"}}), 200)
 			f.status(f.submit(page.body, "send", url.Values{"phone": {"19900000001"}}), 200)
 			recorder.Close(time.Second)
@@ -72,7 +73,7 @@ func TestSMSLoginEventCorrelationAndUnknownIdentity(t *testing.T) {
 				t.Fatal("invalid correlation", events)
 			}
 			for _, event := range events {
-				if event.MemberID != "" || event.FactorID != "" || event.Actor.Kind != "" || event.OrganizationID != registered.registration.OrganizationID || event.ClientID != "example-web" || event.Purpose != "login" {
+				if event.MemberID != "" || event.FactorID != "" || event.Actor.Kind != "" || event.OrganizationID != expectedOrganization || event.ClientID != "example-web" || event.Purpose != "login" {
 					t.Fatal("inferred identity", event)
 				}
 			}

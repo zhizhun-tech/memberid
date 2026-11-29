@@ -23,13 +23,10 @@ func (service *ManagementService) OIDCApplicationUses(ctx context.Context, princ
 	if err := service.store.authorizeManagementRead(ctx, principal, organizationOIDCClientsResource.require(actionList, organizationID)); err != nil {
 		return nil, err
 	}
-	// Preserve operator-managed unrestricted and single-organization admission in
-	// the used directory. Only published apps can acquire an explicit enablement.
 	rows, err := service.store.pool.Query(ctx, `WITH uses AS (
 		SELECT c.client_id, c.display_name, o.id, o.name, c.enabled,
 			CASE WHEN e.client_id IS NOT NULL THEN 'enabled'
-				WHEN c.published AND c.owner_organization_id=$1 THEN 'included'
-				WHEN NOT c.published AND COALESCE(NULLIF(c.registration->>'organizationId',''),$1)=$1 THEN 'included'
+				WHEN c.owner_organization_id=$1 OR c.system THEN 'included'
 				WHEN c.published AND $2<>'' AND (
 					SELECT m.changes->>'enabled' FROM management_events m
 					WHERE m.organization_id=$1 AND m.action='oidc.application.enablement.update'

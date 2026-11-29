@@ -60,6 +60,11 @@ func TestConfigurationCommands(t *testing.T) {
 	if err != nil || loaded.Client.SecretSHA256 != config.SecretHash(next["client_secret"]) || !loaded.Client.Refresh || loaded.Client.SubjectKind != "member" {
 		t.Fatal("rotation changed client policy or failed")
 	}
+	execute("client", "set-audience", "--directory", directory, "--id", first["client_id"], "--expected-revision", "2", "--audience", "enrollable")
+	var app identity.OIDCApplication
+	if json.Unmarshal(stdout.Bytes(), &app) != nil || app.Audience != identity.OIDCEnrollable || app.OwnerOrganizationID != store.SystemOrganizationID() {
+		t.Fatal("audience change not returned")
+	}
 	execute("config", "check", "--directory", directory)
 	if strings.Contains(stdout.String(), next["client_secret"]) {
 		t.Fatal("validation leaked client credential")

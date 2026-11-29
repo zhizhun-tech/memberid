@@ -90,13 +90,20 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		}
 		return json.NewEncoder(stdout).Encode(map[string]any{"valid": true, "issuer": loaded.Issuer, "keyId": loaded.KeyID, "phoneEnabled": phone != nil})
 	case "client":
-		if args[1] != "add" && args[1] != "rotate-secret" {
+		if args[1] != "add" && args[1] != "rotate-secret" && args[1] != "set-audience" {
 			return errors.New("unknown client operation")
 		}
 		var client identity.OIDCClient
 		var system bool
-		var displayName, ownerOrganizationID string
-		if args[1] == "rotate-secret" {
+		var displayName, ownerOrganizationID, audience string
+		var expectedRevision int64
+		if args[1] != "rotate-secret" {
+			flags.StringVar(&audience, "audience", "", "ordinary Member application audience: ownerOnly or enrollable")
+		}
+		if args[1] == "set-audience" {
+			flags.Int64Var(&expectedRevision, "expected-revision", 0, "current registration revision")
+		}
+		if args[1] != "add" {
 			flags.StringVar(&client.ID, "id", "", "assigned client identifier")
 		}
 		var redirects, logouts, accountReturns repeatedFlag
@@ -107,7 +114,6 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 			flags.Var(&redirects, "redirect", "exact callback URL; repeat for multiple URLs")
 			flags.Var(&logouts, "post-logout-redirect", "exact post-logout URL")
 			flags.Var(&accountReturns, "account-return", "exact account-management return URL")
-			flags.StringVar(&client.OrganizationID, "organization", "", "restrict login to one organization")
 			flags.StringVar(&client.SubjectKind, "subject", "member", "member, or explicitly authorized factor identity")
 			flags.StringVar(&client.EvidenceScope, "evidence-scope", "", "custom scope releasing identity evidence")
 			flags.StringVar(&client.EvidenceAudience, "evidence-audience", "", "fixed resource audience for identity evidence")
@@ -120,7 +126,7 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 			}
 			return err
 		}
-		if *directory == "" || (args[1] == "rotate-secret" && client.ID == "") || flags.NArg() != 0 {
+		if *directory == "" || (args[1] != "add" && client.ID == "") || flags.NArg() != 0 {
 			return errors.New("provide --directory and, for rotate-secret, --id; positional arguments are not accepted")
 		}
 		secret := config.RandomSecret()
@@ -136,13 +142,28 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		}
 		defer store.Close()
 		principal := identity.OperatorPrincipal()
+		if args[1] == "set-audience" {
+			reg, err := store.OIDCClient(ctx, client.ID)
+			if err != nil {
+				return err
+			}
+			service := identity.NewManagementService(store, nil, nil, 0)
+			app, err := service.SetOIDCAudience(ctx, principal, reg.OwnerOrganizationID, client.ID, audience, expectedRevision)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(stdout).Encode(app)
+		}
 		if args[1] == "add" {
+			if audience != "" && ((audience != identity.OIDCOwnerOnly && audience != identity.OIDCEnrollable) || system || client.SubjectKind != "member") {
+				return errors.New("invalid audience for this client")
+			}
 			if ownerOrganizationID == "" {
 				ownerOrganizationID = store.SystemOrganizationID()
 			}
 			var application identity.OIDCApplication
 			application, err = store.CreateOIDCClient(ctx, principal, identity.OIDCClientRegistration{
-				Client: client, DisplayName: displayName, System: system, OwnerOrganizationID: ownerOrganizationID,
+				Client: client, DisplayName: displayName, System: system, OwnerOrganizationID: ownerOrganizationID, Published: audience == identity.OIDCEnrollable,
 			}, installation.AllowLoopbackHTTP)
 			client.ID = application.ClientID
 		} else {

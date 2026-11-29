@@ -23,7 +23,7 @@ func requireAuthorizationError(t *testing.T, response reply, kind string) {
 func TestMemberLoginHintRequiresCurrentBindingAndClientPolicy(t *testing.T) {
 	f := newFixture(t)
 	original := f.tokens()
-	f.updateClient("example-web", func(c *config.Client) { c.OrganizationID = "" })
+	f.shareExampleApplication(true)
 	f.updateClient("example-web", func(c *config.Client) { c.Preauthorized = true })
 	extra := url.Values{"prompt": {"none"}, "login_hint": {f.otherMember.ID}}
 	r, verifier := f.authorization("example-web", "openid", extra)
@@ -41,13 +41,13 @@ func TestMemberLoginHintRequiresCurrentBindingAndClientPolicy(t *testing.T) {
 	}
 	for _, condition := range []string{"client restriction", "missing binding", "subject hint conflict", "missing authentication"} {
 		t.Run(condition, func(t *testing.T) {
-			f.updateClient("example-web", func(c *config.Client) { c.OrganizationID = "" })
+			f.shareExampleApplication(true)
 			extra.Del("id_token_hint")
 			extra.Set("login_hint", f.otherMember.ID)
 			want := "interaction_required"
 			switch condition {
 			case "client restriction":
-				f.updateClient("example-web", func(c *config.Client) { c.OrganizationID = f.member.OrganizationID })
+				f.shareExampleApplication(false)
 			case "missing binding":
 				id, _ := identity.NewID(identity.MemberKind)
 				extra.Set("login_hint", id)

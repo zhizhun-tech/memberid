@@ -218,7 +218,9 @@ func TestSchema30UpgradePreservesOIDCRegistrations(t *testing.T) {
 		SecretSHA256: strings.Repeat("a", 64), RedirectURIs: []string{"https://app.example.test/callback"}}
 	protected := restricted
 	protected.ID, protected.OrganizationID = "console", ""
-	for _, client := range []OIDCClient{restricted, protected} {
+	unrestricted := protected
+	unrestricted.ID = "open"
+	for _, client := range []OIDCClient{restricted, protected, unrestricted} {
 		if _, err := conn.Exec(ctx, "INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration) VALUES($1,$1,true,$2,7,$3)",
 			client.ID, client.ID == protected.ID, client); err != nil {
 			t.Fatal(err)
@@ -244,16 +246,21 @@ func TestSchema30UpgradePreservesOIDCRegistrations(t *testing.T) {
 	if id, err := store.LoginOrganizationIDBySlug(ctx, "existing-team"); err != nil || id != org {
 		t.Fatal("existing organization login name changed on upgrade", err)
 	}
-	for _, client := range []OIDCClient{restricted, protected} {
+	for _, client := range []OIDCClient{restricted, protected, unrestricted} {
 		oldID := client.ID
 		for _, row := range plan {
 			if row.OldID == oldID {
 				client.ID = row.NewID
 			}
 		}
+		expectedRevision := int64(7)
+		if oldID == restricted.ID || oldID == unrestricted.ID {
+			client.OrganizationID = store.SystemOrganizationID()
+			expectedRevision++
+		}
 		got, err := store.OIDCClient(ctx, client.ID)
-		if err != nil || got.OwnerOrganizationID != store.SystemOrganizationID() || !got.Enabled || got.DisplayName != oldID ||
-			got.System != (oldID == protected.ID) || got.Revision != 7 || !reflect.DeepEqual(got.Client, client) {
+		if err != nil || got.OwnerOrganizationID != store.SystemOrganizationID() || got.Enabled != (oldID != restricted.ID) || got.Published != (oldID == unrestricted.ID) || got.DisplayName != oldID ||
+			got.System != (oldID == protected.ID) || got.Revision != expectedRevision || !reflect.DeepEqual(got.Client, client) {
 			t.Fatalf("upgrade did not preserve %s registration and assign platform ownership: %v", client.ID, err)
 		}
 	}

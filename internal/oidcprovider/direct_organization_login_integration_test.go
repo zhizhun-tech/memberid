@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
@@ -45,7 +44,7 @@ func TestOrganizationLoginLookupErrors(t *testing.T) {
 	f := newFixture(t)
 	page := f.openDirectLogin("/login")
 	// An application request also exercises the stored transaction path.
-	f.updateClient("example-web", func(client *config.Client) { client.OrganizationID = "" })
+	f.shareExampleApplication(true)
 	started, _ := f.authorization("example-web", "openid", nil)
 	f.status(started, http.StatusFound)
 	location, err := url.Parse(started.header.Get("Location"))

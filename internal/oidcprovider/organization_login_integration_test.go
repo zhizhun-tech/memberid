@@ -14,7 +14,7 @@ import (
 
 func TestOrganizationFirstLoginBindsMethodsAndMembers(t *testing.T) {
 	f := newFixture(t)
-	f.updateClient("example-web", func(c *config.Client) { c.OrganizationID = "" })
+	f.shareExampleApplication(true)
 	password, err := f.store.SetMemberPassword(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, "example")
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +72,7 @@ func TestOrganizationFirstLoginBindsMethodsAndMembers(t *testing.T) {
 
 func TestCommonQualifiedPasswordLogin(t *testing.T) {
 	f := newFixture(t)
-	f.updateClient("example-web", func(c *config.Client) { c.OrganizationID = "" })
+	f.shareExampleApplication(true)
 	ctx, op := t.Context(), identity.OperatorPrincipal()
 	for _, member := range []identity.Member{f.member, f.otherMember} {
 		password, err := f.store.SetMemberPassword(ctx, op, member.OrganizationID, member.ID, "casey")

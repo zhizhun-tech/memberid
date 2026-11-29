@@ -32,32 +32,20 @@ func (service *ManagementService) changeOIDCSharing(ctx context.Context, princip
 	})
 }
 
-func (service *ManagementService) SetOIDCPublication(ctx context.Context, principal Principal, ownerID, clientID string, enabled bool) error {
-	return service.changeOIDCSharing(ctx, principal, ownerID, clientID, "publication.update", enabled, func(tx pgx.Tx, app OIDCClientRegistration) (bool, error) {
-		if app.OwnerOrganizationID != ownerID {
-			return false, ErrNotFound
-		}
-		if app.System || app.Client.SubjectKind != "member" || app.Client.OrganizationID != ownerID {
-			return false, ErrForbidden
-		}
-		if enabled == app.Published {
-			return false, nil
-		}
-		if enabled && !app.Enabled {
-			return false, ErrConflict
-		}
-		if _, err := tx.Exec(ctx, "UPDATE oidc_clients SET published=$2,revision=revision+1 WHERE client_id=$1", clientID, enabled); err != nil {
-			return false, err
-		}
-		if !enabled {
-			if _, err := tx.Exec(ctx, "DELETE FROM oidc_application_enablements WHERE client_id=$1", clientID); err != nil {
-				return false, err
-			}
-			if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND data->>'organizationId' <> $2 AND revoked_at IS NULL", clientID, ownerID); err != nil {
-				return false, err
-			}
-		}
-		return true, nil
+func withdrawExternalOrganizations(ctx context.Context, tx pgx.Tx, clientID, ownerID string) error {
+	if _, err := tx.Exec(ctx, "DELETE FROM oidc_application_enablements WHERE client_id=$1", clientID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND data->>'organizationId' <> $2 AND revoked_at IS NULL", clientID, ownerID)
+	return err
+}
+
+func (service *ManagementService) SetOIDCAudience(ctx context.Context, principal Principal, ownerID, clientID, audience string, revision int64) (OIDCApplication, error) {
+	if revision < 1 {
+		return OIDCApplication{}, ErrInvalid
+	}
+	return service.store.changeOIDCClient(ctx, principal, ownerID, clientID, revision, actionUpdate, func(app *OIDCClientRegistration) (bool, error) {
+		return false, app.setAudience(audience)
 	})
 }
 

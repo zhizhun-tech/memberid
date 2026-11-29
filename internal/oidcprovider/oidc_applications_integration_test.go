@@ -36,7 +36,7 @@ func TestManageOIDCApplicationWithoutRestart(t *testing.T) {
 	const base = "/api/oidc-applications"
 	consoleJSON(t, f, server, "PATCH", base+"/"+f.consoleID, csrf, `{"expectedRevision":1,"enabled":false}`, 403)
 	consoleJSON(t, f, server, "POST", base+"/"+f.consoleID+"/rotate-secret", csrf, `{"expectedRevision":1}`, 403)
-	payload := fmt.Sprintf(`{"displayName":"Managed application","organizationId":%q,"redirectUris":[%q],"refresh":true}`, f.member.OrganizationID, callback)
+	payload := fmt.Sprintf(`{"displayName":"Managed application","audience":"enrollable","redirectUris":[%q],"refresh":true}`, callback)
 	consoleJSON(t, f, server, "POST", base, "bad-csrf", payload, 403)
 	created := consoleJSON(t, f, server, "POST", base, csrf, payload, 200)
 	platformOwned := created["application"].(map[string]any)
@@ -44,8 +44,12 @@ func TestManageOIDCApplicationWithoutRestart(t *testing.T) {
 		t.Fatal("registration returned the retired organization scope toggle")
 	}
 	managed := platformOwned["clientId"].(string)
-	if platformOwned["ownerOrganizationId"] != f.store.SystemOrganizationID() || platformOwned["organizationId"] != f.member.OrganizationID {
+	if platformOwned["ownerOrganizationId"] != f.store.SystemOrganizationID() || platformOwned["audience"] != "enrollable" {
 		t.Fatal("wrong owner or login organization in console registration")
+	}
+	service := identity.NewManagementService(f.store, nil, nil, 0)
+	if err := service.SetOIDCEnablement(ctx, operator, f.member.OrganizationID, managed, true); err != nil {
+		t.Fatal(err)
 	}
 	ownedClient := identity.OIDCClientRegistration{
 		DisplayName: "Organization-owned application", OwnerOrganizationID: f.member.OrganizationID,
@@ -61,7 +65,7 @@ func TestManageOIDCApplicationWithoutRestart(t *testing.T) {
 	for _, item := range directory["items"].([]any) {
 		app := item.(map[string]any)
 		if app["clientId"] == owned.ClientID {
-			foundOwner = app["ownerOrganizationId"] == f.member.OrganizationID && app["organizationId"] == f.member.OrganizationID
+			foundOwner = app["ownerOrganizationId"] == f.member.OrganizationID && app["audience"] == "ownerOnly"
 		}
 	}
 	if !foundOwner {
@@ -75,7 +79,16 @@ func TestManageOIDCApplicationWithoutRestart(t *testing.T) {
 		if expected == "" && len(items) == 0 {
 			return
 		}
-		if len(items) != 1 || items[0].(map[string]any)["clientId"] != expected {
+		for _, item := range items {
+			id := item.(map[string]any)["clientId"]
+			if id == expected {
+				return
+			}
+			if id == managed || id == owned.ClientID {
+				t.Fatal("foreign registration in owner directory", id)
+			}
+		}
+		if expected != "" {
 			t.Fatal("unexpected owner-scoped directory", path, items)
 		}
 	}
@@ -83,7 +96,7 @@ func TestManageOIDCApplicationWithoutRestart(t *testing.T) {
 	checkDirectory(foreignDirectory, "")
 	changed := consoleJSON(t, f, server, "PATCH", base+"/"+owned.ClientID, csrf,
 		fmt.Sprintf(`{"expectedRevision":1,"displayName":"Organization-owned application","redirectUris":[%q]}`, callback), 200)["application"].(map[string]any)
-	if changed["ownerOrganizationId"] != f.member.OrganizationID || changed["organizationId"] != nil {
+	if changed["ownerOrganizationId"] != f.member.OrganizationID || changed["audience"] != "ownerOnly" {
 		t.Fatal("editing the login scope changed the owner")
 	}
 	firstSecret := created["clientSecret"].(string)
@@ -139,7 +152,7 @@ func TestManageOIDCApplicationWithoutRestart(t *testing.T) {
 	consoleLogin(t, f, server, f.member.ID)
 	csrf = consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
 	checkDirectory(ownerDirectory, owned.ClientID)
-	consoleJSON(t, f, server, "POST", ownerDirectory+"/"+owned.ClientID+"/rotate-secret", csrf, `{"expectedRevision":2}`, 403)
+	consoleJSON(t, f, server, "POST", ownerDirectory+"/"+owned.ClientID+"/rotate-secret", csrf, `{"expectedRevision":2}`, 200)
 	consoleJSON(t, f, server, "GET", foreignDirectory, "", "", 403)
 	consoleJSON(t, f, server, "GET", base, "", "", 403)
 	options := consoleJSON(t, f, server, "GET", ownerDirectory, "", "", 200)["organizations"].([]any)
@@ -153,7 +166,7 @@ func TestManageOIDCApplicationWithoutRestart(t *testing.T) {
 		if !strings.HasPrefix(event["action"].(string), "oidc.application.") {
 			continue
 		}
-		if event["changes"].(map[string]any)["clientId"] != owned.ClientID {
+		if event["changes"].(map[string]any)["clientId"] != owned.ClientID && event["action"] != "oidc.application.enablement.update" {
 			t.Fatal("foreign registration in organization history")
 		}
 		if event["action"] == "oidc.application.update" && event["actor"] == admin.ID {
@@ -184,29 +197,30 @@ func TestOrganizationAdministratorManagesOwnedOIDCApplication(t *testing.T) {
 	consoleJSON(t, f, server, "POST", foreign, csrf, create, 403)
 	consoleJSON(t, f, server, "POST", "/api/oidc-applications", csrf, create, 403)
 	consoleJSON(t, f, server, "POST", base, csrf, strings.TrimSuffix(create, "}")+`,"ownerOrganizationId":"org_system"}`, 400)
-	for _, policy := range []string{`"organizationId":"` + f.store.SystemOrganizationID() + `"`, `"preauthorized":true`, `"evidenceScope":"member:evidence","evidenceAudience":"https://api.example.test"`} {
+	for _, policy := range []string{`"preauthorized":true`, `"evidenceScope":"member:evidence","evidenceAudience":"https://api.example.test"`} {
 		consoleJSON(t, f, server, "POST", base, csrf, strings.TrimSuffix(create, "}")+","+policy+"}", 403)
 	}
 
+	consoleJSON(t, f, server, "POST", base, csrf, strings.TrimSuffix(create, "}")+`,"organizationId":"foreign"}`, 400)
 	created := consoleJSON(t, f, server, "POST", base, csrf, create, 200)
 	app := created["application"].(map[string]any)
 	id := app["clientId"].(string)
-	if !identity.ValidID(id, identity.ApplicationKind) || app["ownerOrganizationId"] != owner || app["organizationId"] != owner {
+	if !identity.ValidID(id, identity.ApplicationKind) || app["ownerOrganizationId"] != owner || app["audience"] != "ownerOnly" {
 		t.Fatal("registration did not use the assigned ID and authorized owner")
 	}
 	item := base + "/" + id
 	update := `{"expectedRevision":1,"displayName":"Updated","redirectUris":["https://example.test/new-callback"],"refresh":true}`
-	for _, policy := range []string{`"organizationId":"` + f.store.SystemOrganizationID() + `"`, `"preauthorized":true`, `"evidenceScope":"member:evidence","evidenceAudience":"https://api.example.test"`} {
+	for _, policy := range []string{`"preauthorized":true`, `"evidenceScope":"member:evidence","evidenceAudience":"https://api.example.test"`} {
 		consoleJSON(t, f, server, "PATCH", item, csrf, strings.TrimSuffix(update, "}")+","+policy+"}", 403)
 	}
 	edited := consoleJSON(t, f, server, "PATCH", item, csrf, update, 200)["application"].(map[string]any)
-	if edited["organizationId"] != owner || edited["redirectUris"].([]any)[0] != "https://example.test/new-callback" {
+	if edited["audience"] != "ownerOnly" || edited["redirectUris"].([]any)[0] != "https://example.test/new-callback" {
 		t.Fatal("callback update did not preserve owner-only admission")
 	}
 
 	otherApp, err := f.store.CreateOIDCClient(ctx, operator, identity.OIDCClientRegistration{
 		DisplayName: "Other owner", OwnerOrganizationID: other, Client: identity.OIDCClient{
-			SubjectKind: "member", OrganizationID: owner, SecretSHA256: config.SecretHash(config.RandomSecret()), RedirectURIs: []string{callback},
+			SubjectKind: "member", OrganizationID: other, SecretSHA256: config.SecretHash(config.RandomSecret()), RedirectURIs: []string{callback},
 		}}, true)
 	if err != nil {
 		t.Fatal(err)
@@ -261,11 +275,11 @@ func TestOIDCApplicationPolicyManagement(t *testing.T) {
 	payload := fmt.Sprintf(`{"displayName":"Policy application","redirectUris":[%q],"accountReturnUris":["https://app.example.invalid/account"],"preauthorized":true,"refresh":true,"evidenceScope":%q,"evidenceAudience":%q}`, callback, scope, audience)
 	scoped := "/api/organizations/" + f.member.OrganizationID + "/oidc-applications"
 	scopedApp := consoleJSON(t, f, server, "POST", scoped, csrf, payload, 200)["application"].(map[string]any)
-	if scopedApp["evidenceScope"] != scope || scopedApp["evidenceAudience"] != audience || scopedApp["organizationId"] != f.member.OrganizationID {
+	if scopedApp["evidenceScope"] != scope || scopedApp["evidenceAudience"] != audience || scopedApp["ownerOrganizationId"] != f.member.OrganizationID {
 		t.Fatal("platform policy missing on a scoped registration")
 	}
 	consoleJSON(t, f, server, "POST", base, csrf, strings.Replace(payload, audience, "", 1), 400)
-	created := consoleJSON(t, f, server, "POST", base, csrf, payload, 200)
+	created := consoleJSON(t, f, server, "POST", scoped, csrf, payload, 200)
 	application := created["application"].(map[string]any)
 	policy := application["clientId"].(string)
 	if application["preauthorized"] != true || application["subjectKind"] != "member" || len(application["accountReturnUris"].([]any)) != 1 || application["evidenceScope"] != scope || application["evidenceAudience"] != audience {

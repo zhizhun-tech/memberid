@@ -6,17 +6,18 @@ Schema 26 is the first supported baseline. Upgrades are explicit operator operat
 
 | Source | Target | Result |
 | --- | --- | --- |
-| Empty database | 38 | Explicit initialization and generated IDs for all new registrations. |
-| 26–31 | 38 | Apply each outstanding version in one transaction with a matching recovery set and reviewed application ID manifest. |
-| 32 | 38 | Preserve all application IDs and existing admission policies. Apply the sharing migration with a recovery set. |
-| 33 | 38 | Validate the opt-in organization disclosure policy. Existing registrations remain opted out. |
-| 34 | 38 | Preserve SAML registrations and pairwise subjects with owner-only admission and an empty consumer enrollment table. |
-| 35 | 38 | Release the organization login names `callback`, `dingtalk` and `feishu` while preserving existing assignments. |
-| 36 | 38 | Add a unique key for new enrollments and preserve existing receipt lookup by organization ID. |
-| 37 | 38 | Generate installation identities and bind the permanent system and root login names. |
-| 38 | 38 | Return `upgraded: false` without creating a recovery set or generating IDs. |
-| Earlier than 26, later than 38, missing/ambiguous version | 38 | Refuse the upgrade. |
-| 38 | Earlier version | Restore the matching source database, installation, consumer configurations and executable to new destinations. |
+| Empty database | 39 | Explicit initialization and generated IDs for all new registrations. |
+| 26–31 | 39 | Apply each outstanding version in one transaction with a matching recovery set and reviewed application ID manifest. |
+| 32 | 39 | Preserve application IDs. Apply sharing and the audience cutover with a recovery set. |
+| 33 | 39 | Validate the opt-in organization disclosure policy. Existing registrations remain opted out. |
+| 34 | 39 | Preserve SAML registrations and pairwise subjects with owner-only admission and an empty consumer enrollment table. |
+| 35 | 39 | Release the organization login names `callback`, `dingtalk` and `feishu` while preserving existing assignments. |
+| 36 | 39 | Add a unique key for new enrollments and preserve existing receipt lookup by organization ID. |
+| 37 | 39 | Generate installation identities and bind the permanent system and root login names. |
+| 38 | 39 | Normalize ordinary Member OIDC audiences and withdraw implicit external access. |
+| 39 | 39 | Return `upgraded: false` without creating a recovery set or generating IDs. |
+| Earlier than 26, later than 39, missing/ambiguous version | 39 | Refuse the upgrade. |
+| 39 | Earlier version | Restore the matching source database, installation, consumer configurations and executable to new destinations. |
 
 The schema 26 baseline executable is the ordinary distribution built from commit `a7c3ebed19d4cfb7196108f80c6360fc9449f882`. The schema 27 baseline is the distribution built from `2e6881ef0190b4fbf9cc9ed84edd3fe9c6a55902`. Schema 27 introduced the `database_upgrades` ledger. Schema 28 adds `feishu_memberships`, seeding pending checks for existing Feishu bindings without inferring employment state.
 
@@ -36,7 +37,20 @@ Schema 36 widens the login slug constraint. Before switching binaries, register 
 
 Schema 37 preserves existing enrollment receipts with a null key and enforces uniqueness for new enrollment keys. Follow the [caller cutover procedure](management-api.md#cut-over-callers-with-pending-enrollments) before reopening provisioning.
 
-Each applied migration records its source and target versions and SQL checksum together with the recovery-set receipt. Registration import, all applied migrations, and the ledger commit in the same transaction. Fresh schema 38 installations have an empty ledger.
+Each applied migration records its source and target versions and SQL checksum together with the recovery-set receipt. Registration import, all applied migrations, and the ledger commit in the same transaction. Fresh schema 39 installations have an empty ledger.
+
+## Ordinary Member application audience cutover (schema 39)
+
+Before upgrading schema 38, inventory registrations whose previous login scope differs from their owner:
+
+```sql
+SELECT client_id, display_name, owner_organization_id, registration->>'organizationId' AS previous_login_organization
+FROM oidc_clients
+WHERE NOT system AND registration->>'subjectKind' = 'member'
+  AND registration->>'organizationId' IS DISTINCT FROM owner_organization_id;
+```
+
+An unrestricted application becomes enrollable. Its owner keeps access; each outside organization needs an explicit enrollment before signing in again. A registration previously restricted to a different organization becomes disabled and owner-only. Review the intended tenants with the publisher, select the audience, enable the registration and have each consuming administrator confirm enrollment. The cutover preserves ownership, identifiers, callbacks, credentials and existing explicit enrollment relationships. It revokes grants that lose eligibility. Protected system and factor registrations retain their previous rules. Use the matching recovery set and source executable for recovery.
 
 ## System organization and root cutover
 
@@ -88,7 +102,7 @@ Before upgrading:
 
 ```sh
 memberid database upgrade --directory ./installation \
-  --backup-directory ./protected-backups/before-schema-38 \
+  --backup-directory ./protected-backups/before-schema-39 \
   --application-id-manifest ./protected-backups/application-ids.json \
   --maintenance-confirmed
 ```
@@ -101,7 +115,7 @@ The backup destination must be new and outside the installation. Existing destin
 
 - `database.dump`: a complete custom-format `pg_dump` archive, without ownership/ACL commands. Global database roles, tablespaces, external service settings and secrets outside the installation are not included; provision those separately on recovery.
 - `installation/`: the complete protected directory, including the issuer/client configuration, SAML signing material, OIDC keys, protocol/provider secrets and management credentials. Symlinks and special files are rejected. Copied files are made owner-only on Unix and their contents flushed.
-- `manifest.json`: the source schema (26 through 37), a random recovery-set ID, creation time and SHA-256 checksums for every file. Written last after verifying the copy and that source files did not change during backup. This detects damage/mixed sets, not a malicious operator able to rewrite both files and manifest.
+- `manifest.json`: the source schema (26 through 38), a random recovery-set ID, creation time and SHA-256 checksums for every file. Written last after verifying the copy and that source files did not change during backup. This detects damage/mixed sets, not a malicious operator able to rewrite both files and manifest.
 
 The command creates the archive while holding PostgreSQL SHARE locks over the public tables, excluding writes while allowing `pg_dump` to read. It then takes an exclusive version-table lock, rechecks stopped clients and applies the migration and ledger atomically. A shared maintenance lock on current MemberID database connections prevents a new current-version process from starting during upgrade. The final version-table lock also prevents a late schema 26 process from reading the old version and starting after commit. These checks complement the required maintenance window; they do not coordinate arbitrary external SQL tools, filesystem writers or deployment controllers. See [PostgreSQL locking](https://www.postgresql.org/docs/18/explicit-locking.html) and [pg_dump](https://www.postgresql.org/docs/18/app-pgdump.html).
 
@@ -110,11 +124,11 @@ The command creates the archive while holding PostgreSQL SHARE locks over the pu
 - Preflight or backup failure commits no database changes. An incomplete recovery directory may remain for inspection; it is not a completed backup without a valid manifest. Choose a new destination on a new attempt. Never delete the source to make initialization or upgrade pass.
 - Concurrent upgrades fail promptly on the database advisory lock. No process is terminated automatically. Locks are released with the connection/transaction; there is no stale filesystem lock to remove.
 - A SQL error or interruption before commit rolls back the DDL, ledger and version together. Keep the source offline, inspect it and correct the cause before retrying.
-- A connection failure around commit is an uncertain response, not proof of rollback. Run `upgrade-plan` and `database check` after the first connection has ended. Schema 38 means the complete transaction committed. Inspect `database_upgrades` and verify the recorded recovery set. Repeating `upgrade` at schema 38 returns a no-op without touching its backup destination. An unchanged source version (26 through 37) means retry the supported upgrade with a new recovery destination. Never attempt a reverse SQL script.
+- A connection failure around commit is an uncertain response, not proof of rollback. Run `upgrade-plan` and `database check` after the first connection has ended. Schema 39 means the complete transaction committed. Inspect `database_upgrades` and verify the recorded recovery set. Repeating `upgrade` at schema 39 returns a no-op without touching its backup destination. An unchanged source version (26 through 38) means retry the supported upgrade with a new recovery destination. Never attempt a reverse SQL script.
 - Filesystem or storage failure can invalidate a backup independently of the database transaction. Verify and protect the complete recovery set; the workflow is not a distributed transaction between PostgreSQL and backup storage, a continuous backup service or protection against losing both copies on one disk.
 
 ```sh
-memberid database backup-check --backup-directory ./protected-backups/before-schema-38
+memberid database backup-check --backup-directory ./protected-backups/before-schema-39
 memberid database check
 ```
 
@@ -130,7 +144,7 @@ Recovery returns to the backup point. It does not preserve writes made after the
    ```sh
    pg_restore --dbname=memberid_recovered \
      --exit-on-error --single-transaction --no-owner --no-acl \
-     ./protected-backups/before-schema-38/database.dump
+     ./protected-backups/before-schema-39/database.dump
    ```
 
 3. Copy the backed-up `installation/` into a new protected directory, preserving contents and enforcing access controls. Select the matching source-schema executable and configure its connection to the **new restored database**. Verify `config check`, `database check`, and key/certificate validity before starting services. The backup does not renew expired certificates or change SP trust.
@@ -150,7 +164,7 @@ Schema 32 consumes pending application requests and revokes existing OIDC grants
 
 ## Validation
 
-PostgreSQL integration tests additionally preserve populated schema 27 Feishu identities and seed unknown membership observations. They cover backup refusal, active legacy clients, competing upgrades, blocked current-version startup, cancellation, SQL failure after DDL starts, rollback, retry, unsupported versions, and catalog equivalence between a migrated and freshly initialized schema 38. Recovery-set tests reject changed, missing and extra files.
+PostgreSQL integration tests additionally preserve populated schema 27 Feishu identities and seed unknown membership observations. They cover backup refusal, active legacy clients, competing upgrades, blocked current-version startup, cancellation, SQL failure after DDL starts, rollback, retry, unsupported versions, and catalog equivalence between a migrated and freshly initialized schema 39. Recovery-set tests reject changed, missing and extra files.
 
 The installation cutover fixture runs the schema 37 and current packages against isolated PostgreSQL. Set `MEMBERID_SCHEMA37_PACKAGE` and `MEMBERID_UPGRADE_PACKAGE` to their absolute distribution directories, then run `node --test internal/interop/installation/cutover.test.mjs` from the repository root. It completes a fresh root sign-in to the protected console and a separate OIDC client before upgrade, after upgrade and after restoring the source installation. It verifies each ID token and checks the relying party's local account and permissions after explicit relinking. The fixture uses loopback HTTP with a private test configuration.
 

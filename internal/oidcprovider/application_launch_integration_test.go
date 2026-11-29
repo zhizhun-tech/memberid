@@ -28,7 +28,7 @@ func TestOIDCOrganizationLaunch(t *testing.T) {
 		t.Fatal(err)
 	}
 	management := identity.NewManagementService(f.store, nil, nil, 0)
-	if err := management.SetOIDCPublication(ctx, operator, a.OrganizationID, app.ClientID, true); err != nil {
+	if _, err := management.SetOIDCAudience(ctx, operator, a.OrganizationID, app.ClientID, identity.OIDCEnrollable, 1); err != nil {
 		t.Fatal(err)
 	}
 	parameter := url.Values{"memberid_organization": {b.OrganizationID}}
