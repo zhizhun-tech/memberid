@@ -36,7 +36,7 @@ func TestMemberTokenOrganization(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := app.ClientID
-	if err := management.SetOIDCPublication(ctx, op, owner.ID, id, true); err != nil {
+	if _, err := management.SetOIDCAudience(ctx, op, owner.ID, id, identity.OIDCEnrollable, 1); err != nil {
 		t.Fatal(err)
 	}
 	for _, m := range []identity.Member{b, c} {

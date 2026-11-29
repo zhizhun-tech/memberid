@@ -160,8 +160,39 @@ func newFixtureWithInitializer(t *testing.T, refreshEnabled bool, initialize fun
 }
 func seedOIDCClient(t *testing.T, store *identity.Store, client config.Client, system bool) {
 	t.Helper()
-	if _, err := store.Database().Exec(t.Context(), "INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id) VALUES($1,$1,true,$2,1,$3,system_organization_id())", client.ID, system, client); err != nil {
+	ownerID := store.SystemOrganizationID()
+	if !system && client.SubjectKind == "member" {
+		if client.OrganizationID != "" {
+			ownerID = client.OrganizationID
+		}
+		client.OrganizationID = ownerID
+	}
+	if _, err := store.Database().Exec(t.Context(), "INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id) VALUES($1,$1,true,$2,1,$3,$4)", client.ID, system, client, ownerID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func (f *fixture) shareExampleApplication(shared bool) {
+	f.t.Helper()
+	ctx := f.t.Context()
+	service := identity.NewManagementService(f.store, nil, nil, 0)
+	reg, err := f.store.OIDCClient(ctx, "example-web")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	audience := identity.OIDCOwnerOnly
+	if shared {
+		audience = identity.OIDCEnrollable
+	}
+	if reg.Application().Audience != audience {
+		if _, err := service.SetOIDCAudience(ctx, identity.OperatorPrincipal(), reg.OwnerOrganizationID, "example-web", audience, reg.Revision); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	if shared {
+		if err := service.SetOIDCEnablement(ctx, identity.OperatorPrincipal(), f.otherMember.OrganizationID, "example-web", true); err != nil {
+			f.t.Fatal(err)
+		}
 	}
 }
 
@@ -270,7 +301,7 @@ func (f *fixture) loginPage(client, scopes string) (reply, string) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if registered.Client.OrganizationID != "" {
+	if !registered.Published && registered.Client.OrganizationID != "" {
 		organizationID = registered.Client.OrganizationID
 	}
 	r = f.selectOrganization(r, organizationID)

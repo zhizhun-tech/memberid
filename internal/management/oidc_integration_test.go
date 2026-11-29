@@ -1,0 +1,44 @@
+//go:build integration
+
+package management
+
+import (
+	"testing"
+
+	"github.com/zhizhun-tech/memberid/internal/config"
+	"github.com/zhizhun-tech/memberid/internal/identity"
+)
+
+func TestOrdinaryOIDCAudienceAndEnrollment(t *testing.T) {
+	f := newFixture(t)
+	ctx, operator := t.Context(), identity.OperatorPrincipal()
+	owner, err := f.store.CreateOrganization(ctx, operator, "", "Publisher")
+	if err != nil {
+		t.Fatal(err)
+	}
+	customer, err := f.store.CreateOrganization(ctx, operator, "", "Customer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := identity.NewManagementService(f.store, nil, nil, 0)
+	app, err := service.CreateOIDCApplication(ctx, operator, owner.ID, identity.OIDCApplication{DisplayName: "Workspace", RedirectURIs: []string{"https://rp.example.test/cb"}}, config.SecretHash(config.RandomSecret()), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := func(org string) string { return "/v1/organizations/" + org + "/oidc-applications/" + app.ClientID }
+	var value oidcAudience
+	f.call(t, "GET", path(owner.ID)+"/audience", "", 200, &value)
+	if value.Audience != "ownerOnly" || value.OwnerOrganizationID != owner.ID || value.Revision != 1 {
+		t.Fatal(value)
+	}
+	f.call(t, "PUT", path(customer.ID)+"/enablement", `{"enabled":true}`, 404, nil)
+	f.call(t, "PUT", path(customer.ID)+"/audience", `{"expectedRevision":1,"audience":"enrollable"}`, 404, nil)
+	f.call(t, "PUT", path(owner.ID)+"/audience", `{"expectedRevision":1,"audience":"enrollable"}`, 200, &value)
+	if value.Audience != "enrollable" || value.Revision != 2 {
+		t.Fatal(value)
+	}
+	f.call(t, "PUT", path(owner.ID)+"/audience", `{"expectedRevision":1,"audience":"ownerOnly"}`, 409, nil)
+	f.call(t, "PUT", path(customer.ID)+"/enablement", `{"enabled":true}`, 200, nil)
+	f.call(t, "PUT", path(customer.ID)+"/enablement", `{"enabled":false}`, 200, nil)
+	f.call(t, "PUT", path(owner.ID)+"/status", `{"expectedRevision":2,"enabled":false}`, 200, nil)
+}

@@ -72,6 +72,7 @@ func New(store *identity.Store, secretSHA256 string, applications *identity.Ding
 	h.routes.HandleFunc("POST /v1/eligibility", h.eligibility)
 	h.routes.HandleFunc("POST /v1/organizations/{organizationId}/member-eligibility", h.memberEligibility)
 	h.samlRoutes()
+	h.oidcRoutes()
 	h.memberEmailRoutes()
 	if applications != nil {
 		h.dingTalkRoutes(applications)

@@ -1,7 +1,7 @@
 CREATE TABLE memberid_schema (
-    version integer PRIMARY KEY CHECK (version = 38)
+    version integer PRIMARY KEY CHECK (version = 39)
 );
-INSERT INTO memberid_schema(version) VALUES (38);
+INSERT INTO memberid_schema(version) VALUES (39);
 
 CREATE TABLE database_upgrades (
     to_version integer PRIMARY KEY,
@@ -181,6 +181,10 @@ CREATE TABLE oidc_clients (
     registration jsonb NOT NULL,
     owner_organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
     published boolean NOT NULL DEFAULT false,
+    CONSTRAINT oidc_clients_member_owner_check CHECK (
+        system OR registration->>'subjectKind' <> 'member'
+        OR (registration->>'organizationId') IS NOT DISTINCT FROM owner_organization_id
+    ),
     CONSTRAINT oidc_clients_organization_scope_check CHECK (
         NOT registration ? 'allowOrganizationScope'
         OR registration @> '{"allowOrganizationScope": false}'

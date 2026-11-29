@@ -51,7 +51,7 @@ func TestOIDCConsumerOnboarding(t *testing.T) {
 	}
 	consoleJSON(t, f, server, "GET", preview, "", "", 403)
 	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
-	consoleJSON(t, f, server, "PUT", owned+"/"+id+"/publication", csrf, `{"enabled":true}`, 200)
+	consoleJSON(t, f, server, "PUT", owned+"/"+id+"/audience", csrf, `{"expectedRevision":1,"audience":"enrollable"}`, 200)
 	consoleLoginTo(t, f, server, b.ID, link)
 	csrf = consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
 	check := func(want string) {
@@ -123,6 +123,10 @@ func TestOIDCSharingWithdrawal(t *testing.T) {
 		t.Helper()
 		consoleJSON(t, f, server, "PUT", base(target)+"/"+id+"/"+action, csrf, fmt.Sprintf(`{"enabled":%t}`, enabled), status)
 	}
+	audience := func(value string, revision, status int) {
+		t.Helper()
+		consoleJSON(t, f, server, "PUT", base(owner)+"/"+id+"/audience", csrf, fmt.Sprintf(`{"expectedRevision":%d,"audience":%q}`, revision, value), status)
+	}
 	page := func(m identity.Member) (reply, string) {
 		t.Helper()
 		r, verifier := f.authorization(id, "openid profile offline_access", nil)
@@ -154,9 +158,9 @@ func TestOIDCSharingWithdrawal(t *testing.T) {
 	put(b, "enablement", true, 403)
 	csrf = login(b)
 	put(b, "enablement", true, 404)
-	put(owner, "publication", true, 403)
+	audience("enrollable", 1, 403)
 	csrf = login(owner)
-	put(owner, "publication", true, 200)
+	audience("enrollable", 1, 200)
 	csrf = login(b)
 	r, _ := page(b)
 	if !strings.Contains(r.body, "Enter a valid organization login name or ID.") {
@@ -199,11 +203,11 @@ func TestOIDCSharingWithdrawal(t *testing.T) {
 	cRefresh = jsonObject(t, r)["refresh_token"].(string)
 	_, bRefresh = grant(b)
 	csrf = login(owner)
-	put(owner, "publication", false, 200)
+	audience("ownerOnly", 2, 200)
 	f.invalidRefresh(id, bRefresh)
 	f.invalidRefresh(id, cRefresh)
 	f.status(f.refresh(id, ownerToken, ""), 200)
-	put(owner, "publication", true, 200)
+	audience("enrollable", 3, 200)
 	for _, m := range []identity.Member{b, c} {
 		r, _ := page(m)
 		if !strings.Contains(r.body, "Enter a valid organization login name or ID.") {

@@ -9,8 +9,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/zhizhun-tech/memberid/internal/config"
 )
 
 func (f *fixture) checkOIDCRequests(want int) {
@@ -23,7 +21,7 @@ func (f *fixture) checkOIDCRequests(want int) {
 
 func TestOIDCOrganizationChoiceBeforeAuthentication(t *testing.T) {
 	f := newFixture(t)
-	f.updateClient("example-web", func(c *config.Client) { c.OrganizationID = "" })
+	f.shareExampleApplication(true)
 	start, _ := f.authorization("example-web", "openid", nil)
 	f.status(start, http.StatusFound)
 	f.checkOIDCRequests(0)

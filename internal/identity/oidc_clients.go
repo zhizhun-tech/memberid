@@ -27,7 +27,7 @@ type OIDCApplication struct {
 	ClientID               string   `json:"clientId"`
 	DisplayName            string   `json:"displayName"`
 	OwnerOrganizationID    string   `json:"ownerOrganizationId"`
-	OrganizationID         string   `json:"organizationId,omitempty"`
+	Audience               string   `json:"audience,omitempty"`
 	RedirectURIs           []string `json:"redirectUris"`
 	PostLogoutRedirectURIs []string `json:"postLogoutRedirectUris,omitempty"`
 	AccountReturnURIs      []string `json:"accountReturnUris"`
@@ -37,20 +37,47 @@ type OIDCApplication struct {
 	EvidenceAudience       string   `json:"evidenceAudience,omitempty"`
 	Refresh                bool     `json:"refresh"`
 	Enabled                bool     `json:"enabled"`
-	Published              bool     `json:"published"`
 	System                 bool     `json:"system"`
 	Revision               int64    `json:"revision"`
+}
+
+const OIDCOwnerOnly = "ownerOnly"
+const OIDCEnrollable = "enrollable"
+
+func (registration OIDCClientRegistration) audience() string {
+	if registration.System || registration.Client.SubjectKind != "member" {
+		return ""
+	}
+	if registration.Published {
+		return OIDCEnrollable
+	}
+	return OIDCOwnerOnly
+}
+
+func (registration *OIDCClientRegistration) setAudience(audience string) error {
+	if registration.System || registration.Client.SubjectKind != "member" {
+		return ErrForbidden
+	}
+	switch audience {
+	case OIDCOwnerOnly:
+		registration.Published = false
+	case OIDCEnrollable:
+		registration.Published = true
+	default:
+		return ErrInvalid
+	}
+	return nil
 }
 
 func (registration OIDCClientRegistration) Application() OIDCApplication {
 	client := registration.Client
 	return OIDCApplication{
-		ClientID: client.ID, DisplayName: registration.DisplayName, OrganizationID: client.OrganizationID,
+		ClientID: client.ID, DisplayName: registration.DisplayName, Audience: registration.audience(),
 		OwnerOrganizationID: registration.OwnerOrganizationID,
 		RedirectURIs:        client.RedirectURIs, PostLogoutRedirectURIs: client.PostLogoutRedirectURIs, Refresh: client.Refresh,
 		AccountReturnURIs: client.AccountReturnURIs, Preauthorized: client.Preauthorized,
 		SubjectKind: client.SubjectKind, EvidenceScope: client.EvidenceScope, EvidenceAudience: client.EvidenceAudience,
-		Published: registration.Published, Enabled: registration.Enabled, System: registration.System, Revision: registration.Revision,
+		Enabled: registration.Enabled, System: registration.System, Revision: registration.Revision,
 	}
 }
 
@@ -144,24 +171,25 @@ func (service *ManagementService) CreateOIDCApplication(ctx context.Context, pri
 		ownerID = service.store.systemOrganizationID
 	} else {
 		requirements[0] = organizationOIDCClientsResource.require(actionCreate, ownerID)
-		if application.OrganizationID != "" && application.OrganizationID != ownerID {
-			return OIDCApplication{}, ErrForbidden
-		}
 		if application.EvidenceScope != "" || application.EvidenceAudience != "" || application.Preauthorized {
 			requirements = append(requirements, oidcClientsResource.require(actionCreate))
 		}
-		application.OrganizationID = ownerID
 	}
 	registration := OIDCClientRegistration{
 		DisplayName:         application.DisplayName,
 		OwnerOrganizationID: ownerID,
 		Client: OIDCClient{
 			ID: application.ClientID, SecretSHA256: secretHash, SubjectKind: "member",
-			OrganizationID: application.OrganizationID, RedirectURIs: application.RedirectURIs,
+			OrganizationID: ownerID, RedirectURIs: application.RedirectURIs,
 			PostLogoutRedirectURIs: application.PostLogoutRedirectURIs, Refresh: application.Refresh,
 			AccountReturnURIs: application.AccountReturnURIs, Preauthorized: application.Preauthorized,
 			EvidenceScope: application.EvidenceScope, EvidenceAudience: application.EvidenceAudience,
 		},
+	}
+	if application.Audience != "" {
+		if err := registration.setAudience(application.Audience); err != nil {
+			return OIDCApplication{}, err
+		}
 	}
 	return service.store.createOIDCClient(ctx, principal, registration, loopback, requirements...)
 }
@@ -188,6 +216,14 @@ func (store *Store) createOIDCClient(ctx context.Context, principal Principal, r
 	if registration.System && (principal.kind != operatorPrincipal || registration.OwnerOrganizationID != store.systemOrganizationID || registration.Client.SubjectKind != "member" || registration.Client.OrganizationID != "") {
 		return OIDCApplication{}, ErrForbidden
 	}
+	if !registration.System && registration.Client.SubjectKind == "member" {
+		if registration.Client.OrganizationID != "" && registration.Client.OrganizationID != registration.OwnerOrganizationID {
+			return OIDCApplication{}, ErrInvalid
+		}
+		registration.Client.OrganizationID = registration.OwnerOrganizationID
+	} else if registration.Published {
+		return OIDCApplication{}, ErrInvalid
+	}
 	registration.Enabled, registration.Revision = true, 1
 	application := registration.Application()
 	err = pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
@@ -203,6 +239,11 @@ func (store *Store) createOIDCClient(ctx context.Context, principal Principal, r
 		if err := insertOIDCClient(ctx, tx, registration); err != nil {
 			return err
 		}
+		if registration.Published {
+			if _, err := tx.Exec(ctx, "UPDATE oidc_clients SET published=true WHERE client_id=$1", id); err != nil {
+				return err
+			}
+		}
 		return managementEvent(ctx, tx, principal, registration.OwnerOrganizationID, "", "oidc.application.create", application, nil)
 	})
 	if err != nil {
@@ -214,7 +255,7 @@ func (store *Store) createOIDCClient(ctx context.Context, principal Principal, r
 type OIDCApplicationChange struct {
 	ExpectedRevision       int64     `json:"expectedRevision"`
 	DisplayName            string    `json:"displayName"`
-	OrganizationID         string    `json:"organizationId"`
+	Audience               *string   `json:"audience"`
 	RedirectURIs           []string  `json:"redirectUris"`
 	PostLogoutRedirectURIs []string  `json:"postLogoutRedirectUris"`
 	AccountReturnURIs      *[]string `json:"accountReturnUris"`
@@ -228,7 +269,7 @@ type OIDCApplicationChange struct {
 func (service *ManagementService) UpdateOIDCApplication(ctx context.Context, principal Principal, ownerID, id string, change OIDCApplicationChange, loopback bool) (OIDCApplication, error) {
 	action := actionUpdate
 	if change.Enabled != nil {
-		if change.DisplayName != "" || change.OrganizationID != "" || change.RedirectURIs != nil || change.PostLogoutRedirectURIs != nil || change.AccountReturnURIs != nil || change.Preauthorized != nil || change.EvidenceScope != nil || change.EvidenceAudience != nil || change.Refresh {
+		if change.DisplayName != "" || change.Audience != nil || change.RedirectURIs != nil || change.PostLogoutRedirectURIs != nil || change.AccountReturnURIs != nil || change.Preauthorized != nil || change.EvidenceScope != nil || change.EvidenceAudience != nil || change.Refresh {
 			return OIDCApplication{}, ErrInvalid
 		}
 		action = actionStatusUpdate
@@ -245,10 +286,9 @@ func (service *ManagementService) UpdateOIDCApplication(ctx context.Context, pri
 			return false, ErrInvalid
 		}
 		if ownerID != "" {
-			if change.OrganizationID != "" && change.OrganizationID != ownerID || change.EvidenceScope != nil || change.Preauthorized != nil {
+			if change.EvidenceScope != nil || change.Preauthorized != nil {
 				return false, ErrForbidden
 			}
-			change.OrganizationID = ownerID
 		}
 		client := &registration.Client
 		if change.EvidenceScope != nil {
@@ -257,10 +297,15 @@ func (service *ManagementService) UpdateOIDCApplication(ctx context.Context, pri
 			}
 			client.EvidenceScope, client.EvidenceAudience = *change.EvidenceScope, *change.EvidenceAudience
 		}
-		revoke := client.OrganizationID != change.OrganizationID || client.Refresh && !change.Refresh
+		if change.Audience != nil {
+			if err := registration.setAudience(*change.Audience); err != nil {
+				return false, err
+			}
+		}
+		revoke := client.Refresh && !change.Refresh
 		registration.DisplayName = change.DisplayName
 		client.RedirectURIs, client.PostLogoutRedirectURIs = change.RedirectURIs, change.PostLogoutRedirectURIs
-		client.OrganizationID, client.Refresh = change.OrganizationID, change.Refresh
+		client.Refresh = change.Refresh
 		if change.AccountReturnURIs != nil {
 			client.AccountReturnURIs = *change.AccountReturnURIs
 		}
@@ -330,17 +375,14 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 		if err != nil {
 			return err
 		}
-		if registration.Client.OrganizationID != previous.OrganizationID {
-			if registration.Published {
-				return ErrConflict
-			}
-			if err := requireOIDCOrganization(ctx, tx, registration.Client.OrganizationID); err != nil {
+		if previous.Audience == OIDCEnrollable && !registration.Published {
+			if err := withdrawExternalOrganizations(ctx, tx, id, registration.OwnerOrganizationID); err != nil {
 				return err
 			}
 		}
 		registration.Revision++
-		if _, err := tx.Exec(ctx, "UPDATE oidc_clients SET display_name=$2,enabled=$3,revision=$4,registration=$5 WHERE client_id=$1",
-			id, registration.DisplayName, registration.Enabled, registration.Revision, registration.Client); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE oidc_clients SET display_name=$2,enabled=$3,revision=$4,registration=$5,published=$6 WHERE client_id=$1",
+			id, registration.DisplayName, registration.Enabled, registration.Revision, registration.Client, registration.Published); err != nil {
 			return storageError(err)
 		}
 		var removedScopes []string

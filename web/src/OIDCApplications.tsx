@@ -51,7 +51,7 @@ export type OIDCApplication = {
   clientId: string
   displayName: string
   ownerOrganizationId: string
-  organizationId?: string
+  audience?: "ownerOnly" | "enrollable"
   redirectUris: string[]
   postLogoutRedirectUris?: string[]
   accountReturnUris: string[] | null
@@ -61,7 +61,6 @@ export type OIDCApplication = {
   evidenceAudience?: string
   refresh: boolean
   enabled: boolean
-  published: boolean
   system: boolean
   revision: number
 }
@@ -79,7 +78,7 @@ type Request = <T>(path: string, init?: RequestInit) => Promise<T>
 type Panel =
   | { kind: "create" }
   | {
-      kind: "detail" | "edit" | "rotate" | "toggle" | "publication"
+      kind: "detail" | "edit" | "rotate" | "toggle"
       application: OIDCApplication
     }
   | { kind: "secret"; application: OIDCApplication; secret: string }
@@ -162,51 +161,21 @@ export function OIDCApplications({
   const applicationPath = application
     ? `${endpoint}/${encodeURIComponent(application.clientId)}`
     : endpoint
-  async function publish(app: OIDCApplication) {
-    setPending(true)
-    setError("")
-    const path =
-      "/api/organizations/" +
-      encodeURIComponent(app.ownerOrganizationId) +
-      "/oidc-applications"
-    try {
-      await request(
-        path + "/" + encodeURIComponent(app.clientId) + "/publication",
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-          body: JSON.stringify({ enabled: !app.published }),
-        }
-      )
-      const latest = (await request<OIDCApplicationDirectory>(path)).items.find(
-        (item) => item.clientId === app.clientId
-      )
-      if (!latest) throw new Error("找不到应用，请刷新列表。")
-      onComplete(latest)
-      open({ kind: "detail", application: latest })
-    } catch (failure) {
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "未能更新共享设置，请刷新后重试。"
-      )
-    } finally {
-      setPending(false)
-    }
-  }
-  const publication = panel?.kind === "publication"
-  const confirmation =
-    publication || panel?.kind === "rotate" || panel?.kind === "toggle"
+  const confirmation = panel?.kind === "rotate" || panel?.kind === "toggle"
   const rotating = panel?.kind === "rotate"
-  const action = publication
-    ? application?.published
-      ? "停止共享"
-      : "开放跨组织使用"
-    : rotating
-      ? "轮换密钥"
-      : application?.enabled
-        ? "停用应用"
-        : "启用应用"
+  const action = rotating
+    ? "轮换密钥"
+    : application?.enabled
+      ? "停用应用"
+      : "启用应用"
+  const audienceName = (app: OIDCApplication) =>
+    app.system
+      ? "所有组织"
+      : app.subjectKind === "factor"
+        ? "认证因子"
+        : app.audience === "enrollable"
+          ? "允许其他组织接入"
+          : "仅本组织"
 
   return (
     <section aria-label="OIDC 应用列表">
@@ -226,7 +195,7 @@ export function OIDCApplications({
               <TableRow>
                 <TableHead>应用名称</TableHead>
                 <TableHead>客户端 ID</TableHead>
-                <TableHead>允许登录的组织</TableHead>
+                <TableHead>开放范围</TableHead>
                 <TableHead>状态</TableHead>
                 <TableHead className="w-0 text-right">操作</TableHead>
               </TableRow>
@@ -250,11 +219,7 @@ export function OIDCApplications({
                     </div>
                   </TableCell>
                   <TableCell>{item.clientId}</TableCell>
-                  <TableCell>
-                    {item.published
-                      ? "已启用的组织"
-                      : organizationName(item.organizationId)}
-                  </TableCell>
+                  <TableCell>{audienceName(item)}</TableCell>
                   <TableCell>
                     <ApplicationStatus application={item} />
                   </TableCell>
@@ -280,9 +245,12 @@ export function OIDCApplications({
         <ApplicationForm
           key={application?.clientId ?? "create"}
           application={application}
-          organizations={organizations}
           fixedOrganization={
-            scoped && ownerId ? organizationName(ownerId) : undefined
+            application
+              ? organizationName(application.ownerOrganizationId)
+              : ownerId
+                ? organizationName(ownerId)
+                : undefined
           }
           platform={platform}
           allowLoopbackHttp={directory.allowLoopbackHttp}
@@ -329,55 +297,24 @@ export function OIDCApplications({
                   )}
                 />
                 <ReadField
-                  label="允许登录的组织"
-                  value={
-                    panel.application.published
-                      ? "已启用的组织"
-                      : organizationName(panel.application.organizationId)
-                  }
+                  label="开放范围"
+                  value={audienceName(panel.application)}
                 />
               </div>
-              {!panel.application.system &&
-                panel.application.subjectKind === "member" &&
-                panel.application.organizationId ===
-                  panel.application.ownerOrganizationId && (
-                  <Field>
-                    <FieldLabel>跨组织使用</FieldLabel>
-                    {panel.application.published && (
-                      <CopyField
-                        label="接入链接"
-                        value={
-                          new URL(
-                            routeURL({
-                              view: "oidc-applications",
-                              join: panel.application.clientId,
-                            }),
-                            window.location.origin
-                          ).href
-                        }
-                      />
-                    )}
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="self-start"
-                      disabled={
-                        !panel.application.enabled &&
-                        !panel.application.published
-                      }
-                      onClick={() =>
-                        open({
-                          kind: "publication",
-                          application: panel.application,
-                        })
-                      }
-                    >
-                      {panel.application.published
-                        ? "停止共享"
-                        : "开放跨组织使用"}
-                    </Button>
-                  </Field>
-                )}
+              {panel.application.audience === "enrollable" && (
+                <CopyField
+                  label="接入链接"
+                  value={
+                    new URL(
+                      routeURL({
+                        view: "oidc-applications",
+                        join: panel.application.clientId,
+                      }),
+                      window.location.origin
+                    ).href
+                  }
+                />
+              )}
               <ReadField
                 label="Refresh Token"
                 value={panel.application.refresh ? "允许" : "不允许"}
@@ -424,8 +361,7 @@ export function OIDCApplications({
             {!panel.application.system &&
               (platform ||
                 (panel.application.subjectKind === "member" &&
-                  panel.application.ownerOrganizationId === ownerId &&
-                  panel.application.organizationId === ownerId)) && (
+                  panel.application.ownerOrganizationId === ownerId)) && (
                 <DialogFooter className="sm:justify-between">
                   <Button
                     variant={
@@ -465,15 +401,11 @@ export function OIDCApplications({
             <AlertDialogHeader>
               <AlertDialogTitle>{action}</AlertDialogTitle>
               <AlertDialogDescription>
-                {publication
-                  ? application.published
-                    ? "所有外部组织将失去登录和续期权限，现有授权会被撤销。再次共享后，各组织需要重新启用。"
-                    : "其他组织的管理员可以通过接入链接为自己的组织启用此应用。"
-                  : rotating
-                    ? `「${application.displayName}」的旧密钥会立即失效。生成后请更新应用服务端的配置。`
-                    : application.enabled
-                      ? `停用「${application.displayName}」会阻止所有组织的新登录和续期，并撤销它们在 MemberID 的现有授权。`
-                      : `启用「${application.displayName}」后，允许登录的成员可以重新授权。`}
+                {rotating
+                  ? `「${application.displayName}」的旧密钥会立即失效。生成后请更新应用服务端的配置。`
+                  : application.enabled
+                    ? `停用「${application.displayName}」会阻止所有组织的新登录和续期，并撤销它们在 MemberID 的现有授权。`
+                    : `启用「${application.displayName}」后，允许登录的成员可以重新授权。`}
               </AlertDialogDescription>
             </AlertDialogHeader>
             {error && (
@@ -491,26 +423,18 @@ export function OIDCApplications({
               </Button>
               <Button
                 variant={
-                  (
-                    publication
-                      ? application.published
-                      : rotating || application.enabled
-                  )
-                    ? "destructive"
-                    : "default"
+                  rotating || application.enabled ? "destructive" : "default"
                 }
                 disabled={pending}
                 onClick={() =>
-                  publication
-                    ? publish(application)
-                    : rotating
-                      ? mutate(`${applicationPath}/rotate-secret`, "POST", {
-                          expectedRevision: application.revision,
-                        })
-                      : mutate(applicationPath, "PATCH", {
-                          enabled: !application.enabled,
-                          expectedRevision: application.revision,
-                        })
+                  rotating
+                    ? mutate(`${applicationPath}/rotate-secret`, "POST", {
+                        expectedRevision: application.revision,
+                      })
+                    : mutate(applicationPath, "PATCH", {
+                        enabled: !application.enabled,
+                        expectedRevision: application.revision,
+                      })
                 }
               >
                 {pending ? "正在处理…" : action}
@@ -585,7 +509,6 @@ function URIFields({ label, values }: { label: string; values: string[] }) {
 
 function ApplicationForm({
   application,
-  organizations,
   fixedOrganization,
   platform,
   allowLoopbackHttp,
@@ -595,7 +518,6 @@ function ApplicationForm({
   onSave,
 }: {
   application?: OIDCApplication
-  organizations: Organization[]
   fixedOrganization?: string
   platform: boolean
   allowLoopbackHttp: boolean
@@ -648,11 +570,8 @@ function ApplicationForm({
     setValidationError("")
     onSave({
       displayName: field("displayName"),
-      ...(!fixedOrganization
-        ? {
-            organizationId:
-              field("organizationId") === "*" ? "" : field("organizationId"),
-          }
+      ...(!application || application.audience
+        ? { audience: field("audience") }
         : {}),
       redirectUris,
       postLogoutRedirectUris,
@@ -694,32 +613,25 @@ function ApplicationForm({
                 <CopyField label="客户端 ID" value={application.clientId} />
               )}
             </div>
-            {fixedOrganization ? (
-              <ReadField label="允许登录的组织" value={fixedOrganization} />
-            ) : (
+            <ReadField
+              label="所属组织"
+              value={fixedOrganization ?? "系统组织"}
+            />
+            {(!application || application.audience) && (
               <Field>
-                <FieldLabel htmlFor="oidc-organization">
-                  允许登录的组织
-                </FieldLabel>
+                <FieldLabel htmlFor="oidc-audience">开放范围</FieldLabel>
                 <select
-                  id="oidc-organization"
-                  name="organizationId"
-                  className="h-8 w-full rounded-lg border border-input bg-background px-2.5 text-sm focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-                  defaultValue={
-                    application ? (application.organizationId ?? "*") : ""
-                  }
-                  required
+                  id="oidc-audience"
+                  name="audience"
+                  defaultValue={application?.audience ?? "ownerOnly"}
+                  className="h-8 w-full rounded-lg border border-input bg-background px-2.5 text-sm"
                 >
-                  <option value="" disabled>
-                    选择组织
-                  </option>
-                  {organizations.map((organization) => (
-                    <option key={organization.id} value={organization.id}>
-                      {organization.name}
-                    </option>
-                  ))}
-                  <option value="*">所有组织</option>
+                  <option value="ownerOnly">仅本组织</option>
+                  <option value="enrollable">允许其他组织接入</option>
                 </select>
+                {application?.audience === "enrollable" && (
+                  <p>改为仅本组织会解除所有外部接入，并撤销相应授权。</p>
+                )}
               </Field>
             )}
             <Field>
