@@ -228,7 +228,7 @@ function EventDetail({
     bindingId: "绑定 ID",
     sessionId: "会话 ID",
     grantId: "授权 ID",
-    providerId: "身份提供商 ID",
+    providerId: "身份源 ID",
   } as const
   return (
     <>

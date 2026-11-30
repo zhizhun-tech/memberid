@@ -98,17 +98,17 @@ export function MemberBindings({
               )}
               {viewing.providerName && (
                 <>
-                  <dt>提供商</dt>
+                  <dt>身份源</dt>
                   <dd>{viewing.providerName}</dd>
                 </>
               )}
               {viewing.providerId && (
                 <>
-                  <dt>提供商 ID</dt>
+                  <dt>身份源 ID</dt>
                   <dd>
                     <RecordIdentifier
                       value={viewing.providerId}
-                      label="提供商 ID"
+                      label="身份源 ID"
                     />
                   </dd>
                 </>
