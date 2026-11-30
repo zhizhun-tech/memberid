@@ -253,7 +253,7 @@ func (verifier *DingTalkVerifier) admit(ctx context.Context, tx pgx.Tx, proof Di
 	if _, err := tx.Exec(ctx, "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type) VALUES($1,$2,$3,'dingtalk') ON CONFLICT DO NOTHING", memberID, app.OrganizationID, factor.ID); err != nil {
 		return MemberAdmission{}, storageError(err)
 	}
-	bound, err = readBinding(tx.QueryRow(ctx, "SELECT "+bindingColumns+" FROM member_auth_factor_bindings WHERE member_id=$1 AND factor_type='dingtalk'", memberID))
+	bound, err = readBinding(tx.QueryRow(ctx, "SELECT "+bindingColumns+" FROM member_auth_factor_bindings WHERE member_id=$1 AND factor_type='dingtalk' AND NOT source_deleted", memberID))
 	if err != nil {
 		return MemberAdmission{}, err
 	}

@@ -190,6 +190,11 @@ func (store *Store) BindFactor(ctx context.Context, principal Principal, organiz
 	}
 	var result Binding
 	err := pgx.BeginFunc(ctx, store.pool, func(transaction pgx.Tx) error {
+		// Serialize external bindings with source deletion and login admission.
+		var lockedOrganization string
+		if err := transaction.QueryRow(ctx, "SELECT id FROM organizations WHERE id=$1 FOR SHARE", organizationID).Scan(&lockedOrganization); err != nil {
+			return storageError(err)
+		}
 		factor, err := readFactor(transaction.QueryRow(ctx, "SELECT "+factorColumns+" FROM authentication_factors WHERE id=$1 FOR UPDATE", factorID))
 		if err != nil {
 			return err
@@ -203,7 +208,7 @@ func (store *Store) BindFactor(ctx context.Context, principal Principal, organiz
 			return ErrInvalid
 		case "dingtalk":
 			var configured bool
-			if err := transaction.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM dingtalk_applications WHERE organization_id=$1 AND namespace=$2)", organizationID, factor.Namespace).Scan(&configured); err != nil {
+			if err := transaction.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM dingtalk_applications WHERE organization_id=$1 AND namespace=$2 AND enabled AND authorization_status='active')", organizationID, factor.Namespace).Scan(&configured); err != nil {
 				return err
 			}
 			if !configured {
@@ -211,7 +216,7 @@ func (store *Store) BindFactor(ctx context.Context, principal Principal, organiz
 			}
 		case "feishu":
 			var configured bool
-			if err := transaction.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM feishu_applications WHERE organization_id=$1 AND namespace=$2)", organizationID, factor.Namespace).Scan(&configured); err != nil {
+			if err := transaction.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM feishu_applications WHERE organization_id=$1 AND namespace=$2 AND enabled AND authorization_status='active')", organizationID, factor.Namespace).Scan(&configured); err != nil {
 				return err
 			}
 			if !configured || organizationID == store.systemOrganizationID {
@@ -227,7 +232,7 @@ func (store *Store) BindFactor(ctx context.Context, principal Principal, organiz
 		if err != nil {
 			return storageError(err)
 		}
-		result, err = readBinding(transaction.QueryRow(ctx, "SELECT "+bindingColumns+" FROM member_auth_factor_bindings WHERE member_id=$1 AND factor_type=$2 AND provider_namespace IS NOT DISTINCT FROM $3", memberID, factor.Type, namespace))
+		result, err = readBinding(transaction.QueryRow(ctx, "SELECT "+bindingColumns+" FROM member_auth_factor_bindings WHERE member_id=$1 AND factor_type=$2 AND NOT source_deleted AND provider_namespace IS NOT DISTINCT FROM $3", memberID, factor.Type, namespace))
 		if errors.Is(err, ErrNotFound) || err == nil && (result.FactorID != factorID || result.Status != "active") {
 			return ErrConflict
 		}

@@ -138,6 +138,10 @@ func TestProviderStatusPreservesLastAdministrator(t *testing.T) {
 	if _, err := NewManagementService(s, apps, nil, 90*24*time.Hour).ConfigureProvider(t.Context(), principal, org.ID, "dingtalk", app.Namespace, input); !errors.Is(err, ErrLastAdministrator) {
 		t.Fatal(err)
 	}
+	service := NewManagementService(s, apps, nil, 0)
+	if err := service.DeleteProvider(t.Context(), principal, org.ID, "dingtalk", app.Namespace, app.Revision, 1, 1); !errors.Is(err, ErrLastAdministrator) {
+		t.Fatal("delete allowed last administrator loss", err)
+	}
 	current, err := apps.Inspect(t.Context(), org.ID)
 	if err != nil || !current.Enabled || current.Revision != app.Revision || current.DisplayName != app.DisplayName {
 		t.Fatal("denied status update was not atomic", current, err)

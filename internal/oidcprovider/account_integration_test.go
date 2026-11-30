@@ -209,7 +209,7 @@ func TestAccountCallbackBrowserBindingCancellationAndConcurrency(t *testing.T) {
 }
 
 func TestAccountRejectsChangesDuringProviderVerification(t *testing.T) {
-	for _, kind := range []string{"session revoked", "member blocked", "departure", "source binding revoked", "source factor disabled", "rotation", "organization disabled", "request canceled", "return removed", "expired"} {
+	for _, kind := range []string{"session revoked", "member blocked", "departure", "source binding revoked", "source factor disabled", "source deleted", "rotation", "organization disabled", "request canceled", "return removed", "expired"} {
 		t.Run(kind, func(t *testing.T) {
 			f, provider, apps, page := accountFixture(t)
 			callbackPath := startAccount(f, page)
@@ -230,6 +230,8 @@ func TestAccountRejectsChangesDuringProviderVerification(t *testing.T) {
 					err = f.store.RevokeBinding(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, factor.ID)
 				case "source factor disabled":
 					_, err = f.store.Database().Exec(t.Context(), "UPDATE authentication_factors SET status='disabled' WHERE type='phone'")
+				case "source deleted":
+					_, err = f.store.Database().Exec(t.Context(), "DELETE FROM dingtalk_applications WHERE organization_id=$1", f.member.OrganizationID)
 				case "rotation":
 					app, e := apps.Inspect(t.Context(), f.member.OrganizationID)
 					if e != nil {

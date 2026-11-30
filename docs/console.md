@@ -101,6 +101,12 @@ Saving a new secret verifies the application credentials before storing an encry
 
 The create/edit and detail views show separate login and account-link callback URLs and upstream permission requirements. **检查已保存凭据** performs a bounded, non-mutating application-token check using the saved secret. Its result identifies the configuration revision and check time, distinguishes acceptance, explicit upstream denial and unavailable verification, and never returns tokens or upstream messages. It does not verify directory permissions, member visibility, enterprise identity or callback registration, and never changes source authorization or binding status. This session/CSRF-protected `POST /api/organizations/{organizationId}/providers/{kind}/{providerId}/check` requires the built-in provider `credential.check` permission before and after upstream I/O; organization administrators are limited to their own organization. Configuration changes during a check invalidate its result.
 
+To suspend a source and keep its saved credential and bindings, edit the source and turn off **启用**. For permanent removal, open the source details and select **删除身份源**. Review the organization, connection, number of bound Members and how many currently rely on it as their sole usable method. Select **确认永久删除** to proceed. A changed revision or impact requires a fresh preview. MemberID protects the last available administrator.
+
+Deletion removes the connection and its encrypted credential from the live database. It revokes the source's bindings, SSO sessions and OIDC grants, including refresh. Sessions established through other sources remain independent. Pending callbacks and code exchange for the deleted source fail. A new connection gets a new ID and must be explicitly linked to reuse an existing Member. The source ID, actor, organization and deletion time remain in the operation history. Stored departure evidence continues to follow the existing membership policy. Offline JWT validation may accept a previously issued token until expiration. Upstream applications, their credentials and existing backups remain under their owners' control.
+
+The console's scoped `GET /api/organizations/{organizationId}/providers/{kind}/{providerId}/deletion-impact` returns `revision`, `affectedMembers` and `losingLastSignIn` with the organization and source names and IDs. A CSRF-protected `DELETE` on the source takes `expectedRevision` and both counts. An authorized retry of a completed deletion succeeds without another audit entry.
+
 See [Feishu setup](feishu.md) and [DingTalk setup](dingtalk.md) for the required application and runtime settings.
 
 ## OIDC applications
@@ -209,7 +215,7 @@ targets. Explicit console logout returns to `/`.
 
 Build with `sh scripts/check.sh` or `sh scripts/package.sh VERSION NEW_OUTPUT_DIRECTORY`. Both build the locked frontend before embedding it in Go. Node/npm are build dependencies; the resulting executable needs neither at runtime.
 
-Initialize a protected installation and a new database as described in [operator setup](operations.md). Fresh installations use schema version **40**. Existing schema 26–39 databases use the [explicit forward upgrade](database-upgrades.md); startup never migrates or erases data. Start the OIDC process before starting the console so its discovery and keys are reachable.
+Initialize a protected installation and a new database as described in [operator setup](operations.md). Fresh installations use schema version **41**. Existing schema 26–40 databases use the [explicit forward upgrade](database-upgrades.md); startup never migrates or erases data. Start the OIDC process before starting the console so its discovery and keys are reachable.
 
 Register a dedicated confidential Member client with no organization restriction:
 

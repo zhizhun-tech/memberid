@@ -366,7 +366,7 @@ func TestSchema27UpgradeRetainsAdmittedFeishuBindings(t *testing.T) {
 	if _, err := c.Exec(t.Context(), "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type,provider_namespace) VALUES($1,$2,$3,'feishu','synthetic-feishu')", member, org, factor); err != nil {
 		t.Fatal(err)
 	}
-	const snapshot = `SELECT jsonb_build_object('member',(SELECT to_jsonb(m) FROM members m WHERE id=$1),'factor',(SELECT to_jsonb(f) FROM authentication_factors f WHERE id=$2),'binding',(SELECT to_jsonb(b) FROM member_auth_factor_bindings b WHERE authentication_factor_id=$2),'app',(SELECT to_jsonb(a) FROM feishu_applications a WHERE namespace='synthetic-feishu'))::text`
+	const snapshot = `SELECT jsonb_build_object('member',(SELECT to_jsonb(m) FROM members m WHERE id=$1),'factor',(SELECT to_jsonb(f) FROM authentication_factors f WHERE id=$2),'binding',(SELECT jsonb_build_object('source_deleted',false) || to_jsonb(b) FROM member_auth_factor_bindings b WHERE authentication_factor_id=$2),'app',(SELECT to_jsonb(a) FROM feishu_applications a WHERE namespace='synthetic-feishu'))::text`
 	var before, after string
 	if err := c.QueryRow(t.Context(), snapshot, member, factor).Scan(&before); err != nil {
 		t.Fatal(err)

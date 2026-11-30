@@ -1042,6 +1042,7 @@ test(
                     organizations: `CASE WHEN t.id='${systemID}' THEN to_jsonb(t) - 'id' ELSE to_jsonb(t) END - 'oidc_external_allowed'`,
                     member_updates:
                       "to_jsonb(t) - 'original_organization_id' - 'original_member_id'",
+                    member_auth_factor_bindings: "to_jsonb(t) - 'source_deleted'",
                     organization_enrollments: "to_jsonb(t) - 'idempotency_key'",
                     oidc_grants: "to_jsonb(t) - 'revoked_at'",
                     authentication_requests:
@@ -1181,8 +1182,8 @@ test(
         ];
         const upgraded = JSON.parse(cli(...upgradeArgs));
         assert.equal(upgraded.upgraded, true);
-        assert.equal(upgraded.currentVersion, 40);
-        t.diagnostic("upgrade rehearsal: schema 40 committed");
+        assert.equal(upgraded.currentVersion, 41);
+        t.diagnostic("upgrade rehearsal: schema 41 committed");
         const { organizationId: systemID } = JSON.parse(
           cli("setup", "identities"),
         );

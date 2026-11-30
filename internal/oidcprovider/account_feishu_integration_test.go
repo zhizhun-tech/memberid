@@ -221,7 +221,7 @@ func TestFeishuAccountCancellationExpiryAndConcurrency(t *testing.T) {
 }
 
 func TestFeishuAccountRejectsPolicyChangesDuringVerification(t *testing.T) {
-	for _, kind := range []string{"session", "member", "departure", "source binding", "source factor", "provider revision", "authorization revision", "organization", "cancel", "return", "expiry"} {
+	for _, kind := range []string{"session", "member", "departure", "source binding", "source factor", "source deleted", "provider revision", "authorization revision", "organization", "cancel", "return", "expiry"} {
 		t.Run(kind, func(t *testing.T) {
 			f, provider, id, page := feishuAccountFixture(t)
 			callback := startFeishuAccount(f, page, id)
@@ -239,6 +239,8 @@ func TestFeishuAccountRejectsPolicyChangesDuringVerification(t *testing.T) {
 					query = "UPDATE member_auth_factor_bindings SET status='revoked',revoked_at=clock_timestamp() WHERE factor_type='phone'"
 				case "source factor":
 					query = "UPDATE authentication_factors SET status='disabled' WHERE type='phone'"
+				case "source deleted":
+					query, args = "DELETE FROM feishu_applications WHERE namespace=$1", []any{id}
 				case "provider revision":
 					query, args = "UPDATE feishu_applications SET revision=revision+1 WHERE namespace=$1", []any{id}
 				case "authorization revision":
