@@ -329,11 +329,11 @@ function EventDetails({
           )}
           {presentation.providerId && (
             <>
-              <dt>提供商 ID</dt>
+              <dt>身份源 ID</dt>
               <dd>
                 <RecordIdentifier
                   value={presentation.providerId}
-                  label="提供商 ID"
+                  label="身份源 ID"
                 />
               </dd>
             </>
@@ -775,7 +775,7 @@ export default function App() {
       )
     }
   } else if (providers) {
-    breadcrumbs.push({ label: "身份提供商" })
+    breadcrumbs.push({ label: "身份源" })
   } else if (oidcApplications) {
     breadcrumbs.push({ label: "OIDC 应用" })
   } else if (saml) {
@@ -848,7 +848,7 @@ export default function App() {
               active: membersView,
             },
             {
-              label: "身份提供商",
+              label: "身份源",
               href: routeURL({ view: "providers", ...navigationScope }),
               active: providers,
             },
@@ -942,7 +942,7 @@ export default function App() {
                   ? `${data.historyMember?.displayName ?? "成员"}的操作记录`
                   : "操作记录"
                 : providers
-                  ? "身份提供商"
+                  ? "身份源"
                   : oidcApplications || saml
                     ? oidcApplications
                       ? "OIDC 应用"
@@ -1109,7 +1109,7 @@ export default function App() {
                 : events
                   ? "暂时无法加载操作记录"
                   : providers
-                    ? "暂时无法加载身份提供商"
+                    ? "暂时无法加载身份源"
                     : oidcApplications || saml
                       ? oidcApplications
                         ? "暂时无法加载 OIDC 应用"

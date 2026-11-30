@@ -87,12 +87,12 @@ export function Providers({
     directory.items.find((item) => item.id === selectedId)
   )
   return (
-    <section aria-label="身份提供商列表">
+    <section aria-label="身份源列表">
       {directory.items.length > 0 && (
         <div className="flex items-center justify-end pb-4">
           <Button disabled={!enabled} onClick={() => setEditing("new")}>
             <Plus data-icon="inline-start" />
-            添加提供商
+            添加身份源
           </Button>
         </div>
       )}
@@ -102,12 +102,12 @@ export function Providers({
           empty={
             <DirectoryState
               kind="empty"
-              title="尚未配置身份提供商"
+              title="尚未配置身份源"
               action={
                 enabled && (
                   <Button onClick={() => setEditing("new")}>
                     <Plus data-icon="inline-start" />
-                    添加提供商
+                    添加身份源
                   </Button>
                 )
               }
@@ -153,7 +153,7 @@ export function Providers({
                       variant="ghost"
                       size="sm"
                       disabled={!enabled}
-                      aria-label={`编辑 ${item.displayName}`}
+                      aria-label={`编辑身份源 ${item.displayName}`}
                       onClick={() => setEditing(item)}
                     >
                       编辑
@@ -167,7 +167,7 @@ export function Providers({
       </div>
       {directory.items.length > 0 && (
         <div className="py-4 text-sm text-muted-foreground">
-          {directory.items.length} 个提供商
+          {directory.items.length} 个身份源
         </div>
       )}
       {viewing && (
@@ -179,7 +179,7 @@ export function Providers({
         >
           <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
             <DialogHeader>
-              <DialogTitle>身份提供商详情</DialogTitle>
+              <DialogTitle>身份源详情</DialogTitle>
               <DialogDescription className="wrap-anywhere">
                 {viewing.displayName}
               </DialogDescription>
@@ -295,7 +295,7 @@ function ProviderDialog({
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {item ? "编辑身份提供商" : "添加身份提供商"}
+            {item ? "编辑身份源" : "添加身份源"}
           </DialogTitle>
         </DialogHeader>
         <form onSubmit={submit} className="flex min-h-0 flex-col">
