@@ -5,7 +5,9 @@ package oidcprovider
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -248,4 +250,71 @@ func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
 	disable := `{"displayName":"Renamed Feishu B","clientId":"cli_second","tenantId":"example-tenant","expectedRevision":2,"enabled":false}`
 	consoleJSON(t, f, server, "PUT", base+"/feishu/"+second, csrf, disable, 200)
 	f.status(f.userinfo(tokensB["access_token"].(string)), 401)
+	enable := strings.NewReplacer(`"expectedRevision":2`, `"expectedRevision":3`, `"enabled":false`, `"enabled":true`).Replace(disable)
+	consoleJSON(t, f, server, "PUT", base+"/feishu/"+second, csrf, enable, 200)
+	f.status(f.userinfo(tokensB["access_token"].(string)), 200)
+	dingMember := admittedMember(t, f, f.member.OrganizationID)
+	for _, source := range []struct{ kind, id, member string }{{"feishu", second, memberB}, {"dingtalk", dingB, dingMember}} {
+		verifyExternalSourceDeletion(t, f, server, csrf, base, source.kind, source.id, source.member, adminBrowser)
+	}
+	f.status(f.userinfo(phone["access_token"].(string)), 200)
+}
+
+func verifyExternalSourceDeletion(t *testing.T, f *fixture, server *httptest.Server, csrf, base, kind, id, memberID string, adminBrowser *http.Client) {
+	t.Helper()
+	start := func() (string, string) {
+		t.Helper()
+		f.browser = browserClient()
+		page, verifier := f.loginPage("example-web", "openid profile offline_access")
+		r := f.submit(page.body, kind, url.Values{"organization": {f.member.OrganizationID}, "provider": {id}})
+		upstream, err := url.Parse(f.externalDestination(r, kind))
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := url.Values{"state": {upstream.Query().Get("state")}, "code": {"synthetic-code"}}
+		return "/auth/" + kind + "/callback?" + q.Encode(), verifier
+	}
+	code := func() (string, string) {
+		t.Helper()
+		callback, verifier := start()
+		r := f.call(f.browser, "GET", callback, nil, nil)
+		f.status(r, 303)
+		page := f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
+		f.status(page, 200)
+		return f.complete(page, memberID), verifier
+	}
+	c, v := code()
+	r := f.exchange("example-web", c, v)
+	f.status(r, 200)
+	tokens := jsonObject(t, r)
+	signedIn := f.browser
+	c, v = code()
+	callback, _ := start()
+	pending := f.browser
+	f.browser = adminBrowser
+	path := base + "/" + kind + "/" + id
+	impact := consoleJSON(t, f, server, "GET", path+"/deletion-impact", "", "", 200)
+	if impact["affectedMembers"] != float64(1) || impact["losingLastSignIn"] != float64(1) {
+		t.Fatal("unexpected deletion preview", impact)
+	}
+	body, _ := json.Marshal(map[string]any{"expectedRevision": impact["revision"], "affectedMembers": 1, "losingLastSignIn": 1})
+	consoleJSON(t, f, server, "DELETE", path, "invalid", string(body), 403)
+	consoleJSON(t, f, server, "DELETE", path, csrf, string(body), 200)
+	consoleJSON(t, f, server, "DELETE", path, csrf, string(body), 200)
+	f.status(f.exchange("example-web", c, v), 400)
+	f.status(f.userinfo(tokens["access_token"].(string)), 401)
+	f.invalidRefresh("example-web", tokens["refresh_token"].(string))
+	f.browser = pending
+	r = f.call(f.browser, "GET", callback, nil, nil)
+	if r.status == 303 || r.status >= 500 || !strings.Contains(r.body, "Unable to verify") {
+		t.Fatal("pending callback did not fail closed", kind, r.status)
+	}
+	f.browser = signedIn
+	r, _ = f.authorization("example-web", "openid", url.Values{"prompt": {"none"}})
+	f.status(r, 302)
+	r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
+	if !strings.Contains(r.header.Get("Location"), "error=login_required") {
+		t.Fatal("reused deleted source session", kind, r.status)
+	}
+	f.browser = adminBrowser
 }

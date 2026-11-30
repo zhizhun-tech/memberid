@@ -207,6 +207,18 @@ export function Providers({
               csrf={csrf}
               save={save}
             />
+            {enabled && (
+              <DeleteProvider
+                item={viewing}
+                base={base}
+                csrf={csrf}
+                request={save}
+                onDeleted={() => {
+                  setViewing(undefined)
+                  onComplete()
+                }}
+              />
+            )}
           </DialogContent>
         </Dialog>
       )}
@@ -225,6 +237,104 @@ export function Providers({
           }}
         />
       )}
+    </section>
+  )
+}
+
+type DeletionImpact = {
+  organizationName: string
+  organizationId: string
+  displayName: string
+  providerId: string
+  revision: number
+  affectedMembers: number
+  losingLastSignIn: number
+}
+
+function DeleteProvider({
+  item,
+  base,
+  csrf,
+  request,
+  onDeleted,
+}: {
+  item: Provider
+  base: string
+  csrf: string
+  request: (path: string, init: RequestInit) => Promise<unknown>
+  onDeleted: () => void
+}) {
+  const [impact, setImpact] = useState<DeletionImpact>()
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState("")
+  const path =
+    base + "/providers/" + item.type + "/" + encodeURIComponent(item.id)
+  async function handleDelete() {
+    setPending(true)
+    setError("")
+    try {
+      if (!impact) {
+        setImpact(
+          (await request(path + "/deletion-impact", {
+            method: "GET",
+          })) as DeletionImpact
+        )
+        return
+      }
+      await request(path, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        body: JSON.stringify({
+          expectedRevision: impact.revision,
+          affectedMembers: impact.affectedMembers,
+          losingLastSignIn: impact.losingLastSignIn,
+        }),
+      })
+      onDeleted()
+    } catch (err) {
+      setImpact(undefined)
+      setError(
+        err instanceof Error ? err.message : "删除失败，请重新查看影响。"
+      )
+    } finally {
+      setPending(false)
+    }
+  }
+  return (
+    <section aria-label="删除身份源" className="grid gap-2 border-t pt-4">
+      {impact && (
+        <div role="alert" className="grid gap-1 text-sm">
+          <p>
+            从「{impact.organizationName}」永久删除「{impact.displayName}」？
+          </p>
+          <p>
+            将解除 {impact.affectedMembers} 名成员的绑定，其中{" "}
+            {impact.losingLastSignIn} 名将失去最后一种可用登录方式。
+          </p>
+          <p>此身份源保存的凭据将被清除，通过它登录的会话和授权将被撤销。</p>
+        </div>
+      )}
+      <div className="flex gap-2">
+        {impact && (
+          <Button
+            variant="outline"
+            disabled={pending}
+            onClick={() => setImpact(undefined)}
+          >
+            取消
+          </Button>
+        )}
+        <Button
+          variant={impact ? "destructive" : "outline"}
+          disabled={pending}
+          onClick={handleDelete}
+        >
+          {impact ? "确认永久删除" : "删除身份源"}
+        </Button>
+      </div>
+      <div role="status" className="min-h-5 text-sm">
+        {pending ? "正在处理…" : error}
+      </div>
     </section>
   )
 }

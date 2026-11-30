@@ -215,6 +215,9 @@ export function describeEvent(event: ManagementEvent) {
           operations.push(text)
       }
       break
+    case "provider.delete":
+      label = "永久删除身份源"
+      break
     case "provider.configure":
       label = changes.created === true ? "添加登录" : "配置登录"
       if (changes.created === true) {
@@ -237,7 +240,8 @@ export function describeEvent(event: ManagementEvent) {
       }
       break
   }
-  const provider = action === "provider.configure"
+  const provider =
+    action === "provider.configure" || action === "provider.delete"
   const oidc = action.startsWith("oidc.application.")
   const saml = action.startsWith("saml.serviceProvider.")
   const providerId =
@@ -286,7 +290,7 @@ export function describeEvent(event: ManagementEvent) {
             ? routeURL({
                 org: event.organizationId,
                 view: "providers",
-                provider: providerId,
+                provider: action === "provider.delete" ? undefined : providerId,
               })
             : undefined
           : routeURL({

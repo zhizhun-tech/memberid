@@ -135,8 +135,12 @@ func TestProviderActionsSeparateCreationConfigurationAndStatus(t *testing.T) {
 	if err := checkManagementPermissions([]authorization.Permission{permission(base+"/?", "update")}, credentials...); err != nil {
 		t.Fatal("credential-only update required status authority", err)
 	}
-	if err := checkManagementPermissions([]authorization.Permission{permission("*", "*")}, authorization.Requirement{Target: base + "/example-provider", Action: "delete"}); !errors.Is(err, ErrInvalid) {
-		t.Fatal("unsupported provider deletion", err)
+	deleteSource := providerResource.require(actionDelete, org, "dingtalk", "example-provider")
+	if err := checkManagementPermissions([]authorization.Permission{permission(base+"/?", "update", "status.update")}, deleteSource); !errors.Is(err, ErrForbidden) {
+		t.Fatal("configuration permissions allowed permanent deletion", err)
+	}
+	if err := checkManagementPermissions(managementPermissions(ManagementActor{OrganizationID: org}), deleteSource); err != nil {
+		t.Fatal("organization administrator cannot delete its source", err)
 	}
 }
 

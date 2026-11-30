@@ -72,7 +72,7 @@ var managementOperations = map[managementResource][]string{
 	roleAssignmentResource:                   {actionDelete},
 	providersResource:                        {actionList},
 	providerTypeResource:                     {actionCreate},
-	providerResource:                         {actionUpdate, actionStatusUpdate, "credential.check"},
+	providerResource:                         {actionUpdate, actionStatusUpdate, "credential.check", actionDelete},
 	samlServiceProvidersResource:             {actionCreate, actionList},
 	samlServiceProviderResource:              {actionGet, actionUpdate, actionStatusUpdate, actionDelete, "enablement.update"},
 	organizationEventsResource:               {actionList},

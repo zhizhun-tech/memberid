@@ -1,7 +1,7 @@
 CREATE TABLE memberid_schema (
-    version integer PRIMARY KEY CHECK (version = 40)
+    version integer PRIMARY KEY CHECK (version = 41)
 );
-INSERT INTO memberid_schema(version) VALUES (40);
+INSERT INTO memberid_schema(version) VALUES (41);
 
 CREATE TABLE database_upgrades (
     to_version integer PRIMARY KEY,
@@ -67,6 +67,7 @@ CREATE TABLE authentication_factors (
 );
 
 CREATE TABLE member_auth_factor_bindings (
+    source_deleted boolean NOT NULL DEFAULT false CONSTRAINT binding_deleted_source_check CHECK (NOT source_deleted OR (factor_type IN ('dingtalk','feishu') AND status='revoked')),
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     member_id text COLLATE "C" NOT NULL,
     organization_id text COLLATE "C" NOT NULL,
@@ -83,7 +84,7 @@ CREATE TABLE member_auth_factor_bindings (
     CHECK ((factor_type = 'feishu') = (provider_namespace IS NOT NULL)),
     CHECK ((status = 'active' AND revoked_at IS NULL) OR (status = 'revoked' AND revoked_at IS NOT NULL))
 );
-CREATE UNIQUE INDEX member_single_factor_type ON member_auth_factor_bindings (member_id, factor_type) WHERE factor_type <> 'feishu';
+CREATE UNIQUE INDEX member_single_factor_type ON member_auth_factor_bindings (member_id, factor_type) WHERE factor_type <> 'feishu' AND NOT source_deleted;
 CREATE UNIQUE INDEX member_feishu_source ON member_auth_factor_bindings (member_id, provider_namespace) WHERE factor_type = 'feishu';
 
 CREATE TABLE feishu_memberships (
