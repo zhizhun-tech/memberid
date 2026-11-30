@@ -2,6 +2,8 @@
 
 MemberID implements confidential web-client login using the maintained `github.com/zitadel/oidc/v3` provider. Register each application separately, use an exact redirect URI, and keep its secret on the application's backend. Browser-only public clients are not enabled in this profile.
 
+For clients that redirect again after receiving the code, see [browser redirects during authorization](browser-authorization-redirects.md#from-a-registered-https-callback-to-a-desktop-application) for a registered HTTPS callback and a desktop loopback handoff.
+
 ## Endpoints and capabilities
 
 Discover configuration at `ISSUER/.well-known/openid-configuration`.
