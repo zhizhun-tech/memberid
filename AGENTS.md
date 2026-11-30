@@ -55,6 +55,7 @@ The repository is being bootstrapped. These guidelines define intended implement
 - Keep `README.md` concise: project purpose, getting started, and documentation entry points. Keep repository policy in `AGENTS.md`, contributor procedures in `CONTRIBUTING.md`, and detailed architecture, protocols, deployment, and operations in `docs/`.
 - Document identity boundaries, token lifecycle, configuration, supported client behavior, and operational limitations when they change. Do not present design intentions as verified behavior.
 - For login and management UI, keep fields and action areas stable during validation, requests, and countdowns. Reserve space for feedback or use accessible feedback outside normal layout; do not hide actionable messages to prevent layout shifts.
+- Preserve the active field, its current value, and keyboard focus during background refreshes, verification code countdowns, and asynchronous validation.
 - Make UI self-explanatory through clear labels, structure, and interactions. Do not add explanatory subtitles, helper prose, or slogans by default; supplementary explanation should be reserved for important warnings that materially affect the user's decision. Keep routine guidance in documentation, and retain concise state, operation results, and actionable error messages in the UI.
 
 ## Testing and Acceptance
@@ -64,6 +65,7 @@ The repository is being bootstrapped. These guidelines define intended implement
 - Prioritize implemented business behavior and focused automated checks. Use actual-browser inspection for a concrete UI or browser-specific uncertainty, not as a mandatory gate for every change. Do not repeat passed acceptance without a relevant change, failed assertion, or unresolved gap.
 - For local TLS, trust, or renewal changes, follow the [local TLS and CA workflow](docs/local-development.md#local-tls-and-ca-changes) and verify trust in the affected browser.
 - Test meaningful behavior and security regressions, not implementation details or coverage counts. Reuse existing helpers before adding new test infrastructure.
+- For meaningful bug fixes, check whether an existing test detects the original failure. If none does, add a regression test that reproduces the failure and verifies the corrected behavior from the caller's or user's perspective.
 - Use synthetic identities, credentials, organizations, and fixtures. Isolate test databases and state, clean up owned test resources, and never run destructive tests against a user's working database.
 - Stub external providers in unit tests. Use targeted integration tests for actual database transactions, token issuance and validation, session expiry, concurrent code redemption, Refresh Token rotation and replay, revocation, and organization isolation.
 - Verify that separate Members remain distinct even when they share contact attributes. Test account binding and management authorization boundaries explicitly.
@@ -81,6 +83,7 @@ The repository is being bootstrapped. These guidelines define intended implement
 - Prefer a focused correction over speculative abstractions or unnecessary defensive code.
 - Before merging, review the complete PR diff and existing review feedback, verify that required checks pass for the latest revision, and satisfy repository protection and approval requirements. Resolve routine CI failures and merge conflicts within scope without asking for renewed permission. Never bypass checks or required approvals.
 - An implementation item is complete only after its PR is verified as merged into `main`, or the issue is explicitly skipped with evidence. Opening a PR alone does not complete an implementation task.
+- For tasks spanning multiple PRs, treat each merge as progress. Complete the task when the owner's acceptance criteria are met. Obtain the owner's agreement before deferring a known gap or removing it from scope.
 - Use Conventional Commits, such as `feat: add OIDC client registration`. Keep each commit focused.
 - Use a Conventional Commit PR title and retain it as the squash commit title. Mark breaking public interface or configuration changes with `!` in the title and document migration in the PR. Follow the [manual release policy](docs/releases.md).
 - Scope each PR to one clearly stated purpose and a complete outcome that can be reviewed, validated, and merged independently. Include the implementation, tests, and documentation needed for that outcome.
