@@ -28,7 +28,7 @@ var clientID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
 func validOIDCClientID(id string) bool { return clientID.MatchString(id) }
 
-var evidenceScope = regexp.MustCompile(`^[a-z][a-z0-9:_-]{0,127}$`)
+var evidenceScope = regexp.MustCompile(`^[a-z][a-z0-9.:_-]{0,127}$`)
 
 func ValidateOIDCClients(clients []OIDCClient, allowLoopback bool) error {
 	return validateClients(clients, allowLoopback, false)
@@ -68,7 +68,7 @@ func validateClients(clients []OIDCClient, allowLoopback, legacy bool) error {
 			return errors.New("evidence scope and audience must be configured together")
 		}
 		if client.EvidenceScope != "" {
-			if !evidenceScope.MatchString(client.EvidenceScope) || strings.Contains(" openid profile email phone address offline_access ", " "+client.EvidenceScope+" ") {
+			if !evidenceScope.MatchString(client.EvidenceScope) || strings.Contains(" openid profile email phone address offline_access organization.read memberid.organization ", " "+client.EvidenceScope+" ") {
 				return errors.New("evidence scope must be a distinct custom scope")
 			}
 			audience, err := ParseExactURL(client.EvidenceAudience, allowLoopback)
