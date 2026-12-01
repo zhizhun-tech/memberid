@@ -294,7 +294,7 @@ func verifyExternalSourceDeletion(t *testing.T, f *fixture, server *httptest.Ser
 	f.browser = adminBrowser
 	path := base + "/" + kind + "/" + id
 	impact := consoleJSON(t, f, server, "GET", path+"/deletion-impact", "", "", 200)
-	if impact["affectedMembers"] != float64(1) || impact["losingLastSignIn"] != float64(1) {
+	if impact["affectedMembers"] != float64(1) || impact["losingLastSignIn"] != float64(1) || impact["losesLastAdministrator"] != false {
 		t.Fatal("unexpected deletion preview", impact)
 	}
 	body, _ := json.Marshal(map[string]any{"expectedRevision": impact["revision"], "affectedMembers": 1, "losingLastSignIn": 1})

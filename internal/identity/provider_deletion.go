@@ -8,13 +8,14 @@ import (
 )
 
 type ProviderDeletionImpact struct {
-	OrganizationID   string `json:"organizationId"`
-	OrganizationName string `json:"organizationName"`
-	ProviderID       string `json:"providerId"`
-	DisplayName      string `json:"displayName"`
-	Revision         int64  `json:"revision"`
-	AffectedMembers  int    `json:"affectedMembers"`
-	LosingLastSignIn int    `json:"losingLastSignIn"`
+	OrganizationID         string `json:"organizationId"`
+	OrganizationName       string `json:"organizationName"`
+	ProviderID             string `json:"providerId"`
+	DisplayName            string `json:"displayName"`
+	Revision               int64  `json:"revision"`
+	AffectedMembers        int    `json:"affectedMembers"`
+	LosingLastSignIn       int    `json:"losingLastSignIn"`
+	LosesLastAdministrator bool   `json:"losesLastAdministrator"`
 }
 
 func providerDeletionTable(org, kind, id string) (string, error) {
@@ -41,9 +42,10 @@ func providerDeletionImpact(ctx context.Context, db queryer, table, org, kind, i
 	), usable AS (
 		SELECT b.member_id, bool_and(f.type=$2 AND f.namespace=$3) AS only_source`+eligibleBindings+`
 		AND b.organization_id=$1 AND b.member_id IN (SELECT member_id FROM affected) GROUP BY b.member_id
-	) SELECT o.name,a.display_name,a.revision,(SELECT count(*) FROM affected),(SELECT count(*) FROM usable WHERE only_source)
+	) SELECT o.name,a.display_name,a.revision,(SELECT count(*) FROM affected),(SELECT count(*) FROM usable WHERE only_source),
+	  (SELECT coalesce(bool_and(f.type=$2 AND f.namespace=$3),false)`+availableAdministratorBindings+`)
 	  FROM `+table+` a JOIN organizations o ON o.id=a.organization_id WHERE o.id=$1 AND a.namespace=$3`, org, kind, id).
-		Scan(&impact.OrganizationName, &impact.DisplayName, &impact.Revision, &impact.AffectedMembers, &impact.LosingLastSignIn)
+		Scan(&impact.OrganizationName, &impact.DisplayName, &impact.Revision, &impact.AffectedMembers, &impact.LosingLastSignIn, &impact.LosesLastAdministrator)
 	return impact, storageError(err)
 }
 
