@@ -151,7 +151,7 @@ func (service *Service) persistVerifiedSession(ctx context.Context, tx pgx.Tx, c
 	if err != nil {
 		return time.Time{}, err
 	}
-	expires := minimum(now.Add(sessionIdleLifetime), completed.AbsoluteExpiry)
+	expires := minimum(now.Add(service.browserSSOLifetime), completed.AbsoluteExpiry)
 	_, err = tx.Exec(ctx, "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES($1,$2,$3,$4,$5)", completed.SessionID, config.SecretHash(secret), session, expires, completed.AbsoluteExpiry)
 	return expires, err
 }

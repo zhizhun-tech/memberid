@@ -78,7 +78,7 @@ func (service *Service) samlSSO(w http.ResponseWriter, r *http.Request, provider
 	}
 	// A losing first visit must not overwrite the winning browser binding.
 	if newBrowser {
-		service.cookie(w, "browser", browser, sessionIdleLifetime)
+		service.cookie(w, "browser", browser, service.browserSSOLifetime)
 	}
 	service.samlEvent(r, request, "saml.request", "succeeded", "")
 	if status != "" {

@@ -24,7 +24,6 @@ import (
 )
 
 const accessLifetime = 10 * time.Minute
-const sessionIdleLifetime = 7 * 24 * time.Hour
 const maximumLifetime = 365 * 24 * time.Hour
 
 type client struct {
