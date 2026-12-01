@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 )
@@ -204,6 +206,58 @@ func TestSystemOrganizationAndAdministratorGuards(t *testing.T) {
 	var count int
 	if e := s.pool.QueryRow(t.Context(), "SELECT count(*) FROM management_events WHERE action='administrator.update'").Scan(&count); e != nil || count != 3 {
 		t.Fatal("rejected changes must not create success events", count, e)
+	}
+}
+
+func TestConcurrentAdministratorRevocationAndMemberBlock(t *testing.T) {
+	s := testStore(t)
+	ctx, operator := t.Context(), OperatorPrincipal()
+	org, err := s.CreateOrganization(ctx, operator, "", "Administrator availability")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := administratorMember(t, s, org.ID, 1)
+	b, _ := administratorMember(t, s, org.ID, 2)
+
+	start := make(chan struct{})
+	var ready sync.WaitGroup
+	ready.Add(2)
+	revoked, blocked := make(chan error, 1), make(chan error, 1)
+	go func() {
+		ready.Done()
+		<-start
+		revoked <- s.SetAdministrator(ctx, operator, org.ID, a.ID, false)
+	}()
+	go func() {
+		ready.Done()
+		<-start
+		_, err := s.SetManualBlock(ctx, operator, org.ID, b.ID, true)
+		blocked <- err
+	}()
+	ready.Wait()
+	close(start)
+	revokeErr, blockErr := <-revoked, <-blocked
+
+	var wantAvailable string
+	switch {
+	case revokeErr == nil && errors.Is(blockErr, ErrLastAdministrator):
+		wantAvailable = b.ID
+	case blockErr == nil && errors.Is(revokeErr, ErrLastAdministrator):
+		wantAvailable = a.ID
+	default:
+		t.Fatalf("revoke = %v, block = %v; want one success and one last-administrator rejection", revokeErr, blockErr)
+	}
+	assigned, err := s.AdministratorIDs(ctx, org.ID)
+	if err != nil || !slices.Contains(assigned, b.ID) || slices.Contains(assigned, a.ID) != (revokeErr != nil) {
+		t.Fatalf("unexpected committed assignments %v after revoke result %v: %v", assigned, revokeErr, err)
+	}
+	current, err := s.Member(ctx, org.ID, b.ID)
+	if err != nil || slices.Contains(current.BlockSources, "manual") != (blockErr == nil) {
+		t.Fatalf("unexpected committed block sources %v after block result %v: %v", current.BlockSources, blockErr, err)
+	}
+	available, err := s.EligibleMemberIDs(ctx, org.ID, assigned)
+	if err != nil || !slices.Equal(available, []string{wantAvailable}) {
+		t.Fatalf("available administrators = %v, want [%s]: %v", available, wantAvailable, err)
 	}
 }
 
