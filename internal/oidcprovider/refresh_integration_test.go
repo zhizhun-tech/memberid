@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -119,26 +120,35 @@ func TestConcurrentRefreshRevokesFamily(t *testing.T) {
 
 func TestRefreshSurvivesBrowserExpiryAndPreservesDeadline(t *testing.T) {
 	f := newConfiguredFixture(t, true)
+	start := time.Now().UTC().Truncate(time.Microsecond)
+	var elapsed atomic.Int64
+	f.service.now = func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
+	f.service.browserSSOLifetime = 24 * time.Hour
 	tokens := f.refreshTokens()
-	var originalAuth, originalAbsolute, afterAuth, afterAbsolute, afterIdle time.Time
-	if err := f.store.Database().QueryRow(t.Context(), "SELECT (data->>'authTime')::timestamptz,absolute_expires_at FROM oidc_grants").Scan(&originalAuth, &originalAbsolute); err != nil {
+	var originalAuth, originalAbsolute, browserExpiry, grantExpiry time.Time
+	if err := f.store.Database().QueryRow(t.Context(), `SELECT (g.data->>'authTime')::timestamptz,
+		g.absolute_expires_at,s.expires_at,g.expires_at FROM oidc_grants g
+		JOIN authentication_sessions s ON s.id=g.session_id`).Scan(&originalAuth, &originalAbsolute, &browserExpiry, &grantExpiry); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.store.Database().Exec(t.Context(), "UPDATE authentication_sessions SET expires_at=clock_timestamp()-interval '1 hour'"); err != nil {
-		t.Fatal(err)
+	const grantWindow = 7 * 24 * time.Hour
+	if !browserExpiry.Equal(start.Add(24*time.Hour)) || !grantExpiry.Equal(start.Add(grantWindow)) {
+		t.Fatalf("unexpected initial windows: browser %v, grant %v", browserExpiry.Sub(start), grantExpiry.Sub(start))
 	}
-	if _, err := f.store.Database().Exec(t.Context(), "UPDATE oidc_grants SET expires_at=clock_timestamp()+interval '1 hour'"); err != nil {
-		t.Fatal(err)
-	}
+	elapsed.Store(int64(48 * time.Hour))
+	silent, _ := f.authorization("example-web", "openid", url.Values{"prompt": {"none"}})
+	f.status(silent, 302)
+	requireAuthorizationError(t, f.call(f.browser, "GET", silent.header.Get("Location"), nil, nil), "login_required")
 	if err := f.service.Cleanup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	response := f.refresh("example-web", tokens["refresh_token"].(string), "")
 	f.status(response, 200)
+	var afterAuth, afterAbsolute, afterIdle time.Time
 	if err := f.store.Database().QueryRow(t.Context(), "SELECT (data->>'authTime')::timestamptz,absolute_expires_at,expires_at FROM oidc_grants").Scan(&afterAuth, &afterAbsolute, &afterIdle); err != nil {
 		t.Fatal(err)
 	}
-	if !afterAuth.Equal(originalAuth) || !afterAbsolute.Equal(originalAbsolute) || time.Until(afterIdle) < 7*24*time.Hour-time.Minute {
+	if !afterAuth.Equal(originalAuth) || !afterAbsolute.Equal(originalAbsolute) || !afterIdle.Equal(f.service.now().Add(grantWindow)) {
 		t.Fatal("rotation reset original authentication or failed to renew inactivity deadline")
 	}
 	if err := f.service.Cleanup(t.Context()); err != nil {

@@ -32,6 +32,9 @@ type Service struct {
 	now           func() time.Time
 	passwordWork  chan struct{}
 	directStarts  directLoginQuota
+
+	browserSSOLifetime time.Duration
+	grantIdleLifetime  time.Duration
 }
 
 type browserKey struct{}
@@ -46,7 +49,12 @@ func New(configuration *config.Loaded, store *identity.Store, phone *identity.Ph
 	if err := configuration.Secrets.Validate(); err != nil {
 		return nil, err
 	}
-	service := &Service{configuration: configuration, store: store, phone: phone, dingtalk: dingtalk, feishu: feishu, directory: directory, now: time.Now, passwordWork: make(chan struct{}, 4)}
+	service := &Service{
+		configuration: configuration, store: store, phone: phone, dingtalk: dingtalk, feishu: feishu, directory: directory,
+		now: time.Now, passwordWork: make(chan struct{}, 4),
+		browserSSOLifetime: 7 * 24 * time.Hour,
+		grantIdleLifetime:  7 * 24 * time.Hour,
+	}
 	service.storage = &storage{service: service}
 	if configuration.SAML != nil && configuration.SAML.Enabled {
 		var err error
@@ -197,7 +205,7 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	interactive := r.URL.Path == "/account" || (r.URL.Path == accountPath || r.URL.Path == feishuAccountPath) || r.URL.Path == "/login" || strings.HasPrefix(r.URL.Path, "/login/org_") || r.URL.Path == "/oauth/logout" || strings.HasPrefix(r.URL.Path, "/oauth/authorize")
 	if interactive && len(browser) != 43 {
 		browser = config.RandomSecret()
-		service.cookie(w, "browser", browser, sessionIdleLifetime)
+		service.cookie(w, "browser", browser, service.browserSSOLifetime)
 	}
 	ctx := context.WithValue(r.Context(), browserKey{}, browser)
 	if resourceEndpoint && r.Form.Has("resource") {

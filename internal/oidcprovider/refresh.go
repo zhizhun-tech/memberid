@@ -133,7 +133,7 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		if _, err := tx.Exec(ctx, "UPDATE oidc_refresh_tokens SET consumed_at=$2 WHERE id=$1", request.tokenID, now); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET expires_at=$2 WHERE id=$1", grantID, minimum(now.Add(sessionIdleLifetime), request.AbsoluteExpiry)); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET expires_at=$2 WHERE id=$1", grantID, minimum(now.Add(s.service.grantIdleLifetime), request.AbsoluteExpiry)); err != nil {
 			return err
 		}
 		accessGrant, err = registered.accessForResource(s.service.configuration.Issuer, request.grant, requestedResources(ctx), request.requestedScopes)
