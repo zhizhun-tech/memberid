@@ -51,9 +51,12 @@ func managementLock(ctx context.Context, tx pgx.Tx) error {
 	return err
 }
 
+const availableAdministratorBindings = eligibleBindings + ` AND m.organization_id=$1
+ AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)`
+
 func availableAdministrators(ctx context.Context, db queryer, organizationID string) (int, error) {
 	var count int
-	err := db.QueryRow(ctx, "SELECT count(DISTINCT m.id)"+eligibleBindings+" AND m.organization_id=$1 AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)", organizationID).Scan(&count)
+	err := db.QueryRow(ctx, "SELECT count(DISTINCT m.id)"+availableAdministratorBindings, organizationID).Scan(&count)
 	return count, err
 }
 

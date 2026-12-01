@@ -249,6 +249,7 @@ type DeletionImpact = {
   revision: number
   affectedMembers: number
   losingLastSignIn: number
+  losesLastAdministrator: boolean
 }
 
 function DeleteProvider({
@@ -312,6 +313,11 @@ function DeleteProvider({
             {impact.losingLastSignIn} 名将失去最后一种可用登录方式。
           </p>
           <p>此身份源保存的凭据将被清除，通过它登录的会话和授权将被撤销。</p>
+          {impact.losesLastAdministrator && (
+            <p>
+              删除后将没有可登录的管理员。请先为一名现有管理员绑定其他可用登录方式，或任命一名可通过其他方式登录的管理员。
+            </p>
+          )}
         </div>
       )}
       <div className="flex gap-2">
@@ -326,7 +332,7 @@ function DeleteProvider({
         )}
         <Button
           variant={impact ? "destructive" : "outline"}
-          disabled={pending}
+          disabled={pending || impact?.losesLastAdministrator}
           onClick={handleDelete}
         >
           {impact ? "确认永久删除" : "删除身份源"}

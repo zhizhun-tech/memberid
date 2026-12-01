@@ -72,12 +72,33 @@ func TestProviderDeletionImpactAndIsolation(t *testing.T) {
 			impact := func(affected, losing int) ProviderDeletionImpact {
 				t.Helper()
 				v, err := service.PreviewProviderDeletion(ctx, caller, org.ID, kind, app.ID)
-				if err != nil || v.AffectedMembers != affected || v.LosingLastSignIn != losing || v.OrganizationID != org.ID || v.ProviderID != app.ID || v.DisplayName != app.DisplayName {
+				if err != nil || v.AffectedMembers != affected || v.LosingLastSignIn != losing || v.LosesLastAdministrator || v.OrganizationID != org.ID || v.ProviderID != app.ID || v.DisplayName != app.DisplayName {
 					t.Fatal("impact", v, err)
 				}
 				return v
 			}
 			impact(2, 1)
+			if err := store.SetAdministrator(ctx, op, org.ID, only.ID, true); err != nil {
+				t.Fatal(err)
+			}
+			onlyCaller := administratorActor(t, store, only, onlyFactor).Principal()
+			clearPreview := impact(2, 1)
+			if err := store.SetAdministrator(ctx, op, org.ID, admin.ID, false); err != nil {
+				t.Fatal(err)
+			}
+			blockedPreview, err := service.PreviewProviderDeletion(ctx, onlyCaller, org.ID, kind, app.ID)
+			if err != nil || !blockedPreview.LosesLastAdministrator {
+				t.Fatal("expected last-administrator warning despite a different organization's administrator", blockedPreview, err)
+			}
+			if err := service.DeleteProvider(ctx, onlyCaller, org.ID, kind, app.ID, clearPreview.Revision, clearPreview.AffectedMembers, clearPreview.LosingLastSignIn); !errors.Is(err, ErrLastAdministrator) {
+				t.Fatal("an earlier clear preview must not authorize deletion", err)
+			}
+			if err := store.SetAdministrator(ctx, op, org.ID, admin.ID, true); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.SetAdministrator(ctx, op, org.ID, only.ID, false); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := service.PreviewProviderDeletion(ctx, foreignCaller, org.ID, kind, app.ID); !errors.Is(err, ErrForbidden) {
 				t.Fatal("foreign preview", err)
 			}
