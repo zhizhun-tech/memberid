@@ -57,12 +57,20 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 	if browser == "" {
 		return nil, oidc.ErrServerError()
 	}
-	audiences, err := registered.accessAudiences(s.service.configuration.Issuer, input.Scopes)
+	issuer := s.service.configuration.Issuer
+	audiences := requestedResources(ctx)
+	explicit := len(audiences) != 0
+	if explicit {
+		err = registered.validateResources(issuer, input.Scopes, audiences)
+	} else {
+		audiences, err = registered.accessAudiences(issuer, input.Scopes)
+	}
 	if err != nil {
 		return nil, err
 	}
 	request := &authorizationRequest{ClientRevision: registered.revision, grant: grant{InteractionID: newID(), ID: newID(), ClientID: input.ClientID, ClientName: registered.displayName, Scopes: grantScopes(input.Scopes), Audience: audiences}, Input: *input, HintSubject: hintSubject, Interaction: browserauth.Interaction{BrowserHash: config.SecretHash(browser), CSRF: config.RandomSecret()}}
 	request.Input.IDTokenHint = "" // The OP already validated the hint and supplied its subject.
+	request.ExplicitResources = explicit
 	request.ProviderOrganizationID = registered.registration.OrganizationID
 	if registered.localPolicy && request.ProviderOrganizationID != "" {
 		request.EnablementID, err = registered.organizationActivation(ctx, s.service.store.Database(), request.ProviderOrganizationID)
@@ -228,13 +236,7 @@ func (s *storage) eligible(ctx context.Context, database databaseReader, g *gran
 			return oidc.ErrInvalidGrant()
 		}
 	}
-	audiences, err := registered.accessAudiences(s.service.configuration.Issuer, g.Scopes)
-	if err != nil {
-		return oidc.ErrInvalidGrant()
-	}
-	// Existing evidence grants may retain their registered audience after dropping the evidence scope.
-	retainedEvidenceAudience := !slices.Contains(g.Scopes, organizationReadScope) && registered.registration.EvidenceAudience != "" && slices.Equal(g.Audience, []string{registered.registration.EvidenceAudience})
-	if !slices.Equal(g.Audience, audiences) && !retainedEvidenceAudience {
+	if !registered.permitsAudiences(s.service.configuration.Issuer, g) {
 		return oidc.ErrInvalidGrant()
 	}
 	var factorType string
@@ -307,6 +309,7 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		refreshSecret = config.RandomSecret()
 	}
 	observation, observationErr := s.observeDirectory(ctx, &request.grant)
+	var accessGrant grant
 	err := pgx.BeginFunc(ctx, s.service.store.Database(), func(tx pgx.Tx) error {
 		registered, err := s.issuanceClient(ctx, tx, request.ClientID)
 		if err != nil {
@@ -358,7 +361,11 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		if _, err := tx.Exec(ctx, "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES($1,$2,$3,$4,$5,$6)", request.ID, request.ClientID, request.SessionID, data, minimum(now.Add(sessionIdleLifetime), request.AbsoluteExpiry), request.AbsoluteExpiry); err != nil {
 			return err
 		}
-		err = s.persistTokens(ctx, tx, &request.grant, tokenID, refreshSecret, expiry)
+		accessGrant, err = registered.accessForResource(s.service.configuration.Issuer, request.grant, requestedResources(ctx), nil)
+		if err != nil {
+			return err
+		}
+		err = s.persistTokens(ctx, tx, &accessGrant, data, tokenID, refreshSecret, expiry)
 		commitReady = err == nil
 		return err
 	})
@@ -369,6 +376,7 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 	if replayed {
 		return "", "", time.Time{}, oidc.ErrInvalidGrant()
 	}
+	request.grant = accessGrant
 	return tokenID, refreshSecret, expiry, nil
 }
 
@@ -452,6 +460,9 @@ func (s *storage) SetUserinfoFromToken(ctx context.Context, info *oidc.UserInfo,
 	g, err := s.accessGrant(ctx, id, subject)
 	if err != nil {
 		return err
+	}
+	if g.ExplicitResources && !slices.Contains(g.Audience, s.service.configuration.Issuer+"/oauth/userinfo") {
+		return &oidc.Error{ErrorType: "invalid_token"}
 	}
 	return s.userinfo(ctx, info, g, g.Scopes)
 }

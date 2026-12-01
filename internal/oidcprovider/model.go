@@ -92,7 +92,7 @@ func (c client) accessAudiences(issuer string, scopes []string) ([]string, error
 	withEvidence := c.registration.EvidenceScope != "" && slices.Contains(scopes, c.registration.EvidenceScope)
 	if slices.Contains(scopes, organizationReadScope) {
 		if withEvidence {
-			return nil, oidc.ErrInvalidScope().WithDescription("Request organization.read and authentication evidence in separate grants")
+			return nil, oidc.ErrInvalidScope().WithDescription("Specify both resources to authorize organization.read and authentication evidence together")
 		}
 		return []string{userinfo, issuer + currentOrganizationPath}, nil
 	}
@@ -134,6 +134,9 @@ type grant struct {
 	AbsoluteExpiry time.Time   `json:"absoluteExpiry"`
 	Scopes         grantScopes `json:"scopes"`
 	Audience       []string    `json:"audience"`
+
+	// Older grants derive their audiences from scopes and narrow permanently on refresh.
+	ExplicitResources bool `json:"explicitResources,omitempty"`
 }
 
 func (g *grant) GetAMR() []string       { return []string{g.Method} }
