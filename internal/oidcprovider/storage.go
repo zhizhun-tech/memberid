@@ -57,11 +57,11 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 	if browser == "" {
 		return nil, oidc.ErrServerError()
 	}
-	audience := s.service.configuration.Issuer + "/oauth/userinfo"
-	if registered.registration.EvidenceScope != "" && slices.Contains(input.Scopes, registered.registration.EvidenceScope) {
-		audience = registered.registration.EvidenceAudience
+	audiences, err := registered.accessAudiences(s.service.configuration.Issuer, input.Scopes)
+	if err != nil {
+		return nil, err
 	}
-	request := &authorizationRequest{ClientRevision: registered.revision, grant: grant{InteractionID: newID(), ID: newID(), ClientID: input.ClientID, ClientName: registered.displayName, Scopes: grantScopes(input.Scopes), Audience: []string{audience}}, Input: *input, HintSubject: hintSubject, Interaction: browserauth.Interaction{BrowserHash: config.SecretHash(browser), CSRF: config.RandomSecret()}}
+	request := &authorizationRequest{ClientRevision: registered.revision, grant: grant{InteractionID: newID(), ID: newID(), ClientID: input.ClientID, ClientName: registered.displayName, Scopes: grantScopes(input.Scopes), Audience: audiences}, Input: *input, HintSubject: hintSubject, Interaction: browserauth.Interaction{BrowserHash: config.SecretHash(browser), CSRF: config.RandomSecret()}}
 	request.Input.IDTokenHint = "" // The OP already validated the hint and supplied its subject.
 	request.ProviderOrganizationID = registered.registration.OrganizationID
 	if registered.localPolicy && request.ProviderOrganizationID != "" {
@@ -228,10 +228,13 @@ func (s *storage) eligible(ctx context.Context, database databaseReader, g *gran
 			return oidc.ErrInvalidGrant()
 		}
 	}
-	if len(g.Audience) != 1 || g.Audience[0] != s.service.configuration.Issuer+"/oauth/userinfo" && (registered.registration.EvidenceAudience == "" || g.Audience[0] != registered.registration.EvidenceAudience) {
+	audiences, err := registered.accessAudiences(s.service.configuration.Issuer, g.Scopes)
+	if err != nil {
 		return oidc.ErrInvalidGrant()
 	}
-	if registered.registration.EvidenceScope != "" && slices.Contains(g.Scopes, registered.registration.EvidenceScope) && g.Audience[0] != registered.registration.EvidenceAudience {
+	// Existing evidence grants may retain their registered audience after dropping the evidence scope.
+	retainedEvidenceAudience := !slices.Contains(g.Scopes, organizationReadScope) && registered.registration.EvidenceAudience != "" && slices.Equal(g.Audience, []string{registered.registration.EvidenceAudience})
+	if !slices.Equal(g.Audience, audiences) && !retainedEvidenceAudience {
 		return oidc.ErrInvalidGrant()
 	}
 	var factorType string

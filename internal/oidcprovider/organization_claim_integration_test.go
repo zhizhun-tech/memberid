@@ -61,22 +61,42 @@ func TestMemberTokenOrganization(t *testing.T) {
 		if !strings.Contains(r.body, "Requested identity information: openid") || strings.Contains(r.body, retired) {
 			t.Fatal("unexpected consent scope list")
 		}
+		if strings.Contains(scope, organizationReadScope) && !strings.Contains(r.body, "ID and display name") {
+			t.Fatal("missing organization read consent")
+		}
 		result := f.exchange(id, f.complete(r, m.ID), verifier)
 		f.status(result, 200)
 		return jsonObject(t, result)
 	}
+	readOrganization := func(raw string) reply {
+		return f.call(browserClient(), "GET", currentOrganizationPath, nil, map[string]string{"Authorization": "Bearer " + raw})
+	}
+	checkOrganization := func(tokens map[string]any, m identity.Member, name string) {
+		t.Helper()
+		result := readOrganization(tokens["access_token"].(string))
+		f.status(result, 200)
+		org := jsonObject(t, result)
+		if len(org) != 2 || org["organizationId"] != m.OrganizationID || org["displayName"] != name {
+			t.Fatalf("unexpected current organization %v", org)
+		}
+	}
 	check := func(tokens map[string]any, m identity.Member, wantScope string) {
 		t.Helper()
+		canRead := slices.Contains(strings.Fields(wantScope), organizationReadScope)
+		accessAudiences := []any{f.server.URL + "/oauth/userinfo"}
+		if canRead {
+			accessAudiences = append(accessAudiences, f.server.URL+currentOrganizationPath)
+		}
 		for token, audience := range map[string]string{"id_token": id, "access_token": f.server.URL + "/oauth/userinfo"} {
 			claims := f.signedClaims(tokens[token].(string))
 			aud, _ := claims["aud"].([]any)
 			if !slices.Contains(aud, any(audience)) || claims["iss"] != f.server.URL || claims["sub"] != m.ID || claims["org_id"] != m.OrganizationID {
 				t.Fatalf("incorrect audience, issuer, subject or organization in %s", token)
 			}
-			if token == "access_token" && (len(aud) != 1 || claims["scope"] != wantScope || claims["tokenUse"] != "access") {
+			if token == "access_token" && (!slices.Equal(aud, accessAudiences) || claims["scope"] != wantScope || claims["tokenUse"] != "access") {
 				t.Fatal("unexpected access token audience, scope or use")
 			}
-			for _, key := range []string{"organizationId", "authentication", "memberId", "factorId", "bindingId", "memberships", "roles"} {
+			for _, key := range []string{"organizationId", "org_name", "org_display_name", "displayName", "authentication", "memberId", "factorId", "bindingId", "memberships", "roles"} {
 				if _, ok := claims[key]; ok {
 					t.Fatalf("unexpected %s in %s", key, token)
 				}
@@ -85,8 +105,12 @@ func TestMemberTokenOrganization(t *testing.T) {
 		info := f.userinfo(tokens["access_token"].(string))
 		f.status(info, 200)
 		user := jsonObject(t, info)
-		if user["org_id"] != nil || user["organizationId"] != nil {
+		if user["org_id"] != nil || user["organizationId"] != nil || user["org_name"] != nil || user["displayName"] != nil {
 			t.Fatal("organization claim appeared in UserInfo")
+		}
+		f.status(readOrganization(tokens["id_token"].(string)), 401)
+		if !canRead {
+			f.status(readOrganization(tokens["access_token"].(string)), 401)
 		}
 	}
 	check(token(b, "openid"), b, "openid")
@@ -97,7 +121,7 @@ func TestMemberTokenOrganization(t *testing.T) {
 	discovery := jsonObject(t, f.call(f.browser, "GET", "/.well-known/openid-configuration", nil, nil))
 	scopes := discovery["scopes_supported"].([]any)
 	claims := discovery["claims_supported"].([]any)
-	if slices.Contains(scopes, any(retired)) || slices.Contains(claims, any("organizationId")) || !slices.Contains(claims, any("org_id")) {
+	if slices.Contains(scopes, any(retired)) || !slices.Contains(scopes, any(organizationReadScope)) || slices.Contains(claims, any("organizationId")) || !slices.Contains(claims, any("org_id")) {
 		t.Fatal("unexpected organization discovery metadata")
 	}
 
@@ -107,13 +131,21 @@ func TestMemberTokenOrganization(t *testing.T) {
 	check(token(another, "openid"), another, "openid")
 	f.browser = phoneBrowser
 
-	const optional = "openid profile offline_access"
+	memberB := token(b, "openid organization.read")
+	checkOrganization(memberB, b, "Example Team")
+	const optional = "openid profile organization.read offline_access"
 	original := token(c, optional)
 	check(original, c, optional)
+	checkOrganization(original, c, "Second Team")
 	name := "Renamed consumer"
 	if _, err = f.store.UpdateOrganization(ctx, op, c.OrganizationID, identity.OrganizationChange{Name: &name}); err != nil {
 		t.Fatal(err)
 	}
+	checkOrganization(original, c, name)
+	headers := map[string]string{"Authorization": "Bearer " + original["access_token"].(string)}
+	f.status(f.call(browserClient(), "GET", currentOrganizationPath+"?organizationId="+b.OrganizationID, nil, headers), 400)
+	f.status(f.call(browserClient(), "POST", currentOrganizationPath, nil, headers), 405)
+	f.status(f.call(browserClient(), "GET", currentOrganizationPath, nil, nil), 401)
 	// Model a refresh token issued before the scope was retired.
 	secret := original["refresh_token"].(string)
 	updated, err := f.store.Database().Exec(ctx, `UPDATE oidc_refresh_tokens SET data=jsonb_set(data,'{scopes}',(data->'scopes') || to_jsonb($1::text)) WHERE secret_hash=$2`, retired, config.SecretHash(secret))
@@ -124,7 +156,13 @@ func TestMemberTokenOrganization(t *testing.T) {
 	f.status(response, 200)
 	renewed := jsonObject(t, response)
 	check(renewed, c, optional)
+	checkOrganization(renewed, c, name)
 	response = f.refresh(id, renewed["refresh_token"].(string), "openid")
 	f.status(response, 200)
 	check(jsonObject(t, response), c, "openid")
+	if err := management.SetOIDCEnablement(ctx, op, c.OrganizationID, id, false); err != nil {
+		t.Fatal(err)
+	}
+	f.status(readOrganization(original["access_token"].(string)), 401)
+	checkOrganization(memberB, b, "Example Team")
 }

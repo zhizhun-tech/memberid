@@ -562,13 +562,17 @@ func TestConcurrentCodeExchangeRevokesWinner(t *testing.T) {
 
 func TestFactorSubjectAndAuthenticationAge(t *testing.T) {
 	f := newFixture(t)
-	page, verifier := f.loginPage("registration", "openid phone registration_identity")
+	page, verifier := f.loginPage("registration", "openid phone registration_identity organization.read")
 	page = f.verifyPhone(page)
 	code := f.complete(page, "")
 	result := f.exchange("registration", code, verifier)
 	f.status(result, 200)
 	tokens := jsonObject(t, result)
 	claims := f.signedClaims(tokens["access_token"].(string))
+	if slices.Contains(strings.Fields(claims["scope"].(string)), organizationReadScope) {
+		t.Fatal("factor grant received organization.read")
+	}
+	f.status(f.call(browserClient(), "GET", currentOrganizationPath, nil, map[string]string{"Authorization": "Bearer " + tokens["access_token"].(string)}), 401)
 	evidence, ok := claims["authentication"].(map[string]any)
 	audience, _ := claims["aud"].([]any)
 	if !ok || evidence["factorType"] != "phone" || claims["sub"] != evidence["factorId"] || claims["memberId"] != nil || claims["organizationId"] != nil || len(audience) != 1 || audience[0] != "https://registration.example.test" {
