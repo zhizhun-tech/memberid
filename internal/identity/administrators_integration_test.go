@@ -74,6 +74,55 @@ func TestMemberAuditDoesNotInvertProviderLockOrder(t *testing.T) {
 	}
 }
 
+func TestMemberRenameDoesNotReadAdministratorAssignments(t *testing.T) {
+	s := testStore(t)
+	org := s.SystemOrganizationID()
+	m, _ := administratorMember(t, s, org, 1)
+	tx, err := s.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(t.Context())
+	if _, err := tx.Exec(t.Context(), "LOCK TABLE administrators IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	name := "Renamed administrator"
+	if _, err := s.UpdateMember(ctx, OperatorPrincipal(), org, m.ID, MemberChange{DisplayName: &name}); err != nil {
+		t.Fatal("display-name update waited on administrator assignments", err)
+	}
+	if err := tx.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	blocked, rejectedName := true, "Rejected rename"
+	_, err = s.UpdateMember(t.Context(), OperatorPrincipal(), org, m.ID, MemberChange{DisplayName: &rejectedName, ManualBlocked: &blocked})
+	if !errors.Is(err, ErrLastAdministrator) {
+		t.Fatal("combined update should preserve the last administrator", err)
+	}
+	current, err := s.Member(t.Context(), org, m.ID)
+	if err != nil || current.DisplayName != name || current.Status != m.Status {
+		t.Fatal("rejected update changed the Member", current, err)
+	}
+	events, err := s.ManagementEvents(t.Context(), org, m.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var updates int
+	for _, event := range events {
+		if event.Action == "member.update" {
+			updates++
+			if event.Snapshot.TargetName != name {
+				t.Fatal("incorrect audited name", event.Snapshot.TargetName)
+			}
+		}
+	}
+	if updates != 1 {
+		t.Fatalf("got %d committed Member updates, want one", updates)
+	}
+}
+
 func administratorMember(t *testing.T, s *Store, org string, n int) (Member, Factor) {
 	t.Helper()
 	m, e := s.CreateMember(t.Context(), OperatorPrincipal(), org, "", fmt.Sprintf("Administrator %d", n))

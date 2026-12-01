@@ -202,15 +202,19 @@ func updateMember(ctx context.Context, database pgx.Tx, organizationID, memberID
 	if err := managementLock(ctx, database); err != nil {
 		return Member{}, err
 	}
-	before, err := availableAdministrators(ctx, database, organizationID)
-	if err != nil {
-		return Member{}, err
+	var availableBefore int
+	if change.ManualBlocked != nil {
+		var err error
+		availableBefore, err = availableAdministrators(ctx, database, organizationID)
+		if err != nil {
+			return Member{}, err
+		}
 	}
 	member, err := readMember(database.QueryRow(ctx, "UPDATE members SET display_name=COALESCE($3,display_name),manual_block=COALESCE($4,manual_block),eligibility_revision=eligibility_revision+CASE WHEN $4 IS NOT NULL AND manual_block<>$4 THEN 1 ELSE 0 END,updated_at=clock_timestamp() WHERE id=$1 AND organization_id=$2 RETURNING "+memberColumns, memberID, organizationID, change.DisplayName, change.ManualBlocked))
 	if err != nil {
 		return member, err
 	}
-	return member, preserveAdministrators(ctx, database, organizationID, before)
+	return member, preserveAdministrators(ctx, database, organizationID, availableBefore)
 }
 
 func (store *Store) Bindings(ctx context.Context, organizationID, memberID string) ([]Binding, error) {
