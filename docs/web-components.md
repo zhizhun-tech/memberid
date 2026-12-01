@@ -1,8 +1,8 @@
 # Console dependency inventory
 
-Resolved from `web/package-lock.json`. All 407 package records, including nested versions and optional native/WASM platforms, were inspected. The frontend uses system fonts; no font binaries are bundled. This table records upstream terms, not the MemberID project license.
+The inventory covers all 404 package records in `web/package-lock.json`, including nested versions and optional native/WASM platforms. The frontend uses system fonts. The table records the upstream terms for each package.
 
-The UI uses shadcn 4.23.0 Base Nova components, adapted for MemberID navigation, localization and forms. The package MIT license covers the copied component source and stylesheet. Retained UI notices are in `third_party/web/NOTICES.txt`; distribution packaging includes them. Lucide includes ISC and MIT notices for inherited Feather icons.
+The UI uses Base Nova components copied from shadcn 4.23.0 and adapted for MemberID navigation, localization and forms. The build imports the stylesheet from shadcn 4.23.1. Both versions use the same MIT notice, included in `third_party/web/NOTICES.txt` with each distribution. Lucide includes ISC and MIT notices for inherited Feather icons.
 
 The console Select follows the [Base Nova Select](https://github.com/shadcn-ui/ui/blob/shadcn%404.23.0/packages/registry/test/fixtures/transform-corpus/base-nova--select.tsx) from the same version. It uses the existing Base UI Select primitives and Lucide icons.
 
@@ -45,9 +45,7 @@ Optional WASM packages are neither used by the supported native Linux/Windows x6
 
 Additional bundled notices in Vite/Rolldown and package license files were reviewed. Their MIT/BSD/ISC/Apache material stays within unmodified build tools. Retain the complete upstream notices if redistributing those tools. Future dependency changes require a renewed exact-version review.
 
-On 2026-11-19, `npm --prefix web audit --omit=dev` reported zero advisories. The full audit reported four moderate package entries for one [minimatch advisory](https://github.com/advisories/GHSA-g3hv-75wg-m249). ESLint 10.15.0 and TypeScript ESLint 8.73.0 use patched minimatch 11.0.9. GitHub withdrew the previously reported [picomatch](https://github.com/advisories/GHSA-fc5q-39xc-vjpf) and [deepmerge](https://github.com/advisories/GHSA-gcqx-w48m-w2h4) advisories.
-
-The remaining path is `shadcn@4.23.0 → ts-morph@26.0.0 → @ts-morph/common@0.27.0 → minimatch@10.2.6`. The current stable CLI requires ts-morph 26.x, whose common package requires minimatch 10.x. The advisory covers glob patterns supplied to the matcher. The CLI runs during component maintenance with repository configuration and reviewed registry inputs. The console build imports the shadcn stylesheet, and the deployed console serves static assets. Recheck the CLI's supported ranges when a new version is released.
+On 2026-12-01, both `npm --prefix web audit` and `npm --prefix web audit --omit=dev` reported zero vulnerabilities. The Windows tooling now resolves cross-spawn 7.1.2, which includes the fix for [batch command argument handling](https://github.com/advisories/GHSA-ghv9-86vm-4v8m). The shadcn 4.23.1 CLI uses ts-morph 28.0.0 and @ts-morph/common 0.29.1. This path and the ESLint tooling share minimatch 11.0.10, which includes the fix for [glob pattern amplification](https://github.com/advisories/GHSA-g3hv-75wg-m249).
 
 | Package | Version | Declared terms | Use | Inspected license evidence |
 | --- | --- | --- | --- | --- |
@@ -143,7 +141,7 @@ The remaining path is `shadcn@4.23.0 → ts-morph@26.0.0 → @ts-morph/common@0.
 | @rolldown/binding-win32-x64-msvc | 1.2.19 | MIT | Build/development only | Covered by rolldown 1.2.19 LICENSE and THIRD-PARTY-LICENSE |
 | @rolldown/pluginutils | 1.1.1 | MIT | Build/development only | LICENSE |
 | @sec-ant/readable-stream | 0.4.1 | MIT | Build/development only | LICENSE |
-| @shadcn/registry | 0.2.1 | MIT | Build/development only | LICENSE.md |
+| @shadcn/registry | 0.2.2 | MIT | Build/development only | LICENSE.md |
 | @sindresorhus/merge-streams | 4.0.0 | MIT | Build/development only | license |
 | @tailwindcss/node | 4.3.5 | MIT | Build/development only | LICENSE |
 | @tailwindcss/oxide | 4.3.5 | MIT | Build/development only | LICENSE |
@@ -160,7 +158,7 @@ The remaining path is `shadcn@4.23.0 → ts-morph@26.0.0 → @ts-morph/common@0.
 | @tailwindcss/oxide-win32-arm64-msvc | 4.3.5 | MIT | Build/development only | LICENSE |
 | @tailwindcss/oxide-win32-x64-msvc | 4.3.5 | MIT | Build/development only | LICENSE |
 | @tailwindcss/vite | 4.3.5 | MIT | Build/development only | LICENSE |
-| @ts-morph/common | 0.27.0 | MIT | Build/development only | LICENSE |
+| @ts-morph/common | 0.29.1 | MIT, bundled TypeScript 6.0.2 under Apache-2.0 | Build/development only | LICENSE and Microsoft license header in dist/typescript.js |
 | @tybys/wasm-util | 0.10.3 | MIT | Build/development only | 0.10.3 declares MIT; 0.10.4 includes the upstream MIT grant; optional WASM build tooling only |
 | @tybys/wasm-util | 0.10.4 | MIT | Build/development only | LICENSE |
 | @types/esrecurse | 4.3.1 | MIT | Build/development only | LICENSE |
@@ -214,7 +212,7 @@ The remaining path is `shadcn@4.23.0 → ts-morph@26.0.0 → @ts-morph/common@0.
 | commander | 14.0.3 | MIT | Build/development only | LICENSE |
 | conf | 10.2.0 | MIT | Build/development only | license |
 | convert-source-map | 2.0.0 | MIT | Build/development only | LICENSE |
-| cross-spawn | 7.0.6 | MIT | Build/development only | LICENSE |
+| cross-spawn | 7.1.2 | MIT | Build/development only | LICENSE |
 | csstype | 3.2.3 | MIT | Build/development only | LICENSE |
 | debounce-fn | 4.0.0 | MIT | Build/development only | license |
 | debug | 4.4.3 | MIT | Build/development only | LICENSE |
@@ -345,8 +343,7 @@ The remaining path is `shadcn@4.23.0 → ts-morph@26.0.0 → @ts-morph/common@0.
 | mimic-fn | 2.1.0 | MIT | Build/development only | license |
 | mimic-fn | 3.1.0 | MIT | Build/development only | license |
 | mimic-function | 5.0.1 | MIT | Build/development only | license |
-| minimatch | 10.2.6 | BlueOak-1.0.0 | Build/development only | LICENSE.md |
-| minimatch | 11.0.9 | BlueOak-1.0.0 | Build/development only | LICENSE.md |
+| minimatch | 11.0.10 | BlueOak-1.0.0 | Build/development only | LICENSE.md |
 | minimist | 1.2.8 | MIT | Build/development only | LICENSE |
 | ms | 2.1.3 | MIT | Build/development only | license.md |
 | nanoid | 3.3.20 | MIT | Build/development only | LICENSE |
@@ -401,7 +398,7 @@ The remaining path is `shadcn@4.23.0 → ts-morph@26.0.0 → @ts-morph/common@0.
 | semver | 6.3.2 | ISC | Build/development only | LICENSE |
 | semver | 7.8.6 | ISC | Build/development only | LICENSE |
 | semver | 7.8.6 | ISC | Build/development only | LICENSE |
-| shadcn | 4.23.0 | MIT | UI source/style or runtime dependency | LICENSE.md |
+| shadcn | 4.23.1 | MIT | UI stylesheet and development CLI | LICENSE.md |
 | shebang-command | 2.0.0 | MIT | Build/development only | license |
 | shebang-regex | 3.0.0 | MIT | Build/development only | license |
 | signal-exit | 3.0.7 | ISC | Build/development only | LICENSE.txt |
@@ -427,7 +424,7 @@ The remaining path is `shadcn@4.23.0 → ts-morph@26.0.0 → @ts-morph/common@0.
 | tinyglobby | 0.2.17 | MIT | Build/development only | LICENSE |
 | to-regex-range | 5.0.1 | MIT | Build/development only | LICENSE |
 | ts-api-utils | 2.5.0 | MIT | Build/development only | LICENSE.md |
-| ts-morph | 26.0.0 | MIT | Build/development only | LICENSE |
+| ts-morph | 28.0.0 | MIT | Build/development only | LICENSE |
 | tsconfig-paths | 4.2.0 | MIT | Build/development only | LICENSE |
 | tslib | 2.8.1 | 0BSD | Build/development only | LICENSE.txt |
 | tslib | 2.9.1 | 0BSD | Build/development only | LICENSE.txt |
