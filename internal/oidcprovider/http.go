@@ -224,6 +224,9 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case currentOrganizationPath:
+		service.currentOrganization(w, r)
+		return
 	case samlprovider.MetadataPath:
 		if service.saml == nil {
 			http.NotFound(w, r)
@@ -250,7 +253,7 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "OIDC client registry unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		metadata.ScopesSupported = append([]string{"openid", "profile", "email", "phone"}, capabilities.EvidenceScopes...)
+		metadata.ScopesSupported = append([]string{"openid", "profile", "email", "phone", organizationReadScope}, capabilities.EvidenceScopes...)
 		if capabilities.Refresh {
 			metadata.ScopesSupported = append(metadata.ScopesSupported, "offline_access")
 			metadata.GrantTypesSupported = append(metadata.GrantTypesSupported, oidc.GrantTypeRefreshToken)

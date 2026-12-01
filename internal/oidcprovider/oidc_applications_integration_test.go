@@ -286,6 +286,10 @@ func TestOIDCApplicationPolicyManagement(t *testing.T) {
 		t.Fatal("policy missing", application)
 	}
 	f.secret = created["clientSecret"].(string)
+	mixed, _ := f.authorization(policy, "openid organization.read "+scope, nil)
+	if !strings.HasPrefix(mixed.header.Get("Location"), callback+"?") || !strings.Contains(mixed.header.Get("Location"), "error=invalid_scope") {
+		t.Fatal("expected invalid_scope for combined organization and external evidence access")
+	}
 	page, verifier := f.loginPage(policy, "openid offline_access "+scope)
 	if strings.Contains(page.body, `id="phone"`) {
 		page = f.verifyPhone(page)

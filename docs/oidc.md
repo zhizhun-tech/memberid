@@ -14,6 +14,7 @@ Discover configuration at `ISSUER/.well-known/openid-configuration`.
 | Token exchange | `/oauth/token` |
 | Public signing keys | `/.well-known/jwks.json` |
 | UserInfo | `/oauth/userinfo` |
+| Current Member's organization (MemberID API) | `/api/me/organization` |
 | Token introspection | `/oauth/introspect` |
 | Token revocation | `/oauth/revoke` |
 | RP-initiated logout | `/oauth/logout` |
@@ -96,6 +97,26 @@ return openWorkspace(claims.Issuer, claims.Subject, organizationID)
 ```
 
 The relying party maps the verified organization to its workspace and checks the Member's permissions there.
+
+### Read the organization's display name
+
+A Member application can request `scope=openid organization.read` and use the granted access token to read the current Member's organization on demand.
+
+```http
+GET /api/me/organization HTTP/1.1
+Host: auth.example.test
+Authorization: Bearer <access-token>
+```
+
+```json
+{"organizationId":"org_00jk3v6rjvrrtmz0p3fgvghhmfs","displayName":"Example Team"}
+```
+
+The endpoint takes no parameters. The Member bound to the grant determines the organization, including for a shared application owned by another organization. A new request after a rename returns the current display name with the same organization ID. Use the verified issuer and organization ID to identify a workspace. The display name is returned only by this API.
+
+Discovery advertises `organization.read`. Member access tokens granted this scope include the issuer's UserInfo and current-organization endpoints as audiences. Add `profile` to also read the Member's display name from UserInfo. Factor-only clients cannot obtain the organization scope. Request an external authentication-evidence scope in a separate grant so the two APIs receive separate bearer credentials. Dropping `organization.read` on refresh removes the organization endpoint from the new access token's audiences.
+
+Send a bearer access token issued for this endpoint. Invalid, revoked or wrong-audience credentials receive HTTP 401. A valid credential for this audience without a Member's `organization.read` permission receives HTTP 403. The permission covers only this Member's organization ID and display name.
 
 ## Token validation and eligibility
 

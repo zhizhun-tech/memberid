@@ -81,7 +81,25 @@ func (c client) RestrictAdditionalAccessTokenScopes() func([]string) []string {
 	return func(scopes []string) []string { return scopes }
 }
 func (c client) IsScopeAllowed(scope string) bool {
+	if scope == organizationReadScope {
+		return c.registration.SubjectKind == "member"
+	}
 	return c.registration.EvidenceScope != "" && scope == c.registration.EvidenceScope
+}
+
+func (c client) accessAudiences(issuer string, scopes []string) ([]string, error) {
+	userinfo := issuer + "/oauth/userinfo"
+	withEvidence := c.registration.EvidenceScope != "" && slices.Contains(scopes, c.registration.EvidenceScope)
+	if slices.Contains(scopes, organizationReadScope) {
+		if withEvidence {
+			return nil, oidc.ErrInvalidScope().WithDescription("Request organization.read and authentication evidence in separate grants")
+		}
+		return []string{userinfo, issuer + currentOrganizationPath}, nil
+	}
+	if withEvidence {
+		return []string{c.registration.EvidenceAudience}, nil
+	}
+	return []string{userinfo}, nil
 }
 func (c client) IDTokenUserinfoClaimsAssertion() bool { return false }
 func (c client) ClockSkew() time.Duration             { return 0 }
@@ -129,7 +147,13 @@ func (g *grant) GetSubject() string {
 	}
 	return g.FactorID
 }
-func (g *grant) SetCurrentScopes(scopes []string) { g.Scopes = scopes }
+func (g *grant) SetCurrentScopes(scopes []string) {
+	// A MemberID resource grant keeps UserInfo as its first audience on downscope.
+	if slices.Contains(g.Scopes, organizationReadScope) && !slices.Contains(scopes, organizationReadScope) && len(g.Audience) == 2 {
+		g.Audience = g.Audience[:1]
+	}
+	g.Scopes = scopes
+}
 
 type authorizationRequest struct {
 	browserauth.Interaction

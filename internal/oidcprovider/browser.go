@@ -3,6 +3,7 @@ package oidcprovider
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -69,9 +70,13 @@ func (service *Service) loginPolicy(ctx context.Context, request *authorizationR
 		}
 	}
 	c := registered.registration
+	consentScopes := slices.Clone(request.Scopes)
+	if i := slices.Index(consentScopes, organizationReadScope); i >= 0 {
+		consentScopes[i] = "your organization's ID and display name"
+	}
 	return loginPolicy{
 		activation:   activation,
-		registration: browserauth.Policy{ID: c.ID, OrganizationID: c.OrganizationID, SubjectKind: c.SubjectKind, Preauthorized: c.Preauthorized, ReturnURI: request.Input.RedirectURI, IdentityInformation: strings.Join(request.Scopes, ", ")},
+		registration: browserauth.Policy{ID: c.ID, OrganizationID: c.OrganizationID, SubjectKind: c.SubjectKind, Preauthorized: c.Preauthorized, ReturnURI: request.Input.RedirectURI, IdentityInformation: strings.Join(consentScopes, ", ")},
 		displayName:  registered.displayName,
 	}, nil
 }
