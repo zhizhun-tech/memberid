@@ -73,6 +73,12 @@ func (service *Service) loginPolicy(ctx context.Context, request *authorizationR
 	consentScopes := slices.Clone(request.Scopes)
 	if i := slices.Index(consentScopes, organizationReadScope); i >= 0 {
 		consentScopes[i] = "your organization's ID and display name"
+		if request.ExplicitResources {
+			consentScopes[i] += " (" + service.configuration.Issuer + currentOrganizationPath + ")"
+		}
+	}
+	if i := slices.Index(consentScopes, c.EvidenceScope); request.ExplicitResources && i >= 0 {
+		consentScopes[i] = "login verification details for " + c.EvidenceAudience
 	}
 	return loginPolicy{
 		activation:   activation,

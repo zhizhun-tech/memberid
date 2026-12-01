@@ -149,8 +149,9 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	formSize := 0
+	resourceEndpoint := r.URL.Path == "/oauth/authorize" || r.URL.Path == "/oauth/token"
 	for key, values := range r.Form {
-		if len(values) != 1 {
+		if len(values) != 1 && !(resourceEndpoint && key == "resource") {
 			invalidRequest("Repeated parameter")
 			return
 		}
@@ -199,6 +200,9 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		service.cookie(w, "browser", browser, sessionIdleLifetime)
 	}
 	ctx := context.WithValue(r.Context(), browserKey{}, browser)
+	if resourceEndpoint && r.Form.Has("resource") {
+		ctx = context.WithValue(ctx, resourceIndicatorsKey{}, r.Form["resource"])
+	}
 	if r.URL.Path == "/oauth/token" {
 		ctx = context.WithValue(ctx, authenticatedClientKey{}, &authenticatedClient{})
 	}
@@ -309,8 +313,8 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		service.login(w, r)
 		return
 	}
-	if r.URL.Path == "/oauth/authorize" && (r.Form.Has("resource") || r.Form.Has("audience")) {
-		http.Error(w, "Resource selection is not supported", http.StatusBadRequest)
+	if r.URL.Path == "/oauth/authorize" && r.Form.Has("audience") {
+		http.Error(w, "Use resource to select a target API", http.StatusBadRequest)
 		return
 	}
 	if r.URL.Path == "/oauth/authorize" && r.Form.Get("request_uri") != "" {

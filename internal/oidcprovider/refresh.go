@@ -16,8 +16,17 @@ import (
 
 type refreshRequest struct {
 	grant
-	tokenID    string
-	secretHash string
+	tokenID         string
+	secretHash      string
+	requestedScopes []string
+}
+
+func (r *refreshRequest) SetCurrentScopes(scopes []string) {
+	if r.ExplicitResources {
+		r.requestedScopes = scopes
+	} else {
+		r.grant.SetCurrentScopes(scopes)
+	}
 }
 
 func (s *storage) TokenRequestByRefreshToken(ctx context.Context, secret string) (op.RefreshTokenRequest, error) {
@@ -52,7 +61,7 @@ func (s *storage) CreateAccessAndRefreshTokens(ctx context.Context, input op.Tok
 	}
 }
 
-func (s *storage) persistTokens(ctx context.Context, tx pgx.Tx, g *grant, accessID, refreshSecret string, expiry time.Time) error {
+func (s *storage) persistTokens(ctx context.Context, tx pgx.Tx, g *grant, refreshData []byte, accessID, refreshSecret string, expiry time.Time) error {
 	data, err := json.Marshal(g)
 	if err != nil {
 		return err
@@ -61,7 +70,7 @@ func (s *storage) persistTokens(ctx context.Context, tx pgx.Tx, g *grant, access
 		return err
 	}
 	if refreshSecret != "" {
-		_, err = tx.Exec(ctx, "INSERT INTO oidc_refresh_tokens(id,secret_hash,grant_id,data,created_at) VALUES($1,$2,$3,$4,$5)", newID(), config.SecretHash(refreshSecret), g.ID, data, s.service.now())
+		_, err = tx.Exec(ctx, "INSERT INTO oidc_refresh_tokens(id,secret_hash,grant_id,data,created_at) VALUES($1,$2,$3,$4,$5)", newID(), config.SecretHash(refreshSecret), g.ID, refreshData, s.service.now())
 	}
 	return err
 }
@@ -76,6 +85,7 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 	replayed, revoked, commitReady := false, false, false
 	var reuse authevent.Event
 	observation, observationErr := s.observeDirectory(ctx, &request.grant)
+	var accessGrant grant
 	err := pgx.BeginFunc(ctx, s.service.store.Database(), func(tx pgx.Tx) error {
 		registered, err := s.issuanceClient(ctx, tx, request.ClientID)
 		if err != nil {
@@ -126,7 +136,15 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET expires_at=$2 WHERE id=$1", grantID, minimum(now.Add(sessionIdleLifetime), request.AbsoluteExpiry)); err != nil {
 			return err
 		}
-		return s.persistTokens(ctx, tx, &request.grant, accessID, nextSecret, expiry)
+		accessGrant, err = registered.accessForResource(s.service.configuration.Issuer, request.grant, requestedResources(ctx), request.requestedScopes)
+		if err != nil {
+			return err
+		}
+		refreshData, err := json.Marshal(&request.grant)
+		if err != nil {
+			return err
+		}
+		return s.persistTokens(ctx, tx, &accessGrant, refreshData, accessID, nextSecret, expiry)
 	})
 	if replayed {
 		s.recordReuse(reuse, revoked, err, commitReady)
@@ -137,6 +155,7 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 	if replayed {
 		return "", "", time.Time{}, oidc.ErrInvalidGrant()
 	}
+	request.grant = accessGrant
 	return accessID, nextSecret, expiry, nil
 }
 

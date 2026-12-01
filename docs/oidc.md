@@ -114,9 +114,45 @@ Authorization: Bearer <access-token>
 
 The endpoint takes no parameters. The Member bound to the grant determines the organization, including for a shared application owned by another organization. A new request after a rename returns the current display name with the same organization ID. Use the verified issuer and organization ID to identify a workspace. The display name is returned only by this API.
 
-Discovery advertises `organization.read`. Member access tokens granted this scope include the issuer's UserInfo and current-organization endpoints as audiences. Add `profile` to also read the Member's display name from UserInfo. Factor-only clients cannot obtain the organization scope. Request an external authentication-evidence scope in a separate grant so the two APIs receive separate bearer credentials. Dropping `organization.read` on refresh removes the organization endpoint from the new access token's audiences.
+Discovery advertises `organization.read` for Member clients. When the client omits `resource`, the access token includes the issuer's UserInfo and current-organization endpoints as audiences. Add `profile` to read the Member's display name from UserInfo. Dropping `organization.read` on refresh removes the organization endpoint from subsequent tokens in that family. To authorize a separate evidence API at the same time, request the two resources explicitly.
 
 Send a bearer access token issued for this endpoint. Invalid, revoked or wrong-audience credentials receive HTTP 401. A valid credential for this audience without a Member's `organization.read` permission receives HTTP 403. The permission covers only this Member's organization ID and display name.
+
+## Request access tokens for separate APIs
+
+A client can use [RFC 8707 resource indicators](https://www.rfc-editor.org/rfc/rfc8707.html#section-2.1) to obtain separately targeted access tokens with one authorization. MemberID supports the issuer's current-organization endpoint with `organization.read`, and the client's exact registered evidence audience with its configured evidence scope. Include the matching scope for each requested API. Use the existing OIDC flow without resource indicators for UserInfo, including `profile`, `email` and `phone`.
+
+For example, a client with refresh enabled and `member.evidence` configured for its business API adds the following fields to its usual Authorization Code + PKCE request. The examples below show decoded form fields. URL-encode each value when sending the request.
+
+```text
+scope=openid offline_access organization.read member.evidence
+resource=https://auth.example.test/api/me/organization
+resource=https://business.example.test/api
+```
+
+The consent page identifies both APIs. The resulting authorization binds both resources to one client, subject and login. Send the usual authenticated form POST to `/oauth/token` to redeem the code once:
+
+```text
+grant_type=authorization_code
+code=<authorization-code>
+redirect_uri=<registered-redirect-uri>
+code_verifier=<original-verifier>
+resource=https://auth.example.test/api/me/organization
+```
+
+The access token has the organization endpoint as its only audience and `organization.read` as its effective scope. The token response also includes the ID Token and a refresh token for the full grant. When the application needs to call the business API, send a second authenticated POST to the same token endpoint:
+
+```text
+grant_type=refresh_token
+refresh_token=<latest-refresh-token>
+resource=https://business.example.test/api
+```
+
+The new access token has only the business audience and its evidence scope. Only this token carries the configured authentication evidence. Either API can be selected first. Cache access tokens per resource and replace the shared refresh token after each successful exchange. Serialize refresh requests to avoid triggering replay revocation.
+
+With multiple approved resources, select exactly one on each token request. With one approved resource, selection is optional. Unknown, empty, repeated or unapproved targets, and ambiguous token requests, receive `invalid_target`. An explicit refresh `scope` must be within the original grant and include the selected API's permission. The token response reports the actual access-token scope. Refresh rotation preserves the original resource and scope approvals. Existing grants created without resource indicators continue to use their original audience and refresh rules.
+
+Upgrade all serving instances before clients opt in. Before routing traffic back to an older version, allow pending explicit authorizations and codes to expire and revoke any live explicit-resource grants.
 
 ## Token validation and eligibility
 
@@ -173,7 +209,7 @@ curl --request POST "$ISSUER/oauth/token" \
 
 The application backend must protect both credentials and redact command/request logs. Each successful response replaces the previous Refresh Token. Persist the returned token securely before another refresh. Serialize refresh for the same grant across browser tabs and application replicas. Retrying an already consumed token, including after a lost successful response, revokes the family and requires a new authorization flow. There is no replay grace window or private recovery token.
 
-A refresh may retain or narrow its scope; it cannot add a scope or regain a removed one through a later rotation. The original subject, authentication time, client binding, and absolute deadline remain fixed. MemberID rechecks current identity eligibility and registered client policy before issuing tokens. Rotation and replay revocation are database transactions, so multiple MemberID replicas share the same result.
+For grants created without resource indicators, a refresh may retain or narrow its scope and later rotations retain that restriction. For [explicit resource grants](#request-access-tokens-for-separate-apis), rotation preserves the full approval and each access token receives the selected API's scope. Both flows retain the original subject, authentication time, client binding and absolute deadline. MemberID rechecks current identity eligibility and registered client policy before issuing tokens. Rotation and replay revocation are database transactions, so multiple MemberID replicas share the same result.
 
 Browser SSO and client grants have separate idle behavior. An actively renewed grant remains usable after the browser's MemberID cookie expires, and cleanup retains the associated session record while unexpired grant records still reference it. This does not extend browser SSO or reset fresh authentication. The server requires fresh authorization when five minutes or less remain before the absolute deadline. Access-token and grant expirations are capped at that deadline; each application remains responsible for its own local-session lifetime.
 
