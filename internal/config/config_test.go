@@ -84,10 +84,18 @@ func TestClientPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	client.SubjectKind = "factor"
-	client.EvidenceScope = "identity"
 	client.EvidenceAudience = "https://api.example.invalid/identity"
-	if err := ValidateClients([]Client{client}, true); err != nil {
-		t.Fatal(err)
+	for _, scope := range []string{"identity", "member:evidence", "member.evidence"} {
+		client.EvidenceScope = scope
+		if err := ValidateClients([]Client{client}, true); err != nil {
+			t.Fatalf("scope %q: %v", scope, err)
+		}
+	}
+	for _, scope := range []string{"organization.read", "memberid.organization"} {
+		client.EvidenceScope = scope
+		if ValidateClients([]Client{client}, true) == nil {
+			t.Fatalf("accepted reserved scope %q", scope)
+		}
 	}
 }
 

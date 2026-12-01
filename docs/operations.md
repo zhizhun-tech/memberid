@@ -110,6 +110,8 @@ Clients default to independent Member subjects. Ordinary Member registrations de
 
 An evidence policy uses a custom scope and a fixed resource URL audience. Configure both together with the CLI flags or, for Member clients, in the [administration console](console.md#oidc-applications). Clients cannot set their own audience or claim policy through authorization-request parameters. Standard scopes cannot be repurposed as evidence scopes. Evidence contains identity facts, not application roles or resource permissions. `--preauthorized` records an operator's explicit consent decision for the registered scope policy; omit it when interactive consent is required.
 
+Custom evidence scope names such as `member.evidence` and `member:evidence` are distinct, literal permissions. The built-in `organization.read` and the retired `memberid.organization` are reserved.
+
 The CLI, [console](console.md#oidc-applications), and authentication instances use the same PostgreSQL registry. Registration changes are available without a restart. Approved discovery metadata is computed from currently enabled clients. Registration is available to installation operators and platform administrators, and to organization administrators for their own Member clients, with Authorization Code flow, PKCE S256, and `client_secret_basic`. The `--refresh` flag permits `offline_access` and rotating Refresh Tokens.
 
 A new installation registers the console client with `--system`. To rotate that protected client, use the operator CLI during coordinated console maintenance, replace the protected console secret file with the one-time output, and restart the console process to reload its credential. The new verifier is active when the command commits.

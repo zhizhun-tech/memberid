@@ -7,10 +7,13 @@ test("Member evidence requires a custom scope and exact resource audience togeth
   const resource = "https://api.example.test/reports"
   assert.equal(evidencePolicyError("", "", false), "")
   assert.equal(evidencePolicyError(scope, resource, false), "")
+  assert.equal(evidencePolicyError("member.evidence", resource, false), "")
   for (const [name, audience] of [
     [scope, ""],
     ["", resource],
     ["profile", resource],
+    ["organization.read", resource],
+    ["memberid.organization", resource],
     ["Member Evidence", resource],
     [scope, resource + "?"],
     [scope, resource + "?tenant=one"],
