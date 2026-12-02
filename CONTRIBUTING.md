@@ -76,6 +76,8 @@ Run `sh scripts/test-integration.sh` with Docker and the pinned Go and Node.js t
 
 To reuse an existing isolated, disposable PostgreSQL Docker container dedicated to integration tests, build the console with `npm --prefix web ci` and `npm --prefix web run build`. Set `MEMBERID_TEST_DATABASE_URL` to the container's connection URL and run `go test -race -tags=integration -timeout=10m ./...`. The timeout applies to each complete package, including the combined OIDC/SAML suite and its real password hashing under the race detector. The configured database role must be able to create and drop test databases. Each test creates a unique database and removes only that database. Do not use a production or personal working server.
 
+For the database recovery test, also set `MEMBERID_TEST_DATABASE_CONTAINER` to the name of that disposable container. The test uses its PostgreSQL tools and requires local socket access inside the container for the configured test role. The integration script sets both variables automatically.
+
 With the disposable test database configured and Node.js on PATH, set `MEMBERID_TEST_BROWSER` to a local Chromium-based browser executable and run `go test -tags integration ./internal/oidcprovider -run TestFeishuTopLevelBrowser -count=1`. The test uses isolated browser profiles and synthetic provider redirects for sign-in and account linking, including cancellation after navigating back. When adding an identity provider, follow the [browser redirect guide](docs/browser-authorization-redirects.md#from-memberid-to-an-upstream-identity-provider) to test the form submission, additional origin and final application state.
 
 To measure console SQL calls and local HTTP latency, run

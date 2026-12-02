@@ -229,42 +229,8 @@ func UpgradeDatabase(ctx context.Context, databaseURL string, prepare func(conte
 		if err := requireStoppedClients(ctx, tx); err != nil {
 			return err
 		}
-		for _, migration := range []struct {
-			from, to int
-			sql      string
-		}{{26, 27, upgrade27}, {27, 28, upgrade28}, {28, 29, upgrade29}, {29, 30, upgrade30}, {30, 31, upgrade31}, {31, 32, upgrade32}, {32, 33, upgrade33}, {33, 34, upgrade34}, {34, 35, upgrade35}, {35, 36, upgrade36}, {36, 37, upgrade37}, {37, 38, upgrade38 + "\n" + installationIdentitySchema}, {38, 39, upgrade39}, {39, 40, upgrade40}, {40, 41, upgrade41}} {
-			if migration.from < plan.CurrentVersion {
-				continue
-			}
-			if migration.to == 32 {
-				if plan.CurrentVersion < 29 {
-					if err := importOIDCClients(ctx, tx, prepared.OIDCClients); err != nil {
-						return err
-					}
-				}
-				if err := stageApplicationIDs(ctx, tx, prepared.ApplicationIDs); err != nil {
-					return err
-				}
-			}
-			var systemID, rootID string
-			if migration.to == 38 {
-				systemID, rootID, err = stageInstallationIDs(ctx, tx, prepared.ProviderKey)
-				if err != nil {
-					return err
-				}
-			}
-			if _, err := tx.Exec(ctx, migration.sql); err != nil {
-				return err
-			}
-			if migration.to == 38 {
-				if err := reserveInstallationIdentities(ctx, tx, systemID, rootID); err != nil {
-					return err
-				}
-			}
-			migrationHash := sha256.Sum256([]byte(migration.sql))
-			if _, err := tx.Exec(ctx, "INSERT INTO database_upgrades(from_version,to_version,migration_sha256,backup_id,backup_sha256) VALUES($1,$2,$3,$4,$5)", migration.from, migration.to, hex.EncodeToString(migrationHash[:]), receipt.ID, receipt.SHA256); err != nil {
-				return err
-			}
+		if err := applyDatabaseMigrations(ctx, tx, plan.CurrentVersion, SchemaVersion, prepared); err != nil {
+			return err
 		}
 		result.Upgraded, result.UpgradeBackup = true, receipt
 		result.CurrentVersion, result.UpgradeRequired = SchemaVersion, false
@@ -274,4 +240,46 @@ func UpgradeDatabase(ctx context.Context, databaseURL string, prepare func(conte
 		return UpgradeResult{}, err
 	}
 	return result, nil
+}
+
+func applyDatabaseMigrations(ctx context.Context, tx pgx.Tx, from, to int, prepared UpgradePreparation) error {
+	for _, migration := range []struct {
+		from, to int
+		sql      string
+	}{{26, 27, upgrade27}, {27, 28, upgrade28}, {28, 29, upgrade29}, {29, 30, upgrade30}, {30, 31, upgrade31}, {31, 32, upgrade32}, {32, 33, upgrade33}, {33, 34, upgrade34}, {34, 35, upgrade35}, {35, 36, upgrade36}, {36, 37, upgrade37}, {37, 38, upgrade38 + "\n" + installationIdentitySchema}, {38, 39, upgrade39}, {39, 40, upgrade40}, {40, 41, upgrade41}} {
+		if migration.from < from || migration.to > to {
+			continue
+		}
+		if migration.to == 32 {
+			if from < 29 {
+				if err := importOIDCClients(ctx, tx, prepared.OIDCClients); err != nil {
+					return err
+				}
+			}
+			if err := stageApplicationIDs(ctx, tx, prepared.ApplicationIDs); err != nil {
+				return err
+			}
+		}
+		var systemID, rootID string
+		var err error
+		if migration.to == 38 {
+			systemID, rootID, err = stageInstallationIDs(ctx, tx, prepared.ProviderKey)
+			if err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, migration.sql); err != nil {
+			return err
+		}
+		if migration.to == 38 {
+			if err := reserveInstallationIdentities(ctx, tx, systemID, rootID); err != nil {
+				return err
+			}
+		}
+		migrationHash := sha256.Sum256([]byte(migration.sql))
+		if _, err := tx.Exec(ctx, "INSERT INTO database_upgrades(from_version,to_version,migration_sha256,backup_id,backup_sha256) VALUES($1,$2,$3,$4,$5)", migration.from, migration.to, hex.EncodeToString(migrationHash[:]), prepared.Backup.ID, prepared.Backup.SHA256); err != nil {
+			return err
+		}
+	}
+	return nil
 }

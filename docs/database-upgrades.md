@@ -170,6 +170,8 @@ Schema 32 consumes pending application requests and revokes existing OIDC grants
 
 ## Validation
 
+The PostgreSQL recovery test creates a populated source at each version from the frozen baseline through the executable's current schema. It dumps each source, restores it into a new database and runs the operator's recovery SQL there. Required PR checks select this test for migration, schema and recovery-script changes. The packaged rehearsals below additionally verify fresh sign-in with specific matching baseline executables.
+
 PostgreSQL integration tests additionally preserve populated schema 27 Feishu identities and seed unknown membership observations. They cover backup refusal, active legacy clients, competing upgrades, blocked current-version startup, cancellation, SQL failure after DDL starts, rollback, retry, unsupported versions, and catalog equivalence between a migrated and freshly initialized schema 41. Recovery-set tests reject changed, missing and extra files.
 
 The installation cutover fixture runs the schema 37 and current packages against isolated PostgreSQL. Set `MEMBERID_SCHEMA37_PACKAGE` and `MEMBERID_UPGRADE_PACKAGE` to their absolute distribution directories, then run `node --test internal/interop/installation/cutover.test.mjs` from the repository root. It completes a fresh root sign-in to the protected console and a separate OIDC client before upgrade, after upgrade and after restoring the source installation. It verifies each ID token and checks the relying party's local account and permissions after explicit relinking. The fixture uses loopback HTTP with a private test configuration.

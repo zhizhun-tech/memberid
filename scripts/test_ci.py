@@ -14,7 +14,8 @@ class PRChecks(unittest.TestCase):
                          {"code": "false", "automation": "false", "package": "false",
                           "image": "false", "integration": ""})
         self.assertEqual(select(["docs/releases.md", "web/src/app.tsx"])["code"], "true")
-        self.assertTrue(select(["docs/recovery-sessions.sql"])["integration"])
+        recovery = json.loads(select(["docs/recovery-sessions.sql"])["integration"])
+        self.assertIn("TestDatabaseUpgradeRecovery", recovery["internal/identity"])
         self.assertEqual(select(["web/package-lock.json"])["integration"], "")
         self.assertEqual(select(["scripts/publish_release.py"])["automation"], "true")
 
@@ -37,6 +38,7 @@ class PRChecks(unittest.TestCase):
     def test_targeted_regressions(self):
         changed = ["internal/identity/migrations/0032_example.sql", "internal/oidcprovider/refresh.go"]
         selected = json.loads(select(changed)["integration"])
+        self.assertIn("TestDatabaseUpgradeRecovery", selected["internal/identity"])
         self.assertIn("TestSchema30UpgradePreservesOIDCRegistrations", selected["internal/identity"])
         self.assertIn("TestConcurrentRefreshRevokesFamily", selected["internal/oidcprovider"])
         self.assertIn("TestManagementOrganizationIsolationAndEligibility", selected["internal/management"])

@@ -1,0 +1,150 @@
+//go:build integration
+
+package identity
+
+import (
+	"bytes"
+	"context"
+	_ "embed"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/zhizhun-tech/memberid/internal/testdb"
+)
+
+//go:embed testdata/recovery.sql
+var recoveryFixture string
+
+func recoveryConnection(t *testing.T, dsn string) *pgx.Conn {
+	t.Helper()
+	conn, err := pgx.Connect(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close(context.Background()) })
+	return conn
+}
+
+// Run the same PostgreSQL major version as the disposable server. Pass only
+// the generated database name and test role to the container's local socket.
+func recoveryTool(t *testing.T, conn *pgx.Conn, input []byte, tool string, args ...string) []byte {
+	t.Helper()
+	container := os.Getenv("MEMBERID_TEST_DATABASE_CONTAINER")
+	if container == "" {
+		t.Fatal("set MEMBERID_TEST_DATABASE_CONTAINER to the disposable PostgreSQL container")
+	}
+	config := conn.Config()
+	command := []string{"exec", "-i", container, tool, "--username", config.User, "--dbname", config.Database}
+	cmd := exec.CommandContext(t.Context(), "docker", append(command, args...)...)
+	cmd.Stdin = bytes.NewReader(input)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	output, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("%s: %v: %s", tool, err, stderr.String())
+	}
+	return output
+}
+
+func checkRecoveredState(t *testing.T, conn *pgx.Conn, cleaned bool) string {
+	t.Helper()
+	const state = `SELECT ARRAY[
+		(SELECT count(*) FROM authentication_sessions), (SELECT count(*) FROM oidc_grants),
+		(SELECT count(*) FROM oidc_access_tokens), (SELECT count(*) FROM oidc_refresh_tokens),
+		(SELECT count(*) FROM console_sessions), (SELECT count(*) FROM console_logins),
+		(SELECT count(*) FROM phone_challenges), (SELECT count(*) FROM account_link_requests),
+		(SELECT count(*) FROM authentication_requests WHERE consumed_at IS NULL)],
+		(SELECT count(*) FROM authentication_requests WHERE id='used' AND consumed_at='2000-01-01 UTC'),
+		jsonb_build_array(to_jsonb(m),to_jsonb(b),to_jsonb(f),to_jsonb(e),
+			(SELECT jsonb_agg(to_jsonb(r)-'consumed_at' ORDER BY r.id) FROM authentication_requests r))::text
+		FROM members m JOIN member_auth_factor_bindings b ON b.member_id=m.id
+		JOIN authentication_factors f ON f.id=b.authentication_factor_id
+		JOIN management_events e ON e.member_id=m.id WHERE m.display_name='Recovery fixture'`
+	var live []int64
+	var used int
+	var retained string
+	if err := conn.QueryRow(t.Context(), state).Scan(&live, &used, &retained); err != nil {
+		t.Fatal(err)
+	}
+	want := []int64{1, 1, 1, 1, 1, 1, 1, 1, 2}
+	if cleaned {
+		clear(want)
+	}
+	if !slices.Equal(live, want) || used != 1 {
+		t.Fatalf("live session, grant, token and proof counts %v, want %v; retained consumed proof count %d", live, want, used)
+	}
+	return retained
+}
+
+func TestDatabaseUpgradeRecovery(t *testing.T) {
+	script, err := os.ReadFile(filepath.Join("..", "..", "docs", "recovery-sessions.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for version := 26; version <= SchemaVersion; version++ {
+		t.Run(fmt.Sprint(version), func(t *testing.T) {
+			ctx := t.Context()
+			source := recoveryConnection(t, baselineDatabase(t))
+			prepared, err := syntheticBackup(ctx, "", 26)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := pgx.BeginFunc(ctx, source, func(tx pgx.Tx) error {
+				return applyDatabaseMigrations(ctx, tx, 26, version, prepared)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := source.Exec(ctx, recoveryFixture); err != nil {
+				t.Fatal(err)
+			}
+			before := checkRecoveredState(t, source, false)
+			dump := recoveryTool(t, source, nil, "pg_dump", "--format=custom", "--no-owner", "--no-acl")
+			restored := recoveryConnection(t, testdb.Create(t))
+			recoveryTool(t, restored, dump, "pg_restore", "--exit-on-error", "--no-owner", "--no-acl")
+			var actual int
+			if err := restored.QueryRow(ctx, "SELECT version FROM memberid_schema").Scan(&actual); err != nil || actual != version {
+				t.Fatalf("restored schema %d, want %d: %v", actual, version, err)
+			}
+			if checkRecoveredState(t, restored, false) != before {
+				t.Fatal("restore changed identity, history or request data")
+			}
+			if _, err := restored.Exec(ctx, string(script)); err != nil {
+				t.Fatal(err)
+			}
+			if checkRecoveredState(t, restored, true) != before {
+				t.Fatal("cleanup changed identity, history or retained request data")
+			}
+		})
+	}
+	for _, version := range []int{25, SchemaVersion + 1} {
+		t.Run(fmt.Sprintf("unsupported-%d", version), func(t *testing.T) {
+			conn := recoveryConnection(t, baselineDatabase(t))
+			ctx := t.Context()
+			if _, err := conn.Exec(ctx, recoveryFixture); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := conn.Exec(ctx, "ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := conn.Exec(ctx, "UPDATE memberid_schema SET version=$1", version); err != nil {
+				t.Fatal(err)
+			}
+			before := checkRecoveredState(t, conn, false)
+			if _, err := conn.Exec(ctx, string(script)); err == nil || !strings.Contains(err.Error(), "Unsupported recovery schema") {
+				t.Fatalf("expected unsupported recovery schema, got %v", err)
+			}
+			if _, err := conn.Exec(ctx, "ROLLBACK"); err != nil {
+				t.Fatal(err)
+			}
+			if checkRecoveredState(t, conn, false) != before {
+				t.Fatal("rejected cleanup changed data")
+			}
+		})
+	}
+}
