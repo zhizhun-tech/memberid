@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// ManagementService authorizes shared management operations using the signed-in
-// Member's current management role.
+// ManagementService authorizes the acting Member or application identity against
+// its current management role and the operation target.
 // It does not embed Store or expose raw queries, provider credentials or SQL.
 type ManagementService struct {
 	store                        *Store

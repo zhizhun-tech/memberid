@@ -20,7 +20,7 @@ func TestMemberEmailAuthorityConflictsAndAudit(t *testing.T) {
 	platformPrincipal := administratorActor(t, store, platform, platformFactor).Principal()
 	service := NewManagementService(store, nil, nil, time.Hour)
 	input := MemberEmailInput{Address: "Member@EXAMPLE.TEST"}
-	for _, caller := range []Principal{{}, OperatorPrincipal(), InstallationManagerPrincipal(), ManagementPrincipal(member.ID, "unknown"), {kind: accountPrincipal}} {
+	for _, caller := range []Principal{{}, OperatorPrincipal(), ManagementPrincipal(member.ID, "unknown"), {kind: accountPrincipal}} {
 		if _, err := service.PutMemberEmail(t.Context(), caller, org.ID, member.ID, input); !errors.Is(err, ErrForbidden) {
 			t.Fatal("unadmitted email update", err)
 		}

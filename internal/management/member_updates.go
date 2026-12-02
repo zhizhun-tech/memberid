@@ -9,7 +9,7 @@ import (
 const memberUpdateRoute = "/v1/organizations/{organizationId}/members/{memberId}/updates/{updateId}"
 
 func (h *Handler) memberUpdate(w http.ResponseWriter, r *http.Request) {
-	value, err := h.store.MemberUpdate(r.Context(), r.PathValue("organizationId"), r.PathValue("memberId"), r.PathValue("updateId"))
+	value, err := h.service.MemberUpdate(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"), r.PathValue("updateId"))
 	respond(w, http.StatusOK, value, err)
 }
 
@@ -18,7 +18,7 @@ func (h *Handler) putMemberUpdate(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &change) {
 		return
 	}
-	receipt, created, err := h.store.UpdateMemberOnce(r.Context(), identity.InstallationManagerPrincipal(), r.PathValue("organizationId"), r.PathValue("memberId"), r.PathValue("updateId"), change)
+	receipt, created, err := h.service.UpdateMemberOnce(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"), r.PathValue("updateId"), change)
 	status := http.StatusOK
 	if err == nil && created {
 		status = http.StatusCreated

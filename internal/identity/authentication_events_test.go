@@ -17,7 +17,7 @@ func TestAuthenticationEventFilterValidation(t *testing.T) {
 		}
 	}
 	service := NewManagementService(&Store{}, nil, nil, 24*time.Hour)
-	for _, p := range []Principal{{}, OperatorPrincipal(), InstallationManagerPrincipal(), AccountPrincipal("session", "member", "factor", "binding")} {
+	for _, p := range []Principal{{}, OperatorPrincipal(), AccountPrincipal("session", "member", "factor", "binding")} {
 		if _, err := service.AuthenticationEvents(t.Context(), p, "", AuthenticationEventFilter{}); !errors.Is(err, ErrForbidden) {
 			t.Fatal("authorization must precede filters", err)
 		}

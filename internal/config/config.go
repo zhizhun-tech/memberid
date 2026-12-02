@@ -33,10 +33,9 @@ type Installation struct {
 }
 
 type Secrets struct {
-	ProtocolKey            string `json:"protocolKey"`
-	PhoneCodeKey           string `json:"phoneCodeKey"`
-	ProviderKey            string `json:"providerKey"`
-	ManagementSecretSHA256 string `json:"managementSecretSha256"`
+	ProtocolKey  string `json:"protocolKey"`
+	PhoneCodeKey string `json:"phoneCodeKey"`
+	ProviderKey  string `json:"providerKey"`
 }
 
 // Client is the registration format used by legacy installation backups.
@@ -99,9 +98,15 @@ func load(directory string, samlOverride *SAML, inspectSigning bool) (*Loaded, e
 			return nil, err
 		}
 	}
-	if err := ReadJSON(filepath.Join(directory, result.SecretsFile), &result.Secrets); err != nil {
+	// Source installations can retain the retired field in their recovery set.
+	var diskSecrets struct {
+		Secrets
+		RetiredVerifier json.RawMessage `json:"managementSecretSha256"`
+	}
+	if err := ReadJSON(filepath.Join(directory, result.SecretsFile), &diskSecrets); err != nil {
 		return nil, err
 	}
+	result.Secrets = diskSecrets.Secrets
 	if err := result.Secrets.Validate(); err != nil {
 		return nil, err
 	}
@@ -161,9 +166,6 @@ func (secrets Secrets) Validate() error {
 		if err != nil || len(decoded) != 32 {
 			return errors.New("installation keys must encode 32 bytes")
 		}
-	}
-	if !validHash(secrets.ManagementSecretSHA256) {
-		return errors.New("invalid management credential verifier")
 	}
 	return nil
 }

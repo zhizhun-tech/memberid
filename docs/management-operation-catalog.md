@@ -13,7 +13,7 @@ provider callbacks for ordinary login, process setup and signing keys keep their
 
 ## Signed-in callers
 
-The operation tables apply to both the console session and direct clients using the [private listener with a management access token](management-api.md#signed-in-member-access). A console read or write checkpoint below is the same resource service check for a direct caller. Login, logout, identity selection, session and account-link navigation use the browser session only. `/v1` identifies the legacy installation credential interface.
+The operation tables apply to both the console session and direct clients using the [private listener with a management access token](management-api.md#signed-in-member-access). A console read or write checkpoint below is the same resource service check for a direct caller. Login, logout, identity selection, session and account-link navigation use the browser session only. `/v1` identifies the versioned representation on the same private listener.
 
 The management service also accepts explicitly authorized [application identities](management-api.md#unattended-application-access) for routine operations. Their organization determines the built-in role. Reading an application assignment requires `list` on the organization’s role assignments. Granting or revoking it additionally requires a Member administrator and the corresponding `create` or `delete` permission. A client registration or Member sign-in alone grants no role.
 
@@ -43,16 +43,16 @@ operation requires extending that matrix and this catalog as well as the code.
 
 | Operations | Enforcement status |
 | --- | --- |
-| O5-O6: organization updates | Shared scope/action checks at the existing transactional authorization point, including explicitly submitted unchanged status fields. Private/CLI updates retain their installation-only entry contract. |
-| O4, M4-M6, A2-A3: organization/Member creation, Member changes and administrator assignments | Shared checks for collection create, field-specific update/status.update, and assignment create/delete. Private/CLI Member writes and new update receipts use the same operation mappings under installation-only admission. |
-| M10: managed email writes | Transactional `update` authority on `M/email`, expected revision, organization-local uniqueness and atomic audit. Private/CLI writes retain installation-only admission. |
+| O5-O6: organization updates | Shared scope/action checks at the existing transactional authorization point, including explicitly submitted unchanged status fields. Private requests use named authority. Local commands use protected operator access. |
+| O4, M4-M6, A2-A3: organization/Member creation, Member changes and administrator assignments | Shared checks for collection create, field-specific update/status.update, and assignment create/delete. Private/CLI Member writes and new update receipts use the same operation mappings with the initiating principal. |
+| M10: managed email writes | Transactional `update` authority on `M/email`, expected revision, organization-local uniqueness and atomic audit. Private writes check the same target permission. |
 | M7-M9: Member password and username writes | Console administrator admission with separate transactional permissions for the login username and password. |
 | O1-O3, M1-M3, A1, B1 (console), E1-E2: management reads | Shared service checks before querying any response contents. Composite Member responses require all listed pairs; navigation and event defaults select only a view permitted by current authority. |
-| P1-P4 and I2: provider management | Shared directory and typed create/update/status checks. The authoritative save check follows upstream verification; private/CLI credential configuration retains installation-only admission. |
+| P1-P4 and I2: provider management | Shared directory and typed create/update/status checks. The authoritative save check follows upstream verification; versioned private requests check the named caller’s provider permissions. |
 | S1-S3: account views and binding creation | Shared checks with an account principal restricted to the selected Member. Current SSO/source-binding evidence is resolved from storage; commit retains fresh verification, request, client and lifecycle checks. |
-| B2-B3: installation binding writes | Explicit installation-only admission plus shared create/delete checks. Revocation resolves the stored binding ID from the existing factor selector. |
-| S4, I4-I7: verification, provisioning, eligibility and provider workflows | Explicit existing workflow contracts, not new delegated Member actions. Enrollment requires platform organization creation authority or the legacy installation entry; provider observations remain authoritative. |
-| Private/CLI reads, including B1, B4, I1 and I3/I4 receipt reads; accepted receipt replays | Existing installation admission on every request or trusted CLI entry, followed by the documented bounded query/replay contract. These interfaces do not accept Member authority or expose a permission-decision API. |
+| B2-B3: installation binding writes | Platform authority for private writes, with transactional create/delete checks. Revocation resolves the stored binding ID from the existing factor selector. |
+| S4, I4-I7: verification, provisioning, eligibility and provider workflows | Explicit existing workflow contracts, not new delegated Member actions. Enrollment requires platform organization creation authority on both private API representations; provider observations remain authoritative. |
+| Private/CLI reads, including B1, B4, I1 and I3/I4 receipt reads; accepted receipt replays | The private API authorizes the named principal against its current target before reading or replaying a receipt. Protected local CLI entries use operator authority. |
 
 The pure evaluator has no permission lock or cross-request allow cache. Its
 database-backed tests cover completion after revocation of an admitted bounded
@@ -60,7 +60,7 @@ update and denial of the next decision. Existing lifecycle locks remain in place
 The protected `identity.ManagementService` reuses raw store queries that also serve
 protocol flows and installation-only interfaces; those raw queries do not accept
 arbitrary Member authority. Console handlers do not retain the raw store or a
-database connection. The private listener authenticates a dedicated access token on `/api` and the installation credential on `/v1`.
+database connection. The private listener authenticates a dedicated management access token on both `/api` and `/v1`.
 
 ## Reading the catalog
 
@@ -72,10 +72,7 @@ database connection. The private listener authenticates a dedicated access token
   **organization admin** means an eligible administrator of that same ordinary
   organization. **Self** means the concrete Member selected through its current
   eligible authentication binding, not every identity of the same natural person.
-- **Manager** means the private API's installation credential;
-  **operator** means trusted CLI access. Neither is a MemberID management role or a
-  way to impersonate a Member. Operator-only interfaces remain unavailable to
-  ordinary OIDC tokens, including tokens for platform administrators.
+- **Platform** and **organization admin** also apply to explicitly assigned application identities in the system and ordinary organizations respectively. **Operator** means protected local deployment access.
 - Operation tables use `list` and `get` to identify their different targets.
   Permission descriptions allowing both at the same scope prefer `read`.
 - An entry can require several target/action pairs. All must be authorized before
@@ -90,7 +87,7 @@ database connection. The private listener authenticates a dedicated access token
 | Console write | Request-entry authentication/CSRF checks precede the service transaction. Its service authorization check is the authoritative operation boundary; writes use `authorizeAll`. Provider configuration reaches this boundary after optional upstream credential verification and before saving. |
 | Account view | Resolve the SSO session and explicitly selected eligible Member before rendering the account view. Shared `get` covers only this fixed account representation; an administrator assignment is not required. |
 | Account commit | After fresh target-factor verification, validate the current session, request, source binding and Member in the transaction that commits the binding. Shared `create` is checked for the selected Member's binding collection. Opening the page or starting verification does not reserve authority for this later step. |
-| Legacy /v1 API / CLI | Authenticate the installation credential on every /v1 request, or use the trusted operator entry point. Store transactions still enforce resource and lifecycle constraints. Organization/Member/provider/assignment/binding mutations also validate their scope/action mapping; the separate query and compound workflow contracts above do not admit Member credentials. |
+| Private API / CLI | Check the named principal and target on each private request, including historical receipt reads and replays. Protected local CLI commands enter with operator authority. |
 
 After an operation passes its authoritative check, the [short-operation
 completion rule](authorization-boundaries.md#revocation-and-operations-in-progress)
@@ -170,7 +167,7 @@ Feishu configuration and binding in the system organization are not supported.
 
 The console collection `/api/organizations/{organizationId}/saml-service-providers` maps to `O/samlServiceProviders`. Listing requires `list`, creation requires `create`, and individual inspection requires `get`. A complete configuration replacement requires both `update` and `status.update` on the item. Permanent retirement uses `delete` authority but preserves the registration and subject reservations; there is no physical-delete endpoint. Organization and entity ID are immutable.
 
-These operations are enforced by `ManagementService` and the registered resource/action catalog. Reads resolve current administrator eligibility before querying the organization's data. Writes acquire the management lock, authorize the caller, lock the current registration, check ownership/revision, and commit the change with its audit record. The private `/v1` API uses `installation-manager`; the CLI uses `installation-operator`. Neither credential is a MemberID management role, and neither can enter the console's Member-only service methods. The protocol reads the same authoritative registration and rejects stale in-flight revisions at issuance.
+These operations are enforced by `ManagementService` and the registered resource/action catalog. Reads resolve current administrator eligibility before querying the organization's data. Writes acquire the management lock, authorize the caller, lock the current registration, check ownership/revision, and commit the change with its audit record. Both private API representations use the acting Member or application identity and its current management role. Protected local CLI commands use `installation-operator`. The protocol reads the same authoritative registration and rejects stale in-flight revisions at issuance.
 
 ## Organization and Member operations
 
@@ -194,7 +191,7 @@ and `M`. Source and test references are indexed by row ID below.
 | M7 | `POST /api/M/password` with `username` | `M/password` | `create` | Platform | Console write; unique username within the organization and one password credential per Member. |
 | M8 | `POST /api/M/password/reset` with an empty JSON object | `M/password` | `update` | Platform | Console write; retain the username and revoke the Member's grants and password-authenticated SSO sessions. |
 | M9 | `PUT /api/M/login-name` with `expectedUsername` and `username` | `M/loginName` | `create` when expected is empty, otherwise `update` | Platform; own organization admin | First assignment works without a password. Rename checks the expected name and releases it immediately. The existing `PATCH /api/M/password` route supports rename with a nonempty expected username. |
-| M10 | `PUT /api/M/email`; `GET`/`PUT /v1/M/email`; `memberid member email inspect/set` | `M/email` | `get` on read; `update` on write | Console: Platform or own organization admin; private: Manager; CLI: operator | Console write or installation checkpoint; expected revision, address uniqueness within the organization and atomic audit. Self-service is denied. |
+| M10 | `PUT /api/M/email`; `GET`/`PUT /v1/M/email`; `memberid member email inspect/set` | `M/email` | `get` on read; `update` on write | Console and private API: Platform or own organization admin; CLI: operator | Console write or installation checkpoint; expected revision, address uniqueness within the organization and atomic audit. Self-service is denied. |
 
 Both password operations return the username and generated password in a
 non-cacheable response after commit. Member detail and operation history do
@@ -208,13 +205,13 @@ representation does not require separate `get` checks on every returned row.
 The administrator flag inside a directory row is part of that representation;
 the separate full `administratorIds` array is an assignment collection read.
 
-The corresponding private entries all require Manager and use the private
+The corresponding private entries use a named management token and the private
 checkpoint. Their resource/action mapping follows the same business operations,
 with the following response differences:
 
 | Private entry | Mapping | Response or action requirements |
 | --- | --- | --- |
-| `GET /v1/organizations` | O1 | `list` on `organizations`. |
+| `GET /v1/organizations` | O1 | Platform lists all organizations. An organization administrator reads their own organization. |
 | `GET /v1/O` | O3 | `get` on `O`. |
 | `POST /v1/organizations` | O4 | `create` on `organizations`. |
 | `PATCH /v1/O` | O5/O6 | `update`, `status.update`, or both, according to submitted fields. |
@@ -239,10 +236,10 @@ interfaces do not acquire console authentication or delegated Member permissions
 | P3 | `PUT /api/O/providers/{kind}/{providerId}`: name or credential configuration | `O/providers/{providerType}/{providerId}` | `update` | Platform; own organization admin | Console write; immutable type/client/tenant identity; expected revision; verify a supplied secret. Empty secret preserves the old credential. |
 | P4 | Same PUT: explicitly submitted `enabled` | Same provider target | `status.update` | Same as P3 | Console write; disabling must preserve administrator availability. Current request shape requires both `displayName` and `enabled`, so updates require P3 and P4 even if one value is unchanged. |
 | P5 | `POST /api/O/providers/{kind}/{providerId}/check` | Same provider target | `credential.check` | Platform; own organization admin | Read-only application-token check with session and CSRF protection; authorization before and after upstream I/O; no status or binding mutation. |
-| B1 | Bindings in M3; `GET /v1/M/bindings` | `M/bindings` | `list` | Console: Platform or own organization admin; private: Manager | Console read or private checkpoint; includes active and revoked records, not global factor administration. |
-| B2 | `POST /v1/M/bindings`; `member bind-factor` CLI | `M/bindings` | `create` | Manager / Operator only | Existing active verified factor, matching organization/provider namespace, correct Member and unoccupied slot. No contact-based proof or implicit identity merge. |
-| B3 | `DELETE /v1/M/bindings/{factorId}` | Resolved `M/bindings/{bindingId}` | `delete` | Manager only | Private checkpoint; resolve factor selector to this Member's stored binding ID, preserve administrator availability, retain revoked record. Repetition cannot restore or transfer it. |
-| B4 | `GET /v1/factors/{factorId}`; `factor inspect --phone` CLI | `authenticationFactors/{factorId}` | `get` | Manager / Operator only | Existing factor lookup; neither route creates or verifies a factor. A Member binding grant does not imply this global read. |
+| B1 | Bindings in M3; `GET /v1/M/bindings` | `M/bindings` | `list` | Console and private API: Platform or own organization admin | Console read or private checkpoint; includes active and revoked records, not global factor administration. |
+| B2 | `POST /v1/M/bindings`; `member bind-factor` CLI | `M/bindings` | `create` | Platform / Operator only | Existing active verified factor, matching organization/provider namespace, correct Member and unoccupied slot. No contact-based proof or implicit identity merge. |
+| B3 | `DELETE /v1/M/bindings/{factorId}` | Resolved `M/bindings/{bindingId}` | `delete` | Platform only | Private checkpoint; resolve factor selector to this Member's stored binding ID, preserve administrator availability, retain revoked record. Repetition cannot restore or transfer it. |
+| B4 | `GET /v1/factors/{factorId}`; `factor inspect --phone` CLI | `authenticationFactors/{factorId}` | `get` | Platform / Operator only | Existing factor lookup; neither route creates or verifies a factor. A Member binding grant does not imply this global read. |
 | E1 | `GET /api/events` for one organization, optionally one Member | `O/managementEvents` | `list` | Platform; own organization admin | Console read; organization restriction precedes Member filtering and pagination. Member reference does not change ownership. |
 | E2 | Same route without organization restriction | `managementEvents` | `list` | Platform | Console read; organization admin requests are always constrained to their own O, never this global view. |
 | E3 | `GET /api/authentication-events` | `authenticationEvents` | `list` | Platform | Console read; retained platform collection. |
@@ -281,17 +278,17 @@ time, session, and grant lifetimes.
 
 ## Private and operator workflow contracts
 
-The legacy `/v1` routes require Manager on every attempt. The local CLI entries below require Operator.
+Each `/v1` request checks the named caller’s current authority for its target. The local CLI entries below require Operator.
 The entries below account for compound or auxiliary operations without inventing
 delegated Member APIs. Read-only POST queries are reads, not resource creation.
 
 | ID | Existing entry | Resource/action mapping or workflow classification | Constraints and checkpoint |
 | --- | --- | --- | --- |
-| I1 | `GET /v1/O/dingtalk-application`; `dingtalk inspect` CLI | `get` on the resolved `O/providers/dingtalk/{providerId}` | Private/operator checkpoint. Omitted provider selector must resolve unambiguously; multiple sources are a conflict. |
+| I1 | `GET /v1/O/dingtalk-application`; `dingtalk inspect` CLI | `list` on `O/providers` before resolving the provider | Private/operator checkpoint. Omitted provider selector must resolve unambiguously; multiple sources are a conflict. |
 | I2 | `PUT /v1/O/dingtalk-application`; `dingtalk configure` CLI | `create` on typed provider collection for initial configuration, otherwise `update` on resolved provider | Current operator shape sets credentials and revision, not `displayName` or `enabled`. Existing enabled state is retained; a new application defaults to enabled. Credential verification and revision/lifecycle checks still apply. |
-| I3 | `PUT /v1/M/updates/{updateId}`; GET at the same path | Initial update requires M5/M6 according to submitted fields. GET reads the immutable receipt at `M/updates/{updateId}`. | Private checkpoint; original update and receipt commit atomically. Exact accepted PUT replay returns the receipt without changing current Member state. Conflicting reuse is rejected. Receipt recording is an operation effect, not an independently editable grant. |
-| I4 | `POST /api/organization-enrollments`, `GET /api/O/enrollment` (Platform), or the corresponding `/v1` routes (Manager) | Compound provisioning: `create` organization, initial Member and explicit binding; GET reads the receipt at `O/enrollment` | Authorize the signed-in platform administrator or installation caller before replay or creation. Require an active verified phone factor for atomic creation of the new organization, Member and binding. Replays return historical acceptance, not a new authentication or permission. |
-| I5 | `POST /v1/eligibility`; `POST /v1/O/member-eligibility` | Current identity-fact reads for the supplied binding tuple or bounded Member candidates; separate operator query contracts | Private checkpoint; existing input limits, organization isolation and false/empty results remain. These are not policy-decision APIs and create no authentication evidence or role grants. |
+| I3 | `PUT /v1/M/updates/{updateId}`; GET at the same path | Each PUT requires M5/M6 according to submitted fields. GET requires `get` on M before reading the immutable receipt. | Private checkpoint; original update and receipt commit atomically. Exact accepted PUT replay returns the receipt without changing current Member state. Conflicting reuse is rejected. Receipt recording is an operation effect, not an independently editable grant. |
+| I4 | `POST /api/organization-enrollments`, `GET /api/O/enrollment` (Platform), or the corresponding `/v1` routes (Platform) | Compound provisioning: `create` organization, initial Member and explicit binding; GET reads the receipt at `O/enrollment` | Authorize the current platform administrator before replay or creation. Require an active verified phone factor for atomic creation of the new organization, Member and binding. Replays return historical acceptance, not a new authentication or permission. |
+| I5 | `POST /v1/eligibility`; `POST /v1/O/member-eligibility` | Binding list on M for an exact tuple, or Member list in O for a batch | Private checkpoint; existing input limits, organization isolation and false/empty results remain. These are not policy-decision APIs and create no authentication evidence or role grants. |
 | I6 | `dingtalk allow-system-member` / `cancel-system-member` CLI | Prepare, replace, or cancel a pending system admission workflow; not an administrator assignment or completed binding | Operator checkpoint; existing system Member, exact provider identity, active configured source, no occupied DingTalk binding; approval expires and requires later fresh provider verification. |
 | I7 | `dingtalk sync` / `reconcile` CLI; related background processing | Refresh authoritative provider and directory observations; not a Member's manual `status.update` | Existing source credentials, revision and verification contracts. Confirmed external loss of eligibility remains authoritative even if no administrator remains. |
 

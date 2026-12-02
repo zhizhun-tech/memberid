@@ -16,7 +16,6 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
 	"github.com/zhizhun-tech/memberid/internal/feishu"
 	"github.com/zhizhun-tech/memberid/internal/identity"
-	"github.com/zhizhun-tech/memberid/internal/management"
 	"github.com/zhizhun-tech/memberid/internal/managementapi"
 	"github.com/zhizhun-tech/memberid/internal/oidcprovider"
 	"github.com/zhizhun-tech/memberid/internal/server"
@@ -57,20 +56,13 @@ func serveManagement(ctx context.Context, args []string, stdout, stderr io.Write
 	if err != nil {
 		return err
 	}
-	handler, err := management.New(store, loaded.Secrets.ManagementSecretSHA256, applications)
-	if err != nil {
-		return err
-	}
 	feishuApps, err := identity.NewFeishuApplications(store, key, feishu.New())
 	if err != nil {
 		return err
 	}
 	operations := identity.NewManagementService(store, applications, feishuApps, loaded.AuthenticationEventRetention())
-	routes := http.NewServeMux()
-	routes.Handle("/api/", managementapi.BearerHandler(operations, loaded, oidcprovider.ManagementTokenVerifier(loaded, store)))
-	routes.Handle("/", handler)
 	httpServer := server.New()
-	httpServer.Handler = routes
+	httpServer.Handler = managementapi.BearerHandler(operations, loaded, oidcprovider.ManagementTokenVerifier(loaded, store))
 	return serveHTTP(ctx, *address, httpServer, stdout)
 }
 

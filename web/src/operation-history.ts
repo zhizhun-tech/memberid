@@ -126,6 +126,9 @@ export function describeEvent(event: ManagementEvent) {
           typeof value === "boolean" ? (value ? "已设置" : "未设置") : undefined
       )
       break
+    case "binding.create":
+      label = "添加身份验证绑定"
+      break
     case "binding.revoke":
       label = "撤销绑定"
       break

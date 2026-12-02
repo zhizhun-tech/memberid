@@ -20,7 +20,7 @@ func (values *repeatedFlag) Set(value string) error { *values = append(*values, 
 
 func configure(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) < 2 {
-		return errors.New("usage: memberid config <init|check|export-jwks|rotate-management-secret> | client <add|rotate-secret>")
+		return errors.New("usage: memberid config <init|check|export-jwks> | client <add|rotate-secret>")
 	}
 	flags := flag.NewFlagSet(args[0]+" "+args[1], flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -42,22 +42,6 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 				return err
 			}
 			return json.NewEncoder(stdout).Encode(loaded.JWKS())
-		}
-		if args[1] == "rotate-management-secret" {
-			outputFile := flags.String("output-file", "", "new credential file in a protected directory; existing files are refused")
-			if err := flags.Parse(args[2:]); err != nil {
-				if errors.Is(err, flag.ErrHelp) {
-					return nil
-				}
-				return err
-			}
-			if *directory == "" || *outputFile == "" || flags.NArg() != 0 {
-				return errors.New("--directory and --output-file are required; positional arguments are not accepted")
-			}
-			if err := config.RotateManagementSecret(*directory, *outputFile); err != nil {
-				return err
-			}
-			return json.NewEncoder(stdout).Encode(map[string]bool{"rotated": true, "restartRequired": true})
 		}
 		if args[1] != "init" && args[1] != "check" {
 			return errors.New("unknown configuration operation")

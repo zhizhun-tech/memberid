@@ -1,6 +1,13 @@
+import { managementToken } from "../management-token.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
+import {
+  createHash,
+  createPublicKey,
+  randomBytes,
+  randomUUID,
+  verify,
+} from "node:crypto";
 import { once } from "node:events";
 import {
   cpSync,
@@ -10,6 +17,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import net from "node:net";
+import { createInterface } from "node:readline";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -97,59 +105,64 @@ async function passwordCallback(
   throw Error("login did not reach the registered callback");
 }
 
+async function installationFixture(t) {
+  const temp = mkdtempSync(path.join(os.tmpdir(), "memberid-installation-"));
+  t.after(() => rmSync(temp, { recursive: true }));
+  const env = { ...process.env };
+  const command = (binary, args, input) => {
+    // Suppress command stdout/stderr on failure: they may contain credentials.
+    try {
+      return execFileSync(binary, args, {
+        encoding: "utf8",
+        env,
+        input,
+        timeout: 60000,
+        windowsHide: true,
+        stdio: ["pipe", "pipe", "pipe"],
+      }).trim();
+    } catch {
+      throw Error(path.basename(binary) + " " + args[0] + " failed");
+    }
+  };
+  const container = command("docker", [
+    "run",
+    "--detach",
+    "--rm",
+    "--tmpfs",
+    "/var/lib/postgresql",
+    "-p",
+    "127.0.0.1::5432",
+    "-e",
+    "POSTGRES_HOST_AUTH_METHOD=trust",
+    postgres,
+  ]);
+  const pg = (...args) => command("docker", ["exec", container, ...args]);
+  t.after(() => command("docker", ["stop", container]));
+  let ready = false;
+  for (let i = 0; i < 60; i++) {
+    try {
+      pg("pg_isready", "-h", "127.0.0.1", "-U", "postgres");
+      ready = true;
+      break;
+    } catch {
+      await sleep(250);
+    }
+  }
+  assert.ok(ready, "PostgreSQL startup");
+  const port = command("docker", ["port", container, "5432/tcp"])
+    .split(":")
+    .at(-1);
+  env.MEMBERID_DATABASE_URL =
+    "postgres://postgres@127.0.0.1:" + port + "/postgres?sslmode=disable";
+  env.MEMBERID_TEST_PGDUMP_CONTAINER = container;
+  return { temp, env, command, pg, container };
+}
+
 test(
   "schema 37 root, protected console and relying-party account across cutover and recovery",
   { skip: !source || !target, timeout: 180000 },
   async (t) => {
-    const temp = mkdtempSync(path.join(os.tmpdir(), "memberid-installation-"));
-    t.after(() => rmSync(temp, { recursive: true }));
-    const env = { ...process.env };
-    const command = (binary, args, input) => {
-      // Suppress command stdout/stderr on failure: they may contain credentials.
-      try {
-        return execFileSync(binary, args, {
-          encoding: "utf8",
-          env,
-          input,
-          timeout: 60000,
-          windowsHide: true,
-          stdio: ["pipe", "pipe", "pipe"],
-        }).trim();
-      } catch {
-        throw Error(path.basename(binary) + " " + args[0] + " failed");
-      }
-    };
-    const container = command("docker", [
-      "run",
-      "--detach",
-      "--rm",
-      "--tmpfs",
-      "/var/lib/postgresql",
-      "-p",
-      "127.0.0.1::5432",
-      "-e",
-      "POSTGRES_HOST_AUTH_METHOD=trust",
-      postgres,
-    ]);
-    const pg = (...args) => command("docker", ["exec", container, ...args]);
-    t.after(() => command("docker", ["stop", container]));
-    let ready = false;
-    for (let i = 0; i < 60; i++) {
-      try {
-        pg("pg_isready", "-h", "127.0.0.1", "-U", "postgres");
-        ready = true;
-        break;
-      } catch {
-        await sleep(250);
-      }
-    }
-    assert.ok(ready, "PostgreSQL startup");
-    const port = command("docker", ["port", container, "5432/tcp"])
-      .split(":")
-      .at(-1);
-    env.MEMBERID_DATABASE_URL =
-      "postgres://postgres@127.0.0.1:" + port + "/postgres?sslmode=disable";
-    env.MEMBERID_TEST_PGDUMP_CONTAINER = container;
+    const { temp, env, command, pg, container } = await installationFixture(t);
     const exe = process.platform === "win32" ? "memberid.exe" : "memberid";
     let binary = path.join(source, exe);
     let config = path.join(temp, "installation");
@@ -425,6 +438,242 @@ test(
     );
     t.diagnostic(
       "restored the original console configuration, root subject, local account and grants",
+    );
+  },
+);
+
+const previousManagement = process.env.MEMBERID_PRE_CUTOVER_EXECUTABLE;
+const currentManagement = process.env.MEMBERID_CUTOVER_EXECUTABLE;
+
+test(
+  "named management access reconciles receipts from the previous executable",
+  {
+    skip: !previousManagement || !currentManagement,
+    timeout: 120000,
+  },
+  async (t) => {
+    const { temp, env, command, pg } = await installationFixture(t);
+    const installation = path.join(temp, "management-installation");
+    const passwordFile = path.join(temp, "bootstrap-password");
+    const issuer = await origin();
+    let api;
+    const callback = "https://client.example.test/callback";
+    let binary = previousManagement;
+    const cli = (...args) => command(binary, args);
+    const register = (...flags) =>
+      JSON.parse(cli("client", "add", "--directory", installation, ...flags));
+    cli(
+      "config",
+      "init",
+      "--directory",
+      installation,
+      "--issuer",
+      issuer,
+      "--allow-loopback-http",
+    );
+    cli("database", "init", "--initial-root-password-file", passwordFile);
+    const retired = readFileSync(
+      path.join(installation, "management-secret"),
+      "utf8",
+    ).trim();
+    const ids = JSON.parse(cli("setup", "identities"));
+    const memberClient = register(
+      "--name",
+      "Named administrator",
+      "--system",
+      "--management-access",
+      "--redirect",
+      callback,
+    );
+    const worker = register(
+      "--name",
+      "Scheduled worker",
+      "--client-credentials",
+      "--audience",
+      "enrollable",
+    );
+    const other = JSON.parse(
+      cli("organization", "create", "--name", "Independent tenant"),
+    ).id;
+    const factor = other.replace("org_", "af_");
+    const sql = (statement) =>
+      pg(
+        "psql",
+        "-At",
+        "-U",
+        "postgres",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-c",
+        statement,
+      );
+    sql(
+      `INSERT INTO authentication_factors(id,type,namespace,subject) VALUES('${factor}','phone','phone:e164','+12025550183')`,
+    );
+    const processes = [];
+    async function stop() {
+      for (const child of processes.splice(0)) {
+        if (child.exitCode !== null || child.signalCode !== null) continue;
+        const done = once(child, "exit");
+        child.kill();
+        await done;
+      }
+    }
+    t.after(stop);
+    async function start() {
+      for (const role of ["serve", "serve-management"]) {
+        // Let the first private listener reserve its own port. The target uses
+        // the same address once the previous process has fully exited.
+        const address =
+          role === "serve"
+            ? new URL(issuer).host
+            : api
+              ? new URL(api).host
+              : "127.0.0.1:0";
+        const child = spawn(
+          binary,
+          [role, "--directory", installation, "--listen", address],
+          { env, stdio: ["ignore", "pipe", "ignore"], windowsHide: true },
+        );
+        processes.push(child);
+        const lines = createInterface({ input: child.stdout });
+        try {
+          const [line] = await once(lines, "line", {
+            signal: AbortSignal.timeout(15000),
+          });
+          const listening = /^MemberID listening on (127\.0\.0\.1:\d+)$/.exec(
+            line,
+          );
+          assert.ok(listening, role + " did not report a loopback listener");
+          if (role === "serve-management") api = "http://" + listening[1];
+        } finally {
+          lines.close();
+        }
+      }
+    }
+
+    async function call(token, method, route, body, status) {
+      const response = await fetch(api + route, {
+        method,
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: body && JSON.stringify(body),
+      });
+      assert.equal(response.status, status, method + " " + route);
+      return response.json();
+    }
+    await start();
+    const jar = browser();
+    const request = async (url, fields, headers) => {
+      const r = await jar(url, fields, headers);
+      return {
+        status: r.status,
+        headers: Object.fromEntries(r.headers),
+        body: await r.text(),
+      };
+    };
+    const admin = await managementToken(
+      request,
+      issuer,
+      memberClient,
+      callback,
+      {
+        organization: ids.organizationId,
+        member: ids.rootMemberId,
+        username: "root",
+        password: readFileSync(passwordFile, "utf8").trim(),
+      },
+    );
+    const role = (org) =>
+      "/api/organizations/" +
+      org +
+      "/application-identities/" +
+      worker.client_id +
+      "/administrator";
+    async function workerToken(org) {
+      const auth = Buffer.from(
+        worker.client_id + ":" + worker.client_secret,
+      ).toString("base64");
+      const result = await fetch(issuer + "/oauth/token", {
+        method: "POST",
+        headers: { Authorization: "Basic " + auth },
+        body: new URLSearchParams({
+          grant_type: "client_credentials",
+          scope: "memberid.management",
+          resource: issuer + "/management",
+          memberid_organization: org,
+        }),
+      });
+      assert.equal(result.status, 200);
+      return (await result.json()).access_token;
+    }
+    await call(admin, "PUT", role(ids.organizationId), { enabled: true }, 200);
+    await call(admin, "PUT", role(other), { enabled: true }, 200);
+    const platform = await workerToken(ids.organizationId),
+      local = await workerToken(other);
+    await call(platform, "GET", "/api/organizations", undefined, 200);
+    const enrollPath = "/v1/organization-enrollments";
+    const body = {
+      idempotencyKey: randomUUID(),
+      bindingId: randomUUID(),
+      authenticationFactorId: factor,
+      name: "Enrolled before cutover",
+    };
+    const enrollment = await call(retired, "POST", enrollPath, body, 200);
+    const orgPath = "/v1/organizations/" + enrollment.organizationId;
+    const updatePath =
+      orgPath + "/members/" + enrollment.memberId + "/updates/" + randomUUID();
+    const update = { displayName: "Recorded before cutover" };
+    const accepted = await call(retired, "PUT", updatePath, update, 201);
+    const counts = () =>
+      sql(
+        "SELECT (SELECT count(*) FROM organizations),(SELECT count(*) FROM members),(SELECT count(*) FROM organization_enrollments),(SELECT count(*) FROM member_updates),(SELECT count(*) FROM management_events WHERE action='member.update' AND actor='installation-manager')",
+      );
+    const before = counts();
+    await stop();
+    binary = currentManagement;
+    await start();
+    for (const path of [
+      "/healthz",
+      "/api/organizations",
+      "/v1/organizations",
+      updatePath,
+    ])
+      await call(retired, "GET", path, undefined, 401);
+    for (const token of [admin, platform]) {
+      assert.deepEqual(
+        await call(token, "GET", orgPath + "/enrollment", undefined, 200),
+        enrollment,
+      );
+      assert.deepEqual(
+        await call(token, "POST", enrollPath, body, 200),
+        enrollment,
+      );
+      assert.deepEqual(
+        await call(token, "GET", updatePath, undefined, 200),
+        accepted,
+      );
+      assert.deepEqual(
+        await call(token, "PUT", updatePath, update, 200),
+        accepted,
+      );
+    }
+    await call(local, "GET", orgPath + "/enrollment", undefined, 403);
+    await call(local, "POST", enrollPath, body, 403);
+    await call(local, "GET", updatePath, undefined, 403);
+    await call(local, "PUT", updatePath, update, 403);
+    assert.equal(
+      counts(),
+      before,
+      "reconciliation preserved identities, updates and historical attribution",
+    );
+    await call(admin, "PUT", role(ids.organizationId), { enabled: false }, 200);
+    await call(platform, "GET", updatePath, undefined, 401);
+    assert.deepEqual(
+      await call(admin, "GET", updatePath, undefined, 200),
+      accepted,
     );
   },
 );

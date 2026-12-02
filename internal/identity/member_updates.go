@@ -43,6 +43,10 @@ func (store *Store) UpdateMemberOnce(ctx context.Context, principal Principal, o
 	if !principal.installation() {
 		return MemberUpdateReceipt{}, false, ErrForbidden
 	}
+	return store.updateMemberOnce(ctx, principal, organizationID, memberID, updateID, change)
+}
+
+func (store *Store) updateMemberOnce(ctx context.Context, principal Principal, organizationID, memberID, updateID string, change MemberChange) (MemberUpdateReceipt, bool, error) {
 	var receipt MemberUpdateReceipt
 	if !ValidID(organizationID, OrganizationKind) || !ValidID(memberID, MemberKind) || !ValidUUID(updateID) || !validMemberChange(change) {
 		return receipt, false, ErrInvalid
@@ -60,12 +64,22 @@ func (store *Store) UpdateMemberOnce(ctx context.Context, principal Principal, o
 	fingerprint := sha256.Sum256(encoded)
 	created := false
 	err = pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
+		if err := managementLock(ctx, tx); err != nil {
+			return err
+		}
+		requirements, err := memberUpdateRequirements(organizationID, memberID, change)
+		if err != nil {
+			return err
+		}
+		if err := authorizeAll(ctx, tx, principal, requirements...); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "memberid:member-update:"+updateID); err != nil {
 			return err
 		}
 		var accepted, response []byte
 		var oldOrg, oldMember *string
-		err := tx.QueryRow(ctx, "SELECT request_hash,response,original_organization_id,original_member_id FROM member_updates WHERE id=$1", updateID).Scan(&accepted, &response, &oldOrg, &oldMember)
+		err = tx.QueryRow(ctx, "SELECT request_hash,response,original_organization_id,original_member_id FROM member_updates WHERE id=$1", updateID).Scan(&accepted, &response, &oldOrg, &oldMember)
 		if err == nil {
 			if oldOrg != nil && oldMember != nil {
 				if err := json.Unmarshal(response, &receipt); err != nil {
@@ -87,13 +101,6 @@ func (store *Store) UpdateMemberOnce(ctx context.Context, principal Principal, o
 			return json.Unmarshal(response, &receipt)
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		requirements, err := memberUpdateRequirements(organizationID, memberID, change)
-		if err != nil {
-			return err
-		}
-		if err := authorizeAll(ctx, tx, principal, requirements...); err != nil {
 			return err
 		}
 		previous, err := managementPrevious(ctx, tx, organizationID, memberID, "member.update")

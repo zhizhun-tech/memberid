@@ -1,11 +1,7 @@
-// Package management exposes installation-wide operator access on a separate listener.
+// Package management provides the versioned representation of named management operations.
 package management
 
 import (
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -21,52 +17,47 @@ import (
 )
 
 type Handler struct {
-	store    *identity.Store
-	verifier []byte
-	routes   *http.ServeMux
+	service *identity.ManagementService
+	routes  *http.ServeMux
 }
 
-func New(store *identity.Store, secretSHA256 string, applications *identity.DingTalkApplications) (*Handler, error) {
-	verifier, err := hex.DecodeString(secretSHA256)
-	if err != nil || len(verifier) != sha256.Size || store == nil {
-		return nil, errors.New("management requires a store and a credential verifier")
-	}
-	h := &Handler{store: store, verifier: verifier, routes: http.NewServeMux()}
+func New(service *identity.ManagementService) *Handler {
+	h := &Handler{service: service, routes: http.NewServeMux()}
 	h.routes.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, http.StatusOK, map[string]string{"status": "ok"}, nil)
 	})
 	h.routes.HandleFunc("POST /v1/organizations", h.createOrganization)
 	h.routes.HandleFunc("POST /v1/organization-enrollments", h.enrollOrganization)
 	h.routes.HandleFunc("GET /v1/organizations/{organizationId}/enrollment", func(w http.ResponseWriter, r *http.Request) {
-		value, err := h.store.Enrollment(r.Context(), r.PathValue("organizationId"))
+		value, err := h.service.Enrollment(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"))
 		respond(w, http.StatusOK, value, err)
 	})
 	h.routes.HandleFunc("GET /v1/organizations", h.organizations)
 	h.routes.HandleFunc("GET /v1/organizations/{organizationId}", func(w http.ResponseWriter, r *http.Request) {
-		value, err := h.store.Organization(r.Context(), r.PathValue("organizationId"))
-		respond(w, http.StatusOK, value, err)
+		value, err := h.service.Organization(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"))
+		respond(w, http.StatusOK, value.Organization, err)
 	})
 	h.routes.HandleFunc("PATCH /v1/organizations/{organizationId}", h.updateOrganization)
 	h.routes.HandleFunc("POST /v1/organizations/{organizationId}/members", h.createMember)
 	h.routes.HandleFunc("GET /v1/organizations/{organizationId}/members", h.members)
 	h.routes.HandleFunc("GET /v1/organizations/{organizationId}/members/{memberId}", func(w http.ResponseWriter, r *http.Request) {
-		value, err := h.store.Member(r.Context(), r.PathValue("organizationId"), r.PathValue("memberId"))
+		value, err := h.service.MemberRecord(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"))
 		respond(w, http.StatusOK, value, err)
 	})
 	h.routes.HandleFunc("PATCH /v1/organizations/{organizationId}/members/{memberId}", h.updateMember)
 	h.routes.HandleFunc("GET "+memberUpdateRoute, h.memberUpdate)
 	h.routes.HandleFunc("PUT "+memberUpdateRoute, h.putMemberUpdate)
 	h.routes.HandleFunc("GET /v1/organizations/{organizationId}/members/{memberId}/bindings", func(w http.ResponseWriter, r *http.Request) {
-		value, err := h.store.Bindings(r.Context(), r.PathValue("organizationId"), r.PathValue("memberId"))
+		value, err := h.service.Bindings(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"))
 		respond(w, http.StatusOK, map[string]any{"items": value}, err)
 	})
 	h.routes.HandleFunc("POST /v1/organizations/{organizationId}/members/{memberId}/bindings", h.bind)
 	h.routes.HandleFunc("DELETE /v1/organizations/{organizationId}/members/{memberId}/bindings/{factorId}", func(w http.ResponseWriter, r *http.Request) {
-		err := h.store.RevokeBinding(r.Context(), identity.InstallationManagerPrincipal(), r.PathValue("organizationId"), r.PathValue("memberId"), r.PathValue("factorId"))
+		err := h.service.RevokeBinding(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"), r.PathValue("factorId"))
 		respond(w, http.StatusNoContent, nil, err)
 	})
 	h.routes.HandleFunc("GET /v1/factors/{factorId}", func(w http.ResponseWriter, r *http.Request) {
-		value, err := h.store.Factor(r.Context(), r.PathValue("factorId"))
+		value, err := h.service.Factor(r.Context(), RequestPrincipal(r), r.PathValue("factorId"))
 		respond(w, http.StatusOK, value, err)
 	})
 	h.routes.HandleFunc("POST /v1/eligibility", h.eligibility)
@@ -74,26 +65,11 @@ func New(store *identity.Store, secretSHA256 string, applications *identity.Ding
 	h.samlRoutes()
 	h.oidcRoutes()
 	h.memberEmailRoutes()
-	if applications != nil {
-		h.dingTalkRoutes(applications)
-	}
-	return h, nil
+	h.dingTalkRoutes()
+	return h
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Type", "application/json")
-	credentials := strings.Fields(r.Header.Get("Authorization"))
-	if len(r.Header.Values("Authorization")) != 1 || len(credentials) != 2 || !strings.EqualFold(credentials[0], "Bearer") || !h.authenticate(credentials[1]) {
-		w.Header().Set("WWW-Authenticate", `Bearer realm="MemberID management"`)
-		problem(w, http.StatusUnauthorized, "unauthorized")
-		return
-	}
-	if r.Header.Get("Origin") != "" {
-		problem(w, http.StatusForbidden, "browser_access_denied")
-		return
-	}
 	if r.Method == http.MethodHead {
 		problem(w, http.StatusMethodNotAllowed, "method_not_allowed")
 		return
@@ -104,26 +80,29 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
 	response := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 	h.routes.ServeHTTP(response, r)
 	if r.Method != http.MethodGet {
-		slog.Info("Management request", "principal", "installation-manager", "method", r.Method, "route", r.Pattern, "status", response.status)
+		slog.Info("Management request", "principal", RequestPrincipal(r), "method", r.Method, "route", r.Pattern, "status", response.status)
 	}
 }
 
-func (h *Handler) authenticate(secret string) bool {
-	decoded, err := base64.RawURLEncoding.DecodeString(secret)
-	if err != nil || len(decoded) != 32 {
-		return false
-	}
-	digest := sha256.Sum256([]byte(secret))
-	return subtle.ConstantTimeCompare(h.verifier, digest[:]) == 1
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
 }
 
 func respond(w http.ResponseWriter, status int, value any, err error) {
 	if err != nil {
 		switch {
+		case errors.Is(err, identity.ErrManagementSession):
+			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+			problem(w, http.StatusUnauthorized, "invalid_token")
 		case errors.Is(err, identity.ErrInvalid):
 			problem(w, http.StatusBadRequest, "invalid_request")
 		case errors.Is(err, identity.ErrNotFound):
@@ -233,7 +212,7 @@ func (h *Handler) createOrganization(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	value, err := h.store.CreateOrganization(r.Context(), identity.InstallationManagerPrincipal(), "", input.Name)
+	value, err := h.service.Manage(r.Context(), RequestPrincipal(r), "organization.create", "", "", identity.ManagementChange{Name: &input.Name})
 	respond(w, http.StatusCreated, value, err)
 }
 func (h *Handler) updateOrganization(w http.ResponseWriter, r *http.Request) {
@@ -241,7 +220,7 @@ func (h *Handler) updateOrganization(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	value, err := h.store.UpdateOrganization(r.Context(), identity.InstallationManagerPrincipal(), r.PathValue("organizationId"), input)
+	value, err := h.service.Manage(r.Context(), RequestPrincipal(r), "organization.update", r.PathValue("organizationId"), "", identity.ManagementChange{Name: input.Name, Status: input.Status})
 	respond(w, http.StatusOK, value, err)
 }
 func (h *Handler) organizations(w http.ResponseWriter, r *http.Request) {
@@ -249,7 +228,7 @@ func (h *Handler) organizations(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	value, err := h.store.Organizations(r.Context(), after, limit)
+	value, err := h.service.Organizations(r.Context(), RequestPrincipal(r), after, limit)
 	respond(w, http.StatusOK, value, err)
 }
 func (h *Handler) createMember(w http.ResponseWriter, r *http.Request) {
@@ -259,7 +238,7 @@ func (h *Handler) createMember(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	value, err := h.store.CreateMember(r.Context(), identity.InstallationManagerPrincipal(), r.PathValue("organizationId"), "", input.DisplayName)
+	value, err := h.service.Manage(r.Context(), RequestPrincipal(r), "member.create", r.PathValue("organizationId"), "", identity.ManagementChange{DisplayName: &input.DisplayName})
 	respond(w, http.StatusCreated, value, err)
 }
 func (h *Handler) updateMember(w http.ResponseWriter, r *http.Request) {
@@ -267,7 +246,7 @@ func (h *Handler) updateMember(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	value, err := h.store.UpdateMember(r.Context(), identity.InstallationManagerPrincipal(), r.PathValue("organizationId"), r.PathValue("memberId"), input)
+	value, err := h.service.Manage(r.Context(), RequestPrincipal(r), "member.update", r.PathValue("organizationId"), r.PathValue("memberId"), identity.ManagementChange{DisplayName: input.DisplayName, ManualBlocked: input.ManualBlocked})
 	respond(w, http.StatusOK, value, err)
 }
 func (h *Handler) members(w http.ResponseWriter, r *http.Request) {
@@ -275,7 +254,7 @@ func (h *Handler) members(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	value, err := h.store.Members(r.Context(), r.PathValue("organizationId"), after, limit)
+	value, err := h.service.MemberRecords(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), after, limit)
 	respond(w, http.StatusOK, value, err)
 }
 func (h *Handler) bind(w http.ResponseWriter, r *http.Request) {
@@ -285,7 +264,7 @@ func (h *Handler) bind(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	value, err := h.store.BindFactor(r.Context(), identity.InstallationManagerPrincipal(), r.PathValue("organizationId"), r.PathValue("memberId"), input.FactorID)
+	value, err := h.service.BindFactor(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"), input.FactorID)
 	respond(w, http.StatusOK, value, err)
 }
 func (h *Handler) eligibility(w http.ResponseWriter, r *http.Request) {
@@ -298,18 +277,8 @@ func (h *Handler) eligibility(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	value, err := h.store.Eligibility(r.Context(), input.OrganizationID, input.MemberID, input.FactorID, input.FactorType)
+	value, err := h.service.Eligibility(r.Context(), RequestPrincipal(r), input.OrganizationID, input.MemberID, input.FactorID, input.FactorType)
 	respond(w, http.StatusOK, value, err)
-}
-
-type statusWriter struct {
-	http.ResponseWriter
-	status int
-}
-
-func (w *statusWriter) WriteHeader(status int) {
-	w.status = status
-	w.ResponseWriter.WriteHeader(status)
 }
 
 func (h *Handler) enrollOrganization(w http.ResponseWriter, r *http.Request) {
@@ -317,6 +286,6 @@ func (h *Handler) enrollOrganization(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	value, err := h.store.EnrollOrganization(r.Context(), identity.InstallationManagerPrincipal(), input)
+	value, err := h.service.EnrollOrganization(r.Context(), RequestPrincipal(r), input)
 	respond(w, http.StatusOK, value, err)
 }

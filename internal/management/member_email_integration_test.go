@@ -22,7 +22,7 @@ func TestMemberEmailManagementHTTP(t *testing.T) {
 		f.call(t, "PUT", path, body, 400, nil)
 	}
 	f.call(t, "PUT", path, `{"address":"a@example.test","revision":0}`, 200, &email)
-	if email.Address != "a@example.test" || email.UpdatedBy != "installation-manager" || email.MailboxVerified {
+	if email.Address != "a@example.test" || email.UpdatedBy != f.memberID || email.MailboxVerified {
 		t.Fatal(email)
 	}
 	f.call(t, "PUT", path, `{"address":"b@example.test","revision":0}`, 409, nil)

@@ -9,7 +9,7 @@ import (
 func (h *Handler) memberEmailRoutes() {
 	const path = "/v1/organizations/{organizationId}/members/{memberId}/email"
 	h.routes.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
-		value, err := h.store.MemberEmail(r.Context(), identity.InstallationManagerPrincipal(), r.PathValue("organizationId"), r.PathValue("memberId"))
+		value, err := h.service.MemberEmail(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"))
 		respond(w, http.StatusOK, value, err)
 	})
 	h.routes.HandleFunc("PUT "+path, func(w http.ResponseWriter, r *http.Request) {
@@ -17,7 +17,7 @@ func (h *Handler) memberEmailRoutes() {
 		if !ok {
 			return
 		}
-		value, err := h.store.PutMemberEmail(r.Context(), identity.InstallationManagerPrincipal(), r.PathValue("organizationId"), r.PathValue("memberId"), input)
+		value, err := h.service.PutMemberEmail(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"), input)
 		respond(w, http.StatusOK, value, err)
 	})
 }

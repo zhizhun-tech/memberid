@@ -59,7 +59,7 @@ func TestSAMLSigningOperatorCommands(t *testing.T) {
 	if err := json.Unmarshal(stdout.Bytes(), &inspected); err != nil || inspected.Status != "expiring" || !inspected.Usable || inspected.KeyBits != 2048 {
 		t.Fatal("inspection did not expose expiry status", err)
 	}
-	for _, private := range []string{"PRIVATE KEY", loaded.Secrets.ProtocolKey, loaded.Secrets.ProviderKey, loaded.Secrets.PhoneCodeKey, loaded.Secrets.ManagementSecretSHA256} {
+	for _, private := range []string{"PRIVATE KEY", loaded.Secrets.ProtocolKey, loaded.Secrets.ProviderKey, loaded.Secrets.PhoneCodeKey} {
 		if strings.Contains(stdout.String()+stderr.String(), private) {
 			t.Fatal("inspection exposed private material")
 		}

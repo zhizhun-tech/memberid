@@ -1,0 +1,43 @@
+package management
+
+import (
+	"context"
+	"net/http"
+	"strings"
+
+	"github.com/zhizhun-tech/memberid/internal/identity"
+)
+
+type principalKey struct{}
+
+func RequestPrincipal(r *http.Request) identity.Principal {
+	p, _ := r.Context().Value(principalKey{}).(identity.Principal)
+	return p
+}
+
+// Authenticate identifies the caller before dispatching any private route.
+func Authenticate(next http.Handler, verify func(context.Context, string) (identity.Principal, error)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+		if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" || len(r.Header.Values("Authorization")) != 1 {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="MemberID management"`)
+			problem(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		principal, err := verify(r.Context(), token)
+		if err != nil {
+			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+			problem(w, http.StatusUnauthorized, "invalid_token")
+			return
+		}
+		if r.Header.Get("Origin") != "" {
+			problem(w, http.StatusForbidden, "browser_access_denied")
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, principal)))
+	})
+}

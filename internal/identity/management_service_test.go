@@ -13,7 +13,7 @@ func TestManagementServiceRejectsOtherEntryContexts(t *testing.T) {
 	member, _ := NewID(MemberKind)
 	factor, _ := NewID(FactorKind)
 	account := AccountPrincipal("session", member, factor, "00000000-0000-4000-8000-000000000001")
-	for _, principal := range []Principal{{}, OperatorPrincipal(), InstallationManagerPrincipal(), account} {
+	for _, principal := range []Principal{{}, OperatorPrincipal(), account} {
 		operations := []func() error{
 			func() error { _, err := service.ConsoleIdentities(t.Context(), principal, "", 50); return err },
 			func() error { return service.CheckConsoleIdentity(t.Context(), principal, member, "") },

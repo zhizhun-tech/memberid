@@ -83,7 +83,7 @@ func TestSAMLRegistrationManagementHTTP(t *testing.T) {
 	for _, event := range history {
 		if event.Action == "saml.serviceProvider.configure" {
 			count++
-			if event.Actor != "installation-manager" {
+			if event.Actor != f.memberID {
 				t.Fatal("wrong actor", event)
 			}
 		}

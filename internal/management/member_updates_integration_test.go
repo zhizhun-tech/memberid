@@ -40,8 +40,8 @@ func TestMemberUpdateManagementContract(t *testing.T) {
 		t.Fatal("HTTP replay changed the receipt")
 	}
 	events, err := f.store.ManagementEvents(t.Context(), organization.ID, member.ID, 0)
-	if err != nil || len(events) != 1 || events[0].Actor != "installation-manager" {
-		t.Fatal("private mutation/replay lost its installation identity", events, err)
+	if err != nil || len(events) != 2 || events[0].Action != "member.update" || events[0].Actor != f.memberID || events[1].Action != "member.create" {
+		t.Fatal("unexpected named update or duplicate event on replay", events, err)
 	}
 	f.call(t, "GET", path, "", 200, &repeated)
 	if !reflect.DeepEqual(first, repeated) {

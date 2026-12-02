@@ -4,9 +4,9 @@ MemberID stores one administrator-managed email attribute per Member and release
 
 ## Authority and provenance
 
-The only supported source is `administrator`. Platform administrators can manage any organization; organization administrators can manage only their own. Console operations resolve current management authority and require the separate `organizations/{organizationId}/members/{memberId}/email` permission. Ordinary Members, account self-service, and external authentication callbacks cannot update the value. The operator CLI and private management credential retain installation-wide authority.
+The only supported source is `administrator`. Platform administrators can manage any organization; organization administrators can manage only their own. Console operations resolve current management authority and require the separate `organizations/{organizationId}/members/{memberId}/email` permission. Ordinary Members, account self-service, and external authentication callbacks cannot update the value. Protected local operator commands retain installation authority. The private API checks the acting Member or application identity.
 
-Reads return `address`, `source`, `mailboxVerified`, `revision`, `updatedBy`, and `updatedAt`. `mailboxVerified` is always `false`: no verification message is sent, and callers cannot supply a source or verification flag. `updatedBy` is the administrator Member ID, `installation-operator`, or `installation-manager`. The source is reported even for an empty address; it describes the supported authority, not an existing mailbox assertion. A never-configured value has revision zero, empty `updatedBy`, and null `updatedAt`.
+Reads return `address`, `source`, `mailboxVerified`, `revision`, `updatedBy`, and `updatedAt`. `mailboxVerified` is always `false`: no verification message is sent, and callers cannot supply a source or verification flag. `updatedBy` is the acting Member or application identity ID, `installation-operator` for a protected operator, or the historical `installation-manager`. The source is reported even for an empty address; it describes the supported authority, not an existing mailbox assertion. A never-configured value has revision zero, empty `updatedBy`, and null `updatedAt`.
 
 Every effective change records the actor, organization, Member, previous address/revision, resulting value/provenance, and timestamp in the management audit. Attribute and audit commit together; an audit failure rolls back the change. Management history contains personal data and requires appropriate access, backup, and retention controls. Authentication events do not include email values.
 
@@ -26,7 +26,7 @@ Changing or clearing an address releases its current uniqueness reservation. Rea
 
 The console Member detail shows **受管邮箱** (Managed email), the administrator source, and unverified mailbox status. Administrators can set, replace, or clear the value; the dialog warns about downstream account association. Changes appear in the Member's operation history. The current record is `email` in the authorized Member detail response. Writes use `PUT /api/organizations/{organizationId}/members/{memberId}/email` with the normal Origin and CSRF checks.
 
-The private API supports `GET` and `PUT /v1/organizations/{organizationId}/members/{memberId}/email` using the existing installation credential. PUT accepts exactly this replacement shape:
+The private API supports `GET` and `PUT /v1/organizations/{organizationId}/members/{memberId}/email` using the caller’s management access token. PUT accepts exactly this replacement shape:
 
 ```json
 {"address":"member@example.test","revision":0}

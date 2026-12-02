@@ -46,7 +46,7 @@ func TestSAMLNameIDLegacyAuthorityAndPermanentReservation(t *testing.T) {
 	provision := func(caller Principal, orgID, memberID, value string, revision int64) (SAMLNameIDMapping, error) {
 		return store.ProvisionSAMLNameID(t.Context(), caller, orgID, sp.ID, memberID, value, revision)
 	}
-	for _, caller := range []Principal{{}, InstallationManagerPrincipal(), ManagementPrincipal(member.ID, "grant"), {kind: accountPrincipal}} {
+	for _, caller := range []Principal{{}, {kind: applicationPrincipal}, ManagementPrincipal(member.ID, "grant"), {kind: accountPrincipal}} {
 		if _, err := provision(caller, org.ID, member.ID, "old-account-42", sp.Revision); !errors.Is(err, ErrForbidden) {
 			t.Fatal("unauthorized provisioning", err)
 		}

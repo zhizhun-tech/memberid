@@ -1,6 +1,6 @@
 # Administration console
 
-The administration console is the user interface for the MemberID management service. A separate HTTP process in the MemberID executable serves both the React/shadcn UI and its same-origin `/api`. The console signs in through OIDC Authorization Code flow with PKCE S256. Its API checks the Member's session and current management role. The [private management API](management-api.md) at `/v1` serves trusted integrations using a separate installation credential.
+The administration console is the user interface for the MemberID management service. A separate HTTP process in the MemberID executable serves both the React/shadcn UI and its same-origin `/api`. The console signs in through OIDC Authorization Code flow with PKCE S256. Its API checks the Member's session and current management role. The [private management API](management-api.md) at `/v1` serves trusted integrations using access tokens for named Members or organization-specific application identities.
 
 ## Production hostnames
 

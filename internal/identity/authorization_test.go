@@ -43,8 +43,8 @@ func TestManagementWritePermissionBoundaries(t *testing.T) {
 			t.Fatal("unsupported fields accepted", action, err)
 		}
 	}
-	if err := (&Store{}).SetAdministrator(t.Context(), InstallationManagerPrincipal(), org, member, true); !errors.Is(err, ErrForbidden) {
-		t.Fatal("private installation principal acquired administrator entry", err)
+	if err := (&Store{}).SetAdministrator(t.Context(), Principal{}, org, member, true); !errors.Is(err, ErrForbidden) {
+		t.Fatal("unauthenticated principal acquired administrator entry", err)
 	}
 }
 
@@ -172,7 +172,7 @@ func TestAccountAuthorityIsLimitedToSelectedSelf(t *testing.T) {
 	}
 	// Even platform/installation credentials cannot substitute for a verified
 	// account-flow context at self-service binding entry points.
-	for _, principal := range []Principal{{}, OperatorPrincipal(), InstallationManagerPrincipal(), (ManagementActor{MemberID: member, GrantID: "synthetic-grant", Platform: true}).Principal()} {
+	for _, principal := range []Principal{{}, OperatorPrincipal(), (ManagementActor{MemberID: member, GrantID: "synthetic-grant", Platform: true}).Principal()} {
 		if err := LinkPhone(t.Context(), nil, principal, Verification{}, PhoneLinkTarget{}); !errors.Is(err, ErrForbidden) {
 			t.Fatal(err)
 		}

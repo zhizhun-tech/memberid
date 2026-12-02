@@ -70,6 +70,9 @@ func TestManagementCLIAndConsole(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
+	if err := managementcli.Run(ctx, []string{"--session", file, "request", "GET", "/v1/organizations/" + f.member.OrganizationID}, nil, io.Discard, io.Discard); err != nil {
+		t.Fatal("versioned private API through the signed-in CLI", err)
+	}
 	create := func(org string) error {
 		return managementcli.Run(ctx, []string{"--session", file, "member", "create", "--organization", org, "--name", "CLI creation"}, nil, io.Discard, io.Discard)
 	}

@@ -20,7 +20,7 @@ func TestSAMLManagementScopeLifecycleAndAudit(t *testing.T) {
 	platformPrincipal := administratorActor(t, store, platform, platformFactor).Principal()
 	service := NewManagementService(store, nil, nil, time.Hour)
 	sp := SAMLServiceProvider{DisplayName: "Example application", EntityID: "https://sp.example.test/metadata", OrganizationID: org.ID, ACSURL: "https://sp.example.test/acs", Enabled: true, AllowUnsignedRequests: true}
-	for _, caller := range []Principal{{}, OperatorPrincipal(), InstallationManagerPrincipal(), ManagementPrincipal(ordinary.ID, "synthetic-grant")} {
+	for _, caller := range []Principal{{}, OperatorPrincipal(), ManagementPrincipal(ordinary.ID, "synthetic-grant")} {
 		if _, err := service.PutSAMLServiceProvider(t.Context(), caller, sp); !errors.Is(err, ErrForbidden) {
 			t.Fatal("unadmitted caller changed trust", err)
 		}

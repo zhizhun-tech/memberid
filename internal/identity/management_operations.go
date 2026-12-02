@@ -22,6 +22,7 @@ const (
 type managementResource string
 
 const (
+	factorResource                           managementResource = "authenticationFactors/{factorId}"
 	organizationsResource                    managementResource = "organizations"
 	organizationResource                     managementResource = organizationsResource + "/{organizationId}"
 	organizationSlugResource                 managementResource = organizationResource + "/loginSlug"
@@ -57,6 +58,7 @@ const (
 // permission does not introduce an endpoint or bypass its entry contract.
 // Existing assignments use the Member ID as their logical deletion key.
 var managementOperations = map[managementResource][]string{
+	factorResource:                           {actionGet},
 	organizationsResource:                    {actionCreate, actionList},
 	organizationResource:                     {actionGet, actionUpdate, actionStatusUpdate},
 	organizationSlugResource:                 {actionCreate, actionUpdate},
@@ -161,6 +163,8 @@ func validManagementPart(template, value string) bool {
 		return ValidID(value, MemberKind) || ValidID(value, ApplicationIdentityKind)
 	case "{memberId}":
 		return ValidID(value, MemberKind)
+	case "{factorId}":
+		return ValidID(value, FactorKind)
 	case "{bindingId}":
 		return ValidUUID(value)
 	case "{eventId}":

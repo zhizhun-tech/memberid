@@ -3,6 +3,7 @@
 package management
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -16,9 +17,10 @@ import (
 )
 
 type fixture struct {
-	store  *identity.Store
-	server *httptest.Server
-	secret string
+	store    *identity.Store
+	server   *httptest.Server
+	secret   string
+	memberID string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -32,15 +34,48 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(store.Close)
-	secret := config.RandomSecret()
-	handler, err := New(store, config.SecretHash(secret), nil)
+	ctx := t.Context()
+	op := identity.OperatorPrincipal()
+	member, err := store.CreateMember(ctx, op, store.SystemOrganizationID(), "", "Integration administrator")
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(handler)
-	t.Cleanup(server.Close)
-	return &fixture{store, server, secret}
+	factor, err := store.EnsureFactor(ctx, "phone", "phone:e164", "+12025550183")
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding, err := store.BindFactor(ctx, op, member.OrganizationID, member.ID, factor.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.SetAdministrator(ctx, op, member.OrganizationID, member.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := json.Marshal(map[string]string{"memberId": member.ID, "factorId": factor.ID, "bindingId": binding.ID})
+	if _, err = store.Database().Exec(ctx, "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES($1,$1,'{}',now()+interval '1 hour',now()+interval '2 hours')", member.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.Database().Exec(ctx, "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES($1,'synthetic-management',$1,$2,now()+interval '1 hour',now()+interval '2 hours')", member.ID, data); err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{store: store, secret: config.RandomSecret(), memberID: member.ID}
+	f.server = httptest.NewServer(f.handler(nil))
+	t.Cleanup(f.server.Close)
+	return f
 }
+
+// The HTTP contract fixture supplies an authenticated Member at the verifier boundary.
+// Protocol integration tests separately acquire and validate real signed tokens.
+func (f *fixture) handler(d *identity.DingTalkApplications) http.Handler {
+	service := identity.NewManagementService(f.store, d, nil, 0)
+	return Authenticate(New(service), func(ctx context.Context, token string) (identity.Principal, error) {
+		if token != f.secret {
+			return identity.Principal{}, identity.ErrManagementSession
+		}
+		return identity.ManagementPrincipal(f.memberID, f.memberID), nil
+	})
+}
+
 func (f *fixture) call(t *testing.T, method, path, body string, want int, target any) {
 	t.Helper()
 	request, err := http.NewRequest(method, f.server.URL+path, strings.NewReader(body))
