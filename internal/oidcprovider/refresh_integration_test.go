@@ -118,6 +118,63 @@ func TestConcurrentRefreshRevokesFamily(t *testing.T) {
 	f.status(f.userinfo(issued["access_token"].(string)), 401)
 }
 
+func TestRefreshReuseAcrossAppsAndSessions(t *testing.T) {
+	f := newConfiguredFixture(t, true)
+	expense, attendance, phone := f.officeAndPhoneGrants()
+	rotated := f.refresh("example-web", expense, "")
+	f.status(rotated, 200)
+	replacement := jsonObject(t, rotated)["refresh_token"].(string)
+	f.invalidRefresh("example-web", expense)
+	f.invalidRefresh("example-web", replacement)
+	for client, credential := range map[string]string{"attendance": attendance, "example-web": phone} {
+		response := f.refresh(client, credential, "")
+		f.status(response, 200)
+		info := f.userinfo(jsonObject(t, response)["access_token"].(string))
+		f.status(info, 200)
+		if jsonObject(t, info)["sub"] != f.member.ID {
+			t.Fatalf("%s returned a different Member after refresh", client)
+		}
+	}
+}
+
+// Sign in with the same Member and factor in two independent cookie jars.
+// The original fixture browser represents the office; the final one is the phone.
+func (f *fixture) officeAndPhoneGrants() (officeExpense, officeAttendance, phoneExpense string) {
+	f.t.Helper()
+	member := f.member
+	seedOIDCClient(f.t, f.store, config.Client{ID: "attendance", SecretSHA256: config.SecretHash(f.secret),
+		RedirectURIs: []string{callback}, SubjectKind: "member", OrganizationID: member.OrganizationID, Refresh: true}, false)
+	password, err := f.store.SetMemberPassword(f.t.Context(), identity.OperatorPrincipal(), member.OrganizationID, member.ID, "expense-user")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	authorize := func(client string, signIn bool) (string, string) {
+		f.t.Helper()
+		page, verifier := f.loginPage(client, "openid offline_access")
+		if signIn {
+			page = f.submit(page.body, "password", url.Values{"username": {"expense-user"}, "password": {password}})
+			f.status(page, 200)
+		}
+		response := f.exchange(client, f.complete(page, member.ID), verifier)
+		f.status(response, 200)
+		tokens := jsonObject(f.t, response)
+		claims := f.signedClaims(tokens["id_token"].(string))
+		sid, ok := claims["sid"].(string)
+		if !ok || sid == "" || claims["sub"] != member.ID {
+			f.t.Fatal("expected a Member ID token with a session ID")
+		}
+		return tokens["refresh_token"].(string), sid
+	}
+	officeExpense, office := authorize("example-web", true)
+	officeAttendance, sameOffice := authorize("attendance", false)
+	f.browser = browserClient()
+	phoneExpense, phone := authorize("example-web", true)
+	if sameOffice != office || phone == office {
+		f.t.Fatal("expected two office grants sharing a session and an independent phone session")
+	}
+	return officeExpense, officeAttendance, phoneExpense
+}
+
 func TestRefreshSurvivesBrowserExpiryAndPreservesDeadline(t *testing.T) {
 	f := newConfiguredFixture(t, true)
 	start := time.Now().UTC().Truncate(time.Microsecond)
