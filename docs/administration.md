@@ -2,7 +2,7 @@
 
 A fresh installation creates an enabled system organization with a generated ID, the display name `System organization`, and the permanent login name `system`. It must remain enabled. There is no organization-kind field, default customer organization, organization-less Member, or global User.
 
-An administrator is an explicitly assigned Member with at least one currently eligible authentication binding. Membership in the system organization alone grants no privileges. A platform administrator can manage all organizations; an ordinary organization administrator is limited to their own organization. The identity store rechecks a Member administrator's current grant, SSO session, assignment, and eligibility when authorizing mutations. These roles belong to MemberID management and are not added to consuming applications' identity claims. See [Member roles](roles.md) for the agreed definitions, including ordinary system Members and the absence of a system-organization administrator role.
+An administrator is an explicitly assigned Member with at least one currently eligible authentication binding. Membership in the system organization alone grants no privileges. The [MemberID management roles](roles.md) apply only to the MemberID management service. A platform administrator can manage all organizations. An organization administrator manages their own organization. The identity store rechecks a Member administrator's current grant, SSO session, assignment, and eligibility when authorizing mutations.
 
 The [shared administration console](console.md) exposes individual administrator access; operator bootstrap remains available through the CLI. The private management API retains its independent installation-wide credential and does not accept Member actor impersonation.
 
@@ -62,7 +62,7 @@ memberid administrator grant --organization SYSTEM_ORGANIZATION_ID --member MEMB
 
 For an ordinary organization, use its ID with the same command. Creating a Member does not verify a phone number or fabricate a provider binding. Another Member sharing a contact attribute or natural person receives no implied access.
 
-`memberid administrator revoke --organization ORGANIZATION_ID --member MEMBER_ID` removes an assignment. Trusted CLI/database operator access remains independent of Member roles and must be protected. Recovery after provider departures requires provisioning another verified, eligible Member; commands cannot bypass authentication or silently restore revoked bindings. There is no default password or automatically privileged bootstrap Member.
+`memberid administrator revoke --organization ORGANIZATION_ID --member MEMBER_ID` removes an assignment. Trusted CLI/database operator access remains independent of MemberID management roles and must be protected. Recovery after provider departures requires provisioning another verified, eligible Member; commands cannot bypass authentication or silently restore revoked bindings. There is no default password or automatically privileged bootstrap Member.
 
 ## Availability and audit
 

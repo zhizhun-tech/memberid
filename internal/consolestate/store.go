@@ -45,8 +45,8 @@ func (store *Store) ConsumeLogin(ctx context.Context, state, browser string) (Lo
 	return login, err
 }
 
-// Grant resolves the exact access token verified by the OIDC callback. The
-// management service separately checks the Member's current eligibility.
+// Grant resolves the exact access token verified by the OIDC callback. The MemberID
+// management service checks the Member's current eligibility and management role separately.
 func (store *Store) Grant(ctx context.Context, sessionID, clientID, memberID, accessTokenID string) (string, error) {
 	var grantID string
 	err := store.pool.QueryRow(ctx, `SELECT g.id FROM oidc_grants g JOIN oidc_access_tokens a ON a.grant_id=g.id

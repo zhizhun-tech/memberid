@@ -2,7 +2,7 @@
 
 A self-hosted OpenID Connect provider with independent member identities for each organization.
 
-MemberID is under development. It provides PostgreSQL identity storage, OIDC Authorization Code with PKCE, an optional SAML 2.0 Identity Provider, and a shared administration console. Member sign-in supports organization-scoped passwords and optional phone, DingTalk, and Feishu authentication. [First-time setup](docs/administration.md#first-time-setup) provisions the initial platform administrator and writes its generated password to a protected file.
+MemberID is under development. It provides PostgreSQL identity storage, OIDC Authorization Code with PKCE, and an optional SAML 2.0 Identity Provider. Member sign-in supports organization-scoped passwords and optional phone, DingTalk, and Feishu authentication. Administrators use the administration console to manage organizations, Members, identity providers, and application registrations in the [MemberID management service](docs/roles.md). [First-time setup](docs/administration.md#first-time-setup) provisions the initial platform administrator and writes its generated password to a protected file.
 
 ## Development
 

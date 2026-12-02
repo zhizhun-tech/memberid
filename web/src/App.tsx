@@ -196,8 +196,8 @@ const messages: Record<string, string> = {
   username_taken: "该用户名已被本组织中的其他成员使用。",
   email_taken: "该邮箱已被本组织中的其他成员使用。请核对邮箱及成员身份。",
   invalid_csrf: "页面验证已失效，请刷新后重试。",
-  sign_in_required: "登录已过期或管理员资格已失效，请重新登录。",
-  not_administrator: "当前成员没有管理权限，请使用已授权的管理员身份登录。",
+  sign_in_required: "登录已过期或管理角色已失效，请重新登录。",
+  not_administrator: "无法确认当前成员的 MemberID 管理角色，请使用有效的平台管理员或组织管理员身份登录。",
   login_failed: "登录未完成，请重新发起登录。",
   identity_switch_failed:
     "身份切换未完成。请刷新后重试，登录过期时请重新登录。",
@@ -1388,7 +1388,7 @@ export default function App() {
                           <TableHead>成员</TableHead>
                           {!org && <TableHead>所属组织</TableHead>}
                           <TableHead>身份状态</TableHead>
-                          <TableHead>管理权限</TableHead>
+                          <TableHead>管理角色</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -1427,7 +1427,7 @@ export default function App() {
                                 ? m.organizationId === systemOrganizationId
                                   ? "平台管理员"
                                   : "组织管理员"
-                                : "普通成员"}
+                                : "无管理角色"}
                             </TableCell>
                           </TableRow>
                         ))}
@@ -1552,12 +1552,12 @@ export default function App() {
                   <Card>
                     <CardHeader>
                       <CardTitle role="heading" aria-level={2}>
-                        管理权限
+                        MemberID 管理角色
                       </CardTitle>
                     </CardHeader>
                     <CardContent>
                       <Badge variant={administrator ? "secondary" : "outline"}>
-                        {administrator ? adminTitle : "普通成员"}
+                        {administrator ? adminTitle : "无管理角色"}
                       </Badge>
                     </CardContent>
                     <CardFooter>
@@ -1566,11 +1566,11 @@ export default function App() {
                         onClick={() =>
                           setAction({
                             title: administrator
-                              ? `取消${adminTitle}`
-                              : `设为${adminTitle}`,
+                              ? `撤销${adminTitle}角色`
+                              : `授予${adminTitle}角色`,
                             description: administrator
-                              ? "撤销后，该成员后续的管理请求将被拒绝。"
-                              : "成员需具有可用的登录方式。此授权不会赋予业务应用中的角色。",
+                              ? "撤销后，该成员将无法继续使用 MemberID 管理控制台执行管理操作。"
+                              : "成员需有可用的登录方式。此角色仅用于 MemberID 管理服务，接入应用无法从登录信息中获知此角色。",
                             path: `${base}/members/${member}/administrator`,
                             method: "PUT",
                             body: { enabled: !administrator },
@@ -1578,7 +1578,7 @@ export default function App() {
                           })
                         }
                       >
-                        {administrator ? "取消管理员" : "设为管理员"}
+                        {administrator ? "撤销管理角色" : "授予管理角色"}
                       </Button>
                     </CardFooter>
                   </Card>
@@ -2072,8 +2072,8 @@ const memberStatusOptions = [
 ]
 const memberRoleOptions = [
   { value: "all", label: "全部成员" },
-  { value: "yes", label: "管理员" },
-  { value: "no", label: "普通成员" },
+  { value: "yes", label: "有管理角色" },
+  { value: "no", label: "无管理角色" },
 ]
 
 function MemberSearch({
@@ -2136,7 +2136,7 @@ function MemberSearch({
           setAdministrator(value === "all" ? "" : (value ?? ""))
         }
       >
-        <SelectTrigger aria-label="管理权限" className="min-w-24">
+        <SelectTrigger aria-label="管理角色" className="min-w-24">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

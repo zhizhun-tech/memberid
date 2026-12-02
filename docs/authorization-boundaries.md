@@ -2,7 +2,7 @@
 
 This document records the agreed division between tokens and server-side
 authorization, the timing of management authorization checks, and the effect of
-revocation on operations already in progress. It complements the [Member
+revocation on operations already in progress. It complements the [MemberID management
 roles](roles.md) and [management scopes and actions](management-permissions.md).
 The [operation catalog](management-operation-catalog.md) maps existing entry
 points to targets, required actions, role coverage, and authorization checkpoints.
@@ -27,7 +27,7 @@ MemberID uses the following division:
 | --- | --- |
 | Login identity | The OIDC provider issues an ID Token for the client. The client validates it using the [OIDC ID Token rules](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation). An ID Token is not an API bearer credential. |
 | API credential | An API that accepts OAuth access tokens validates the intended issuer, audience, token type, signature, lifetime, and applicable OAuth authorization claims. Successful token validation alone does not grant every operation. |
-| MemberID management permissions | MemberID maintains its roles, role assignments, scope/action rules, and identity eligibility on the server. It authorizes each management operation using that state. |
+| MemberID management permissions | The MemberID management service checks management role assignments, scope/action rules, and identity eligibility on the server. It authorizes each management operation using that state. |
 | Consuming application permissions | The application or its chosen authorization service owns business roles, resource permissions, and decisions. A MemberID administrator does not automatically become an application administrator. |
 
 For ordinary OIDC clients, `(iss, sub)` identifies the concrete independent
@@ -40,10 +40,10 @@ exception for authentication evidence before membership exists.
 
 Access tokens may contain the identity and OAuth authorization information
 needed by their documented audience. The OAuth/OIDC `scope` claim is distinct
-from a management resource selector such as `scope.pattern`. MemberID does not
-embed its management roles, assignments, or expanded scope/action permissions in
-ordinary OIDC tokens as the source of management authority. A token is issued at
-one point in time; changing a server-side assignment does not rewrite it.
+from a management resource selector such as `scope.pattern`. Registered clients
+receive no management roles, assignments, or expanded management permissions
+through OIDC tokens, UserInfo, or SAML assertions. A token captures the state
+at issuance. Changing a server-side assignment does not rewrite it.
 
 The management authorization check can be an internal service function. This
 decision does not require a network request to an external policy engine for
@@ -178,7 +178,7 @@ invariants.
   Member loses administrator access.
 - The private management API retains its installation-wide credential and
   `installation-manager` principal. Trusted operator entry points retain their
-  separate access contract; they do not acquire Member roles or begin accepting
+  separate access contract; they do not acquire MemberID management roles or begin accepting
   ordinary OIDC tokens through this design.
 - The scope/action evaluator enforces organization/Member writes, administrator
   assignments, provider configuration, management reads, and self-service binding.

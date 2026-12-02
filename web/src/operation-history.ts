@@ -91,15 +91,15 @@ export function describeEvent(event: ManagementEvent) {
       label = "修改登录用户名"
       break
     case "administrator.update":
-      label = "管理员任免"
+      label = "变更管理角色"
       field(
         "enabled",
-        changes.enabled ? "授予管理员" : "撤销管理员",
+        changes.enabled ? "授予管理角色" : "撤销管理角色",
         (value) =>
           typeof value === "boolean"
             ? value
-              ? "管理员"
-              : "普通成员"
+              ? "有管理角色"
+              : "无管理角色"
             : undefined
       )
       break
@@ -265,7 +265,7 @@ export function describeEvent(event: ManagementEvent) {
       event.actor === "installation-operator"
         ? "安装运维"
         : event.actor === "installation-manager"
-          ? "集成管理服务"
+          ? "私有管理 API 调用方"
           : snapshot.actorName || "姓名未记录",
     organizationName: snapshot.organizationName || "组织名称未记录",
     targetName: snapshot.targetName || recordedName || "名称未记录",

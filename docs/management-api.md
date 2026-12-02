@@ -1,6 +1,6 @@
-# Management API
+# Private management API
 
-MemberID's management interface provides installation-wide operator access to organization identities, Members, existing authentication factors, explicit bindings, and current eligibility. It is a separate administrative contract, not an OIDC, OAuth, or SCIM endpoint. Applications retain their own business permissions.
+The private management API is the MemberID management service's installation-wide interface for trusted integrations. Its `/v1` endpoints cover organizations, Members, authentication factors, bindings, and identity eligibility. Administrators using the [administration console](console.md) access a separate same-origin `/api` through their Member session and management role.
 
 The self-contained [OpenAPI contract](management.openapi.json) describes request and response schemas. API JSON uses exact lowerCamelCase field names. Unknown, repeated, incorrectly cased, or null request fields are rejected; each request must contain one JSON object of at most 32 KiB with `Content-Type: application/json`.
 
