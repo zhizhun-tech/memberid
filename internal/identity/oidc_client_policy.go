@@ -11,9 +11,11 @@ import (
 
 const ManagementScope = "memberid.management"
 const ManagementResourcePath = "/management"
+const ManagementCLIRedirect = "http://127.0.0.1/memberid/callback"
 
 // OIDCClient is the protocol policy and credential verifier for one registered client.
 type OIDCClient struct {
+	ManagementCLI          bool     `json:"managementCli,omitempty"`
 	ManagementAccess       bool     `json:"managementAccess,omitempty"`
 	ID                     string   `json:"client_id"`
 	SecretSHA256           string   `json:"secret_sha256"`
@@ -46,10 +48,15 @@ func ValidateLegacyOIDCClients(clients []OIDCClient, allowLoopback bool) error {
 func validateClients(clients []OIDCClient, allowLoopback, legacy bool) error {
 	seen := map[string]bool{}
 	for _, client := range clients {
-		if !validOIDCClientID(client.ID) || seen[client.ID] || !validOIDCSecretHash(client.SecretSHA256) {
+		if !validOIDCClientID(client.ID) || seen[client.ID] || !client.ManagementCLI && !validOIDCSecretHash(client.SecretSHA256) {
 			return errors.New("invalid or repeated client identifier or credential verifier")
 		}
 		seen[client.ID] = true
+		if client.ManagementCLI && (legacy || !client.ManagementAccess || client.SubjectKind != "member" || client.SecretSHA256 != "" ||
+			len(client.RedirectURIs) != 1 || client.RedirectURIs[0] != ManagementCLIRedirect || client.Refresh || client.Preauthorized ||
+			client.EvidenceScope != "" || len(client.PostLogoutRedirectURIs)+len(client.AccountReturnURIs) != 0) {
+			return errors.New("management CLI requires a public PKCE client with the dedicated loopback callback")
+		}
 		if client.SubjectKind != "member" && client.SubjectKind != "factor" {
 			return errors.New("client subjectKind must be member or factor")
 		}
@@ -62,7 +69,7 @@ func validateClients(clients []OIDCClient, allowLoopback, legacy bool) error {
 		for _, list := range [][]string{client.RedirectURIs, client.PostLogoutRedirectURIs, client.AccountReturnURIs} {
 			locations := map[string]bool{}
 			for _, location := range list {
-				if _, err := ParseExactURL(location, allowLoopback); err != nil || locations[location] {
+				if _, err := ParseExactURL(location, allowLoopback || client.ManagementCLI); err != nil || locations[location] {
 					return errors.New("client return locations must be distinct exact HTTPS URLs or explicitly enabled loopback HTTP")
 				}
 				locations[location] = true

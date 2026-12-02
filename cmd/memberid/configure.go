@@ -108,6 +108,7 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		}
 		var redirects, logouts, accountReturns repeatedFlag
 		if args[1] == "add" {
+			flags.BoolVar(&client.ManagementCLI, "management-cli", false, "register a protected public client for MemberID CLI sign-in")
 			flags.BoolVar(&system, "system", false, "protect an all-organization console client from administrative mutation")
 			flags.StringVar(&displayName, "name", "", "application display name (defaults to the generated ID)")
 			flags.StringVar(&ownerOrganizationID, "owner-organization", "", "organization that owns the registration")
@@ -133,6 +134,14 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		secret := config.RandomSecret()
 		client.SecretSHA256 = config.SecretHash(secret)
 		client.RedirectURIs, client.PostLogoutRedirectURIs, client.AccountReturnURIs = redirects, logouts, accountReturns
+		if client.ManagementCLI {
+			if len(redirects) != 0 {
+				return errors.New("--management-cli uses its registered loopback callback")
+			}
+			system, client.ManagementAccess = true, true
+			client.RedirectURIs = []string{identity.ManagementCLIRedirect}
+			client.SecretSHA256 = ""
+		}
 		installation, err := config.Load(*directory)
 		if err != nil {
 			return err
@@ -172,6 +181,9 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		}
 		if err != nil {
 			return err
+		}
+		if client.ManagementCLI {
+			return json.NewEncoder(stdout).Encode(map[string]string{"client_id": client.ID})
 		}
 		return json.NewEncoder(stdout).Encode(map[string]string{"client_id": client.ID, "client_secret": secret})
 	}

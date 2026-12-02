@@ -172,6 +172,7 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		invalidRequest("Request is too large")
 		return
 	}
+	var publicClientID string
 	if clientEndpoint {
 		w = clientAuthWriter{w}
 		if r.Method != http.MethodPost {
@@ -185,8 +186,17 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if _, _, ok := r.BasicAuth(); !ok {
-			op.RequestError(w, r, oidc.ErrInvalidClient().WithDescription("client_secret_basic is required"), nil)
-			return
+			id := r.PostForm.Get("client_id")
+			if r.URL.Path != "/oauth/token" || r.PostForm.Get("grant_type") != "authorization_code" || id == "" || len(r.Header.Values("Authorization")) != 0 {
+				op.RequestError(w, r, oidc.ErrInvalidClient(), nil)
+				return
+			}
+			registered, err := service.storage.client(r.Context(), id)
+			if err != nil || !registered.registration.ManagementCLI {
+				op.RequestError(w, r, oidc.ErrInvalidClient(), nil)
+				return
+			}
+			publicClientID = id
 		}
 		if r.Form.Has("client_secret") || r.Form.Has("client_assertion") {
 			op.RequestError(w, r, oidc.ErrInvalidRequest().WithDescription("Use one registered client authentication method"), nil)
@@ -213,7 +223,7 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ctx = context.WithValue(ctx, resourceIndicatorsKey{}, r.Form["resource"])
 	}
 	if r.URL.Path == "/oauth/token" {
-		ctx = context.WithValue(ctx, authenticatedClientKey{}, &authenticatedClient{})
+		ctx = context.WithValue(ctx, authenticatedClientKey{}, &authenticatedClient{id: publicClientID})
 	}
 	if r.URL.Path == "/oauth/authorize" && r.Form.Has("memberid_organization") {
 		ctx = context.WithValue(ctx, launchOrganizationKey{}, r.Form.Get("memberid_organization"))
@@ -275,6 +285,9 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			metadata.GrantTypesSupported = append(metadata.GrantTypesSupported, oidc.GrantTypeRefreshToken)
 		}
 		metadata.TokenEndpointAuthMethodsSupported = []oidc.AuthMethod{oidc.AuthMethodBasic}
+		if capabilities.ManagementCLI {
+			metadata.TokenEndpointAuthMethodsSupported = append(metadata.TokenEndpointAuthMethodsSupported, oidc.AuthMethodNone)
+		}
 		metadata.RevocationEndpointAuthMethodsSupported = []oidc.AuthMethod{oidc.AuthMethodBasic}
 		metadata.DeviceAuthorizationEndpoint = ""
 		op.Discover(w, metadata)

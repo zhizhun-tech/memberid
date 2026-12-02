@@ -34,11 +34,21 @@ type client struct {
 	loopback     bool
 }
 
-func (c client) GetID() string                       { return c.registration.ID }
-func (c client) RedirectURIs() []string              { return c.registration.RedirectURIs }
-func (c client) PostLogoutRedirectURIs() []string    { return c.registration.PostLogoutRedirectURIs }
-func (c client) ApplicationType() op.ApplicationType { return op.ApplicationTypeWeb }
-func (c client) AuthMethod() oidc.AuthMethod         { return oidc.AuthMethodBasic }
+func (c client) GetID() string                    { return c.registration.ID }
+func (c client) RedirectURIs() []string           { return c.registration.RedirectURIs }
+func (c client) PostLogoutRedirectURIs() []string { return c.registration.PostLogoutRedirectURIs }
+func (c client) ApplicationType() op.ApplicationType {
+	if c.registration.ManagementCLI {
+		return op.ApplicationTypeNative
+	}
+	return op.ApplicationTypeWeb
+}
+func (c client) AuthMethod() oidc.AuthMethod {
+	if c.registration.ManagementCLI {
+		return oidc.AuthMethodNone
+	}
+	return oidc.AuthMethodBasic
+}
 func (c client) ResponseTypes() []oidc.ResponseType {
 	return []oidc.ResponseType{oidc.ResponseTypeCode}
 }
@@ -264,6 +274,9 @@ func (s *storage) registeredClient(registration identity.OIDCClientRegistration,
 		return client{}, oidc.ErrServerError()
 	}
 	registration.Client.ManagementAccess = registration.System && registration.Client.SubjectKind == "member" && registration.Client.ManagementAccess
+	if registration.Client.ManagementCLI && !registration.Client.ManagementAccess {
+		return client{}, oidc.ErrInvalidClient()
+	}
 	localPolicy := !registration.System && registration.Client.SubjectKind == "member"
 	if registration.Published {
 		registration.Client.OrganizationID = ""
@@ -310,12 +323,24 @@ func (s *storage) issuanceClient(ctx context.Context, tx pgx.Tx, id string) (cli
 	return registered, nil
 }
 
+func (c client) permitsRedirect(raw string) bool {
+	if c.registration.ManagementCLI {
+		redirect, err := identity.ParseExactURL(raw, true)
+		if err != nil || redirect.Port() == "" || redirect.Hostname() != "127.0.0.1" {
+			return false
+		}
+		redirect.Host = "127.0.0.1"
+		return redirect.String() == identity.ManagementCLIRedirect
+	}
+	return slices.Contains(c.registration.RedirectURIs, raw)
+}
+
 func (request *authorizationRequest) permitsClient(registered client) bool {
 	revision := request.ClientRevision
 	if revision == 0 {
 		revision = 1 // Pre-upgrade pending requests were created from the imported policy.
 	}
-	return registered.revision == revision && slices.Contains(registered.registration.RedirectURIs, request.Input.RedirectURI)
+	return registered.revision == revision && registered.permitsRedirect(request.Input.RedirectURI)
 }
 
 func (s *storage) GetClientByClientID(ctx context.Context, id string) (op.Client, error) {

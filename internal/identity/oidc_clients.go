@@ -106,16 +106,17 @@ func LockOIDCClient(ctx context.Context, tx pgx.Tx, id string) (OIDCClientRegist
 type OIDCClientCapabilities struct {
 	ActiveClients    int
 	ManagementAccess bool
+	ManagementCLI    bool
 	Refresh          bool
 	EvidenceScopes   []string
 }
 
 func (store *Store) OIDCClientCapabilities(ctx context.Context) (OIDCClientCapabilities, error) {
 	var capabilities OIDCClientCapabilities
-	err := store.pool.QueryRow(ctx, `SELECT count(*),COALESCE(bool_or(system AND registration @> '{"managementAccess":true}'),false),COALESCE(bool_or(registration->>'refresh'='true'),false),
+	err := store.pool.QueryRow(ctx, `SELECT count(*),COALESCE(bool_or(system AND registration @> '{"managementAccess":true}'),false),COALESCE(bool_or(system AND registration @> '{"managementCli":true}'),false),COALESCE(bool_or(registration->>'refresh'='true'),false),
  COALESCE(array_agg(DISTINCT registration->>'evidenceScope' ORDER BY registration->>'evidenceScope')
  FILTER (WHERE registration->>'evidenceScope' IS NOT NULL),'{}')
- FROM oidc_clients WHERE enabled`).Scan(&capabilities.ActiveClients, &capabilities.ManagementAccess, &capabilities.Refresh, &capabilities.EvidenceScopes)
+ FROM oidc_clients WHERE enabled`).Scan(&capabilities.ActiveClients, &capabilities.ManagementAccess, &capabilities.ManagementCLI, &capabilities.Refresh, &capabilities.EvidenceScopes)
 	return capabilities, err
 }
 
@@ -335,6 +336,9 @@ func (store *Store) RotateOIDCClientSecret(ctx context.Context, principal Princi
 		return OIDCApplication{}, ErrInvalid
 	}
 	return store.changeOIDCClient(ctx, principal, ownerID, id, revision, "credential.rotate", func(registration *OIDCClientRegistration) (bool, error) {
+		if registration.Client.ManagementCLI {
+			return false, ErrForbidden
+		}
 		registration.Client.SecretSHA256 = secretHash
 		return false, nil
 	})
