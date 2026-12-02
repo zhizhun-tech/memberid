@@ -476,7 +476,7 @@ func TestConsoleInvalidatesExistingSession(t *testing.T) {
 				t.Fatal(err)
 			}
 			base := "/api/organizations/" + f.member.OrganizationID
-			for _, path := range []string{"/api/organizations", base, base + "/members", base + "/members/" + f.member.ID, base + "/providers", "/api/members", "/api/events"} {
+			for _, path := range []string{"/api/session", "/api/organizations", base, base + "/members", base + "/members/" + f.member.ID, base + "/providers", "/api/members", "/api/events"} {
 				value := consoleJSON(t, f, server, "GET", path, "", "", 401)
 				if value["error"] != "sign_in_required" || len(value) != 1 {
 					t.Fatal("invalid session returned data or lost the login response", value)
@@ -486,8 +486,28 @@ func TestConsoleInvalidatesExistingSession(t *testing.T) {
 			consoleJSON(t, f, server, "POST", base+"/members", csrf, `{"displayName":"Must not exist"}`, 401)
 			consoleJSON(t, f, server, "PUT", base+"/members/"+f.member.ID+"/administrator", csrf, `{"enabled":false}`, 401)
 			consoleJSON(t, f, server, "POST", base+"/providers/feishu", csrf, `{"displayName":"Must not exist","tenantId":"example-tenant","clientId":"cli_example","clientSecret":"synthetic-provider-secret","enabled":true}`, 401)
-			consoleJSON(t, f, server, "POST", "/api/logout", csrf, `{}`, 401)
-			consoleJSON(t, f, server, "GET", "/api/session", "", "", 401)
+			if change == "console idle" || change == "console absolute" {
+				consoleJSON(t, f, server, "POST", "/api/logout", csrf, `{}`, 401)
+			} else {
+				origin, err := url.Parse(server.URL)
+				if err != nil {
+					t.Fatal(err)
+				}
+				stale := browserClient()
+				stale.Jar.SetCookies(origin, f.browser.Jar.Cookies(origin))
+				headers := map[string]string{"Origin": "https://other.example", "X-CSRF-Token": csrf}
+				f.status(f.call(f.browser, "POST", server.URL+"/api/logout", nil, headers), 403)
+				consoleJSON(t, f, server, "POST", "/api/logout", "", `{}`, 403)
+				if v := consoleJSON(t, f, server, "POST", "/api/logout", csrf, `{}`, 200); v["signedOut"] != true {
+					t.Fatal("logout did not confirm session deletion", v)
+				}
+				var remaining int
+				if err := f.store.Database().QueryRow(t.Context(), "SELECT count(*) FROM console_sessions").Scan(&remaining); err != nil || remaining != 0 {
+					t.Fatal("console session remained after logout", remaining, err)
+				}
+				headers["Origin"] = server.URL
+				f.status(f.call(stale, "POST", server.URL+"/api/logout", nil, headers), 401)
+			}
 			organization, err := f.store.Organization(t.Context(), f.member.OrganizationID)
 			if err != nil || organization.Name != "Example Team" {
 				t.Fatal("invalid session changed the organization", organization, err)

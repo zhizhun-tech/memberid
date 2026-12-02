@@ -172,7 +172,10 @@ invariants.
   response queries or inside mutation transactions. They do not repeat that read
   at request entry or cache it across requests. Provider configuration retains
   both its early admission check and its authoritative save check after upstream
-  verification. The session view and logout also check current authority.
+  verification. The session view also checks current authority. Console logout
+  requires a valid local session, the configured Origin, and the session's CSRF
+  token. It deletes only the session identified by the cookie, even after the
+  Member loses administrator access.
 - The private management API retains its installation-wide credential and
   `installation-manager` principal. Trusted operator entry points retain their
   separate access contract; they do not acquire Member roles or begin accepting
