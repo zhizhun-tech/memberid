@@ -33,8 +33,12 @@ func (service *ManagementService) SetAdministrator(ctx context.Context, principa
 }
 
 func (service *ManagementService) EnrollOrganization(ctx context.Context, principal Principal, input OrganizationEnrollment) (EnrollmentReceipt, error) {
-	return service.store.EnrollOrganization(ctx, principal, input)
+	if principal.kind != memberPrincipal {
+		return EnrollmentReceipt{}, ErrForbidden
+	}
+	return service.store.enrollOrganization(ctx, principal, input)
 }
+
 func (service *ManagementService) Enrollment(ctx context.Context, principal Principal, organizationID string) (EnrollmentReceipt, error) {
 	if err := service.store.authorizeManagementRead(ctx, principal, organizationsResource.require(actionCreate)); err != nil {
 		return EnrollmentReceipt{}, err

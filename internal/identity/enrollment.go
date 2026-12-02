@@ -46,9 +46,13 @@ func (store *Store) Enrollment(ctx context.Context, organizationID string) (Enro
 // EnrollOrganization records a privileged, atomic provisioning decision using an already verified phone factor.
 // An accepted replay returns its original receipt and never changes current identity or eligibility.
 func (store *Store) EnrollOrganization(ctx context.Context, principal Principal, input OrganizationEnrollment) (EnrollmentReceipt, error) {
-	if !principal.installation() && principal.kind != memberPrincipal {
+	if !principal.installation() {
 		return EnrollmentReceipt{}, ErrForbidden
 	}
+	return store.enrollOrganization(ctx, principal, input)
+}
+
+func (store *Store) enrollOrganization(ctx context.Context, principal Principal, input OrganizationEnrollment) (EnrollmentReceipt, error) {
 	var receipt EnrollmentReceipt
 	if !ValidUUID(input.IdempotencyKey) || !ValidID(input.FactorID, FactorKind) || !ValidUUID(input.BindingID) || !validText(input.Name, 128) {
 		return receipt, ErrInvalid
