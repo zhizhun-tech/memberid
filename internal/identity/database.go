@@ -86,10 +86,18 @@ func initialize(ctx context.Context, databaseURL string, savePassword func(strin
 		if _, err := transaction.Exec(ctx, "INSERT INTO organizations(id,name) VALUES($1,'System organization')", org); err != nil {
 			return err
 		}
-		if err := reserveInstallationIdentities(ctx, transaction, org, member); err != nil || savePassword == nil {
+		if err := reserveInstallationIdentities(ctx, transaction, org, member); err != nil {
 			return err
 		}
-		return provisionRoot(ctx, transaction, org, member, savePassword)
+		rootID := ""
+		if savePassword != nil {
+			if err := provisionRoot(ctx, transaction, org, member, savePassword); err != nil {
+				return err
+			}
+			rootID = member
+		}
+		return managementEvent(ctx, transaction, OperatorPrincipal(), org, rootID, "database.initialize",
+			map[string]any{"schemaVersion": SchemaVersion, "rootProvisioned": rootID != ""}, nil)
 	})
 }
 

@@ -83,6 +83,50 @@ func TestConcurrentInitialization(t *testing.T) {
 	}
 }
 
+func TestDatabaseInitializationAudit(t *testing.T) {
+	for _, mode := range []string{"with root", "without root"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := t.Context()
+			dsn := testdb.Create(t)
+			failure := errors.New("password output unavailable")
+			if err := InitializeWithRoot(ctx, dsn, func(string) error { return failure }); !errors.Is(err, failure) {
+				t.Fatalf("failed bootstrap: %v", err)
+			}
+			withRoot := mode == "with root"
+			var err error
+			if withRoot {
+				err = InitializeWithRoot(ctx, dsn, func(string) error { return nil })
+			} else {
+				err = Initialize(ctx, dsn)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := Initialize(ctx, dsn); !errors.Is(err, ErrDatabaseNotEmpty) {
+				t.Fatalf("repeat initialization: %v", err)
+			}
+			store, err := Open(ctx, dsn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			memberID := ""
+			if withRoot {
+				memberID = store.RootMemberID()
+			}
+			var total, matching int
+			err = store.pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (
+				WHERE actor='installation-operator' AND organization_id=$1 AND COALESCE(member_id,'')=$2
+				AND changes=jsonb_build_object('schemaVersion',$3::int,'rootProvisioned',$4::bool))
+				FROM management_events WHERE action='database.initialize'`,
+				store.SystemOrganizationID(), memberID, SchemaVersion, withRoot).Scan(&total, &matching)
+			if err != nil || total != 1 || matching != 1 {
+				t.Fatalf("initialization events: total=%d matching=%d err=%v", total, matching, err)
+			}
+		})
+	}
+}
+
 func TestOrganizationIsolationAndExplicitBindings(t *testing.T) {
 	store := testStore(t)
 	first, firstMember := organizationAndMember(t, store)

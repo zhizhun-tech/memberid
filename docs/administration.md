@@ -8,6 +8,10 @@ The [shared administration console](console.md) exposes individual administrator
 
 ## First-time setup
 
+Database initialization and recovery when no administrator can sign in require a trusted installation operator in the protected deployment environment. Use the administration console for routine Member management. The private management API currently uses an installation credential for its documented integration workflows.
+
+Successful initialization records one `database.initialize` event in the same transaction as the schema and system organization. Its organization ID identifies the system organization. The event records the schema version and whether the bootstrap Member was provisioned. If provisioned, the Member ID identifies the affected `root` account. The actor is always `installation-operator`. Correlate the event time with host access, deployment job, or privileged command logs to identify the person or job that ran the command. Rolled-back initialization and attempts against a populated database add no success event.
+
 During deployment, initialize the fresh database with an operator-owned password output path:
 
 ```sh
