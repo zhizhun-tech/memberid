@@ -7,7 +7,7 @@ SELECT pg_advisory_xact_lock(5065028,1);
 DO $$
 BEGIN
     IF (SELECT count(*) FROM memberid_schema) <> 1 OR
-       (SELECT version FROM memberid_schema) NOT BETWEEN 26 AND 42 THEN
+       (SELECT version FROM memberid_schema) NOT BETWEEN 26 AND 43 THEN
         RAISE EXCEPTION 'Unsupported recovery schema';
     END IF;
     IF EXISTS (SELECT 1 FROM pg_stat_activity
@@ -15,6 +15,11 @@ BEGIN
         AND pid <> pg_backend_pid()
         AND (backend_type = 'client backend' OR backend_type IS NULL)) THEN
         RAISE EXCEPTION 'Stop all restored installation clients before recovery';
+    END IF;
+END $$;
+DO $$ BEGIN
+    IF (SELECT version FROM memberid_schema) >= 43 THEN
+        DELETE FROM management_application_tokens;
     END IF;
 END $$;
 DELETE FROM console_logins;

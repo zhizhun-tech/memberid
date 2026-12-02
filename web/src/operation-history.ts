@@ -47,6 +47,10 @@ export function describeEvent(event: ManagementEvent) {
     case "organization.create":
       label = "创建组织"
       break
+    case "applicationIdentity.administrator":
+      label = changes.assigned ? "授予应用管理角色" : "撤销应用管理角色"
+      if (typeof changes.id === "string") differences.push(changes.id)
+      break
     case "organization.enroll":
       label = "登记组织及首位成员"
       break

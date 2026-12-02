@@ -77,7 +77,7 @@ func (store *Store) MemberEmail(ctx context.Context, principal Principal, organi
 }
 
 func (service *ManagementService) PutMemberEmail(ctx context.Context, principal Principal, organizationID, memberID string, input MemberEmailInput) (MemberEmail, error) {
-	if principal.kind != memberPrincipal {
+	if !principal.management() {
 		return MemberEmail{}, ErrForbidden
 	}
 	return service.store.putMemberEmail(ctx, principal, organizationID, memberID, input)

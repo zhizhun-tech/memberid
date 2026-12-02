@@ -26,7 +26,7 @@ type GeneratedMemberPassword struct {
 // First issuance uses the Member's assigned name or creates its binding.
 // Reset resolves and rotates the existing credential.
 func (service *ManagementService) GenerateMemberPassword(ctx context.Context, principal Principal, organizationID, memberID string, username *string) (GeneratedMemberPassword, error) {
-	if principal.kind != memberPrincipal {
+	if !principal.management() {
 		return GeneratedMemberPassword{}, ErrForbidden
 	}
 	if username != nil {
@@ -83,7 +83,7 @@ func (service *ManagementService) GenerateMemberPassword(ctx context.Context, pr
 
 // ChangeMemberLoginName assigns a local username independently of password issuance.
 func (service *ManagementService) ChangeMemberLoginName(ctx context.Context, principal Principal, organizationID, memberID, expected, username string) error {
-	if principal.kind != memberPrincipal {
+	if !principal.management() {
 		return ErrForbidden
 	}
 	expected, username = CanonicalLoginName(expected), CanonicalLoginName(username)

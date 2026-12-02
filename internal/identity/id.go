@@ -14,12 +14,13 @@ type Kind string
 const SystemOrganizationSlug = "system"
 
 const (
-	OrganizationKind Kind = "org"
-	MemberKind       Kind = "mbr"
-	FactorKind       Kind = "af"
-	ApplicationKind  Kind = "app"
-	idAlphabet            = "0123456789bcdfghjkmnpqrstvwxz"
-	idWidth               = 27
+	OrganizationKind        Kind = "org"
+	MemberKind              Kind = "mbr"
+	FactorKind              Kind = "af"
+	ApplicationKind         Kind = "app"
+	ApplicationIdentityKind Kind = "aid"
+	idAlphabet                   = "0123456789bcdfghjkmnpqrstvwxz"
+	idWidth                      = 27
 )
 
 var ErrInvalid = errors.New("invalid identity input")
@@ -70,7 +71,7 @@ func ValidID(id string, kind Kind) bool {
 }
 
 func knownKind(kind Kind) bool {
-	return kind == OrganizationKind || kind == MemberKind || kind == FactorKind || kind == ApplicationKind
+	return kind == OrganizationKind || kind == MemberKind || kind == FactorKind || kind == ApplicationKind || kind == ApplicationIdentityKind
 }
 
 // ValidUUID validates the canonical textual shape used by opaque binding and protocol identifiers.

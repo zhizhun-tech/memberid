@@ -270,6 +270,17 @@ func (s *storage) eligible(ctx context.Context, database databaseReader, g *gran
 }
 
 func (s *storage) CreateAccessToken(ctx context.Context, input op.TokenRequest) (string, time.Time, error) {
+	if request, ok := input.(*applicationTokenRequest); ok {
+		authenticated, _ := ctx.Value(authenticatedClientKey{}).(*authenticatedClient)
+		if authenticated == nil || authenticated.id != request.ClientID {
+			return "", time.Time{}, oidc.ErrInvalidClient()
+		}
+		id, expiry := newID(), s.service.now().Add(accessLifetime)
+		if err := s.service.store.IssueApplicationToken(ctx, request.ID, request.ClientID, authenticated.verifier, id, expiry); err != nil {
+			return "", time.Time{}, oidc.ErrInvalidGrant()
+		}
+		return id, expiry, nil
+	}
 	request, ok := input.(*authorizationRequest)
 	if !ok {
 		return "", time.Time{}, oidc.ErrInvalidGrant()
@@ -400,6 +411,9 @@ func (s *storage) GetPrivateClaimsFromScopes(context.Context, string, string, []
 	return nil, errors.New("request-bound claims required")
 }
 func (s *storage) GetPrivateClaimsFromRequest(ctx context.Context, input op.TokenRequest, _ []string) (map[string]any, error) {
+	if request, ok := input.(*applicationTokenRequest); ok {
+		return map[string]any{"scope": identity.ManagementScope, "tokenUse": "access", "org_id": request.OrganizationID}, nil
+	}
 	g, err := requestGrant(input)
 	if err != nil {
 		return nil, err
@@ -467,6 +481,17 @@ func (s *storage) SetUserinfoFromToken(ctx context.Context, info *oidc.UserInfo,
 	return s.userinfo(ctx, info, g, g.Scopes)
 }
 func (s *storage) SetIntrospectionFromToken(ctx context.Context, info *oidc.IntrospectionResponse, id, subject, clientID string) error {
+	if identity.ValidID(subject, identity.ApplicationIdentityKind) {
+		if _, err := s.service.store.VerifyApplicationToken(ctx, subject, id, clientID); err != nil {
+			return oidc.ErrInvalidGrant()
+		}
+		info.Active = true
+		info.Subject = subject
+		info.ClientID = clientID
+		info.Audience = []string{s.service.configuration.Issuer + identity.ManagementResourcePath}
+		info.Scope = []string{identity.ManagementScope}
+		return nil
+	}
 	g, err := s.accessGrant(ctx, id, subject)
 	if err != nil {
 		return err
@@ -484,6 +509,13 @@ func (s *storage) SetIntrospectionFromToken(ctx context.Context, info *oidc.Intr
 func (s *storage) RevokeToken(ctx context.Context, id, subject, clientID string) *oidc.Error {
 	// The protocol adapter also calls this for unrecognized input. A bare identifier
 	// is not a verified token and must never reach the revocation mutation.
+	if validTokenID(id) && identity.ValidID(subject, identity.ApplicationIdentityKind) {
+		_, err := s.service.store.Database().Exec(ctx, "DELETE FROM management_application_tokens t USING management_application_identities i WHERE t.id=$1 AND t.identity_id=i.id AND i.id=$2 AND i.client_id=$3", id, subject, clientID)
+		if err != nil {
+			return oidc.ErrServerError()
+		}
+		return nil
+	}
 	if !validTokenID(id) || !identity.ValidID(subject, identity.MemberKind) && !identity.ValidID(subject, identity.FactorKind) {
 		return nil
 	}

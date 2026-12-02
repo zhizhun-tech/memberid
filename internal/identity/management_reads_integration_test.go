@@ -98,7 +98,7 @@ func TestManagementReadServicesEnforceScope(t *testing.T) {
 		t.Fatal("Member filter widened event scope", filtered, err)
 	}
 	global, err := NewManagementService(s, nil, nil, 90*24*time.Hour).History(t.Context(), platformPrincipal, "", "", 0)
-	if err != nil || len(global) != 3 {
+	if err != nil || len(global) != 4 || global[3].Action != "database.initialize" {
 		t.Fatal(global, err)
 	}
 	directory, err := NewManagementService(s, nil, nil, 90*24*time.Hour).MemberDirectory(t.Context(), platformPrincipal, "", 50, MemberDirectoryFilter{})

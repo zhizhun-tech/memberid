@@ -223,6 +223,9 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ctx = context.WithValue(ctx, resourceIndicatorsKey{}, r.Form["resource"])
 	}
 	if r.URL.Path == "/oauth/token" {
+		if r.PostForm.Get("grant_type") == "client_credentials" {
+			ctx = context.WithValue(ctx, applicationOrganizationKey{}, r.PostForm.Get("memberid_organization"))
+		}
 		ctx = context.WithValue(ctx, authenticatedClientKey{}, &authenticatedClient{id: publicClientID})
 	}
 	if r.URL.Path == "/oauth/authorize" && r.Form.Has("memberid_organization") {
@@ -277,7 +280,10 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		metadata.ScopesSupported = append([]string{"openid", "profile", "email", "phone", organizationReadScope}, capabilities.EvidenceScopes...)
-		if capabilities.ManagementAccess && !slices.Contains(metadata.ScopesSupported, identity.ManagementScope) {
+		if capabilities.ClientCredentials {
+			metadata.GrantTypesSupported = append(metadata.GrantTypesSupported, oidc.GrantTypeClientCredentials)
+		}
+		if (capabilities.ManagementAccess || capabilities.ClientCredentials) && !slices.Contains(metadata.ScopesSupported, identity.ManagementScope) {
 			metadata.ScopesSupported = append(metadata.ScopesSupported, identity.ManagementScope)
 		}
 		if capabilities.Refresh {
@@ -373,7 +379,7 @@ func (service *Service) rejectAuthorization(w http.ResponseWriter, r *http.Reque
 }
 
 func (service *Service) Cleanup(ctx context.Context) error {
-	for _, table := range []string{"account_link_requests", "oidc_access_tokens", "oidc_grants", "password_attempt_windows"} {
+	for _, table := range []string{"account_link_requests", "oidc_access_tokens", "oidc_grants", "management_application_tokens", "password_attempt_windows"} {
 		if _, err := service.store.Database().Exec(ctx, "DELETE FROM "+table+" WHERE expires_at<$1", service.now()); err != nil {
 			return err
 		}

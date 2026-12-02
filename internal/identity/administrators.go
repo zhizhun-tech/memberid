@@ -150,7 +150,7 @@ func (store *Store) AdministratorIDs(ctx context.Context, organizationID string)
 // the same transaction. Only this fixed action set is available to browsers.
 func (service *ManagementService) Manage(ctx context.Context, principal Principal, action, organizationID, memberID string, change ManagementChange) (any, error) {
 	store := service.store
-	if principal.kind != memberPrincipal {
+	if !principal.management() {
 		return nil, ErrForbidden
 	}
 	var result any

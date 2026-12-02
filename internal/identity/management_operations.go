@@ -34,7 +34,7 @@ const (
 	bindingsResource                         managementResource = memberResource + "/bindings"
 	bindingResource                          managementResource = bindingsResource + "/{bindingId}"
 	roleAssignmentsResource                  managementResource = organizationResource + "/roleAssignments"
-	roleAssignmentResource                   managementResource = roleAssignmentsResource + "/{memberId}"
+	roleAssignmentResource                   managementResource = roleAssignmentsResource + "/{principalId}"
 	providersResource                        managementResource = organizationResource + "/providers"
 	providerTypeResource                     managementResource = providersResource + "/{providerType}"
 	providerResource                         managementResource = providerTypeResource + "/{providerId}"
@@ -157,6 +157,8 @@ func validManagementPart(template, value string) bool {
 	switch template {
 	case "{organizationId}":
 		return ValidID(value, OrganizationKind)
+	case "{principalId}":
+		return ValidID(value, MemberKind) || ValidID(value, ApplicationIdentityKind)
 	case "{memberId}":
 		return ValidID(value, MemberKind)
 	case "{bindingId}":

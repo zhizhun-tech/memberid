@@ -24,6 +24,24 @@ type operations struct {
 // Register attaches operation handlers to a listener with its own authentication.
 func Register(routes *http.ServeMux, service *identity.ManagementService, installation *config.Loaded, principal func(*http.Request) identity.Principal) {
 	s := &operations{routes: routes, management: service, principal: principal}
+	s.routes.HandleFunc("GET /api/organizations/{organizationId}/application-identities/{clientId}", func(w http.ResponseWriter, r *http.Request) {
+		result, err := service.ApplicationIdentity(r.Context(), principal(r), r.PathValue("organizationId"), r.PathValue("clientId"))
+		Respond(w, result, err)
+	})
+	s.routes.HandleFunc("PUT /api/organizations/{organizationId}/application-identities/{clientId}/administrator", func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			Enabled *bool `json:"enabled"`
+		}
+		if !management.DecodeRequest(w, r, &input) {
+			return
+		}
+		if input.Enabled == nil {
+			Problem(w, 400, "invalid_request")
+			return
+		}
+		result, err := service.SetApplicationAdministrator(r.Context(), principal(r), r.PathValue("organizationId"), r.PathValue("clientId"), *input.Enabled)
+		Respond(w, result, err)
+	})
 	s.routes.HandleFunc("POST /api/organization-enrollments", func(w http.ResponseWriter, r *http.Request) {
 		var input identity.OrganizationEnrollment
 		if !management.DecodeRequest(w, r, &input) {

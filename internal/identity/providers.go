@@ -31,7 +31,7 @@ type ProviderInput struct {
 }
 
 func (service *ManagementService) ConfigureProvider(ctx context.Context, principal Principal, organizationID, kind, id string, input ProviderInput) (Provider, error) {
-	if principal.kind != memberPrincipal {
+	if !principal.management() {
 		return Provider{}, ErrForbidden
 	}
 	dingTalk, feishu := service.dingTalk, service.feishu
@@ -112,10 +112,10 @@ func (store *Store) Providers(ctx context.Context, organizationID string) ([]Pro
 }
 
 func lockProviderManagement(ctx context.Context, tx pgx.Tx, principal Principal, observed Organization, disabling bool, requirements ...authorization.Requirement) (int, error) {
-	if principal.kind != memberPrincipal && !principal.installation() {
+	if !principal.management() && !principal.installation() {
 		return 0, ErrForbidden
 	}
-	if principal.kind == memberPrincipal {
+	if principal.management() {
 		if err := managementLock(ctx, tx); err != nil {
 			return 0, err
 		}
@@ -137,7 +137,7 @@ func lockProviderManagement(ctx context.Context, tx pgx.Tx, principal Principal,
 }
 
 func finishProviderManagement(ctx context.Context, tx pgx.Tx, principal Principal, organizationID string, current, result Provider, credentialsUpdated bool, before int) error {
-	if principal.kind != memberPrincipal {
+	if !principal.management() {
 		return nil
 	}
 	if err := preserveAdministrators(ctx, tx, organizationID, before); err != nil {

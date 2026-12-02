@@ -70,7 +70,7 @@ func (apps *FeishuApplications) lookup(ctx context.Context, db queryer, organiza
 }
 
 func (apps *FeishuApplications) configure(ctx context.Context, principal Principal, organizationID, namespace string, input ProviderInput) (Provider, error) {
-	if principal.kind != memberPrincipal {
+	if !principal.management() {
 		return Provider{}, ErrForbidden
 	}
 	if !validProviderInput(organizationID, namespace, input, true) || organizationID == apps.store.systemOrganizationID ||

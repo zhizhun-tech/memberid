@@ -28,6 +28,7 @@ func (s *operations) registerOIDCApplicationRoutes(installation *config.Loaded) 
 	}
 	create := func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
+			ClientCredentials      bool     `json:"clientCredentials"`
 			DisplayName            string   `json:"displayName"`
 			Audience               string   `json:"audience"`
 			RedirectURIs           []string `json:"redirectUris"`
@@ -44,7 +45,7 @@ func (s *operations) registerOIDCApplicationRoutes(installation *config.Loaded) 
 		secret := config.RandomSecret()
 		value, err := s.management.CreateOIDCApplication(r.Context(), s.principal(r), r.PathValue("organizationId"),
 			identity.OIDCApplication{
-				DisplayName: input.DisplayName, Audience: input.Audience,
+				ClientCredentials: input.ClientCredentials, DisplayName: input.DisplayName, Audience: input.Audience,
 				RedirectURIs: input.RedirectURIs, PostLogoutRedirectURIs: input.PostLogoutRedirectURIs, Refresh: input.Refresh,
 				AccountReturnURIs: input.AccountReturnURIs, Preauthorized: input.Preauthorized,
 				EvidenceScope: input.EvidenceScope, EvidenceAudience: input.EvidenceAudience,

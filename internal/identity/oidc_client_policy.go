@@ -15,6 +15,7 @@ const ManagementCLIRedirect = "http://127.0.0.1/memberid/callback"
 
 // OIDCClient is the protocol policy and credential verifier for one registered client.
 type OIDCClient struct {
+	ClientCredentials      bool     `json:"clientCredentials,omitempty"`
 	ManagementCLI          bool     `json:"managementCli,omitempty"`
 	ManagementAccess       bool     `json:"managementAccess,omitempty"`
 	ID                     string   `json:"client_id"`
@@ -63,7 +64,10 @@ func validateClients(clients []OIDCClient, allowLoopback, legacy bool) error {
 		if client.OrganizationID != "" && !ValidID(client.OrganizationID, OrganizationKind) && !(legacy && client.OrganizationID == "org_system") {
 			return errors.New("invalid client organization restriction")
 		}
-		if len(client.RedirectURIs) == 0 {
+		if client.ClientCredentials && (client.ManagementAccess || client.ManagementCLI || client.SubjectKind != "member" || legacy || len(client.RedirectURIs) == 0 && (client.Refresh || client.Preauthorized || client.EvidenceScope != "" || len(client.AccountReturnURIs)+len(client.PostLogoutRedirectURIs) != 0)) {
+			return errors.New("invalid client credentials registration")
+		}
+		if len(client.RedirectURIs) == 0 && !client.ClientCredentials {
 			return errors.New("client requires an exact redirect URI")
 		}
 		for _, list := range [][]string{client.RedirectURIs, client.PostLogoutRedirectURIs, client.AccountReturnURIs} {

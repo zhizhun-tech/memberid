@@ -17,6 +17,22 @@ The console authenticates the same operations using its server-side session and 
 
 The self-contained [OpenAPI contract](management.openapi.json) describes the legacy `/v1` request and response schemas. API JSON uses exact lowerCamelCase field names. Unknown, repeated, incorrectly cased, or null request fields are rejected; each request must contain one JSON object of at most 32 KiB with `Content-Type: application/json`.
 
+## Unattended application access
+
+1. Register an ordinary confidential OIDC application with `clientCredentials: true`, or enable **启用客户端凭据授权（Client Credentials）** in its OIDC registration. An operator can also use `memberid client add --directory INSTALLATION --client-credentials --owner-organization ORG_ID --name WORKER`. A backend-only application can omit redirect URIs. An application supporting both flows retains its registered login callbacks. Use `audience: "enrollable"` to make the registration available to other organizations.
+2. A signed-in administrator grants the role with `PUT /api/organizations/ORG_ID/application-identities/CLIENT_ID/administrator` and JSON `{"enabled":true}`. An organization administrator can grant only in their own organization. Only a platform administrator can grant in the system organization. The system organization's assignment grants platform authority. The response includes the stable application identity ID, client ID, organization ID and assignment status. Inspect the record with `GET /api/organizations/ORG_ID/application-identities/CLIENT_ID`. Existing registrations and ordinary Member sign-in grant no application authority.
+3. At the issuer's standard token endpoint, authenticate with the registered client's `client_secret_basic` credential and send these form fields:
+
+   ```text
+   grant_type=client_credentials
+   memberid_organization=ORG_ID
+   resource=ISSUER/management
+   scope=memberid.management
+   ```
+
+4. Present the returned access token to the private API in the Authorization header. Its subject is the acting organization's application identity. Each request resolves the token, current assignment, client and organization. The organization administrator role has the same routine resource permissions as a Member holding it. A platform application can perform platform operations. Assigning an application role requires a signed-in Member administrator. The assignment event identifies that Member and subsequent operations identify the application.
+5. Send `{"enabled":false}` to the same assignment path to revoke authority for one organization. Existing tokens there stop working immediately. Reassigning the role preserves the identity ID and requires a newly issued token. Other organizations' identities and assignments are independent. Changing a registration invalidates tokens bound to its previous revision. The issuing client can introspect and revoke its own tokens at the standard endpoints. Application access tokens expire within ten minutes.
+
 ## Run and authenticate
 
 Initialize the [installation and empty database](operations.md), then run a separate process using the same executable and database:

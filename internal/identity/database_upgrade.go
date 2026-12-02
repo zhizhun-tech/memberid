@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const SchemaVersion = 42
+const SchemaVersion = 43
 
 // The two-int key space is separate from existing bigint initialization,
 // administration and worker locks. MID identifies this maintenance namespace.
@@ -69,6 +69,9 @@ var upgrade41 string
 
 //go:embed migrations/0042_session_members.sql
 var upgrade42 string
+
+//go:embed migrations/0043_management_application_identities.sql
+var upgrade43 string
 
 type DatabasePlan struct {
 	CurrentVersion  int  `json:"currentVersion"`
@@ -249,7 +252,7 @@ func applyDatabaseMigrations(ctx context.Context, tx pgx.Tx, from, to int, prepa
 	for _, migration := range []struct {
 		from, to int
 		sql      string
-	}{{26, 27, upgrade27}, {27, 28, upgrade28}, {28, 29, upgrade29}, {29, 30, upgrade30}, {30, 31, upgrade31}, {31, 32, upgrade32}, {32, 33, upgrade33}, {33, 34, upgrade34}, {34, 35, upgrade35}, {35, 36, upgrade36}, {36, 37, upgrade37}, {37, 38, upgrade38 + "\n" + installationIdentitySchema}, {38, 39, upgrade39}, {39, 40, upgrade40}, {40, 41, upgrade41}, {41, 42, upgrade42}} {
+	}{{26, 27, upgrade27}, {27, 28, upgrade28}, {28, 29, upgrade29}, {29, 30, upgrade30}, {30, 31, upgrade31}, {31, 32, upgrade32}, {32, 33, upgrade33}, {33, 34, upgrade34}, {34, 35, upgrade35}, {35, 36, upgrade36}, {36, 37, upgrade37}, {37, 38, upgrade38 + "\n" + installationIdentitySchema}, {38, 39, upgrade39}, {39, 40, upgrade40}, {40, 41, upgrade41}, {41, 42, upgrade42}, {42, 43, upgrade43}} {
 		if migration.from < from || migration.to > to {
 			continue
 		}

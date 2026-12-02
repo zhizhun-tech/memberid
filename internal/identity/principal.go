@@ -7,14 +7,16 @@ const (
 	installationManagerPrincipal
 	operatorPrincipal
 	accountPrincipal
+	applicationPrincipal
 )
 
 // Principal identifies a server-authenticated caller, not a role or permission
 // snapshot. Its zero value grants no access. It is never decoded from HTTP input.
 type Principal struct {
-	kind                           principalKind
-	memberID, grantID              string
-	sessionID, factorID, bindingID string
+	kind                             principalKind
+	memberID, grantID                string
+	sessionID, factorID, bindingID   string
+	applicationID, tokenID, clientID string
 }
 
 // Principal retains the authenticated identity reference. Authorization resolves
@@ -56,6 +58,17 @@ func OperatorPrincipal() Principal {
 	return Principal{kind: operatorPrincipal}
 }
 
+func applicationTokenPrincipal(id, tokenID, clientID string) Principal {
+	if !ValidID(id, ApplicationIdentityKind) || !ValidUUID(tokenID) || !validOIDCClientID(clientID) {
+		return Principal{}
+	}
+	return Principal{kind: applicationPrincipal, applicationID: id, tokenID: tokenID, clientID: clientID}
+}
+
+func (principal Principal) management() bool {
+	return principal.kind == memberPrincipal || principal.kind == applicationPrincipal
+}
+
 func (principal Principal) installation() bool {
 	return principal.kind == installationManagerPrincipal || principal.kind == operatorPrincipal
 }
@@ -69,6 +82,10 @@ func (principal Principal) auditID() (string, error) {
 	case accountPrincipal:
 		if ValidID(principal.memberID, MemberKind) && principal.sessionID != "" {
 			return principal.memberID, nil
+		}
+	case applicationPrincipal:
+		if ValidID(principal.applicationID, ApplicationIdentityKind) && ValidUUID(principal.tokenID) {
+			return principal.applicationID, nil
 		}
 	case installationManagerPrincipal:
 		return "installation-manager", nil

@@ -172,10 +172,10 @@ func (applications *DingTalkApplications) ConfigureSource(ctx context.Context, p
 }
 
 func (applications *DingTalkApplications) configure(ctx context.Context, principal Principal, organizationID, namespace string, input ProviderInput) (DingTalkApplication, error) {
-	if principal.kind != memberPrincipal && !principal.installation() {
+	if !principal.management() && !principal.installation() {
 		return DingTalkApplication{}, ErrForbidden
 	}
-	console := principal.kind == memberPrincipal
+	console := principal.management()
 	if !validProviderInput(organizationID, namespace, input, console) || input.ClientSecret != "" && !dingtalk.ValidCredentials(input.TenantID, input.ClientID, input.ClientSecret) {
 		return DingTalkApplication{}, ErrInvalid
 	}

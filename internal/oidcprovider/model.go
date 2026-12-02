@@ -53,7 +53,13 @@ func (c client) ResponseTypes() []oidc.ResponseType {
 	return []oidc.ResponseType{oidc.ResponseTypeCode}
 }
 func (c client) GrantTypes() []oidc.GrantType {
-	grants := []oidc.GrantType{oidc.GrantTypeCode}
+	var grants []oidc.GrantType
+	if len(c.registration.RedirectURIs) > 0 {
+		grants = append(grants, oidc.GrantTypeCode)
+	}
+	if c.registration.ClientCredentials {
+		grants = append(grants, oidc.GrantTypeClientCredentials)
+	}
 	if c.registration.Refresh {
 		grants = append(grants, oidc.GrantTypeRefreshToken)
 	}
