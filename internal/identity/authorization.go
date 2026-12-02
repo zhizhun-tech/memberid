@@ -52,10 +52,10 @@ func authorizeAll(ctx context.Context, db queryer, principal Principal, requirem
 		}
 		return checkManagementPermissions(accountPermissions(organizationID, principal.memberID), requirements...)
 	}
-	if principal.kind != memberPrincipal {
+	if !principal.management() {
 		return ErrForbidden
 	}
-	actor, err := managementActor(ctx, db, principal.memberID, principal.grantID)
+	actor, err := principal.currentManagementActor(ctx, db)
 	if err != nil {
 		return err
 	}

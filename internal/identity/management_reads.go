@@ -10,10 +10,10 @@ import (
 // Management read services authorize the complete response before querying its
 // contents. Raw store queries also serve protocol and installation-only callers.
 func (store *Store) managementReadActor(ctx context.Context, principal Principal) (ManagementActor, error) {
-	if principal.kind != memberPrincipal {
+	if !principal.management() {
 		return ManagementActor{}, ErrForbidden
 	}
-	return managementActor(ctx, store.pool, principal.memberID, principal.grantID)
+	return principal.currentManagementActor(ctx, store.pool)
 }
 
 func (store *Store) authorizeManagementRead(ctx context.Context, principal Principal, requirements ...authorization.Requirement) error {

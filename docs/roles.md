@@ -8,7 +8,9 @@ Applications and services registered with MemberID cannot learn from sign-in whe
 
 A Member is an organization-owned user identity. Every Member belongs to exactly one organization, including Members of the system organization. The same natural person may have independent Members in different organizations; there is no global User account.
 
-Administrator authority is an explicit assignment to a particular Member. Creating a Member, joining an organization, or sharing a phone number or other authentication factor with an administrator does not grant administrator authority. Removing an assignment preserves the Member's identity and historical attribution.
+An organization-specific application identity can also receive either built-in management role through an explicit assignment by a Member administrator. Each organization has a distinct application identity and independent grant. See [unattended application access](management-api.md#unattended-application-access).
+
+Member administrator authority is an explicit assignment to a particular Member. Creating a Member, joining an organization, or sharing a phone number or other authentication factor with an administrator does not grant administrator authority. Removing an assignment preserves the Member's identity and historical attribution.
 
 An ordinary Member has no management role. Ordinary Members in either kind of organization can use supported account self-service features subject to their own authentication requirements.
 
@@ -60,4 +62,4 @@ Shared service authorization is implemented for the catalogued Member operations
 Generic assignment persistence and public API representation remain separate design work. New capabilities
 require explicit catalog entries rather than implied access from a role name.
 
-Built-in role permissions are evaluated in the service; see the [current enforcement status](management-operation-catalog.md#current-enforcement). There is no generic role API, custom-role mechanism, new credential type, or application-authorization service. The OIDC profile and database schema remain unchanged.
+Built-in role permissions are evaluated in the service; see the [current enforcement status](management-operation-catalog.md#current-enforcement). There is no generic role API, custom-role mechanism, new credential type, or application-authorization service. Application identities use the standard Client Credentials grant and store their assignments separately from Member assignments.

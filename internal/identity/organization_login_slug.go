@@ -27,7 +27,7 @@ func ValidOrganizationSlug(slug string) bool {
 // ChangeOrganizationSlug compares the observed slug with the current mapping.
 // Only an administrator who belongs to the organization can first assign its name.
 func (service *ManagementService) ChangeOrganizationSlug(ctx context.Context, principal Principal, id, expected, slug string) error {
-	if principal.kind != memberPrincipal {
+	if !principal.management() {
 		return ErrForbidden
 	}
 	expected, slug = CanonicalLoginName(expected), CanonicalLoginName(slug)
@@ -41,7 +41,7 @@ func (service *ManagementService) ChangeOrganizationSlug(ctx context.Context, pr
 		if err := managementLock(ctx, tx); err != nil {
 			return err
 		}
-		actor, err := managementActor(ctx, tx, principal.memberID, principal.grantID)
+		actor, err := principal.currentManagementActor(ctx, tx)
 		if err != nil {
 			return err
 		}

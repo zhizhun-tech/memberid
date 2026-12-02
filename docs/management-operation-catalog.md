@@ -15,6 +15,8 @@ provider callbacks for ordinary login, process setup and signing keys keep their
 
 The operation tables apply to both the console session and direct clients using the [private listener with a management access token](management-api.md#signed-in-member-access). A console read or write checkpoint below is the same resource service check for a direct caller. Login, logout, identity selection, session and account-link navigation use the browser session only. `/v1` identifies the legacy installation credential interface.
 
+The management service also accepts explicitly authorized [application identities](management-api.md#unattended-application-access) for routine operations. Their organization determines the built-in role. Reading an application assignment requires `list` on the organization’s role assignments. Granting or revoking it additionally requires a Member administrator and the corresponding `create` or `delete` permission. A client registration or Member sign-in alone grants no role.
+
 ## Current enforcement
 
 The scope/action parser supports qualified CRUD actions, read expansion and the

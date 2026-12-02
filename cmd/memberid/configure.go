@@ -108,6 +108,7 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		}
 		var redirects, logouts, accountReturns repeatedFlag
 		if args[1] == "add" {
+			flags.BoolVar(&client.ClientCredentials, "client-credentials", false, "allow organization-specific application identities to request management access tokens")
 			flags.BoolVar(&client.ManagementCLI, "management-cli", false, "register a protected public client for MemberID CLI sign-in")
 			flags.BoolVar(&system, "system", false, "protect an all-organization console client from administrative mutation")
 			flags.StringVar(&displayName, "name", "", "application display name (defaults to the generated ID)")

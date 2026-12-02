@@ -1182,8 +1182,8 @@ test(
         ];
         const upgraded = JSON.parse(cli(...upgradeArgs));
         assert.equal(upgraded.upgraded, true);
-        assert.equal(upgraded.currentVersion, 42);
-        t.diagnostic("upgrade rehearsal: schema 42 committed");
+        assert.equal(upgraded.currentVersion, 43);
+        t.diagnostic("upgrade rehearsal: schema 43 committed");
         const { organizationId: systemID } = JSON.parse(
           cli("setup", "identities"),
         );

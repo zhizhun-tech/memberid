@@ -52,6 +52,7 @@ export type OIDCApplication = {
   displayName: string
   ownerOrganizationId: string
   audience?: "ownerOnly" | "enrollable"
+  clientCredentials?: boolean
   redirectUris: string[]
   postLogoutRedirectUris?: string[]
   accountReturnUris: string[] | null
@@ -351,7 +352,7 @@ export function OIDCApplications({
               />
               <URIFields
                 label="登录回调地址"
-                values={panel.application.redirectUris}
+                values={panel.application.redirectUris ?? []}
               />
               <URIFields
                 label="退出后跳转地址"
@@ -526,6 +527,7 @@ function ApplicationForm({
   onClose: () => void
   onSave: (input: object) => void
 }) {
+  const [clientCredentials, setClientCredentials] = useState(application?.clientCredentials ?? false)
   const [refresh, setRefresh] = useState(application?.refresh ?? false)
   const [preauthorized, setPreauthorized] = useState(
     application?.preauthorized ?? false
@@ -546,7 +548,7 @@ function ApplicationForm({
     const postLogoutRedirectUris = uris("postLogoutRedirectUris")
     const accountReturnUris = uris("accountReturnUris")
     if (
-      !redirectUris.length ||
+      (!redirectUris.length && !clientCredentials) ||
       [...redirectUris, ...postLogoutRedirectUris, ...accountReturnUris].some(
         (value) => !isExactApplicationURL(value, allowLoopbackHttp)
       )
@@ -573,6 +575,7 @@ function ApplicationForm({
       ...(!application || application.audience
         ? { audience: field("audience") }
         : {}),
+      clientCredentials,
       redirectUris,
       postLogoutRedirectUris,
       accountReturnUris,
@@ -634,6 +637,10 @@ function ApplicationForm({
                 )}
               </Field>
             )}
+            <Field orientation="horizontal">
+              <Checkbox id="oidc-client-credentials" checked={clientCredentials} onCheckedChange={setClientCredentials} />
+              <FieldLabel htmlFor="oidc-client-credentials">启用客户端凭据授权（Client Credentials）</FieldLabel>
+            </Field>
             <Field>
               <FieldLabel htmlFor="oidc-redirects">登录回调地址</FieldLabel>
               <Textarea
@@ -641,8 +648,8 @@ function ApplicationForm({
                 name="redirectUris"
                 rows={2}
                 placeholder="https://app.example.com/auth/callback"
-                defaultValue={application?.redirectUris.join("\n")}
-                required
+                defaultValue={application?.redirectUris?.join("\n")}
+                required={!clientCredentials}
               />
             </Field>
             <Field>

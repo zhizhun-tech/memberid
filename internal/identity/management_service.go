@@ -26,14 +26,14 @@ func (service *ManagementService) Actor(ctx context.Context, memberID, grantID s
 }
 
 func (service *ManagementService) SetAdministrator(ctx context.Context, principal Principal, organizationID, memberID string, enabled bool) error {
-	if principal.kind != memberPrincipal {
+	if !principal.management() {
 		return ErrForbidden
 	}
 	return service.store.setAdministrator(ctx, principal, organizationID, memberID, enabled)
 }
 
 func (service *ManagementService) EnrollOrganization(ctx context.Context, principal Principal, input OrganizationEnrollment) (EnrollmentReceipt, error) {
-	if principal.kind != memberPrincipal {
+	if !principal.management() {
 		return EnrollmentReceipt{}, ErrForbidden
 	}
 	return service.store.enrollOrganization(ctx, principal, input)

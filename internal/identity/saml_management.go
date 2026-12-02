@@ -79,7 +79,7 @@ func (service *ManagementService) SAMLServiceProvider(ctx context.Context, princ
 }
 
 func (service *ManagementService) PutSAMLServiceProvider(ctx context.Context, principal Principal, sp SAMLServiceProvider) (SAMLServiceProvider, error) {
-	if principal.kind != memberPrincipal {
+	if !principal.management() {
 		return SAMLServiceProvider{}, ErrForbidden
 	}
 	if sp.Retired {
@@ -91,7 +91,7 @@ func (service *ManagementService) PutSAMLServiceProvider(ctx context.Context, pr
 }
 
 func (service *ManagementService) RetireSAMLServiceProvider(ctx context.Context, principal Principal, organizationID, id string, revision int64) (SAMLServiceProvider, error) {
-	if principal.kind != memberPrincipal {
+	if !principal.management() {
 		return SAMLServiceProvider{}, ErrForbidden
 	}
 	return service.store.mutateSAMLServiceProvider(ctx, principal, organizationID, id, revision, nil)

@@ -23,7 +23,7 @@ Authorization uses `response_type=code`, mandatory PKCE `S256`, and the `openid`
 
 Authorization responses support `query` (the default) and `fragment`, as advertised in Discovery. `form_post` and other response modes are not enabled and receive `invalid_request` before login. Clients must select one of the advertised modes; successful responses and interaction errors use that selected mode.
 
-Clients explicitly registered with `refresh=true` can request `offline_access` and use rotating Refresh Tokens at the standard token endpoint. Other clients cannot obtain or use refresh grants. Discovery advertises refresh only when at least one registered client enables it. There is no private renewal endpoint. Implicit flow, password grants, client credentials, token exchange, dynamic registration, request objects, device flow, and iframe session checks are not enabled.
+Clients explicitly registered with `refresh=true` can request `offline_access` and use rotating Refresh Tokens at the standard token endpoint. Other clients cannot obtain or use refresh grants. Discovery advertises refresh only when at least one registered client enables it. There is no private renewal endpoint. Implicit flow, password grants, token exchange, dynamic registration, request objects, device flow, and iframe session checks are not enabled.
 
 Malformed requests at the token, introspection, and revocation endpoints return HTTP 400 with the OAuth `invalid_request` JSON error, including repeated parameters, invalid form encoding, and requests exceeding the configured size limit. These responses retain the endpoint's no-store cache policy.
 
@@ -119,6 +119,8 @@ Discovery advertises `organization.read` for Member clients. When the client omi
 Send a bearer access token issued for this endpoint. Invalid, revoked or wrong-audience credentials receive HTTP 401. A valid credential for this audience without a Member's `organization.read` permission receives HTTP 403. The permission covers only this Member's organization ID and display name.
 
 Protected Member clients registered with `--system --management-access` can request `memberid.management` for the exact resource `ISSUER/management`. The [management API guide](management-api.md#signed-in-member-access) describes registration and credential use. Management role assignments remain private to MemberID.
+
+Confidential registrations with explicit `clientCredentials` opt-in can request a [management access token for an organization-specific application identity](management-api.md#unattended-application-access). This grant requires an explicit assignment and issues no ID Token or Refresh Token.
 
 ## Request access tokens for separate APIs
 
@@ -226,7 +228,7 @@ memberid serve --directory .local/memberid --listen 127.0.0.1:8080
 
 Member clients can authenticate with an [organization-scoped password](administration.md#organization-scoped-passwords) and receive `amr=["pwd"]`. The username belongs to the password credential; subject and profile claims retain their existing Member semantics. The password form is part of the browser authorization flow. Token requests continue to use the documented Authorization Code and Refresh Token grants.
 
-Phone, DingTalk, and Feishu can be enabled independently of password login. Omitting `--directory` starts health-only mode. Local signing and installation configuration is loaded at startup. Client policy and organization provider credentials use the current database registrations. The current schema is version 42. Startup refuses older schemas and preserves existing database contents.
+Phone, DingTalk, and Feishu can be enabled independently of password login. Omitting `--directory` starts health-only mode. Local signing and installation configuration is loaded at startup. Client policy and organization provider credentials use the current database registrations. The current schema is version 43. Startup refuses older schemas and preserves existing database contents.
 
 For the first Member, create its organization and Member through the operator CLI, then let the person verify their phone in an application login. Verification creates only the factor. An authorized operator can inspect that existing factor and explicitly bind it:
 

@@ -61,7 +61,7 @@ func (service *ManagementService) PreviewProviderDeletion(ctx context.Context, p
 }
 
 func (service *ManagementService) DeleteProvider(ctx context.Context, principal Principal, org, kind, id string, expectedRevision int64, affected, losing int) error {
-	if principal.kind != memberPrincipal {
+	if !principal.management() {
 		return ErrForbidden
 	}
 	table, err := providerDeletionTable(org, kind, id)

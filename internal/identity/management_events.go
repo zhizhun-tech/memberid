@@ -29,10 +29,12 @@ func managementEvent(ctx context.Context, tx pgx.Tx, principal Principal, organi
 	if err := tx.QueryRow(ctx, `SELECT o.name,CASE WHEN $4 IN ('provider.configure','provider.delete') THEN $5::jsonb->>'displayName'
  WHEN $4 LIKE 'saml.serviceProvider.%' THEN COALESCE(NULLIF($5::jsonb->>'displayName',''),$5::jsonb->>'id')
  WHEN $4 LIKE 'oidc.application.%' THEN $5::jsonb->>'displayName'
- ELSE COALESCE(m.display_name,o.name) END,COALESCE(a.display_name,'')
+ ELSE COALESCE(m.display_name,o.name) END,COALESCE(a.display_name,ac.display_name,'')
  FROM organizations o
  LEFT JOIN members m ON m.id=$2 AND m.organization_id=o.id
  LEFT JOIN members a ON a.id=$3
+ LEFT JOIN management_application_identities ai ON ai.id=$3
+ LEFT JOIN oidc_clients ac ON ac.client_id=ai.client_id
  WHERE o.id=$1`, organizationID, memberID, actorID, action, data).Scan(&snapshot.OrganizationName, &snapshot.TargetName, &snapshot.ActorName); err != nil {
 		return err
 	}
