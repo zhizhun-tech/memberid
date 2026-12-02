@@ -148,3 +148,34 @@ func TestDatabaseUpgradeRecovery(t *testing.T) {
 		})
 	}
 }
+
+func TestSchema41UpgradePreservesGrantsWithoutInferringSessionMembers(t *testing.T) {
+	ctx := t.Context()
+	dsn := baselineDatabase(t)
+	source := recoveryConnection(t, dsn)
+	prepared, err := syntheticBackup(ctx, "", 26)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pgx.BeginFunc(ctx, source, func(tx pgx.Tx) error {
+		return applyDatabaseMigrations(ctx, tx, 26, 41, prepared)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.Exec(ctx, recoveryFixture); err != nil {
+		t.Fatal(err)
+	}
+	before := checkRecoveredState(t, source, false)
+	source.Close(ctx)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	upgraded := recoveryConnection(t, dsn)
+	var owner *string
+	if err := upgraded.QueryRow(ctx, "SELECT account_member_id FROM authentication_sessions WHERE id='session'").Scan(&owner); err != nil || owner != nil {
+		t.Fatal("upgrade assigned a historical session to a Member", err)
+	}
+	if checkRecoveredState(t, upgraded, false) != before {
+		t.Fatal("upgrade changed existing identity or session data")
+	}
+}

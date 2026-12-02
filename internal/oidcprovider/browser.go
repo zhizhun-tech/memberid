@@ -138,7 +138,7 @@ func (service *Service) validateLoginPolicy(ctx context.Context, tx pgx.Tx, requ
 // Store fresh verification and its session in the credential verification
 // transaction. The request revision prevents a competing transition from
 // creating a session for a canceled or already verified interaction.
-func (service *Service) persistVerifiedSession(ctx context.Context, tx pgx.Tx, completed *authorizationRequest, verified identity.Verification, secret string) (time.Time, error) {
+func (service *Service) persistVerifiedSession(ctx context.Context, tx pgx.Tx, completed *authorizationRequest, verified identity.Verification, memberID, secret string) (time.Time, error) {
 	if err := service.validateLoginPolicy(ctx, tx, completed); err != nil {
 		return time.Time{}, err
 	}
@@ -152,6 +152,9 @@ func (service *Service) persistVerifiedSession(ctx context.Context, tx pgx.Tx, c
 		return time.Time{}, err
 	}
 	expires := minimum(now.Add(service.browserSSOLifetime), completed.AbsoluteExpiry)
-	_, err = tx.Exec(ctx, "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES($1,$2,$3,$4,$5)", completed.SessionID, config.SecretHash(secret), session, expires, completed.AbsoluteExpiry)
+	_, err = tx.Exec(ctx, `INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at,account_member_id)
+		VALUES($1,$2,$3,$4,$5,coalesce(nullif($6,''),(SELECT member_id FROM member_auth_factor_bindings
+			WHERE organization_id=$7 AND authentication_factor_id=$8 AND status='active')))`,
+		completed.SessionID, config.SecretHash(secret), session, expires, completed.AbsoluteExpiry, memberID, completed.ProviderOrganizationID, verified.Factor.ID)
 	return expires, err
 }

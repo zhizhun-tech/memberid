@@ -510,10 +510,7 @@ func (s *storage) TerminateSession(context.Context, string, string) error {
 func (s *storage) endSession(ctx context.Context, sessionID, secret string) error {
 	event := authevent.Event{EventID: authevent.NewID(), Type: "session.revoke", Trigger: "browserLogout", RequestID: authevent.FromContext(ctx).RequestID}
 	changed, commitReady := false, false
-	// Bound the producer as well as the delivery queue. Revocation still covers
-	// every grant; excess evidence is counted as dropped only after commit.
-	grants := make([]authevent.Event, 0, maxLogoutGrantEvents)
-	var dropped uint64
+	var effects sessionGrantEffects
 	err := pgx.BeginFunc(ctx, s.service.store.Database(), func(tx pgx.Tx) error {
 		var expected string
 		var verification []byte
@@ -541,26 +538,7 @@ func (s *storage) endSession(ctx context.Context, sessionID, secret string) erro
 		if _, err := tx.Exec(ctx, "UPDATE authentication_sessions SET revoked_at=$2 WHERE id=$1", sessionID, s.service.now()); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, "UPDATE oidc_grants SET revoked_at=$2 WHERE session_id=$1 AND revoked_at IS NULL RETURNING id,data", sessionID, s.service.now())
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var id string
-			var data []byte
-			if err := rows.Scan(&id, &data); err != nil {
-				return err
-			}
-			if len(grants) == maxLogoutGrantEvents {
-				dropped++
-				continue
-			}
-			child := revokedGrantEvent(ctx, id, data, event.Actor, "browserLogout")
-			child.CausationID = event.EventID
-			grants = append(grants, child)
-		}
-		err = rows.Err()
+		err = effects.revoke(ctx, tx, sessionID, s.service.now(), event)
 		commitReady = err == nil
 		return err
 	})
@@ -568,11 +546,7 @@ func (s *storage) endSession(ctx context.Context, sessionID, secret string) erro
 		event.OccurredAt = s.service.now().UTC()
 		s.service.events.Offer(operationResult(event, err, commitReady))
 		if err == nil {
-			for _, child := range grants {
-				child.OccurredAt = event.OccurredAt
-				s.service.events.Offer(operationResult(child, nil, true))
-			}
-			s.service.events.Drop(dropped)
+			effects.record(s.service.events, event.OccurredAt)
 		}
 	}
 	return err

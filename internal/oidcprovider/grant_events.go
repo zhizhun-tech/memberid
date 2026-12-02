@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -76,4 +77,41 @@ func grantEligibilityError(err error) error {
 		return oidc.ErrInvalidGrant()
 	}
 	return err
+}
+
+// Retain bounded audit evidence while revoking every grant atomically with its session.
+type sessionGrantEffects struct {
+	grants  []authevent.Event
+	dropped uint64
+}
+
+func (e *sessionGrantEffects) revoke(ctx context.Context, tx pgx.Tx, sessionID string, now time.Time, event authevent.Event) error {
+	rows, err := tx.Query(ctx, "UPDATE oidc_grants SET revoked_at=$2 WHERE session_id=$1 AND revoked_at IS NULL RETURNING id,data", sessionID, now)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var data []byte
+		if err := rows.Scan(&id, &data); err != nil {
+			return err
+		}
+		if len(e.grants) == maxLogoutGrantEvents {
+			e.dropped++
+			continue
+		}
+		child := revokedGrantEvent(ctx, id, data, event.Actor, event.Trigger)
+		child.CausationID = event.EventID
+		e.grants = append(e.grants, child)
+	}
+	return rows.Err()
+}
+
+func (e *sessionGrantEffects) record(events *authevent.Recorder, at time.Time) {
+	for _, child := range e.grants {
+		child.OccurredAt = at
+		events.Offer(operationResult(child, nil, true))
+	}
+	events.Drop(e.dropped)
 }

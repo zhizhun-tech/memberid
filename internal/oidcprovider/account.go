@@ -51,8 +51,8 @@ type accountDetails struct {
 	Feishu         *feishuAttempt                `json:"feishu,omitempty"`
 }
 type accountSession struct {
-	id       string
-	verified identity.Verification
+	id, memberID string
+	verified     identity.Verification
 }
 type accountQueryer interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
@@ -64,12 +64,12 @@ func (service *Service) accountSession(r *http.Request, database accountQueryer,
 	if len(secret) != 43 {
 		return session, identity.ErrIneligible
 	}
-	query := "SELECT id,verification FROM authentication_sessions WHERE secret_hash=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2"
+	query := "SELECT id,verification,coalesce(account_member_id,'') FROM authentication_sessions WHERE secret_hash=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2"
 	if lock {
 		query += " FOR UPDATE"
 	}
 	var data []byte
-	if err := database.QueryRow(r.Context(), query, config.SecretHash(secret), service.now()).Scan(&session.id, &data); err != nil {
+	if err := database.QueryRow(r.Context(), query, config.SecretHash(secret), service.now()).Scan(&session.id, &data, &session.memberID); err != nil {
 		return session, err
 	}
 	if json.Unmarshal(data, &session.verified) != nil {

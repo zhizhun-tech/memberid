@@ -16,4 +16,5 @@ form{display:grid;gap:.6rem}input,button{font:inherit;padding:.55rem}button{just
 </form>{{end}}
 <p id="name-feedback" role="status">{{.Message}}</p></section>
 <nav aria-label="Link a sign-in method">{{range .Links}}<a href="{{.URL}}">{{.Label}}</a>{{else}}<p>No linking methods are available for this organization.</p>{{end}}</nav>
+<nav aria-label="Sign-in activity"><a href="/account/sign-ins?memberId={{.Member.ID}}">My sign-ins</a></nav>
 </main></body></html>

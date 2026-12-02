@@ -278,6 +278,9 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/account":
 		service.accountHome(w, r)
 		return
+	case signInsPath:
+		service.accountSignIns(w, r)
+		return
 	case "/account/link/phone":
 		service.accountPhone(w, r)
 		return

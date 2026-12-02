@@ -160,7 +160,7 @@ func (service *Service) completeExternalLogin(w http.ResponseWriter, r *http.Req
 		}
 		absolute := verified.AuthenticatedAt.Add(maximumLifetime)
 		expires = minimum(service.now().Add(service.browserSSOLifetime), absolute)
-		if _, err := tx.Exec(r.Context(), "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES($1,$2,$3,$4,$5)", id, config.SecretHash(secret), session, expires, absolute); err != nil {
+		if _, err := tx.Exec(r.Context(), "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at,account_member_id) VALUES($1,$2,$3,$4,$5,$6)", id, config.SecretHash(secret), session, expires, absolute, admitted.MemberID); err != nil {
 			return err
 		}
 		completed.DingTalk, completed.Feishu = nil, nil

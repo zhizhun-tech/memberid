@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My sign-ins · MemberID</title>
+<style nonce="{{.Nonce}}">
+:root{font-family:system-ui,sans-serif;color:#172a34;background:#f3f6f7;color-scheme:light}*{box-sizing:border-box}body{margin:0;padding:2rem 1rem}main{max-width:40rem;margin:auto;background:white;border:1px solid #d8e2e6;border-radius:1rem;padding:1.5rem}h1{font-size:1.6rem}h2{font-size:1.1rem}section{border-top:1px solid #d8e2e6;padding:.8rem 0}a{color:#17566b}ul{padding:0;list-style:none}li{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem;padding:.5rem 0}p,li{overflow-wrap:anywhere}button{font:inherit;padding:.45rem .65rem;color:#702b1a;background:white;border:1px solid #a99892;border-radius:.4rem;cursor:pointer}button:focus-visible,a:focus-visible{outline:3px solid #17566b}
+</style></head><body><main>
+<h1>My sign-ins</h1>
+{{if .Login}}<p>Sign in again to manage this Member’s sign-ins.</p><a href="{{.Login}}">Sign in</a>
+{{else}}<p>Organization: <strong>{{.OrgName}}</strong> · Member: <strong>{{.Name}}</strong><br>
+<small>{{.OrgID}} / {{.MemberID}}</small></p>
+{{if .Result}}<p role="status">{{.Result}}</p>
+{{if .RemoteGrant}}<p>Other Members on the selected remote sign-in keep their access. Their names are visible only from their own browser.</p>{{end}}
+{{if .EndedCurrent}}<p>This browser has signed out. Sign-ins on other devices are unaffected.</p><a href="/login/{{.OrgID}}">Sign in</a>
+{{else}}<p>This browser is still signed in as {{.Name}} in {{.OrgName}}.</p><a href="/account/sign-ins?memberId={{.MemberID}}">Back to My sign-ins</a>{{end}}
+{{else}}<a href="/account?memberId={{.MemberID}}">Sign-in methods</a>{{end}}
+{{if .OtherMembers}}<h2>Other Members still signed in on this browser</h2>
+<ul>{{range .OtherMembers}}<li><span>{{.OrganizationName}} · {{.MemberName}}<br><small>{{.OrganizationID}} / {{.MemberID}}</small></span></li>{{end}}</ul>{{end}}
+<p>Ending access stops future renewal through MemberID. An app may keep its own session or accept an issued token until it expires.</p>
+{{range .Sessions}}{{$session := .}}<section>
+<h2>{{.Time}}{{if .Current}} · Current browser{{end}}</h2>
+{{if .Expired}}<p>Browser sign-in expired. Apps can still renew access.</p>{{end}}
+{{if .Apps}}<ul>{{range .Apps}}<li><span>{{.Name}}</span>
+<form method="post" action="/account/sign-ins">
+<input type="hidden" name="memberId" value="{{$.MemberID}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="sessionId" value="{{$session.ID}}"><input type="hidden" name="grantId" value="{{.ID}}">
+<button type="submit" aria-label="Revoke this app grant for {{.Name}}">Revoke this app grant</button></form></li>{{end}}</ul>
+{{else}}<p>No active app grants.</p>{{end}}
+{{if .CanEnd}}<form method="post" action="/account/sign-ins">
+<input type="hidden" name="memberId" value="{{$.MemberID}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="sessionId" value="{{.ID}}">
+<button type="submit">End this sign-in</button></form>{{else}}<p>Only individual app grants can be revoked here. Other Members keep their access.</p>{{end}}
+</section>{{end}}{{end}}
+</main></body></html>

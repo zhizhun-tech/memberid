@@ -1,7 +1,7 @@
 CREATE TABLE memberid_schema (
-    version integer PRIMARY KEY CHECK (version = 41)
+    version integer PRIMARY KEY CHECK (version = 42)
 );
-INSERT INTO memberid_schema(version) VALUES (41);
+INSERT INTO memberid_schema(version) VALUES (42);
 
 CREATE TABLE database_upgrades (
     to_version integer PRIMARY KEY,
@@ -157,7 +157,8 @@ CREATE TABLE authentication_sessions (
     verification jsonb NOT NULL,
     expires_at timestamptz NOT NULL,
     absolute_expires_at timestamptz NOT NULL,
-    revoked_at timestamptz
+    revoked_at timestamptz,
+    account_member_id text COLLATE "C" REFERENCES members(id) ON DELETE SET NULL
 );
 CREATE TABLE authentication_requests (
     id text COLLATE "C" PRIMARY KEY,
@@ -252,6 +253,9 @@ CREATE TABLE oidc_access_tokens (
 );
 CREATE INDEX oidc_requests_expiry ON authentication_requests(expires_at);
 CREATE INDEX authentication_sessions_expiry ON authentication_sessions(expires_at);
+CREATE INDEX authentication_sessions_member ON authentication_sessions(account_member_id) WHERE account_member_id IS NOT NULL;
+CREATE INDEX oidc_grants_member_sessions ON oidc_grants((data->>'memberId'), session_id);
+CREATE INDEX oidc_grants_session ON oidc_grants(session_id);
 CREATE INDEX oidc_grants_expiry ON oidc_grants(expires_at);
 CREATE INDEX oidc_access_expiry ON oidc_access_tokens(expires_at);
 
