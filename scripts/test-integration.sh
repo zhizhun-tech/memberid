@@ -35,6 +35,7 @@ done
 binding=$(docker port "$owner" 5432/tcp)
 port=${binding##*:}
 export MEMBERID_TEST_DATABASE_URL="postgres://postgres@127.0.0.1:$port/postgres?sslmode=disable"
+export MEMBERID_TEST_DATABASE_CONTAINER="$owner"
 if [ "${MEMBERID_TEST_QUERY_PROFILE:-}" = 1 ]; then
   go test -tags=integration -timeout=5m -run '^TestConsoleQueryProfile$' -count=1 -v ./internal/oidcprovider
 elif [ -n "${MEMBERID_TEST_SELECTION:-}" ]; then
