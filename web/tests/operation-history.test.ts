@@ -32,7 +32,7 @@ test("history uses recorded names and stable entity links", () => {
   )
   assert.equal(
     describeEvent({ ...event, actor: "installation-manager" }).actorName,
-    "集成管理服务"
+    "私有管理 API 调用方"
   )
 })
 
@@ -139,8 +139,8 @@ test("organization and assignment changes use specific actions", () => {
       "administrator.update",
       { enabled: true },
       { enabled: false },
-      "授予管理员",
-      "普通成员 → 管理员",
+      "授予管理角色",
+      "无管理角色 → 有管理角色",
     ],
     [
       "dingtalk.admission",

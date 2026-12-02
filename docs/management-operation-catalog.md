@@ -1,6 +1,6 @@
 # Management operation catalog
 
-This catalog maps existing functionality to the agreed [roles](roles.md),
+This catalog maps existing functionality to the [MemberID management roles](roles.md),
 [scope/action rules](management-permissions.md), and [authorization
 boundaries](authorization-boundaries.md). The mappings are contracts for
 the shared evaluator and the explicit operator/workflow boundaries below; existing
@@ -68,7 +68,7 @@ installation credential for every read.
   organization. **Self** means the concrete Member selected through its current
   eligible authentication binding, not every identity of the same natural person.
 - **Manager** means the private API's installation credential;
-  **operator** means trusted CLI access. Neither is another Member role or a
+  **operator** means trusted CLI access. Neither is a MemberID management role or a
   way to impersonate a Member. Operator-only interfaces remain unavailable to
   ordinary OIDC tokens, including tokens for platform administrators.
 - Operation tables use `list` and `get` to identify their different targets.
@@ -123,13 +123,13 @@ uses its own organization collections; it does not receive either global view.
 Provider types group collections within organization ownership and do not add an
 identity ownership level.
 
-## Member-role permissions
+## Management role permissions
 
 The matrix preserves current Member-facing behavior. Availability through an
 operator interface is recorded separately and does not grant that interface to a
 Member. All administrative entries require current identity/session eligibility.
 
-| Operation family | Platform administrator | Organization administrator | Ordinary Member |
+| Operation family | Platform administrator | Organization administrator | Member without a management role |
 | --- | --- | --- | --- |
 | Read organizations | Global collection and any organization | Own organization only | Account-page organization context only |
 | Create organization | `create` on `organizations` | No | No |
@@ -165,7 +165,7 @@ Feishu configuration and binding in the system organization are not supported.
 
 The console collection `/api/organizations/{organizationId}/saml-service-providers` maps to `O/samlServiceProviders`. Listing requires `list`, creation requires `create`, and individual inspection requires `get`. A complete configuration replacement requires both `update` and `status.update` on the item. Permanent retirement uses `delete` authority but preserves the registration and subject reservations; there is no physical-delete endpoint. Organization and entity ID are immutable.
 
-These operations are enforced by `ManagementService` and the registered resource/action catalog. Reads resolve current administrator eligibility before querying the organization's data. Writes acquire the management lock, authorize the caller, lock the current registration, check ownership/revision, and commit the change with its audit record. The private `/v1` API uses `installation-manager`; the CLI uses `installation-operator`. Neither credential is a Member role, and neither can enter the console's Member-only service methods. The protocol reads the same authoritative registration and rejects stale in-flight revisions at issuance.
+These operations are enforced by `ManagementService` and the registered resource/action catalog. Reads resolve current administrator eligibility before querying the organization's data. Writes acquire the management lock, authorize the caller, lock the current registration, check ownership/revision, and commit the change with its audit record. The private `/v1` API uses `installation-manager`; the CLI uses `installation-operator`. Neither credential is a MemberID management role, and neither can enter the console's Member-only service methods. The protocol reads the same authoritative registration and rejects stale in-flight revisions at issuance.
 
 ## Organization and Member operations
 

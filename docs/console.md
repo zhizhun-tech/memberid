@@ -1,6 +1,6 @@
 # Administration console
 
-The console is a separate HTTP process in the same MemberID executable. Its React/shadcn UI and session API share one origin. It signs in through this installation's standard OIDC Authorization Code flow with PKCE S256. The installation management credential is never sent to a browser.
+The administration console is the user interface for the MemberID management service. A separate HTTP process in the MemberID executable serves both the React/shadcn UI and its same-origin `/api`. The console signs in through OIDC Authorization Code flow with PKCE S256. Its API checks the Member's session and current management role. The [private management API](management-api.md) at `/v1` serves trusted integrations using a separate installation credential.
 
 ## Production hostnames
 
@@ -23,7 +23,7 @@ Fresh database initialization creates the enabled system organization with a gen
 
 A stored administrator assignment plus a currently eligible Member is required for console access. System organization membership alone grants nothing. Assignments are Member-specific; a second Member sharing a phone number or natural person receives no implied access.
 
-The [Member role definitions](roles.md) and [management scopes and actions](management-permissions.md) record the agreed design. The following matrix describes currently implemented console behavior; it does not implement the resource selectors or replace the remaining per-role operation design.
+The table lists the console operations available to each [MemberID management role](roles.md). See [management scopes and actions](management-permissions.md) for the underlying authorization rules.
 
 | Operation | Platform administrator (system organization) | Organization administrator |
 | --- | --- | --- |
@@ -41,7 +41,7 @@ The [Member role definitions](roles.md) and [management scopes and actions](mana
 | Register and maintain OIDC applications | Any organization or installation-wide | Own Member applications |
 | Read, set or clear a Member's managed email | Any organization | Own organization |
 
-Platform administrators can switch organizations from the management scope in the header while retaining their original operator identity. The sidebar groups Organizations, Members, and Identity providers under Identity management; OIDC and SAML applications under Application integrations; and Authentication events and Operation history under Activity. Switching between them keeps the selected organization. In the all-organization scope, platform administrators see members from every organization. Each row identifies its organization and opens the member detail in that organization. Organization administrators see their own organization in the header. These permissions belong exclusively to MemberID management and are not added to business application identity claims. There are no custom roles, invitations, deletion, or bulk operations in this version. Explicit operator binding and first-administrator recovery use the operator tools.
+Platform administrators can switch organizations from the management scope in the header while retaining their original operator identity. The sidebar groups Organizations, Members, and Identity providers under Identity management; OIDC and SAML applications under Application integrations; and Authentication events and Operation history under Activity. Switching between them keeps the selected organization. In the all-organization scope, platform administrators see members from every organization. Each row identifies its organization and opens the member detail in that organization. Organization administrators see their own organization in the header. These permissions apply only to the MemberID management service. There are no custom roles, invitations, deletion, or bulk operations in this version. Explicit operator binding and first-administrator recovery use the operator tools.
 
 ## Switch the signed-in Member
 

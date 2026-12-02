@@ -5,7 +5,8 @@ import (
 	"time"
 )
 
-// ManagementService exposes only authorized Member management operations.
+// ManagementService authorizes console operations using the signed-in Member's
+// current MemberID management role. The private integration API authenticates separately.
 // It does not embed Store or expose raw queries, provider credentials or SQL.
 type ManagementService struct {
 	store                        *Store

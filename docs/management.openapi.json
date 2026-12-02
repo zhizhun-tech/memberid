@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.2",
   "info": {
-    "title": "MemberID management API",
+    "title": "MemberID private management API",
     "version": "0.1.0",
-    "description": "Installation-wide operator interface on a separate private listener. This is not OIDC, OAuth, or SCIM. JSON request objects require exact, unique field names. See management-api.md for lifecycle and deployment requirements."
+    "description": "Private integration interface of the MemberID management service. Callers use an installation-wide credential. This is not OIDC, OAuth, or SCIM. JSON request objects require exact, unique field names. See management-api.md for lifecycle and deployment requirements."
   },
   "servers": [
     {

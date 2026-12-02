@@ -1,7 +1,7 @@
 # Management scopes and actions
 
 This document records the agreed design for MemberID management scopes, CRUD
-actions, and wildcard matching. It complements the [Member role definitions](roles.md)
+actions, and wildcard matching. It complements the [MemberID management roles](roles.md)
 and the [catalog of existing operations](management-operation-catalog.md).
 The scope/action parser and evaluator implement these rules. Core management
 reads, organization/Member/provider writes, administrator assignments and account

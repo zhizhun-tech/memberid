@@ -1,6 +1,8 @@
-# Member roles
+# MemberID management roles
 
-This document records the agreed Member role definitions. The [management scopes and actions](management-permissions.md) design defines resource selection, CRUD predicates, qualified actions, and wildcard matching. The [operation catalog](management-operation-catalog.md) maps existing functionality to resources and roles. The [administration console](console.md#first-version-access-model) documents the operations available in the current implementation.
+The **MemberID management service** manages organizations, Members, identity providers, and application registrations. **MemberID management roles** determine which of these operations a Member can perform. The [administration console](console.md) is the user interface. Its same-origin `/api` checks the signed-in Member's authority. Trusted integrations use the separate [private management API](management-api.md) at `/v1` with an installation-wide credential.
+
+Applications and services registered with MemberID cannot learn from sign-in whether a Member is a platform administrator or an organization administrator. MemberID omits management roles from [OIDC ID Tokens, access tokens, and UserInfo](oidc.md) and from [SAML assertions](saml.md). Each application defines and enforces its own roles and permissions.
 
 ## Members and administrator assignments
 
@@ -8,19 +10,16 @@ A Member is an organization-owned user identity. Every Member belongs to exactly
 
 Administrator authority is an explicit assignment to a particular Member. Creating a Member, joining an organization, or sharing a phone number or other authentication factor with an administrator does not grant administrator authority. Removing an assignment preserves the Member's identity and historical attribution.
 
-Ordinary membership is the baseline. An administrator remains a Member and receives additional management authority through an assignment. For role display, an ordinary member is a Member with no administrator assignment; ordinary membership does not require a separate assignment record.
+An ordinary Member has no management role. Ordinary Members in either kind of organization can use supported account self-service features subject to their own authentication requirements.
 
 ## Role definitions
 
-| Role | Eligible organization | Responsibility |
+| Management role | Eligible organization | Responsibility |
 | --- | --- | --- |
 | Platform administrator | System organization only | Administers MemberID across the installation, including the system organization, all ordinary organizations, and their Members. |
 | Organization administrator | Ordinary organizations only | Administers MemberID identity management for the Member's own organization and its Members. |
-| Ordinary member | System or ordinary organization | Has no administrative authority. Account self-service depends on the supported functionality and its own authentication requirements. |
 
-These responsibilities establish the distinction between the roles. The [scope levels](management-permissions.md#ownership-and-scope-levels) define their ownership boundaries; the [role matrix](management-operation-catalog.md#member-role-permissions) records the existing operation mappings. A role description does not make an unimplemented operation available or exempt an administrator from identity and lifecycle constraints.
-
-Platform and organization administrator roles belong to MemberID management. They do not grant administrator status, business roles, or resource permissions in consuming applications. Those applications retain their own authorization decisions, and MemberID does not add its management roles to their identity claims.
+The [scope levels](management-permissions.md#ownership-and-scope-levels) define which resources each role can manage. The [role matrix](management-operation-catalog.md#management-role-permissions) lists the operations available to each. A role description does not make an unimplemented operation available or exempt an administrator from identity and lifecycle constraints.
 
 ## System organization
 
@@ -53,7 +52,7 @@ Administrator removal and manual identity changes remain subject to the [last-av
 
 The current implementation stores administrator assignments separately from Members. An assigned administrator in the system organization is a platform administrator; an assigned administrator in an ordinary organization administers that organization. Members without an assignment have no management authority. There is no generic role-definition or role-assignment API.
 
-The [console access matrix](console.md#first-version-access-model) describes current behavior. The [operation catalog](management-operation-catalog.md) supplies the complete scope/action mapping and enforcement boundaries. Trusted CLI operations and the installation-wide credential of the [private management API](management-api.md) retain their existing, separate access contracts; they are not additional Member roles.
+The [console access matrix](console.md#first-version-access-model) describes current behavior. The [operation catalog](management-operation-catalog.md) supplies the complete scope/action mapping and enforcement boundaries for management roles, trusted CLI operations, and the installation-wide API credential.
 
 The [scope, CRUD, and wildcard rules](management-permissions.md) and
 [operation catalog](management-operation-catalog.md) are documented separately.
