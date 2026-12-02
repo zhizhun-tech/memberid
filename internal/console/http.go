@@ -264,13 +264,12 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
 	v := r.Context().Value(sessionKey{}).(session)
-	if _, err := s.management.Actor(r.Context(), v.memberID, v.grantID); err != nil {
+	if err := s.sessions.DeleteSession(r.Context(), v.secret); err != nil {
 		respond(w, nil, err)
 		return
 	}
-	err := s.sessions.DeleteSession(r.Context(), v.secret)
 	s.cookie(w, "session", "", -1)
-	respond(w, map[string]bool{"signedOut": true}, err)
+	respond(w, map[string]bool{"signedOut": true}, nil)
 }
 func (s *Service) organizations(w http.ResponseWriter, r *http.Request) {
 	v, e := s.management.Organizations(r.Context(), r.Context().Value(sessionKey{}).(session).principal(), r.URL.Query().Get("after"), 50)
