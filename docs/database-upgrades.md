@@ -172,6 +172,10 @@ Schema 32 consumes pending application requests and revokes existing OIDC grants
 
 ## Validation
 
+On 2026-12-03 the Windows amd64 schema 43 package restored its own PostgreSQL 18.6 backup and installation into separate destinations. Over HTTPS the same refresh token succeeded on the source after the backup and returned `invalid_grant` on the cleaned restore. The pre-backup browser had to authenticate again. Fresh OIDC and SAML sign-ins identified the original accounts.
+
+The required PR checks repeat this current-schema rehearsal for schema, migration and recovery changes. The test uses the recovery SQL shipped in the candidate package. Its result names the schema that was restored. A failed test or a missing completion result fails the check.
+
 On 2026-12-02 a Windows amd64 rehearsal upgraded a populated schema 42 installation to 43 with PostgreSQL 18.6. The current executable verified the backup receipt and the upgraded database retained the seeded Member. After restoring to a separate database and installation and running the recovery SQL, the schema 42 executable verified the restored configuration and database. The Member ID, issuer and signing key ID matched the source.
 
 On 2026-12-02 a Windows amd64 HTTPS rehearsal upgraded a populated schema 41 database to 42 using PostgreSQL 18.6 and the ordinary MemberID executable. The pre-upgrade app grant refreshed after upgrade. A fresh account login listed and revoked it, and its next refresh failed. The archived database and installation were restored to separate destinations, the recovery SQL invalidated the original refresh token, and the matching schema 41 executable signed in the same Member with the restored keys and configuration.

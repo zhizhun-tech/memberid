@@ -42,6 +42,8 @@ The executable can serve process health alone or the configured [OIDC provider](
 
 Select focused checks for the affected behavior and preserve the required PR CI checks. Schema 26 is the first supported upgrade baseline. Persisted schema changes must include a versioned forward migration, fresh-install equivalence checks, populated upgrade acceptance and recovery rehearsal. Keep released migrations and the frozen schema 26 fixture unchanged; add new versions rather than editing an already supported migration. Changes unrelated to persistence do not require repeating upgrade acceptance without a relevant regression risk. Actual-browser inspection is targeted to UI or browser-specific uncertainty; automated real-client interoperability and interactive browser results must be reported separately. See [database upgrades and recovery](docs/database-upgrades.md).
 
+Before merging a new schema, restore its own database backup and matching installation in isolation and run the packaged recovery SQL. The candidate executable must reject the backed-up refresh credential, require the old browser session to authenticate again and admit the same Member on a fresh sign-in.
+
 ## Local distributions
 
 After the checks, run `sh scripts/package.sh VERSION NEW_OUTPUT_DIRECTORY` from the repository root. The output parent must exist. Packaging supports Linux and Windows amd64, includes notices and file checksums, and refuses existing destinations. The Linux package includes a container recipe that uses the same executable. See [distribution and deployment](docs/distribution.md) for cross-building, trust-store mounts, runtime configuration, and verification. These commands create local artifacts only.
