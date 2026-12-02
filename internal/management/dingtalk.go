@@ -6,9 +6,9 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
-func (h *Handler) dingTalkRoutes(applications *identity.DingTalkApplications) {
+func (h *Handler) dingTalkRoutes() {
 	h.routes.HandleFunc("GET /v1/organizations/{organizationId}/dingtalk-application", func(w http.ResponseWriter, r *http.Request) {
-		app, err := applications.Inspect(r.Context(), r.PathValue("organizationId"))
+		app, err := h.service.DingTalkApplication(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"))
 		respond(w, http.StatusOK, app, err)
 	})
 	h.routes.HandleFunc("PUT /v1/organizations/{organizationId}/dingtalk-application", func(w http.ResponseWriter, r *http.Request) {
@@ -25,7 +25,7 @@ func (h *Handler) dingTalkRoutes(applications *identity.DingTalkApplications) {
 			problem(w, http.StatusBadRequest, "invalid_request")
 			return
 		}
-		app, err := applications.Configure(r.Context(), identity.InstallationManagerPrincipal(), r.PathValue("organizationId"), identity.DingTalkApplicationInput{CorpID: input.CorpID, ClientID: input.ClientID, ClientSecret: input.ClientSecret, ExpectedRevision: *input.ExpectedRevision})
+		app, err := h.service.ConfigureDingTalkApplication(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), identity.DingTalkApplicationInput{CorpID: input.CorpID, ClientID: input.ClientID, ClientSecret: input.ClientSecret, ExpectedRevision: *input.ExpectedRevision})
 		respond(w, http.StatusOK, app, err)
 	})
 }

@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
@@ -32,11 +31,7 @@ func TestDingTalkApplicationManagement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler, err := New(f.store, config.SecretHash(f.secret), applications)
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := httptest.NewServer(handler)
+	server := httptest.NewServer(f.handler(applications))
 	defer server.Close()
 	f.server = server
 	path := "/v1/organizations/" + organization.ID + "/dingtalk-application"

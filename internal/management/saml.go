@@ -14,11 +14,11 @@ func (h *Handler) samlRoutes() {
 		if !ok {
 			return
 		}
-		value, err := h.store.OrganizationSAMLServiceProviders(r.Context(), r.PathValue("organizationId"), after, limit)
+		value, err := h.service.SAMLServiceProviders(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), after, limit)
 		respond(w, http.StatusOK, value, err)
 	})
 	h.routes.HandleFunc("GET "+item, func(w http.ResponseWriter, r *http.Request) {
-		value, err := h.store.OrganizationSAMLServiceProvider(r.Context(), r.PathValue("organizationId"), r.PathValue("serviceProviderId"))
+		value, err := h.service.SAMLServiceProvider(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("serviceProviderId"))
 		respond(w, http.StatusOK, value, err)
 	})
 	configure := func(w http.ResponseWriter, r *http.Request) {
@@ -26,7 +26,7 @@ func (h *Handler) samlRoutes() {
 		if !ok {
 			return
 		}
-		value, err := h.store.PutSAMLServiceProvider(r.Context(), identity.InstallationManagerPrincipal(), input.Registration(r.PathValue("organizationId")), false)
+		value, err := h.service.PutSAMLServiceProvider(r.Context(), RequestPrincipal(r), input.Registration(r.PathValue("organizationId")))
 		status := http.StatusOK
 		if r.Method == http.MethodPost {
 			status = http.StatusCreated
@@ -42,7 +42,7 @@ func (h *Handler) samlRoutes() {
 		if !decode(w, r, &input) {
 			return
 		}
-		value, err := h.store.RetireSAMLServiceProvider(r.Context(), identity.InstallationManagerPrincipal(), r.PathValue("organizationId"), r.PathValue("serviceProviderId"), input.Revision)
+		value, err := h.service.RetireSAMLServiceProvider(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("serviceProviderId"), input.Revision)
 		respond(w, http.StatusOK, value, err)
 	})
 }

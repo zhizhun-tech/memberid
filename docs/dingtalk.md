@@ -24,7 +24,7 @@ The management operations are:
 - `GET /v1/organizations/{organizationId}/dingtalk-application`: inspect existing metadata, or 404 if unconfigured.
 - `PUT /v1/organizations/{organizationId}/dingtalk-application`: submit `corpId`, `clientId`, `clientSecret`, and `expectedRevision` in a JSON body. Successful creation, rotation, and unchanged-secret updates return 200 with metadata.
 
-These organization-only operations return 409 when multiple DingTalk applications are configured. Both require the installation management credential on the private management listener. They are absent from the public OIDC listener. See the [management boundary](management-api.md) and [OpenAPI contract](management.openapi.json).
+These organization-only operations return 409 when multiple DingTalk applications are configured. Both require a named management token authorized for the target organization on the private listener. They are absent from the public OIDC listener. See the [management boundary](management-api.md) and [OpenAPI contract](management.openapi.json).
 
 ## Stable binding and rotation
 

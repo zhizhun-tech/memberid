@@ -113,6 +113,6 @@ dc --profile integration up -d --wait
 dc --profile integration ps
 ```
 
-A trusted caller on the project's internal `data` network can use `http://management:8081`. Use the [management credential](management-api.md#run-and-authenticate) from the protected local installation. The console uses its own OIDC-backed session API. Port 8081 has no host mapping or Caddy route.
+A trusted caller on the project's internal `data` network can use `http://management:8081`. Use a [named management access token](management-api.md#signed-in-member-access) scoped to the operation. The console uses its own OIDC-backed session API. Port 8081 has no host mapping or Caddy route.
 
 Run `dc --profile integration stop management` to return to the usual two-process workflow. Run `dc --profile integration down` to stop the entire stack and keep the database volume and local installation files for the next startup.

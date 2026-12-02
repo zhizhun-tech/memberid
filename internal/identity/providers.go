@@ -57,7 +57,7 @@ func (service *ManagementService) ConfigureProvider(ctx context.Context, princip
 	}
 	switch kind {
 	case "dingtalk":
-		app, err := dingTalk.configure(ctx, principal, organizationID, id, input)
+		app, err := dingTalk.configure(ctx, principal, organizationID, id, input, true)
 		return app.Provider(), err
 	case "feishu":
 		return feishu.configure(ctx, principal, organizationID, id, input)

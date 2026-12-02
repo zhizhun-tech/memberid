@@ -9,6 +9,6 @@ func (h *Handler) memberEligibility(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	members, err := h.store.EligibleMemberIDs(r.Context(), r.PathValue("organizationId"), input.MemberIDs)
+	members, err := h.service.EligibleMemberIDs(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), input.MemberIDs)
 	respond(w, http.StatusOK, map[string]any{"eligibleMemberIds": members}, err)
 }

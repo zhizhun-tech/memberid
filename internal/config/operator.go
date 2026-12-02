@@ -37,8 +37,7 @@ func Initialize(directory, issuer string, allowLoopback bool) error {
 		}
 		return base64.StdEncoding.EncodeToString(key[:])
 	}
-	managementSecret := RandomSecret()
-	secrets := Secrets{ProtocolKey: randomKey(), PhoneCodeKey: randomKey(), ProviderKey: randomKey(), ManagementSecretSHA256: SecretHash(managementSecret)}
+	secrets := Secrets{ProtocolKey: randomKey(), PhoneCodeKey: randomKey(), ProviderKey: randomKey()}
 	if err := os.Mkdir(directory, 0700); err != nil {
 		return errors.New("create a new installation directory inside an existing protected parent; existing directories are refused")
 	}
@@ -53,9 +52,8 @@ func Initialize(directory, issuer string, allowLoopback bool) error {
 		}
 	}
 	for name, data := range map[string][]byte{
-		"signing-key.pem":   pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}),
-		"public-keys.pem":   pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public}),
-		"management-secret": []byte(managementSecret + "\n"),
+		"signing-key.pem": pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: private}),
+		"public-keys.pem": pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: public}),
 	} {
 		if err := WriteExclusive(filepath.Join(directory, name), data); err != nil {
 			return err

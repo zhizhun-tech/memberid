@@ -28,12 +28,11 @@ func TestInstallationDoesNotOverwrite(t *testing.T) {
 	if err != nil || string(before) != string(after) {
 		t.Fatal("refused initialization changed a key")
 	}
-	managementSecret, err := os.ReadFile(filepath.Join(directory, "management-secret"))
-	if err != nil || SecretHash(strings.TrimSpace(string(managementSecret))) != loaded.Secrets.ManagementSecretSHA256 {
-		t.Fatal("management verifier mismatch")
+	if _, err := os.Stat(filepath.Join(directory, "management-secret")); !os.IsNotExist(err) {
+		t.Fatal("new installation created a shared management credential", err)
 	}
 	if runtime.GOOS != "windows" {
-		for _, file := range []string{"signing-key.pem", "secrets.json", "management-secret"} {
+		for _, file := range []string{"signing-key.pem", "secrets.json"} {
 			info, err := os.Stat(filepath.Join(directory, file))
 			if err != nil || info.Mode().Perm() != 0600 {
 				t.Fatalf("unprotected file %s: %v", file, err)

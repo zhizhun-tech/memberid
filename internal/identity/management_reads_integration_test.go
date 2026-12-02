@@ -77,7 +77,7 @@ func TestManagementReadServicesEnforceScope(t *testing.T) {
 			return err
 		},
 		func() error {
-			_, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Organization(t.Context(), InstallationManagerPrincipal(), org.ID)
+			_, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Organization(t.Context(), OperatorPrincipal(), org.ID)
 			return err
 		},
 		func() error {

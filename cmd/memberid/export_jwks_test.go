@@ -89,7 +89,7 @@ func TestExportJWKSCommand(t *testing.T) {
 			t.Fatal("export modified installation configuration", name, err)
 		}
 	}
-	for _, secret := range []string{loaded.Secrets.ProtocolKey, loaded.Secrets.PhoneCodeKey, loaded.Secrets.ProviderKey, loaded.Secrets.ManagementSecretSHA256, string(bytes.TrimSpace(before["management-secret"]))} {
+	for _, secret := range []string{loaded.Secrets.ProtocolKey, loaded.Secrets.PhoneCodeKey, loaded.Secrets.ProviderKey} {
 		if secret == "" || bytes.Contains(first, []byte(secret)) {
 			t.Fatal("export included private installation material")
 		}

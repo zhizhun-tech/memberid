@@ -182,14 +182,21 @@ func (store *Store) BindFactor(ctx context.Context, principal Principal, organiz
 	if !principal.installation() {
 		return Binding{}, ErrForbidden
 	}
+	return store.bindFactor(ctx, principal, organizationID, memberID, factorID)
+}
+
+func (store *Store) bindFactor(ctx context.Context, principal Principal, organizationID, memberID, factorID string) (Binding, error) {
 	if !ValidID(organizationID, OrganizationKind) || !ValidID(memberID, MemberKind) || !ValidID(factorID, FactorKind) {
 		return Binding{}, ErrInvalid
 	}
-	if err := authorizeAll(ctx, store.pool, principal, bindingsResource.require(actionCreate, organizationID, memberID)); err != nil {
-		return Binding{}, err
-	}
 	var result Binding
 	err := pgx.BeginFunc(ctx, store.pool, func(transaction pgx.Tx) error {
+		if err := managementLock(ctx, transaction); err != nil {
+			return err
+		}
+		if err := authorizeAll(ctx, transaction, principal, bindingsResource.require(actionCreate, organizationID, memberID)); err != nil {
+			return err
+		}
 		// Serialize external bindings with source deletion and login admission.
 		var lockedOrganization string
 		if err := transaction.QueryRow(ctx, "SELECT id FROM organizations WHERE id=$1 FOR SHARE", organizationID).Scan(&lockedOrganization); err != nil {
@@ -228,13 +235,16 @@ func (store *Store) BindFactor(ctx context.Context, principal Principal, organiz
 		if err := transaction.QueryRow(ctx, "SELECT id FROM members WHERE id=$1 AND organization_id=$2", memberID, organizationID).Scan(&existingMember); err != nil {
 			return storageError(err)
 		}
-		_, err = transaction.Exec(ctx, "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type,provider_namespace) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", memberID, organizationID, factorID, factor.Type, namespace)
+		inserted, err := transaction.Exec(ctx, "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type,provider_namespace) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", memberID, organizationID, factorID, factor.Type, namespace)
 		if err != nil {
 			return storageError(err)
 		}
 		result, err = readBinding(transaction.QueryRow(ctx, "SELECT "+bindingColumns+" FROM member_auth_factor_bindings WHERE member_id=$1 AND factor_type=$2 AND NOT source_deleted AND provider_namespace IS NOT DISTINCT FROM $3", memberID, factor.Type, namespace))
 		if errors.Is(err, ErrNotFound) || err == nil && (result.FactorID != factorID || result.Status != "active") {
 			return ErrConflict
+		}
+		if err == nil && principal.management() && inserted.RowsAffected() == 1 {
+			return managementEvent(ctx, transaction, principal, organizationID, memberID, "binding.create", map[string]string{"bindingId": result.ID}, nil)
 		}
 		return err
 	})
@@ -245,6 +255,10 @@ func (store *Store) RevokeBinding(ctx context.Context, principal Principal, orga
 	if !principal.installation() {
 		return ErrForbidden
 	}
+	return store.revokeBinding(ctx, principal, organizationID, memberID, factorID)
+}
+
+func (store *Store) revokeBinding(ctx context.Context, principal Principal, organizationID, memberID, factorID string) error {
 	if !ValidID(organizationID, OrganizationKind) || !ValidID(memberID, MemberKind) || !ValidID(factorID, FactorKind) {
 		return ErrInvalid
 	}

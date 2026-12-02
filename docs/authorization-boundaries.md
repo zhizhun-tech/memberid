@@ -173,10 +173,7 @@ invariants.
   requires a valid local session, the configured Origin, and the session's CSRF
   token. It deletes only the session identified by the cookie, even after the
   Member loses administrator access.
-- The private listener authenticates `/api` with a dedicated Member access token. Its legacy `/v1` interface retains the installation-wide credential and
-  `installation-manager` principal. Trusted operator entry points retain their
-  separate access contract; they do not acquire MemberID management roles or begin accepting
-  ordinary OIDC tokens through this design.
+- The private listener authenticates both API representations with management access tokens issued to Members or organization-specific application identities. Protected local operator commands retain their deployment authority. Historical installation-manager records keep their original attribution.
 - The scope/action evaluator enforces organization/Member writes, administrator
   assignments, provider configuration, management reads, and self-service binding.
   An account principal references the selected Member, SSO session, factor and

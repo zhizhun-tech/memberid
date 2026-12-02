@@ -1,6 +1,6 @@
 # Private management API
 
-The administration console and direct clients share the MemberID management service's `/api` operations. Both use the signed-in Member's current management role, organization and audit identity. The private listener also serves the installation-wide `/v1` integration API.
+The administration console and direct clients share the MemberID management service's `/api` operations. Both use the signed-in Member's current management role, organization and audit identity. The private listener serves both `/api` and the versioned `/v1` integration contracts. It also accepts management access tokens issued to explicitly authorized organization-specific application identities.
 
 ## Signed-in Member access
 
@@ -15,7 +15,7 @@ The private listener verifies the issuer's signature, token type, expiry, intend
 
 The console authenticates the same operations using its server-side session and checks Origin and CSRF on mutations. Login, session, logout, identity switching and account-link navigation remain browser session endpoints. The [operation catalog](management-operation-catalog.md) maps organization and Member operations, providers, application registrations, audit reads and legacy integration workflows to their authorized callers. Database initialization, schema upgrades, signing-key maintenance and local administrator recovery require protected deployment access.
 
-The self-contained [OpenAPI contract](management.openapi.json) describes the legacy `/v1` request and response schemas. API JSON uses exact lowerCamelCase field names. Unknown, repeated, incorrectly cased, or null request fields are rejected; each request must contain one JSON object of at most 32 KiB with `Content-Type: application/json`.
+The self-contained [OpenAPI contract](management.openapi.json) describes the versioned `/v1` request and response schemas. API JSON uses exact lowerCamelCase field names. Unknown, repeated, incorrectly cased, or null request fields are rejected; each request must contain one JSON object of at most 32 KiB with `Content-Type: application/json`.
 
 ## Unattended application access
 
@@ -43,13 +43,33 @@ memberid serve-management --directory .local/memberid --listen 127.0.0.1:8081
 
 This process starts without an SMS provider, OIDC client, or authenticated Member. The public `serve` process does not route management requests, and `serve-management` does not route OIDC or login requests. Both use the same identity store and implementation.
 
-Every legacy `/v1` request and `/healthz`, requires `Authorization: Bearer MANAGEMENT_CREDENTIAL`. Load the initial random credential from the protected installation's `management-secret` file into the caller's secret store; after [credential rotation](operations.md#rotate-the-management-credential), use the newly selected credential file. Rotation takes effect only when every management process is restarted with the updated verifier. Never put it in a URL, browser, ordinary log, repository, or client-side application. The server retains and compares only its SHA-256 verifier from `secrets.json`; it does not read the plaintext credential file during serving. These endpoints reject OIDC tokens, client secrets and browser login cookies.
-
-The credential authorizes every organization in the installation. After credential validation, mutations pass an explicit installation-manager principal to the identity services; emitted management events retain that identity. It represents the `installation-manager` principal, not an end-user Member. The legacy interface has no Member delegation or actor impersonation parameter. The separate [administration console](console.md) authenticates individual platform and organization administrators through OIDC. Restrict this private API to trusted integration backends and operators. Requests with an `Origin` header are rejected, and the listener does not enable CORS.
+Every private route, including `/healthz`, requires `Authorization: Bearer ACCESS_TOKEN`. Use a signed-in Member or the explicitly authorized application identity described above. Requests with an Origin header are rejected. Keep this listener on a private network behind TLS.
 
 The default listener is loopback HTTP. An explicitly isolated private-network or container deployment may pass `--allow-private-listen` with a literal private or wildcard bind address. This flag does not configure encryption or firewall rules: terminate TLS at a private proxy for network clients and restrict the upstream network to that proxy and trusted callers. Do not publish the management port or route it through public OIDC ingress. Hostnames and public bind addresses are refused. `/healthz` reports process availability, not provider or database readiness.
 
-Authenticated legacy non-GET operations emit the fixed management principal, HTTP method, route template, and response status to the process log. These entries omit credentials, request/response bodies, contact values, and path identifiers. They are operational access records, not a durable identity-change audit ledger or proof of an initiating human identity.
+Versioned non-GET operations log the named actor ID, HTTP method, route template and response status. Credential material, request and response bodies, and path identifiers are excluded.
+
+## Migrating an existing installation
+
+This is a breaking credential cutover. The standalone `/v1` paths, request bodies, status codes, idempotency keys and receipt formats are retained. The authorization scope and the actor recorded for new writes change.
+
+| Caller or workflow | Credential and required authority |
+| --- | --- |
+| Administrator using the console, workstation CLI or a confidential management client | Sign in as a Member with the applicable management role. Use the private API's dedicated access token for direct HTTP requests. |
+| Scheduled jobs and integration backends | Register a confidential client for Client Credentials and explicitly grant its application identity a management role in each required organization. Request one token for the selected organization. |
+| Organization and Member records, exact binding eligibility, batch Member eligibility, managed email, OIDC, SAML and DingTalk configuration | An organization administrator can manage authorized resources in their own organization. Platform authority is required for organization creation, organization status changes, global factor lookup and direct binding creation or revocation. |
+| Atomic organization enrollment, retry or receipt lookup | A platform administrator can create organizations and reconcile their enrollment receipts using either API representation. |
+| Member update and receipt | The caller needs current Member read authority to inspect a receipt and authority for every requested change to retry the update within the target organization. |
+| Private health probe | Use a named management token for the private listener's `/healthz`. A successful probe reports process availability. |
+
+1. Inventory callers, including monitoring. Record their target organizations, required operations, outstanding request bodies, enrollment keys, binding IDs and Member update IDs. Keep credential material out of these records.
+2. On the preparation version (commit `7bf73c7c26994a80ed6bc5931ae7a7033abc5fa9`) with signed-in management access, the remote CLI and application identities, register replacement clients. Grant each application its required role, then verify the named token on `/api/organizations` and exercise a representative authorized operation for each caller. Existing installations without this intermediate version can stage the transition on an isolated copy or use protected local operator access to provision an administrator and a protected client during downtime.
+3. Pause callers and drain in-flight requests. Preserve a matching database backup, installation configuration, signing keys and executable. Stop all previous management replicas before starting the cutover binaries. Mixed replicas could still accept the old credential.
+4. Resume with named management tokens. Check the expected organization scope and actor ID. Verify that the previous shared bearer receives 401 on `/healthz`, `/v1/organizations` and `/api/organizations`. Fresh installations no longer generate a shared credential. Existing verifier fields and plaintext files confer no authority. Retain protected historical recovery sets according to the operator's policy.
+5. For an uncertain enrollment, resend the original request with the **same idempotency key and binding ID**, or retrieve the receipt by its known organization ID. For an uncertain Member update, GET the original update path or PUT the original body to that same path. A successful replay returns the stored result. A conflicting request returns 409. A 401 or 403 requires restoring the caller's authorized access before reconciliation. Never allocate a replacement key to resolve an unknown outcome.
+6. If recovery is required, restore the matching pre-cutover database and installation to separate destinations, use the matching executable, and reconcile subsequent writes and revocations before resuming callers. Historical audit rows keep the original `installation-manager` attribution. New management activity records the acting Member or application identity.
+
+The executable cutover rehearsal uses two ordinary binaries against an isolated PostgreSQL installation. Set `MEMBERID_PRE_CUTOVER_EXECUTABLE` to the preparation binary and `MEMBERID_CUTOVER_EXECUTABLE` to the target, then run `node --test --test-name-pattern "named management access" internal/interop/installation/cutover.test.mjs`. It obtains named access before switching, recovers both receipts through the target binary, checks foreign-organization denial and verifies the previous bearer is rejected.
 
 ## Identity operations
 
@@ -112,7 +132,7 @@ POST and PUT accept optional `displayName`, `entityId`, `acsUrl`, optional `name
 
 Registration IDs contain 1–64 ASCII letters, digits, underscores, or hyphens and are installation-wide. Entity IDs are absolute URIs. Both remain reserved after retirement. Organization and entity ID cannot change on an existing registration. The implemented profile fixes input to HTTP-Redirect, output to one exact HTTPS HTTP-POST ACS, and NameID to `persistent` (default) or explicit `unspecified`. The format is immutable once any mapping exists; a change then returns 409 `conflict`. PUT must preserve the inspected format: omission selects the persistent default. Only the local operator CLI can [provision legacy mappings](saml-nameid.md); the private API credential has no mapping authority. The attribute allowlist supports independent `DisplayName`, `Email`, and `OrganizationID` entries; duplicates and unknown attributes are rejected. Email comes only from the administrator-managed record and is omitted when missing or cleared. At least one RSA signing certificate is required unless `allowUnsignedRequests` explicitly permits unsigned requests. Up to four PEM public certificates are accepted; private-key material is rejected. See the protocol guide for trust and signing constraints.
 
-Malformed policy returns 400, foreign-organization item lookup returns 404, and duplicate entity IDs, stale revisions, or changes to a retired registration return 409. Every successful write increments revision and invalidates in-flight requests that hold the prior revision. Retirement does not delete mappings or terminate an SP's existing application session. Inspect the latest registration after a conflict or uncertain response; do not retry writes automatically. Audit records use `installation-manager`, preserve public before/after policy, and commit with the change. The browser console uses a separate Member-scoped service boundary and never impersonates this credential.
+Malformed policy returns 400, foreign-organization item lookup returns 404, and duplicate entity IDs, stale revisions, or changes to a retired registration return 409. Every successful write increments revision and invalidates in-flight requests that hold the prior revision. Retirement does not delete mappings or terminate an SP's existing application session. Inspect the latest registration after a conflict or uncertain response; do not retry writes automatically. Audit records identify the acting Member or application, preserve public before/after policy, and commit with the change.
 
 ## Retrying Member updates
 
@@ -124,13 +144,13 @@ The receipt contains `id`, `organizationId`, `memberId`, the resulting `member` 
 
 Receipts persist across restarts and have no automatic expiry or deletion endpoint. Include them in database backups and capacity planning. Deleting receipts directly would destroy the safe-retry guarantee. A new intentional update uses a new ID. Ordinary PATCH remains available, but repeating PATCH after an uncertain result can overwrite an intervening update; it does not provide an immutable receipt.
 
-Updates use the same installation management credential and organization-bound lookup as other management operations. They do not impersonate an initiating Member or assign application permissions. Startup checks the [current schema version](database-upgrades.md) and preserves existing data.
+Updates resolve the named caller’s current authority over the target Member before applying a change or returning a stored receipt. Startup checks the [current schema version](database-upgrades.md) and preserves existing data.
 
 ## Directory pagination
 
 Organization, Member, and SAML registration directories return `{"items": [...], "nextAfter": "..."}`. `nextAfter` is omitted on the final page. Send that value as `after` in the next request. `limit` defaults to 50 and accepts 1 through 100. Only these two query parameters are accepted, once each; query parameters are not supported on other operations.
 
-Results are ordered by stable identifier, using a bounded keyset cursor. Pages are current database observations, not a frozen snapshot across requests. Names and contact attributes are not identity selectors. These administrative directories expose all records in scope to the installation manager; they are not an end-user resource directory or a business-authorization filter.
+Results are ordered by stable identifier, using a bounded keyset cursor. Pages are current database observations, not a frozen snapshot across requests. Names and contact attributes are not identity selectors. These administrative directories expose all records in scope to the authorized caller; they are not an end-user resource directory or a business-authorization filter.
 
 ## Eligibility and failures
 
@@ -163,11 +183,11 @@ Domain failures return a JSON `error` code with 400 (`invalid_request`), 401 (`u
 
 Integration tests exercise a real HTTP server and disposable PostgreSQL: credential separation from actual issued OIDC tokens, unauthorized mutations, organization isolation, pagination, binding conflicts and revocation, independent block sources, eligibility, and independent process startup without login providers or clients. Unit tests cover strict JSON and the listen-address boundary. These tests do not establish deployed network isolation.
 
-Grant inspection and revocation are available through the [operator CLI](operations.md#inspect-and-revoke-oidc-grants). [DingTalk application configuration](dingtalk.md) is also available. Account self-service, HTTP grant administration, and automated management credential rotation are separate increments. Atomic organization enrollment is described below. This interface does not initialize or migrate a database, and introduces no deletion of organizations or Members.
+Grant inspection and revocation are available through the [operator CLI](operations.md#inspect-and-revoke-oidc-grants). [DingTalk application configuration](dingtalk.md) is also available. Account self-service and grant administration follow their own documented interfaces. Atomic organization enrollment is described below. This interface does not initialize or migrate a database, and introduces no deletion of organizations or Members.
 
 ## Atomic organization enrollment
 
-An installation manager can create an organization, its first Member and an explicit binding to an active verified phone factor with one `POST /v1/organization-enrollments`. Persist a fresh UUID for each logical enrollment before sending it. Supply it as `idempotencyKey` in the JSON body. Keys are unique across the installation. Supply the existing verified phone factor ID, a new UUID for its binding, and the organization name. MemberID allocates both identity IDs. The initial Member's display name is `Member`. Supplying `organizationId` or `memberId` returns 400.
+A platform administrator can create an organization, its first Member and an explicit binding to an active verified phone factor with one `POST /v1/organization-enrollments`. Persist a fresh UUID for each logical enrollment before sending it. Supply it as `idempotencyKey` in the JSON body. Keys are unique across the installation. Supply the existing verified phone factor ID, a new UUID for its binding, and the organization name. MemberID allocates both identity IDs. The initial Member's display name is `Member`. Supplying `organizationId` or `memberId` returns 400.
 
 ```json
 {
@@ -191,6 +211,6 @@ First acceptance commits both identities, the binding, the key and the receipt t
 
 ## Ordinary Member OIDC applications
 
-Use `/v1/organizations/{organizationId}/oidc-applications/{clientId}` with the private management credential. On the owner path, `GET /audience` returns `clientId`, `ownerOrganizationId`, `audience` and `revision`. `PUT /audience` accepts `{"audience":"enrollable","expectedRevision":1}`; `ownerOnly` withdraws all external enrollments and grants. `PUT /status` accepts `enabled` and `expectedRevision` to change global registration status. A stale revision returns 409. On the consumer organization path, `PUT /enablement` accepts `{"enabled":true}` to enroll or `{"enabled":false}` to withdraw. The console applies the same operations using its organization administrator session and CSRF checks.
+Use `/v1/organizations/{organizationId}/oidc-applications/{clientId}` with a named management access token. On the owner path, `GET /audience` returns `clientId`, `ownerOrganizationId`, `audience` and `revision`. `PUT /audience` accepts `{"audience":"enrollable","expectedRevision":1}`; `ownerOnly` withdraws all external enrollments and grants. `PUT /status` accepts `enabled` and `expectedRevision` to change global registration status. A stale revision returns 409. On the consumer organization path, `PUT /enablement` accepts `{"enabled":true}` to enroll or `{"enabled":false}` to withdraw. The console applies the same operations using its organization administrator session and CSRF checks.
 
 Read or replace the organization's external-app default with `GET` or `PUT /v1/organizations/{organizationId}/oidc-sign-in-policy`. The JSON body and response contain `allowEnrolledExternal` (boolean). Use `GET` or `PUT /v1/organizations/{organizationId}/oidc-applications/{clientId}/sign-in-policy` for an owned or enrolled ordinary Member app. Send `{"policy":"inherit"}`, `{"policy":"block"}`, or (enrolled apps only) `{"policy":"allow"}`. The write returns the selected policy. The read also returns `signInAllowed` with the effective result including global status. An unenrolled external app returns 404. Repeated writes of the same value have no additional effect.

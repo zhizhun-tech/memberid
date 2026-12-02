@@ -3,7 +3,7 @@
   "info": {
     "title": "MemberID private management API",
     "version": "0.1.0",
-    "description": "Private integration interface of the MemberID management service. Callers use an installation-wide credential. This is not OIDC, OAuth, or SCIM. JSON request objects require exact, unique field names. See management-api.md for lifecycle and deployment requirements."
+    "description": "Private integration interface of the MemberID management service. Callers use a management access token for an explicitly authorized Member or organization-specific application identity. This is not OIDC, OAuth, or SCIM. JSON request objects require exact, unique field names. See management-api.md for lifecycle and deployment requirements."
   },
   "servers": [
     {
@@ -1539,7 +1539,7 @@
       "managementBearer": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Random installation management credential. OIDC tokens and client secrets are not accepted."
+        "description": "OAuth access token for the exact ISSUER/management resource and memberid.management scope. Current management authority is checked for the target."
       }
     },
     "responses": {

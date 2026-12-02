@@ -168,15 +168,14 @@ func (applications *DingTalkApplications) ConfigureSource(ctx context.Context, p
 	}
 	return applications.configure(ctx, principal, organizationID, namespace, ProviderInput{
 		TenantID: input.CorpID, ClientID: input.ClientID, ClientSecret: input.ClientSecret, ExpectedRevision: input.ExpectedRevision,
-	})
+	}, false)
 }
 
-func (applications *DingTalkApplications) configure(ctx context.Context, principal Principal, organizationID, namespace string, input ProviderInput) (DingTalkApplication, error) {
+func (applications *DingTalkApplications) configure(ctx context.Context, principal Principal, organizationID, namespace string, input ProviderInput, editPresentation bool) (DingTalkApplication, error) {
 	if !principal.management() && !principal.installation() {
 		return DingTalkApplication{}, ErrForbidden
 	}
-	console := principal.management()
-	if !validProviderInput(organizationID, namespace, input, console) || input.ClientSecret != "" && !dingtalk.ValidCredentials(input.TenantID, input.ClientID, input.ClientSecret) {
+	if !validProviderInput(organizationID, namespace, input, editPresentation) || input.ClientSecret != "" && !dingtalk.ValidCredentials(input.TenantID, input.ClientID, input.ClientSecret) {
 		return DingTalkApplication{}, ErrInvalid
 	}
 	organization, err := applications.store.Organization(ctx, organizationID)
@@ -188,7 +187,7 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 	}
 	var current DingTalkApplication
 	var encrypted []byte
-	if namespace != "" || !console {
+	if namespace != "" || !editPresentation {
 		current, err = applications.InspectSource(ctx, organizationID, namespace)
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			return DingTalkApplication{}, err
@@ -203,7 +202,7 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 	if !exists {
 		candidate = DingTalkApplication{OrganizationID: organizationID, Namespace: rand.Text(), CorpID: input.TenantID, ClientID: input.ClientID, DisplayName: "DingTalk", Enabled: true}
 	}
-	if console {
+	if editPresentation {
 		candidate.DisplayName, candidate.Enabled = input.DisplayName, *input.Enabled
 	}
 	checked := input.ClientSecret != ""
@@ -259,7 +258,7 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
  authorization_verified_at=CASE WHEN $7 THEN clock_timestamp() ELSE authorization_verified_at END,updated_at=clock_timestamp()
  WHERE organization_id=$1 AND namespace=$2 RETURNING `+applicationColumns, organizationID, current.Namespace, encrypted, candidate.Revision, candidate.DisplayName, candidate.Enabled, checked))
 		} else {
-			if !console {
+			if !editPresentation {
 				_, err := dingTalkNamespace(ctx, tx, organizationID, "")
 				if err == nil {
 					return ErrConflict

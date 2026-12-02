@@ -1,3 +1,4 @@
+import { managementToken } from "../management-token.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import {
@@ -946,6 +947,7 @@ test(
       { skip: !upgradeBaseline },
       async () => {
         const oldExecutable = executable;
+        let namedToken;
         // Each request uses a fresh management process against the selected installation.
         async function withManagement(run) {
           const probe = net.createServer();
@@ -971,10 +973,12 @@ test(
           const headers = {
             Authorization:
               "Bearer " +
-              readFileSync(
-                path.join(installation, "management-secret"),
-                "utf8",
-              ).trim(),
+              (executable === oldExecutable
+                ? readFileSync(
+                    path.join(installation, "management-secret"),
+                    "utf8",
+                  ).trim()
+                : namedToken),
             "Content-Type": "application/json",
           };
           try {
@@ -1031,7 +1035,7 @@ test(
         const snapshot = (systemID) =>
           Object.fromEntries(
             pg(
-              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','application_ids','oidc_application_enablements','saml_application_enablements') ORDER BY tablename",
+              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','application_ids','oidc_application_enablements','saml_application_enablements','management_application_identities','management_application_tokens') ORDER BY tablename",
             )
               .split(/\r?\n/)
               .map((name) => {
@@ -1040,9 +1044,12 @@ test(
                 const row =
                   {
                     organizations: `CASE WHEN t.id='${systemID}' THEN to_jsonb(t) - 'id' ELSE to_jsonb(t) END - 'oidc_external_allowed'`,
+                    authentication_sessions:
+                      "to_jsonb(t) - 'account_member_id'",
                     member_updates:
                       "to_jsonb(t) - 'original_organization_id' - 'original_member_id'",
-                    member_auth_factor_bindings: "to_jsonb(t) - 'source_deleted'",
+                    member_auth_factor_bindings:
+                      "to_jsonb(t) - 'source_deleted'",
                     organization_enrollments: "to_jsonb(t) - 'idempotency_key'",
                     oidc_grants: "to_jsonb(t) - 'revoked_at'",
                     authentication_requests:
@@ -1188,18 +1195,24 @@ test(
           cli("setup", "identities"),
         );
         assert.match(systemID, /^org_[0-9bcdfghjkmnpqrstvwxz]{27}$/);
+        assert.equal(
+          pg(
+            "SELECT count(*) FROM authentication_sessions WHERE account_member_id IS NOT NULL",
+          ),
+          "0",
+          "older sessions retain an unknown account Member",
+        );
+        assert.equal(
+          pg("SELECT count(*) FROM management_application_identities"),
+          "0",
+          "upgrade did not grant application identities",
+        );
+        assert.equal(
+          pg("SELECT count(*) FROM management_application_tokens"),
+          "0",
+          "upgrade did not issue application tokens",
+        );
         assert.deepEqual(snapshot(systemID), before);
-        assert.deepEqual(await management(receiptRoute), legacyReceipt);
-        const newBody = {
-          idempotencyKey: randomUUID(),
-          name: "Keyed enrollment",
-          bindingId: randomUUID(),
-          authenticationFactorId: factorID,
-        };
-        const accepted = await management(enrollmentRoute, newBody);
-        assert.deepEqual(await management(enrollmentRoute, newBody), accepted);
-        assert.notEqual(accepted.memberId, legacyReceipt.memberId);
-        assert.notEqual(accepted.organizationId, legacyReceipt.organizationId);
         assert.equal(
           pg(
             "SELECT owner_organization_id FROM oidc_clients WHERE display_name='upgrade-client'",
@@ -1239,6 +1252,68 @@ test(
           `INSERT INTO organization_login_slugs(organization_id,slug) VALUES ('${organization.id}','example-team')`,
         );
         await startProvider();
+        const manager = JSON.parse(
+          cli(
+            "member",
+            "create",
+            "--organization",
+            systemID,
+            "--name",
+            "Cutover administrator",
+          ),
+        );
+        const username = "cutover-admin";
+        const password = cli(
+          "member",
+          "set-password",
+          "--organization",
+          systemID,
+          "--member",
+          manager.id,
+          "--username",
+          username,
+        );
+        cli(
+          "administrator",
+          "grant",
+          "--organization",
+          systemID,
+          "--member",
+          manager.id,
+        );
+        const callback = spOrigin + "/management-callback";
+        const registration = JSON.parse(
+          cli(
+            "client",
+            "add",
+            "--directory",
+            installation,
+            "--name",
+            "Cutover management",
+            "--system",
+            "--management-access",
+            "--redirect",
+            callback,
+          ),
+        );
+        namedToken = await managementToken(
+          client(tls.cert),
+          issuer,
+          registration,
+          callback,
+          { organization: systemID, member: manager.id, username, password },
+        );
+        assert.deepEqual(await management(receiptRoute), legacyReceipt);
+        const newBody = {
+          idempotencyKey: randomUUID(),
+          name: "Keyed enrollment",
+          bindingId: randomUUID(),
+          authenticationFactorId: factorID,
+        };
+        const accepted = await management(enrollmentRoute, newBody);
+        assert.deepEqual(await management(enrollmentRoute, newBody), accepted);
+        assert.notEqual(accepted.memberId, legacyReceipt.memberId);
+        assert.notEqual(accepted.organizationId, legacyReceipt.organizationId);
         const alias = await browser(`${issuer}/login/example-team`);
         assert.equal(alias.status, 303);
         assert.equal(alias.headers.location, `/login/${organization.id}`);

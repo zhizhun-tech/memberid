@@ -9,6 +9,7 @@ import (
 )
 
 func TestManagementOperationMatrix(t *testing.T) {
+	factorID, _ := NewID(FactorKind)
 	organizationID, _ := NewID(OrganizationKind)
 	foreignOrganizationID, _ := NewID(OrganizationKind)
 	memberID, _ := NewID(MemberKind)
@@ -29,6 +30,7 @@ func TestManagementOperationMatrix(t *testing.T) {
 			{organizationOIDCClientResource, []string{targetOrganization, "example-client"}, base + "/oidcApplications/example-client", []string{"update", "status.update", "credential.rotate", "enablement.update", "signInPolicy.update"}, []string{"update", "status.update", "credential.rotate", "enablement.update", "signInPolicy.update"}, nil},
 			{oidcClientsResource, nil, "oidcApplications", []string{"create", "list"}, nil, nil},
 			{oidcClientResource, []string{"example-client"}, "oidcApplications/example-client", []string{"update", "status.update", "credential.rotate"}, nil, nil},
+			{factorResource, []string{factorID}, "authenticationFactors/" + factorID, []string{"get"}, nil, nil},
 			{organizationsResource, nil, "organizations", []string{"create", "list"}, nil, nil},
 			{organizationResource, []string{targetOrganization}, base, []string{"get", "update", "status.update"}, []string{"get", "update"}, nil},
 			{organizationSlugResource, []string{targetOrganization}, base + "/loginSlug", []string{"create", "update"}, []string{"create"}, nil},

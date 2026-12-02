@@ -20,8 +20,8 @@ import (
 
 func (s session) request(ctx context.Context, method, route string, body io.Reader, out io.Writer) error {
 	u, err := url.ParseRequestURI(route)
-	if err != nil || u.IsAbs() || u.Host != "" || !strings.HasPrefix(u.Path, "/api/") || path.Clean(u.Path) != u.Path || strings.Contains(u.Path, "\\") {
-		return errors.New("specify a management route beginning with /api/")
+	if err != nil || u.IsAbs() || u.Host != "" || (!strings.HasPrefix(u.Path, "/api/") && !strings.HasPrefix(u.Path, "/v1/")) || path.Clean(u.Path) != u.Path || strings.Contains(u.Path, "\\") {
+		return errors.New("specify a management route beginning with /api/ or /v1/")
 	}
 	if !origin(s.API) || s.AccessToken == "" || !s.ExpiresAt.After(time.Now()) {
 		return errors.New("management session is invalid or expired; sign in again")
@@ -63,7 +63,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 	}
 	args = f.Args()
 	if *file == "" || len(args) < 2 {
-		return errors.New("usage: memberid remote --session FILE <request METHOD /api/PATH | organization | member | administrator>")
+		return errors.New("usage: memberid remote --session FILE <request METHOD PATH | organization | member | administrator>")
 	}
 	var s session
 	if err := config.ReadJSON(*file, &s); err != nil {
@@ -71,7 +71,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer
 	}
 	if args[0] == "request" {
 		if len(args) != 3 {
-			return errors.New("usage: request METHOD /api/PATH (read JSON mutations from stdin)")
+			return errors.New("usage: request METHOD PATH (read JSON mutations from stdin)")
 		}
 		switch args[1] {
 		case "GET":

@@ -1,10 +1,11 @@
 package identity
 
+import "log/slog"
+
 type principalKind uint8
 
 const (
 	memberPrincipal principalKind = iota + 1
-	installationManagerPrincipal
 	operatorPrincipal
 	accountPrincipal
 	applicationPrincipal
@@ -46,12 +47,6 @@ func AccountPrincipal(sessionID, memberID, factorID, bindingID string) Principal
 	return Principal{kind: accountPrincipal, memberID: memberID, sessionID: sessionID, factorID: factorID, bindingID: bindingID}
 }
 
-// InstallationManagerPrincipal is used only after the private listener validates
-// its installation credential. It does not represent an end-user Member.
-func InstallationManagerPrincipal() Principal {
-	return Principal{kind: installationManagerPrincipal}
-}
-
 // OperatorPrincipal marks trusted in-process operator commands and provisioning.
 // HTTP callers cannot select this identity through a request field or token claim.
 func OperatorPrincipal() Principal {
@@ -70,7 +65,14 @@ func (principal Principal) management() bool {
 }
 
 func (principal Principal) installation() bool {
-	return principal.kind == installationManagerPrincipal || principal.kind == operatorPrincipal
+	return principal.kind == operatorPrincipal
+}
+
+// LogValue exposes only the actor identifier in structured logs. Grant, session,
+// binding, and token references remain internal to authorization.
+func (principal Principal) LogValue() slog.Value {
+	actor, _ := principal.auditID()
+	return slog.StringValue(actor)
 }
 
 func (principal Principal) auditID() (string, error) {
@@ -87,8 +89,6 @@ func (principal Principal) auditID() (string, error) {
 		if ValidID(principal.applicationID, ApplicationIdentityKind) && ValidUUID(principal.tokenID) {
 			return principal.applicationID, nil
 		}
-	case installationManagerPrincipal:
-		return "installation-manager", nil
 	case operatorPrincipal:
 		return "installation-operator", nil
 	}
