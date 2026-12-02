@@ -51,7 +51,7 @@ def integration_tests(paths, previous):
         selected.setdefault(directory, set()).update(names)
 
     if any(path.startswith(("internal/identity/", "internal/oidcprovider/", "internal/management/",
-                            "internal/console/")) and path.endswith(".go") for path in paths):
+                            "internal/console/", "internal/managementapi/")) and path.endswith(".go") for path in paths):
         for directory, names in ISOLATION.items():
             add(directory, names)
     if CLAIM_PATHS.intersection(paths):

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"mime"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -266,6 +267,9 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		metadata.ScopesSupported = append([]string{"openid", "profile", "email", "phone", organizationReadScope}, capabilities.EvidenceScopes...)
+		if capabilities.ManagementAccess && !slices.Contains(metadata.ScopesSupported, identity.ManagementScope) {
+			metadata.ScopesSupported = append(metadata.ScopesSupported, identity.ManagementScope)
+		}
 		if capabilities.Refresh {
 			metadata.ScopesSupported = append(metadata.ScopesSupported, "offline_access")
 			metadata.GrantTypesSupported = append(metadata.GrantTypesSupported, oidc.GrantTypeRefreshToken)

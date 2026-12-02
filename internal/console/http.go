@@ -5,8 +5,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"embed"
-	"encoding/json"
-	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -16,7 +14,7 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/consolestate"
 	"github.com/zhizhun-tech/memberid/internal/identity"
-	"github.com/zhizhun-tech/memberid/internal/management"
+	"github.com/zhizhun-tech/memberid/internal/managementapi"
 	"github.com/zitadel/oidc/v3/pkg/client/rp"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"golang.org/x/oauth2"
@@ -90,11 +88,11 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/api/") {
 		v, err := s.session(r)
 		if err != nil {
-			problem(w, 401, "sign_in_required")
+			managementapi.Problem(w, 401, "sign_in_required")
 			return
 		}
 		if r.Method != http.MethodGet && (r.Header.Get("Origin") != s.origin || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(v.csrf)) != 1) {
-			problem(w, 403, "invalid_csrf")
+			managementapi.Problem(w, 403, "invalid_csrf")
 			return
 		}
 		// Resolve supported API routes. Resource authorization is enforced by
@@ -128,12 +126,12 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 		returnTo = "/"
 	}
 	if err != nil || len(query["returnTo"]) > 1 || !validReturnTo(returnTo) {
-		problem(w, 400, "invalid_request")
+		managementapi.Problem(w, 400, "invalid_request")
 		return
 	}
 	address, err := s.beginLogin(w, r, consolestate.Login{ReturnTo: returnTo})
 	if err != nil {
-		problem(w, 503, "login_unavailable")
+		managementapi.Problem(w, 503, "login_unavailable")
 		return
 	}
 	http.Redirect(w, r, address, http.StatusSeeOther)
@@ -154,19 +152,19 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	for _, v := range q {
 		if len(v) != 1 {
-			problem(w, 400, "invalid_callback")
+			managementapi.Problem(w, 400, "invalid_callback")
 			return
 		}
 	}
 	state, browser := q.Get("state"), s.cookieValue(r, "login")
 	if len(state) != 43 || len(browser) != 43 {
-		problem(w, 400, "invalid_callback")
+		managementapi.Problem(w, 400, "invalid_callback")
 		return
 	}
 	login, err := s.sessions.ConsumeLogin(r.Context(), state, browser)
 	verifier, nonce, returnTo := login.Verifier, login.Nonce, login.ReturnTo
 	if err != nil {
-		problem(w, 400, "invalid_callback")
+		managementapi.Problem(w, 400, "invalid_callback")
 		return
 	}
 	s.cookie(w, "login", "", -1)
@@ -244,7 +242,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		if login.SwitchMemberID != "" {
 			loginFailure(w, r, returnTo, failure)
 		} else {
-			problem(w, 503, "login_unavailable")
+			managementapi.Problem(w, 503, "login_unavailable")
 		}
 		return
 	}
@@ -265,208 +263,9 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
 	v := r.Context().Value(sessionKey{}).(session)
 	if err := s.sessions.DeleteSession(r.Context(), v.secret); err != nil {
-		respond(w, nil, err)
+		managementapi.Respond(w, nil, err)
 		return
 	}
 	s.cookie(w, "session", "", -1)
-	respond(w, map[string]bool{"signedOut": true}, nil)
-}
-func (s *Service) organizations(w http.ResponseWriter, r *http.Request) {
-	v, e := s.management.Organizations(r.Context(), r.Context().Value(sessionKey{}).(session).principal(), r.URL.Query().Get("after"), 50)
-	respond(w, v, e)
-}
-func memberDirectoryFilter(q url.Values) identity.MemberDirectoryFilter {
-	return identity.MemberDirectoryFilter{
-		Query:         q.Get("q"),
-		Status:        q.Get("status"),
-		Administrator: q.Get("administrator"),
-	}
-}
-func (s *Service) allOrganizationMembers(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	page, err := s.management.MemberDirectory(r.Context(), r.Context().Value(sessionKey{}).(session).principal(), q.Get("after"), 50, memberDirectoryFilter(q))
-	respond(w, page, err)
-}
-func (s *Service) members(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	page, err := s.management.Members(r.Context(), r.Context().Value(sessionKey{}).(session).principal(), r.PathValue("organizationId"), q.Get("after"), 50, memberDirectoryFilter(q))
-	respond(w, page, err)
-}
-func (s *Service) member(w http.ResponseWriter, r *http.Request) {
-	detail, err := s.management.Member(r.Context(), r.Context().Value(sessionKey{}).(session).principal(), r.PathValue("organizationId"), r.PathValue("memberId"))
-	respond(w, detail, err)
-}
-func (s *Service) mutate(w http.ResponseWriter, r *http.Request) {
-	org, id := r.PathValue("organizationId"), r.PathValue("memberId")
-	var change identity.ManagementChange
-	// Distinct request shapes prevent silently ignored or privilege-bearing fields.
-	action := ""
-	switch {
-	case org == "":
-		var v struct {
-			Name *string `json:"name"`
-		}
-		if !management.DecodeRequest(w, r, &v) {
-			return
-		}
-		change.Name = v.Name
-		action = "organization.create"
-	case id != "":
-		var v identity.MemberChange
-		if !management.DecodeRequest(w, r, &v) {
-			return
-		}
-		change.DisplayName = v.DisplayName
-		change.ManualBlocked = v.ManualBlocked
-		action = "member.update"
-	case strings.HasSuffix(r.URL.Path, "/members"):
-		var v struct {
-			DisplayName *string `json:"displayName"`
-		}
-		if !management.DecodeRequest(w, r, &v) {
-			return
-		}
-		change.DisplayName = v.DisplayName
-		action = "member.create"
-	default:
-		var v identity.OrganizationChange
-		if !management.DecodeRequest(w, r, &v) {
-			return
-		}
-		change.Name = v.Name
-		change.Status = v.Status
-		action = "organization.update"
-	}
-	v, e := s.management.Manage(r.Context(), r.Context().Value(sessionKey{}).(session).principal(), action, org, id, change)
-	respond(w, v, e)
-}
-func (s *Service) changeOrganizationSlug(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		Expected *string `json:"expectedSlug"`
-		Slug     string  `json:"slug"`
-	}
-	if !management.DecodeRequest(w, r, &input) {
-		return
-	}
-	if input.Expected == nil {
-		problem(w, 400, "invalid_request")
-		return
-	}
-	err := s.management.ChangeOrganizationSlug(r.Context(), r.Context().Value(sessionKey{}).(session).principal(), r.PathValue("organizationId"), *input.Expected, input.Slug)
-	respond(w, map[string]string{"slug": identity.CanonicalLoginName(input.Slug)}, err)
-}
-
-func (s *Service) administrator(w http.ResponseWriter, r *http.Request) {
-	var v struct {
-		Enabled *bool `json:"enabled"`
-	}
-	if !management.DecodeRequest(w, r, &v) {
-		return
-	}
-	if v.Enabled == nil {
-		problem(w, 400, "invalid_request")
-		return
-	}
-	e := s.management.SetAdministrator(r.Context(), r.Context().Value(sessionKey{}).(session).principal(), r.PathValue("organizationId"), r.PathValue("memberId"), *v.Enabled)
-	respond(w, map[string]bool{"enabled": *v.Enabled}, e)
-}
-func (s *Service) createMemberPassword(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		Username *string `json:"username"`
-	}
-	if !management.DecodeRequest(w, r, &input) {
-		return
-	}
-	if input.Username == nil {
-		problem(w, 400, "invalid_request")
-		return
-	}
-	s.generateMemberPassword(w, r, input.Username)
-}
-func (s *Service) resetMemberPassword(w http.ResponseWriter, r *http.Request) {
-	var input struct{}
-	if !management.DecodeRequest(w, r, &input) {
-		return
-	}
-	s.generateMemberPassword(w, r, nil)
-}
-func (s *Service) changeMemberLoginName(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		ExpectedUsername *string `json:"expectedUsername"`
-		Username         string  `json:"username"`
-	}
-	if !management.DecodeRequest(w, r, &input) {
-		return
-	}
-	if input.ExpectedUsername == nil || r.Method == http.MethodPatch && *input.ExpectedUsername == "" {
-		problem(w, 400, "invalid_request")
-		return
-	}
-	principal := r.Context().Value(sessionKey{}).(session).principal()
-	err := s.management.ChangeMemberLoginName(r.Context(), principal, r.PathValue("organizationId"), r.PathValue("memberId"), *input.ExpectedUsername, input.Username)
-	respond(w, map[string]string{"username": identity.CanonicalLoginName(input.Username)}, err)
-}
-func (s *Service) generateMemberPassword(w http.ResponseWriter, r *http.Request, username *string) {
-	value, err := s.management.GenerateMemberPassword(r.Context(), r.Context().Value(sessionKey{}).(session).principal(), r.PathValue("organizationId"), r.PathValue("memberId"), username)
-	respond(w, value, err)
-}
-func (s *Service) events(w http.ResponseWriter, r *http.Request) {
-	v := r.Context().Value(sessionKey{}).(session)
-	q := r.URL.Query()
-	org := q.Get("organizationId")
-	before := int64(0)
-	if q.Get("before") != "" {
-		v, e := strconv.ParseInt(q.Get("before"), 10, 64)
-		if e != nil || v <= 0 {
-			problem(w, 400, "invalid_request")
-			return
-		}
-		before = v
-	}
-	items, err := s.management.History(r.Context(), v.principal(), org, q.Get("memberId"), before)
-	respond(w, map[string]any{"items": items}, err)
-}
-
-func (s *Service) putMemberEmail(w http.ResponseWriter, r *http.Request) {
-	input, ok := management.DecodeMemberEmail(w, r)
-	if !ok {
-		return
-	}
-	value, err := s.management.PutMemberEmail(r.Context(), r.Context().Value(sessionKey{}).(session).principal(), r.PathValue("organizationId"), r.PathValue("memberId"), input)
-	respond(w, value, err)
-}
-
-func problem(w http.ResponseWriter, status int, code string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
-}
-func respond(w http.ResponseWriter, value any, err error) {
-	if err != nil {
-		switch {
-		case errors.Is(err, identity.ErrManagementSession):
-			problem(w, 401, "sign_in_required")
-		case errors.Is(err, identity.ErrForbidden), errors.Is(err, identity.ErrIneligible):
-			problem(w, 403, "forbidden")
-		case errors.Is(err, identity.ErrLastAdministrator):
-			problem(w, 409, "last_administrator")
-		case errors.Is(err, identity.ErrNotFound):
-			problem(w, 404, "not_found")
-		case errors.Is(err, identity.ErrProviderUnavailable):
-			problem(w, 503, "provider_unavailable")
-		case errors.Is(err, identity.ErrInvalid):
-			problem(w, 400, "invalid_request")
-		case errors.Is(err, identity.ErrPasswordUsernameTaken):
-			problem(w, 409, "username_taken")
-		case errors.Is(err, identity.ErrMemberEmailTaken):
-			problem(w, 409, "email_taken")
-		case errors.Is(err, identity.ErrConflict):
-			problem(w, 409, "conflict")
-		default:
-			problem(w, 500, "internal_error")
-		}
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(value)
+	managementapi.Respond(w, map[string]bool{"signedOut": true}, nil)
 }

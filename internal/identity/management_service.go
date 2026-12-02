@@ -5,8 +5,8 @@ import (
 	"time"
 )
 
-// ManagementService authorizes console operations using the signed-in Member's
-// current MemberID management role. The private integration API authenticates separately.
+// ManagementService authorizes shared management operations using the signed-in
+// Member's current management role.
 // It does not embed Store or expose raw queries, provider credentials or SQL.
 type ManagementService struct {
 	store                        *Store
@@ -30,4 +30,14 @@ func (service *ManagementService) SetAdministrator(ctx context.Context, principa
 		return ErrForbidden
 	}
 	return service.store.setAdministrator(ctx, principal, organizationID, memberID, enabled)
+}
+
+func (service *ManagementService) EnrollOrganization(ctx context.Context, principal Principal, input OrganizationEnrollment) (EnrollmentReceipt, error) {
+	return service.store.EnrollOrganization(ctx, principal, input)
+}
+func (service *ManagementService) Enrollment(ctx context.Context, principal Principal, organizationID string) (EnrollmentReceipt, error) {
+	if err := service.store.authorizeManagementRead(ctx, principal, organizationsResource.require(actionCreate)); err != nil {
+		return EnrollmentReceipt{}, err
+	}
+	return service.store.Enrollment(ctx, organizationID)
 }

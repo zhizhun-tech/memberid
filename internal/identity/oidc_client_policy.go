@@ -9,8 +9,12 @@ import (
 	"strings"
 )
 
+const ManagementScope = "memberid.management"
+const ManagementResourcePath = "/management"
+
 // OIDCClient is the protocol policy and credential verifier for one registered client.
 type OIDCClient struct {
+	ManagementAccess       bool     `json:"managementAccess,omitempty"`
 	ID                     string   `json:"client_id"`
 	SecretSHA256           string   `json:"secret_sha256"`
 	RedirectURIs           []string `json:"redirect_uris"`

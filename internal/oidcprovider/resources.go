@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 )
 
@@ -18,6 +19,11 @@ func requestedResources(ctx context.Context) []string {
 // resolving or fetching client-supplied resource indicators.
 func (c client) resourceScope(issuer, target string) string {
 	switch target {
+	case issuer + identity.ManagementResourcePath:
+		if c.registration.ManagementAccess {
+			return identity.ManagementScope
+		}
+		return ""
 	case issuer + currentOrganizationPath:
 		if c.registration.SubjectKind == "member" {
 			return organizationReadScope

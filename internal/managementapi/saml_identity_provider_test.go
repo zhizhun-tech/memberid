@@ -1,4 +1,4 @@
-package console
+package managementapi
 
 import (
 	"crypto/rand"

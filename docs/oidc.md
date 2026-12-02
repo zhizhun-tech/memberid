@@ -118,6 +118,8 @@ Discovery advertises `organization.read` for Member clients. When the client omi
 
 Send a bearer access token issued for this endpoint. Invalid, revoked or wrong-audience credentials receive HTTP 401. A valid credential for this audience without a Member's `organization.read` permission receives HTTP 403. The permission covers only this Member's organization ID and display name.
 
+Protected Member clients registered with `--system --management-access` can request `memberid.management` for the exact resource `ISSUER/management`. The [management API guide](management-api.md#signed-in-member-access) describes registration and credential use. Management role assignments remain private to MemberID.
+
 ## Request access tokens for separate APIs
 
 A client can use [RFC 8707 resource indicators](https://www.rfc-editor.org/rfc/rfc8707.html#section-2.1) to obtain separately targeted access tokens with one authorization. MemberID supports the issuer's current-organization endpoint with `organization.read`, and the client's exact registered evidence audience with its configured evidence scope. Include the matching scope for each requested API. Use the existing OIDC flow without resource indicators for UserInfo, including `profile`, `email` and `phone`.

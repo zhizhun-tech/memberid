@@ -46,7 +46,7 @@ func (store *Store) Enrollment(ctx context.Context, organizationID string) (Enro
 // EnrollOrganization records a privileged, atomic provisioning decision using an already verified phone factor.
 // An accepted replay returns its original receipt and never changes current identity or eligibility.
 func (store *Store) EnrollOrganization(ctx context.Context, principal Principal, input OrganizationEnrollment) (EnrollmentReceipt, error) {
-	if !principal.installation() {
+	if !principal.installation() && principal.kind != memberPrincipal {
 		return EnrollmentReceipt{}, ErrForbidden
 	}
 	var receipt EnrollmentReceipt
@@ -62,6 +62,9 @@ func (store *Store) EnrollOrganization(ctx context.Context, principal Principal,
 	fingerprint := sha256.Sum256(encoded)
 	err = pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "memberid:enrollment:"+input.IdempotencyKey); err != nil {
+			return err
+		}
+		if err := authorizeAll(ctx, tx, principal, organizationsResource.require(actionCreate)); err != nil {
 			return err
 		}
 		var accepted []byte
@@ -102,7 +105,10 @@ func (store *Store) EnrollOrganization(ctx context.Context, principal Principal,
 			return storageError(err)
 		}
 		receipt, err = readEnrollment(tx.QueryRow(ctx, "INSERT INTO organization_enrollments(organization_id,member_id,binding_id,authentication_factor_id,request_hash,created_at,idempotency_key) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING "+enrollmentColumns, organizationID, memberID, input.BindingID, input.FactorID, fingerprint[:], created, input.IdempotencyKey))
-		return err
+		if err != nil {
+			return err
+		}
+		return managementEvent(ctx, tx, principal, organizationID, memberID, "organization.enroll", map[string]bool{"enrolled": true}, nil)
 	})
 	return receipt, err
 }
