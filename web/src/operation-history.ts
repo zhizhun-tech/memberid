@@ -37,6 +37,13 @@ export function describeEvent(event: ManagementEvent) {
     typeof value === "boolean" ? (value ? "启用" : "停用") : undefined
   let label = action
   switch (action) {
+    case "database.initialize":
+      label = "初始化数据库"
+      if (typeof changes.schemaVersion === "number")
+        differences.push(`数据库版本 ${changes.schemaVersion}`)
+      if (typeof changes.rootProvisioned === "boolean")
+        differences.push(changes.rootProvisioned ? "已创建初始管理员" : "未创建初始管理员")
+      break
     case "organization.create":
       label = "创建组织"
       break
