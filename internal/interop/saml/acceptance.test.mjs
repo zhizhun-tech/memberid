@@ -1,4 +1,4 @@
-import { managementToken } from "../management-token.mjs";
+import { managementToken, signInTokens } from "../management-token.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import {
@@ -549,6 +549,7 @@ test(
       memberId = member.id,
       beforeConsent,
       scoped = false,
+      requirePassword = false,
     } = {}) {
       const start = await agent(`${spOrigin}/login`);
       assert.equal(start.status, 302);
@@ -582,7 +583,10 @@ test(
         assert.equal(chosen.status, 303, "consumer organization selected");
         page = await agent(new URL(chosen.headers.location, issuer));
       }
-      if (page.body.includes('name="password"')) {
+      const needsPassword = page.body.includes('name="password"');
+      if (requirePassword)
+        assert.ok(needsPassword, "restored browser must reauthenticate");
+      if (needsPassword) {
         page = await submit("password", { username, password: credential });
         assert.equal(page.status, 200, "password authentication");
       }
@@ -1647,13 +1651,77 @@ test(
         const jwks = JSON.parse(
           (await browser(`${issuer}/.well-known/jwks.json`)).body,
         );
-        const login = async () => {
-          assert.equal((await browser(acs, await responseForm())).status, 303);
-          const session = await browser(`${spOrigin}/session`);
+        const login = async ({ agent = browser, ...options } = {}) => {
+          assert.equal(
+            (await agent(acs, await responseForm({ agent, ...options })))
+              .status,
+            303,
+          );
+          const session = await agent(`${spOrigin}/session`);
           assert.equal(session.status, 200);
           return JSON.parse(session.body).nameID;
         };
-        const nameID = await login();
+        const backedUpBrowser = client(tls.cert);
+        const nameID = await login({ agent: backedUpBrowser });
+        const callback = spOrigin + "/oidc-callback";
+        const registration = JSON.parse(
+          cli(
+            "client",
+            "add",
+            "--directory",
+            installation,
+            "--name",
+            "Recovery sign-in",
+            "--owner-organization",
+            organization.id,
+            "--redirect",
+            callback,
+            "--refresh",
+          ),
+        );
+        const discovery = JSON.parse(
+          (await browser(issuer + "/.well-known/openid-configuration")).body,
+        );
+        const signIn = async () => {
+          const agent = client(tls.cert);
+          const tokens = await signInTokens(
+            agent,
+            issuer,
+            registration,
+            callback,
+            {
+              organization: organization.id,
+              member: member.id,
+              username: "saml-fixture",
+              password,
+            },
+            { scope: "openid offline_access" },
+          );
+          const info = await agent(discovery.userinfo_endpoint, undefined, {
+            Authorization: "Bearer " + tokens.access_token,
+          });
+          assert.equal(info.status, 200);
+          assert.equal(JSON.parse(info.body).sub, member.id);
+          assert.ok(tokens.refresh_token, "expected a refresh token");
+          return tokens.refresh_token;
+        };
+        const originalToken = await signIn();
+        const refresh = () =>
+          browser(
+            discovery.token_endpoint,
+            {
+              grant_type: "refresh_token",
+              refresh_token: originalToken,
+            },
+            {
+              Authorization:
+                "Basic " +
+                Buffer.from(
+                  registration.client_id + ":" + registration.client_secret,
+                ).toString("base64"),
+            },
+          );
+        const sourceSchema = pg("SELECT version FROM memberid_schema");
 
         // Quiesce the IdP and back up its database and protected files together.
         await stopProvider();
@@ -1675,6 +1743,12 @@ test(
         ]);
         await startProvider();
 
+        // Consume the exact credential on the source only after the backup captured it.
+        assert.equal(
+          (await refresh()).status,
+          200,
+          "source accepts the backed-up credential",
+        );
         const next = certificate("next-idp");
         writeFileSync(path.join(installation, "next-key.pem"), next.key, {
           mode: 0o600,
@@ -1869,13 +1943,39 @@ test(
           force: false,
         });
         env.MEMBERID_DATABASE_URL = `postgres://postgres@127.0.0.1:${databasePort}/restored?sslmode=disable`;
+        command("docker", [
+          "cp",
+          path.join(distribution, "docs", "recovery-sessions.sql"),
+          `${database}:/tmp/current-recovery.sql`,
+        ]);
+        command("docker", [
+          "exec",
+          database,
+          "psql",
+          "-U",
+          "postgres",
+          "-d",
+          "restored",
+          "-v",
+          "ON_ERROR_STOP=1",
+          "-f",
+          "/tmp/current-recovery.sql",
+        ]);
+        cli("database", "check");
         consumer = createConsumer(consumerOptions);
         await startProvider();
+        const rejected = await refresh();
+        assert.equal(rejected.status, 400);
+        assert.equal(JSON.parse(rejected.body).error, "invalid_grant");
+        await signIn();
         assert.equal(await fingerprint(), old.sha256);
         assert.equal(
-          await login(),
+          await login({ agent: backedUpBrowser, requirePassword: true }),
           nameID,
           "consistent restore preserves the established SP account",
+        );
+        t.diagnostic(
+          `Recovered schema ${sourceSchema}: old refresh token rejected, old browser login required a password, fresh OIDC and SAML sign-ins retained their accounts`,
         );
         assert.deepEqual(
           JSON.parse((await browser(`${issuer}/.well-known/jwks.json`)).body),

@@ -17,6 +17,11 @@ ISOLATION = {
 OPT_IN = {"TestConsoleBrowserFixture", "TestConsoleQueryProfile", "TestFeishuTopLevelBrowser"}
 CLAIM_PATHS = {"internal/oidcprovider/" + name + ".go" for name in ("http", "model", "storage", "refresh")}
 UPGRADE = re.compile(r"Test(?:DatabaseUpgrade|Schema[0-9]+Upgrade|InitializationRefuses)")
+DATABASE_INPUTS = (
+    "internal/identity/*database*", "internal/identity/migrations/*", "internal/identity/*.sql",
+    "internal/identity/testdata/*.sql", "internal/recovery/*", "cmd/memberid/database*",
+    "docs/recovery-sessions.sql", "scripts/test-integration.sh",
+)
 RELEASE_AUTOMATION = {
     "scripts/ci_image.py", "scripts/full_ci.py", "scripts/publish_release.py",
     "scripts/release_version.py", "scripts/test_release.py", "scripts/test_ci.py",
@@ -44,7 +49,7 @@ def package_tests(directory):
             yield from declarations(source)[0]
 
 
-def integration_tests(paths, previous):
+def integration_tests(paths, previous, database_changed):
     selected = {}
 
     def add(directory, names):
@@ -56,10 +61,7 @@ def integration_tests(paths, previous):
             add(directory, names)
     if CLAIM_PATHS.intersection(paths):
         add("internal/oidcprovider", ["TestMemberTokenOrganization"])
-    if any(any(fnmatch.fnmatchcase(path, pattern) for pattern in (
-            "internal/identity/*database*", "internal/identity/migrations/*", "internal/identity/*.sql",
-            "internal/identity/testdata/*.sql", "internal/recovery/*", "cmd/memberid/database*",
-            "docs/recovery-sessions.sql", "scripts/test-integration.sh")) for path in paths):
+    if database_changed:
         add("internal/identity", [name for name in package_tests("internal/identity") if UPGRADE.match(name)])
     if any(path.startswith("internal/testdb/") for path in paths):
         directories = {path.parent.as_posix() for root in ("cmd", "internal")
@@ -107,9 +109,15 @@ def select(paths, previous=None):
         else:
             product = True
     automation = any(path.startswith((".github/workflows/", "scripts/")) for path in paths)
-    tests = integration_tests(paths, previous)
+    database_changed = any(fnmatch.fnmatchcase(path, pattern) for path in paths for pattern in DATABASE_INPUTS)
+    recovery = database_changed or any(
+        path.startswith("internal/interop/saml/") or path in (
+            "internal/interop/management-token.mjs", "scripts/pr_checks.py", ".github/workflows/ci.yml",
+        ) for path in paths)
+    tests = integration_tests(paths, previous, database_changed)
     return {"code": str(product).lower(), "automation": str(automation).lower(),
-            "package": str(package or image).lower(), "image": str(image).lower(),
+            "package": str(package or image or recovery).lower(), "image": str(image).lower(),
+            "recovery": str(recovery).lower(),
             "integration": json.dumps(tests, separators=(",", ":")) if tests else ""}
 
 
