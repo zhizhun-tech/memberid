@@ -1,6 +1,6 @@
 # OpenID Connect web-client profile
 
-MemberID implements confidential web-client login using the maintained `github.com/zitadel/oidc/v3` provider. Register each application separately, use an exact redirect URI, and keep its secret on the application's backend. Browser-only public clients are not enabled in this profile.
+MemberID implements confidential web-client login using the maintained `github.com/zitadel/oidc/v3` provider. Register each application separately, use an exact redirect URI, and keep its secret on the application's backend. The [management CLI](administration.md#remote-management-cli) uses a separate operator-registered public native client. Its loopback callback follows [RFC 8252 section 7.3](https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3). Browser-only public clients are not enabled in this profile.
 
 For clients that redirect again after receiving the code, see [browser redirects during authorization](browser-authorization-redirects.md#from-a-registered-https-callback-to-a-desktop-application) for a registered HTTPS callback and a desktop loopback handoff.
 
@@ -19,7 +19,7 @@ Discover configuration at `ISSUER/.well-known/openid-configuration`.
 | Token revocation | `/oauth/revoke` |
 | RP-initiated logout | `/oauth/logout` |
 
-Authorization uses `response_type=code`, mandatory PKCE `S256`, and the `openid` scope. Token exchange, introspection, and revocation require a form-encoded POST body and `client_secret_basic`. Query-string credentials, body client secrets, and combined client-authentication methods are rejected. ID Tokens and JWT access tokens use RS256 and a public-key-derived `kid`. Discovery advertises only the enabled profile, including the `org_id` claim and the evidence scopes of enabled clients.
+Authorization uses `response_type=code`, mandatory PKCE `S256`, and the `openid` scope. Token exchange, introspection, and revocation require form-encoded POST bodies. Confidential clients authenticate with `client_secret_basic`. The protected management CLI exchanges its code with `client_id`, the original loopback callback and the PKCE verifier. Discovery advertises `none` for token endpoint authentication when an enabled CLI registration exists. Introspection and revocation require confidential client authentication. Query-string credentials, body client secrets, and combined client-authentication methods are rejected. ID Tokens and JWT access tokens use RS256 and a public-key-derived `kid`. Discovery advertises only the enabled profile, including the `org_id` claim and the evidence scopes of enabled clients.
 
 Authorization responses support `query` (the default) and `fragment`, as advertised in Discovery. `form_post` and other response modes are not enabled and receive `invalid_request` before login. Clients must select one of the advertised modes; successful responses and interaction errors use that selected mode.
 

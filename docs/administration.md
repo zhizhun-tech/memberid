@@ -4,11 +4,37 @@ A fresh installation creates an enabled system organization with a generated ID,
 
 An administrator is an explicitly assigned Member with at least one currently eligible authentication binding. Membership in the system organization alone grants no privileges. The [MemberID management roles](roles.md) apply only to the MemberID management service. A platform administrator can manage all organizations. An organization administrator manages their own organization. The identity store rechecks a Member administrator's current grant, SSO session, assignment, and eligibility when authorizing mutations.
 
-The [shared administration console](console.md) exposes individual administrator access; operator bootstrap remains available through the CLI. The private management API retains its independent installation-wide credential and does not accept Member actor impersonation.
+Administrators can use the [administration console](console.md) or the remote CLI with their individual Member identity. Both use the same management API operations.
+
+## Remote management CLI
+
+An installation operator runs this once in the protected deployment environment. Give administrators the returned public client ID, the issuer URL and the private management API origin.
+
+```sh
+memberid client add --directory INSTALLATION --management-cli --name 'Administrator workstations'
+```
+
+From a workstation with network access to both origins, choose a **new file in a directory accessible only to your OS account**. On Windows, restrict the directory ACL to your user. The session file contains a bearer token. Use a separate file for each installation or signed-in identity.
+
+```sh
+memberid remote login --issuer https://id.example.test --api https://management.example.test \
+  --client-id APP_ID --session SESSION_FILE
+memberid remote --session SESSION_FILE request GET /api/organizations
+memberid remote --session SESSION_FILE member create --organization ORGANIZATION_ID --name 'New member'
+memberid remote --session SESSION_FILE administrator grant --organization ORGANIZATION_ID --member MEMBER_ID
+```
+
+Open the printed URL in a browser **on the same workstation** and sign in as the intended Member. The CLI starts a temporary listener on a random IPv4 loopback port and uses Authorization Code with S256 PKCE. The protected public registration accepts the exact callback path on that loopback address. Only the port varies. The CLI sends no client secret and stores the access token only after the management API accepts it. The CLI prints the session expiry. Delete the session file when finished or expired. To sign in again, choose a new session file.
+
+The remote commands include `organization create`, `member create|block|unblock` and `administrator grant|revoke`. Use `remote --session SESSION_FILE request METHOD /api/PATH` for the other [documented management operations](management-operation-catalog.md), including directories, audit history, enrollment, providers and application registrations. Pass the JSON body on standard input for a mutation. For example, `memberid remote --session SESSION_FILE request POST /api/organization-enrollments < enrollment.json` submits a previously prepared enrollment request. Output is the API response. Handle retries according to the individual operation's receipt contract.
+
+The saved session selects the private API origin. The CLI checks HTTP errors, refuses redirects and performs no local fallback. An organization administrator can manage only their own organization. The server checks current assignments on each operation and records the same Member ID in history as the console.
+
+Use the protected deployment environment for installation configuration and keys, database initialization and upgrades, backup or recovery, protected client registration, initial administrator setup, and local recovery when no administrator can sign in. The existing operator subcommands use deployment authority. The `remote` commands require only the workstation session and network access.
 
 ## First-time setup
 
-Database initialization and recovery when no administrator can sign in require a trusted installation operator in the protected deployment environment. Use the administration console for routine Member management. The private management API currently uses an installation credential for its documented integration workflows.
+Database initialization and recovery when no administrator can sign in require a trusted installation operator in the protected deployment environment. Use the administration console or remote CLI for routine Member management.
 
 Successful initialization records one `database.initialize` event in the same transaction as the schema and system organization. Its organization ID identifies the system organization. The event records the schema version and whether the bootstrap Member was provisioned. If provisioned, the Member ID identifies the affected `root` account. The actor is always `installation-operator`. Correlate the event time with host access, deployment job, or privileged command logs to identify the person or job that ran the command. Rolled-back initialization and attempts against a populated database add no success event.
 

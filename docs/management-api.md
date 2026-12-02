@@ -4,6 +4,8 @@ The administration console and direct clients share the MemberID management serv
 
 ## Signed-in Member access
 
+Administrators on workstations can use the [remote CLI](administration.md#remote-management-cli) with a public CLI registration. Backend clients use the confidential client flow below.
+
 1. In the protected deployment environment, register a confidential Member client with `memberid client add --directory INSTALLATION --system --management-access --redirect https://admin-client.example.test/callback`. Deliver its generated client ID and secret to the client backend. The protected registration permits requesting management access. It assigns no management role.
 2. Start the [Authorization Code flow with S256 PKCE](oidc.md). Include the registered callback, state, nonce, `scope=openid memberid.management` and `resource=ISSUER/management`. Replace `ISSUER` with the exact configured issuer. The administrator signs in as a specific Member.
 3. At the discovered token endpoint, authenticate with `client_secret_basic` and exchange the code with the original callback and PKCE verifier. Send the **access token** in `Authorization: Bearer ACCESS_TOKEN` to the private management origin, for example `GET /api/organizations`. The resource identifier in the token names the API independently of its private network address. Protect network connections with HTTPS.

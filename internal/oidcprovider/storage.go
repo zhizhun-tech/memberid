@@ -24,7 +24,7 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 	if err != nil {
 		return nil, err
 	}
-	if !slices.Contains(registered.registration.RedirectURIs, input.RedirectURI) {
+	if !registered.permitsRedirect(input.RedirectURI) {
 		return nil, oidc.ErrInvalidRequest()
 	}
 	if input.ResponseMode != "" && input.ResponseMode != oidc.ResponseModeQuery && input.ResponseMode != oidc.ResponseModeFragment {
