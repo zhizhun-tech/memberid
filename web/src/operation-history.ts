@@ -47,6 +47,9 @@ export function describeEvent(event: ManagementEvent) {
     case "organization.create":
       label = "创建组织"
       break
+    case "organization.enroll":
+      label = "登记组织及首位成员"
+      break
     case "member.create":
       label = "创建成员"
       break

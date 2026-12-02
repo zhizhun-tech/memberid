@@ -23,7 +23,7 @@ func (actor ManagementActor) Principal() Principal {
 	return ManagementPrincipal(actor.MemberID, actor.GrantID)
 }
 
-// ManagementPrincipal retains references from an authenticated console session.
+// ManagementPrincipal retains references from a console session or verified management access token.
 // Construction grants no authority: operation services resolve current identity,
 // grant/session validity, and administrator assignments at their check point.
 func ManagementPrincipal(memberID, grantID string) Principal {

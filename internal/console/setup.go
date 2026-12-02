@@ -14,6 +14,7 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/consolestate"
 	"github.com/zhizhun-tech/memberid/internal/identity"
+	"github.com/zhizhun-tech/memberid/internal/managementapi"
 	"github.com/zitadel/oidc/v3/pkg/client/rp"
 	"golang.org/x/oauth2"
 )
@@ -61,37 +62,11 @@ func New(ctx context.Context, store *identity.Store, installation *config.Loaded
 	s.routes.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
 		v := r.Context().Value(sessionKey{}).(session)
 		actor, err := s.management.Actor(r.Context(), v.memberID, v.grantID)
-		respond(w, map[string]any{"actor": actor, "csrf": v.csrf}, err)
+		managementapi.Respond(w, map[string]any{"actor": actor, "csrf": v.csrf}, err)
 	})
-	s.routes.HandleFunc("GET /api/organizations", s.organizations)
-	s.routes.HandleFunc("POST /api/organizations", s.mutate)
-	s.routes.HandleFunc("GET /api/organizations/{organizationId}", func(w http.ResponseWriter, r *http.Request) {
-		v, e := s.management.Organization(r.Context(), r.Context().Value(sessionKey{}).(session).principal(), r.PathValue("organizationId"))
-		respond(w, v, e)
+	managementapi.Register(s.routes, s.management, installation, func(r *http.Request) identity.Principal {
+		return r.Context().Value(sessionKey{}).(session).principal()
 	})
-	s.routes.HandleFunc("PATCH /api/organizations/{organizationId}", s.mutate)
-	s.routes.HandleFunc("PUT /api/organizations/{organizationId}/login-slug", s.changeOrganizationSlug)
-	s.routes.HandleFunc("GET /api/members", s.allOrganizationMembers)
-	s.routes.HandleFunc("GET /api/organizations/{organizationId}/members", s.members)
-	s.routes.HandleFunc("POST /api/organizations/{organizationId}/members", s.mutate)
-	s.routes.HandleFunc("GET /api/organizations/{organizationId}/members/{memberId}", s.member)
-	s.routes.HandleFunc("GET /api/organizations/{organizationId}/members/{memberId}/grants", s.memberGrants)
-	s.routes.HandleFunc("PATCH /api/organizations/{organizationId}/members/{memberId}", s.mutate)
-	s.routes.HandleFunc("PUT /api/organizations/{organizationId}/members/{memberId}/email", s.putMemberEmail)
-	s.routes.HandleFunc("PUT /api/organizations/{organizationId}/members/{memberId}/administrator", s.administrator)
-	s.routes.HandleFunc("POST /api/organizations/{organizationId}/members/{memberId}/password", s.createMemberPassword)
-	s.routes.HandleFunc("PATCH /api/organizations/{organizationId}/members/{memberId}/password", s.changeMemberLoginName)
-	s.routes.HandleFunc("PUT /api/organizations/{organizationId}/members/{memberId}/login-name", s.changeMemberLoginName)
-	s.routes.HandleFunc("POST /api/organizations/{organizationId}/members/{memberId}/password/reset", s.resetMemberPassword)
-	s.routes.HandleFunc("GET /api/events", s.events)
-	s.routes.HandleFunc("GET /api/authentication-events", s.authenticationEvents)
-	s.routes.HandleFunc("GET /api/authentication-events/{eventId}", s.authenticationEvent)
-	s.routes.HandleFunc("GET /api/organizations/{organizationId}/authentication-events", s.authenticationEvents)
-	s.routes.HandleFunc("GET /api/organizations/{organizationId}/authentication-events/{eventId}", s.authenticationEvent)
-	s.registerProviderRoutes(installation)
-	s.registerSAMLRoutes()
-	s.registerSAMLIdentityProviderRoute(installation.Issuer)
-	s.registerOIDCApplicationRoutes(installation)
 	static, _ := fs.Sub(assets, "static")
 	registerPages(s.routes, static)
 	return s, nil

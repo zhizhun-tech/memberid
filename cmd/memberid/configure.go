@@ -115,6 +115,7 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 			flags.Var(&logouts, "post-logout-redirect", "exact post-logout URL")
 			flags.Var(&accountReturns, "account-return", "exact account-management return URL")
 			flags.StringVar(&client.SubjectKind, "subject", "member", "member, or explicitly authorized factor identity")
+			flags.BoolVar(&client.ManagementAccess, "management-access", false, "allow a protected Member client to request management API access")
 			flags.StringVar(&client.EvidenceScope, "evidence-scope", "", "custom scope releasing identity evidence")
 			flags.StringVar(&client.EvidenceAudience, "evidence-audience", "", "fixed resource audience for identity evidence")
 			flags.BoolVar(&client.Refresh, "refresh", false, "allow standard refresh grants")

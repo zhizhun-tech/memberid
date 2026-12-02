@@ -6,13 +6,14 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/consolestate"
 	"github.com/zhizhun-tech/memberid/internal/management"
+	"github.com/zhizhun-tech/memberid/internal/managementapi"
 	"golang.org/x/oauth2"
 )
 
 func (s *Service) identities(w http.ResponseWriter, r *http.Request) {
 	v := r.Context().Value(sessionKey{}).(session)
 	page, err := s.management.ConsoleIdentities(r.Context(), v.principal(), r.URL.Query().Get("after"), 50)
-	respond(w, page, err)
+	managementapi.Respond(w, page, err)
 }
 
 func (s *Service) switchIdentity(w http.ResponseWriter, r *http.Request) {
@@ -25,18 +26,18 @@ func (s *Service) switchIdentity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validReturnTo(input.ReturnTo) {
-		problem(w, 400, "invalid_request")
+		managementapi.Problem(w, 400, "invalid_request")
 		return
 	}
 	if err := s.management.CheckConsoleIdentity(r.Context(), v.principal(), input.MemberID, ""); err != nil {
-		respond(w, nil, err)
+		managementapi.Respond(w, nil, err)
 		return
 	}
 	login := consolestate.Login{ReturnTo: input.ReturnTo, SwitchMemberID: input.MemberID, SourceSessionHash: config.SecretHash(v.secret)}
 	address, err := s.beginLogin(w, r, login, oauth2.SetAuthURLParam("login_hint", input.MemberID), oauth2.SetAuthURLParam("prompt", "none"))
 	if err != nil {
-		problem(w, 503, "login_unavailable")
+		managementapi.Problem(w, 503, "login_unavailable")
 		return
 	}
-	respond(w, map[string]string{"authorizationUrl": address}, nil)
+	managementapi.Respond(w, map[string]string{"authorizationUrl": address}, nil)
 }

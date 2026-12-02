@@ -1,6 +1,6 @@
 # MemberID management roles
 
-The **MemberID management service** manages organizations, Members, identity providers, and application registrations. **MemberID management roles** determine which of these operations a Member can perform. The [administration console](console.md) is the user interface. Its same-origin `/api` checks the signed-in Member's authority. Trusted integrations use the separate [private management API](management-api.md) at `/v1` with an installation-wide credential.
+The **MemberID management service** manages organizations, Members, identity providers, and application registrations. **MemberID management roles** determine which of these operations a Member can perform. The [administration console](console.md) is the user interface. Its same-origin `/api` checks the signed-in Member's authority. Direct clients use the same operations with a [management access token](management-api.md#signed-in-member-access). The legacy `/v1` integration routes accept the installation credential.
 
 Applications and services registered with MemberID cannot learn from sign-in whether a Member is a platform administrator or an organization administrator. MemberID omits management roles from [OIDC ID Tokens, access tokens, and UserInfo](oidc.md) and from [SAML assertions](saml.md). Each application defines and enforces its own roles and permissions.
 

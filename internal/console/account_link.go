@@ -8,6 +8,7 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/consolestate"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zhizhun-tech/memberid/internal/management"
+	"github.com/zhizhun-tech/memberid/internal/managementapi"
 	"golang.org/x/oauth2"
 )
 
@@ -21,16 +22,16 @@ func (s *Service) beginAccountLink(w http.ResponseWriter, r *http.Request) {
 	v := r.Context().Value(sessionKey{}).(session)
 	actor, err := s.management.Actor(r.Context(), v.memberID, v.grantID)
 	if err != nil {
-		respond(w, nil, err)
+		managementapi.Respond(w, nil, err)
 		return
 	}
 	returnTo := "/organizations/" + actor.OrganizationID + "/members/" + actor.MemberID + "?accountLink=1"
 	address, err := s.beginLogin(w, r, consolestate.Login{ReturnTo: returnTo}, oauth2.SetAuthURLParam("login_hint", actor.MemberID), oauth2.SetAuthURLParam("prompt", "login"))
 	if err != nil {
-		problem(w, 503, "login_unavailable")
+		managementapi.Problem(w, 503, "login_unavailable")
 		return
 	}
-	respond(w, map[string]string{"authorizationUrl": address}, nil)
+	managementapi.Respond(w, map[string]string{"authorizationUrl": address}, nil)
 }
 
 func accountLinkMember(returnTo string) string {

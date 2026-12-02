@@ -1,4 +1,4 @@
-package console
+package managementapi
 
 import (
 	"context"
@@ -33,17 +33,17 @@ type samlPublicCertificate struct {
 	Status    string    `json:"status"`
 }
 
-func (s *Service) registerSAMLIdentityProviderRoute(issuer string) {
+func (s *operations) registerSAMLIdentityProviderRoute(issuer string) {
 	s.routes.HandleFunc("GET /api/organizations/{organizationId}/saml-identity-provider", func(w http.ResponseWriter, r *http.Request) {
-		principal := r.Context().Value(sessionKey{}).(session).principal()
+		principal := s.principal(r)
 		if _, err := s.management.Organization(r.Context(), principal, r.PathValue("organizationId")); err != nil {
-			respond(w, nil, err)
+			Respond(w, nil, err)
 			return
 		}
 		result := inspectSAMLIdentityProvider(r.Context(), issuer)
 		// Do not return a delayed read after the administrator loses access.
 		_, err := s.management.Organization(r.Context(), principal, r.PathValue("organizationId"))
-		respond(w, result, err)
+		Respond(w, result, err)
 	})
 }
 

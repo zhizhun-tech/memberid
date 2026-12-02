@@ -80,6 +80,9 @@ func (c client) RestrictAdditionalAccessTokenScopes() func([]string) []string {
 	return func(scopes []string) []string { return scopes }
 }
 func (c client) IsScopeAllowed(scope string) bool {
+	if scope == identity.ManagementScope && c.registration.ManagementAccess {
+		return true
+	}
 	if scope == organizationReadScope {
 		return c.registration.SubjectKind == "member"
 	}
@@ -87,6 +90,9 @@ func (c client) IsScopeAllowed(scope string) bool {
 }
 
 func (c client) accessAudiences(issuer string, scopes []string) ([]string, error) {
+	if c.registration.ManagementAccess && slices.Contains(scopes, identity.ManagementScope) {
+		return nil, oidc.ErrInvalidTarget().WithDescription("Request the management API resource explicitly")
+	}
 	userinfo := issuer + "/oauth/userinfo"
 	withEvidence := c.registration.EvidenceScope != "" && slices.Contains(scopes, c.registration.EvidenceScope)
 	if slices.Contains(scopes, organizationReadScope) {
@@ -257,6 +263,7 @@ func (s *storage) registeredClient(registration identity.OIDCClientRegistration,
 	if err != nil {
 		return client{}, oidc.ErrServerError()
 	}
+	registration.Client.ManagementAccess = registration.System && registration.Client.SubjectKind == "member" && registration.Client.ManagementAccess
 	localPolicy := !registration.System && registration.Client.SubjectKind == "member"
 	if registration.Published {
 		registration.Client.OrganizationID = ""

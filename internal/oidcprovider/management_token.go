@@ -1,0 +1,32 @@
+package oidcprovider
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/zhizhun-tech/memberid/internal/config"
+	"github.com/zhizhun-tech/memberid/internal/identity"
+	"github.com/zitadel/oidc/v3/pkg/op"
+)
+
+// ManagementTokenVerifier uses the issuer's public keys and live grant store.
+// It identifies a caller. The operation service resolves its current authority.
+func ManagementTokenVerifier(installation *config.Loaded, store *identity.Store) func(context.Context, string) (identity.Principal, error) {
+	storage := &storage{service: &Service{configuration: installation, store: store, now: time.Now}}
+	verifier := op.NewAccessTokenVerifier(installation.Issuer, &op.OpenIDKeySet{Storage: storage}, op.WithSupportedAccessTokenSigningAlgorithms("RS256"))
+	audience := []string{installation.Issuer + identity.ManagementResourcePath}
+	return func(ctx context.Context, token string) (identity.Principal, error) {
+		claims, err := op.VerifyAccessToken[*organizationAccessClaims](ctx, token, verifier)
+		if err != nil || claims.TokenUse != "access" || !validTokenID(claims.JWTID) || !slices.Equal(claims.Audience, audience) ||
+			!slices.Contains(claims.Scopes, identity.ManagementScope) || claims.NotBefore.AsTime().After(time.Now()) {
+			return identity.Principal{}, identity.ErrManagementSession
+		}
+		g, err := storage.accessGrant(ctx, claims.JWTID, claims.Subject)
+		if err != nil || !g.ExplicitResources || g.MemberID == "" || g.ClientID != claims.ClientID ||
+			!slices.Equal(g.Audience, audience) || !slices.Contains(g.Scopes, identity.ManagementScope) {
+			return identity.Principal{}, identity.ErrManagementSession
+		}
+		return identity.ManagementPrincipal(g.MemberID, g.ID), nil
+	}
+}

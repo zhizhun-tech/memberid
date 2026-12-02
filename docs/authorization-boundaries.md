@@ -7,8 +7,7 @@ roles](roles.md) and [management scopes and actions](management-permissions.md).
 The [operation catalog](management-operation-catalog.md) maps existing entry
 points to targets, required actions, role coverage, and authorization checkpoints.
 The [rollout status](management-operation-catalog.md#current-enforcement) records
-shared checks and separate installation/workflow contracts. Token contents and API credential
-contracts remain unchanged. The [OIDC profile](oidc.md), [console](console.md), and
+shared checks and separate installation/workflow contracts. The [OIDC profile](oidc.md), [console](console.md), and
 [private management API](management-api.md) describe the current interfaces.
 
 ## Token and service responsibilities
@@ -157,14 +156,12 @@ invariants.
 ## Current implementation and validation
 
 - OIDC ID Tokens and access tokens remain JWTs under the current profile;
-  Refresh Tokens remain opaque credentials. No claim, issuer, subject,
-  audience, or token-lifetime change is introduced here.
+  Refresh Tokens remain opaque credentials. A protected Member client can request the management API audience and scope. Management roles remain server-side.
 - Console handlers use `identity.ManagementService`, which exposes authorized
   Member operations without embedding the identity store or exposing raw SQL,
   unguarded reads, installation operations, or provider credentials. The console
   constructor wires the dependencies; handlers keep only this service and the
-  bounded login/session methods in `consolestate.Store`. Trusted CLI and private
-  management interfaces retain their separate installation entry contracts.
+  bounded login/session methods in `consolestate.Store`. The private listener uses the same operation handlers and management service for Member requests.
 - The console authenticates through OIDC and gives the browser an opaque
   server-side session cookie. Request entry resolves the cookie to Member/grant
   references. Resource services read current administrator assignments, identity
@@ -176,7 +173,7 @@ invariants.
   requires a valid local session, the configured Origin, and the session's CSRF
   token. It deletes only the session identified by the cookie, even after the
   Member loses administrator access.
-- The private management API retains its installation-wide credential and
+- The private listener authenticates `/api` with a dedicated Member access token. Its legacy `/v1` interface retains the installation-wide credential and
   `installation-manager` principal. Trusted operator entry points retain their
   separate access contract; they do not acquire MemberID management roles or begin accepting
   ordinary OIDC tokens through this design.
@@ -187,7 +184,7 @@ invariants.
   inheriting an administrator assignment. The account controller still checks
   cookie possession, five-minute authentication freshness at commit, request and
   client context, and fresh target proof. This is not a new credential or JWT claim.
-- Installation-only reads, receipt replay, enrollment, eligibility queries, system
+- Platform administrators can perform atomic organization enrollment and retrieve its receipt. Legacy integration reads, Member update receipts, eligibility queries, system
   admission and provider synchronization keep the explicit contracts recorded in
   the catalog. No job system, cancellation protocol, or external decision API is added.
 
