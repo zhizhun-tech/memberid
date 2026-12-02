@@ -46,6 +46,30 @@ func (store *Store) AuthorizeAccountView(ctx context.Context, principal Principa
 	return authorizeAll(ctx, store.pool, principal, memberResource.require(actionGet, organizationID, principal.memberID))
 }
 
+type AccountSessionMember struct {
+	MemberID, MemberName, OrganizationID, OrganizationName string
+}
+
+// OtherAccountSessionMembers names identities already used in the caller's
+// own live browser session. Remote session IDs cannot select this directory.
+func (store *Store) OtherAccountSessionMembers(ctx context.Context, principal Principal, organizationID string) ([]AccountSessionMember, error) {
+	if err := store.AuthorizeAccountView(ctx, principal, organizationID); err != nil {
+		return nil, err
+	}
+	rows, err := store.pool.Query(ctx, "SELECT m.id,m.display_name,o.id,o.name"+eligibleBindings+`
+		AND f.id=$1 AND m.id<>$2 AND EXISTS (
+			SELECT 1 FROM authentication_sessions s JOIN oidc_grants g ON g.session_id=s.id
+			WHERE s.id=$3 AND s.account_member_id=$2 AND s.revoked_at IS NULL
+			AND least(s.expires_at,s.absolute_expires_at)>clock_timestamp()
+			AND g.data->>'memberId'=m.id AND g.data->>'organizationId'=o.id
+			AND g.data->>'bindingId'=b.id::text)
+		ORDER BY o.name,m.display_name,m.id`, principal.factorID, principal.memberID, principal.sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[AccountSessionMember])
+}
+
 // AccountLoginName reads the name of the Member selected by the account session.
 func (store *Store) AccountLoginName(ctx context.Context, principal Principal, organizationID string) (string, error) {
 	if err := store.AuthorizeAccountView(ctx, principal, organizationID); err != nil {

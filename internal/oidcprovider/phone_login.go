@@ -19,7 +19,7 @@ func (service *Service) verifyPhoneLogin(w http.ResponseWriter, r *http.Request,
 	verified, err := service.phone.VerifyAndApply(r.Context(), request.ID, request.ChallengeID, code, func(tx pgx.Tx, verified identity.Verification) error {
 		completed.SessionID = id
 		var err error
-		expires, err = service.persistVerifiedSession(r.Context(), tx, &completed, verified, secret)
+		expires, err = service.persistVerifiedSession(r.Context(), tx, &completed, verified, "", secret)
 		return err
 	})
 	event := service.loginEvent(r.Context(), request)

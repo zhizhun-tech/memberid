@@ -395,7 +395,7 @@ rejected issuance, not evidence of reuse. No code, token, verifier, client secre
 or credential hash is copied into events.
 
 Explicit revocation producers cover the standard authenticated client revocation
-endpoint, browser logout, and the trusted `grant revoke` operator command.
+endpoint, browser logout, Member account actions and the trusted `grant revoke` operator command.
 Unknown/mismatched tokens and already-revoked targets do not invent another
 successful state change. Client revocation records the affected grant from the
 mutation result; if no target can be established after a database failure, its
@@ -411,6 +411,10 @@ excess committed effects increment the audit drop counter. Queue capacity and
 shutdown limits can cause additional loss. This bounds audit memory without
 limiting business revocation.
 
+Member account revocation records the authenticated Member as actor with trigger
+`memberRequest`. Ending an eligible sign-in records the session and the grants
+revoked by the same transaction. Revoking one app records only its grant.
+
 The operator command keeps its database-only configuration contract and labels
 its actor as installation operator authority, not an inferred human Member or OS
 username. Its dedicated writer attempts a drain for up to five seconds, preserving
@@ -419,7 +423,7 @@ events and performs no retention cleanup; configured service cleanup and query
 expiry policy remain authoritative. Repeated operator revocation preserves the
 original revocation timestamp and produces no additional state-change event.
 
-The fresh-install schema is version 41. Startup never migrates or resets existing
+The fresh-install schema is version 42. Startup never migrates or resets existing
 databases; [explicit forward upgrades](database-upgrades.md) start at schema 26.
 The new store intentionally has no foreign keys to transient
 sessions, flows, grants, or causal events. Events remain historical evidence after

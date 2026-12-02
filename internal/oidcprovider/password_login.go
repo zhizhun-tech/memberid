@@ -99,7 +99,7 @@ func (service *Service) verifyPasswordLogin(w http.ResponseWriter, r *http.Reque
 	err := service.store.VerifyPasswordAndApply(r.Context(), organizationID, username, password, func(tx pgx.Tx, verified identity.MemberAdmission) error {
 		admission = verified
 		var err error
-		expires, err = service.persistVerifiedSession(r.Context(), tx, &completed, verified.Verification, secret)
+		expires, err = service.persistVerifiedSession(r.Context(), tx, &completed, verified.Verification, verified.MemberID, secret)
 		return err
 	})
 	if err != nil {

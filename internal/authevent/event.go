@@ -61,7 +61,7 @@ func (event Event) valid() bool {
 	if !oneOf(event.ReasonCode, "", "invalidCredential", "expiredCredential", "invalidRequest", "sendRateLimited", "rateLimited", "providerUnavailable", "backendUnavailable", "commitUnconfirmed", "ineligible", "canceled") ||
 		!oneOf(event.Method, "", "sms", "dingtalk", "feishu", "pwd") ||
 		!oneOf(event.Purpose, "", "login", "accountLinking") ||
-		!oneOf(event.Trigger, "", "browserLogout", "clientRevocation", "operatorRequest", "replayDetection") ||
+		!oneOf(event.Trigger, "", "browserLogout", "clientRevocation", "operatorRequest", "memberRequest", "replayDetection") ||
 		!oneOf(event.Actor.Kind, "", "factor", "member", "client", "operator", "manager", "system") {
 		return false
 	}

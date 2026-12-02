@@ -51,8 +51,13 @@ func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, orga
 	browser := accountBrowser(r)
 	id := r.PostForm.Get("request")
 	if r.Method == http.MethodGet {
-		id = fmt.Sprintf("direct.%d.%s", service.now().Add(10*time.Minute).Unix(), newID())
+		prefix := "direct."
+		if r.URL.Query().Get("reauth") == "1" {
+			prefix += "fresh."
+		}
+		id = fmt.Sprintf("%s%d.%s", prefix, service.now().Add(10*time.Minute).Unix(), newID())
 	}
+	payload, fresh := strings.CutPrefix(strings.TrimPrefix(id, "direct."), "fresh.")
 	// Bind the unpersisted form to its browser, organization page and deadline.
 	mac := hmac.New(sha256.New, []byte(service.configuration.Secrets.ProtocolKey))
 	fmt.Fprintf(mac, "memberid/direct-login\x00%s\x00%s\x00%s\x00%s", service.configuration.Issuer, browser, organizationID, id)
@@ -72,13 +77,13 @@ func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, orga
 	}
 	policy := directLoginPolicy(organizationID)
 	if r.Method == http.MethodGet {
-		if organizationID != "" {
+		if organizationID != "" && !fresh {
 			service.loadSession(r, request)
 		}
 		service.renderLogin(w, r, request, policy, "")
 		return
 	}
-	deadline, transactionID, ok := strings.Cut(strings.TrimPrefix(id, "direct."), ".")
+	deadline, transactionID, ok := strings.Cut(payload, ".")
 	expires, err := strconv.ParseInt(deadline, 10, 64)
 	if !ok || err != nil || !service.now().Before(time.Unix(expires, 0)) {
 		http.Error(w, "Login form expired. Reload the page to continue.", http.StatusBadRequest)
@@ -95,13 +100,17 @@ func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, orga
 			return
 		}
 		if action == "choose-organization" {
-			http.Redirect(w, r, "/login/"+selected, http.StatusSeeOther)
+			path := "/login/" + selected
+			if fresh {
+				path += "?reauth=1"
+			}
+			http.Redirect(w, r, path, http.StatusSeeOther)
 			return
 		}
 	}
 	switch action {
 	case "continue":
-		if !service.loadSession(r, request) {
+		if fresh || !service.loadSession(r, request) {
 			service.renderLogin(w, r, request, policy, "Sign in again to continue.")
 			return
 		}

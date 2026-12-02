@@ -2,6 +2,16 @@
 
 MemberID hosts self-service pages for linking a freshly verified phone, DingTalk, or Feishu identity to an existing Member. It uses MemberID's own browser session and current binding eligibility. It needs no application-specific roles, management API credential, or special identity-evidence scope. This is account functionality, not an alternative login, token, or refresh protocol.
 
+## My sign-ins
+
+Open **My sign-ins** on the personal account page to see this Member’s app grants grouped by sign-in time. The page marks the current browser. An expired browser sign-in stays visible while one of its grants has an unused refresh token within its renewal period.
+
+The page and its action receipts identify the organization and Member by name and ID. A receipt says whether this browser stayed signed in. Other Members are named only when the caller holds the original live browser session, that session actually granted access for those Members, and their original bindings are still eligible. Remote sessions do not disclose other identities or applications.
+
+Managing sign-ins requires a fresh authentication within five minutes for this Member in their organization. **End this sign-in** ends the selected browser session and all its OIDC grants atomically. **Revoke this app grant** stops renewal for one grant. Other devices keep their own sessions. Apps manage their local sessions, and services validating issued access tokens offline may accept them until expiry.
+
+One SSO session can hold grants for independent Members or a factor-only application. In those cases the page shows only the selected Member’s grants and offers individual revocation. Schema 41 and earlier did not record the originating Member. After upgrading, authenticate again to use this view. Historical grants remain individually manageable; an expired historical session can also be ended when all its grants belong to this Member. Existing sessions with no recorded Member or Member grant cannot be attributed to an account.
+
 ## Choose a login username
 
 At `/account?memberId=<member-id>` a Member authenticated within the last five minutes can set their own first local username. The name is unique within the selected organization and is displayed in lowercase. The form is bound to the selected Member, source binding, browser and session. Concurrent first assignments share the same reservation as administrator provisioning.
@@ -62,7 +72,7 @@ The Member's identifier and locally managed display name remain unchanged. The s
 
 Successful linking adds the verified factor binding to the selected Member. It does not change the source session, create an OIDC grant, reset authentication time, extend deadlines, or replace the current browser cookie. Existing grants retain their original factor provenance and limits; subsequent eligibility checks observe the new binding and applicable directory evidence. A later standard login with the linked factor resolves to the same Member subject in that organization. The result page offers the registered return link, or tells the user they can close the page when no client destination was supplied.
 
-The fresh-install schema is version 41. Databases with another schema version are rejected without automatic migration or reset. Existing login sessions and grants retain their normal lifetimes within a compatible installation. Account requests become eligible for cleanup after five minutes. The running authentication process removes them during normal expiry cleanup; removing an expired session also removes its account requests. No upstream authorization code or provider token is stored in these requests.
+The fresh-install schema is version 42. Databases with another schema version are rejected without automatic migration or reset. Existing login sessions and grants retain their normal lifetimes within a compatible installation. Account requests become eligible for cleanup after five minutes. The running authentication process removes them during normal expiry cleanup; removing an expired session also removes its account requests. No upstream authorization code or provider token is stored in these requests.
 
 ## Validation boundary
 

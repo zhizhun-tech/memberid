@@ -1,0 +1,235 @@
+package oidcprovider
+
+import (
+	_ "embed"
+	"errors"
+	"html/template"
+	"net/http"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/zhizhun-tech/memberid/internal/authevent"
+	"github.com/zhizhun-tech/memberid/internal/config"
+	"github.com/zhizhun-tech/memberid/internal/identity"
+)
+
+const signInsPath = "/account/sign-ins"
+
+//go:embed account_sign_ins.html
+var signInsHTML string
+var signInsPage = template.Must(template.New("sign-ins").Parse(signInsHTML))
+
+type signInGrant struct{ ID, Name string }
+type memberSignIn struct {
+	ID, Time                 string
+	Current, Expired, CanEnd bool
+	Apps                     []signInGrant
+}
+type signInsView struct {
+	MemberID, Name, OrgID, OrgName, CSRF, Nonce, Login string
+	Result                                             string
+	EndedCurrent                                       bool
+	RemoteGrant                                        bool
+	Sessions                                           []memberSignIn
+	OtherMembers                                       []identity.AccountSessionMember
+}
+
+// A factor-level or another Member's grant prevents account-wide revocation
+// of the underlying SSO session. Older sessions have no recorded origin. Once
+// their browser cookie expires, exclusively owned grants prove what remains.
+const memberCanEndSession = `(s.account_member_id=$1 OR
+	(s.account_member_id IS NULL AND s.expires_at<=$3 AND EXISTS
+	(SELECT 1 FROM oidc_grants g WHERE g.session_id=s.id AND g.data->>'memberId'=$1 AND g.data->>'organizationId'=$2)))
+	AND NOT EXISTS (SELECT 1 FROM oidc_grants g WHERE g.session_id=s.id
+	AND (g.data->>'memberId' IS DISTINCT FROM $1 OR g.data->>'organizationId' IS DISTINCT FROM $2))`
+
+func (service *Service) memberSignIns(r *http.Request, member identity.Member, current string) ([]memberSignIn, error) {
+	const query = `WITH owned AS (
+		SELECT id FROM authentication_sessions WHERE account_member_id=$1
+		UNION SELECT session_id FROM oidc_grants WHERE data->>'memberId'=$1 AND data->>'organizationId'=$2
+	)
+	SELECT s.id,(s.verification->>'authenticatedAt')::timestamptz,s.expires_at<=$3,
+		coalesce((` + memberCanEndSession + `),false),g.id,coalesce(c.display_name,nullif(g.data->>'clientName',''),g.client_id)
+	FROM owned JOIN authentication_sessions s ON s.id=owned.id
+	LEFT JOIN oidc_grants g ON g.session_id=s.id AND g.data->>'memberId'=$1 AND g.data->>'organizationId'=$2
+		AND g.revoked_at IS NULL AND least(g.expires_at,g.absolute_expires_at)>$3
+		AND (s.expires_at>$3 OR EXISTS (SELECT 1 FROM oidc_refresh_tokens t WHERE t.grant_id=g.id AND t.consumed_at IS NULL))
+	LEFT JOIN oidc_clients c ON c.client_id=g.client_id
+	WHERE s.revoked_at IS NULL AND s.absolute_expires_at>$3 AND ((s.account_member_id=$1 AND s.expires_at>$3) OR g.id IS NOT NULL)
+	ORDER BY (s.id=$4) DESC,2 DESC,s.id,6,g.id`
+	rows, err := service.store.Database().Query(r.Context(), query, member.ID, member.OrganizationID, service.now(), current)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var sessions []memberSignIn
+	for rows.Next() {
+		var item memberSignIn
+		var at time.Time
+		var appID, name *string
+		if err := rows.Scan(&item.ID, &at, &item.Expired, &item.CanEnd, &appID, &name); err != nil {
+			return nil, err
+		}
+		if len(sessions) == 0 || sessions[len(sessions)-1].ID != item.ID {
+			item.Time, item.Current = at.UTC().Format("2006-01-02 15:04:05 UTC"), item.ID == current
+			sessions = append(sessions, item)
+		}
+		if appID != nil {
+			last := &sessions[len(sessions)-1]
+			last.Apps = append(last.Apps, signInGrant{*appID, *name})
+		}
+	}
+	return sessions, rows.Err()
+}
+
+func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
+	fields := []string{"memberId"}
+	switch r.Method {
+	case http.MethodGet:
+	case http.MethodPost:
+		fields = append(fields, "csrf", "sessionId", "grantId")
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, "Method not allowed", 405)
+		return
+	}
+	id := r.Form.Get("memberId")
+	if !identity.ValidID(id, identity.MemberKind) || !accountFields(r, fields...) || r.Method == http.MethodPost && r.URL.RawQuery != "" {
+		http.Error(w, "Invalid account request", 400)
+		return
+	}
+	view := signInsView{Nonce: config.RandomSecret(), MemberID: id}
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+view.Nonce+"'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+	session, err := service.accountSession(r, service.store.Database(), false)
+	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, identity.ErrIneligible) || err == nil && session.memberID != id {
+		view.Login = "/login?reauth=1"
+		writeHTMLPageStatus(w, signInsPage, view, 401)
+		return
+	}
+	if err != nil {
+		http.Error(w, "Sign-ins temporarily unavailable", 503)
+		return
+	}
+	member, binding, err := service.accountMember(r, session, id)
+	if err != nil {
+		http.Error(w, "Member identity unavailable", 403)
+		return
+	}
+	if !service.freshAccountSession(session) {
+		view.Login = "/login/" + member.OrganizationID + "?reauth=1"
+		writeHTMLPageStatus(w, signInsPage, view, 401)
+		return
+	}
+	org, err := service.store.Organization(r.Context(), member.OrganizationID)
+	if err != nil {
+		http.Error(w, "Sign-ins temporarily unavailable", 503)
+		return
+	}
+	view.Name, view.OrgID, view.OrgName = member.DisplayName, org.ID, org.Name
+	principal := identity.AccountPrincipal(session.id, member.ID, session.verified.Factor.ID, binding)
+	view.OtherMembers, err = service.store.OtherAccountSessionMembers(r.Context(), principal, org.ID)
+	if err != nil {
+		http.Error(w, "Sign-ins temporarily unavailable", 503)
+		return
+	}
+	view.CSRF = service.accountCSRF("account-sign-ins", r, session, id, binding)
+	if r.Method == http.MethodGet {
+		view.Sessions, err = service.memberSignIns(r, member, session.id)
+		if err != nil {
+			http.Error(w, "Sign-ins temporarily unavailable", 503)
+			return
+		}
+		writeHTMLPage(w, signInsPage, view)
+		return
+	}
+	if !validLoginSubmission(r, service.configuration.Issuer, view.CSRF) {
+		http.Error(w, "Invalid account submission", 403)
+		return
+	}
+	target, grantID := r.PostForm.Get("sessionId"), r.PostForm.Get("grantId")
+	if !validTokenID(target) || r.PostForm.Has("grantId") && !validTokenID(grantID) {
+		http.Error(w, "Invalid sign-in or grant", 400)
+		return
+	}
+	appName, err := service.revokeAccountSignIn(r, member, binding, session, target, grantID)
+	switch {
+	case errors.Is(err, identity.ErrForbidden), errors.Is(err, identity.ErrIneligible), errors.Is(err, identity.ErrNotFound), errors.Is(err, pgx.ErrNoRows):
+		http.Error(w, "Sign-in or grant unavailable. Reopen My sign-ins.", 403)
+	case err != nil:
+		http.Error(w, "Sign-ins temporarily unavailable", 503)
+	default:
+		if grantID != "" {
+			view.Result = "Revoked the app grant for " + appName + ". Other grants are unaffected."
+			view.RemoteGrant = target != session.id
+		} else {
+			view.Result = "Ended the selected sign-in and its app grants."
+		}
+		view.EndedCurrent = target == session.id && grantID == ""
+		if view.EndedCurrent {
+			service.cookie(w, "session", "", -time.Second)
+			view.OtherMembers = nil
+		}
+		writeHTMLPage(w, signInsPage, view)
+	}
+}
+
+func (service *Service) revokeAccountSignIn(r *http.Request, member identity.Member, binding string, actor accountSession, target, grantID string) (string, error) {
+	ctx := r.Context()
+	var effects sessionGrantEffects
+	event := authevent.Event{EventID: authevent.NewID(), Type: "session.revoke", Trigger: "memberRequest", MemberID: member.ID, OrganizationID: member.OrganizationID,
+		Actor: authevent.Actor{Kind: "member", ID: member.ID}, RequestID: authevent.FromContext(ctx).RequestID, SessionID: target}
+	err := pgx.BeginFunc(ctx, service.store.Database(), func(tx pgx.Tx) error {
+		// Match issuance's session-before-grant order. Two devices ending one
+		// another's sign-ins take their session locks in the same order.
+		if _, err := tx.Exec(ctx, "SELECT id FROM authentication_sessions WHERE id IN ($1,$2) ORDER BY id FOR UPDATE", actor.id, target); err != nil {
+			return err
+		}
+		current, err := service.accountSession(r, tx, false)
+		if err != nil {
+			return err
+		}
+		if current.id != actor.id || current.memberID != member.ID || !service.freshAccountSession(current) {
+			return identity.ErrForbidden
+		}
+		if _, err := tx.Exec(ctx, "SELECT id FROM organizations WHERE id=$1 FOR SHARE", member.OrganizationID); err != nil {
+			return err
+		}
+		evidence, err := identity.MemberEvidence(ctx, tx, current.verified.Factor.ID, member.ID, member.OrganizationID)
+		if err != nil {
+			return err
+		}
+		if evidence != binding {
+			return identity.ErrForbidden
+		}
+		now := service.now()
+		if grantID != "" {
+			var data []byte
+			err := tx.QueryRow(ctx, `UPDATE oidc_grants SET revoked_at=$5 WHERE id=$1 AND session_id=$2
+				AND data->>'memberId'=$3 AND data->>'organizationId'=$4 AND revoked_at IS NULL RETURNING data`,
+				grantID, target, member.ID, member.OrganizationID, now).Scan(&data)
+			if err == nil {
+				event = revokedGrantEvent(ctx, grantID, data, event.Actor, event.Trigger)
+			}
+			return err
+		}
+		tag, err := tx.Exec(ctx, `UPDATE authentication_sessions s SET revoked_at=$3
+			WHERE s.id=$4 AND s.revoked_at IS NULL AND (`+memberCanEndSession+`)`, member.ID, member.OrganizationID, now, target)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return identity.ErrForbidden
+		}
+		return effects.revoke(ctx, tx, target, now, event)
+	})
+	if err == nil {
+		event.OccurredAt, event.Outcome = service.now().UTC(), "succeeded"
+		service.events.Offer(event)
+		effects.record(service.events, event.OccurredAt)
+	}
+	appName := event.ClientName
+	if appName == "" {
+		appName = event.ClientID
+	}
+	return appName, err
+}

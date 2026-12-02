@@ -53,10 +53,7 @@ func (service *Service) accountHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	principal := identity.AccountPrincipal(session.id, member.ID, session.verified.Factor.ID, binding)
-	// Bind the form to this browser, source session and selected organization identity.
-	mac := hmac.New(sha256.New, []byte(service.configuration.Secrets.ProtocolKey))
-	fmt.Fprintf(mac, "memberid/account-login-name\x00%s\x00%s\x00%s\x00%s\x00%s", service.configuration.Issuer, accountBrowser(r), session.id, member.ID, binding)
-	csrf := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	csrf := service.accountCSRF("account-login-name", r, session, member.ID, binding)
 	status, message := http.StatusOK, ""
 	if r.Method == http.MethodPost {
 		if !validLoginSubmission(r, service.configuration.Issuer, csrf) {
@@ -88,6 +85,12 @@ func (service *Service) accountHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	service.renderAccountHome(w, r, member, username, csrf, message, status)
+}
+
+func (service *Service) accountCSRF(purpose string, r *http.Request, session accountSession, memberID, binding string) string {
+	mac := hmac.New(sha256.New, []byte(service.configuration.Secrets.ProtocolKey))
+	fmt.Fprintf(mac, "memberid/%s\x00%s\x00%s\x00%s\x00%s\x00%s", purpose, service.configuration.Issuer, accountBrowser(r), session.id, memberID, binding)
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
 func (service *Service) renderAccountHome(w http.ResponseWriter, r *http.Request, member identity.Member, username, csrf, message string, status int) {
