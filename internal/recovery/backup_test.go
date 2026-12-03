@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -11,7 +12,8 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
-func TestRecoveryRejectsChangedMissingAndExtraFiles(t *testing.T) {
+func syntheticRecoverySet(t *testing.T) (string, Manifest) {
+	t.Helper()
 	dir := t.TempDir()
 	if err := config.Initialize(filepath.Join(dir, "installation"), "https://auth.example.test", false); err != nil {
 		t.Fatal(err)
@@ -25,6 +27,11 @@ func TestRecoveryRejectsChangedMissingAndExtraFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	manifest := Manifest{Version: 1, ID: "synthetic-recovery", SchemaVersion: identity.SchemaVersion, CreatedAt: time.Now().UTC(), Files: files}
+	return dir, manifest
+}
+
+func TestRecoveryRejectsChangedMissingAndExtraFiles(t *testing.T) {
+	dir, manifest := syntheticRecoverySet(t)
 	data, err := json.Marshal(manifest)
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +48,7 @@ func TestRecoveryRejectsChangedMissingAndExtraFiles(t *testing.T) {
 			var original []byte
 			switch change {
 			case "modified dump", "missing dump":
-				path = dump
+				path = filepath.Join(dir, "database.dump")
 			case "extra file":
 				path = filepath.Join(dir, "unexpected")
 			case "changed key":
@@ -71,6 +78,36 @@ func TestRecoveryRejectsChangedMissingAndExtraFiles(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// The known source versions in these fixtures are independent of the build's
+// migration target. Every case uses the same archived files and checksums.
+func TestRecoveryManifestSchemaPolicy(t *testing.T) {
+	dir, manifest := syntheticRecoverySet(t)
+	last, err := strconv.Atoi(supportedSchemas[len(supportedSchemas)-1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, version := range []int{42, 43, 25, last + 1} {
+		t.Run(strconv.Itoa(version), func(t *testing.T) {
+			manifest.SchemaVersion = version
+			data, err := json.Marshal(manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "manifest.json"), data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, receipt, err := Verify(dir)
+			if version == 42 || version == 43 {
+				if err != nil || receipt.ID != manifest.ID {
+					t.Fatalf("verified backup rejected: %v", err)
+				}
+			} else if err == nil || err.Error() != "unsupported recovery manifest" {
+				t.Fatalf("expected unsupported recovery manifest, got %v", err)
 			}
 		})
 	}

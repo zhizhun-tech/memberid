@@ -20,7 +20,7 @@ UPGRADE = re.compile(r"Test(?:DatabaseUpgrade|Schema[0-9]+Upgrade|Initialization
 DATABASE_INPUTS = (
     "internal/identity/*database*", "internal/identity/migrations/*", "internal/identity/*.sql",
     "internal/identity/testdata/*.sql", "internal/recovery/*", "cmd/memberid/database*",
-    "docs/recovery-sessions.sql", "scripts/test-integration.sh",
+    "docs/recovery-sessions.sql", "scripts/update_recovery_sql.py", "scripts/test-integration.sh",
 )
 RELEASE_AUTOMATION = {
     "scripts/ci_image.py", "scripts/full_ci.py", "scripts/publish_release.py",
@@ -63,6 +63,7 @@ def integration_tests(paths, previous, database_changed):
         add("internal/oidcprovider", ["TestMemberTokenOrganization"])
     if database_changed:
         add("internal/identity", [name for name in package_tests("internal/identity") if UPGRADE.match(name)])
+        add("internal/recovery", ["TestBackupCheckIndependentOfMigrationTarget"])
     if any(path.startswith("internal/testdb/") for path in paths):
         directories = {path.parent.as_posix() for root in ("cmd", "internal")
                        for path in Path(root).rglob("*_integration_test.go")}

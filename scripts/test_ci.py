@@ -16,6 +16,7 @@ class PRChecks(unittest.TestCase):
         self.assertEqual(select(["docs/releases.md", "web/src/app.tsx"])["code"], "true")
         recovery = json.loads(select(["docs/recovery-sessions.sql"])["integration"])
         self.assertIn("TestDatabaseUpgradeRecovery", recovery["internal/identity"])
+        self.assertIn("TestBackupCheckIndependentOfMigrationTarget", recovery["internal/recovery"])
         self.assertEqual(select(["web/package-lock.json"])["integration"], "")
         self.assertEqual(select(["scripts/publish_release.py"])["automation"], "true")
 
