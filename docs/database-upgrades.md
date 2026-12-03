@@ -142,6 +142,8 @@ memberid database check
 
 `backup-check` needs no database connection. It checks the manifest, exact file inventory/checksums and loadable configuration/key pairs, returning only the schema and recovery receipt. Keep that receipt with the deployment record. After upgrade, start the new executable with the unchanged installation and database, verify OIDC and SAML login, and then reopen traffic.
 
+Backup checks and offline cleanup accept the source versions declared in `internal/recovery/schemas.txt`. Recovery support changes when a source version is admitted to that list. Unknown source versions are rejected before cleanup. Restore with the executable, configuration and keys matching the backup.
+
 ## Recover an unusable deployment
 
 Recovery returns to the backup point. It does not preserve writes made after the backup and is not a reverse migration. Keep the upgraded database and failed deployment intact for investigation. Use new empty database and protected directory destinations; never restore over the source.
@@ -172,9 +174,13 @@ Schema 32 consumes pending application requests and revokes existing OIDC grants
 
 ## Validation
 
+On 2026-12-03 a Windows amd64 comparison reused a single populated schema 42 recovery set from a 42-to-43 upgrade on PostgreSQL 18.6. With the previous verifier, a migration target of 43 accepted the set and a target of 41 rejected it. With the independent recovery list, both targets accepted the same directory and returned the same backup ID and manifest hash. The archive was restored to a separate database, cleaned with the operator script and checked with the matching schema 42 executable. The seeded Member retained its ID.
+
 On 2026-12-03 the Windows amd64 schema 43 package restored its own PostgreSQL 18.6 backup and installation into separate destinations. Over HTTPS the same refresh token succeeded on the source after the backup and returned `invalid_grant` on the cleaned restore. The pre-backup browser had to authenticate again. Fresh OIDC and SAML sign-ins identified the original accounts.
 
 The required PR checks repeat this current-schema rehearsal for schema, migration and recovery changes. The test uses the recovery SQL shipped in the candidate package. Its result names the schema that was restored. A failed test or a missing completion result fails the check.
+
+When adding a source version, extend the recovery list and run `python3 scripts/update_recovery_sql.py` from the repository root to refresh the version guard in the standalone SQL file. Review any schema-specific cleanup and require the candidate's populated restore, credential rejection and fresh sign-in rehearsal before merging. The recovery tests check the SQL guard against the list.
 
 On 2026-12-02 a Windows amd64 rehearsal upgraded a populated schema 42 installation to 43 with PostgreSQL 18.6. The current executable verified the backup receipt and the upgraded database retained the seeded Member. After restoring to a separate database and installation and running the recovery SQL, the schema 42 executable verified the restored configuration and database. The Member ID, issuer and signing key ID matched the source.
 
