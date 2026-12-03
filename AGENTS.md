@@ -45,7 +45,7 @@ The repository is being bootstrapped. These guidelines define intended implement
 
 ## Coding Style and Documentation
 
-- Write documentation, code comments, commit messages, and pull request text in English. Localized UI and explicitly localized documentation use their target language.
+- Write documentation, code comments, commit messages, issue titles and bodies, and pull request text in English. Localized UI and explicitly localized documentation use their target language.
 - Follow the conventions and formatters of each language and package. Prefer clear domain names such as `organization` over project-defined abbreviations.
 - In Go, use `ID` for identifier initialisms, such as `OrganizationID`, and `id` for a standalone unexported identifier. Use explicit JSON tags for API names.
 - Use lowerCamelCase for project-defined HTTP/JSON fields, with `Id` suffixes such as `organizationId` and `memberId`. Preserve names required by OIDC, OAuth, and other external protocols, including `client_id`, `redirect_uri`, and `refresh_token`.
