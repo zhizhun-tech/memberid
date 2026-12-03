@@ -72,6 +72,10 @@ func initialize(ctx context.Context, databaseURL string, savePassword func(strin
 		if _, err = transaction.Exec(ctx, initialSchema); err != nil {
 			return err
 		}
+		var installedVersion int
+		if err := transaction.QueryRow(ctx, "SELECT version FROM memberid_schema").Scan(&installedVersion); err != nil {
+			return err
+		}
 		if _, err := transaction.Exec(ctx, installationIdentitySchema); err != nil {
 			return err
 		}
@@ -97,7 +101,7 @@ func initialize(ctx context.Context, databaseURL string, savePassword func(strin
 			rootID = member
 		}
 		return managementEvent(ctx, transaction, OperatorPrincipal(), org, rootID, "database.initialize",
-			map[string]any{"schemaVersion": SchemaVersion, "rootProvisioned": rootID != ""}, nil)
+			map[string]any{"schemaVersion": installedVersion, "rootProvisioned": rootID != ""}, nil)
 	})
 }
 

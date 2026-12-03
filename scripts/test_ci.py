@@ -15,6 +15,7 @@ class PRChecks(unittest.TestCase):
                           "image": "false", "recovery": "false", "integration": ""})
         self.assertEqual(select(["docs/releases.md", "web/src/app.tsx"])["code"], "true")
         recovery = json.loads(select(["docs/recovery-sessions.sql"])["integration"])
+        self.assertIn("TestDatabaseInitRecordsInstalledVersion", recovery["cmd/memberid"])
         self.assertIn("TestDatabaseUpgradeRecovery", recovery["internal/identity"])
         self.assertIn("TestBackupCheckIndependentOfMigrationTarget", recovery["internal/recovery"])
         self.assertEqual(select(["web/package-lock.json"])["integration"], "")
