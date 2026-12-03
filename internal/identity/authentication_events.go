@@ -79,17 +79,11 @@ func (filter AuthenticationEventFilter) validate() (from, to time.Time, cursor e
 	return from, to, cursor, nil
 }
 
-// Older OIDC events can use the current registry name when the protocol is
-// known. SMS and verification are shared with SAML, so establish OIDC from a
-// visible correlated grant before resolving their legacy client IDs.
+// OIDC and SAML identifiers can overlap. Use the current registration name
+// only when the event's own type or purpose identifies an OIDC client.
 const authenticationEventClientName = `COALESCE(NULLIF(e.data->>'clientName',''),(
  SELECT c.display_name FROM oidc_clients c WHERE c.client_id=e.client_id AND (
    e.event_type LIKE 'oidc.%' OR e.event_type='grant.revoke' OR e.data->>'purpose'='accountLinking'
-   OR (e.event_type IN ('sms.send','authentication.verify') AND e.interaction_id<>'' AND EXISTS(
-    SELECT 1 FROM authentication_events related
-    WHERE related.interaction_id=e.interaction_id AND related.client_id=e.client_id
-      AND related.event_type='oidc.grant.issue' AND ($1='' OR related.organization_id=$1) AND related.occurred_at>$2
-   ))
  )),'')`
 
 const authenticationEventColumns = `e.event_id,e.event_type,e.outcome,e.organization_id,e.member_id,e.client_id,e.interaction_id,e.request_id,e.occurred_at,e.recorded_at,e.data,` + authenticationEventClientName + `,

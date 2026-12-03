@@ -150,18 +150,21 @@ func TestAuthenticationEventClientNamesPreserveHistoryAndProtocol(t *testing.T) 
 		t.Fatal(err)
 	}
 	cases := []struct {
-		id, kind, interaction, name, expected string
+		id, kind, interaction, purpose, name, expected string
 	}{
-		{"old-grant", "oidc.grant.issue", "oidc-login", "", "Current OIDC name"},
-		{"old-verify", "authentication.verify", "oidc-login", "", "Current OIDC name"},
-		{"saml-assertion", "saml.assertion.issue", "saml-login", "", ""},
-		{"saml-verify", "authentication.verify", "saml-login", "", ""},
-		{"unattributed", "sms.send", "", "", ""},
-		{"named-grant", "oidc.grant.issue", "renamed-login", "Original OIDC name", "Original OIDC name"},
+		{"old-grant", "oidc.grant.issue", "oidc-login", "", "", "Current OIDC name"},
+		{"old-sms", "sms.send", "oidc-login", "login", "", ""},
+		{"old-verify", "authentication.verify", "oidc-login", "login", "", ""},
+		{"link-verify", "authentication.verify", "linking", "accountLinking", "", "Current OIDC name"},
+		{"saml-assertion", "saml.assertion.issue", "saml-login", "", "", ""},
+		{"saml-verify", "authentication.verify", "saml-login", "login", "", ""},
+		{"unattributed", "sms.send", "", "", "", ""},
+		{"named-grant", "oidc.grant.issue", "renamed-login", "", "Original OIDC name", "Original OIDC name"},
+		{"named-verify", "authentication.verify", "renamed-login", "login", "Original OIDC name", "Original OIDC name"},
 	}
 	for _, test := range cases {
 		_, err := store.pool.Exec(ctx, `INSERT INTO authentication_events(event_id,event_type,outcome,occurred_at,client_id,interaction_id,data)
- VALUES($1,$2,'succeeded',clock_timestamp(),$3,$4,jsonb_build_object('clientName',$5::text))`, test.id, test.kind, clientID, test.interaction, test.name)
+ VALUES($1,$2,'succeeded',clock_timestamp(),$3,$4,jsonb_build_object('purpose',$5::text,'clientName',$6::text))`, test.id, test.kind, clientID, test.interaction, test.purpose, test.name)
 		if err != nil {
 			t.Fatal(err)
 		}
