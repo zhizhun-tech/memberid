@@ -267,6 +267,64 @@ func TestSchema30UpgradePreservesOIDCRegistrations(t *testing.T) {
 	}
 }
 
+func TestSchema43UpgradePreservesApplicationTokenValidity(t *testing.T) {
+	ctx := t.Context()
+	dsn := baselineDatabase(t)
+	source := recoveryConnection(t, dsn)
+	prepared, err := syntheticBackup(ctx, "", 26)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pgx.BeginFunc(ctx, source, func(tx pgx.Tx) error {
+		return applyDatabaseMigrations(ctx, tx, 26, 43, prepared)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	clientID, err := NewID(ApplicationKind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identityID, err := NewID(ApplicationIdentityKind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.Exec(ctx, `INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id)
+ VALUES($1,'Upgrade worker',true,false,2,jsonb_build_object('client_id',$1::text,'clientCredentials',true,'subjectKind','member','organizationId',system_organization_id()),system_organization_id())`, clientID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.Exec(ctx, `INSERT INTO management_application_identities(id,organization_id,client_id,assigned,revision)
+ VALUES($1,system_organization_id(),$2,true,2)`, identityID, clientID); err != nil {
+		t.Fatal(err)
+	}
+	issue := func(clientRevision, identityRevision int) string {
+		t.Helper()
+		var id string
+		if err := source.QueryRow(ctx, `INSERT INTO management_application_tokens(id,identity_id,identity_revision,client_revision,expires_at)
+ VALUES(gen_random_uuid(),$1,$2,$3,now()+interval '10 minutes') RETURNING id`, identityID, identityRevision, clientRevision).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	current, staleClient, staleRole := issue(2, 2), issue(1, 2), issue(2, 1)
+	source.Close(ctx)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := store.VerifyApplicationToken(ctx, identityID, current, clientID); err != nil {
+		t.Fatal("previously valid token rejected after upgrade", err)
+	}
+	for _, token := range []string{staleClient, staleRole} {
+		if _, err := store.VerifyApplicationToken(ctx, identityID, token, clientID); !errors.Is(err, ErrManagementSession) {
+			t.Fatal("expected previously invalid token to stay invalid after upgrade", err)
+		}
+	}
+}
+
 func TestDatabaseUpgradeMaintenanceAndConcurrentAttempts(t *testing.T) {
 	dsn := baselineDatabase(t)
 	legacy, err := pgx.Connect(t.Context(), dsn)

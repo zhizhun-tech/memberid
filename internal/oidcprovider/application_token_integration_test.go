@@ -4,11 +4,13 @@ package oidcprovider
 
 import (
 	"encoding/base64"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zhizhun-tech/memberid/internal/managementapi"
@@ -75,6 +77,9 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 	defer api.Close()
 	change := func(access, org string, status int) {
 		t.Helper()
+		if expiry := int64(f.signedClaims(access)["exp"].(float64)); expiry <= time.Now().Unix() || expiry > time.Now().Add(10*time.Minute).Unix() {
+			t.Fatal("expected an unexpired application token with at most ten minutes remaining")
+		}
 		req, err := http.NewRequestWithContext(ctx, "POST", api.URL+"/api/organizations/"+org+"/members", strings.NewReader(`{"displayName":"Created by worker"}`))
 		if err != nil {
 			t.Fatal(err)
@@ -111,11 +116,13 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 	change(b, orgA, 403)
 	role(orgA, false, 200)
 	change(a, orgA, 401)
+	token(orgA, 400)
 	change(b, orgB, 200)
 	if role(orgA, true, 200) != aID {
 		t.Fatal("reassignment changed the stable subject")
 	}
 	change(a, orgA, 401)
+	change(token(orgA, 200), orgA, 200)
 	systemID := role(system, true, 200)
 	platform := token(system, 200)
 	change(platform, orgA, 200)
@@ -143,4 +150,70 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 		t.Fatal("revoked app token is active")
 	}
 	change(b, orgB, 401)
+
+	// Reuse the same two tokens across registration edits.
+	item := "/api/organizations/" + orgA + "/oidc-applications/" + clientID
+	revision := 1
+	edit := func(fields string) {
+		t.Helper()
+		consoleJSON(t, f, console, "PATCH", item, csrf, fmt.Sprintf(`{"expectedRevision":%d,%s}`, revision, fields), 200)
+		revision++
+	}
+	const renamed = `"displayName":"Renamed worker"`
+	const redirect = "https://worker.example.test/callback"
+	edit(fmt.Sprintf(`"displayName":"Shared worker","redirectUris":[%q]`, callback))
+	a, b = token(orgA, 200), token(orgB, 200)
+	checkBoth := func(status int) {
+		t.Helper()
+		change(a, orgA, status)
+		change(b, orgB, status)
+	}
+	checkBoth(200)
+	edit(fmt.Sprintf(`%s,"redirectUris":[%q]`, renamed, callback))
+	checkBoth(200)
+	oldURI, _ := f.authorization(clientID, "openid", nil)
+	f.status(oldURI, 302)
+	registration := fmt.Sprintf(`%s,"redirectUris":[%q]`, renamed, redirect)
+	edit(registration)
+	checkBoth(200)
+	oldURI, _ = f.authorization(clientID, "openid", nil)
+	f.status(oldURI, 400)
+	newURI, _ := f.authorization(clientID, "openid", url.Values{"redirect_uri": {redirect}})
+	f.status(newURI, 302)
+	if !strings.Contains(newURI.header.Get("Location"), "/login") {
+		t.Fatal("updated redirect URI did not reach login")
+	}
+
+	edit(registration + `,"audience":"ownerOnly"`)
+	change(a, orgA, 200)
+	change(b, orgB, 401)
+	token(orgB, 400)
+	edit(registration + `,"audience":"enrollable"`)
+	change(a, orgA, 200)
+	change(b, orgB, 401)
+	b = token(orgB, 200)
+
+	for _, transition := range []struct {
+		disable, enable string
+		denied          int
+	}{
+		{`"enabled":false`, `"enabled":true`, 401},
+		{registration + `,"clientCredentials":false`, registration + `,"clientCredentials":true`, 400},
+	} {
+		checkBoth(200)
+		edit(transition.disable)
+		checkBoth(401)
+		token(orgA, transition.denied)
+		token(orgB, transition.denied)
+		edit(transition.enable)
+		checkBoth(401)
+		a, b = token(orgA, 200), token(orgB, 200)
+	}
+	checkBoth(200)
+	rotated := consoleJSON(t, f, console, "POST", item+"/rotate-secret", csrf, fmt.Sprintf(`{"expectedRevision":%d}`, revision), 200)
+	checkBoth(401)
+	token(orgA, 401)
+	authorization = "Basic " + base64.StdEncoding.EncodeToString([]byte(clientID+":"+rotated["clientSecret"].(string)))
+	a, b = token(orgA, 200), token(orgB, 200)
+	checkBoth(200)
 }

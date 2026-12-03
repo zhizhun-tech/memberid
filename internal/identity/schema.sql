@@ -1,7 +1,7 @@
 CREATE TABLE memberid_schema (
-    version integer PRIMARY KEY CHECK (version = 43)
+    version integer PRIMARY KEY CHECK (version = 44)
 );
-INSERT INTO memberid_schema(version) VALUES (43);
+INSERT INTO memberid_schema(version) VALUES (44);
 
 CREATE TABLE database_upgrades (
     to_version integer PRIMARY KEY,
@@ -212,7 +212,6 @@ CREATE TABLE management_application_tokens (
     id uuid PRIMARY KEY,
     identity_id text COLLATE "C" NOT NULL REFERENCES management_application_identities(id),
     identity_revision bigint NOT NULL,
-    client_revision bigint NOT NULL,
     expires_at timestamptz NOT NULL
 );
 CREATE INDEX management_application_tokens_expiry ON management_application_tokens(expires_at);

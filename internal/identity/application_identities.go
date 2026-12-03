@@ -99,11 +99,11 @@ func (store *Store) AssignedApplicationIdentity(ctx context.Context, clientID, o
 	return value, storageError(err)
 }
 
-// IssueApplicationToken binds the token to the current assignment and client
-// revisions. A rotation or a revoke/regrant cannot revive an earlier token.
+// IssueApplicationToken checks the current credential and records the identity
+// revision in the same snapshot. Revocation advances that revision.
 func (store *Store) IssueApplicationToken(ctx context.Context, id, clientID, verifier, tokenID string, expiry time.Time) error {
-	tag, err := store.pool.Exec(ctx, `INSERT INTO management_application_tokens(id,identity_id,identity_revision,client_revision,expires_at)
- SELECT $1,i.id,i.revision,c.revision,$2`+activeApplicationIdentity+` AND i.id=$3 AND c.client_id=$4 AND c.registration->>'secret_sha256'=$5`, tokenID, expiry, id, clientID, verifier)
+	tag, err := store.pool.Exec(ctx, `INSERT INTO management_application_tokens(id,identity_id,identity_revision,expires_at)
+ SELECT $1,i.id,i.revision,$2`+activeApplicationIdentity+` AND i.id=$3 AND c.client_id=$4 AND c.registration->>'secret_sha256'=$5`, tokenID, expiry, id, clientID, verifier)
 	if err == nil && tag.RowsAffected() != 1 {
 		return ErrIneligible
 	}
@@ -120,7 +120,7 @@ func (p Principal) currentManagementActor(ctx context.Context, db queryer) (Mana
 	}
 	err := db.QueryRow(ctx, "SELECT i.organization_id,c.display_name,i.organization_id=system_organization_id()"+activeApplicationIdentity+`
  AND i.id=$1 AND i.client_id=$3 AND EXISTS(SELECT 1 FROM management_application_tokens t WHERE t.id=$2 AND t.identity_id=i.id
- AND t.identity_revision=i.revision AND t.client_revision=c.revision AND t.expires_at>clock_timestamp())`, p.applicationID, p.tokenID, p.clientID).Scan(&actor.OrganizationID, &actor.DisplayName, &actor.Platform)
+ AND t.identity_revision=i.revision AND t.expires_at>clock_timestamp())`, p.applicationID, p.tokenID, p.clientID).Scan(&actor.OrganizationID, &actor.DisplayName, &actor.Platform)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return actor, ErrManagementSession
 	}

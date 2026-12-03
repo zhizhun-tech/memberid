@@ -31,7 +31,16 @@ The self-contained [OpenAPI contract](management.openapi.json) describes the ver
    ```
 
 4. Present the returned access token to the private API in the Authorization header. Its subject is the acting organization's application identity. Each request resolves the token, current assignment, client and organization. The organization administrator role has the same routine resource permissions as a Member holding it. A platform application can perform platform operations. Assigning an application role requires a signed-in Member administrator. The assignment event identifies that Member and subsequent operations identify the application.
-5. Send `{"enabled":false}` to the same assignment path to revoke authority for one organization. Existing tokens there stop working immediately. Reassigning the role preserves the identity ID and requires a newly issued token. Other organizations' identities and assignments are independent. Changing a registration invalidates tokens bound to its previous revision. The issuing client can introspect and revoke its own tokens at the standard endpoints. Application access tokens expire within ten minutes.
+5. Send `{"enabled":false}` to the same assignment path to revoke authority for one organization. Its tokens stop working immediately, and issuance there requires a new role assignment. Reassigning the role preserves the identity ID and requires a fresh token. Other organizations keep their assignments and tokens.
+
+Application management access tokens expire within ten minutes. The issuing client can introspect and revoke its own tokens at the standard endpoints.
+
+| Registration change | Effect on application management tokens |
+| --- | --- |
+| Rename the application or edit login redirect URIs | Existing tokens keep their original expiry and permissions. New sign-in requests use the updated redirect URI list. |
+| Disable the application or turn off `client_credentials` | All outstanding tokens for this client are immediately invalid in every organization. Re-enabling the application and grant permits fresh issuance wherever the role is assigned. |
+| Rotate the client secret | All outstanding tokens for this client are immediately invalid. Only the new secret can obtain fresh tokens. |
+| Change the audience to owner-only | Tokens for external organizations are immediately invalid. Making the application enrollable again requires those callers to obtain fresh tokens. Owner-organization tokens retain their original expiry. |
 
 ## Run and authenticate
 

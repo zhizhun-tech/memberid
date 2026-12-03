@@ -33,6 +33,9 @@ func (service *ManagementService) changeOIDCSharing(ctx context.Context, princip
 }
 
 func withdrawExternalOrganizations(ctx context.Context, tx pgx.Tx, clientID, ownerID string) error {
+	if _, err := tx.Exec(ctx, "UPDATE management_application_identities SET revision=revision+1 WHERE client_id=$1 AND organization_id<>$2 AND assigned", clientID, ownerID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, "DELETE FROM oidc_application_enablements WHERE client_id=$1", clientID); err != nil {
 		return err
 	}
