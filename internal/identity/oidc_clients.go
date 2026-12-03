@@ -394,6 +394,11 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 				return err
 			}
 		}
+		if action == "credential.rotate" || (previous.Enabled && !registration.Enabled) || (previous.ClientCredentials && !registration.Client.ClientCredentials) {
+			if _, err := tx.Exec(ctx, "UPDATE management_application_identities SET revision=revision+1 WHERE client_id=$1 AND assigned", id); err != nil {
+				return err
+			}
+		}
 		registration.Revision++
 		if _, err := tx.Exec(ctx, "UPDATE oidc_clients SET display_name=$2,enabled=$3,revision=$4,registration=$5,published=$6 WHERE client_id=$1",
 			id, registration.DisplayName, registration.Enabled, registration.Revision, registration.Client, registration.Published); err != nil {
