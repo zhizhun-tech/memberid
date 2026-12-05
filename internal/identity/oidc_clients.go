@@ -169,7 +169,7 @@ func (service *ManagementService) OIDCApplications(ctx context.Context, principa
 	}
 }
 
-func (service *ManagementService) CreateOIDCApplication(ctx context.Context, principal Principal, ownerID string, application OIDCApplication, secretHash string, loopback bool) (OIDCApplication, error) {
+func (service *ManagementService) CreateOIDCApplication(ctx context.Context, principal Principal, ownerID string, application OIDCApplication, secretHash string, policy OIDCURLPolicy) (OIDCApplication, error) {
 	requirements := []authorization.Requirement{oidcClientsResource.require(actionCreate)}
 	if ownerID == "" {
 		ownerID = service.store.systemOrganizationID
@@ -195,14 +195,14 @@ func (service *ManagementService) CreateOIDCApplication(ctx context.Context, pri
 			return OIDCApplication{}, err
 		}
 	}
-	return service.store.createOIDCClient(ctx, principal, registration, loopback, requirements...)
+	return service.store.createOIDCClient(ctx, principal, registration, policy, requirements...)
 }
 
-func (store *Store) CreateOIDCClient(ctx context.Context, principal Principal, registration OIDCClientRegistration, loopback bool) (OIDCApplication, error) {
-	return store.createOIDCClient(ctx, principal, registration, loopback, oidcClientsResource.require(actionCreate))
+func (store *Store) CreateOIDCClient(ctx context.Context, principal Principal, registration OIDCClientRegistration, policy OIDCURLPolicy) (OIDCApplication, error) {
+	return store.createOIDCClient(ctx, principal, registration, policy, oidcClientsResource.require(actionCreate))
 }
 
-func (store *Store) createOIDCClient(ctx context.Context, principal Principal, registration OIDCClientRegistration, loopback bool, requirements ...authorization.Requirement) (OIDCApplication, error) {
+func (store *Store) createOIDCClient(ctx context.Context, principal Principal, registration OIDCClientRegistration, policy OIDCURLPolicy, requirements ...authorization.Requirement) (OIDCApplication, error) {
 	if registration.Client.ManagementAccess && (!registration.System || registration.Client.SubjectKind != "member" || principal.kind != operatorPrincipal) {
 		return OIDCApplication{}, ErrInvalid
 	}
@@ -217,7 +217,7 @@ func (store *Store) createOIDCClient(ctx context.Context, principal Principal, r
 	if registration.DisplayName == "" && principal.kind == operatorPrincipal {
 		registration.DisplayName = id
 	}
-	if !validText(registration.DisplayName, 128) || ValidateOIDCClients([]OIDCClient{registration.Client}, loopback) != nil {
+	if !validText(registration.DisplayName, 128) || ValidateOIDCClients([]OIDCClient{registration.Client}, policy) != nil {
 		return OIDCApplication{}, ErrInvalid
 	}
 	if registration.System && (registration.Client.ClientCredentials || principal.kind != operatorPrincipal || registration.OwnerOrganizationID != store.systemOrganizationID || registration.Client.SubjectKind != "member" || registration.Client.OrganizationID != "") {
@@ -274,7 +274,7 @@ type OIDCApplicationChange struct {
 	Enabled                *bool     `json:"enabled"`
 }
 
-func (service *ManagementService) UpdateOIDCApplication(ctx context.Context, principal Principal, ownerID, id string, change OIDCApplicationChange, loopback bool) (OIDCApplication, error) {
+func (service *ManagementService) UpdateOIDCApplication(ctx context.Context, principal Principal, ownerID, id string, change OIDCApplicationChange, policy OIDCURLPolicy) (OIDCApplication, error) {
 	action := actionUpdate
 	if change.Enabled != nil {
 		if change.ClientCredentials != nil || change.DisplayName != "" || change.Audience != nil || change.RedirectURIs != nil || change.PostLogoutRedirectURIs != nil || change.AccountReturnURIs != nil || change.Preauthorized != nil || change.EvidenceScope != nil || change.EvidenceAudience != nil || change.Refresh {
@@ -299,6 +299,7 @@ func (service *ManagementService) UpdateOIDCApplication(ctx context.Context, pri
 			}
 		}
 		client := &registration.Client
+		registeredRedirects := client.RedirectURIs
 		if change.ClientCredentials != nil {
 			client.ClientCredentials = *change.ClientCredentials
 		}
@@ -323,7 +324,7 @@ func (service *ManagementService) UpdateOIDCApplication(ctx context.Context, pri
 		if change.Preauthorized != nil {
 			client.Preauthorized = *change.Preauthorized
 		}
-		if ValidateOIDCClients([]OIDCClient{*client}, loopback) != nil {
+		if validateClients([]OIDCClient{*client}, policy, registeredRedirects, false) != nil {
 			return false, ErrInvalid
 		}
 		return revoke, nil

@@ -2,6 +2,8 @@
 
 MemberID implements confidential web-client login using the maintained `github.com/zitadel/oidc/v3` provider. Register each application separately, use an exact redirect URI, and keep its secret on the application's backend. The [management CLI](administration.md#remote-management-cli) uses a separate operator-registered public native client. Its loopback callback follows [RFC 8252 section 7.3](https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3). Browser-only public clients are not enabled in this profile.
 
+For an HTTPS issuer and a local HTTP web app, see [local HTTP login redirects](operations.md#local-http-login-redirects).
+
 For clients that redirect again after receiving the code, see [browser redirects during authorization](browser-authorization-redirects.md#from-a-registered-https-callback-to-a-desktop-application) for a registered HTTPS callback and a desktop loopback handoff.
 
 ## Endpoints and capabilities

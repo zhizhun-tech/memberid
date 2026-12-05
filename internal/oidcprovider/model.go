@@ -31,7 +31,6 @@ type client struct {
 	localPolicy  bool
 	displayName  string
 	revision     int64
-	loopback     bool
 }
 
 func (c client) GetID() string                    { return c.registration.ID }
@@ -82,7 +81,7 @@ func (c client) LoginURL(id string) string {
 }
 func (c client) AccessTokenType() op.AccessTokenType { return op.AccessTokenTypeJWT }
 func (c client) IDTokenLifetime() time.Duration      { return 5 * time.Minute }
-func (c client) DevMode() bool                       { return c.loopback }
+func (c client) DevMode() bool                       { return false }
 func (c client) RestrictAdditionalIdTokenScopes() func([]string) []string {
 	return func(scopes []string) []string {
 		// A refreshed ID Token retains core session claims even when access scopes narrow.
@@ -289,7 +288,7 @@ func (s *storage) registeredClient(registration identity.OIDCClientRegistration,
 	}
 	return client{
 		localPolicy: localPolicy, registration: registration.Client, displayName: registration.DisplayName,
-		revision: registration.Revision, loopback: s.service.configuration.AllowLoopbackHTTP,
+		revision: registration.Revision,
 	}, nil
 }
 

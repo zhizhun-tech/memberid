@@ -6,11 +6,13 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
 func TestInstallationDoesNotOverwrite(t *testing.T) {
 	directory := filepath.Join(t.TempDir(), "installation")
-	if err := Initialize(directory, "https://login.example.invalid", false); err != nil {
+	if err := Initialize(directory, "https://login.example.invalid", false, false); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err := Load(directory)
@@ -21,7 +23,7 @@ func TestInstallationDoesNotOverwrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Initialize(directory, "https://replacement.example.invalid", false); err == nil {
+	if err := Initialize(directory, "https://replacement.example.invalid", false, false); err == nil {
 		t.Fatal("overwrote existing installation")
 	}
 	after, err := os.ReadFile(filepath.Join(directory, "signing-key.pem"))
@@ -43,7 +45,7 @@ func TestInstallationDoesNotOverwrite(t *testing.T) {
 
 func TestClientPolicy(t *testing.T) {
 	client := Client{ID: "example", SubjectKind: "member", SecretSHA256: SecretHash(RandomSecret()), RedirectURIs: []string{"https://app.example.invalid/callback"}}
-	if err := ValidateClients([]Client{client}, false); err != nil {
+	if err := identity.ValidateOIDCClients([]Client{client}, identity.OIDCURLPolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {
@@ -70,36 +72,62 @@ func TestClientPolicy(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			copy := client
 			test.modify(&copy)
-			if ValidateClients([]Client{copy}, false) == nil {
+			if identity.ValidateOIDCClients([]Client{copy}, identity.OIDCURLPolicy{}) == nil {
 				t.Fatal("accepted invalid client policy")
 			}
 		})
 	}
-	if ValidateClients([]Client{client, client}, false) == nil {
+	if identity.ValidateOIDCClients([]Client{client, client}, identity.OIDCURLPolicy{}) == nil {
 		t.Fatal("accepted duplicate clients")
 	}
 	client.RedirectURIs = []string{"http://127.0.0.1:8080/callback"}
-	if err := ValidateClients([]Client{client}, true); err != nil {
+	if err := identity.ValidateOIDCClients([]Client{client}, identity.OIDCURLPolicy{AllowLoopbackHTTPRegistration: true}); err != nil {
 		t.Fatal(err)
 	}
 	client.SubjectKind = "factor"
 	client.EvidenceAudience = "https://api.example.invalid/identity"
 	for _, scope := range []string{"identity", "member:evidence", "member.evidence"} {
 		client.EvidenceScope = scope
-		if err := ValidateClients([]Client{client}, true); err != nil {
+		if err := identity.ValidateOIDCClients([]Client{client}, identity.OIDCURLPolicy{AllowLoopbackHTTPRegistration: true}); err != nil {
 			t.Fatalf("scope %q: %v", scope, err)
 		}
 	}
 	for _, scope := range []string{"organization.read", "memberid.organization"} {
 		client.EvidenceScope = scope
-		if ValidateClients([]Client{client}, true) == nil {
+		if identity.ValidateOIDCClients([]Client{client}, identity.OIDCURLPolicy{AllowLoopbackHTTPRegistration: true}) == nil {
 			t.Fatalf("accepted reserved scope %q", scope)
+		}
+	}
+}
+
+func TestReadLoopbackSettings(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		json                          string
+		issuer, registration, invalid bool
+	}{
+		{`{}`, false, false, false},
+		{`{"allowLoopbackHttp":false}`, false, false, false},
+		{`{"allowLoopbackHttp":true}`, true, true, false},
+		{`{"issuerValidation":{"allowLoopbackHttp":true}}`, true, false, false},
+		{`{"oidc":{"loginRedirectUris":{"allowLoopbackHttpRegistration":true}}}`, false, true, false},
+		{`{"allowLoopbackHttp":true,"issuerValidation":{"allowLoopbackHttp":false}}`, false, false, true},
+		{`{"allowLoopbackHttp":false,"oidc":{}}`, false, false, true},
+		{`{"oidc":{"loginRedirectUris":{"unknown":true}}}`, false, false, true},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "memberid.json"), []byte(tc.json), 0600); err != nil {
+			t.Fatal(err)
+		}
+		settings, err := ReadInstallation(dir)
+		if (err != nil) != tc.invalid || settings.IssuerValidation.AllowLoopbackHTTP != tc.issuer || settings.OIDC.LoginRedirectURIs.AllowLoopbackHTTPRegistration != tc.registration {
+			t.Errorf("unexpected settings for %s: %+v, %v", tc.json, settings, err)
 		}
 	}
 }
 
 func TestIssuerAndFileBoundaries(t *testing.T) {
 	value := Installation{Issuer: "https://login.example.invalid", SigningKeyFile: "private.pem", PublicKeysFile: "public.pem", SecretsFile: "secrets.json", ClientsFile: "clients.json"}
+	value.OIDC.LoginRedirectURIs.AllowLoopbackHTTPRegistration = true
 	for _, issuer := range []string{"http://localhost:8080", "http://127.0.0.1:8080", "https://login.example.invalid/", "https://login.example.invalid?", "https://login.example.invalid/#", "https://login.example.invalid:0", "https://login.example.invalid:65536"} {
 		copy := value
 		copy.Issuer = issuer
@@ -115,7 +143,14 @@ func TestIssuerAndFileBoundaries(t *testing.T) {
 		}
 	}
 	value.Issuer = "http://127.0.0.1:8080"
-	value.AllowLoopbackHTTP = true
+	value.IssuerValidation.AllowLoopbackHTTP = true
+	for _, host := range []string{"127.0.0.2", "[::1]", "localhost", "app.localhost"} {
+		copy := value
+		copy.Issuer = "http://" + host
+		if copy.Validate() == nil {
+			t.Errorf("accepted HTTP issuer at %s", host)
+		}
+	}
 	if err := value.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +172,7 @@ func TestInvalidConfigurationIsRedacted(t *testing.T) {
 
 func TestSigningMaterialValidation(t *testing.T) {
 	directory := filepath.Join(t.TempDir(), "installation")
-	if err := Initialize(directory, "https://login.example.invalid", false); err != nil {
+	if err := Initialize(directory, "https://login.example.invalid", false, false); err != nil {
 		t.Fatal(err)
 	}
 	publicPath := filepath.Join(directory, "public-keys.pem")

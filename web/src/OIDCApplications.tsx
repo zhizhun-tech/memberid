@@ -35,6 +35,7 @@ import {
 import {
   evidencePolicyError,
   isExactApplicationURL,
+  isLoginRedirectAllowed,
 } from "@/oidc-application-policy"
 import { Input } from "@/components/ui/input"
 import {
@@ -69,7 +70,8 @@ export type OIDCApplication = {
 export type OIDCApplicationDirectory = {
   items: OIDCApplication[]
   issuer: string
-  allowLoopbackHttp: boolean
+  allowLoopbackHttpForOtherUrls: boolean
+  allowLoopbackHttpRegistration: boolean
   organizations: Organization[]
 }
 
@@ -254,7 +256,8 @@ export function OIDCApplications({
                 : undefined
           }
           platform={platform}
-          allowLoopbackHttp={directory.allowLoopbackHttp}
+          allowLoopbackHttpForOtherUrls={directory.allowLoopbackHttpForOtherUrls}
+          allowLoopbackHttpRegistration={directory.allowLoopbackHttpRegistration}
           pending={pending}
           error={error}
           onClose={() =>
@@ -512,7 +515,8 @@ function ApplicationForm({
   application,
   fixedOrganization,
   platform,
-  allowLoopbackHttp,
+  allowLoopbackHttpForOtherUrls,
+  allowLoopbackHttpRegistration,
   pending,
   error,
   onClose,
@@ -521,7 +525,8 @@ function ApplicationForm({
   application?: OIDCApplication
   fixedOrganization?: string
   platform: boolean
-  allowLoopbackHttp: boolean
+  allowLoopbackHttpForOtherUrls: boolean
+  allowLoopbackHttpRegistration: boolean
   pending: boolean
   error: string
   onClose: () => void
@@ -549,12 +554,31 @@ function ApplicationForm({
     const accountReturnUris = uris("accountReturnUris")
     if (
       (!redirectUris.length && !clientCredentials) ||
-      [...redirectUris, ...postLogoutRedirectUris, ...accountReturnUris].some(
-        (value) => !isExactApplicationURL(value, allowLoopbackHttp)
+      redirectUris.some(
+        (value) =>
+          !isLoginRedirectAllowed(
+            value,
+            application?.redirectUris ?? [],
+            allowLoopbackHttpRegistration
+          )
       )
     ) {
       setValidationError(
-        "请填写有效的 HTTPS 回调地址，每行一个，地址中不能包含通配符、片段或用户信息。"
+        allowLoopbackHttpRegistration
+          ? "登录回调须使用完整的 HTTPS 地址或本机回环 HTTP 地址。"
+          : "新增登录回调须使用完整的 HTTPS 地址。"
+      )
+      return
+    }
+    if (
+      [...postLogoutRedirectUris, ...accountReturnUris].some(
+        (value) => !isExactApplicationURL(value, allowLoopbackHttpForOtherUrls)
+      )
+    ) {
+      setValidationError(
+        allowLoopbackHttpForOtherUrls
+          ? "登出和账户返回地址须使用完整的 HTTPS 地址或 127.0.0.1 的 HTTP 地址。"
+          : "登出和账户返回地址须使用完整的 HTTPS 地址。"
       )
       return
     }
@@ -563,7 +587,7 @@ function ApplicationForm({
     const policyError = evidencePolicyError(
       evidenceScope,
       evidenceAudience,
-      allowLoopbackHttp
+      allowLoopbackHttpForOtherUrls
     )
     if (policyError) {
       setValidationError(policyError)

@@ -25,7 +25,7 @@ func New(ctx context.Context, store *identity.Store, installation *config.Loaded
 	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
 		return nil, errors.New("console origin must be an exact HTTPS origin")
 	}
-	if u.Scheme != "https" && !(installation.AllowLoopbackHTTP && u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback()) {
+	if u.Scheme != "https" && !(installation.IssuerValidation.AllowLoopbackHTTP && u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback()) {
 		return nil, errors.New("console HTTP requires explicit loopback development configuration")
 	}
 	registered, err := store.OIDCClient(ctx, settings.ClientID)

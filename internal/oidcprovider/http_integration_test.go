@@ -100,7 +100,7 @@ func newFixtureWithInitializer(t *testing.T, refreshEnabled bool, initialize fun
 	server := httptest.NewUnstartedServer(nil)
 	issuer := "http://" + server.Listener.Addr().String()
 	directory := filepath.Join(t.TempDir(), "installation")
-	if err := config.Initialize(directory, issuer, true); err != nil {
+	if err := config.Initialize(directory, issuer, true, true); err != nil {
 		t.Fatal(err)
 	}
 	configuration, err := config.Load(directory)
@@ -320,6 +320,11 @@ func (f *fixture) verifyPhone(page reply) reply {
 }
 func (f *fixture) complete(page reply, member string) string {
 	f.t.Helper()
+	return f.completeAt(page, member, callback)
+}
+
+func (f *fixture) completeAt(page reply, member, redirectURI string) string {
+	f.t.Helper()
 	r := f.submit(page.body, "continue", url.Values{"member": {member}, "consent": {"yes"}})
 	f.status(r, 303)
 	r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
@@ -328,7 +333,7 @@ func (f *fixture) complete(page reply, member string) string {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if parsed.Scheme+"://"+parsed.Host+parsed.Path != callback || parsed.Query().Get("state") != "example-state" || parsed.Query().Get("code") == "" {
+	if parsed.Scheme+"://"+parsed.Host+parsed.Path != redirectURI || parsed.Query().Get("state") != "example-state" || parsed.Query().Get("code") == "" {
 		f.t.Fatalf("unexpected callback: %s", parsed)
 	}
 	return parsed.Query().Get("code")

@@ -35,7 +35,7 @@ func (service *Service) samlSSO(w http.ResponseWriter, r *http.Request, provider
 		http.Error(w, "SAML service provider unavailable", 400)
 		return
 	}
-	if err := sp.Validate(service.configuration.AllowLoopbackHTTP); err != nil {
+	if err := sp.Validate(service.configuration.IssuerValidation.AllowLoopbackHTTP); err != nil {
 		http.Error(w, "SAML service provider unavailable", 503)
 		return
 	}

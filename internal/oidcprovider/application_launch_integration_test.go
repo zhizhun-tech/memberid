@@ -23,7 +23,7 @@ func TestOIDCOrganizationLaunch(t *testing.T) {
 	app, err := f.store.CreateOIDCClient(ctx, operator, identity.OIDCClientRegistration{
 		OwnerOrganizationID: a.OrganizationID, DisplayName: "Shared workspace",
 		Client: identity.OIDCClient{SecretSHA256: config.SecretHash(f.secret), SubjectKind: "member", OrganizationID: a.OrganizationID, RedirectURIs: []string{callback}},
-	}, true)
+	}, f.service.configuration.OIDCURLPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}

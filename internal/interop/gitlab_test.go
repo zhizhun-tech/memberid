@@ -123,7 +123,7 @@ func TestGitLab(t *testing.T) {
 	})
 	configuration := []string{"--mount", configurationMount}
 	f.operator(nil, "database", "init")
-	f.operator(configuration, "config", "init", "--directory", "/configuration/installation", "--issuer", issuer, "--allow-loopback-http")
+	f.operator(configuration, "config", "init", "--directory", "/configuration/installation", "--issuer", issuer, "--allow-loopback-http-redirect-registration")
 	organization := object(t, f.operator(nil, "organization", "create", "--name", "Example organization"))
 	member := object(t, f.operator(nil, "member", "create", "--organization", organization["id"].(string), "--name", "Example member"))
 	f.organizationID, f.memberID = organization["id"].(string), member["id"].(string)

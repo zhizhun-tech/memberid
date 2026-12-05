@@ -21,7 +21,7 @@ func TestOrdinaryOIDCAudienceAndEnrollment(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := identity.NewManagementService(f.store, nil, nil, 0)
-	app, err := service.CreateOIDCApplication(ctx, operator, owner.ID, identity.OIDCApplication{DisplayName: "Workspace", RedirectURIs: []string{"https://rp.example.test/cb"}}, config.SecretHash(config.RandomSecret()), false)
+	app, err := service.CreateOIDCApplication(ctx, operator, owner.ID, identity.OIDCApplication{DisplayName: "Workspace", RedirectURIs: []string{"https://rp.example.test/cb"}}, config.SecretHash(config.RandomSecret()), identity.OIDCURLPolicy{})
 	if err != nil {
 		t.Fatal(err)
 	}

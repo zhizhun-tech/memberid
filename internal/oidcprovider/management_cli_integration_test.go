@@ -41,7 +41,7 @@ func TestManagementCLIAndConsole(t *testing.T) {
 	base := "/api/organizations/" + f.member.OrganizationID + "/members"
 	consoleJSON(t, f, console, "POST", base, csrf, `{"displayName":"Console creation"}`, 200)
 	consoleJSON(t, f, console, "POST", "/api/organizations/"+f.otherMember.OrganizationID+"/members", csrf, `{"displayName":"Denied"}`, 403)
-	reg, err := f.store.CreateOIDCClient(ctx, op, identity.OIDCClientRegistration{OwnerOrganizationID: f.store.SystemOrganizationID(), System: true, Client: identity.OIDCClient{SubjectKind: "member", ManagementAccess: true, ManagementCLI: true, RedirectURIs: []string{identity.ManagementCLIRedirect}}}, false)
+	reg, err := f.store.CreateOIDCClient(ctx, op, identity.OIDCClientRegistration{OwnerOrganizationID: f.store.SystemOrganizationID(), System: true, Client: identity.OIDCClient{SubjectKind: "member", ManagementAccess: true, ManagementCLI: true, RedirectURIs: []string{identity.ManagementCLIRedirect}}}, identity.OIDCURLPolicy{})
 	if err != nil {
 		t.Fatal(err)
 	}

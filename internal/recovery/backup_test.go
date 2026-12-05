@@ -15,7 +15,7 @@ import (
 func syntheticRecoverySet(t *testing.T) (string, Manifest) {
 	t.Helper()
 	dir := t.TempDir()
-	if err := config.Initialize(filepath.Join(dir, "installation"), "https://auth.example.test", false); err != nil {
+	if err := config.Initialize(filepath.Join(dir, "installation"), "https://auth.example.test", false, false); err != nil {
 		t.Fatal(err)
 	}
 	dump := filepath.Join(dir, "database.dump")

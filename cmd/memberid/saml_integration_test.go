@@ -32,7 +32,7 @@ func TestSAMLOnlyStartupAndOperatorCLI(t *testing.T) {
 	t.Setenv("MEMBERID_DINGTALK_ENABLED", "true")
 	t.Setenv("MEMBERID_FEISHU_ENABLED", "false")
 	directory := filepath.Join(t.TempDir(), "installation")
-	if err := config.Initialize(directory, "https://login.example.test", false); err != nil {
+	if err := config.Initialize(directory, "https://login.example.test", false, false); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err := config.Load(directory)

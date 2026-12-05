@@ -13,8 +13,10 @@ import (
 )
 
 // Initialize creates a new directory exclusively. Existing installations are never overwritten.
-func Initialize(directory, issuer string, allowLoopback bool) error {
-	installation := Installation{Issuer: issuer, AllowLoopbackHTTP: allowLoopback, SigningKeyFile: "signing-key.pem", PublicKeysFile: "public-keys.pem", SecretsFile: "secrets.json"}
+func Initialize(directory, issuer string, allowIssuerHTTP, allowLoginRedirectHTTP bool) error {
+	installation := Installation{Issuer: issuer, SigningKeyFile: "signing-key.pem", PublicKeysFile: "public-keys.pem", SecretsFile: "secrets.json"}
+	installation.IssuerValidation.AllowLoopbackHTTP = allowIssuerHTTP
+	installation.OIDC.LoginRedirectURIs.AllowLoopbackHTTPRegistration = allowLoginRedirectHTTP
 	if err := installation.Validate(); err != nil {
 		return err
 	}

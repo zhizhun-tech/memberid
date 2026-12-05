@@ -25,11 +25,29 @@ type Installation struct {
 	PhoneSendLimitsPerHour           identity.PhoneSendLimits `json:"phoneSendLimitsPerHour,omitzero"`
 	PhoneTrustedProxyCIDRs           []string                 `json:"phoneTrustedProxyCidrs,omitempty"`
 	Issuer                           string                   `json:"issuer"`
-	AllowLoopbackHTTP                bool                     `json:"allowLoopbackHttp"`
+	IssuerValidation                 IssuerValidation         `json:"issuerValidation"`
+	OIDC                             OIDC                     `json:"oidc"`
 	SigningKeyFile                   string                   `json:"signingKeyFile"`
 	PublicKeysFile                   string                   `json:"publicKeysFile"`
 	SecretsFile                      string                   `json:"secretsFile"`
 	ClientsFile                      string                   `json:"clientsFile,omitempty"`
+}
+
+type IssuerValidation struct {
+	AllowLoopbackHTTP bool `json:"allowLoopbackHttp"`
+}
+
+type OIDC struct {
+	LoginRedirectURIs struct {
+		AllowLoopbackHTTPRegistration bool `json:"allowLoopbackHttpRegistration"`
+	} `json:"loginRedirectUris"`
+}
+
+func (installation Installation) OIDCURLPolicy() identity.OIDCURLPolicy {
+	return identity.OIDCURLPolicy{
+		AllowLoopbackHTTPRegistration: installation.OIDC.LoginRedirectURIs.AllowLoopbackHTTPRegistration,
+		AllowLoopbackHTTPForOtherURLs: installation.IssuerValidation.AllowLoopbackHTTP,
+	}
 }
 
 type Secrets struct {
@@ -71,6 +89,34 @@ func ReadJSON(file string, target any) error {
 	return nil
 }
 
+// ReadInstallation also accepts the previous single-switch configuration.
+func ReadInstallation(directory string) (Installation, error) {
+	var disk struct {
+		Installation
+		Legacy           *bool             `json:"allowLoopbackHttp"`
+		IssuerValidation *IssuerValidation `json:"issuerValidation"`
+		OIDC             *OIDC             `json:"oidc"`
+	}
+	if err := ReadJSON(filepath.Join(directory, "memberid.json"), &disk); err != nil {
+		return Installation{}, err
+	}
+	if disk.Legacy != nil {
+		if disk.IssuerValidation != nil || disk.OIDC != nil {
+			return Installation{}, errors.New("replace allowLoopbackHttp with issuerValidation and oidc before combining settings")
+		}
+		disk.Installation.IssuerValidation.AllowLoopbackHTTP = *disk.Legacy
+		disk.Installation.OIDC.LoginRedirectURIs.AllowLoopbackHTTPRegistration = *disk.Legacy
+	} else {
+		if disk.IssuerValidation != nil {
+			disk.Installation.IssuerValidation = *disk.IssuerValidation
+		}
+		if disk.OIDC != nil {
+			disk.Installation.OIDC = *disk.OIDC
+		}
+	}
+	return disk.Installation, nil
+}
+
 func Load(directory string) (*Loaded, error) {
 	return load(directory, nil, false)
 }
@@ -79,9 +125,11 @@ func Load(directory string) (*Loaded, error) {
 // by a running server. An override validates candidate files before activation.
 func load(directory string, samlOverride *SAML, inspectSigning bool) (*Loaded, error) {
 	result := new(Loaded)
-	if err := ReadJSON(filepath.Join(directory, "memberid.json"), &result.Installation); err != nil {
+	installation, err := ReadInstallation(directory)
+	if err != nil {
 		return nil, err
 	}
+	result.Installation = installation
 	if err := result.Installation.Validate(); err != nil {
 		return nil, err
 	}
@@ -110,7 +158,6 @@ func load(directory string, samlOverride *SAML, inspectSigning bool) (*Loaded, e
 	if err := result.Secrets.Validate(); err != nil {
 		return nil, err
 	}
-	var err error
 	result.SigningKey, err = ReadSigningKey(filepath.Join(directory, result.SigningKeyFile))
 	if err != nil {
 		return nil, err
@@ -145,7 +192,7 @@ func (installation Installation) Validate() error {
 			return errors.New("phone trusted proxies must be explicit IPv4 or IPv6 CIDRs, not all addresses")
 		}
 	}
-	issuer, err := identity.ParseExactURL(installation.Issuer, installation.AllowLoopbackHTTP)
+	issuer, err := identity.ParseExactURL(installation.Issuer, installation.IssuerValidation.AllowLoopbackHTTP)
 	if err != nil || issuer.Path != "" || issuer.RawQuery != "" || issuer.ForceQuery {
 		return errors.New("issuer must be an exact HTTPS origin; loopback HTTP requires explicit development configuration")
 	}
@@ -179,14 +226,10 @@ func LoadLegacyClients(directory string, installation Installation) ([]Client, e
 	if err := ReadJSON(filepath.Join(directory, installation.ClientsFile), &clients); err != nil {
 		return nil, err
 	}
-	if err := identity.ValidateLegacyOIDCClients(clients, installation.AllowLoopbackHTTP); err != nil {
+	if err := identity.ValidateLegacyOIDCClients(clients, installation.IssuerValidation.AllowLoopbackHTTP); err != nil {
 		return nil, err
 	}
 	return clients, nil
-}
-
-func ValidateClients(clients []Client, allowLoopback bool) error {
-	return identity.ValidateOIDCClients(clients, allowLoopback)
 }
 
 func validHash(value string) bool {

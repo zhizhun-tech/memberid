@@ -31,7 +31,7 @@ func TestMemberTokenOrganization(t *testing.T) {
 	management := identity.NewManagementService(f.store, nil, nil, 0)
 	app, err := management.CreateOIDCApplication(ctx, op, owner.ID, identity.OIDCApplication{
 		DisplayName: "Workspace", RedirectURIs: []string{callback}, Refresh: true,
-	}, config.SecretHash(f.secret), true)
+	}, config.SecretHash(f.secret), f.service.configuration.OIDCURLPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}

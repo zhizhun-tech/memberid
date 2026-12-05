@@ -3,14 +3,110 @@
 package oidcprovider
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
+
+func TestLoopbackLoginRedirectRegistration(t *testing.T) {
+	f := newFixture(t)
+	ctx, operator := t.Context(), identity.OperatorPrincipal()
+	service := identity.NewManagementService(f.store, nil, nil, 0)
+	settings := *f.service.configuration
+	settings.IssuerValidation.AllowLoopbackHTTP = false
+	settings.OIDC.LoginRedirectURIs.AllowLoopbackHTTPRegistration = true
+	server := httptest.NewUnstartedServer(nil)
+	t.Cleanup(server.Close)
+	settings.Issuer = "https://" + server.Listener.Addr().String()
+	create := func(redirects ...string) (identity.OIDCApplication, error) {
+		return service.CreateOIDCApplication(ctx, operator, f.member.OrganizationID, identity.OIDCApplication{
+			DisplayName: "Local web app", RedirectURIs: redirects,
+		}, config.SecretHash(f.secret), settings.OIDCURLPolicy())
+	}
+	const local = "http://127.0.0.1:8080/auth/callback"
+	const named = "http://app.localhost:8080/auth/callback"
+	const secure = "https://app.example.test/callback"
+	app, err := create(local, named, secure)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.OIDC.LoginRedirectURIs.AllowLoopbackHTTPRegistration = false
+	update := func(redirects ...string) error {
+		updated, err := service.UpdateOIDCApplication(ctx, operator, f.member.OrganizationID, app.ClientID, identity.OIDCApplicationChange{
+			DisplayName: "Renamed local app", RedirectURIs: redirects, ExpectedRevision: app.Revision,
+		}, settings.OIDCURLPolicy())
+		if err == nil {
+			app = updated
+		}
+		return err
+	}
+	if err := update(local, named, secure); err != nil {
+		t.Fatal(err)
+	}
+	for _, addition := range []string{"http://127.0.0.1:8081/auth/callback", local + "/changed", "http://localhost:8080/auth/callback"} {
+		if err := update(local, named, secure, addition); !errors.Is(err, identity.ErrInvalid) {
+			t.Fatalf("added %s: %v", addition, err)
+		}
+	}
+	if _, err := create(local); !errors.Is(err, identity.ErrInvalid) {
+		t.Fatal("registered existing URI on another client", err)
+	}
+	if _, err := create(secure); err != nil {
+		t.Fatal(err)
+	}
+
+	server.Config.Handler, err = New(&settings, f.store, f.service.phone, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.StartTLS()
+	f.server = server
+	f.browser.Transport = server.Client().Transport
+	for _, redirect := range []string{local, named} {
+		start, verifier := f.authorization(app.ClientID, "openid", url.Values{"redirect_uri": {redirect}})
+		f.status(start, 302)
+		page := f.call(f.browser, "GET", start.header.Get("Location"), nil, nil)
+		f.status(page, 200)
+		page = f.selectOrganization(page, f.member.OrganizationID)
+		if strings.Contains(page.body, `id="phone"`) {
+			page = f.verifyPhone(page)
+		}
+		code := f.completeAt(page, f.member.ID, redirect)
+		exchange := url.Values{
+			"grant_type": {"authorization_code"}, "code": {code},
+			"redirect_uri": {redirect}, "code_verifier": {verifier},
+		}
+		basic := base64.StdEncoding.EncodeToString([]byte(app.ClientID + ":" + f.secret))
+		tokens := f.call(f.browser, "POST", "/oauth/token", exchange, map[string]string{"Authorization": "Basic " + basic})
+		f.status(tokens, 200)
+		if jsonObject(t, tokens)["id_token"] == nil {
+			t.Fatal("missing ID Token")
+		}
+	}
+	rejectLogin := func(redirect string) {
+		t.Helper()
+		r, _ := f.authorization(app.ClientID, "openid", url.Values{"redirect_uri": {redirect}})
+		if r.status != 400 || r.header.Get("Location") != "" {
+			t.Fatalf("unregistered redirect admitted: %s (HTTP %d)", redirect, r.status)
+		}
+	}
+	rejectLogin(named + "/changed")
+	if err := update(secure); err != nil {
+		t.Fatal(err)
+	}
+	rejectLogin(local)
+	if err := update(secure, local); !errors.Is(err, identity.ErrInvalid) {
+		t.Fatal("re-added removed URI", err)
+	}
+}
 
 func TestManageOIDCApplicationWithoutRestart(t *testing.T) {
 	f := newFixture(t)
@@ -56,7 +152,7 @@ func TestManageOIDCApplicationWithoutRestart(t *testing.T) {
 		Client: identity.OIDCClient{SubjectKind: "member", OrganizationID: f.member.OrganizationID,
 			SecretSHA256: config.SecretHash(config.RandomSecret()), RedirectURIs: []string{callback}},
 	}
-	owned, err := f.store.CreateOIDCClient(ctx, operator, ownedClient, true)
+	owned, err := f.store.CreateOIDCClient(ctx, operator, ownedClient, f.service.configuration.OIDCURLPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +317,7 @@ func TestOrganizationAdministratorManagesOwnedOIDCApplication(t *testing.T) {
 	otherApp, err := f.store.CreateOIDCClient(ctx, operator, identity.OIDCClientRegistration{
 		DisplayName: "Other owner", OwnerOrganizationID: other, Client: identity.OIDCClient{
 			SubjectKind: "member", OrganizationID: other, SecretSHA256: config.SecretHash(config.RandomSecret()), RedirectURIs: []string{callback},
-		}}, true)
+		}}, f.service.configuration.OIDCURLPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
