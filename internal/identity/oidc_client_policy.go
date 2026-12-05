@@ -4,8 +4,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -37,16 +39,21 @@ func validOIDCClientID(id string) bool { return clientID.MatchString(id) }
 
 var evidenceScope = regexp.MustCompile(`^[a-z][a-z0-9.:_-]{0,127}$`)
 
-func ValidateOIDCClients(clients []OIDCClient, allowLoopback bool) error {
-	return validateClients(clients, allowLoopback, false)
+type OIDCURLPolicy struct {
+	AllowLoopbackHTTPRegistration bool `json:"allowLoopbackHttpRegistration"`
+	AllowLoopbackHTTPForOtherURLs bool `json:"allowLoopbackHttpForOtherUrls"`
+}
+
+func ValidateOIDCClients(clients []OIDCClient, policy OIDCURLPolicy) error {
+	return validateClients(clients, policy, nil, false)
 }
 
 // ValidateLegacyOIDCClients checks the source configuration during an explicit upgrade.
 func ValidateLegacyOIDCClients(clients []OIDCClient, allowLoopback bool) error {
-	return validateClients(clients, allowLoopback, true)
+	return validateClients(clients, OIDCURLPolicy{AllowLoopbackHTTPForOtherURLs: allowLoopback}, nil, true)
 }
 
-func validateClients(clients []OIDCClient, allowLoopback, legacy bool) error {
+func validateClients(clients []OIDCClient, policy OIDCURLPolicy, registeredRedirects []string, legacy bool) error {
 	seen := map[string]bool{}
 	for _, client := range clients {
 		if !validOIDCClientID(client.ID) || seen[client.ID] || !client.ManagementCLI && !validOIDCSecretHash(client.SecretSHA256) {
@@ -70,13 +77,20 @@ func validateClients(clients []OIDCClient, allowLoopback, legacy bool) error {
 		if len(client.RedirectURIs) == 0 && !client.ClientCredentials {
 			return errors.New("client requires an exact redirect URI")
 		}
-		for _, list := range [][]string{client.RedirectURIs, client.PostLogoutRedirectURIs, client.AccountReturnURIs} {
+		for index, list := range [][]string{client.RedirectURIs, client.PostLogoutRedirectURIs, client.AccountReturnURIs} {
 			locations := map[string]bool{}
 			for _, location := range list {
-				if _, err := ParseExactURL(location, allowLoopback || client.ManagementCLI); err != nil || locations[location] {
-					return errors.New("client return locations must be distinct exact HTTPS URLs or explicitly enabled loopback HTTP")
+				if locations[location] {
+					return errors.New("client return locations must be distinct")
 				}
 				locations[location] = true
+				if index == 0 && !legacy {
+					if !client.ManagementCLI && !slices.Contains(registeredRedirects, location) && !validLoginRedirect(location, policy.AllowLoopbackHTTPRegistration) {
+						return errors.New("invalid login redirect URI for this registration")
+					}
+				} else if _, err := ParseExactURL(location, policy.AllowLoopbackHTTPForOtherURLs); err != nil {
+					return err
+				}
 			}
 		}
 		if (client.EvidenceScope == "") != (client.EvidenceAudience == "") {
@@ -86,7 +100,7 @@ func validateClients(clients []OIDCClient, allowLoopback, legacy bool) error {
 			if !evidenceScope.MatchString(client.EvidenceScope) || strings.Contains(" openid profile email phone address offline_access organization.read memberid.organization ", " "+client.EvidenceScope+" ") {
 				return errors.New("evidence scope must be a distinct custom scope")
 			}
-			audience, err := ParseExactURL(client.EvidenceAudience, allowLoopback)
+			audience, err := ParseExactURL(client.EvidenceAudience, policy.AllowLoopbackHTTPForOtherURLs)
 			if err != nil || audience.RawQuery != "" || audience.ForceQuery {
 				return errors.New("evidence audience must be an exact resource URL")
 			}
@@ -99,8 +113,45 @@ func validateClients(clients []OIDCClient, allowLoopback, legacy bool) error {
 }
 
 func ParseExactURL(raw string, allowLoopback bool) (*url.URL, error) {
+	parsed, err := parseHTTPURL(raw)
+	if err != nil {
+		return nil, err
+	}
+	if parsed.Scheme == "http" && !(allowLoopback && parsed.Hostname() == "127.0.0.1") {
+		return nil, errors.New("invalid URL")
+	}
+	return parsed, nil
+}
+
+// DNS labels are ASCII. Fold only ASCII case so Unicode lookalikes cannot
+// become the special-use localhost suffix.
+var localhostName = regexp.MustCompile(`^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[Ll][Oo][Cc][Aa][Ll][Hh][Oo][Ss][Tt]$`)
+
+func validLoginRedirect(raw string, allowLoopbackHTTP bool) bool {
+	parsed, err := parseHTTPURL(raw)
+	if err != nil {
+		return false
+	}
+	if parsed.Scheme == "https" {
+		return true
+	}
+	if !allowLoopbackHTTP || !strings.HasPrefix(raw, "http://") {
+		return false
+	}
+	host := strings.TrimSuffix(parsed.Host, ":"+parsed.Port())
+	if strings.HasSuffix(parsed.Host, ":") {
+		return false
+	}
+	if host == "[::1]" || len(host) <= 253 && localhostName.MatchString(host) {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && ip.Is4() && ip.IsLoopback()
+}
+
+func parseHTTPURL(raw string) (*url.URL, error) {
 	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Host == "" || parsed.Hostname() == "" || parsed.User != nil || parsed.Fragment != "" || strings.ContainsAny(raw, "*#\\\r\n\t ") || parsed.Opaque != "" || (parsed.Scheme != "https" && !(allowLoopback && parsed.Scheme == "http" && parsed.Hostname() == "127.0.0.1")) {
+	if err != nil || parsed.Host == "" || parsed.Hostname() == "" || parsed.User != nil || parsed.Fragment != "" || strings.ContainsAny(raw, "*#\\\r\n\t ") || parsed.Opaque != "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
 		return nil, errors.New("invalid URL")
 	}
 	if parsed.Port() != "" {

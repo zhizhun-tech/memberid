@@ -242,7 +242,7 @@ memberid serve --directory .local/memberid --listen 127.0.0.1:8080
 memberid serve-console --directory .local/memberid --listen 127.0.0.1:8082
 ```
 
-For production, set the console origin to the HTTPS origin at the root of its hostname and use the [hostname routing above](#production-hostnames). For loopback-only development, explicitly initialize with `--allow-loopback-http`, register `http://127.0.0.1:8082/auth/callback`, and set the console origin to `http://127.0.0.1:8082`. Use the exact `127.0.0.1` address in the development configuration.
+For production, set the console origin to the HTTPS origin at the root of its hostname and use the [hostname routing above](#production-hostnames). For loopback-only development, explicitly initialize with both `--allow-loopback-http-issuer` and `--allow-loopback-http-redirect-registration`, register `http://127.0.0.1:8082/auth/callback`, and set the console origin to `http://127.0.0.1:8082`. Use the exact `127.0.0.1` address in the development configuration.
 
 ## Bootstrap and recovery
 

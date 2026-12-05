@@ -79,7 +79,7 @@ func manageSAML(ctx context.Context, args []string, stdout, stderr io.Writer) er
 			return errors.New("--file is required")
 		}
 		if err = config.ReadJSON(file, &sp); err == nil {
-			result, err = store.PutSAMLServiceProvider(ctx, identity.OperatorPrincipal(), sp, loaded.AllowLoopbackHTTP)
+			result, err = store.PutSAMLServiceProvider(ctx, identity.OperatorPrincipal(), sp, loaded.IssuerValidation.AllowLoopbackHTTP)
 		}
 	case "enable-use", "withdraw-use":
 		enabled := args[1] == "enable-use"
@@ -95,7 +95,7 @@ func manageSAML(ctx context.Context, args []string, stdout, stderr io.Writer) er
 			sp.Enabled = false
 			sp.Retired = args[1] == "retire"
 			sp.Revision = revision
-			result, err = store.PutSAMLServiceProvider(ctx, identity.OperatorPrincipal(), sp, loaded.AllowLoopbackHTTP)
+			result, err = store.PutSAMLServiceProvider(ctx, identity.OperatorPrincipal(), sp, loaded.IssuerValidation.AllowLoopbackHTTP)
 		}
 	}
 	if err != nil {

@@ -40,7 +40,7 @@ func TestDingTalkOperatorCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	directory := filepath.Join(t.TempDir(), "installation")
-	if err := config.Initialize(directory, "https://login.example.invalid", false); err != nil {
+	if err := config.Initialize(directory, "https://login.example.invalid", false, false); err != nil {
 		t.Fatal(err)
 	}
 	secret := rand.Text()

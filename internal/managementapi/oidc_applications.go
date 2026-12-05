@@ -22,9 +22,9 @@ func (s *operations) registerOIDCApplicationRoutes(installation *config.Loaded) 
 		value, err := s.management.OIDCApplications(r.Context(), s.principal(r), r.PathValue("organizationId"))
 		Respond(w, struct {
 			identity.OIDCApplicationDirectory
-			Issuer            string `json:"issuer"`
-			AllowLoopbackHTTP bool   `json:"allowLoopbackHttp"`
-		}{value, installation.Issuer, installation.AllowLoopbackHTTP}, err)
+			Issuer string `json:"issuer"`
+			identity.OIDCURLPolicy
+		}{value, installation.Issuer, installation.OIDCURLPolicy()}, err)
 	}
 	create := func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
@@ -49,7 +49,7 @@ func (s *operations) registerOIDCApplicationRoutes(installation *config.Loaded) 
 				RedirectURIs: input.RedirectURIs, PostLogoutRedirectURIs: input.PostLogoutRedirectURIs, Refresh: input.Refresh,
 				AccountReturnURIs: input.AccountReturnURIs, Preauthorized: input.Preauthorized,
 				EvidenceScope: input.EvidenceScope, EvidenceAudience: input.EvidenceAudience,
-			}, config.SecretHash(secret), installation.AllowLoopbackHTTP)
+			}, config.SecretHash(secret), installation.OIDCURLPolicy())
 		Respond(w, oidcApplicationResult{value, secret}, err)
 	}
 	update := func(w http.ResponseWriter, r *http.Request) {
@@ -58,7 +58,7 @@ func (s *operations) registerOIDCApplicationRoutes(installation *config.Loaded) 
 			return
 		}
 		value, err := s.management.UpdateOIDCApplication(r.Context(), s.principal(r),
-			r.PathValue("organizationId"), r.PathValue("clientId"), input, installation.AllowLoopbackHTTP)
+			r.PathValue("organizationId"), r.PathValue("clientId"), input, installation.OIDCURLPolicy())
 		Respond(w, oidcApplicationResult{Application: value}, err)
 	}
 	rotate := func(w http.ResponseWriter, r *http.Request) {

@@ -46,8 +46,13 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		if args[1] != "init" && args[1] != "check" {
 			return errors.New("unknown configuration operation")
 		}
-		issuer := flags.String("issuer", "", "exact public HTTPS issuer origin")
-		loopback := flags.Bool("allow-loopback-http", false, "allow 127.0.0.1 HTTP for development")
+		var issuer string
+		var allowIssuerHTTP, allowLoginRedirectHTTP bool
+		if args[1] == "init" {
+			flags.StringVar(&issuer, "issuer", "", "exact public issuer origin (HTTPS by default)")
+			flags.BoolVar(&allowIssuerHTTP, "allow-loopback-http-issuer", false, "allow an HTTP issuer at 127.0.0.1 and associated development URLs")
+			flags.BoolVar(&allowLoginRedirectHTTP, "allow-loopback-http-redirect-registration", false, "allow new exact HTTP login redirects at loopback IPs, localhost and names under .localhost")
+		}
 		if err := flags.Parse(args[2:]); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
 				return nil
@@ -58,11 +63,9 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 			return errors.New("--directory is required; positional arguments are not accepted")
 		}
 		if args[1] == "init" {
-			if err := config.Initialize(*directory, *issuer, *loopback); err != nil {
+			if err := config.Initialize(*directory, issuer, allowIssuerHTTP, allowLoginRedirectHTTP); err != nil {
 				return err
 			}
-		} else if *issuer != "" || *loopback {
-			return errors.New("config check reads the existing installation")
 		}
 		loaded, err := config.Load(*directory)
 		if err != nil {
@@ -159,7 +162,7 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 			var application identity.OIDCApplication
 			application, err = store.CreateOIDCClient(ctx, principal, identity.OIDCClientRegistration{
 				Client: client, DisplayName: displayName, System: system, OwnerOrganizationID: ownerOrganizationID, Published: audience == identity.OIDCEnrollable,
-			}, installation.AllowLoopbackHTTP)
+			}, installation.OIDCURLPolicy())
 			client.ID = application.ClientID
 		} else {
 			_, err = store.RotateOIDCClientSecret(ctx, principal, "", client.ID, 0, client.SecretSHA256)

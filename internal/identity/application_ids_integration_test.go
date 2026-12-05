@@ -23,7 +23,7 @@ func TestConcurrentApplicationRegistrationIDs(t *testing.T) {
 	for i := range ids {
 		group.Go(func() {
 			if i%2 == 0 {
-				app, err := store.CreateOIDCClient(ctx, operator, OIDCClientRegistration{Client: OIDCClient{SubjectKind: "member", SecretSHA256: strings.Repeat("a", 64), RedirectURIs: []string{"https://example.test/callback"}}, DisplayName: name, OwnerOrganizationID: store.SystemOrganizationID()}, false)
+				app, err := store.CreateOIDCClient(ctx, operator, OIDCClientRegistration{Client: OIDCClient{SubjectKind: "member", SecretSHA256: strings.Repeat("a", 64), RedirectURIs: []string{"https://example.test/callback"}}, DisplayName: name, OwnerOrganizationID: store.SystemOrganizationID()}, OIDCURLPolicy{})
 				if err != nil {
 					t.Error(err)
 					return

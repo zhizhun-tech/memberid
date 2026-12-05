@@ -75,7 +75,7 @@ func New(configuration *config.Loaded, store *identity.Store, phone *identity.Ph
 		op.WithCustomRevocationEndpoint(op.NewEndpoint("/oauth/revoke")), op.WithCustomEndSessionEndpoint(op.NewEndpoint("/oauth/logout")),
 		op.WithCustomKeysEndpoint(op.NewEndpoint("/.well-known/jwks.json")),
 	}
-	if configuration.AllowLoopbackHTTP {
+	if configuration.IssuerValidation.AllowLoopbackHTTP {
 		options = append(options, op.WithAllowInsecure())
 	}
 	provider, err := op.NewProvider(&op.Config{CryptoKey: key, CodeMethodS256: true, GrantTypeRefreshToken: true, SupportedScopes: []string{"openid", "profile", "email", "phone", "offline_access"}, SupportedClaims: []string{"iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "amr", "at_hash", "c_hash", "client_id", "azp", "sid", "name", "preferred_username", "phone_number", "phone_number_verified", "org_id"}, DefaultLogoutRedirectURI: configuration.Issuer + "/signed-out"}, service.storage, op.StaticIssuer(configuration.Issuer), options...)

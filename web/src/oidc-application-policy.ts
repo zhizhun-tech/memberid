@@ -1,15 +1,39 @@
+function exactApplicationURL(value: string) {
+  const authority = /^https?:\/\/([^/?#]+)/.exec(value)?.[1]
+  if (!authority || authority.includes("@") || /[\s*#\\]/.test(value)) return
+  const url = URL.parse(value)
+  if (url && url.port !== "0") return { url, authority }
+}
+
 export function isExactApplicationURL(
   value: string,
   allowLoopbackHttp: boolean
 ) {
-  const authority = /^https?:\/\/([^/?#]+)/.exec(value)?.[1]
-  if (!authority || authority.includes("@") || /[\s*#\\]/.test(value))
-    return false
-  const url = URL.parse(value)
-  if (!url || url.port === "0") return false
+  const parsed = exactApplicationURL(value)
   return (
-    url.protocol === "https:" ||
-    (allowLoopbackHttp && /^127\.0\.0\.1(?::\d+)?$/.test(authority))
+    !!parsed &&
+    (parsed.url.protocol === "https:" ||
+      (allowLoopbackHttp && /^127\.0\.0\.1(?::\d+)?$/.test(parsed.authority)))
+  )
+}
+
+const localhostName = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*localhost$/i
+
+export function isLoginRedirectAllowed(
+  value: string,
+  registered: readonly string[],
+  allowLoopbackHttpRegistration: boolean
+) {
+  if (registered.includes(value)) return true
+  const parsed = exactApplicationURL(value)
+  if (!parsed) return false
+  if (parsed.url.protocol === "https:") return true
+  if (!allowLoopbackHttpRegistration) return false
+  const host = parsed.authority.replace(/:\d+$/, "")
+  return (
+    host === "[::1]" ||
+    (host.length <= 253 && localhostName.test(host)) ||
+    (/^127(?:\.\d+){3}$/.test(host) && host === parsed.url.hostname)
   )
 }
 

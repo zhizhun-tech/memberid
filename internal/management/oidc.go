@@ -49,7 +49,7 @@ func (h *Handler) oidcRoutes() {
 			problem(w, 400, "invalid_request")
 			return
 		}
-		app, err := service.UpdateOIDCApplication(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"), identity.OIDCApplicationChange{Enabled: input.Enabled, ExpectedRevision: input.ExpectedRevision}, false)
+		app, err := service.UpdateOIDCApplication(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"), identity.OIDCApplicationChange{Enabled: input.Enabled, ExpectedRevision: input.ExpectedRevision}, identity.OIDCURLPolicy{})
 		respond(w, 200, map[string]any{"enabled": app.Enabled, "revision": app.Revision}, err)
 	})
 	h.routes.HandleFunc("PUT "+applications+"/enablement", func(w http.ResponseWriter, r *http.Request) {

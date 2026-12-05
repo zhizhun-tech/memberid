@@ -20,7 +20,7 @@ import (
 func signingFixture(t *testing.T) (string, *Loaded) {
 	t.Helper()
 	directory := filepath.Join(t.TempDir(), "installation")
-	if err := Initialize(directory, "https://login.example.test", false); err != nil {
+	if err := Initialize(directory, "https://login.example.test", false, false); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err := Load(directory)

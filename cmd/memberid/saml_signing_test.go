@@ -19,7 +19,7 @@ import (
 
 func TestSAMLSigningOperatorCommands(t *testing.T) {
 	directory := filepath.Join(t.TempDir(), "installation")
-	if err := config.Initialize(directory, "https://login.example.test", false); err != nil {
+	if err := config.Initialize(directory, "https://login.example.test", false, false); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err := config.Load(directory)

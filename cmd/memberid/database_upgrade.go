@@ -132,8 +132,8 @@ func databaseUpgrade(ctx context.Context, args []string, stdout, stderr io.Write
 // Read from the completed recovery set so imported registrations and the
 // paired installation are kept together even if the live files later change.
 func legacyOIDCRegistrations(directory string) ([]identity.OIDCClientRegistration, error) {
-	var installation config.Installation
-	if err := config.ReadJSON(filepath.Join(directory, "memberid.json"), &installation); err != nil {
+	installation, err := config.ReadInstallation(directory)
+	if err != nil {
 		return nil, err
 	}
 	clients, err := config.LoadLegacyClients(directory, installation)

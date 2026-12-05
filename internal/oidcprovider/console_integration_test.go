@@ -25,7 +25,7 @@ func consoleProviderFixture(t *testing.T, f *fixture, dingTalk identity.DingTalk
 	server := httptest.NewUnstartedServer(nil)
 	origin := "http://" + server.Listener.Addr().String()
 	registration := config.Client{SecretSHA256: config.SecretHash(f.secret), RedirectURIs: []string{origin + "/auth/callback"}, SubjectKind: "member", Preauthorized: true}
-	app, err := f.store.CreateOIDCClient(t.Context(), identity.OperatorPrincipal(), identity.OIDCClientRegistration{Client: registration, OwnerOrganizationID: f.store.SystemOrganizationID(), DisplayName: "Console", System: true}, true)
+	app, err := f.store.CreateOIDCClient(t.Context(), identity.OperatorPrincipal(), identity.OIDCClientRegistration{Client: registration, OwnerOrganizationID: f.store.SystemOrganizationID(), DisplayName: "Console", System: true}, f.service.configuration.OIDCURLPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}

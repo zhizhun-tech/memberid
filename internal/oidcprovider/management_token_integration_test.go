@@ -33,7 +33,7 @@ func TestMemberManagementAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := config.Client{SecretSHA256: config.SecretHash(f.secret), RedirectURIs: []string{callback}, SubjectKind: "member", ManagementAccess: true}
-	app, err := f.store.CreateOIDCClient(ctx, operator, identity.OIDCClientRegistration{Client: client, OwnerOrganizationID: platform.OrganizationID, System: true}, true)
+	app, err := f.store.CreateOIDCClient(ctx, operator, identity.OIDCClientRegistration{Client: client, OwnerOrganizationID: platform.OrganizationID, System: true}, f.service.configuration.OIDCURLPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}

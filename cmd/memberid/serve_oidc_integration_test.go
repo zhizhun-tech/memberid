@@ -26,7 +26,7 @@ func TestOIDCStartsWithoutPhoneCredentials(t *testing.T) {
 		t.Setenv(key, "")
 	}
 	directory := filepath.Join(t.TempDir(), "installation")
-	if err := config.Initialize(directory, "https://login.example.invalid", false); err != nil {
+	if err := config.Initialize(directory, "https://login.example.invalid", false, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := run(t.Context(), []string{"client", "add", "--directory", directory, "--name", "example-web", "--redirect", "https://app.example.invalid/callback"}, io.Discard, io.Discard); err != nil {

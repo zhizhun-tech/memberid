@@ -67,7 +67,7 @@ Initialization refuses an existing destination directory. It generates a 3072-bi
 
 On POSIX systems, the new directory uses mode `0700` and files use `0600`. On Windows, establish a restrictive directory ACL before running these commands; Go's mode argument does not configure Windows access-control lists. Protect installation backups as credentials. Supply database credentials separately through `MEMBERID_DATABASE_URL`.
 
-For local development only, use `--issuer http://127.0.0.1:8080 --allow-loopback-http`. This exception permits HTTP only for the explicit loopback address. Production issuers must be exact HTTPS origins, without paths, query strings, fragments, or user information. Choose a stable issuer before registering relying parties. For a production installation with a browser console, use the [separate login and console hostnames](console.md#production-hostnames).
+For local development only, use `--issuer http://127.0.0.1:8080 --allow-loopback-http-issuer`. This exception permits HTTP only for the explicit loopback address. Production issuers must be exact HTTPS origins, without paths, query strings, fragments, or user information. Choose a stable issuer before registering relying parties. For a production installation with a browser console, use the [separate login and console hostnames](console.md#production-hostnames).
 
 Pass `--directory` to `serve` to load this installation and enable OIDC. Omitting it retains health-only mode.
 
@@ -85,7 +85,7 @@ memberid client rotate-secret --directory .local/memberid --id "$CLIENT_ID"
 
 Run these commands after database initialization with `MEMBERID_DATABASE_URL` set. Each successful add or rotation writes the client identifier and newly generated secret to standard output once. Capture it directly into protected application configuration; do not publish it, retain it in ordinary logs, or commit it. The registry stores only a SHA-256 verifier of the random 256-bit secret. Use the returned `client_id` as `CLIENT_ID`. Registrations with the same display name receive distinct IDs. Rotation preserves client policy and replaces only the verifier.
 
-The [MemberID account linking page](account-linking.md) uses `--account-return` destinations independently of OIDC callbacks and logout. Callback, post-logout, and account-management return destinations are separately registered exact URLs; no wildcards, fragments, or URL user information are allowed. Repeat `--redirect`, `--post-logout-redirect`, or `--account-return` for additional destinations. A localhost alias or an arbitrary HTTP address does not qualify for the loopback exception.
+The [MemberID account linking page](account-linking.md) uses `--account-return` destinations independently of OIDC callbacks and logout. Callback, post-logout, and account-management return destinations are separately registered exact URLs; no wildcards, fragments, or URL user information are allowed. Repeat `--redirect`, `--post-logout-redirect`, or `--account-return` for additional destinations.
 
 The installation operator can set `--owner-organization ORGANIZATION_ID` on `client add`. It defaults to the generated system organization ID and is fixed at registration. Protected system clients require that owner. The owning organization manages its ordinary Member registrations and chooses their audience.
 
@@ -100,6 +100,27 @@ Custom evidence scope names such as `member.evidence` and `member:evidence` are 
 The CLI, [console](console.md#oidc-applications), and authentication instances use the same PostgreSQL registry. Registration changes are available without a restart. Approved discovery metadata is computed from currently enabled clients. Registration is available to installation operators and platform administrators, and to organization administrators for their own Member clients, with Authorization Code flow, PKCE S256, and `client_secret_basic`. The `--refresh` flag permits `offline_access` and rotating Refresh Tokens.
 
 A new installation registers the console client with `--system`. To rotate that protected client, use the operator CLI during coordinated console maintenance, replace the protected console secret file with the one-time output, and restart the console process to reload its credential. The new verifier is active when the command commits.
+
+### Local HTTP login redirects
+
+To sign in through an HTTPS issuer and return to a web app running on the developer's computer, pass `--allow-loopback-http-redirect-registration` to `config init`. On an existing installation, use these fields in `memberid.json` and restart the processes that read the installation configuration:
+
+```json
+{
+  "issuerValidation": { "allowLoopbackHttp": false },
+  "oidc": { "loginRedirectUris": { "allowLoopbackHttpRegistration": true } }
+}
+```
+
+Both settings default to false. The registration setting allows a new HTTP login redirect for a particular client at a dotted IPv4 loopback literal in `127.0.0.0/8`, `[::1]`, `localhost`, or a concrete name under `.localhost`. Register each full URI, for example `http://app.localhost:8080/auth/callback`. Authorization matches the registered string exactly, including the port, path and query. Wildcards, LAN addresses and arbitrary names that resolve to loopback are ineligible.
+
+Allowing an HTTP authorization response for a confidential web client deliberately departs from [RFC 9700 §2.6](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.6), whose HTTP loopback exception covers native clients. MemberID offers this opt-in so a local web app can receive a code without provisioning a local TLS certificate. The HTTP callback has no TLS protection. Use HTTPS for deployed web clients. Code exchange still requires the client credential and the original S256 PKCE verifier.
+
+Turning registration off blocks additions, including a change of port or path, and allows existing sessions, fresh sign-ins and edits retaining the exact URI. To stop a URI from receiving new authorization responses, remove it from that client's registration. Adding it again requires enabling registration.
+
+**Upgrade from the single switch.** Existing installations can keep their old top-level `allowLoopbackHttp` until edited. False maps to both new settings being false. True maps to both being true, so that installation can register the additional loopback hosts on upgrade. Existing URI records stay as registered. To choose independently, remove the old field and write the two new settings together. For new installations, replace the former CLI option `--allow-loopback-http` with the appropriate new flag or both flags.
+
+The issuer setting retains the other development exceptions from the old switch. It permits an HTTP issuer only at literal `127.0.0.1` and controls the OIDC provider's insecure-issuer initialization. Post-logout redirects, account-link return URLs, evidence audiences and operator-configured SAML ACS URLs keep their original `127.0.0.1` validation. The console's HTTP origin still requires an IP loopback literal and its separately registered callback. Schema 26–28 client imports validate source URLs under the original rules. The management CLI keeps its dedicated native loopback callback and variable port.
 
 ## Signing-key material
 

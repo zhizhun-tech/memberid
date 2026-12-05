@@ -19,7 +19,7 @@ import (
 
 func TestExportJWKSCommand(t *testing.T) {
 	directory := filepath.Join(t.TempDir(), "installation")
-	if err := config.Initialize(directory, "https://login.example.invalid", false); err != nil {
+	if err := config.Initialize(directory, "https://login.example.invalid", false, false); err != nil {
 		t.Fatal(err)
 	}
 	retained, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -98,7 +98,8 @@ func TestExportJWKSCommand(t *testing.T) {
 		{"config", "export-jwks"},
 		append(slices.Clone(args), "extra"),
 		append(slices.Clone(args), "--issuer", "https://other.example.invalid"),
-		append(slices.Clone(args), "--allow-loopback-http"),
+		append(slices.Clone(args), "--allow-loopback-http-issuer"),
+		append(slices.Clone(args), "--allow-loopback-http-redirect-registration"),
 	} {
 		stdout.Reset()
 		stderr.Reset()

@@ -34,7 +34,7 @@ func TestManagementStartsWithoutProvidersOrClients(t *testing.T) {
 	t.Setenv("MEMBERID_DATABASE_URL", databaseURL)
 	t.Setenv("MEMBERID_PHONE_ENABLED", "false")
 	directory := filepath.Join(t.TempDir(), "installation")
-	if err := config.Initialize(directory, "https://login.example.invalid", false); err != nil {
+	if err := config.Initialize(directory, "https://login.example.invalid", false, false); err != nil {
 		t.Fatal(err)
 	}
 	// A pre-cutover installation can retain the historical field and file.
