@@ -489,3 +489,64 @@ func TestSchema45UpgradePreservesDingTalkSource(t *testing.T) {
 		t.Fatal("upgrade changed source or receipt", err)
 	}
 }
+
+func TestSchema47UpgradePreservesMemberLogin(t *testing.T) {
+	ctx := t.Context()
+	dsn := baselineDatabase(t)
+	source := recoveryConnection(t, dsn)
+	prepared, err := syntheticBackup(ctx, "", 26)
+	if err != nil {
+		t.Fatal(err)
+	}
+	password, hash, err := randomPassword()
+	if err != nil {
+		t.Fatal(err)
+	}
+	org, err := NewID(OrganizationKind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	member, err := NewID(MemberKind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var binding, factor string
+	if err := pgx.BeginFunc(ctx, source, func(tx pgx.Tx) error {
+		if err := applyDatabaseMigrations(ctx, tx, 26, 47, prepared); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO organizations(id,name) VALUES($1,'Existing organization')", org); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,'Existing Member')", member, org); err != nil {
+			return err
+		}
+		if err := insertMemberPassword(ctx, tx, OperatorPrincipal(), org, member, "existing", hash); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, "SELECT b.id::text,f.id"+memberLoginBinding, org, member).Scan(&binding, &factor)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	source.Close(ctx)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	var enabled bool
+	if err := store.pool.QueryRow(ctx, "SELECT bool_or(allow_self_service_username) FROM organizations").Scan(&enabled); err != nil || enabled {
+		t.Fatal("upgraded organizations opted in", err)
+	}
+	if err := store.VerifyPasswordAndApply(ctx, org, "existing", password, func(_ pgx.Tx, a MemberAdmission) error {
+		if a.MemberID != member || a.OrganizationID != org || a.BindingID != binding || a.Factor.ID != factor {
+			return errors.New("upgrade changed login identity")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

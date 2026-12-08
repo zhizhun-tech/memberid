@@ -48,6 +48,17 @@ func TestAdminMemberLoginNameLifecycle(t *testing.T) {
 	platformMember, platformFactor := administratorMember(t, s, s.SystemOrganizationID(), 9)
 	platform := administratorActor(t, s, platformMember, platformFactor).Principal()
 	service := NewManagementService(s, nil, nil, 0)
+	if org.AllowSelfServiceUsername {
+		t.Fatal("new organization allowed self-service")
+	}
+	for _, change := range []struct{ old, next string }{{"", "platform-admin"}, {"platform-admin", "renamed-admin"}} {
+		if err := service.ChangeMemberLoginName(ctx, platform, s.SystemOrganizationID(), platformMember.ID, change.old, change.next); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := service.ChangeMemberLoginName(ctx, platform, s.SystemOrganizationID(), s.rootMemberID, RootUsername, "renamed-root"); !errors.Is(err, ErrForbidden) {
+		t.Fatal("root renamed", err)
+	}
 	set := func(id, old, name string) error {
 		return service.ChangeMemberLoginName(ctx, actor, org.ID, id, old, name)
 	}
@@ -130,6 +141,12 @@ func TestAccountAndAdministratorFirstNameRace(t *testing.T) {
 		t.Fatal(err)
 	}
 	account := AccountPrincipal(member.ID, member.ID, factor.ID, bindings[0].ID)
+	if err := s.SetFirstAccountLoginName(ctx, account, org.ID, "direct"); !errors.Is(err, ErrForbidden) {
+		t.Fatal("direct account assignment bypassed default policy", err)
+	}
+	if _, err := s.UpdateOrganization(ctx, OperatorPrincipal(), org.ID, OrganizationChange{AllowSelfServiceUsername: new(true)}); err != nil {
+		t.Fatal(err)
+	}
 	service := NewManagementService(s, nil, nil, 0)
 	results := make(chan error, 2)
 	go func() { results <- s.SetFirstAccountLoginName(ctx, account, org.ID, "self") }()

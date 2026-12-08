@@ -220,7 +220,7 @@ func (h *Handler) updateOrganization(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	value, err := h.service.Manage(r.Context(), RequestPrincipal(r), "organization.update", r.PathValue("organizationId"), "", identity.ManagementChange{Name: input.Name, Status: input.Status})
+	value, err := h.service.Manage(r.Context(), RequestPrincipal(r), "organization.update", r.PathValue("organizationId"), "", identity.ManagementChange{Name: input.Name, Status: input.Status, AllowSelfServiceUsername: input.AllowSelfServiceUsername})
 	respond(w, http.StatusOK, value, err)
 }
 func (h *Handler) organizations(w http.ResponseWriter, r *http.Request) {

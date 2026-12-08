@@ -139,7 +139,7 @@ Member. All administrative entries require current identity/session eligibility.
 | --- | --- | --- | --- |
 | Read organizations | Global collection and any organization | Own organization only | Account-page organization context only |
 | Create organization | `create` on `organizations` | No | No |
-| Rename organization | `update` on any `O` | `update` on own `O` | No |
+| Rename organization or configure first username self-service | `update` on any `O` | `update` on own `O` | No |
 | Assign or rename an organization login slug | Rename an existing ordinary organization slug | First assignment in own organization | No |
 | Enable/disable organization | `status.update` on ordinary `O` | No | No |
 | List/get/create Members | Any organization's collection or Member; global directory | Own organization's collection or Member | Account-page self context only; no management directory |
@@ -184,8 +184,8 @@ and `M`. Source and test references are indexed by row ID below.
 | O2 | Same route: organization admin navigation | Own `O` | `get` | Organization admin | Console read; existing code reads one organization and wraps it as a list. This is not a grant to browse the root collection. |
 | O3 | `GET /api/O`: organization detail | `O` | `get` | Platform; own organization admin | Console read; resolve actual organization. |
 | O4 | `POST /api/organizations`: create | `organizations` | `create` | Platform | Console write; reserved system ID cannot be created; initial enabled state is server-generated. |
-| O5 | `PATCH /api/O` with `name` | `O` | `update` | Platform; own organization admin | Console write; valid name; identity remains stable. |
-| O6 | Same PATCH with `status` | `O` | `status.update` | Platform | Console write; cannot disable system organization. Combined `name` and `status` require O5 and O6. |
+| O5 | `PATCH /api/O` with `name` or `allowSelfServiceUsername` | `O` | `update` | Platform; own organization admin | Console write; valid name; identity remains stable. |
+| O6 | Same PATCH with `status` | `O` | `status.update` | Platform | Console write; cannot disable system organization. Combining an O5 field with `status` requires O5 and O6. |
 | M1 | `GET /api/O/members`: Member directory | `O/members`; `O/roleAssignments` | `list` on both | Platform; own organization admin | Console read; filter before pagination; current response includes a separate organization-wide `administratorIds` list. |
 | M2 | `GET /api/members`: global Member directory | `memberDirectory` | `list` | Platform | Console read; defined rows include organization name and administrator flag, not arbitrary related objects. |
 | M3 | `GET /api/M`: composite Member detail | `M`; `M/bindings`; `O/roleAssignments`; `M/email` | `get`; `list`; `list`; `get` | Platform; own organization admin | Console read; returns the Member, bindings, local username when configured, administrator IDs, and managed email with provenance. Require all pairs before fetching the composite response. |
@@ -266,7 +266,7 @@ permits forging upstream `authorizationStatus` or directory departure evidence.
 | S2 | Phone page POST that successfully verifies and links | `M/bindings`, `create` | Self; fresh source authentication and fresh SMS proof, original source binding, valid browser/form/client context, no occupied or revoked slot replacement. | Account commit; consume proof, create/check factor, create binding and complete request atomically. |
 | S3 | DingTalk verification completed at `GET /account/dingtalk/callback` | `M/bindings`, `create` | Self; same source/context requirements and fresh verified provider identity in the selected organization's namespace. | Account commit after provider I/O; no partial factor or binding on failure. |
 | S4 | Phone send/cancel and DingTalk start/cancel form submissions | Verification workflow state; no additional management action | Same bound account request, CSRF and documented freshness rules. Sending a challenge, consuming callback state, or canceling does not grant binding authority. | Validate each step; eventual creation still requires S2/S3. |
-| S5 | `POST /account` with a login username | `M/loginName`, `create` | Self only, while no username exists. No password issuance or rename authority. | Check the browser form and five-minute source authentication, then serialize first assignment with administrator writes and recheck the live session and selected binding. |
+| S5 | `POST /account` with a login username | `M/loginName`, `create` | Self only, while no username exists and the current organization permits it. No password issuance or rename authority. | Check the browser form and five-minute source authentication, then serialize first assignment with administrator writes and recheck the live session and selected binding. |
 
 The source authentication must still be within the existing five-minute limit
 when committing. Current session or binding revocation, Member ineligibility,

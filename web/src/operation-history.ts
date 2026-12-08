@@ -70,6 +70,7 @@ export function describeEvent(event: ManagementEvent) {
       break
     case "organization.update":
       label = "更新组织"
+      field("allowSelfServiceUsername", "允许成员首次自行设置登录名", enabled)
       field("name", "重命名", name)
       field(
         "status",

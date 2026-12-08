@@ -19,12 +19,13 @@ var (
 )
 
 type Organization struct {
-	lifecycleRevision int64
-	ID                string    `json:"id"`
-	Name              string    `json:"name"`
-	Status            string    `json:"status"`
-	CreatedAt         time.Time `json:"createdAt"`
-	UpdatedAt         time.Time `json:"updatedAt"`
+	lifecycleRevision        int64
+	ID                       string    `json:"id"`
+	Name                     string    `json:"name"`
+	Status                   string    `json:"status"`
+	AllowSelfServiceUsername bool      `json:"allowSelfServiceUsername"`
+	CreatedAt                time.Time `json:"createdAt"`
+	UpdatedAt                time.Time `json:"updatedAt"`
 }
 
 type Member struct {
