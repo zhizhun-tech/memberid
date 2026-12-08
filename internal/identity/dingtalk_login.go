@@ -131,152 +131,173 @@ func (verifier *DingTalkVerifier) admit(ctx context.Context, tx pgx.Tx, proof Di
 	if proof.verifier != verifier || proof.authenticatedAt.IsZero() || proof.authenticatedAt.After(verifier.now()) || !proof.authenticatedAt.Add(5*time.Minute).After(verifier.now()) {
 		return MemberAdmission{}, ErrIneligible
 	}
-	app := proof.application
-	organization, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1 FOR UPDATE", app.OrganizationID))
+	result, err := verifier.applications.resolveEmployee(ctx, tx, proof.application, proof.member, proof.authenticatedAt, target, false)
 	if err != nil {
 		return MemberAdmission{}, err
 	}
+	return MemberAdmission{Verification: Verification{Factor: result.factor, AuthenticatedAt: proof.authenticatedAt, Method: "dingtalk"}, OrganizationID: proof.application.OrganizationID, MemberID: result.memberID, BindingID: result.bindingID}, nil
+}
+
+type resolvedEmployee struct {
+	memberID, bindingID string
+	factor              Factor
+	created             bool
+}
+
+// Both first login and directory provisioning serialize on the same organization and source.
+// Directory evidence never yields a Verification or consumes a system admission approval.
+func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, tx pgx.Tx, app DingTalkApplication, employee dingtalk.Member, observedAt time.Time, target *dingTalkLinkTarget, directoryOnly bool) (resolvedEmployee, error) {
+	organization, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1 FOR UPDATE", app.OrganizationID))
+	if err != nil {
+		return resolvedEmployee{}, err
+	}
 	if organization.Status != "enabled" || organization.lifecycleRevision != app.organizationRevision {
-		return MemberAdmission{}, ErrIneligible
+		return resolvedEmployee{}, ErrIneligible
 	}
 	current, _, err := readApplication(tx.QueryRow(ctx, "SELECT "+applicationColumns+" FROM dingtalk_applications WHERE organization_id=$1 AND namespace=$2 FOR UPDATE", app.OrganizationID, app.Namespace))
 	if err != nil {
-		return MemberAdmission{}, err
+		return resolvedEmployee{}, err
 	}
 	if current.Revision != app.Revision || current.AuthorizationRevision != app.AuthorizationRevision || current.directoryRevision != app.directoryRevision || !current.Enabled || current.AuthorizationStatus != "active" || current.Namespace != app.Namespace || current.CorpID != app.CorpID || current.ClientID != app.ClientID {
-		return MemberAdmission{}, ErrConflict
+		return resolvedEmployee{}, ErrConflict
 	}
-	rows, err := tx.Query(ctx, "SELECT member_id,union_id FROM dingtalk_identities WHERE namespace=$1 AND (union_id=$2 OR external_member_id=$3) FOR UPDATE", app.Namespace, proof.member.UnionID, proof.member.UserID)
+	rows, err := tx.Query(ctx, "SELECT member_id,union_id,external_member_id FROM dingtalk_identities WHERE namespace=$1 AND (union_id=$2 OR external_member_id=$3) FOR UPDATE", app.Namespace, employee.UnionID, employee.UserID)
 	if err != nil {
-		return MemberAdmission{}, err
+		return resolvedEmployee{}, err
 	}
-	var memberID, unionID string
+	var memberID, unionID, storedEmployeeID string
 	count := 0
 	for rows.Next() {
 		count++
-		if err = rows.Scan(&memberID, &unionID); err != nil {
+		if err = rows.Scan(&memberID, &unionID, &storedEmployeeID); err != nil {
 			break
 		}
 	}
 	rows.Close()
 	if err != nil {
-		return MemberAdmission{}, err
+		return resolvedEmployee{}, err
 	}
 	if rows.Err() != nil {
-		return MemberAdmission{}, rows.Err()
+		return resolvedEmployee{}, rows.Err()
 	}
-	if count > 1 || count == 1 && unionID != proof.member.UnionID {
-		return MemberAdmission{}, ErrConflict
+	if count > 1 || count == 1 && (unionID != employee.UnionID || directoryOnly && storedEmployeeID != employee.UserID) {
+		return resolvedEmployee{}, ErrConflict
 	}
 	if target != nil {
 		if memberID != "" && memberID != target.memberID {
-			return MemberAdmission{}, ErrConflict
+			return resolvedEmployee{}, ErrConflict
 		}
 		// Lock the source factor before target factor/binding/member locks. Operator
 		// factor updates and binding revocation cannot race a successful link.
 		var id string
 		if err := tx.QueryRow(ctx, "SELECT id FROM authentication_factors WHERE id=$1 AND status='active' FOR SHARE", target.factorID).Scan(&id); err != nil {
-			return MemberAdmission{}, linkEligibilityError(err)
+			return resolvedEmployee{}, linkEligibilityError(err)
 		}
 		if err := tx.QueryRow(ctx, "SELECT id::text FROM member_auth_factor_bindings WHERE id=$1 AND member_id=$2 AND organization_id=$3 AND authentication_factor_id=$4 AND status='active' FOR SHARE", target.bindingID, target.memberID, app.OrganizationID, target.factorID).Scan(&id); err != nil {
-			return MemberAdmission{}, linkEligibilityError(err)
+			return resolvedEmployee{}, linkEligibilityError(err)
 		}
 	}
-	factor, err := ensureFactor(ctx, tx, "dingtalk", app.Namespace, proof.member.UnionID)
+	factor, err := ensureFactor(ctx, tx, "dingtalk", app.Namespace, employee.UnionID)
 	if err != nil {
-		return MemberAdmission{}, err
+		return resolvedEmployee{}, err
 	}
 	bound, err := readBinding(tx.QueryRow(ctx, "SELECT "+bindingColumns+" FROM member_auth_factor_bindings WHERE organization_id=$1 AND authentication_factor_id=$2 FOR UPDATE", app.OrganizationID, factor.ID))
 	if err != nil && !errors.Is(err, ErrNotFound) {
-		return MemberAdmission{}, err
+		return resolvedEmployee{}, err
 	}
 	if err == nil {
 		if bound.Status != "active" || memberID != "" && memberID != bound.MemberID {
-			return MemberAdmission{}, ErrConflict
+			return resolvedEmployee{}, ErrConflict
 		}
 		memberID = bound.MemberID
 	}
 	if target != nil {
 		if memberID != "" && memberID != target.memberID {
-			return MemberAdmission{}, ErrConflict
+			return resolvedEmployee{}, ErrConflict
 		}
 		memberID = target.memberID
 	}
-	if memberID == "" && app.OrganizationID == verifier.applications.store.systemOrganizationID {
+	if memberID == "" && app.OrganizationID == applications.store.systemOrganizationID {
+		if directoryOnly {
+			return resolvedEmployee{}, ErrForbidden
+		}
 		// Only an operator-selected existing Member can enter the system organization.
 		// Consume approval atomically with verified binding and session creation.
-		if err := tx.QueryRow(ctx, "DELETE FROM system_dingtalk_admissions WHERE namespace=$1 AND union_id=$2 AND expires_at>clock_timestamp() RETURNING member_id", app.Namespace, proof.member.UnionID).Scan(&memberID); err != nil {
+		if err := tx.QueryRow(ctx, "DELETE FROM system_dingtalk_admissions WHERE namespace=$1 AND union_id=$2 AND expires_at>clock_timestamp() RETURNING member_id", app.Namespace, employee.UnionID).Scan(&memberID); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return MemberAdmission{}, ErrIneligible
+				return resolvedEmployee{}, ErrIneligible
 			}
-			return MemberAdmission{}, err
+			return resolvedEmployee{}, err
 		}
 	}
+	created := memberID == ""
 	if memberID == "" {
-		if app.OrganizationID == verifier.applications.store.systemOrganizationID {
-			return MemberAdmission{}, ErrIneligible
+		if app.OrganizationID == applications.store.systemOrganizationID {
+			return resolvedEmployee{}, ErrIneligible
 		}
 		memberID, err = NewID(MemberKind)
 		if err != nil {
-			return MemberAdmission{}, err
+			return resolvedEmployee{}, err
 		}
-		name := proof.member.DisplayName
+		name := employee.DisplayName
 		if !validText(name, 128) {
 			name = "Member"
 		}
 		if _, err := tx.Exec(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,$3)", memberID, app.OrganizationID, name); err != nil {
-			return MemberAdmission{}, storageError(err)
+			return resolvedEmployee{}, storageError(err)
 		}
 	} else {
 		member, err := readMember(tx.QueryRow(ctx, "SELECT "+memberColumns+" FROM members WHERE id=$1 AND organization_id=$2 FOR UPDATE", memberID, app.OrganizationID))
 		if err != nil {
-			return MemberAdmission{}, err
+			return resolvedEmployee{}, err
 		}
 		if target != nil {
 			bindingID, err := MemberEvidence(ctx, tx, target.factorID, memberID, app.OrganizationID)
 			if err != nil {
-				return MemberAdmission{}, linkEligibilityError(err)
+				return resolvedEmployee{}, linkEligibilityError(err)
 			}
 			if bindingID != target.bindingID {
-				return MemberAdmission{}, ErrIneligible
+				return resolvedEmployee{}, ErrIneligible
 			}
 		}
 		for _, source := range member.BlockSources {
-			if source == "manual" {
-				return MemberAdmission{}, ErrIneligible
+			if source == "manual" || directoryOnly {
+				return resolvedEmployee{}, ErrIneligible
 			}
 		}
-		if _, err := tx.Exec(ctx, "UPDATE members SET external_departure=false,eligibility_revision=eligibility_revision+1,updated_at=CASE WHEN external_departure THEN clock_timestamp() ELSE updated_at END WHERE id=$1", memberID); err != nil {
-			return MemberAdmission{}, err
+		if !directoryOnly {
+			if _, err := tx.Exec(ctx, "UPDATE members SET external_departure=false,eligibility_revision=eligibility_revision+1,updated_at=CASE WHEN external_departure THEN clock_timestamp() ELSE updated_at END WHERE id=$1", memberID); err != nil {
+				return resolvedEmployee{}, err
+			}
 		}
 	}
 	if _, err := tx.Exec(ctx, "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type) VALUES($1,$2,$3,'dingtalk') ON CONFLICT DO NOTHING", memberID, app.OrganizationID, factor.ID); err != nil {
-		return MemberAdmission{}, storageError(err)
+		return resolvedEmployee{}, storageError(err)
 	}
 	bound, err = readBinding(tx.QueryRow(ctx, "SELECT "+bindingColumns+" FROM member_auth_factor_bindings WHERE member_id=$1 AND factor_type='dingtalk' AND NOT source_deleted", memberID))
 	if err != nil {
-		return MemberAdmission{}, err
+		return resolvedEmployee{}, err
 	}
 	if bound.OrganizationID != app.OrganizationID || bound.FactorID != factor.ID || bound.Status != "active" {
-		return MemberAdmission{}, ErrConflict
+		return resolvedEmployee{}, ErrConflict
 	}
 	var departments []byte
-	if proof.member.DepartmentIDs != nil {
-		departments, err = json.Marshal(proof.member.DepartmentIDs)
+	if employee.DepartmentIDs != nil {
+		departments, err = json.Marshal(employee.DepartmentIDs)
 		if err != nil {
-			return MemberAdmission{}, err
+			return resolvedEmployee{}, err
 		}
 	}
 	if count == 0 {
-		_, err = tx.Exec(ctx, "INSERT INTO dingtalk_identities(member_id,organization_id,namespace,union_id,external_member_id,department_ids,verified_at) VALUES($1,$2,$3,$4,$5,$6,$7)", memberID, app.OrganizationID, app.Namespace, proof.member.UnionID, proof.member.UserID, departments, proof.authenticatedAt)
-	} else {
-		_, err = tx.Exec(ctx, "UPDATE dingtalk_identities SET external_member_id=$2,department_ids=COALESCE($3::jsonb,department_ids),verified_at=$4 WHERE member_id=$1", memberID, proof.member.UserID, departments, proof.authenticatedAt)
+		_, err = tx.Exec(ctx, "INSERT INTO dingtalk_identities(member_id,organization_id,namespace,union_id,external_member_id,department_ids,verified_at) VALUES($1,$2,$3,$4,$5,$6,$7)", memberID, app.OrganizationID, app.Namespace, employee.UnionID, employee.UserID, departments, observedAt)
+	} else if !directoryOnly {
+		_, err = tx.Exec(ctx, "UPDATE dingtalk_identities SET external_member_id=$2,department_ids=COALESCE($3::jsonb,department_ids),verified_at=$4 WHERE member_id=$1", memberID, employee.UserID, departments, observedAt)
 	}
 	if err != nil {
-		return MemberAdmission{}, storageError(err)
+		return resolvedEmployee{}, storageError(err)
 	}
 	if _, err := MemberEvidence(ctx, tx, factor.ID, memberID, app.OrganizationID); err != nil {
-		return MemberAdmission{}, err
+		return resolvedEmployee{}, err
 	}
-	return MemberAdmission{Verification: Verification{Factor: factor, AuthenticatedAt: proof.authenticatedAt, Method: "dingtalk"}, OrganizationID: app.OrganizationID, MemberID: memberID, BindingID: bound.ID}, nil
+	return resolvedEmployee{memberID, bound.ID, factor, created}, nil
 }

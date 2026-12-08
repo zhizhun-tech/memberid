@@ -17,6 +17,305 @@
     }
   ],
   "paths": {
+    "/api/organizations/{organizationId}/dingtalk-directory/sources": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "organizationId",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OrganizationID"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "listDingTalkDirectorySources",
+        "summary": "List available directory sources within the authorized organization",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "displayName": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "displayName"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/dingtalk-directory/search": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "organizationId",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OrganizationID"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "searchDingTalkEmployees",
+        "summary": "Find visible employees without creating Members",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                          "selection": {
+                            "type": "string"
+                          },
+                          "displayName": {
+                            "type": "string"
+                          },
+                          "employeeId": {
+                            "type": "string"
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "jobNumber": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "selection",
+                          "displayName",
+                          "employeeId"
+                        ]
+                      }
+                    },
+                    "nextOffset": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "providerId": {
+                    "type": "string"
+                  },
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  }
+                },
+                "required": [
+                  "query"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/dingtalk-directory/provision": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "organizationId",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OrganizationID"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "provisionDingTalkEmployee",
+        "summary": "Resolve or create the selected employee as a Member",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "memberId": {
+                      "$ref": "#/components/schemas/MemberID"
+                    }
+                  },
+                  "required": [
+                    "memberId"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "providerId": {
+                    "type": "string"
+                  },
+                  "selection": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "selection"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/application-identities/{clientId}/directory-provisioning": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "organizationId",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OrganizationID"
+          }
+        },
+        {
+          "in": "path",
+          "name": "clientId",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "put": {
+        "operationId": "setDirectoryProvisioning",
+        "summary": "Grant or revoke directory-only authority for an organization application",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "clientId": {
+                      "type": "string"
+                    },
+                    "organizationId": {
+                      "$ref": "#/components/schemas/OrganizationID"
+                    },
+                    "assigned": {
+                      "type": "boolean"
+                    },
+                    "directoryProvisioning": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "clientId",
+                    "organizationId",
+                    "assigned",
+                    "directoryProvisioning"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/healthz": {
       "get": {
         "operationId": "getManagementHealth",

@@ -1,0 +1,301 @@
+import { useEffect, useState } from "react"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import { RecordIdentifier } from "@/components/directory"
+type Source = { id: string; displayName: string }
+
+type Candidate = {
+  selection: string
+  displayName: string
+  employeeId: string
+  jobNumber?: string
+  title?: string
+}
+type Page = { items: Candidate[]; nextOffset?: number }
+type Request = <T>(path: string, init?: RequestInit) => Promise<T>
+type Props = {
+  base: string
+  csrf: string
+  request: Request
+  onDone: (id: string) => void
+  onCloseAfterProvision: () => void
+}
+
+export function DingTalkDirectory(props: Props) {
+  const [open, setOpen] = useState(false)
+  const [provisioned, setProvisioned] = useState(false)
+  return (
+    <>
+      <Button variant="outline" onClick={() => setOpen(true)}>
+        从钉钉通讯录添加
+      </Button>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next)
+          if (!next && provisioned) {
+            props.onCloseAfterProvision()
+            setProvisioned(false)
+          }
+        }}
+      >
+        {open && (
+          <DirectoryPicker
+            {...props}
+            onProvisioned={() => setProvisioned(true)}
+          />
+        )}
+      </Dialog>
+    </>
+  )
+}
+function DirectoryPicker({
+  base,
+  csrf,
+  request,
+  onDone,
+  onProvisioned,
+}: Props & { onProvisioned: () => void }) {
+  const [sources, setSources] = useState<Source[]>()
+  const [chosenSource, setChosenSource] = useState<string | null>(null)
+  const source = sources?.length === 1 ? sources[0].id : chosenSource
+  const [query, setQuery] = useState("")
+  const [page, setPage] = useState<Page>()
+  const [picked, setPicked] = useState<Candidate>()
+  const [result, setResult] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    void request<{ items: Source[] }>(base + "/dingtalk-directory/sources", {
+      signal,
+    })
+      .then(({ items }) => {
+        if (!signal.aborted) setSources(items)
+      })
+      .catch(() => {
+        if (signal.aborted) return
+        setSources([])
+        setError("无法加载钉钉身份源，请关闭后重试。")
+      })
+    return () => controller.abort()
+  }, [base, request])
+  const post = <T,>(path: string, body: unknown) =>
+    request<T>(base + "/dingtalk-directory/" + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+      body: JSON.stringify(body),
+    })
+  async function search(offset = 0) {
+    if (!source || !query.trim() || busy) return
+    setBusy(true)
+    setError("")
+    setPicked(undefined)
+    if (!offset) setPage(undefined)
+    try {
+      const next = await post<Page>("search", {
+        providerId: source,
+        query: query.trim(),
+        offset,
+      })
+      setPage((prev) =>
+        offset
+          ? { ...next, items: [...(prev?.items ?? []), ...next.items] }
+          : next
+      )
+    } catch {
+      setError("查询失败，请检查钉钉通讯录权限后重试。")
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function provision() {
+    if (!picked || !source || busy) return
+    setBusy(true)
+    setError("")
+    try {
+      const item = await post<{ memberId: string }>("provision", {
+        providerId: source,
+        selection: picked.selection,
+      })
+      setResult(item.memberId)
+      onProvisioned()
+    } catch {
+      setError(
+        "未能确认该员工。请重新查询，并检查身份绑定、员工状态和通讯录权限。"
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <DialogContent className="sm:max-w-2xl">
+      <DialogHeader>
+        <DialogTitle>从钉钉通讯录添加成员</DialogTitle>
+      </DialogHeader>
+      {result ? (
+        <>
+          <div role="status">{picked?.displayName} 的 Member ID</div>
+          <RecordIdentifier value={result} label="成员 ID" />
+          <Button onClick={() => onDone(result)}>查看成员</Button>
+        </>
+      ) : (
+        <>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              void search()
+            }}
+          >
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor="dt-source">钉钉身份源</FieldLabel>
+                <Select
+                  value={source}
+                  disabled={busy || (sources?.length ?? 0) < 2}
+                  onValueChange={(v) => {
+                    setChosenSource(v)
+                    setPage(undefined)
+                    setPicked(undefined)
+                    setError("")
+                  }}
+                >
+                  <SelectTrigger id="dt-source">
+                    <SelectValue>
+                      {sources?.find((p) => p.id === source)?.displayName ??
+                        (sources === undefined
+                          ? "正在加载…"
+                          : sources.length
+                            ? "选择身份源"
+                            : "无可用身份源")}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {sources?.map((p) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.displayName}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="dt-name">员工姓名</FieldLabel>
+                <div className="flex gap-2">
+                  <Input
+                    id="dt-name"
+                    disabled={!source}
+                    maxLength={128}
+                    readOnly={busy}
+                    value={query}
+                    onChange={(e) => {
+                      setQuery(e.target.value)
+                      setPage(undefined)
+                      setPicked(undefined)
+                      setError("")
+                    }}
+                  />
+                  <Button
+                    type="submit"
+                    disabled={!source || busy || !query.trim()}
+                  >
+                    查询
+                  </Button>
+                </div>
+              </Field>
+            </FieldGroup>
+          </form>
+          {page && (
+            <div className="max-h-64 overflow-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>员工</TableHead>
+                    <TableHead>职位</TableHead>
+                    <TableHead>工号 / 员工标识</TableHead>
+                    <TableHead>选择</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {page.items.map((person) => (
+                    <TableRow key={person.selection}>
+                      <TableCell>{person.displayName}</TableCell>
+                      <TableCell>{person.title || "—"}</TableCell>
+                      <TableCell>
+                        {[person.jobNumber, person.employeeId]
+                          .filter(Boolean)
+                          .join(" / ")}
+                      </TableCell>
+                      <TableCell>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={busy}
+                          aria-pressed={person.selection === picked?.selection}
+                          onClick={() => setPicked(person)}
+                        >
+                          {person.selection === picked?.selection
+                            ? "已选择"
+                            : "选择"}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              {!page.items.length && <p>未找到可见员工</p>}
+              {page.nextOffset !== undefined && (
+                <Button
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => void search(page.nextOffset)}
+                >
+                  加载更多
+                </Button>
+              )}
+            </div>
+          )}
+          <p role="status" className="min-h-6">
+            {error ||
+              (sources?.length === 0
+                ? "本组织没有已启用并获授权的钉钉身份源。"
+                : busy
+                  ? "正在处理…"
+                  : picked
+                    ? `已选择 ${picked.displayName} · ${picked.jobNumber || picked.employeeId}`
+                    : "")}
+          </p>
+          <Button disabled={!picked || busy} onClick={() => void provision()}>
+            确认并获取成员 ID
+          </Button>
+        </>
+      )}
+    </DialogContent>
+  )
+}

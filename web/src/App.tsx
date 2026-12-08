@@ -1,3 +1,4 @@
+import { DingTalkDirectory } from "@/DingTalkDirectory"
 import { MemberGrants } from "@/MemberGrants"
 import {
   MemberBindings,
@@ -197,7 +198,8 @@ const messages: Record<string, string> = {
   email_taken: "该邮箱已被本组织中的其他成员使用。请核对邮箱及成员身份。",
   invalid_csrf: "页面验证已失效，请刷新后重试。",
   sign_in_required: "登录已过期或管理角色已失效，请重新登录。",
-  not_administrator: "无法确认当前成员的 MemberID 管理角色，请使用有效的平台管理员或组织管理员身份登录。",
+  not_administrator:
+    "无法确认当前成员的 MemberID 管理角色，请使用有效的平台管理员或组织管理员身份登录。",
   login_failed: "登录未完成，请重新发起登录。",
   identity_switch_failed:
     "身份切换未完成。请刷新后重试，登录过期时请重新登录。",
@@ -1010,6 +1012,18 @@ export default function App() {
               {fromAllOrganizations ? "返回所有组织的成员" : "返回成员列表"}
             </Button>
           )}
+          {showCreateMember &&
+            org !== systemOrganizationId &&
+            data.organization?.status === "enabled" && (
+              <DingTalkDirectory
+                key={org}
+                base={base}
+                csrf={session.csrf}
+                request={request}
+                onCloseAfterProvision={refresh}
+                onDone={(id) => navigate({ view: "members", org, member: id })}
+              />
+            )}
           {showCreateMember && (!emptyMemberPage || memberSearchActive) && (
             <Button
               disabled={loading || !!loadFailure}

@@ -17,6 +17,10 @@ The operation tables apply to both the console session and direct clients using 
 
 The management service also accepts explicitly authorized [application identities](management-api.md#unattended-application-access) for routine operations. Their organization determines the built-in role. Reading an application assignment requires `list` on the organization’s role assignments. Granting or revoking it additionally requires a Member administrator and the corresponding `create` or `delete` permission. A client registration or Member sign-in alone grants no role.
 
+## DingTalk employee discovery and provisioning
+
+Directory source listing, employee search and provisioning require a current management administrator with Member creation and provider listing permission in the target organization, or a confidential application with an explicit directory provisioning grant there. A directory-only application cannot use other Member management operations. A signed-in Member administrator grants or revokes the capability. The reserved system organization rejects directory provisioning for all callers. See the [integration contract](management-api.md#provision-a-member-from-the-dingtalk-directory).
+
 ## Current enforcement
 
 The scope/action parser supports qualified CRUD actions, read expansion and the

@@ -1,0 +1,52 @@
+package dingtalk
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+)
+
+// DirectoryEmployee contains only fields used to select and verify an employee.
+type DirectoryEmployee struct{ UserID, UnionID, Name, Title, JobNumber string }
+
+const DirectoryPageSize = 10
+
+func (client *Client) SearchEmployees(ctx context.Context, corp, app, secret, query string, offset int) ([]DirectoryEmployee, bool, error) {
+	if !validValue(query, 128) || offset < 0 || offset > 10000 {
+		return nil, false, ErrUnavailable
+	}
+	token, err := client.applicationToken(ctx, corp, app, secret)
+	if err != nil {
+		return nil, false, err
+	}
+	var page struct {
+		List []string `json:"list"`
+		More *bool    `json:"hasMore"`
+	}
+	err = client.request(ctx, http.MethodPost, "https://api.dingtalk.com/v1.0/contact/users/search", map[string]any{"queryWord": query, "offset": offset, "size": DirectoryPageSize}, token, false, &page)
+	if err != nil || page.List == nil || page.More == nil || len(page.List) > DirectoryPageSize || *page.More && len(page.List) == 0 {
+		return nil, false, ErrUnavailable
+	}
+	employees := make([]DirectoryEmployee, 0, len(page.List))
+	for _, id := range page.List {
+		if !validValue(id, 512) {
+			return nil, false, ErrUnavailable
+		}
+		var detail struct {
+			Result struct {
+				UserID    string `json:"userid"`
+				UnionID   string `json:"unionid"`
+				Name      string `json:"name"`
+				Title     string `json:"title"`
+				JobNumber string `json:"job_number"`
+			} `json:"result"`
+		}
+		err = client.request(ctx, http.MethodPost, "https://oapi.dingtalk.com/topapi/v2/user/get?access_token="+url.QueryEscape(token), map[string]string{"userid": id}, "", false, &detail)
+		d := detail.Result
+		if err != nil || d.UserID != id || !validValue(d.UnionID, 512) || !validValue(d.Name, 128) {
+			return nil, false, ErrUnavailable
+		}
+		employees = append(employees, DirectoryEmployee{id, d.UnionID, d.Name, d.Title, d.JobNumber})
+	}
+	return employees, *page.More, nil
+}

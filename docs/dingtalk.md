@@ -48,7 +48,7 @@ Management request logs record only the installation principal, method, route te
 
 Tests simulate DingTalk responses and use disposable PostgreSQL databases. They cover request encoding, error redaction, redirect rejection, response limits, encrypted storage and restart, wrong keys, ciphertext substitution, stable bindings, failed-candidate preservation, conflicting initial configuration and rotations, disabled organizations during provider I/O, and the CLI/HTTP contracts. HTTP and database tests also cover DingTalk-only OIDC login, distinct organization subjects, standard refresh, callback browser binding and replay, and cancellation or configuration changes during provider verification. These checks simulate the upstream provider; they do not establish live DingTalk credentials or actual provider consent.
 
-The fresh-install schema is version 44. Startup refuses older schemas without resetting or migrating their data.
+The fresh-install schema is version 45. Startup refuses older schemas without resetting or migrating their data.
 
 The system organization accepts only explicitly provisioned Members. Unlike ordinary organizations, it does not automatically admit every verified employee. Use the [system Member bootstrap](administration.md#bootstrap-and-recovery) operator approval before the intended person's fresh DingTalk login; administrator assignment remains a separate step.
 
@@ -65,6 +65,10 @@ An organization-restricted OIDC client supplies the MemberID organization contex
 MemberID stores only a hash of the random upstream state, binds it to the browser and OIDC authorization request, and expires the attempt after five minutes. State is consumed before the code exchange. A replay, wrong browser, expired attempt, changed application revision, canceled request, disabled organization, blocked Member, or revoked binding cannot complete login. Lost or failed upstream responses require canceling that verification and starting a fresh authorization. No upstream access or refresh token is returned to the browser or relying party.
 
 For self-service linking, also register `<issuer>/account/dingtalk/callback` as an exact upstream callback. The [account linking page](account-linking.md) verifies a new DingTalk identity for an existing eligible Member without provisioning another Member.
+
+## Select an employee before first sign-in
+
+Open the ordinary organization's Member directory and choose **从钉钉通讯录添加**. The dialog loads the available DingTalk sources immediately. A single source is selected automatically. If several are available, select one before searching for the employee. Compare the returned name, job number, title and employee identifier before confirming. The source must have permission to [search user IDs](https://open.dingtalk.com/document/development/address-book-search-user-id), read employee details in the intended directory range and verify internal membership. Confirm those capabilities with the actual organization's application before deployment. Search returns at most ten candidates per page. A consumer backend can use the [directory provisioning contract](management-api.md#provision-a-member-from-the-dingtalk-directory) without receiving any DingTalk credential.
 
 ## Member admission and identity evidence
 
