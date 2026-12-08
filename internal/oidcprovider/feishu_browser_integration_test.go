@@ -24,6 +24,9 @@ func TestFeishuTopLevelBrowser(t *testing.T) {
 			entry := f.server.URL + feishuAccountPath + "?memberId=" + f.member.ID
 			verifier := ""
 			if flow == "signin" {
+				if _, err := f.store.Database().Exec(t.Context(), "UPDATE feishu_applications SET auto_create_members=true WHERE organization_id=$1", f.member.OrganizationID); err != nil {
+					t.Fatal(err)
+				}
 				f.browser = browserClient()
 				start, pkce := f.authorization("example-web", "openid", nil)
 				f.status(start, 302)

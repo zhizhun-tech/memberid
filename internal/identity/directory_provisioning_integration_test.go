@@ -37,7 +37,7 @@ type provisioningFixture struct {
 
 func newProvisioningFixture(t *testing.T) provisioningFixture {
 	t.Helper()
-	store, apps, _, app := verifierFixture(t)
+	store, apps, _, app := admissionFixture(t, false)
 	member, factor := administratorMember(t, store, app.OrganizationID, 1)
 	actor := administratorActor(t, store, member, factor)
 	ok := func() error { return nil }

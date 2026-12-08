@@ -428,7 +428,7 @@ func TestSchema27UpgradeRetainsAdmittedFeishuBindings(t *testing.T) {
 	if _, err := c.Exec(t.Context(), "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type,provider_namespace) VALUES($1,$2,$3,'feishu','synthetic-feishu')", member, org, factor); err != nil {
 		t.Fatal(err)
 	}
-	const snapshot = `SELECT jsonb_build_object('member',(SELECT to_jsonb(m) FROM members m WHERE id=$1),'factor',(SELECT to_jsonb(f) FROM authentication_factors f WHERE id=$2),'binding',(SELECT jsonb_build_object('source_deleted',false) || to_jsonb(b) FROM member_auth_factor_bindings b WHERE authentication_factor_id=$2),'app',(SELECT to_jsonb(a) FROM feishu_applications a WHERE namespace='synthetic-feishu'))::text`
+	const snapshot = `SELECT jsonb_build_object('member',(SELECT to_jsonb(m) FROM members m WHERE id=$1),'factor',(SELECT to_jsonb(f) FROM authentication_factors f WHERE id=$2),'binding',(SELECT jsonb_build_object('source_deleted',false) || to_jsonb(b) FROM member_auth_factor_bindings b WHERE authentication_factor_id=$2),'app',(SELECT jsonb_build_object('auto_create_members',false) || to_jsonb(a) FROM feishu_applications a WHERE namespace='synthetic-feishu'))::text`
 	var before, after string
 	if err := c.QueryRow(t.Context(), snapshot, member, factor).Scan(&before); err != nil {
 		t.Fatal(err)
@@ -484,7 +484,7 @@ func TestSchema45UpgradePreservesDingTalkSource(t *testing.T) {
 	defer store.Close()
 	var preserved bool
 	if err := store.pool.QueryRow(ctx, `SELECT a.authorization_status='revoked' AND a.revision=3 AND a.directory_revision=12
- AND a.last_revocation_revision=0 AND NOT EXISTS(SELECT 1 FROM dingtalk_provisioning_guards)
+ AND NOT a.auto_create_members AND a.last_revocation_revision=0 AND NOT EXISTS(SELECT 1 FROM dingtalk_provisioning_guards)
  FROM dingtalk_applications a JOIN dingtalk_events e USING(namespace) WHERE a.namespace='fixture' AND e.event_id='existing'`).Scan(&preserved); err != nil || !preserved {
 		t.Fatal("upgrade changed source or receipt", err)
 	}

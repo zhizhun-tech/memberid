@@ -44,6 +44,7 @@ type Provider = {
   tenantId: string
   clientId: string
   enabled: boolean
+  autoCreateMembers: boolean
   authorizationStatus: string
   revision: number
   createdAt: string
@@ -187,6 +188,12 @@ export function Providers({
             <dl>
               <dt>类型</dt>
               <dd>{names[viewing.type]}</dd>
+              {!system && (
+                <>
+                  <dt>首次登录时自动创建成员</dt>
+                  <dd>{viewing.autoCreateMembers ? "已开启" : "已关闭"}</dd>
+                </>
+              )}
               <dt>应用 ID</dt>
               <dd>
                 <RecordIdentifier value={viewing.clientId} label="应用 ID" />
@@ -390,6 +397,7 @@ function ProviderDialog({
             clientId: item?.clientId ?? String(fields.get("clientId")).trim(),
             clientSecret: fields.get("clientSecret"),
             enabled: fields.has("enabled"),
+            autoCreateMembers: fields.has("autoCreateMembers"),
             expectedRevision: item?.revision ?? 0,
           }),
         }
@@ -505,6 +513,21 @@ function ProviderDialog({
                   允许使用此应用登录
                 </FieldLabel>
               </Field>
+              {!system && (
+                <Field orientation="horizontal" data-disabled={pending}>
+                  <Checkbox
+                    id="provider-create-members"
+                    name="autoCreateMembers"
+                    nativeButton
+                    render={<button type="button" />}
+                    defaultChecked={item?.autoCreateMembers ?? false}
+                    disabled={pending}
+                  />
+                  <FieldLabel htmlFor="provider-create-members">
+                    首次登录时自动创建成员
+                  </FieldLabel>
+                </Field>
+              )}
             </FieldGroup>
             <div className="form-feedback" role="status" aria-live="polite">
               {error && (

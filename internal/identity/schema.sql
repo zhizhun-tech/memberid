@@ -1,7 +1,7 @@
 CREATE TABLE memberid_schema (
-    version integer PRIMARY KEY CHECK (version = 46)
+    version integer PRIMARY KEY CHECK (version = 47)
 );
-INSERT INTO memberid_schema(version) VALUES (46);
+INSERT INTO memberid_schema(version) VALUES (47);
 
 CREATE TABLE database_upgrades (
     to_version integer PRIMARY KEY,
@@ -299,6 +299,7 @@ CREATE TABLE organization_enrollments (
 );
 
 CREATE TABLE dingtalk_applications (
+    auto_create_members boolean NOT NULL DEFAULT false,
     organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
     namespace text COLLATE "C" PRIMARY KEY,
     display_name text NOT NULL DEFAULT 'DingTalk' CHECK (char_length(display_name) BETWEEN 1 AND 128),
@@ -354,6 +355,7 @@ CREATE TABLE dingtalk_events (
 );
 
 CREATE TABLE feishu_applications (
+    auto_create_members boolean NOT NULL DEFAULT false,
     organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
     namespace text COLLATE "C" PRIMARY KEY,
     display_name text NOT NULL CHECK (char_length(display_name) BETWEEN 1 AND 128),

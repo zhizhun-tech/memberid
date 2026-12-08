@@ -246,8 +246,11 @@ export function describeEvent(event: ManagementEvent) {
       if (changes.created === true) {
         const state = enabled(changes.enabled)
         if (state) differences.push(state)
+        if (changes.autoCreateMembers === true)
+          differences.push("首次登录时自动创建成员")
         break
       }
+      field("autoCreateMembers", "首次登录时自动创建成员", enabled)
       field("displayName", "重命名", name)
       field("enabled", changes.enabled ? "启用登录" : "停用登录", enabled)
       field("authorizationStatus", "更新授权", (value) =>

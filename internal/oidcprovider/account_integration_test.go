@@ -28,7 +28,7 @@ func assertAccountFormAction(t *testing.T, page reply, providerOrigin string) {
 func accountFixture(t *testing.T) (*fixture, *testDingTalk, *identity.DingTalkApplications, reply) {
 	t.Helper()
 	f := newConfiguredFixture(t, true)
-	provider, apps := enableDingTalk(t, f, true)
+	provider, apps := configureDingTalk(t, f, true, false)
 	f.updateClient("example-web", func(c *config.Client) { c.AccountReturnURIs = []string{accountReturn} })
 	page, _ := f.loginPage("example-web", "openid offline_access")
 	f.verifyPhone(page)

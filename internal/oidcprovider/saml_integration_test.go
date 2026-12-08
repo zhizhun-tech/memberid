@@ -516,7 +516,7 @@ func TestSAMLExternalAuthentication(t *testing.T) {
 				}
 				enabled := true
 				management := identity.NewManagementService(f.store, nil, apps, 0)
-				app, err := management.ConfigureProvider(t.Context(), identity.ManagementPrincipal(f.member.ID, grantID), f.member.OrganizationID, "feishu", "", identity.ProviderInput{DisplayName: "Feishu", ClientID: "cli_first", TenantID: "example-tenant", ClientSecret: config.RandomSecret(), Enabled: &enabled})
+				app, err := management.ConfigureProvider(t.Context(), identity.ManagementPrincipal(f.member.ID, grantID), f.member.OrganizationID, "feishu", "", identity.ProviderInput{DisplayName: "Feishu", ClientID: "cli_first", TenantID: "example-tenant", ClientSecret: config.RandomSecret(), Enabled: &enabled, AutoCreateMembers: &enabled})
 				if err != nil {
 					t.Fatal(err)
 				}

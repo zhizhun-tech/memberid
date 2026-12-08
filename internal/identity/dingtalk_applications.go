@@ -26,6 +26,7 @@ type DingTalkApplication struct {
 	lastRevocationRevision  int64
 	organizationRevision    int64
 	DisplayName             string    `json:"displayName"`
+	AutoCreateMembers       bool      `json:"autoCreateMembers"`
 	Enabled                 bool      `json:"enabled"`
 	OrganizationID          string    `json:"organizationId"`
 	Namespace               string    `json:"namespace"`
@@ -80,12 +81,12 @@ func providerCipher(key []byte) (cipher.AEAD, error) {
 	return cipher.NewGCMWithRandomNonce(block)
 }
 
-const applicationColumns = "organization_id,namespace,corp_id,client_id,revision,created_at,updated_at,secret_ciphertext,authorization_status,authorization_revision,authorization_verified_at,directory_revision,display_name,enabled,last_revocation_revision"
+const applicationColumns = "organization_id,namespace,corp_id,client_id,revision,created_at,updated_at,secret_ciphertext,authorization_status,authorization_revision,authorization_verified_at,directory_revision,display_name,enabled,last_revocation_revision,auto_create_members"
 
 func readApplication(row pgx.Row) (DingTalkApplication, []byte, error) {
 	var app DingTalkApplication
 	var encrypted []byte
-	err := row.Scan(&app.OrganizationID, &app.Namespace, &app.CorpID, &app.ClientID, &app.Revision, &app.CreatedAt, &app.UpdatedAt, &encrypted, &app.AuthorizationStatus, &app.AuthorizationRevision, &app.AuthorizationVerifiedAt, &app.directoryRevision, &app.DisplayName, &app.Enabled, &app.lastRevocationRevision)
+	err := row.Scan(&app.OrganizationID, &app.Namespace, &app.CorpID, &app.ClientID, &app.Revision, &app.CreatedAt, &app.UpdatedAt, &encrypted, &app.AuthorizationStatus, &app.AuthorizationRevision, &app.AuthorizationVerifiedAt, &app.directoryRevision, &app.DisplayName, &app.Enabled, &app.lastRevocationRevision, &app.AutoCreateMembers)
 	app.CreatedAt, app.UpdatedAt = app.CreatedAt.UTC(), app.UpdatedAt.UTC()
 	app.AuthorizationVerifiedAt = app.AuthorizationVerifiedAt.UTC()
 	return app, encrypted, storageError(err)
@@ -206,6 +207,12 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 	if editPresentation {
 		candidate.DisplayName, candidate.Enabled = input.DisplayName, *input.Enabled
 	}
+	if input.AutoCreateMembers != nil {
+		if *input.AutoCreateMembers && organizationID == applications.store.systemOrganizationID {
+			return DingTalkApplication{}, ErrInvalid
+		}
+		candidate.AutoCreateMembers = *input.AutoCreateMembers
+	}
 	checked := input.ClientSecret != ""
 	secretChanged := checked
 	if checked {
@@ -221,7 +228,7 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 		}
 	}
 	// A revision change also rebinds the encrypted secret to the new revision.
-	changed := secretChanged || candidate.DisplayName != current.DisplayName || candidate.Enabled != current.Enabled
+	changed := secretChanged || candidate.DisplayName != current.DisplayName || candidate.Enabled != current.Enabled || candidate.AutoCreateMembers != current.AutoCreateMembers
 	if changed {
 		secret := input.ClientSecret
 		if !checked {
@@ -253,12 +260,12 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 				return nil
 			}
 			result, _, err = readApplication(tx.QueryRow(ctx, `UPDATE dingtalk_applications
- SET secret_ciphertext=COALESCE($3,secret_ciphertext),revision=$4,display_name=$5,enabled=$6,
+ SET secret_ciphertext=COALESCE($3,secret_ciphertext),revision=$4,display_name=$5,enabled=$6,auto_create_members=$8,
  authorization_status=CASE WHEN $7 THEN 'active' ELSE authorization_status END,
  authorization_revision=authorization_revision+CASE WHEN $7 THEN 1 ELSE 0 END,
  directory_revision=directory_revision+CASE WHEN $7 AND authorization_status<>'active' THEN 1 ELSE 0 END,
  authorization_verified_at=CASE WHEN $7 THEN clock_timestamp() ELSE authorization_verified_at END,updated_at=clock_timestamp()
- WHERE organization_id=$1 AND namespace=$2 RETURNING `+applicationColumns, organizationID, current.Namespace, encrypted, candidate.Revision, candidate.DisplayName, candidate.Enabled, checked))
+ WHERE organization_id=$1 AND namespace=$2 RETURNING `+applicationColumns, organizationID, current.Namespace, encrypted, candidate.Revision, candidate.DisplayName, candidate.Enabled, checked, candidate.AutoCreateMembers))
 		} else {
 			if !editPresentation {
 				_, err := dingTalkNamespace(ctx, tx, organizationID, "")
@@ -270,8 +277,8 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 				}
 			}
 			result, _, err = readApplication(tx.QueryRow(ctx, `INSERT INTO dingtalk_applications
- (organization_id,namespace,corp_id,client_id,revision,secret_ciphertext,display_name,enabled)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING `+applicationColumns, organizationID, candidate.Namespace, input.TenantID, input.ClientID, candidate.Revision, encrypted, candidate.DisplayName, candidate.Enabled))
+ (organization_id,namespace,corp_id,client_id,revision,secret_ciphertext,display_name,enabled,auto_create_members)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING `+applicationColumns, organizationID, candidate.Namespace, input.TenantID, input.ClientID, candidate.Revision, encrypted, candidate.DisplayName, candidate.Enabled, candidate.AutoCreateMembers))
 		}
 		if err != nil {
 			return err

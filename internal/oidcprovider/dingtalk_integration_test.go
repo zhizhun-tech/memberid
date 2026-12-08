@@ -56,6 +56,11 @@ func (provider *testDingTalk) VerifyMember(context.Context, string, string, stri
 
 func enableDingTalk(t *testing.T, f *fixture, phone bool) (*testDingTalk, *identity.DingTalkApplications) {
 	t.Helper()
+	return configureDingTalk(t, f, phone, true)
+}
+
+func configureDingTalk(t *testing.T, f *fixture, phone, autoCreate bool) (*testDingTalk, *identity.DingTalkApplications) {
+	t.Helper()
 	key, _ := base64.StdEncoding.DecodeString(f.service.configuration.Secrets.ProviderKey)
 	provider := new(testDingTalk)
 	apps, err := identity.NewDingTalkApplications(f.store, key, provider)
@@ -70,6 +75,9 @@ func enableDingTalk(t *testing.T, f *fixture, phone bool) (*testDingTalk, *ident
 		if _, err := apps.Configure(t.Context(), identity.OperatorPrincipal(), organization, identity.DingTalkApplicationInput{CorpID: "example-corp", ClientID: client, ClientSecret: config.RandomSecret()}); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err := f.store.Database().Exec(t.Context(), "UPDATE dingtalk_applications SET auto_create_members=$3 WHERE organization_id IN ($1,$2)", f.member.OrganizationID, f.otherMember.OrganizationID, autoCreate); err != nil {
+		t.Fatal(err)
 	}
 	verifier, err := identity.NewDingTalkVerifier(apps, provider)
 	if err != nil {

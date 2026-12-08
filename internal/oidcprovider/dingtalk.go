@@ -174,6 +174,10 @@ func (service *Service) completeExternalLogin(w http.ResponseWriter, r *http.Req
 		event.Actor = authevent.Actor{Kind: "member", ID: admitted.MemberID}
 	}
 	service.recordVerification(r, event, strings.ToLower(name), err)
+	if errors.Is(err, identity.ErrMemberCreationDisabled) {
+		http.Error(w, "This identity has no Member account. Contact your organization administrator to request access.", http.StatusForbidden)
+		return
+	}
 	if err != nil {
 		http.Error(w, name+" login expired or the identity is no longer eligible. Start a new login.", http.StatusForbidden)
 		return

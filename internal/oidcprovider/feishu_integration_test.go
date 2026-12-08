@@ -72,7 +72,8 @@ func (provider *testFeishu) Login(_ context.Context, clientID, secret, callback,
 	return feishu.Profile{TenantKey: tenant, OpenID: "ou_example", Name: "Example Member"}, nil
 }
 
-func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
+func externalProviderFixture(t *testing.T) (*fixture, *testDingTalk, *testFeishu, *identity.DingTalkApplications, *httptest.Server, string) {
+	t.Helper()
 	f := newConfiguredFixture(t, true)
 	dingTalk := new(testDingTalk)
 	provider := new(testFeishu)
@@ -100,11 +101,17 @@ func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
 	server := consoleProviderFixture(t, f, dingTalk, provider)
 	consoleLogin(t, f, server, f.member.ID)
 	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
+	return f, dingTalk, provider, dingTalkApps, server, csrf
+}
+
+func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
+	f, dingTalk, provider, dingTalkApps, server, csrf := externalProviderFixture(t)
+	apps := f.service.feishu
 	base := "/api/organizations/" + f.member.OrganizationID + "/providers"
 	foreign := "/api/organizations/" + f.otherMember.OrganizationID + "/providers"
 	secret := config.RandomSecret()
 	create := func(name, clientID, tenant string) string {
-		return `{"displayName":"` + name + `","clientId":"` + clientID + `","tenantId":"` + tenant + `","clientSecret":"` + secret + `","expectedRevision":0,"enabled":true}`
+		return `{"displayName":"` + name + `","clientId":"` + clientID + `","tenantId":"` + tenant + `","clientSecret":"` + secret + `","expectedRevision":0,"enabled":true,"autoCreateMembers":true}`
 	}
 	visible := consoleJSON(t, f, server, "GET", base, "", "", 200)
 	if visible["feishuCallback"] != f.server.URL+"/auth/feishu/callback" || visible["dingTalkCallback"] != f.server.URL+"/auth/dingtalk/callback" {
@@ -132,7 +139,9 @@ func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
 		}
 	}
 	edit := `{"displayName":"Renamed Feishu B","clientId":"cli_second","tenantId":"example-tenant","expectedRevision":1,"enabled":true}`
-	consoleJSON(t, f, server, "PUT", base+"/feishu/"+second, csrf, edit, 200)
+	if result := consoleJSON(t, f, server, "PUT", base+"/feishu/"+second, csrf, edit, 200); result["autoCreateMembers"] != true {
+		t.Fatal("edit reset admission policy")
+	}
 	consoleJSON(t, f, server, "PUT", base+"/feishu/"+second, csrf, edit, 409)
 	events := consoleJSON(t, f, server, "GET", "/api/events", "", "", 200)["items"].([]any)
 	changes := events[0].(map[string]any)["changes"].(map[string]any)
@@ -260,23 +269,24 @@ func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
 	f.status(f.userinfo(phone["access_token"].(string)), 200)
 }
 
+func startExternalLogin(t *testing.T, f *fixture, kind, id string) (string, string) {
+	t.Helper()
+	f.browser = browserClient()
+	page, verifier := f.loginPage("example-web", "openid profile offline_access")
+	r := f.submit(page.body, kind, url.Values{"organization": {f.member.OrganizationID}, "provider": {id}})
+	upstream, err := url.Parse(f.externalDestination(r, kind))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := url.Values{"state": {upstream.Query().Get("state")}, "code": {"synthetic-code"}}
+	return "/auth/" + kind + "/callback?" + q.Encode(), verifier
+}
+
 func verifyExternalSourceDeletion(t *testing.T, f *fixture, server *httptest.Server, csrf, base, kind, id, memberID string, adminBrowser *http.Client) {
 	t.Helper()
-	start := func() (string, string) {
-		t.Helper()
-		f.browser = browserClient()
-		page, verifier := f.loginPage("example-web", "openid profile offline_access")
-		r := f.submit(page.body, kind, url.Values{"organization": {f.member.OrganizationID}, "provider": {id}})
-		upstream, err := url.Parse(f.externalDestination(r, kind))
-		if err != nil {
-			t.Fatal(err)
-		}
-		q := url.Values{"state": {upstream.Query().Get("state")}, "code": {"synthetic-code"}}
-		return "/auth/" + kind + "/callback?" + q.Encode(), verifier
-	}
 	code := func() (string, string) {
 		t.Helper()
-		callback, verifier := start()
+		callback, verifier := startExternalLogin(t, f, kind, id)
 		r := f.call(f.browser, "GET", callback, nil, nil)
 		f.status(r, 303)
 		page := f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
@@ -289,7 +299,7 @@ func verifyExternalSourceDeletion(t *testing.T, f *fixture, server *httptest.Ser
 	tokens := jsonObject(t, r)
 	signedIn := f.browser
 	c, v = code()
-	callback, _ := start()
+	callback, _ := startExternalLogin(t, f, kind, id)
 	pending := f.browser
 	f.browser = adminBrowser
 	path := base + "/" + kind + "/" + id
@@ -317,4 +327,83 @@ func verifyExternalSourceDeletion(t *testing.T, f *fixture, server *httptest.Ser
 		t.Fatal("reused deleted source session", kind, r.status)
 	}
 	f.browser = adminBrowser
+}
+
+func TestProviderAdmissionPolicy(t *testing.T) {
+	for _, kind := range []string{"dingtalk", "feishu"} {
+		t.Run(kind, func(t *testing.T) {
+			f, ding, fs, _, server, csrf := externalProviderFixture(t)
+			admin := f.browser
+			input := map[string]any{"displayName": "Example", "tenantId": "example-corp", "clientId": "example-client", "clientSecret": config.RandomSecret(), "enabled": true}
+			if kind == "feishu" {
+				input["tenantId"], input["clientId"] = "example-tenant", "cli_first"
+			}
+			path := "/api/organizations/" + f.member.OrganizationID + "/providers/" + kind
+			body, _ := json.Marshal(input)
+			created := consoleJSON(t, f, server, "POST", path, csrf, string(body), 200)
+			if created["autoCreateMembers"] != false {
+				t.Fatal("enabled source opted in to automatic creation")
+			}
+			id := created["id"].(string)
+			delete(input, "clientSecret")
+			revision := created["revision"].(float64)
+			set := func(on bool) {
+				t.Helper()
+				f.browser = admin
+				input["expectedRevision"] = revision
+				input["autoCreateMembers"] = on
+				body, _ := json.Marshal(input)
+				result := consoleJSON(t, f, server, "PUT", path+"/"+id, csrf, string(body), 200)
+				if result["autoCreateMembers"] != on || result["revision"] != revision+1 {
+					t.Fatal("did not persist policy revision", result)
+				}
+				revision++
+			}
+			snapshot := func() [5]int {
+				t.Helper()
+				var n [5]int
+				if err := f.store.Database().QueryRow(t.Context(), `SELECT (SELECT count(*) FROM members),(SELECT count(*) FROM authentication_factors),
+ (SELECT count(*) FROM member_auth_factor_bindings),(SELECT count(*) FROM authentication_sessions),(SELECT count(*) FROM oidc_grants)`).Scan(&n[0], &n[1], &n[2], &n[3], &n[4]); err != nil {
+					t.Fatal(err)
+				}
+				return n
+			}
+			before := snapshot()
+			callback, _ := startExternalLogin(t, f, kind, id)
+			denied := f.call(f.browser, "GET", callback, nil, nil)
+			f.status(denied, 403)
+			if !strings.Contains(denied.body, "organization administrator") || snapshot() != before {
+				t.Fatal("unexpected admission or missing administrator guidance")
+			}
+			set(true)
+			callback, _ = startExternalLogin(t, f, kind, id)
+			started, release := make(chan struct{}), make(chan struct{})
+			pause := func() { close(started); <-release }
+			ding.before, fs.before = pause, pause
+			result := make(chan reply, 1)
+			go func(client *http.Client) { result <- f.call(client, "GET", callback, nil, nil) }(f.browser)
+			select {
+			case <-started:
+				func() { defer close(release); set(false) }()
+			case r := <-result:
+				t.Fatal("callback failed before verification", r.status)
+			}
+			f.status(<-result, 403)
+			if snapshot() != before {
+				t.Fatal("stale callback admitted a Member")
+			}
+			ding.before, fs.before = nil, nil
+			set(true)
+			for i := range 2 {
+				if i == 1 {
+					set(false)
+				}
+				path, _ := startExternalLogin(t, f, kind, id)
+				f.status(f.call(f.browser, "GET", path, nil, nil), 303)
+				if got := snapshot(); got[0] != before[0]+1 || got[2] != before[2]+1 || got[3] != before[3]+1+i {
+					t.Fatal("expected one Member and one binding across both logins", before, got)
+				}
+			}
+		})
+	}
 }
