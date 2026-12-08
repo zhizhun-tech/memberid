@@ -1,0 +1,276 @@
+//go:build integration
+
+package identity
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/zhizhun-tech/memberid/internal/dingtalk"
+)
+
+type provisioningProvider struct {
+	DingTalkAuthorizationChecker
+	search func() error
+	verify func() error
+}
+
+func (p *provisioningProvider) SearchEmployees(context.Context, string, string, string, string, int) ([]dingtalk.DirectoryEmployee, bool, error) {
+	return []dingtalk.DirectoryEmployee{{UserID: "example-employee", UnionID: "example-union", Name: "Example"}}, false, p.search()
+}
+func (p *provisioningProvider) VerifyMember(context.Context, string, string, string, string) (dingtalk.Member, error) {
+	return dingtalk.Member{UserID: "example-employee", UnionID: "example-union", DisplayName: "Example"}, p.verify()
+}
+
+type provisioningFixture struct {
+	service   *ManagementService
+	actor     Principal
+	app       DingTalkApplication
+	directory *DingTalkDirectory
+	provider  *provisioningProvider
+}
+
+func newProvisioningFixture(t *testing.T) provisioningFixture {
+	t.Helper()
+	store, apps, _, app := verifierFixture(t)
+	member, factor := administratorMember(t, store, app.OrganizationID, 1)
+	actor := administratorActor(t, store, member, factor)
+	ok := func() error { return nil }
+	provider := &provisioningProvider{apps.checker, ok, ok}
+	apps.checker = provider
+	directory, err := NewDingTalkDirectory(apps, provider)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return provisioningFixture{NewManagementService(store, apps, nil, 90*24*time.Hour), actor.Principal(), app, directory, provider}
+}
+
+func (f provisioningFixture) pick(t *testing.T) string {
+	t.Helper()
+	page, err := f.service.SearchDingTalkEmployees(t.Context(), f.actor, f.app.OrganizationID, f.app.Namespace, "Example", 0)
+	if err != nil || len(page.Items) != 1 {
+		t.Fatal("search", err)
+	}
+	return page.Items[0].Selection
+}
+
+func (f provisioningFixture) provision(ctx context.Context, pick string) (string, error) {
+	return f.service.ProvisionDingTalkEmployee(ctx, f.actor, f.app.OrganizationID, f.app.Namespace, pick)
+}
+
+func (f provisioningFixture) event(t *testing.T, id, kind, user string) {
+	t.Helper()
+	e := directoryEvent(f.app, id, kind, time.Now().UnixMilli())
+	e.UserIDs = []string{user}
+	if err := f.directory.acceptDirectoryEvent(t.Context(), f.app, e); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDirectoryProvisioningEmployeeEvents(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		calls int
+		want  error
+	}{
+		{"unrelated", 1, nil},
+		{"changed", 2, nil},
+		{"change before confirmation", 1, nil},
+		{"lost visibility", 2, ErrProviderUnavailable},
+		{"continuous changes", 2, ErrConflict},
+		{"leave during search", 0, ErrConflict},
+		{"rehired", 0, ErrConflict},
+		{"leave during verification", 1, ErrConflict},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newProvisioningFixture(t)
+			const employee = "example-employee"
+			f.provider.search = func() error {
+				switch tc.name {
+				case "unrelated":
+					f.event(t, "search", "user_modify_org", "other")
+				case "leave during search":
+					f.event(t, "left", "user_leave_org", employee)
+				}
+				return nil
+			}
+			pick := f.pick(t)
+			switch tc.name {
+			case "unrelated":
+				f.event(t, "wait", "user_leave_org", "other")
+			case "change before confirmation":
+				f.event(t, "rename", "user_modify_org", employee)
+			case "rehired":
+				f.event(t, "left", "user_leave_org", employee)
+				f.event(t, "returned", "user_add_org", employee)
+			}
+			calls := 0
+			f.provider.verify = func() error {
+				calls++
+				if calls == 1 {
+					switch tc.name {
+					case "unrelated":
+						f.event(t, "verify", "user_add_org", "other")
+					case "changed", "lost visibility", "continuous changes":
+						f.event(t, "change", "user_modify_org", employee)
+					case "leave during verification":
+						f.event(t, "left", "user_leave_org", employee)
+					}
+				} else if tc.name == "lost visibility" {
+					return dingtalk.ErrUnavailable
+				} else if tc.name == "continuous changes" {
+					f.event(t, "again", "user_modify_org", employee)
+				}
+				return nil
+			}
+			id, err := f.provision(t.Context(), pick)
+			if !errors.Is(err, tc.want) || calls != tc.calls || (id == "") != (tc.want != nil) {
+				t.Fatalf("calls=%d, id=%q, err=%v", calls, id, err)
+			}
+			wantCount := 0
+			if tc.want == nil {
+				wantCount = 1
+			}
+			var count int
+			if err := f.service.store.pool.QueryRow(t.Context(), "SELECT count(*) FROM dingtalk_identities").Scan(&count); err != nil || count != wantCount {
+				t.Fatal("unexpected identities", count, err)
+			}
+			if tc.name == "rehired" {
+				if _, err := f.provision(t.Context(), f.pick(t)); err != nil {
+					t.Fatal("new selection after rehire", err)
+				}
+			}
+		})
+	}
+}
+
+func TestDirectoryProvisioningDenial(t *testing.T) {
+	for _, stage := range []string{"search", "verify", "stale denial", "outage"} {
+		t.Run(stage, func(t *testing.T) {
+			ctx := t.Context()
+			f := newProvisioningFixture(t)
+			pick := f.pick(t)
+			apps := f.service.dingTalk
+			denied := func() error { return dingtalk.ErrAuthorizationDenied }
+			var err error
+			want := ErrIneligible
+			switch stage {
+			case "search":
+				f.provider.search = denied
+				_, err = f.service.SearchDingTalkEmployees(ctx, f.actor, f.app.OrganizationID, f.app.Namespace, "Example", 0)
+			default:
+				f.provider.verify = denied
+				if stage == "outage" {
+					want = ErrProviderUnavailable
+					f.provider.verify = func() error { return dingtalk.ErrUnavailable }
+				}
+				if stage == "stale denial" {
+					want = ErrConflict
+					f.provider.verify = func() error {
+						if _, err := apps.SynchronizeSource(ctx, f.app.OrganizationID, f.app.Namespace); err != nil {
+							t.Fatal(err)
+						}
+						return dingtalk.ErrAuthorizationDenied
+					}
+				}
+				_, err = f.provision(ctx, pick)
+			}
+			current, readErr := apps.InspectSource(ctx, f.app.OrganizationID, f.app.Namespace)
+			revoked := want == ErrIneligible
+			if !errors.Is(err, want) || readErr != nil || (current.AuthorizationStatus == "revoked") != revoked {
+				t.Fatal("denial handling", err, current.AuthorizationStatus, readErr)
+			}
+			if _, err := apps.SynchronizeSource(ctx, f.app.OrganizationID, f.app.Namespace); err != nil {
+				t.Fatal(err)
+			}
+			f.provider.verify = func() error { return nil }
+			_, err = f.provision(ctx, pick)
+			if revoked && !errors.Is(err, ErrConflict) || !revoked && err != nil {
+				t.Fatal("selection after recovery", err)
+			}
+		})
+	}
+}
+
+func TestDirectoryProvisioningConcurrentChange(t *testing.T) {
+	f := newProvisioningFixture(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	pick := f.pick(t)
+	started, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	f.provider.verify = func() error {
+		if calls.Add(1) == 1 {
+			close(started)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return nil
+	}
+	type result struct {
+		id  string
+		err error
+	}
+	done := make(chan result, 1)
+	go func() { id, err := f.provision(ctx, pick); done <- result{id, err} }()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	f.event(t, "change", "user_modify_org", "example-employee")
+	id, err := f.provision(ctx, pick)
+	close(release)
+	first := <-done
+	if err != nil || first.err != nil || id == "" || id != first.id || calls.Load() != 3 {
+		t.Fatal("only the superseded verification should repeat", calls.Load(), err, first.err)
+	}
+}
+
+func TestDirectoryProvisioningGuardScopeAndExpiry(t *testing.T) {
+	f := newProvisioningFixture(t)
+	ctx := t.Context()
+	store := f.service.store
+	pick := f.pick(t)
+	f.event(t, "edit", "user_modify_org", "example-employee")
+	f.event(t, "add", "user_add_org", "someone-else")
+	var n int
+	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM dingtalk_provisioning_guards").Scan(&n); err != nil || n != 0 {
+		t.Fatal("ordinary events retained employee data", n, err)
+	}
+	other, err := store.CreateOrganization(ctx, OperatorPrincipal(), "", "Other organization")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := f.service.dingTalk.Configure(ctx, OperatorPrincipal(), other.ID, DingTalkApplicationInput{CorpID: "second-corp", ClientID: "second-client", ClientSecret: "synthetic-secret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.directory.acceptDirectoryEvent(ctx, source, directoryEvent(source, "leave", "user_leave_org", time.Now().UnixMilli())); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.provision(ctx, pick); err != nil {
+		t.Fatal("other source invalidated selection", err)
+	}
+	f.provider.verify = func() error {
+		_, err := store.pool.Exec(ctx, "UPDATE dingtalk_provisioning_guards SET expires_at=now()-interval '1 second' WHERE namespace=$1", f.app.Namespace)
+		return err
+	}
+	if _, err := f.provision(ctx, pick); !errors.Is(err, ErrConflict) {
+		t.Fatal("expired verification accepted", err)
+	}
+	f.provider.verify = func() error { t.Fatal("expired selection contacted provider"); return nil }
+	expired, _ := json.Marshal(directorySelection{User: "example-employee", Union: "example-union", Expires: time.Now().Add(-time.Hour)})
+	token := base64.RawURLEncoding.EncodeToString(f.service.dingTalk.cipher.Seal(nil, nil, expired, selectionAAD(f.app)))
+	if _, err := f.provision(ctx, token); !errors.Is(err, ErrConflict) {
+		t.Fatal("expired selection accepted", err)
+	}
+}

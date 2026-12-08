@@ -394,6 +394,9 @@ func (service *Service) Cleanup(ctx context.Context) error {
 	if _, err := service.store.Database().Exec(ctx, "DELETE FROM authentication_sessions s WHERE s.absolute_expires_at<$1 OR (s.expires_at<$1 AND NOT EXISTS(SELECT 1 FROM oidc_grants g WHERE g.session_id=s.id))", service.now()); err != nil {
 		return err
 	}
+	if _, err := service.store.Database().Exec(ctx, "DELETE FROM dingtalk_provisioning_guards WHERE expires_at<statement_timestamp()"); err != nil {
+		return err
+	}
 	return service.store.CleanupPhoneChallenges(ctx)
 }
 

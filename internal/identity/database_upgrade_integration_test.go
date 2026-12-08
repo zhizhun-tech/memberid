@@ -456,3 +456,36 @@ func TestSchema27UpgradeRetainsAdmittedFeishuBindings(t *testing.T) {
 		t.Fatal("upgrade invented directory evidence", count, err)
 	}
 }
+
+func TestSchema45UpgradePreservesDingTalkSource(t *testing.T) {
+	ctx := t.Context()
+	dsn := baselineDatabase(t)
+	source := recoveryConnection(t, dsn)
+	prepared, err := syntheticBackup(ctx, "", 26)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pgx.BeginFunc(ctx, source, func(tx pgx.Tx) error { return applyDatabaseMigrations(ctx, tx, 26, 45, prepared) }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.Exec(ctx, `INSERT INTO dingtalk_applications(organization_id,namespace,corp_id,client_id,revision,secret_ciphertext,directory_revision,authorization_status)
+ VALUES(system_organization_id(),'fixture','example-corp','example-client',3,'synthetic',12,'revoked');
+ INSERT INTO dingtalk_events(namespace,event_id,event_hash) VALUES('fixture','existing',decode(repeat('00',32),'hex'))`); err != nil {
+		t.Fatal(err)
+	}
+	source.Close(ctx)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	var preserved bool
+	if err := store.pool.QueryRow(ctx, `SELECT a.authorization_status='revoked' AND a.revision=3 AND a.directory_revision=12
+ AND a.last_revocation_revision=0 AND NOT EXISTS(SELECT 1 FROM dingtalk_provisioning_guards)
+ FROM dingtalk_applications a JOIN dingtalk_events e USING(namespace) WHERE a.namespace='fixture' AND e.event_id='existing'`).Scan(&preserved); err != nil || !preserved {
+		t.Fatal("upgrade changed source or receipt", err)
+	}
+}

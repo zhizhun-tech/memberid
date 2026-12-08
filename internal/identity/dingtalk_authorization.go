@@ -59,6 +59,7 @@ func (applications *DingTalkApplications) recordAuthorization(ctx context.Contex
 		// change invalidates directory selections, even if access is later restored.
 		result, _, err = readApplication(tx.QueryRow(ctx, `UPDATE dingtalk_applications
  SET authorization_status=$3,authorization_revision=authorization_revision+1,
+ last_revocation_revision=CASE WHEN $3='revoked' AND authorization_status='active' THEN directory_revision+1 ELSE last_revocation_revision END,
  directory_revision=directory_revision+CASE WHEN authorization_status<>$3 THEN 1 ELSE 0 END,
  authorization_verified_at=clock_timestamp(),
  updated_at=CASE WHEN authorization_status<>$3 THEN clock_timestamp() ELSE updated_at END

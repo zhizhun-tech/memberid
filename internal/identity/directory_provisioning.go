@@ -28,8 +28,9 @@ type DirectorySearch struct {
 	NextOffset *int                 `json:"nextOffset,omitempty"`
 }
 type directorySelection struct {
-	User, Union string
-	Expires     int64
+	User, Union    string
+	Expires        time.Time
+	SearchRevision int64
 }
 
 func (s *ManagementService) authorizeDirectory(ctx context.Context, db queryer, p Principal, org string) error {
@@ -98,7 +99,7 @@ func (s *ManagementService) directorySource(ctx context.Context, p Principal, or
 }
 
 func selectionAAD(app DingTalkApplication) []byte {
-	data, _ := json.Marshal([]any{"MemberID DingTalk directory selection v1", app.OrganizationID, app.Namespace, app.Revision, app.organizationRevision, app.directoryRevision})
+	data, _ := json.Marshal([]any{"MemberID DingTalk directory selection v2", app.OrganizationID, app.Namespace, app.Revision, app.organizationRevision, app.lastRevocationRevision})
 	return data
 }
 
@@ -111,11 +112,18 @@ func (s *ManagementService) SearchDingTalkEmployees(ctx context.Context, p Princ
 	if err != nil {
 		return result, err
 	}
+	// Take the revision and the start of the five-minute lifetime on the database
+	// clock before provider I/O, so a departure during search cannot be skipped.
+	var pick directorySelection
+	if err := s.store.pool.QueryRow(ctx, `SELECT directory_revision,clock_timestamp()+interval '5 minutes'
+ FROM dingtalk_applications WHERE namespace=$1 FOR SHARE`, app.Namespace).Scan(&pick.SearchRevision, &pick.Expires); err != nil {
+		return result, storageError(err)
+	}
 	timeout, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	employees, more, err := provider.SearchEmployees(timeout, app.CorpID, app.ClientID, app.Secret, query, offset)
 	if err != nil {
-		return result, ErrProviderUnavailable
+		return result, s.directoryFailure(ctx, app.DingTalkApplication, err)
 	}
 	current, _, err := s.directorySource(ctx, p, org, app.Namespace)
 	if err != nil {
@@ -127,7 +135,8 @@ func (s *ManagementService) SearchDingTalkEmployees(ctx context.Context, p Princ
 	}
 	result.Items = make([]DirectoryCandidate, 0, len(employees))
 	for _, e := range employees {
-		data, _ := json.Marshal(directorySelection{e.UserID, e.UnionID, time.Now().Add(5 * time.Minute).Unix()})
+		pick.User, pick.Union = e.UserID, e.UnionID
+		data, _ := json.Marshal(pick)
 		selection := base64.RawURLEncoding.EncodeToString(s.dingTalk.cipher.Seal(nil, nil, data, aad))
 		result.Items = append(result.Items, DirectoryCandidate{selection, e.Name, e.UserID, e.Title, e.JobNumber})
 	}
@@ -138,7 +147,76 @@ func (s *ManagementService) SearchDingTalkEmployees(ctx context.Context, p Princ
 	return result, nil
 }
 
+func (s *ManagementService) directoryFailure(ctx context.Context, app DingTalkApplication, err error) error {
+	if errors.Is(err, dingtalk.ErrAuthorizationDenied) {
+		if _, recordErr := s.dingTalk.recordAuthorization(ctx, app, app.organizationRevision, "revoked"); recordErr != nil {
+			return recordErr
+		}
+		return ErrIneligible
+	}
+	if errors.Is(err, dingtalk.ErrNotMember) || errors.Is(err, dingtalk.ErrIdentityConflict) {
+		return ErrConflict
+	}
+	return ErrProviderUnavailable
+}
+
+var errEmployeeChanged = errors.New("employee changed during directory verification")
+
+type provisioningCheck struct {
+	directorySelection
+	verificationID string
+}
+
+// Register before provider I/O. Concurrent confirmations share the same ID until
+// an event for this employee rotates it. No transaction spans a provider call.
+func (c *provisioningCheck) begin(ctx context.Context, db queryer, app DingTalkApplication) error {
+	err := db.QueryRow(ctx, `WITH source AS (
+ SELECT namespace FROM dingtalk_applications WHERE namespace=$1 AND enabled AND authorization_status='active'
+ AND revision=$2 AND last_revocation_revision=$3 AND clock_timestamp()<$4 FOR SHARE
+ )
+ INSERT INTO dingtalk_provisioning_guards(namespace,external_member_id,expires_at)
+ SELECT namespace,$5,clock_timestamp()+interval '30 seconds' FROM source
+ ON CONFLICT (namespace,external_member_id) DO UPDATE
+ SET expires_at=greatest(dingtalk_provisioning_guards.expires_at,excluded.expires_at)
+ WHERE dingtalk_provisioning_guards.departure_revision<=$6
+ RETURNING verification_id::text`, app.Namespace, app.Revision, app.lastRevocationRevision, c.Expires, c.User, c.SearchRevision).Scan(&c.verificationID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrConflict
+	}
+	return err
+}
+
+// The caller holds the same organization and source locks as event delivery.
+func (c *provisioningCheck) validate(ctx context.Context, tx pgx.Tx, namespace string) error {
+	var unchanged bool
+	err := tx.QueryRow(ctx, `SELECT verification_id=$3 FROM dingtalk_provisioning_guards
+ WHERE namespace=$1 AND external_member_id=$2 AND departure_revision<=$4
+ AND expires_at>clock_timestamp() AND clock_timestamp()<$5 FOR UPDATE`, namespace, c.User, c.verificationID, c.SearchRevision, c.Expires).Scan(&unchanged)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrConflict
+	}
+	if err != nil {
+		return err
+	}
+	if !unchanged {
+		return errEmployeeChanged
+	}
+	return nil
+}
+
 func (s *ManagementService) ProvisionDingTalkEmployee(ctx context.Context, p Principal, org, source, selection string) (string, error) {
+	// Only an observed change to this employee warrants a fresh read. The first
+	// transaction has rolled back before rechecking the caller and selection.
+	for range 2 {
+		id, err := s.provisionSelectedEmployee(ctx, p, org, source, selection)
+		if !errors.Is(err, errEmployeeChanged) {
+			return id, err
+		}
+	}
+	return "", ErrConflict
+}
+
+func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Principal, org, source, selection string) (string, error) {
 	app, provider, err := s.directorySource(ctx, p, org, source)
 	if err != nil {
 		return "", err
@@ -151,20 +229,20 @@ func (s *ManagementService) ProvisionDingTalkEmployee(ctx context.Context, p Pri
 		return "", ErrInvalid
 	}
 	data, err := s.dingTalk.cipher.Open(nil, nil, blob, selectionAAD(app.DingTalkApplication))
-	var pick directorySelection
-	if err != nil || json.Unmarshal(data, &pick) != nil || pick.Expires <= time.Now().Unix() {
+	var check provisioningCheck
+	if err != nil || json.Unmarshal(data, &check.directorySelection) != nil {
 		return "", ErrConflict
+	}
+	if err := check.begin(ctx, s.store.pool, app.DingTalkApplication); err != nil {
+		return "", err
 	}
 	timeout, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	employee, err := provider.VerifyMember(timeout, app.CorpID, app.ClientID, app.Secret, pick.Union)
-	if errors.Is(err, dingtalk.ErrNotMember) || errors.Is(err, dingtalk.ErrIdentityConflict) {
-		return "", ErrConflict
-	}
+	employee, err := provider.VerifyMember(timeout, app.CorpID, app.ClientID, app.Secret, check.Union)
 	if err != nil {
-		return "", ErrProviderUnavailable
+		return "", s.directoryFailure(ctx, app.DingTalkApplication, err)
 	}
-	if employee.UnionID != pick.Union || employee.UserID != pick.User {
+	if employee.UnionID != check.Union || employee.UserID != check.User {
 		return "", ErrConflict
 	}
 	var memberID string
@@ -175,10 +253,7 @@ func (s *ManagementService) ProvisionDingTalkEmployee(ctx context.Context, p Pri
 		if err := s.authorizeDirectory(ctx, tx, p, org); err != nil {
 			return err
 		}
-		if pick.Expires <= time.Now().Unix() {
-			return ErrConflict
-		}
-		result, err := s.dingTalk.resolveEmployee(ctx, tx, app.DingTalkApplication, employee, time.Now().UTC(), nil, true)
+		result, err := s.dingTalk.resolveEmployee(ctx, tx, app.DingTalkApplication, employee, time.Now().UTC(), nil, &check)
 		if err != nil {
 			return err
 		}

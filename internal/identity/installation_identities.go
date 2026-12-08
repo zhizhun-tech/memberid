@@ -55,7 +55,12 @@ func stageInstallationIDs(ctx context.Context, tx pgx.Tx, key []byte) (string, s
 		return "", "", err
 	}
 	for _, namespace := range namespaces {
-		app, encrypted, err := readApplication(tx.QueryRow(ctx, "SELECT "+applicationColumns+" FROM dingtalk_applications WHERE namespace=$1", namespace))
+		// This step runs on schema 37. Read only the original credential and
+		// its authenticated fields, independent of later application columns.
+		var app DingTalkApplication
+		var encrypted []byte
+		err := tx.QueryRow(ctx, `SELECT organization_id,namespace,corp_id,client_id,revision,secret_ciphertext
+ FROM dingtalk_applications WHERE namespace=$1`, namespace).Scan(&app.OrganizationID, &app.Namespace, &app.CorpID, &app.ClientID, &app.Revision, &encrypted)
 		if err != nil {
 			return "", "", err
 		}

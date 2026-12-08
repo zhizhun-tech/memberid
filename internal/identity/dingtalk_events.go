@@ -68,6 +68,20 @@ func (directory *DingTalkDirectory) acceptDirectoryEvent(ctx context.Context, st
 			return err
 		}
 		departed := event.Type == "user_leave_org"
+		// Only a departure needs a record before an employee is known locally.
+		// Rotate the shared verification ID without removing concurrent callers' protection.
+		if departed {
+			_, err = tx.Exec(ctx, `INSERT INTO dingtalk_provisioning_guards(namespace,external_member_id,departure_revision,expires_at)
+ SELECT $1,id,$3,clock_timestamp()+interval '6 minutes' FROM unnest($2::text[]) AS id
+ ON CONFLICT (namespace,external_member_id) DO UPDATE SET departure_revision=excluded.departure_revision,
+ verification_id=excluded.verification_id,expires_at=excluded.expires_at`, app.Namespace, event.UserIDs, app.directoryRevision+1)
+		} else {
+			_, err = tx.Exec(ctx, `UPDATE dingtalk_provisioning_guards SET verification_id=gen_random_uuid()
+ WHERE namespace=$1 AND external_member_id=ANY($2)`, app.Namespace, event.UserIDs)
+		}
+		if err != nil {
+			return err
+		}
 		// Provider time orders provider events only. Equal-time departure wins;
 		// a later positive event still needs an independent fresh directory check.
 		rows, err := tx.Query(ctx, `UPDATE dingtalk_identities i SET last_event_time=$3,last_event_departure=$4

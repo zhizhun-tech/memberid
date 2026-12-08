@@ -1,7 +1,7 @@
 CREATE TABLE memberid_schema (
-    version integer PRIMARY KEY CHECK (version = 45)
+    version integer PRIMARY KEY CHECK (version = 46)
 );
-INSERT INTO memberid_schema(version) VALUES (45);
+INSERT INTO memberid_schema(version) VALUES (46);
 
 CREATE TABLE database_upgrades (
     to_version integer PRIMARY KEY,
@@ -313,9 +313,20 @@ CREATE TABLE dingtalk_applications (
     authorization_verified_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    last_revocation_revision bigint NOT NULL DEFAULT 0 CHECK (last_revocation_revision >= 0),
     UNIQUE (organization_id,namespace)
 );
 CREATE INDEX dingtalk_applications_organization ON dingtalk_applications (organization_id, namespace);
+
+CREATE TABLE dingtalk_provisioning_guards (
+    namespace text COLLATE "C" NOT NULL REFERENCES dingtalk_applications(namespace) ON DELETE CASCADE,
+    external_member_id text COLLATE "C" NOT NULL,
+    departure_revision bigint NOT NULL DEFAULT 0 CHECK (departure_revision >= 0),
+    verification_id uuid NOT NULL DEFAULT gen_random_uuid(),
+    expires_at timestamptz NOT NULL,
+    PRIMARY KEY (namespace,external_member_id)
+);
+CREATE INDEX dingtalk_provisioning_expiry ON dingtalk_provisioning_guards (expires_at);
 
 CREATE TABLE dingtalk_identities (
     member_id text COLLATE "C" PRIMARY KEY,
