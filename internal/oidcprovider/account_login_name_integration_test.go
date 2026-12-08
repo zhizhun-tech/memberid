@@ -12,6 +12,13 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
+func setUsernamePolicy(t *testing.T, f *fixture, org string, allowed bool) {
+	t.Helper()
+	if _, err := f.store.UpdateOrganization(t.Context(), identity.OperatorPrincipal(), org, identity.OrganizationChange{AllowSelfServiceUsername: &allowed}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAccountFirstLoginNameJourney(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
@@ -24,12 +31,27 @@ func TestAccountFirstLoginNameJourney(t *testing.T) {
 	page, _ := f.loginPage("example-web", "openid")
 	f.verifyPhone(page)
 	home := func(member string) reply { return f.call(f.browser, "GET", "/account?memberId="+member, nil, nil) }
+	if page := home(m.ID); page.status != 200 || strings.Contains(page.body, `name="username"`) || strings.Contains(page.body, `name="csrf"`) {
+		t.Fatal("default policy exposed self-service form")
+	}
+	setUsernamePolicy(t, f, m.OrganizationID, true)
+	other := home(f.otherMember.ID)
+	f.status(other, 200)
+	if strings.Contains(other.body, `name="username"`) {
+		t.Fatal("other organization inherited self-service")
+	}
 	form := home(m.ID)
 	f.status(form, 200)
 	csrf := hidden(t, form.body, "csrf")
 	post := func(member, token, name, origin string) reply {
 		return f.call(f.browser, "POST", "/account", url.Values{"memberId": {member}, "csrf": {token}, "username": {name}}, map[string]string{"Origin": origin})
 	}
+	setUsernamePolicy(t, f, m.OrganizationID, false)
+	f.status(post(m.ID, csrf, "alpha", f.server.URL), 403)
+	if page := home(m.ID); page.status != 200 || strings.Contains(page.body, `name="username"`) || strings.Contains(page.body, ">alpha<") {
+		t.Fatal("stale form bypassed policy")
+	}
+	setUsernamePolicy(t, f, m.OrganizationID, true)
 	f.status(post(m.ID, csrf, "alpha", "https://example.invalid"), 403)
 	f.status(post(f.otherMember.ID, csrf, "alpha", f.server.URL), 403)
 	f.status(post(m.ID, "missing", "alpha", f.server.URL), 403)
@@ -58,13 +80,14 @@ func TestAccountFirstLoginNameJourney(t *testing.T) {
 		t.Fatal("concurrent self-service outcomes", a.status, b.status)
 	}
 	f.status(post(m.ID, csrf, "replacement", f.server.URL), 409)
+	setUsernamePolicy(t, f, m.OrganizationID, false)
 	current := home(m.ID)
 	f.status(current, 200)
 	if !strings.Contains(current.body, ">casey<") || strings.Contains(current.body, `name="username"`) {
 		t.Fatal("account page did not display read-only canonical username")
 	}
-	other := home(f.otherMember.ID)
-	f.status(other, 200)
+	setUsernamePolicy(t, f, f.otherMember.OrganizationID, true)
+	other = home(f.otherMember.ID)
 	f.status(post(f.otherMember.ID, hidden(t, other.body, "csrf"), "Casey", f.server.URL), 303)
 	bindings, err := f.store.Bindings(ctx, m.OrganizationID, m.ID)
 	if err != nil || len(bindings) != 1 || bindings[0].FactorType != "phone" {
@@ -100,6 +123,7 @@ func TestDingTalkFirstLoginNameKeepsOIDCSubject(t *testing.T) {
 		return f.signedClaims(jsonObject(t, tokens)["id_token"].(string))["sub"].(string)
 	}
 	before := subject(consent, verifier)
+	setUsernamePolicy(t, f, org, true)
 	account := f.call(f.browser, "GET", "/account?memberId="+member, nil, nil)
 	f.status(account, 200)
 	f.status(f.call(f.browser, "POST", "/account", url.Values{"memberId": {member}, "csrf": {hidden(t, account.body, "csrf")}, "username": {"Casey"}}, map[string]string{"Origin": f.server.URL}), 303)
@@ -116,5 +140,32 @@ func TestDingTalkFirstLoginNameKeepsOIDCSubject(t *testing.T) {
 	confirmed := f.submit(page.body, "password", url.Values{"username": {"casey"}, "password": {password}})
 	if after := subject(confirmed, verifier); before != member || after != before {
 		t.Fatal("different OIDC subject after password provisioning")
+	}
+}
+
+func TestConsoleUsernamePolicy(t *testing.T) {
+	f := newFixture(t)
+	if err := f.store.SetAdministrator(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	server := consoleFixture(t, f)
+	consoleLogin(t, f, server, f.member.ID)
+	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
+	base := "/api/organizations/" + f.member.OrganizationID
+	if consoleJSON(t, f, server, "GET", base, "", "", 200)["allowSelfServiceUsername"] != false {
+		t.Fatal("new organization did not default to off")
+	}
+	const enable = `{"allowSelfServiceUsername":true}`
+	consoleJSON(t, f, server, "PATCH", "/api/organizations/"+f.otherMember.OrganizationID, csrf, enable, 403)
+	consoleJSON(t, f, server, "PATCH", base, csrf, `{"allowSelfServiceUsername":true,"status":"enabled"}`, 403)
+	consoleJSON(t, f, server, "PATCH", base, csrf, enable, 200)
+	if consoleJSON(t, f, server, "PATCH", base, csrf, `{"name":"Renamed organization"}`, 200)["allowSelfServiceUsername"] != true {
+		t.Fatal("rename lost policy")
+	}
+	consoleJSON(t, f, server, "PATCH", base, csrf, `{"allowSelfServiceUsername":false}`, 200)
+	events := consoleJSON(t, f, server, "GET", "/api/events", "", "", 200)["items"].([]any)
+	latest := events[0].(map[string]any)
+	if latest["action"] != "organization.update" || latest["previous"].(map[string]any)["allowSelfServiceUsername"] != true || latest["changes"].(map[string]any)["allowSelfServiceUsername"] != false {
+		t.Fatal("missing policy audit")
 	}
 }

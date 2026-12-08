@@ -8,12 +8,12 @@ form{display:grid;gap:.6rem}input,button{font:inherit;padding:.55rem}button{just
 </style></head>
 <body><main><h1>Sign-in methods</h1><p>{{.Member.DisplayName}}</p><p><small>{{.Member.OrganizationID}} / {{.Member.ID}}</small></p>
 <section aria-labelledby="login-name"><h2 id="login-name">Login username</h2>
-{{if .Username}}<p>{{.Username}}</p>{{else}}
+{{if .Username}}<p>{{.Username}}</p>{{else if .AllowSelfServiceUsername}}
 <form method="post" action="/account">
 <input type="hidden" name="memberId" value="{{.Member.ID}}"><input type="hidden" name="csrf" value="{{.CSRF}}">
 <label for="username">Choose a username</label><input id="username" name="username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}" required aria-describedby="name-feedback">
 <button type="submit">Set login username</button>
-</form>{{end}}
+</form>{{else}}<p>Not set. Contact your organization administrator to set a username.</p>{{end}}
 <p id="name-feedback" role="status">{{.Message}}</p></section>
 <nav aria-label="Link a sign-in method">{{range .Links}}<a href="{{.URL}}">{{.Label}}</a>{{else}}<p>No linking methods are available for this organization.</p>{{end}}</nav>
 <nav aria-label="Sign-in activity"><a href="/account/sign-ins?memberId={{.Member.ID}}">My sign-ins</a></nav>

@@ -164,6 +164,7 @@ func (s *operations) mutate(w http.ResponseWriter, r *http.Request) {
 		}
 		change.Name = v.Name
 		change.Status = v.Status
+		change.AllowSelfServiceUsername = v.AllowSelfServiceUsername
 		action = "organization.update"
 	}
 	v, e := s.management.Manage(r.Context(), s.principal(r), action, org, id, change)

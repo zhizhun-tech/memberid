@@ -89,6 +89,12 @@ Member search and filters share a compact toolbar directly above the table, with
 
 Organization details show an editable name with an explicit Save action and reserved validation, request-error, and success feedback. A successful save updates the displayed organization name without reloading the page. The organization ID remains read-only. Enabled/disabled status and its separate confirmation action are grouped below the profile; only platform administrators can change ordinary organization status, and the disable confirmation retains its sign-in warning.
 
+## Self-service login usernames
+
+In **组织资料**, choose **允许成员首次自行设置登录名** and save to let recently authenticated Members choose a first username. New organizations and every organization upgraded to schema 48 start with this option off. Existing usernames remain visible. Review which organizations should allow self-service after the upgrade.
+
+Platform administrators and administrators of the selected organization can update `allowSelfServiceUsername` through `PATCH /api/organizations/{organizationId}`. Omission leaves it unchanged. The private management API accepts the same field on `PATCH /v1/organizations/{organizationId}` under the same organization update permission. Changes appear in operation history. Administrator assignment and rename permissions, including for their own usernames, are independent. The bootstrap root username remains protected.
+
 ## Managed Member email
 
 Member detail includes **受管邮箱** for administrators. Setting, changing or clearing an address uses the dedicated email resource and an expected revision. Conflicting addresses or stale revisions leave the dialog open with actionable feedback. The dialog warns that changes can affect downstream account association. Operation history records the administrator and the before/after values. Ordinary Members cannot edit this field through account self-service. See [managed email](member-email.md) for authority, validation and reassignment boundaries.
@@ -221,7 +227,7 @@ targets. Explicit console logout returns to `/`.
 
 Build with `sh scripts/check.sh` or `sh scripts/package.sh VERSION NEW_OUTPUT_DIRECTORY`. Both build the locked frontend before embedding it in Go. Node/npm are build dependencies; the resulting executable needs neither at runtime.
 
-Initialize a protected installation and a new database as described in [operator setup](operations.md). Fresh installations use schema version **47**. Existing schema 26–46 databases use the [explicit forward upgrade](database-upgrades.md); startup never migrates or erases data. Start the OIDC process before starting the console so its discovery and keys are reachable.
+Initialize a protected installation and a new database as described in [operator setup](operations.md). Fresh installations use schema version **48**. Existing schema 26–47 databases use the [explicit forward upgrade](database-upgrades.md); startup never migrates or erases data. Start the OIDC process before starting the console so its discovery and keys are reachable.
 
 Register a dedicated confidential Member client with no organization restriction:
 

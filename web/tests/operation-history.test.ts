@@ -20,6 +20,18 @@ const event: ManagementEvent = {
   },
 }
 
+test("organization history distinguishes first username assignment policy from status", () => {
+  const view = describeEvent({
+    ...event,
+    action: "organization.update",
+    memberId: "",
+    changes: { allowSelfServiceUsername: true },
+    previous: { allowSelfServiceUsername: false },
+  })
+  assert.equal(view.action, "允许成员首次自行设置登录名")
+  assert.deepEqual(view.changes, ["停用 → 启用"])
+})
+
 test("history uses recorded names and stable entity links", () => {
   const view = describeEvent(event)
   assert.equal(view.actorName, "陈予")

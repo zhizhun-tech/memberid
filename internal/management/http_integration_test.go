@@ -317,3 +317,18 @@ func TestManagementPaginationAndConflicts(t *testing.T) {
 		t.Fatal("storage details exposed")
 	}
 }
+
+func TestManagementUsernamePolicy(t *testing.T) {
+	f := newFixture(t)
+	org, _ := f.provision(t)
+	path := "/v1/organizations/" + org.ID
+	f.call(t, "PATCH", path, `{"allowSelfServiceUsername":null}`, 400, nil)
+	f.call(t, "PATCH", path, `{"allowSelfServiceUsername":true}`, 200, &org)
+	if !org.AllowSelfServiceUsername {
+		t.Fatal("policy was not enabled")
+	}
+	f.call(t, "PATCH", path, `{"allowSelfServiceUsername":false}`, 200, &org)
+	if org.AllowSelfServiceUsername {
+		t.Fatal("policy was not disabled")
+	}
+}

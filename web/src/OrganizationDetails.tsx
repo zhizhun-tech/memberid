@@ -9,6 +9,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { RecordIdentifier } from "@/components/directory"
 
@@ -16,6 +17,7 @@ export type Organization = {
   id: string
   name: string
   status: string
+  allowSelfServiceUsername: boolean
   slug?: string
 }
 
@@ -32,12 +34,21 @@ export function OrganizationDetails({
   canChangeSlug: boolean
   onChangeSlug: (slug: string) => void
   canChangeStatus: boolean
-  save: (name: string) => Promise<Organization>
+  save: (
+    change: Partial<Pick<Organization, "name" | "allowSelfServiceUsername">>
+  ) => Promise<Organization>
   onSaved: (organization: Organization) => void
   onStatusChange: () => void
 }) {
   const [slug, setSlug] = useState(organization.slug ?? "")
   const [name, setName] = useState(organization.name)
+  const [policy, setPolicy] = useState<boolean>()
+  const allowSelfServiceUsername =
+    policy ?? organization.allowSelfServiceUsername
+  const nameChanged = name !== organization.name
+  const policyChanged =
+    allowSelfServiceUsername !== organization.allowSelfServiceUsername
+  const unchanged = !nameChanged && !policyChanged
   const [pending, setPending] = useState(false)
   const [invalid, setInvalid] = useState(false)
   const [error, setError] = useState("")
@@ -46,7 +57,7 @@ export function OrganizationDetails({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (pending || name === organization.name) return
+    if (pending || unchanged) return
     setError("")
     setSaved(false)
     if (!name.trim() || [...name].length > 128 || /\p{Cc}/u.test(name)) {
@@ -57,7 +68,11 @@ export function OrganizationDetails({
     setInvalid(false)
     setPending(true)
     try {
-      const updated = await save(name)
+      const updated = await save({
+        ...(nameChanged && { name }),
+        ...(policyChanged && { allowSelfServiceUsername }),
+      })
+      setPolicy(undefined)
       setName(updated.name)
       onSaved(updated)
       setSaved(true)
@@ -76,7 +91,7 @@ export function OrganizationDetails({
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <form onSubmit={submit} noValidate aria-label="组织名称">
+        <form onSubmit={submit} noValidate aria-label="组织资料">
           <FieldGroup>
             <Field data-invalid={invalid} data-disabled={pending}>
               <FieldLabel htmlFor="organization-name">组织名称</FieldLabel>
@@ -95,15 +110,30 @@ export function OrganizationDetails({
                     setSaved(false)
                   }}
                 />
-                <Button
-                  type="submit"
-                  className="ml-auto min-w-24"
-                  disabled={pending || name === organization.name}
-                >
-                  {pending ? "正在保存…" : "保存"}
-                </Button>
               </div>
             </Field>
+            <Field orientation="horizontal" data-disabled={pending}>
+              <Checkbox
+                id="self-service-username"
+                checked={allowSelfServiceUsername}
+                disabled={pending}
+                onCheckedChange={(checked) => {
+                  setPolicy(checked)
+                  setError("")
+                  setSaved(false)
+                }}
+              />
+              <FieldLabel htmlFor="self-service-username">
+                允许成员首次自行设置登录名
+              </FieldLabel>
+            </Field>
+            <Button
+              type="submit"
+              className="ml-auto min-w-24"
+              disabled={pending || unchanged}
+            >
+              {pending ? "正在保存…" : "保存"}
+            </Button>
           </FieldGroup>
           <div
             id="organization-name-feedback"

@@ -14,7 +14,7 @@ One SSO session can hold grants for independent Members or a factor-only applica
 
 ## Choose a login username
 
-At `/account?memberId=<member-id>` a Member authenticated within the last five minutes can set their own first local username. The name is unique within the selected organization and is displayed in lowercase. The form is bound to the selected Member, source binding, browser and session. Concurrent first assignments share the same reservation as administrator provisioning.
+When the organization [enables self-service](console.md#self-service-login-usernames), a Member authenticated within the last five minutes can set a first local username at `/account?memberId=<member-id>`. The default is off for both new and upgraded organizations. While off the page hides the form and rejects submissions, including forms opened before the change. The name is unique within the selected organization and is displayed in lowercase. The form is bound to the selected Member, source binding, browser and session. Concurrent first assignments share the same reservation as administrator provisioning.
 
 Choosing a name does not issue a password. A platform administrator or installation operator can [issue the first password](administration.md#organization-scoped-passwords) for that name. Once a username exists, the account page displays it. Ask an administrator of the organization to rename it. Administrators also use the management console for later changes to their own names.
 
@@ -72,7 +72,7 @@ The Member's identifier and locally managed display name remain unchanged. The s
 
 Successful linking adds the verified factor binding to the selected Member. It does not change the source session, create an OIDC grant, reset authentication time, extend deadlines, or replace the current browser cookie. Existing grants retain their original factor provenance and limits; subsequent eligibility checks observe the new binding and applicable directory evidence. A later standard login with the linked factor resolves to the same Member subject in that organization. The result page offers the registered return link, or tells the user they can close the page when no client destination was supplied.
 
-The fresh-install schema is version 47. Databases with another schema version are rejected without automatic migration or reset. Existing login sessions and grants retain their normal lifetimes within a compatible installation. Account requests become eligible for cleanup after five minutes. The running authentication process removes them during normal expiry cleanup; removing an expired session also removes its account requests. No upstream authorization code or provider token is stored in these requests.
+The fresh-install schema is version 48. Databases with another schema version are rejected without automatic migration or reset. Existing login sessions and grants retain their normal lifetimes within a compatible installation. Account requests become eligible for cleanup after five minutes. The running authentication process removes them during normal expiry cleanup; removing an expired session also removes its account requests. No upstream authorization code or provider token is stored in these requests.
 
 ## Validation boundary
 

@@ -180,7 +180,7 @@ func (service *ManagementService) Manage(ctx context.Context, principal Principa
 			}
 			result, err = readOrganization(tx.QueryRow(ctx, "INSERT INTO organizations(id,name) VALUES($1,$2) RETURNING "+organizationColumns, organizationID, *change.Name))
 		case "organization.update":
-			result, err = service.store.updateOrganization(ctx, tx, organizationID, OrganizationChange{Name: change.Name, Status: change.Status})
+			result, err = service.store.updateOrganization(ctx, tx, organizationID, change.organizationChange())
 		case "member.create":
 			if !ValidID(organizationID, OrganizationKind) || change.DisplayName == nil || !validText(*change.DisplayName, 128) {
 				return ErrInvalid
@@ -204,8 +204,13 @@ func (service *ManagementService) Manage(ctx context.Context, principal Principa
 }
 
 type ManagementChange struct {
-	Name          *string `json:"name,omitempty"`
-	Status        *string `json:"status,omitempty"`
-	DisplayName   *string `json:"displayName,omitempty"`
-	ManualBlocked *bool   `json:"manualBlocked,omitempty"`
+	AllowSelfServiceUsername *bool   `json:"allowSelfServiceUsername,omitempty"`
+	Name                     *string `json:"name,omitempty"`
+	Status                   *string `json:"status,omitempty"`
+	DisplayName              *string `json:"displayName,omitempty"`
+	ManualBlocked            *bool   `json:"manualBlocked,omitempty"`
+}
+
+func (change ManagementChange) organizationChange() OrganizationChange {
+	return OrganizationChange{Name: change.Name, Status: change.Status, AllowSelfServiceUsername: change.AllowSelfServiceUsername}
 }

@@ -94,8 +94,9 @@ func managementPrevious(ctx context.Context, tx pgx.Tx, organizationID, memberID
 	}
 	if action == "organization.update" {
 		var name, status string
-		err := tx.QueryRow(ctx, "SELECT name,status FROM organizations WHERE id=$1 FOR UPDATE", organizationID).Scan(&name, &status)
-		return map[string]any{"name": name, "status": status}, storageError(err)
+		var allowed bool
+		err := tx.QueryRow(ctx, "SELECT name,status,allow_self_service_username FROM organizations WHERE id=$1 FOR UPDATE", organizationID).Scan(&name, &status, &allowed)
+		return map[string]any{"name": name, "status": status, "allowSelfServiceUsername": allowed}, storageError(err)
 	}
 	var name string
 	var blocked bool

@@ -1,7 +1,7 @@
 CREATE TABLE memberid_schema (
-    version integer PRIMARY KEY CHECK (version = 47)
+    version integer PRIMARY KEY CHECK (version = 48)
 );
-INSERT INTO memberid_schema(version) VALUES (47);
+INSERT INTO memberid_schema(version) VALUES (48);
 
 CREATE TABLE database_upgrades (
     to_version integer PRIMARY KEY,
@@ -13,6 +13,7 @@ CREATE TABLE database_upgrades (
 );
 
 CREATE TABLE organizations (
+    allow_self_service_username boolean NOT NULL DEFAULT false,
     oidc_external_allowed boolean NOT NULL DEFAULT true,
     id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^org_[0-9bcdfghjkmnpqrstvwxz]{27}$'),
     name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 128),

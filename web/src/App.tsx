@@ -1313,14 +1313,14 @@ export default function App() {
                   })
                 }}
                 canChangeStatus={actor.platform && org !== systemOrganizationId}
-                save={(name) =>
+                save={(change) =>
                   request<Organization>(base, {
                     method: "PATCH",
                     headers: {
                       "Content-Type": "application/json",
                       "X-CSRF-Token": session.csrf,
                     },
-                    body: JSON.stringify({ name }),
+                    body: JSON.stringify(change),
                   })
                 }
                 onSaved={(organization) =>

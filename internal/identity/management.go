@@ -117,8 +117,9 @@ func (store *Store) memberDirectory(ctx context.Context, organizationID, after s
 }
 
 type OrganizationChange struct {
-	Name   *string `json:"name"`
-	Status *string `json:"status"`
+	AllowSelfServiceUsername *bool   `json:"allowSelfServiceUsername"`
+	Name                     *string `json:"name"`
+	Status                   *string `json:"status"`
 }
 
 func (store *Store) UpdateOrganization(ctx context.Context, principal Principal, id string, change OrganizationChange) (Organization, error) {
@@ -154,10 +155,15 @@ func (store *Store) updateOrganization(ctx context.Context, database queryer, id
 	if id == store.systemOrganizationID && change.Status != nil && *change.Status != "enabled" {
 		return Organization{}, ErrForbidden
 	}
-	if !ValidID(id, OrganizationKind) || change.Name == nil && change.Status == nil || change.Name != nil && !validText(*change.Name, 128) || change.Status != nil && *change.Status != "enabled" && *change.Status != "disabled" {
+	if !ValidID(id, OrganizationKind) || change.Name == nil && change.Status == nil && change.AllowSelfServiceUsername == nil ||
+		change.Name != nil && !validText(*change.Name, 128) || change.Status != nil && *change.Status != "enabled" && *change.Status != "disabled" {
 		return Organization{}, ErrInvalid
 	}
-	return readOrganization(database.QueryRow(ctx, "UPDATE organizations SET name=COALESCE($2,name),status=COALESCE($3,status),lifecycle_revision=lifecycle_revision+CASE WHEN $3 IS NOT NULL AND status<>$3 THEN 1 ELSE 0 END,updated_at=clock_timestamp() WHERE id=$1 RETURNING "+organizationColumns, id, change.Name, change.Status))
+	return readOrganization(database.QueryRow(ctx, `UPDATE organizations
+ SET name=COALESCE($2,name),status=COALESCE($3,status),
+ allow_self_service_username=COALESCE($4,allow_self_service_username),
+ lifecycle_revision=lifecycle_revision+CASE WHEN $3 IS NOT NULL AND status<>$3 THEN 1 ELSE 0 END,
+ updated_at=clock_timestamp() WHERE id=$1 RETURNING `+organizationColumns, id, change.Name, change.Status, change.AllowSelfServiceUsername))
 }
 
 type MemberChange struct {

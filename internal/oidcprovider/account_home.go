@@ -79,12 +79,12 @@ func (service *Service) accountHome(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	username, err := service.store.AccountLoginName(r.Context(), principal, member.OrganizationID)
+	loginName, err := service.store.AccountLoginName(r.Context(), principal, member.OrganizationID)
 	if err != nil {
 		http.Error(w, "Account management temporarily unavailable", 503)
 		return
 	}
-	service.renderAccountHome(w, r, member, username, csrf, message, status)
+	service.renderAccountHome(w, r, member, loginName, csrf, message, status)
 }
 
 func (service *Service) accountCSRF(purpose string, r *http.Request, session accountSession, memberID, binding string) string {
@@ -93,7 +93,7 @@ func (service *Service) accountCSRF(purpose string, r *http.Request, session acc
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-func (service *Service) renderAccountHome(w http.ResponseWriter, r *http.Request, member identity.Member, username, csrf, message string, status int) {
+func (service *Service) renderAccountHome(w http.ResponseWriter, r *http.Request, member identity.Member, loginName identity.AccountLoginNameState, csrf, message string, status int) {
 	providers, err := service.store.Providers(r.Context(), member.OrganizationID)
 	if err != nil {
 		http.Error(w, "Account management temporarily unavailable", 503)
@@ -141,8 +141,9 @@ func (service *Service) renderAccountHome(w http.ResponseWriter, r *http.Request
 	nonce := config.RandomSecret()
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+nonce+"'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 	writeHTMLPageStatus(w, accountHomePage, struct {
-		Member                         identity.Member
-		Links                          []link
-		Nonce, Username, CSRF, Message string
-	}{member, links, nonce, username, csrf, message}, status)
+		Member identity.Member
+		Links  []link
+		identity.AccountLoginNameState
+		Nonce, CSRF, Message string
+	}{member, links, loginName, nonce, csrf, message}, status)
 }

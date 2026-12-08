@@ -1047,7 +1047,7 @@ test(
                 // Compare every field except the columns intentionally changed by cutover.
                 const row =
                   {
-                    organizations: `CASE WHEN t.id='${systemID}' THEN to_jsonb(t) - 'id' ELSE to_jsonb(t) END - 'oidc_external_allowed'`,
+                    organizations: `CASE WHEN t.id='${systemID}' THEN to_jsonb(t) - 'id' ELSE to_jsonb(t) END - 'oidc_external_allowed' - 'allow_self_service_username'`,
                     dingtalk_applications:
                       "to_jsonb(t) - 'auto_create_members' - 'last_revocation_revision'",
                     feishu_applications: "to_jsonb(t) - 'auto_create_members'",
@@ -1196,8 +1196,8 @@ test(
         ];
         const upgraded = JSON.parse(cli(...upgradeArgs));
         assert.equal(upgraded.upgraded, true);
-        assert.equal(upgraded.currentVersion, 47);
-        t.diagnostic("upgrade rehearsal: schema 47 committed");
+        assert.equal(upgraded.currentVersion, 48);
+        t.diagnostic("upgrade rehearsal: schema 48 committed");
         const { organizationId: systemID } = JSON.parse(
           cli("setup", "identities"),
         );
@@ -1221,6 +1221,10 @@ test(
         );
         assert.equal(
           pg("SELECT count(*) FROM dingtalk_provisioning_guards"),
+          "0",
+        );
+        assert.equal(
+          pg("SELECT count(*) FROM organizations WHERE allow_self_service_username"),
           "0",
         );
         assert.deepEqual(snapshot(systemID), before);

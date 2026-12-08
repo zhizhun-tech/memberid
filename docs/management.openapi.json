@@ -1880,6 +1880,10 @@
             "minLength": 1,
             "maxLength": 128
           },
+          "allowSelfServiceUsername": {
+            "type": "boolean",
+            "description": "Allow Members to set their own first login username. Defaults to false. Administrator assignments are independent."
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -1899,6 +1903,7 @@
         "required": [
           "id",
           "name",
+          "allowSelfServiceUsername",
           "status",
           "createdAt",
           "updatedAt"
@@ -2095,6 +2100,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 128
+          },
+          "allowSelfServiceUsername": {
+            "type": "boolean",
+            "description": "Allow Members to set their own first login username. Defaults to false. Administrator assignments are independent."
           },
           "status": {
             "type": "string",
