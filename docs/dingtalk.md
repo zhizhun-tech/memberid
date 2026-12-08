@@ -48,7 +48,7 @@ Management request logs record only the installation principal, method, route te
 
 Tests simulate DingTalk responses and use disposable PostgreSQL databases. They cover request encoding, error redaction, redirect rejection, response limits, encrypted storage and restart, wrong keys, ciphertext substitution, stable bindings, failed-candidate preservation, conflicting initial configuration and rotations, disabled organizations during provider I/O, and the CLI/HTTP contracts. HTTP and database tests also cover DingTalk-only OIDC login, distinct organization subjects, standard refresh, callback browser binding and replay, and cancellation or configuration changes during provider verification. These checks simulate the upstream provider; they do not establish live DingTalk credentials or actual provider consent.
 
-The fresh-install schema is version 44. Startup refuses older schemas without resetting or migrating their data.
+The fresh-install schema is version 45. Startup refuses older schemas without resetting or migrating their data.
 
 The system organization accepts only explicitly provisioned Members. Unlike ordinary organizations, it does not automatically admit every verified employee. Use the [system Member bootstrap](administration.md#bootstrap-and-recovery) operator approval before the intended person's fresh DingTalk login; administrator assignment remains a separate step.
 
@@ -65,6 +65,10 @@ An organization-restricted OIDC client supplies the MemberID organization contex
 MemberID stores only a hash of the random upstream state, binds it to the browser and OIDC authorization request, and expires the attempt after five minutes. State is consumed before the code exchange. A replay, wrong browser, expired attempt, changed application revision, canceled request, disabled organization, blocked Member, or revoked binding cannot complete login. Lost or failed upstream responses require canceling that verification and starting a fresh authorization. No upstream access or refresh token is returned to the browser or relying party.
 
 For self-service linking, also register `<issuer>/account/dingtalk/callback` as an exact upstream callback. The [account linking page](account-linking.md) verifies a new DingTalk identity for an existing eligible Member without provisioning another Member.
+
+## Select an employee before first sign-in
+
+Open the ordinary organization's Member directory and choose **从钉钉通讯录添加**. The dialog loads the available DingTalk sources immediately. A single source is selected automatically. If several are available, select one before searching for the employee. Compare the returned name, job number, title and employee identifier before confirming. The source must have permission to [search user IDs](https://open.dingtalk.com/document/development/address-book-search-user-id), read employee details in the intended directory range and verify internal membership. Confirm those capabilities with the actual organization's application before deployment. Search returns at most ten candidates per page. A consumer backend can use the [directory provisioning contract](management-api.md#provision-a-member-from-the-dingtalk-directory) without receiving any DingTalk credential.
 
 ## Member admission and identity evidence
 
@@ -91,6 +95,8 @@ The command returns metadata with `authorizationStatus` (`active` or `revoked`),
 A fresh application token establishes active authorization. Only the application-token endpoint's documented HTTP 400 `unauthorized.client` establishes revocation. Invalid candidate credentials, `invalid.client`, timeouts, outages, unknown errors, and missing directory visibility do not establish revocation or departure. Unknown failures leave the prior observation unchanged and return an error. Interactive login and current directory verification also record the same definitive denial for the current stored credentials. See the provider's [application-token error contract](https://open-dingtalk.github.io/developerpedia/docs/develop/permission/single_to_multi/new_get_app_token/).
 
 Each accepted synchronization advances the observation revision, even when the status is unchanged. A newer observation, credential change, or organization lifecycle change prevents an older in-flight result from applying. A conflict requires a fresh provider check; MemberID does not blindly retry a stale write. Pending DingTalk callbacks and admission proofs are invalidated by a new observation. New requests use the current revision.
+
+Directory searches and employee selections survive routine checks that confirm the source is still active. An authorization status change advances the directory revision, so revoking and then restoring authorization invalidates earlier selections. Provisioning still checks current authorization and verifies the selected employee with DingTalk before creating a Member.
 
 A fresh successful application-authorization check, whether explicit or in the background, or accepted credential configuration can restore application authorization. That check alone does not clear manual Member blocks, external-departure evidence, revoked bindings, or revoked grants. Known revocation is checked during identity selection, token issuance, refresh, UserInfo, introspection, and management eligibility queries. Previously issued JWTs can still be accepted by offline verifiers until their short expiry. Synchronization is not a logout or an authentication-time reset; existing unrevoked grants retain their original limits.
 

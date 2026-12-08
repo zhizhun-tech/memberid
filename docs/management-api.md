@@ -42,6 +42,17 @@ Application management access tokens expire within ten minutes. The issuing clie
 | Rotate the client secret | All outstanding tokens for this client are immediately invalid. Only the new secret can obtain fresh tokens. |
 | Change the audience to owner-only | Tokens for external organizations are immediately invalid. Making the application enrollable again requires those callers to obtain fresh tokens. Owner-organization tokens retain their original expiry. |
 
+## Provision a Member from the DingTalk directory
+
+For a dispatch or assignment application, a signed-in Member administrator can grant only directory lookup and provisioning in an ordinary organization. Send `PUT /api/organizations/{organizationId}/application-identities/{clientId}/directory-provisioning` with `{"enabled":true}` for a confidential client enabled for Client Credentials and available in that organization. Do not assign the administrator role to a directory-only caller. Use the same organization, management resource and token request described above. Changing either assignment invalidates outstanding tokens for that application identity. Send `{"enabled":false}` to revoke directory access. An application that still holds a separate management role retains the permissions of that role on a fresh token.
+
+1. List visible source IDs and display names with `GET /api/organizations/{organizationId}/dingtalk-directory/sources`. POST `{"query":"Example","offset":0}` to `/api/organizations/{organizationId}/dingtalk-directory/search`. Set `providerId` to the organization's chosen DingTalk namespace when multiple sources exist. Use the same source when provisioning. The result contains `items` and, when available, `nextOffset`. Each item has a display name, an employee identifier, optional job number and title, and an opaque five-minute `selection`. Search does not import or create Members.
+2. Let the caller select the intended employee. POST `{"selection":"SELECTION"}` to `/api/organizations/{organizationId}/dingtalk-directory/provision`. MemberID rechecks the internal employee and both provider identifiers using the organization's credentials. A successful response contains `{"memberId":"MEMBER_ID"}`. Keep the Member ID for the assignment. Repeated and concurrent requests for the same verified employee return that same ID.
+3. When the employee signs in, an ordinary Member client receives that Member ID as its OIDC subject. Provisioning does not authenticate the employee or issue tokens, sessions or business roles.
+
+A conflict or expired selection requires a new search. Disabled organizations and sources, blocked Members, revoked bindings and the reserved system organization cannot be provisioned this way. Callers must also respect their own user's authority to assign work. DingTalk visibility follows the configured provider application. A provider outage or inaccessible record leaves local identity state unchanged.
+
+
 ## Run and authenticate
 
 Initialize the [installation and empty database](operations.md), then run a separate process using the same executable and database:

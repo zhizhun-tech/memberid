@@ -55,7 +55,14 @@ func (applications *DingTalkApplications) recordAuthorization(ctx context.Contex
 		if current.Revision != observed.Revision || current.AuthorizationRevision != observed.AuthorizationRevision || current.Namespace != observed.Namespace {
 			return ErrConflict
 		}
-		result, _, err = readApplication(tx.QueryRow(ctx, "UPDATE dingtalk_applications SET authorization_status=$3,authorization_revision=authorization_revision+1,authorization_verified_at=clock_timestamp(),updated_at=CASE WHEN authorization_status<>$3 THEN clock_timestamp() ELSE updated_at END WHERE organization_id=$1 AND namespace=$2 RETURNING "+applicationColumns, observed.OrganizationID, observed.Namespace, status))
+		// Every observation supersedes older authorization checks. Only a status
+		// change invalidates directory selections, even if access is later restored.
+		result, _, err = readApplication(tx.QueryRow(ctx, `UPDATE dingtalk_applications
+ SET authorization_status=$3,authorization_revision=authorization_revision+1,
+ directory_revision=directory_revision+CASE WHEN authorization_status<>$3 THEN 1 ELSE 0 END,
+ authorization_verified_at=clock_timestamp(),
+ updated_at=CASE WHEN authorization_status<>$3 THEN clock_timestamp() ELSE updated_at END
+ WHERE organization_id=$1 AND namespace=$2 RETURNING `+applicationColumns, observed.OrganizationID, observed.Namespace, status))
 		return err
 	})
 	return result, err

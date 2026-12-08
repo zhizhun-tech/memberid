@@ -54,6 +54,12 @@ export function describeEvent(event: ManagementEvent) {
     case "organization.enroll":
       label = "登记组织及首位成员"
       break
+    case "applicationIdentity.directoryProvisioning":
+      label = changes.directoryProvisioning ? "授予应用钉钉建档权限" : "撤销应用钉钉建档权限"
+      break
+    case "member.directoryProvision":
+      label = "从钉钉通讯录创建成员"
+      break
     case "member.create":
       label = "创建成员"
       break

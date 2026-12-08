@@ -9,6 +9,7 @@ const (
 	operatorPrincipal
 	accountPrincipal
 	applicationPrincipal
+	directoryApplicationPrincipal
 )
 
 // Principal identifies a server-authenticated caller, not a role or permission
@@ -85,7 +86,7 @@ func (principal Principal) auditID() (string, error) {
 		if ValidID(principal.memberID, MemberKind) && principal.sessionID != "" {
 			return principal.memberID, nil
 		}
-	case applicationPrincipal:
+	case applicationPrincipal, directoryApplicationPrincipal:
 		if ValidID(principal.applicationID, ApplicationIdentityKind) && ValidUUID(principal.tokenID) {
 			return principal.applicationID, nil
 		}

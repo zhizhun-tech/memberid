@@ -1,7 +1,7 @@
 CREATE TABLE memberid_schema (
-    version integer PRIMARY KEY CHECK (version = 44)
+    version integer PRIMARY KEY CHECK (version = 45)
 );
-INSERT INTO memberid_schema(version) VALUES (44);
+INSERT INTO memberid_schema(version) VALUES (45);
 
 CREATE TABLE database_upgrades (
     to_version integer PRIMARY KEY,
@@ -205,6 +205,7 @@ CREATE TABLE management_application_identities (
     client_id text COLLATE "C" NOT NULL REFERENCES oidc_clients(client_id),
     assigned boolean NOT NULL,
     revision bigint NOT NULL CHECK (revision > 0),
+    directory_provisioning boolean NOT NULL DEFAULT false,
     UNIQUE (organization_id, client_id)
 );
 
