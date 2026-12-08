@@ -28,7 +28,7 @@ func beginFeishuEvent(t *testing.T, f *fixture) string {
 	server := consoleProviderFixture(t, f, new(testDingTalk), provider)
 	consoleLogin(t, f, server, f.member.ID)
 	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
-	body := `{"displayName":"Feishu","clientId":"cli_first","tenantId":"example-tenant","clientSecret":"` + config.RandomSecret() + `","expectedRevision":0,"enabled":true}`
+	body := `{"displayName":"Feishu","clientId":"cli_first","tenantId":"example-tenant","clientSecret":"` + config.RandomSecret() + `","expectedRevision":0,"enabled":true,"autoCreateMembers":true}`
 	app := consoleJSON(t, f, server, "POST", "/api/organizations/"+f.member.OrganizationID+"/providers/feishu", csrf, body, 200)["id"].(string)
 	f.browser = browserClient()
 	page, _ := f.loginPage("example-web", "openid")

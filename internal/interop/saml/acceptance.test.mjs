@@ -1039,7 +1039,7 @@ test(
         const snapshot = (systemID) =>
           Object.fromEntries(
             pg(
-              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','application_ids','oidc_application_enablements','saml_application_enablements','management_application_identities','management_application_tokens') ORDER BY tablename",
+              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','application_ids','oidc_application_enablements','saml_application_enablements','management_application_identities','management_application_tokens','dingtalk_provisioning_guards') ORDER BY tablename",
             )
               .split(/\r?\n/)
               .map((name) => {
@@ -1048,6 +1048,9 @@ test(
                 const row =
                   {
                     organizations: `CASE WHEN t.id='${systemID}' THEN to_jsonb(t) - 'id' ELSE to_jsonb(t) END - 'oidc_external_allowed'`,
+                    dingtalk_applications:
+                      "to_jsonb(t) - 'auto_create_members' - 'last_revocation_revision'",
+                    feishu_applications: "to_jsonb(t) - 'auto_create_members'",
                     authentication_sessions:
                       "to_jsonb(t) - 'account_member_id'",
                     member_updates:
@@ -1193,8 +1196,8 @@ test(
         ];
         const upgraded = JSON.parse(cli(...upgradeArgs));
         assert.equal(upgraded.upgraded, true);
-        assert.equal(upgraded.currentVersion, 46);
-        t.diagnostic("upgrade rehearsal: schema 46 committed");
+        assert.equal(upgraded.currentVersion, 47);
+        t.diagnostic("upgrade rehearsal: schema 47 committed");
         const { organizationId: systemID } = JSON.parse(
           cli("setup", "identities"),
         );
@@ -1215,6 +1218,10 @@ test(
           pg("SELECT count(*) FROM management_application_tokens"),
           "0",
           "upgrade did not issue application tokens",
+        );
+        assert.equal(
+          pg("SELECT count(*) FROM dingtalk_provisioning_guards"),
+          "0",
         );
         assert.deepEqual(snapshot(systemID), before);
         assert.equal(

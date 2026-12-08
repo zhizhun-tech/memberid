@@ -23,10 +23,21 @@ func (fn loginDingTalkFunc) Login(ctx context.Context, corp, client, secret, cod
 
 func verifierFixture(t *testing.T) (*Store, *DingTalkApplications, *DingTalkVerifier, DingTalkApplication) {
 	t.Helper()
+	return admissionFixture(t, true)
+}
+
+func admissionFixture(t *testing.T, autoCreate bool) (*Store, *DingTalkApplications, *DingTalkVerifier, DingTalkApplication) {
+	t.Helper()
 	store, apps, organization, _ := applicationFixture(t)
 	app, err := apps.Configure(t.Context(), OperatorPrincipal(), organization.ID, DingTalkApplicationInput{CorpID: "example-corp", ClientID: "example-client", ClientSecret: rand.Text()})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if autoCreate {
+		if _, err := store.pool.Exec(t.Context(), "UPDATE dingtalk_applications SET auto_create_members=true WHERE namespace=$1", app.Namespace); err != nil {
+			t.Fatal(err)
+		}
+		app.AutoCreateMembers = true
 	}
 	verifier, err := NewDingTalkVerifier(apps, loginDingTalkFunc(func(_ context.Context, corp, client, secret, code string) (dingtalk.Member, error) {
 		if corp != "example-corp" || client != "example-client" || secret == "" || code != "synthetic-code" {

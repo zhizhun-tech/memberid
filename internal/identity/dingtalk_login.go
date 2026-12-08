@@ -246,6 +246,9 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 		if app.OrganizationID == applications.store.systemOrganizationID {
 			return resolvedEmployee{}, ErrIneligible
 		}
+		if !directoryOnly && !current.AutoCreateMembers {
+			return resolvedEmployee{}, ErrMemberCreationDisabled
+		}
 		memberID, err = NewID(MemberKind)
 		if err != nil {
 			return resolvedEmployee{}, err

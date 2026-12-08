@@ -43,11 +43,11 @@ type feishuApplication struct {
 	ciphertext            []byte
 }
 
-const feishuColumns = "namespace,display_name,tenant_key,client_id,enabled,authorization_status,revision,created_at,organization_id,authorization_revision,secret_ciphertext"
+const feishuColumns = "namespace,display_name,tenant_key,client_id,enabled,authorization_status,revision,created_at,organization_id,authorization_revision,secret_ciphertext,auto_create_members"
 
 func readFeishu(row pgx.Row) (feishuApplication, error) {
 	app := feishuApplication{Provider: Provider{Type: "feishu"}}
-	err := row.Scan(&app.ID, &app.DisplayName, &app.TenantID, &app.ClientID, &app.Enabled, &app.AuthorizationStatus, &app.Revision, &app.CreatedAt, &app.organizationID, &app.authorizationRevision, &app.ciphertext)
+	err := row.Scan(&app.ID, &app.DisplayName, &app.TenantID, &app.ClientID, &app.Enabled, &app.AuthorizationStatus, &app.Revision, &app.CreatedAt, &app.organizationID, &app.authorizationRevision, &app.ciphertext, &app.AutoCreateMembers)
 	app.CreatedAt = app.CreatedAt.UTC()
 	return app, storageError(err)
 }
@@ -101,6 +101,9 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 
 	candidate := current
 	candidate.DisplayName, candidate.Enabled = input.DisplayName, *input.Enabled
+	if input.AutoCreateMembers != nil {
+		candidate.AutoCreateMembers = *input.AutoCreateMembers
+	}
 	candidate.Revision++
 	secret := input.ClientSecret
 	checked := secret != ""
@@ -131,14 +134,14 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 		}
 		if namespace == "" {
 			result, err = readFeishu(tx.QueryRow(ctx, `INSERT INTO feishu_applications
- (organization_id,namespace,display_name,enabled,tenant_key,client_id,revision,secret_ciphertext)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING `+feishuColumns, organizationID, candidate.ID, candidate.DisplayName, candidate.Enabled, candidate.TenantID, candidate.ClientID, candidate.Revision, encrypted))
+ (organization_id,namespace,display_name,enabled,tenant_key,client_id,revision,secret_ciphertext,auto_create_members)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING `+feishuColumns, organizationID, candidate.ID, candidate.DisplayName, candidate.Enabled, candidate.TenantID, candidate.ClientID, candidate.Revision, encrypted, candidate.AutoCreateMembers))
 		} else {
-			result, err = readFeishu(tx.QueryRow(ctx, `UPDATE feishu_applications SET display_name=$3,enabled=$4,revision=$5,secret_ciphertext=$6,
+			result, err = readFeishu(tx.QueryRow(ctx, `UPDATE feishu_applications SET display_name=$3,enabled=$4,revision=$5,secret_ciphertext=$6,auto_create_members=$10,
  authorization_status=CASE WHEN $7 THEN 'active' ELSE authorization_status END,
  authorization_revision=authorization_revision+CASE WHEN $7 THEN 1 ELSE 0 END,updated_at=clock_timestamp()
  WHERE organization_id=$1 AND namespace=$2 AND revision=$8 AND authorization_revision=$9 RETURNING `+feishuColumns,
-				organizationID, namespace, candidate.DisplayName, candidate.Enabled, candidate.Revision, encrypted, checked, current.Revision, current.authorizationRevision))
+				organizationID, namespace, candidate.DisplayName, candidate.Enabled, candidate.Revision, encrypted, checked, current.Revision, current.authorizationRevision, candidate.AutoCreateMembers))
 			if errors.Is(err, ErrNotFound) {
 				return ErrConflict
 			}
@@ -377,6 +380,9 @@ func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof Feis
 	if errors.Is(err, ErrNotFound) {
 		id := targetID
 		if source == nil {
+			if !app.AutoCreateMembers {
+				return MemberAdmission{}, ErrMemberCreationDisabled
+			}
 			id, err = NewID(MemberKind)
 			if err != nil {
 				return MemberAdmission{}, err

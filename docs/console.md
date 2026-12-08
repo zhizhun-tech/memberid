@@ -109,6 +109,12 @@ The console's scoped `GET /api/organizations/{organizationId}/providers/{kind}/{
 
 See [Feishu setup](feishu.md) and [DingTalk setup](dingtalk.md) for the required application and runtime settings.
 
+## Automatic Member creation
+
+In the organization’s identity sources, edit a DingTalk or Feishu application and select **首次登录时自动创建成员** to admit previously unbound identities. Each source defaults to off, including all sources upgraded to schema 47. Review each source after upgrading. The system organization keeps its operator approval requirement and cannot opt in.
+
+The console providers API returns `autoCreateMembers`. Omit it on creation for false, or on edit to retain the current setting. Changing it advances the provider revision and invalidates pending login attempts. MemberID checks the current source inside the admission transaction. Turning it off preserves existing Members, bindings, explicit account linking and administrator-initiated DingTalk directory provisioning. It does not grant or revoke access in downstream applications.
+
 ## OIDC applications
 
 Platform administrators open **OIDC 应用** in the application integrations group. For a Member application, the console assigns the immutable client ID and configures the display name, login and logout callbacks, account-link return destinations, the organization audience, refresh, consent, and optional identity evidence. The console can also edit the registration, enable or disable it, and rotate its secret. `prompt=consent` still requires confirmation for a preauthorized application.
@@ -215,7 +221,7 @@ targets. Explicit console logout returns to `/`.
 
 Build with `sh scripts/check.sh` or `sh scripts/package.sh VERSION NEW_OUTPUT_DIRECTORY`. Both build the locked frontend before embedding it in Go. Node/npm are build dependencies; the resulting executable needs neither at runtime.
 
-Initialize a protected installation and a new database as described in [operator setup](operations.md). Fresh installations use schema version **46**. Existing schema 26–45 databases use the [explicit forward upgrade](database-upgrades.md); startup never migrates or erases data. Start the OIDC process before starting the console so its discovery and keys are reachable.
+Initialize a protected installation and a new database as described in [operator setup](operations.md). Fresh installations use schema version **47**. Existing schema 26–46 databases use the [explicit forward upgrade](database-upgrades.md); startup never migrates or erases data. Start the OIDC process before starting the console so its discovery and keys are reachable.
 
 Register a dedicated confidential Member client with no organization restriction:
 

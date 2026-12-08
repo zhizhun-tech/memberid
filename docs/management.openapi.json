@@ -2367,6 +2367,9 @@
           "enabled": {
             "type": "boolean"
           },
+          "autoCreateMembers": {
+            "type": "boolean"
+          },
           "corpId": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{1,256}$"
@@ -2410,6 +2413,7 @@
           "namespace",
           "displayName",
           "enabled",
+          "autoCreateMembers",
           "corpId",
           "clientId",
           "revision",

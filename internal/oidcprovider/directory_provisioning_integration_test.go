@@ -107,7 +107,7 @@ func TestDirectoryProvisioningAndFirstSignIn(t *testing.T) {
 			f := newConfiguredFixture(t, true)
 			org := f.member.OrganizationID
 			ctx := t.Context()
-			_, apps := enableDingTalk(t, f, true)
+			_, apps := configureDingTalk(t, f, true, race)
 			if err := f.store.SetAdministrator(ctx, identity.OperatorPrincipal(), org, f.member.ID, true); err != nil {
 				t.Fatal(err)
 			}

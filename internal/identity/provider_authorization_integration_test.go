@@ -49,17 +49,18 @@ func TestProviderSaveAuthorizationAfterVerification(t *testing.T) {
 				t.Fatal(err)
 			}
 			created, err := NewManagementService(s, dingTalk, feishuApps, 90*24*time.Hour).ConfigureProvider(t.Context(), principal, org.ID, kind, "", input)
-			if err != nil || calls != 1 {
+			if err != nil || calls != 1 || created.AutoCreateMembers {
 				t.Fatal(created, calls, err)
 			}
 			enabled = false
+			input.AutoCreateMembers = new(true)
 			input.DisplayName, input.ClientSecret, input.ExpectedRevision = "Disabled provider", "", created.Revision
 			updated, err := NewManagementService(s, dingTalk, feishuApps, 90*24*time.Hour).ConfigureProvider(t.Context(), principal, org.ID, kind, created.ID, input)
-			if err != nil || updated.Enabled || updated.DisplayName != input.DisplayName {
+			if err != nil || updated.Enabled || !updated.AutoCreateMembers || updated.DisplayName != input.DisplayName {
 				t.Fatal(updated, err)
 			}
 			providers, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Providers(t.Context(), principal, org.ID)
-			if err != nil || len(providers) != 1 || providers[0].ID != created.ID {
+			if err != nil || len(providers) != 1 || providers[0].ID != created.ID || !providers[0].AutoCreateMembers {
 				t.Fatal(providers, err)
 			}
 			enabled = true
@@ -93,7 +94,7 @@ func TestProviderSaveAuthorizationAfterVerification(t *testing.T) {
 					if event.Snapshot.ActorName != local.DisplayName || event.Snapshot.OrganizationName != org.Name || event.Snapshot.TargetName != changes["displayName"] {
 						t.Fatal("provider snapshot", event)
 					}
-					if changes["created"] == false && (previous["displayName"] != created.DisplayName || previous["enabled"] != true || changes["enabled"] != false) {
+					if changes["created"] == false && (previous["displayName"] != created.DisplayName || previous["enabled"] != true || changes["enabled"] != false || previous["autoCreateMembers"] != false || changes["autoCreateMembers"] != true) {
 						t.Fatal("provider previous values", previous, changes)
 					}
 					if changes["created"] == true && (len(previous) != 0 || event.Snapshot.TargetName != created.DisplayName) {
@@ -211,5 +212,16 @@ func TestProviderCredentialCheckIsReadOnlyAndScoped(t *testing.T) {
 				t.Fatal("authority revoked during check", err)
 			}
 		})
+	}
+}
+
+func TestSystemProviderCannotOptIntoAutomaticAdmission(t *testing.T) {
+	store, apps, _, _ := applicationFixture(t)
+	system := store.SystemOrganizationID()
+	member, factor := administratorMember(t, store, system, 93)
+	principal := administratorActor(t, store, member, factor).Principal()
+	input := ProviderInput{DisplayName: "Example", TenantID: "example-corp", ClientID: "example-client", ClientSecret: "synthetic-provider-secret", Enabled: new(true), AutoCreateMembers: new(true)}
+	if _, err := NewManagementService(store, apps, nil, 0).ConfigureProvider(t.Context(), principal, system, "dingtalk", "", input); !errors.Is(err, ErrInvalid) {
+		t.Fatal("system source accepted automatic admission", err)
 	}
 }

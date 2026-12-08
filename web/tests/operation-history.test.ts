@@ -110,6 +110,13 @@ test("provider changes identify the application and separate status from credent
     view.targetURL,
     "/organizations/org_example/providers?providerId=source_1"
   )
+  const admission = describeEvent({
+    ...provider,
+    changes: { ...provider.changes, autoCreateMembers: false },
+    previous: { ...provider.previous, enabled: true, autoCreateMembers: true },
+  })
+  assert.equal(admission.action, "首次登录时自动创建成员")
+  assert.deepEqual(admission.changes, ["启用 → 停用"])
   const rotation = describeEvent({
     ...provider,
     changes: { ...provider.changes, credentialsUpdated: true },
