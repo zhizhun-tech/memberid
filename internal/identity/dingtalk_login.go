@@ -158,7 +158,13 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 	if err != nil {
 		return resolvedEmployee{}, err
 	}
-	if current.Revision != app.Revision || current.AuthorizationRevision != app.AuthorizationRevision || current.directoryRevision != app.directoryRevision || !current.Enabled || current.AuthorizationStatus != "active" || current.Namespace != app.Namespace || current.CorpID != app.CorpID || current.ClientID != app.ClientID {
+	if current.Revision != app.Revision || current.directoryRevision != app.directoryRevision ||
+		!current.Enabled || current.AuthorizationStatus != "active" || current.Namespace != app.Namespace ||
+		current.CorpID != app.CorpID || current.ClientID != app.ClientID {
+		return resolvedEmployee{}, ErrConflict
+	}
+	// A login proof also depends on the exact authorization observation.
+	if !directoryOnly && current.AuthorizationRevision != app.AuthorizationRevision {
 		return resolvedEmployee{}, ErrConflict
 	}
 	rows, err := tx.Query(ctx, "SELECT member_id,union_id,external_member_id FROM dingtalk_identities WHERE namespace=$1 AND (union_id=$2 OR external_member_id=$3) FOR UPDATE", app.Namespace, employee.UnionID, employee.UserID)

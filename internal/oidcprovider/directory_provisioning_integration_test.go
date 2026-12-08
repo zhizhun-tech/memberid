@@ -20,10 +20,85 @@ import (
 )
 
 func (p *testDingTalk) SearchEmployees(_ context.Context, _, _, _, q string, _ int) ([]dingtalk.DirectoryEmployee, bool, error) {
+	if p.searchBefore != nil {
+		p.searchBefore()
+	}
 	if q != "Example" {
 		return []dingtalk.DirectoryEmployee{}, false, nil
 	}
 	return []dingtalk.DirectoryEmployee{{UserID: "other-employee", UnionID: "other-union", Name: "Example Member", JobNumber: "101"}, {UserID: "example-employee", UnionID: "example-union", Name: "Example Member", JobNumber: "202"}}, false, nil
+}
+
+func TestDirectoryProvisioningAuthorizationRefresh(t *testing.T) {
+	for _, tc := range []struct {
+		step   string
+		revoke bool
+	}{
+		{"search", false},
+		{"selection", false},
+		{"verification", false},
+		{"selection", true},
+		{"verification", true},
+	} {
+		t.Run(fmt.Sprintf("%s/revoke-%t", tc.step, tc.revoke), func(t *testing.T) {
+			ctx := t.Context()
+			f := newConfiguredFixture(t, true)
+			org := f.member.OrganizationID
+			checker, apps := enableDingTalk(t, f, true)
+			if err := f.store.SetAdministrator(ctx, identity.OperatorPrincipal(), org, f.member.ID, true); err != nil {
+				t.Fatal(err)
+			}
+			directory := new(testDingTalk)
+			console := consoleProviderFixture(t, f, directory, new(testFeishu))
+			consoleLogin(t, f, console, f.member.ID)
+			csrf := consoleJSON(t, f, console, "GET", "/api/session", "", "", 200)["csrf"].(string)
+			base := "/api/organizations/" + org + "/dingtalk-directory/"
+			refresh := func() {
+				if _, err := apps.SynchronizeAuthorization(ctx, org); err != nil {
+					t.Error(err)
+				}
+			}
+			synchronize := func() {
+				if tc.revoke {
+					checker.authorizationError = dingtalk.ErrAuthorizationDenied
+					refresh()
+					checker.authorizationError = nil
+				}
+				refresh()
+			}
+			switch tc.step {
+			case "search":
+				directory.searchBefore = synchronize
+			case "verification":
+				directory.directoryBefore = synchronize
+			}
+			page := consoleJSON(t, f, console, "POST", base+"search", csrf, `{"query":"Example"}`, 200)
+			pick := page["items"].([]any)[1].(map[string]any)["selection"]
+			body, err := json.Marshal(map[string]any{"selection": pick})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.step == "selection" {
+				synchronize()
+			}
+			want := http.StatusOK
+			if tc.revoke {
+				want = http.StatusConflict
+			}
+			result := consoleJSON(t, f, console, "POST", base+"provision", csrf, string(body), want)
+			var bindings int
+			if err := f.store.Database().QueryRow(ctx, "SELECT count(*) FROM dingtalk_identities WHERE organization_id=$1", org).Scan(&bindings); err != nil {
+				t.Fatal(err)
+			}
+			if want == http.StatusConflict {
+				if bindings != 0 {
+					t.Fatal("revoked selection created a binding")
+				}
+			} else if bindings != 1 || result["memberId"] != admittedMember(t, f, org) {
+				t.Fatal("unchanged authorization must preserve the selected employee")
+			}
+		})
+	}
 }
 
 func TestDirectoryProvisioningAndFirstSignIn(t *testing.T) {

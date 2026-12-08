@@ -98,7 +98,7 @@ func (s *ManagementService) directorySource(ctx context.Context, p Principal, or
 }
 
 func selectionAAD(app DingTalkApplication) []byte {
-	data, _ := json.Marshal([]any{"MemberID DingTalk directory selection v1", app.OrganizationID, app.Namespace, app.Revision, app.organizationRevision, app.AuthorizationRevision, app.directoryRevision})
+	data, _ := json.Marshal([]any{"MemberID DingTalk directory selection v1", app.OrganizationID, app.Namespace, app.Revision, app.organizationRevision, app.directoryRevision})
 	return data
 }
 

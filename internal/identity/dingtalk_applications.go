@@ -255,6 +255,7 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
  SET secret_ciphertext=COALESCE($3,secret_ciphertext),revision=$4,display_name=$5,enabled=$6,
  authorization_status=CASE WHEN $7 THEN 'active' ELSE authorization_status END,
  authorization_revision=authorization_revision+CASE WHEN $7 THEN 1 ELSE 0 END,
+ directory_revision=directory_revision+CASE WHEN $7 AND authorization_status<>'active' THEN 1 ELSE 0 END,
  authorization_verified_at=CASE WHEN $7 THEN clock_timestamp() ELSE authorization_verified_at END,updated_at=clock_timestamp()
  WHERE organization_id=$1 AND namespace=$2 RETURNING `+applicationColumns, organizationID, current.Namespace, encrypted, candidate.Revision, candidate.DisplayName, candidate.Enabled, checked))
 		} else {

@@ -24,6 +24,7 @@ type testDingTalk struct {
 	fail               bool
 	authorizationError error
 	directoryError     error
+	searchBefore       func()
 	directoryBefore    func()
 	directoryCalls     atomic.Int64
 }
