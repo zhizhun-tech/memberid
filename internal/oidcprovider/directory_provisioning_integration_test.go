@@ -262,3 +262,25 @@ func TestDirectoryProvisioningAndFirstSignIn(t *testing.T) {
 		})
 	}
 }
+
+func TestDirectoryProvisioningCleanup(t *testing.T) {
+	f := newConfiguredFixture(t, true)
+	_, apps := enableDingTalk(t, f, true)
+	ctx := t.Context()
+	app, err := apps.Inspect(ctx, f.member.OrganizationID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := f.store.Database()
+	if _, err := db.Exec(ctx, `INSERT INTO dingtalk_provisioning_guards(namespace,external_member_id,expires_at)
+ VALUES($1,'expired',now()-interval '1 minute'),($1,'current',now()+interval '5 minutes')`, app.Namespace); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Cleanup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var kept bool
+	if err := db.QueryRow(ctx, "SELECT count(*)=1 AND min(external_member_id)='current' FROM dingtalk_provisioning_guards").Scan(&kept); err != nil || !kept {
+		t.Fatal("incorrect guard cleanup", err)
+	}
+}

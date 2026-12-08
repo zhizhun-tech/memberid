@@ -131,7 +131,7 @@ func (verifier *DingTalkVerifier) admit(ctx context.Context, tx pgx.Tx, proof Di
 	if proof.verifier != verifier || proof.authenticatedAt.IsZero() || proof.authenticatedAt.After(verifier.now()) || !proof.authenticatedAt.Add(5*time.Minute).After(verifier.now()) {
 		return MemberAdmission{}, ErrIneligible
 	}
-	result, err := verifier.applications.resolveEmployee(ctx, tx, proof.application, proof.member, proof.authenticatedAt, target, false)
+	result, err := verifier.applications.resolveEmployee(ctx, tx, proof.application, proof.member, proof.authenticatedAt, target, nil)
 	if err != nil {
 		return MemberAdmission{}, err
 	}
@@ -146,7 +146,8 @@ type resolvedEmployee struct {
 
 // Both first login and directory provisioning serialize on the same organization and source.
 // Directory evidence never yields a Verification or consumes a system admission approval.
-func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, tx pgx.Tx, app DingTalkApplication, employee dingtalk.Member, observedAt time.Time, target *dingTalkLinkTarget, directoryOnly bool) (resolvedEmployee, error) {
+func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, tx pgx.Tx, app DingTalkApplication, employee dingtalk.Member, observedAt time.Time, target *dingTalkLinkTarget, check *provisioningCheck) (resolvedEmployee, error) {
+	directoryOnly := check != nil
 	organization, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1 FOR UPDATE", app.OrganizationID))
 	if err != nil {
 		return resolvedEmployee{}, err
@@ -158,13 +159,17 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 	if err != nil {
 		return resolvedEmployee{}, err
 	}
-	if current.Revision != app.Revision || current.directoryRevision != app.directoryRevision ||
+	if current.Revision != app.Revision || current.lastRevocationRevision != app.lastRevocationRevision ||
 		!current.Enabled || current.AuthorizationStatus != "active" || current.Namespace != app.Namespace ||
 		current.CorpID != app.CorpID || current.ClientID != app.ClientID {
 		return resolvedEmployee{}, ErrConflict
 	}
-	// A login proof also depends on the exact authorization observation.
-	if !directoryOnly && current.AuthorizationRevision != app.AuthorizationRevision {
+	if directoryOnly {
+		if err := check.validate(ctx, tx, app.Namespace); err != nil {
+			return resolvedEmployee{}, err
+		}
+	} else if current.AuthorizationRevision != app.AuthorizationRevision || current.directoryRevision != app.directoryRevision {
+		// Login proofs still require both exact observations.
 		return resolvedEmployee{}, ErrConflict
 	}
 	rows, err := tx.Query(ctx, "SELECT member_id,union_id,external_member_id FROM dingtalk_identities WHERE namespace=$1 AND (union_id=$2 OR external_member_id=$3) FOR UPDATE", app.Namespace, employee.UnionID, employee.UserID)
