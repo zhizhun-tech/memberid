@@ -243,7 +243,7 @@ func (provider *Provider) Parse(r *http.Request, sp identity.SAMLServiceProvider
 	if input.Destination != idp.SSOURL.String() || input.IssueInstant.Before(now.Add(-5*time.Minute)) || input.IssueInstant.After(now.Add(ClockSkew)) || len(input.ID) > 256 {
 		return nil, "", ErrRequest
 	}
-	txn := &Transaction{ServiceProviderID: sp.ID, Revision: sp.Revision, RequestID: input.ID, RelayState: req.RelayState, Passive: input.IsPassive != nil && *input.IsPassive, AllowCreate: input.NameIDPolicy == nil}
+	txn := &Transaction{ServiceProviderID: sp.ID, Revision: sp.LoginRevision, RequestID: input.ID, RelayState: req.RelayState, Passive: input.IsPassive != nil && *input.IsPassive, AllowCreate: input.NameIDPolicy == nil}
 	if input.NameIDPolicy != nil {
 		policy := input.NameIDPolicy
 		txn.AllowCreate = policy.AllowCreate != nil && *policy.AllowCreate

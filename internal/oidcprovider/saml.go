@@ -139,7 +139,7 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 		if err != nil {
 			return err
 		}
-		if !sp.Enabled || sp.Retired || sp.Revision != request.SAML.Revision {
+		if !sp.Enabled || sp.Retired || sp.LoginRevision != request.SAML.Revision {
 			return identity.ErrIneligible
 		}
 		acs = sp.ACSURL

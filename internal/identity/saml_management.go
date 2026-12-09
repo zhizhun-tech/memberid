@@ -5,18 +5,20 @@ import "context"
 // SAMLServiceProviderInput is a full replacement of the editable registration.
 // Ownership comes from the route; retirement has a separate explicit operation.
 type SAMLServiceProviderInput struct {
-	ID                    string   `json:"id"`
-	DisplayName           string   `json:"displayName"`
-	EntityID              string   `json:"entityId"`
-	ACSURL                string   `json:"acsUrl"`
-	NameIDFormat          string   `json:"nameIdFormat"`
-	Enabled               bool     `json:"enabled"`
-	AllowUnsignedRequests bool     `json:"allowUnsignedRequests"`
-	SigningCertificates   []string `json:"signingCertificates"`
-	Published             bool     `json:"published"`
-	Preauthorized         bool     `json:"preauthorized"`
-	Attributes            []string `json:"attributes"`
-	Revision              int64    `json:"revision"`
+	ID                      string   `json:"id"`
+	DisplayName             string   `json:"displayName"`
+	EntityID                string   `json:"entityId"`
+	ACSURL                  string   `json:"acsUrl"`
+	NameIDFormat            string   `json:"nameIdFormat"`
+	Enabled                 bool     `json:"enabled"`
+	AllowUnsignedRequests   bool     `json:"allowUnsignedRequests"`
+	SigningCertificates     []string `json:"signingCertificates"`
+	EnrollmentMode          string   `json:"enrollmentMode"`
+	ApprovedOrganizationIDs []string `json:"approvedOrganizationIds"`
+	Published               bool     `json:"published"`
+	Preauthorized           bool     `json:"preauthorized"`
+	Attributes              []string `json:"attributes"`
+	Revision                int64    `json:"revision"`
 }
 
 func (input SAMLServiceProviderInput) Registration(organizationID string) SAMLServiceProvider {
@@ -24,6 +26,7 @@ func (input SAMLServiceProviderInput) Registration(organizationID string) SAMLSe
 		ID: input.ID, DisplayName: input.DisplayName, EntityID: input.EntityID,
 		OrganizationID: organizationID, ACSURL: input.ACSURL, Enabled: input.Enabled, NameIDFormat: input.NameIDFormat,
 		AllowUnsignedRequests: input.AllowUnsignedRequests, SigningCertificates: input.SigningCertificates,
+		EnrollmentMode: input.EnrollmentMode, ApprovedOrganizationIDs: input.ApprovedOrganizationIDs,
 		Published: input.Published, Preauthorized: input.Preauthorized, Attributes: input.Attributes, Revision: input.Revision,
 	}
 }
@@ -34,7 +37,7 @@ func (store *Store) OrganizationSAMLServiceProvider(ctx context.Context, organiz
 	if !ValidID(organizationID, OrganizationKind) || !validSAMLServiceProviderID(id) {
 		return SAMLServiceProvider{}, ErrInvalid
 	}
-	return readSAMLProvider(store.pool.QueryRow(ctx, "SELECT data,revision,retired_at IS NOT NULL FROM saml_service_providers WHERE organization_id=$1 AND id=$2", organizationID, id))
+	return readSAMLProvider(store.pool.QueryRow(ctx, selectSAMLProvider+" WHERE organization_id=$1 AND id=$2", organizationID, id))
 }
 
 func (store *Store) OrganizationSAMLServiceProviders(ctx context.Context, organizationID, after string, limit int) (Page[SAMLServiceProvider], error) {
@@ -45,7 +48,7 @@ func (store *Store) OrganizationSAMLServiceProviders(ctx context.Context, organi
 	if _, err := store.Organization(ctx, organizationID); err != nil {
 		return page, err
 	}
-	rows, err := store.pool.Query(ctx, "SELECT data,revision,retired_at IS NOT NULL FROM saml_service_providers WHERE organization_id=$1 AND id>$2 ORDER BY id LIMIT $3", organizationID, after, limit+1)
+	rows, err := store.pool.Query(ctx, selectSAMLProvider+" WHERE organization_id=$1 AND id>$2 ORDER BY id LIMIT $3", organizationID, after, limit+1)
 	if err != nil {
 		return page, err
 	}

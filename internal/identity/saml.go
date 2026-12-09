@@ -19,20 +19,23 @@ import (
 
 // SAMLServiceProvider is organization-owned protocol admission, not application authorization.
 type SAMLServiceProvider struct {
-	ID                    string   `json:"id"`
-	DisplayName           string   `json:"displayName"`
-	EntityID              string   `json:"entityId"`
-	OrganizationID        string   `json:"organizationId"`
-	ACSURL                string   `json:"acsUrl"`
-	NameIDFormat          string   `json:"nameIdFormat"`
-	Enabled               bool     `json:"enabled"`
-	AllowUnsignedRequests bool     `json:"allowUnsignedRequests"`
-	SigningCertificates   []string `json:"signingCertificates"`
-	Published             bool     `json:"published,omitempty"`
-	Preauthorized         bool     `json:"preauthorized"`
-	Attributes            []string `json:"attributes"`
-	Revision              int64    `json:"revision"`
-	Retired               bool     `json:"retired"`
+	LoginRevision           int64    `json:"-"`
+	ID                      string   `json:"id"`
+	DisplayName             string   `json:"displayName"`
+	EntityID                string   `json:"entityId"`
+	OrganizationID          string   `json:"organizationId"`
+	ACSURL                  string   `json:"acsUrl"`
+	NameIDFormat            string   `json:"nameIdFormat"`
+	Enabled                 bool     `json:"enabled"`
+	AllowUnsignedRequests   bool     `json:"allowUnsignedRequests"`
+	SigningCertificates     []string `json:"signingCertificates"`
+	EnrollmentMode          string   `json:"enrollmentMode"`
+	ApprovedOrganizationIDs []string `json:"approvedOrganizationIds,omitempty"`
+	Published               bool     `json:"published,omitempty"`
+	Preauthorized           bool     `json:"preauthorized"`
+	Attributes              []string `json:"attributes"`
+	Revision                int64    `json:"revision"`
+	Retired                 bool     `json:"retired"`
 }
 
 func (sp SAMLServiceProvider) Validate(loopback bool) error {
@@ -82,36 +85,43 @@ func validSAMLServiceProviderID(id string) bool {
 	return len(id) >= 1 && len(id) <= 64 && strings.Trim(id, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") == ""
 }
 
+const selectSAMLProvider = `SELECT data,revision,retired_at IS NOT NULL,login_revision,
+ ARRAY(SELECT a.organization_id FROM saml_organization_approvals a WHERE a.service_provider_id=s.id ORDER BY a.organization_id)
+ FROM saml_service_providers s`
+
 func readSAMLProvider(row pgx.Row) (SAMLServiceProvider, error) {
 	var sp SAMLServiceProvider
 	var data []byte
 	var revision int64
 	var retired bool
-	if err := row.Scan(&data, &revision, &retired); err != nil {
+	var approvals []string
+	if err := row.Scan(&data, &revision, &retired, &sp.LoginRevision, &approvals); err != nil {
 		return sp, storageError(err)
 	}
 	if err := json.Unmarshal(data, &sp); err != nil {
 		return sp, err
 	}
 	sp.Revision, sp.Retired = revision, retired
+	sp.ApprovedOrganizationIDs = approvals
+	sp.normalizeEnrollment()
 	return sp, nil
 }
 
 func (store *Store) SAMLServiceProvider(ctx context.Context, id string) (SAMLServiceProvider, error) {
-	return readSAMLProvider(store.pool.QueryRow(ctx, "SELECT data,revision,retired_at IS NOT NULL FROM saml_service_providers WHERE id=$1", id))
+	return readSAMLProvider(store.pool.QueryRow(ctx, selectSAMLProvider+" WHERE id=$1", id))
 }
 
 func (store *Store) SAMLServiceProviderByEntityID(ctx context.Context, entityID string) (SAMLServiceProvider, error) {
-	return readSAMLProvider(store.pool.QueryRow(ctx, "SELECT data,revision,retired_at IS NOT NULL FROM saml_service_providers WHERE entity_id=$1", entityID))
+	return readSAMLProvider(store.pool.QueryRow(ctx, selectSAMLProvider+" WHERE entity_id=$1", entityID))
 }
 
 // LockSAMLServiceProvider serializes issuance with registration policy changes.
 func LockSAMLServiceProvider(ctx context.Context, tx pgx.Tx, id string) (SAMLServiceProvider, error) {
-	return readSAMLProvider(tx.QueryRow(ctx, "SELECT data,revision,retired_at IS NOT NULL FROM saml_service_providers WHERE id=$1 FOR SHARE", id))
+	return readSAMLProvider(tx.QueryRow(ctx, selectSAMLProvider+" WHERE id=$1 FOR SHARE", id))
 }
 
 func (store *Store) SAMLServiceProviders(ctx context.Context) ([]SAMLServiceProvider, error) {
-	rows, err := store.pool.Query(ctx, "SELECT data,revision,retired_at IS NOT NULL FROM saml_service_providers ORDER BY id")
+	rows, err := store.pool.Query(ctx, selectSAMLProvider+" ORDER BY id")
 	if err != nil {
 		return nil, err
 	}
@@ -147,6 +157,9 @@ func (store *Store) putSAMLServiceProvider(ctx context.Context, principal Princi
 		}
 		sp.ID = id
 	}
+	if err := sp.validateEnrollment(); err != nil {
+		return SAMLServiceProvider{}, err
+	}
 	if err := sp.Validate(loopback); err != nil || sp.Revision < 0 {
 		return SAMLServiceProvider{}, ErrInvalid
 	}
@@ -174,7 +187,7 @@ func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Pri
 		if err := authorizeAll(ctx, tx, principal, requirements...); err != nil {
 			return err
 		}
-		current, err := readSAMLProvider(tx.QueryRow(ctx, "SELECT data,revision,retired_at IS NOT NULL FROM saml_service_providers WHERE id=$1 FOR UPDATE", id))
+		current, err := readSAMLProvider(tx.QueryRow(ctx, selectSAMLProvider+" WHERE id=$1 FOR UPDATE", id))
 		var previous map[string]any
 		if errors.Is(err, ErrNotFound) {
 			if revision != 0 || update == nil || update.Retired {
@@ -209,23 +222,31 @@ func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Pri
 		sp := current
 		if update != nil {
 			sp = *update
+			// Legacy full replacements cannot express a selected list. Never let
+			// an older editor silently open or erase a restricted registration.
+			if current.EnrollmentMode == SAMLSelected && sp.EnrollmentMode == "" {
+				return ErrConflict
+			}
+			sp.normalizeEnrollment()
 		} else {
 			sp.Retired = true
 		}
 		sp.Revision = revision + 1
 		if sp.Retired {
 			sp.Enabled = false
-			sp.Published = false
+			sp.EnrollmentMode, sp.Published, sp.ApprovedOrganizationIDs = SAMLOwnerOnly, false, nil
 		}
 		if sp.Published && !current.Published && !sp.Enabled {
 			return ErrConflict
 		}
-		if current.Published && !sp.Published {
-			if _, err := tx.Exec(ctx, "DELETE FROM saml_application_enablements WHERE service_provider_id=$1", id); err != nil {
-				return err
-			}
+		sp.LoginRevision = sp.Revision
+		if current.Revision > 0 && sp.sameLoginPolicy(current) {
+			sp.LoginRevision = current.LoginRevision
 		}
-		data, err := json.Marshal(sp)
+		// The association table is the only stored copy of the active list.
+		registration := sp
+		registration.ApprovedOrganizationIDs = nil
+		data, err := json.Marshal(registration)
 		if err != nil {
 			return err
 		}
@@ -234,9 +255,12 @@ func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Pri
 			now := time.Now().UTC()
 			retired = &now
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,data,retired_at) VALUES($1,$2,$3,$4,$5,$6)
- ON CONFLICT(id) DO UPDATE SET revision=EXCLUDED.revision,data=EXCLUDED.data,retired_at=EXCLUDED.retired_at`, sp.ID, sp.EntityID, sp.OrganizationID, sp.Revision, data, retired)
+		_, err = tx.Exec(ctx, `INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,data,retired_at,login_revision) VALUES($1,$2,$3,$4,$5,$6,$7)
+ ON CONFLICT(id) DO UPDATE SET revision=EXCLUDED.revision,data=EXCLUDED.data,retired_at=EXCLUDED.retired_at,login_revision=EXCLUDED.login_revision`, sp.ID, sp.EntityID, sp.OrganizationID, sp.Revision, data, retired, sp.LoginRevision)
 		if err != nil {
+			return storageError(err)
+		}
+		if err := sp.replaceApprovals(ctx, tx); err != nil {
 			return storageError(err)
 		}
 		if err := managementEvent(ctx, tx, principal, sp.OrganizationID, "", "saml.serviceProvider.configure", sp, previous); err != nil {

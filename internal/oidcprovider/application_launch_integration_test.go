@@ -137,7 +137,7 @@ func TestSAMLTenantDestinationAndMemberBinding(t *testing.T) {
 		return path + strings.TrimPrefix(request, "/saml/sso")
 	}
 	f.status(f.call(f.browser, "GET", scoped(), nil, nil), 404)
-	sp.Published = true
+	sp.EnrollmentMode = identity.SAMLOpen
 	var err error
 	sp, err = f.store.PutSAMLServiceProvider(ctx, operator, sp, false)
 	if err != nil {

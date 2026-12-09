@@ -3,9 +3,82 @@ package identity
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 )
+
+const (
+	SAMLOwnerOnly = "ownerOnly"
+	SAMLSelected  = "selected"
+	SAMLOpen      = "open"
+)
+
+func (sp *SAMLServiceProvider) normalizeEnrollment() {
+	if sp.EnrollmentMode == "" {
+		sp.EnrollmentMode = SAMLOwnerOnly
+		if sp.Published {
+			sp.EnrollmentMode = SAMLOpen
+		}
+	}
+	sp.Published = sp.EnrollmentMode == SAMLOpen || sp.EnrollmentMode == SAMLSelected
+}
+
+func (sp SAMLServiceProvider) validateEnrollment() error {
+	switch sp.EnrollmentMode {
+	case "", SAMLOwnerOnly, SAMLOpen:
+		if len(sp.ApprovedOrganizationIDs) != 0 {
+			return ErrInvalid
+		}
+	case SAMLSelected:
+		for i, id := range sp.ApprovedOrganizationIDs {
+			if id == sp.OrganizationID || !ValidID(id, OrganizationKind) || slices.Contains(sp.ApprovedOrganizationIDs[:i], id) {
+				return ErrInvalid
+			}
+		}
+	default:
+		return ErrInvalid
+	}
+	return nil
+}
+
+// Enrollment changes are checked against the selected organization and its
+// activation. Other registration changes invalidate pending requests globally.
+func (sp SAMLServiceProvider) sameLoginPolicy(other SAMLServiceProvider) bool {
+	return sp.Enabled == other.Enabled && sp.Retired == other.Retired &&
+		sp.DisplayName == other.DisplayName && sp.ACSURL == other.ACSURL &&
+		sp.NameIDFormat == other.NameIDFormat && sp.Preauthorized == other.Preauthorized &&
+		sp.AllowUnsignedRequests == other.AllowUnsignedRequests &&
+		slices.Equal(sp.SigningCertificates, other.SigningCertificates) &&
+		slices.Equal(sp.Attributes, other.Attributes)
+}
+
+func (sp SAMLServiceProvider) allowsConsumer(id string) bool {
+	return sp.EnrollmentMode == SAMLOpen ||
+		sp.EnrollmentMode == SAMLSelected && slices.Contains(sp.ApprovedOrganizationIDs, id)
+}
+
+// The registration lock serializes list replacement, enrollment and issuance.
+// Retained enrollments keep their activation IDs. A revoked one never returns.
+func (sp SAMLServiceProvider) replaceApprovals(ctx context.Context, tx pgx.Tx) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM saml_organization_approvals
+		WHERE service_provider_id=$1 AND organization_id <> ALL(COALESCE($2::text[], '{}'))`, sp.ID, sp.ApprovedOrganizationIDs); err != nil {
+		return err
+	}
+	if sp.EnrollmentMode == SAMLSelected {
+		if _, err := tx.Exec(ctx, `INSERT INTO saml_organization_approvals(service_provider_id,organization_id)
+			SELECT $1,unnest($2::text[]) ON CONFLICT DO NOTHING`, sp.ID, sp.ApprovedOrganizationIDs); err != nil {
+			return err
+		}
+	}
+	if sp.EnrollmentMode != SAMLOpen {
+		_, err := tx.Exec(ctx, `DELETE FROM saml_application_enablements e WHERE service_provider_id=$1
+			AND NOT EXISTS (SELECT 1 FROM saml_organization_approvals a
+				WHERE a.service_provider_id=e.service_provider_id AND a.organization_id=e.organization_id)`, sp.ID)
+		return err
+	}
+	return nil
+}
 
 func (sp SAMLServiceProvider) LoginOrganizationID() string {
 	if sp.Published {
@@ -19,7 +92,7 @@ func (sp SAMLServiceProvider) OrganizationActivation(ctx context.Context, db que
 	if organizationID == sp.OrganizationID {
 		return "", nil
 	}
-	if !sp.Published {
+	if !sp.allowsConsumer(organizationID) {
 		return "", ErrIneligible
 	}
 	var activation string
@@ -54,11 +127,11 @@ func (store *Store) SetSAMLEnablement(ctx context.Context, principal Principal, 
 		if err := authorizeAll(ctx, tx, principal, samlServiceProviderResource.require("enablement.update", organizationID, id)); err != nil {
 			return err
 		}
-		sp, err := readSAMLProvider(tx.QueryRow(ctx, "SELECT data,revision,retired_at IS NOT NULL FROM saml_service_providers WHERE id=$1 FOR UPDATE", id))
+		sp, err := readSAMLProvider(tx.QueryRow(ctx, selectSAMLProvider+" WHERE id=$1 FOR UPDATE", id))
 		if err != nil {
 			return err
 		}
-		if !sp.Published || sp.Retired || sp.OrganizationID == organizationID {
+		if sp.Retired || sp.OrganizationID == organizationID || !sp.allowsConsumer(organizationID) {
 			return ErrNotFound
 		}
 		query := "DELETE FROM saml_application_enablements WHERE service_provider_id=$1 AND organization_id=$2"
@@ -101,7 +174,10 @@ func (service *ManagementService) SAMLApplicationUses(ctx context.Context, princ
 		FROM saml_service_providers s JOIN organizations o ON o.id=s.organization_id
 		LEFT JOIN saml_application_enablements e ON e.service_provider_id=s.id AND e.organization_id=$1
 		WHERE s.retired_at IS NULL AND ($2::text='' OR s.id=$2) AND
-		(s.organization_id=$1 OR (s.data @> '{"published":true}' AND ($2<>'' OR e.activation_id IS NOT NULL))) ORDER BY 2,1`, organizationID, id)
+		(s.organization_id=$1 OR (s.data @> '{"published":true}' AND ($2<>'' OR e.activation_id IS NOT NULL)
+		 AND (COALESCE(s.data->>'enrollmentMode','open')='open' OR
+		      (s.data->>'enrollmentMode'='selected' AND EXISTS (SELECT 1 FROM saml_organization_approvals a
+		        WHERE a.service_provider_id=s.id AND a.organization_id=$1))))) ORDER BY 2,1`, organizationID, id)
 	if err != nil {
 		return nil, err
 	}

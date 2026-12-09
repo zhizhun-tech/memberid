@@ -190,7 +190,7 @@ func TestSAMLSharedPassiveRequiresOneEligibleMember(t *testing.T) {
 	sp := enableSAML(t, f)
 	page := f.verifyPhone(samlPage(t, f, sp))
 	first := verifySAMLResponse(t, f, sp, f.submit(page.body, "continue", url.Values{"member": {f.member.ID}, "consent": {"yes"}}))
-	sp.Published, sp.Preauthorized = true, true
+	sp.EnrollmentMode, sp.Preauthorized = identity.SAMLOpen, true
 	var err error
 	sp, err = f.store.PutSAMLServiceProvider(t.Context(), identity.OperatorPrincipal(), sp, false)
 	if err != nil {
@@ -211,6 +211,28 @@ func TestSAMLSharedPassiveRequiresOneEligibleMember(t *testing.T) {
 	}
 	if response := passive(); response.Assertion != nil || response.Status.StatusCode.StatusCode.Value != saml.StatusNoPassive {
 		t.Fatal("ambiguous session did not return NoPassive")
+	}
+	path := "/saml/organizations/" + f.otherMember.OrganizationID + "/sso"
+	startConsumer := func() reply {
+		request := samlURL(t, f, sp, func(input *saml.AuthnRequest) {
+			input.Destination = f.server.URL + path
+			input.IsPassive = new(true)
+		})
+		return f.call(f.browser, "GET", path+strings.TrimPrefix(request, "/saml/sso"), nil, nil)
+	}
+	pending := startConsumer()
+	f.status(pending, 303)
+	sp.EnrollmentMode = identity.SAMLSelected
+	sp, err = f.store.PutSAMLServiceProvider(t.Context(), identity.OperatorPrincipal(), sp, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.status(startConsumer(), 404)
+	if result := f.call(f.browser, "GET", pending.header.Get("Location"), nil, nil); strings.Contains(result.body, "SAMLResponse") {
+		t.Fatal("revoked consumer completed a pending passive sign-in")
+	}
+	if response := passive(); response.Assertion == nil || response.Assertion.Subject.NameID.Value != first.Assertion.Subject.NameID.Value {
+		t.Fatal("revoked consumer still eligible or owner interrupted")
 	}
 }
 
