@@ -231,6 +231,11 @@ retains the target. Expired console sessions offer the same login entry at the
 current page. External URLs and API/authentication endpoints are rejected as return
 targets. Explicit console logout returns to `/`.
 
+The login cookie and its matching server-side record expire 12 minutes after the
+console starts sign-in. This covers the provider's 10-minute interaction window
+plus two minutes for redirects to the provider and back. The allowance does not
+extend authorization codes, authenticated sessions or recent-authentication checks.
+
 ## Build and register the console
 
 Build with `sh scripts/check.sh` or `sh scripts/package.sh VERSION NEW_OUTPUT_DIRECTORY`. Both build the locked frontend before embedding it in Go. Node/npm are build dependencies; the resulting executable needs neither at runtime.

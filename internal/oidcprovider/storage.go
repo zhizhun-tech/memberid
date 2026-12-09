@@ -89,7 +89,7 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 			return nil, oidc.ErrServerError()
 		}
 	}
-	request.entry = &oidcLoginEntry{Issuer: s.service.configuration.Issuer, ExpiresAt: s.service.now().Add(oidcLoginLifetime), Request: *request}
+	request.entry = &oidcLoginEntry{Issuer: s.service.configuration.Issuer, ExpiresAt: s.service.now().Add(browserauth.OIDCLoginLifetime), Request: *request}
 	return request, s.service.sealLoginEntry(request)
 }
 

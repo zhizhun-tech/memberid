@@ -9,7 +9,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/console"
@@ -51,6 +53,11 @@ func consoleLoginTo(t *testing.T, f *fixture, server *httptest.Server, member, r
 	f.status(r, 303)
 	r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
 	f.status(r, 302)
+	return finishConsoleLogin(t, f, r, member)
+}
+
+func finishConsoleLogin(t *testing.T, f *fixture, r reply, member string) reply {
+	t.Helper()
 	r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
 	f.status(r, 200)
 	var organizationID string
@@ -74,6 +81,61 @@ func consoleLoginTo(t *testing.T, f *fixture, server *httptest.Server, member, r
 	replay := f.call(f.browser, "GET", callback, nil, nil)
 	f.status(replay, 400)
 	return r
+}
+
+func TestConsoleLoginWindow(t *testing.T) {
+	f := newFixture(t)
+	if err := f.store.SetAdministrator(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	server := consoleFixture(t, f)
+	// PostgreSQL uses its own clock. Age the pending login by the same
+	// interval as the provider without aging the code or session issued later.
+	advance := func(elapsed time.Duration) {
+		t.Helper()
+		if tag, err := f.store.Database().Exec(t.Context(), "UPDATE console_logins SET expires_at=expires_at-$1::interval", elapsed); err != nil || tag.RowsAffected() != 1 {
+			t.Fatal("expected one pending login", err)
+		}
+	}
+	const delay = 6 * time.Minute
+	var offset atomic.Int64
+	offset.Store(-int64(delay))
+	f.service.now = func() time.Time { return time.Now().Add(time.Duration(offset.Load())) }
+	start := f.call(f.browser, "GET", server.URL+"/auth/login?returnTo=/members", nil, nil)
+	f.status(start, 303)
+	prompt := f.call(f.browser, "GET", start.header.Get("Location"), nil, nil)
+	f.status(prompt, 302)
+	offset.Store(0)
+	advance(delay)
+	result := finishConsoleLogin(t, f, prompt, f.member.ID)
+	if result.header.Get("Location") != "/members" {
+		t.Fatal("lost original destination after six minutes")
+	}
+	consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)
+	cookie, err := http.ParseSetCookie(start.header.Get("Set-Cookie"))
+	if err != nil || cookie.MaxAge != 12*60 {
+		t.Fatal("expected a twelve-minute login cookie", err)
+	}
+
+	for _, elapsed := range []time.Duration{10 * time.Minute, 12 * time.Minute} {
+		f.browser = browserClient()
+		start := f.call(f.browser, "GET", server.URL+"/auth/login", nil, nil)
+		f.status(start, 303)
+		auth, err := url.Parse(start.header.Get("Location"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		advance(elapsed)
+		// Send the cookie even at expiry to exercise the server-side deadline.
+		callback := server.URL + "/auth/callback?error=access_denied&state=" + auth.Query().Get("state")
+		r := f.call(f.browser, "GET", callback, nil, nil)
+		if elapsed == 10*time.Minute {
+			f.status(r, 303)
+		} else {
+			f.status(r, 400)
+		}
+		consoleJSON(t, f, server, "GET", "/api/session", "", "", 401)
+	}
 }
 
 func TestConsoleLoginReturnsToRequestedPage(t *testing.T) {

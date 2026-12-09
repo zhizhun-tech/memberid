@@ -12,7 +12,6 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 )
 
-const oidcLoginLifetime = 10 * time.Minute
 const oidcLoginPrefix = "oidc."
 
 // Request is a snapshot of the validated authorization input. Only navigation
