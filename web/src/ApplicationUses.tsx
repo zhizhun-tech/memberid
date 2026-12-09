@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel, FieldSet, FieldLegend } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -189,6 +189,7 @@ export function ApplicationUses({
   items,
   allowEnrolledExternal,
   preview,
+  consumerPicker,
   csrf,
   request,
   refresh,
@@ -198,6 +199,7 @@ export function ApplicationUses({
   allowEnrolledExternal?: boolean
   items?: ApplicationUse[]
   preview?: ApplicationUse | null
+  consumerPicker?: ReactNode
   csrf: string
   request: <T>(path: string, init?: RequestInit) => Promise<T>
   refresh: () => void
@@ -338,7 +340,12 @@ export function ApplicationUses({
     return (
       <DirectoryState
         kind="empty"
-        title="此应用未对本组织开放，请联系发布组织确认共享设置。"
+        title={
+          consumerPicker
+            ? `此应用未对「${org.name}」开放`
+            : "此应用未对本组织开放，请联系发布组织确认共享设置。"
+        }
+        action={consumerPicker}
       />
     )
   return (
@@ -354,6 +361,7 @@ export function ApplicationUses({
           <dd>
             {org.name}{" "}
             <span className="break-all text-muted-foreground">({org.id})</span>
+            {consumerPicker && <div className="mt-2">{consumerPicker}</div>}
           </dd>
           <dt>使用状态</dt>
           <dd>{applicationUseLabel(preview)}</dd>

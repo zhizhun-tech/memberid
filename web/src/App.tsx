@@ -124,6 +124,7 @@ import type {
 import {
   isOrganizationDetail,
   memberListLocation,
+  organizationSwitchRoute,
   parseRoute,
   routeURL,
   type Route,
@@ -757,6 +758,8 @@ export default function App() {
   const showOrganizationDetails = isOrganizationDetail(route)
   const showCreateMember = membersView && !member && !!org && !unavailableScope
   const base = `/api/organizations/${encodeURIComponent(org)}`
+  const switchOrganization = (id: string) =>
+    navigate(organizationSwitchRoute(route, id))
   const scopeName = org ? (data.organization?.name ?? "当前组织") : "所有组织"
   const breadcrumbs: BreadcrumbItem[] = []
   if (membersView || (events && historyTarget)) {
@@ -915,9 +918,7 @@ export default function App() {
           name={scopeName}
           system={org === systemOrganizationId}
           canSwitch={actor.platform}
-          onSelect={(id) =>
-            navigate({ view: activeView, ...(id ? { org: id } : {}) })
-          }
+          onSelect={switchOrganization}
         />
       }
     >
@@ -1164,6 +1165,27 @@ export default function App() {
                 allowEnrolledExternal={data.allowEnrolledExternal}
                 items={data.applicationUses}
                 preview={data.applicationPreview}
+                consumerPicker={
+                  actor.platform && join ? (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={<Button variant="outline" size="sm" />}
+                      >
+                        切换使用组织
+                        <ChevronsUpDown aria-hidden="true" />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent
+                        aria-label="选择使用组织"
+                        className="w-64"
+                      >
+                        <OrganizationChoices
+                          organizationId={org}
+                          onSelect={switchOrganization}
+                        />
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ) : null
+                }
                 csrf={session.csrf}
                 request={request}
                 refresh={refresh}
@@ -1931,6 +1953,7 @@ function OrganizationSwitcher({
             >
               {open && (
                 <OrganizationChoices
+                  includeAll
                   organizationId={organizationId}
                   onSelect={(id) => {
                     setOpen(false)
@@ -1953,9 +1976,11 @@ function OrganizationSwitcher({
 
 function OrganizationChoices({
   organizationId,
+  includeAll = false,
   onSelect,
 }: {
   organizationId: string
+  includeAll?: boolean
   onSelect: (id: string) => void
 }) {
   const [after, setAfter] = useState("")
@@ -1988,18 +2013,22 @@ function OrganizationChoices({
     <>
       <DropdownMenuGroup>
         <DropdownMenuRadioGroup value={organizationId}>
-          <DropdownMenuRadioItem
-            value=""
-            className="gap-2 p-2 pr-8"
-            closeOnClick
-            onClick={() => onSelect("")}
-          >
-            <span className="flex size-6 shrink-0 items-center justify-center rounded-md border">
-              <Fingerprint aria-hidden="true" />
-            </span>
-            所有组织
-          </DropdownMenuRadioItem>
-          <DropdownMenuSeparator />
+          {includeAll && (
+            <>
+              <DropdownMenuRadioItem
+                value=""
+                className="gap-2 p-2 pr-8"
+                closeOnClick
+                onClick={() => onSelect("")}
+              >
+                <span className="flex size-6 shrink-0 items-center justify-center rounded-md border">
+                  <Fingerprint aria-hidden="true" />
+                </span>
+                所有组织
+              </DropdownMenuRadioItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
           <div className="max-h-[50dvh] overflow-y-auto">
             {page ? (
               page.items.map((organization) => (

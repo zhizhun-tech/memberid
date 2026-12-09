@@ -3,6 +3,7 @@ import { test } from "node:test"
 import {
   isOrganizationDetail,
   memberListLocation,
+  organizationSwitchRoute,
   parseRoute,
   routeURL,
 } from "../src/routes.ts"
@@ -72,6 +73,30 @@ test("a shared application link acquires only the signed-in organization scope",
   assert.equal(
     routeURL({ view: "oidc-applications", org: "org_example", used: true }),
     "/organizations/org_example/oidc-applications?tab=used"
+  )
+})
+
+test("switching consumers keeps only the shared application and its protocol", () => {
+  for (const view of ["saml-service-providers", "oidc-applications"]) {
+    const link = `/${view}?join=app_example`
+    const home = organizationSwitchRoute(parseRoute(link)!, "org_home")
+    const route = parseRoute(routeURL(home) + "&after=old&tab=used")!
+    const consumer = organizationSwitchRoute(route, "org_consumer")
+    assert.equal(routeURL(consumer), "/organizations/org_consumer" + link)
+    assert.equal(
+      routeURL(
+        organizationSwitchRoute(parseRoute(routeURL(consumer))!, "org_home")
+      ),
+      routeURL(home)
+    )
+    assert.equal(routeURL(organizationSwitchRoute(route, "")), `/${view}`)
+  }
+  const member = parseRoute(
+    "/organizations/org_home/members/mbr_example?join=app_example"
+  )!
+  assert.equal(
+    routeURL(organizationSwitchRoute(member, "org_next")),
+    "/organizations/org_next/members"
   )
 })
 
