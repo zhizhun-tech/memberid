@@ -37,6 +37,7 @@ test("registration edits preserve an explicit legacy NameID format", () => {
     nameIdFormat: "unspecified",
     enabled: false,
     allowUnsignedRequests: true,
+    allowMissingUsername: true,
     signingCertificates: null,
     preauthorized: false,
     attributes: null,
@@ -52,6 +53,7 @@ test("registration edits preserve an explicit legacy NameID format", () => {
     item.usernameTemplates
   )
   assert.ok(!("usernameOrganizations" in registrationInput(item)))
+  assert.equal(registrationInput(item).allowMissingUsername, true)
   assert.equal(registrationInput(item).nameIdFormat, "unspecified")
   assert.equal(registrationInput(item).enrollmentMode, "selected")
   assert.deepEqual(registrationInput(item).approvedOrganizationIds, [
@@ -76,6 +78,10 @@ test("username mapping status follows visible rows, edits and clearing", () => {
   assert.equal(current.changed, false)
   assert.deepEqual(
     current.rows.map((row) => row.status),
+    ["未配置，无法登录", "必须发送"]
+  )
+  assert.deepEqual(
+    usernameMapping(orgs, saved, saved, false).rows.map((row) => row.status),
     ["不发送", "有用户名时发送"]
   )
   for (const value of [
@@ -88,9 +94,10 @@ test("username mapping status follows visible rows, edits and clearing", () => {
     assert.equal(invalid.invalid, true)
     assert.equal(invalid.status, "模板无效")
   }
+  assert.equal(usernameMapping(orgs).status, "未配置")
   for (const off of [
-    usernameMapping(orgs, saved, { org_b: "" }),
-    usernameMapping(orgs.slice(0, 1), saved),
+    usernameMapping(orgs, saved, { org_b: "" }, false),
+    usernameMapping(orgs.slice(0, 1), saved, saved, false),
   ]) {
     assert.equal(off.status, "已关闭")
     assert.equal(off.changed, true)

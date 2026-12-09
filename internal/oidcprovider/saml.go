@@ -104,6 +104,7 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 	var body []byte
 	var acs string
 	replayed := false
+	usernameDenied := false
 	commitReady := false
 	err := pgx.BeginFunc(r.Context(), service.store.Database(), func(tx pgx.Tx) error {
 		// Session-before-request is also used by OIDC issuance and logout.
@@ -166,12 +167,6 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 				return identity.ErrIneligible
 			}
 			request.BindingID = binding
-			auth.NameID, err = identity.SAMLNameID(r.Context(), tx, sp, request.OrganizationID, request.MemberID, request.SAML.AllowCreate)
-			if errors.Is(err, identity.ErrNotFound) {
-				status = "InvalidNameIDPolicy"
-			} else if err != nil {
-				return err
-			}
 			if err := tx.QueryRow(r.Context(), "SELECT display_name, organization_id FROM members WHERE id=$1", request.MemberID).Scan(&auth.DisplayName, &auth.OrganizationID); err != nil {
 				return err
 			}
@@ -179,7 +174,18 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 			if err != nil {
 				return err
 			}
-			if slices.Contains(sp.Attributes, "Email") {
+			if !sp.AllowMissingUsername && auth.Username == "" {
+				usernameDenied = true
+				status = "RequestDenied"
+			} else {
+				auth.NameID, err = identity.SAMLNameID(r.Context(), tx, sp, request.OrganizationID, request.MemberID, request.SAML.AllowCreate)
+				if errors.Is(err, identity.ErrNotFound) {
+					status = "InvalidNameIDPolicy"
+				} else if err != nil {
+					return err
+				}
+			}
+			if status == "" && slices.Contains(sp.Attributes, "Email") {
 				auth.Email, err = identity.SAMLMemberEmail(r.Context(), tx, request.OrganizationID, request.MemberID)
 				if err != nil {
 					return err
@@ -192,9 +198,11 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 		if !requestExpiry.After(now) || authenticated && !auth.ExpiresAt.After(now) {
 			return identity.ErrIneligible
 		}
-		body, err = service.saml.Response(r, request.SAML, sp, auth, status, now)
-		if err != nil {
-			return err
+		if !usernameDenied || request.SAML.Passive {
+			body, err = service.saml.Response(r, request.SAML, sp, auth, status, now)
+			if err != nil {
+				return err
+			}
 		}
 		_, err = tx.Exec(r.Context(), "UPDATE authentication_requests SET consumed_at=$2,revision=revision+1,data=CASE WHEN data='{}'::jsonb THEN data ELSE jsonb_set(data,'{complete}','true'::jsonb) END WHERE id=$1", request.ID, now)
 		commitReady = err == nil
@@ -221,6 +229,13 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 	request.Complete = true
 	if status == "" {
 		service.samlEvent(r, request, "saml.assertion.issue", "succeeded", "")
+	} else if usernameDenied {
+		service.samlEvent(r, request, "saml.assertion.issue", "rejected", "ineligible")
+		if !request.SAML.Passive {
+			w.Header().Set("Cache-Control", "no-store")
+			http.Error(w, "This application requires a valid username. Contact your administrator to check your login username and the application's username mapping.", http.StatusForbidden)
+			return nil
+		}
 	} else {
 		service.samlEvent(r, request, "saml.assertion.issue", "rejected", "invalidRequest")
 	}

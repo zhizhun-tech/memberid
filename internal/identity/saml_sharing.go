@@ -58,6 +58,7 @@ func (sp SAMLServiceProvider) sameLoginPolicy(other SAMLServiceProvider) bool {
 	return sp.Enabled == other.Enabled && sp.Retired == other.Retired &&
 		sp.DisplayName == other.DisplayName && sp.ACSURL == other.ACSURL &&
 		sp.NameIDFormat == other.NameIDFormat && sp.Preauthorized == other.Preauthorized &&
+		sp.AllowMissingUsername == other.AllowMissingUsername &&
 		sp.AllowUnsignedRequests == other.AllowUnsignedRequests &&
 		slices.Equal(sp.SigningCertificates, other.SigningCertificates) &&
 		slices.Equal(sp.Attributes, other.Attributes)

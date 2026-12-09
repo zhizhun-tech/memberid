@@ -52,7 +52,7 @@ OIDC continues to accept `email` scope without issuing `email` or `email_verifie
 
 ## Validation and installation boundary
 
-Fresh schema version 50 stores email separately from Members and authentication factors. Startup rejects incompatible schemas without automatic migration or data deletion. [Explicit forward upgrades](database-upgrades.md) start at schema 26.
+Fresh schema version 51 stores email separately from Members and authentication factors. Startup rejects incompatible schemas without automatic migration or data deletion. [Explicit forward upgrades](database-upgrades.md) start at schema 26.
 
 Focused checks cover mailbox input, management and self-service boundaries, organization isolation, duplicate/stale/concurrent writes, audit rollback, and issuance locking. HTTP tests cover current-value release, missing attributes, stable NameID after edits, equal addresses on independent Members, and phone/password/DingTalk/Feishu reuse without OIDC email claims. [Independent consumer acceptance](saml-interop.md) exercises the packaged CLI and checks omitted, released, changed, and cleared email at the SP. Upstreams are synthetic; mailbox delivery, real-provider email authority, and automatic downstream account association are not claimed.
 

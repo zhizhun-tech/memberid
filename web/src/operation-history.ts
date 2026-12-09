@@ -241,6 +241,9 @@ export function describeEvent(event: ManagementEvent) {
         changes.enabled ? "启用 SAML 应用" : "停用 SAML 应用",
         enabled
       )
+      field("allowMissingUsername", "更新用户名要求", (value) =>
+        typeof value === "boolean" ? (value ? "可选" : "必需") : undefined
+      )
       field("allowUnsignedRequests", "更新请求签名策略", (value) =>
         typeof value === "boolean"
           ? value

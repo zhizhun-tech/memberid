@@ -33,6 +33,7 @@ type SAMLServiceProvider struct {
 	ApprovedOrganizationIDs []string                   `json:"approvedOrganizationIds,omitempty"`
 	Published               bool                       `json:"published,omitempty"`
 	Preauthorized           bool                       `json:"preauthorized"`
+	AllowMissingUsername    bool                       `json:"allowMissingUsername"`
 	UsernameTemplates       SAMLUsernameTemplates      `json:"usernameTemplates,omitempty"`
 	UsernameOrganizations   []SAMLUsernameOrganization `json:"usernameOrganizations,omitempty"`
 	Attributes              []string                   `json:"attributes"`

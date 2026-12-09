@@ -41,7 +41,7 @@ func TestSAMLUsernameTemplatesHTTP(t *testing.T) {
 		f.call(t, "GET", path, "", 200, &result)
 		return result
 	}
-	if got := read(); len(got.UsernameOrganizations) != 1 || got.UsernameOrganizations[0].OrganizationID != owner.ID || got.UsernameTemplates[owner.ID] != "{username}" {
+	if got := read(); got.AllowMissingUsername || len(got.UsernameOrganizations) != 1 || got.UsernameOrganizations[0].OrganizationID != owner.ID || got.UsernameTemplates[owner.ID] != "{username}" {
 		t.Fatal(got)
 	}
 	input.UsernameTemplates[b.ID] = "partner-{username}"
@@ -61,13 +61,19 @@ func TestSAMLUsernameTemplatesHTTP(t *testing.T) {
 		f.call(t, "POST", base, `{"usernameTemplates":{`+strings.ReplaceAll(raw, "x", owner.ID)+`},"entityId":"urn:example:bad","acsUrl":"https://sp.example.test/acs","allowUnsignedRequests":true}`, 400, nil)
 	}
 	input.UsernameTemplates[b.ID] = "partner-{username}"
+	input.AllowMissingUsername = true
 	write("PUT", path, 200)
-	if got := read(); len(got.UsernameOrganizations) != 2 || got.UsernameOrganizations[1].OrganizationID != b.ID || got.UsernameOrganizations[1].Name != b.Name || got.UsernameTemplates[b.ID] != "partner-{username}" {
+	if got := read(); !got.AllowMissingUsername || len(got.UsernameOrganizations) != 2 || got.UsernameOrganizations[1].OrganizationID != b.ID || got.UsernameOrganizations[1].Name != b.Name || got.UsernameTemplates[b.ID] != "partner-{username}" {
 		t.Fatal(got)
 	}
 	history, err := f.store.ManagementEvents(ctx, owner.ID, "", 0)
 	if err != nil || len(history) == 0 || !strings.Contains(string(history[0].Changes), "partner-{username}") || strings.Contains(string(history[0].Previous), "partner-{username}") {
 		t.Fatal("missing template audit", err)
+	}
+	var before, after map[string]any
+	if json.Unmarshal(history[0].Previous, &before) != nil || json.Unmarshal(history[0].Changes, &after) != nil ||
+		before["allowMissingUsername"] != false || after["allowMissingUsername"] != true {
+		t.Fatal("missing before/after username policy audit")
 	}
 	enable(false)
 	history, err = f.store.ManagementEvents(ctx, owner.ID, "", 0)

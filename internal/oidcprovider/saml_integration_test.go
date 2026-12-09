@@ -65,6 +65,92 @@ func TestSAMLOrganizationAttributeAfterRename(t *testing.T) {
 	check()
 }
 
+func TestSAMLUsernameRequiredByDefault(t *testing.T) {
+	f := newFixture(t)
+	sp := registerSAML(t, f, false)
+	consent := f.verifyPhone(samlPage(t, f, sp))
+	submit := func(page reply) reply {
+		t.Helper()
+		return f.submit(page.body, "continue", url.Values{"member": {f.member.ID}, "consent": {"yes"}})
+	}
+	deny := func(page reply) {
+		t.Helper()
+		result := submit(page)
+		f.status(result, 403)
+		if strings.Contains(result.body, "SAMLResponse") || !strings.Contains(result.body, "administrator") {
+			t.Fatal("username policy must block sign-in and direct the Member to an administrator")
+		}
+	}
+	deny(consent)
+	var allocated bool
+	ctx, operator := t.Context(), identity.OperatorPrincipal()
+	if err := f.store.Database().QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM saml_name_ids WHERE service_provider_id=$1)", sp.ID).Scan(&allocated); err != nil || allocated {
+		t.Fatal("denial allocated a NameID", err)
+	}
+	configure := func(template string, optional bool) {
+		t.Helper()
+		sp.AllowMissingUsername = optional
+		sp.UsernameTemplates = identity.SAMLUsernameTemplates{sp.OrganizationID: template}
+		var err error
+		sp, err = f.store.PutSAMLServiceProvider(ctx, operator, sp, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	configure("{username}", false)
+	deny(samlPage(t, f, sp)) // The phone session has no local username.
+	configure("{username}", true)
+	first := verifySAMLResponse(t, f, sp, submit(samlPage(t, f, sp)))
+	subject := first.Assertion.Subject.NameID.Value
+	pending := samlPage(t, f, sp)
+	configure("{username}", false)
+	if result := submit(pending); strings.Contains(result.body, "SAMLResponse") {
+		t.Fatal("pending consent bypassed the newly required username")
+	}
+	deny(samlPage(t, f, sp)) // A pre-existing NameID cannot bypass the policy.
+	sp.Preauthorized = true
+	configure("{username}", false)
+	passive := func() saml.Response {
+		t.Helper()
+		start := f.call(f.browser, "GET", samlURL(t, f, sp, func(input *saml.AuthnRequest) { input.IsPassive = new(true) }), nil, nil)
+		f.status(start, 303)
+		return verifySAMLResponse(t, f, sp, f.call(f.browser, "GET", start.header.Get("Location"), nil, nil))
+	}
+	if response := passive(); response.Assertion != nil || response.Status.StatusCode.Value != saml.StatusResponder || response.Status.StatusCode.StatusCode.Value != saml.StatusRequestDenied {
+		t.Fatal("expected a signed passive username denial without an assertion")
+	}
+	if _, err := f.store.SetMemberPassword(ctx, operator, sp.OrganizationID, f.member.ID, "alex"); err != nil {
+		t.Fatal(err)
+	}
+	configure("", false)
+	deny(samlPage(t, f, sp))
+	configure(strings.Repeat("x", 61)+"{username}", false)
+	deny(samlPage(t, f, sp))
+	configure(strings.Repeat("x", 60)+"{username}", false)
+	// Exercise malformed stored data that cannot be entered through management.
+	setName := func(previous, name string) {
+		t.Helper()
+		if result, err := f.store.Database().Exec(ctx, "UPDATE authentication_factors SET subject=$1 WHERE namespace=$2 AND type='password' AND subject=$3", name, sp.OrganizationID, previous); err != nil || result.RowsAffected() != 1 {
+			t.Fatal("could not update the test login name", err)
+		}
+	}
+	setName("alex", "bad/name")
+	deny(samlPage(t, f, sp))
+	setName("bad/name", "alex")
+	restored := passive().Assertion
+	if restored == nil || restored.Subject.NameID.Value != subject {
+		t.Fatal("repair did not restore the original NameID")
+	}
+	for _, statement := range restored.AttributeStatements {
+		for _, attribute := range statement.Attributes {
+			if attribute.Name == "Username" && len(attribute.Values) == 1 && attribute.Values[0].Value == strings.Repeat("x", 60)+"alex" {
+				return
+			}
+		}
+	}
+	t.Fatal("missing 64-character Username after repair")
+}
+
 func TestSAMLUsernameAfterPhoneSignIn(t *testing.T) {
 	f := newFixture(t)
 	ctx, operator, m := t.Context(), identity.OperatorPrincipal(), f.member
@@ -146,7 +232,13 @@ func TestSAMLUsernameAfterPhoneSignIn(t *testing.T) {
 	check("")
 }
 
+// General protocol fixtures use Members without local usernames.
 func enableSAML(t *testing.T, f *fixture) identity.SAMLServiceProvider {
+	t.Helper()
+	return registerSAML(t, f, true)
+}
+
+func registerSAML(t *testing.T, f *fixture, allowMissingUsername bool) identity.SAMLServiceProvider {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -167,7 +259,7 @@ func enableSAML(t *testing.T, f *fixture) identity.SAMLServiceProvider {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sp, err := f.store.PutSAMLServiceProvider(t.Context(), identity.OperatorPrincipal(), identity.SAMLServiceProvider{EntityID: "https://sp.example.test/metadata", OrganizationID: f.member.OrganizationID, ACSURL: "https://sp.example.test/acs", Enabled: true, AllowUnsignedRequests: true, Attributes: []string{"DisplayName"}}, false)
+	sp, err := f.store.PutSAMLServiceProvider(t.Context(), identity.OperatorPrincipal(), identity.SAMLServiceProvider{EntityID: "https://sp.example.test/metadata", OrganizationID: f.member.OrganizationID, ACSURL: "https://sp.example.test/acs", Enabled: true, AllowUnsignedRequests: true, AllowMissingUsername: allowMissingUsername, Attributes: []string{"DisplayName"}}, false)
 	if err != nil {
 		t.Fatal(err)
 	}

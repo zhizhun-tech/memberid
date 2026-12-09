@@ -110,8 +110,13 @@ func TestRequestPolicyAndSignedResponse(t *testing.T) {
 	}
 	r = WithNonce(r)
 	now := time.Now().UTC()
-	for _, status := range []string{"", "RequestUnsupported", "NoPassive", "InvalidNameIDPolicy"} {
-		body, err := provider.Response(r, txn, sp, Authentication{NameID: "opaque-name", SessionID: "session", AuthenticatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}, status, now)
+	auth := Authentication{NameID: "opaque-name", SessionID: "session", AuthenticatedAt: now.Add(-time.Hour), ExpiresAt: now.Add(time.Hour)}
+	if body, err := provider.Response(r, txn, sp, auth, "", now); err == nil || len(body) != 0 {
+		t.Fatal("signed a success without a required Username")
+	}
+	sp.AllowMissingUsername = true
+	for _, status := range []string{"", "RequestUnsupported", "NoPassive", "InvalidNameIDPolicy", "RequestDenied"} {
+		body, err := provider.Response(r, txn, sp, auth, status, now)
 		if err != nil {
 			t.Fatal(err)
 		}
