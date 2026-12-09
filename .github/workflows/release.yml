@@ -13,7 +13,10 @@ on:
         required: true
         type: string
       confirm_version:
-        description: Leave empty to preview. Enter the exact proposed version to publish.
+        description: Leave empty to preview. Confirm the exact version only after staging passes.
+        type: string
+      staging_build:
+        description: For publication, attest staging passed by entering COMMIT@sha256:DIGEST from the acceptance record.
         type: string
       rolling_from:
         description: Space-separated stable versions verified for rolling upgrade (empty means unverified)
@@ -49,6 +52,7 @@ jobs:
           RELEASE_MODE: ${{ inputs.mode }}
           RELEASE_SOURCE: ${{ inputs.source }}
           CONFIRM_VERSION: ${{ inputs.confirm_version }}
+          STAGING_BUILD: ${{ inputs.staging_build }}
           ROLLING_FROM: ${{ inputs.rolling_from }}
           DECLARE_API: ${{ inputs.declare_api }}
         run: python3 -B scripts/publish_release.py | tee -a "$GITHUB_STEP_SUMMARY"

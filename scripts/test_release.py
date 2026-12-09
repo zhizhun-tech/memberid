@@ -103,6 +103,7 @@ class ReleaseTests(unittest.TestCase):
             registry.return_value.alias.side_effect = alias
             publish.main()
             self.assertFalse(aliases or releases)
+            env["STAGING_BUILD"] = f"{self.sha}@{digest}"
             env["CONFIRM_VERSION"] = "0.2.0-rc.1"
             with self.assertRaisesRegex(ValueError, "plan changed"):
                 publish.main()
@@ -121,6 +122,12 @@ class ReleaseTests(unittest.TestCase):
             publish.main()
             self.commit("feat: advance main")
             env.update(RELEASE_MODE="promote", RELEASE_SOURCE="0.1.0-rc.1", CONFIRM_VERSION="0.1.0")
+            del env["STAGING_BUILD"]
+            with self.assertRaisesRegex(ValueError, "staging"):
+                publish.main()
+            self.assertNotIn("0.1.0", aliases)
+            self.assertNotIn("0.1.0", releases)
+            env["STAGING_BUILD"] = f"{self.sha}@{digest}"
             publish.main()
             publish.main()
             self.assertEqual(git("rev-parse", "0.1.0"), self.sha)
@@ -133,10 +140,28 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn("[GitLab validation](https://github.com/example/memberid/actions/runs/321/attempts/1)",
                           releases["0.1.0"]["body"])
 
+    def test_staging_acceptance_must_match_before_publication(self):
+        digest = "sha256:" + "a" * 64
+        env = {"GITHUB_REPOSITORY": "example/memberid", "RELEASE_SOURCE": "123/1"}
+        with (patch.object(publish, "os", SimpleNamespace(environ=env)),
+              patch.object(publish, "from_run", return_value=(self.sha, digest)),
+              patch.object(publish, "validated_run", return_value="321/1") as validate, patch.object(publish, "api") as api,
+              patch.object(publish, "Registry") as registry):
+            for mode, version in (("stable", "0.1.0"), ("rc", "0.1.0-rc.1")):
+                for build in ("", "0" * 40 + "@" + digest, self.sha + "@sha256:" + "b" * 64):
+                    with self.subTest(mode=mode, build=build):
+                        env.update(RELEASE_MODE=mode, CONFIRM_VERSION=version, STAGING_BUILD=build)
+                        with self.assertRaisesRegex(ValueError, "staging"):
+                            publish.main()
+            validate.assert_not_called()
+            registry.assert_not_called()
+            api.assert_not_called()
+
     def test_direct_stable_waits_for_gitlab_before_registry_or_tag_writes(self):
         env = {"GITHUB_REPOSITORY": "example/memberid", "RELEASE_MODE": "stable", "RELEASE_SOURCE": "123/1",
                "CONFIRM_VERSION": "0.1.0"}
         digest = "sha256:" + "a" * 64
+        env["STAGING_BUILD"] = f"{self.sha}@{digest}"
         with (patch.object(publish, "os", SimpleNamespace(environ=env)),
               patch.object(publish, "from_run", return_value=(self.sha, digest)),
               patch.object(publish, "validated_run") as validate, patch.object(publish, "api") as api,

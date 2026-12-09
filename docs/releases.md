@@ -17,12 +17,26 @@ Use the highest impact across the selected changes. The initial target is `0.1.0
 
 For example, after `1.4.2`, a fix gives `1.4.3-rc.1`. A further compatible fix gives `1.4.3-rc.2`. A necessary breaking fix instead gives `2.0.0-rc.1`. Only the current RC in the open series can be promoted. Previous tags remain available. A stable target with an open RC goes through promotion.
 
-## Preview and publish
+## Preview the build
 
-1. Open **Actions → Release → Run workflow** on `main`. Choose `rc` or `stable` and copy `RUN_ID/ATTEMPT` from the selected CI image publication summary. The run must be a successful push in this repository. CI retains the small image receipt under the repository's artifact retention policy. For an expired receipt, rerun CI and select its new successful attempt and digest for acceptance.
-2. Enter the stable source version tags verified for a rolling upgrade, separated by spaces. An empty list means rolling compatibility is unverified. The workflow reads the target schema from the selected source. The source and target schema must also match for a rolling deployment.
-3. Leave **Confirm version** empty and review the proposed version, commit, image digest, schema and compatibility list. Preview reports Full CI and GitLab session evidence separately. To publish, run it again with the same inputs and enter the exact proposed version. A changed proposal needs a new confirmation. Both RC and direct stable publication require successful runs for the exact commit and digest. Confirmation dispatches missing checks and waits before writing any version tag.
-4. For an accepted RC, choose `promote` and enter its exact tag as the source. Leave compatibility and declaration inputs at their defaults. Promotion copies the accepted digest, commit and compatibility data, and reuses both verified attempts. A historical RC without GitLab evidence can acquire it through the same validation workflow. Each new release records and links the attempts as `fullValidation` and `gitlabValidation`.
+1. Open **Actions → Release → Run workflow** on `main`. Choose `rc` or `stable` and copy `RUN_ID/ATTEMPT` from the successful push CI image publication summary for this repository. For `promote`, supply the exact current RC tag and leave the compatibility and declaration inputs at their defaults.
+2. For a new RC or direct stable release, list the stable source versions verified for a rolling upgrade, separated by spaces. The source and target schemas must match. Leave the list empty when rolling compatibility is unverified.
+3. Leave **confirm_version** and **staging_build** empty. Review the proposed version, full commit SHA, immutable image digest, schema, rolling sources and the separate Full CI and GitLab session results. Preview creates no version tags.
+
+## Staging acceptance
+
+Every version tag requires a passing staging result for the **exact commit and image digest** in the preview. This includes RCs, direct stable releases and RC promotions. A push CI snapshot can be tested before it has a version tag.
+
+1. Have an authorized operator deploy the selected image by digest to staging using the installation's own tooling. Verify the running auth and console images and the database schema. For a schema change, follow the [upgrade and recovery procedure](database-upgrades.md).
+2. Check HTTPS discovery against the expected issuer and complete a fresh console sign-in. Verify the authenticated session and exercise the flows affected by the changes, including relevant external integrations.
+3. Keep a dated operator record of the full commit, running digest, schema, checks, results, unresolved issues and release decision. Keep installation details, credentials and personal data out of this repository and workflow inputs.
+4. Stop at preview if the record is missing, any required check failed or was blocked, or the build differs. Resolve the problem and repeat the affected checks. A changed commit or digest requires fresh acceptance, including after a rebuild. A promotion may reuse a passing RC record when the commit, digest and tested conditions still match.
+
+## Confirm and publish
+
+Run the workflow again with the same selection. Enter the exact proposed version in **confirm_version**. In **staging_build**, enter the full commit SHA, an `@` and the full `sha256:` digest from the passing operator record, without spaces. This is the maintainer's confirmation that staging passed. The workflow compares both identifiers with the selected build. It cannot verify the private test results or deploy to staging.
+
+Review a changed proposal again before confirming. If the CI receipt expired, rerun CI and preview the new attempt. Confirmation dispatches missing Full CI and GitLab session checks and waits for both to pass for that commit and digest before writing any version tag. Promotion inherits the RC's compatibility data and reuses matching validation attempts. Each release links the attempts as `fullValidation` and `gitlabValidation`.
 
 The workflow serializes release operations. It copies the original registry manifest by digest, verifies the alias, and creates the matching GitHub Release and Git tag. Each release starts with a JSON record of the version, source, commit, image digest, schema and explicitly supported rolling sources, followed by the commit summaries. RCs are GitHub prereleases. Publication uses the repository's Actions token. Keep version tags under this workflow's control. If publication is interrupted, repeat the same inputs and confirmation. A conflicting existing tag stops publication.
 
