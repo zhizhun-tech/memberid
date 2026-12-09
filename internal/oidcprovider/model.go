@@ -64,12 +64,16 @@ func (c client) GrantTypes() []oidc.GrantType {
 	}
 	return grants
 }
-func organizationLoginURL(organizationID, requestID string) string {
+func organizationLoginPath(organizationID string) string {
 	path := "/login"
 	if organizationID != "" {
 		path += "/" + organizationID
 	}
-	return path + "?request=" + url.QueryEscape(requestID)
+	return path
+}
+
+func organizationLoginURL(organizationID, requestID string) string {
+	return organizationLoginPath(organizationID) + "?request=" + url.QueryEscape(requestID)
 }
 
 func requestLoginURL(request *authorizationRequest) string {

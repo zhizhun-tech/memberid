@@ -93,8 +93,12 @@ func newSAMLIdentityFixture(t *testing.T) *samlIdentityFixture {
 
 func (s *samlIdentityFixture) startExternal(method string) string {
 	s.t.Helper()
-	page := samlPage(s.t, s.fixture, s.sp)
-	start := s.submit(page.body, method, url.Values{"organization": {s.member.OrganizationID}, "provider": {s.providers[method]}})
+	return s.externalCallback(samlPage(s.t, s.fixture, s.sp), method)
+}
+
+func (s *samlIdentityFixture) externalCallback(page reply, method string) string {
+	s.t.Helper()
+	start := s.submitDirect(page, "/login/"+s.member.OrganizationID, method, url.Values{"organization": {s.member.OrganizationID}, "provider": {s.providers[method]}})
 	location, err := url.Parse(s.externalDestination(start, method))
 	if err != nil {
 		s.t.Fatal(err)
