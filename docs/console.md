@@ -238,6 +238,14 @@ retains the target. Expired console sessions offer the same login entry at the
 current page. External URLs and API/authentication endpoints are rejected as return
 targets. Explicit console logout returns to `/`.
 
+If the callback matches an expired login and its browser cookie, the console
+shows **本次登录已超时**. **重新登录** starts a fresh login for the saved local
+page. Missing or mismatched cookies, consumed state and malformed callbacks
+show **本次登录已失效** and retry from the console home. An expired cookie
+alone cannot confirm a timeout. Storage failures show a temporary service
+error. The console logs only the recovery category, without callback URLs,
+codes, state or cookies.
+
 The login cookie and its matching server-side record expire 12 minutes after the
 console starts sign-in. This covers the provider's 10-minute interaction window
 plus two minutes for redirects to the provider and back. The allowance does not

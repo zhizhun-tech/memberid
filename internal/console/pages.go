@@ -1,11 +1,17 @@
 package console
 
 import (
+	_ "embed"
+	"errors"
+	"html/template"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/zhizhun-tech/memberid/internal/consolestate"
 )
 
 var pagePath = regexp.MustCompile(`^/(organizations(/[A-Za-z0-9_-]+(/(members(/[A-Za-z0-9_-]+)?|providers|oidc-applications|saml-service-providers|events|authentication-events))?)?|members|providers|oidc-applications|saml-service-providers|events|authentication-events)?$`)
@@ -52,4 +58,31 @@ func loginFailure(w http.ResponseWriter, r *http.Request, returnTo, code string)
 	query.Set("error", code)
 	u.RawQuery = query.Encode()
 	http.Redirect(w, r, u.String(), http.StatusSeeOther)
+}
+
+//go:embed login_recovery.html
+var loginRecoveryHTML string
+
+var loginRecoveryPage = template.Must(template.New("login-recovery").Parse(loginRecoveryHTML))
+
+func loginRecovery(w http.ResponseWriter, err error, returnTo string) {
+	status, reason, message := http.StatusBadRequest, "invalid", "本次登录已失效"
+	switch {
+	case errors.Is(err, consolestate.ErrExpiredLogin):
+		reason, message = "expired", "本次登录已超时"
+	case errors.Is(err, consolestate.ErrInvalidLogin):
+		returnTo = "/"
+	default:
+		status, reason, message = http.StatusServiceUnavailable, "unavailable", "登录服务暂时不可用"
+	}
+	// Log only a fixed category. Callback URLs and storage errors can contain secrets.
+	slog.Warn("Console login callback rejected", "reason", reason)
+	if !validReturnTo(returnTo) {
+		returnTo = "/"
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_ = loginRecoveryPage.Execute(w, struct{ Message, Retry string }{
+		message, "/auth/login?returnTo=" + url.QueryEscape(returnTo),
+	})
 }

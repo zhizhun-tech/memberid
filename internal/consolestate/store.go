@@ -4,6 +4,7 @@ package consolestate
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -16,6 +17,11 @@ import (
 const LoginLifetime = browserauth.OIDCLoginLifetime + 2*time.Minute
 
 const sessionIdleTimeout = 4 * time.Hour
+
+var (
+	ErrInvalidLogin = errors.New("invalid console login")
+	ErrExpiredLogin = errors.New("expired console login")
+)
 
 type Store struct {
 	pool *pgxpool.Pool
@@ -45,8 +51,21 @@ func (store *Store) BeginLogin(ctx context.Context, state, browser string, login
 
 func (store *Store) ConsumeLogin(ctx context.Context, state, browser string) (Login, error) {
 	var login Login
-	err := store.pool.QueryRow(ctx, "DELETE FROM console_logins WHERE state_hash=$1 AND browser_hash=$2 AND expires_at>clock_timestamp() RETURNING verifier,nonce,return_to,switch_member_id,source_session_hash", config.SecretHash(state), config.SecretHash(browser)).Scan(&login.Verifier, &login.Nonce, &login.ReturnTo, &login.SwitchMemberID, &login.SourceSessionHash)
-	return login, err
+	var expired bool
+	err := store.pool.QueryRow(ctx, `DELETE FROM console_logins WHERE state_hash=$1 AND browser_hash=$2
+ RETURNING verifier,nonce,return_to,switch_member_id,source_session_hash,expires_at<=clock_timestamp()`,
+		config.SecretHash(state), config.SecretHash(browser)).Scan(&login.Verifier, &login.Nonce, &login.ReturnTo, &login.SwitchMemberID, &login.SourceSessionHash, &expired)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Login{}, ErrInvalidLogin
+	}
+	if err != nil {
+		return Login{}, err
+	}
+	if expired {
+		// Only the matching browser can recover the destination, once.
+		return Login{ReturnTo: login.ReturnTo}, ErrExpiredLogin
+	}
+	return login, nil
 }
 
 // Grant resolves the exact access token verified by the OIDC callback. The MemberID
