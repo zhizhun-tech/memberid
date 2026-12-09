@@ -20,7 +20,13 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
 } from "@/components/ui/alert-dialog"
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import {
+  Field,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "@/components/ui/field"
 import {
   Select,
   SelectContent,
@@ -53,6 +59,7 @@ import {
   type EnrollmentMode,
   registrationInput,
   signingCertificates,
+  usernameMapping,
   type SAMLDirectory,
   type SAMLServiceProvider,
 } from "@/saml-service-providers"
@@ -278,7 +285,14 @@ export function SAMLServiceProviders({
               <dt>用户授权确认</dt>
               <dd>{viewing.preauthorized ? "跳过" : "每次确认"}</dd>
               <dt>允许发送的属性</dt>
-              <dd>{viewing.attributes?.join("、") || "无"}</dd>
+              <dd>
+                {[
+                  ...(viewing.attributes ?? []),
+                  ...(Object.keys(viewing.usernameTemplates ?? {}).length
+                    ? ["Username"]
+                    : []),
+                ].join("、") || "无"}
+              </dd>
               <dt>请求签名</dt>
               <dd>
                 {viewing.allowUnsignedRequests ? "允许未签名请求" : "必须签名"}
@@ -286,6 +300,14 @@ export function SAMLServiceProviders({
               <dt>配置版本</dt>
               <dd>{viewing.revision}</dd>
             </dl>
+            <UsernameMapping
+              mapping={usernameMapping(
+                viewing.usernameOrganizations ?? [
+                  { organizationId, name: "归属组织" },
+                ],
+                viewing.usernameTemplates
+              )}
+            />
             <Field>
               <FieldLabel htmlFor="saml-certificates-view">
                 SP 签名公共证书
@@ -324,6 +346,7 @@ export function SAMLServiceProviders({
       )}
       {editing && (
         <RegistrationDialog
+          organizationId={organizationId}
           item={editing === "new" ? undefined : editing}
           base={base}
           csrf={csrf}
@@ -346,7 +369,66 @@ export function SAMLServiceProviders({
   )
 }
 
+function UsernameMapping({
+  mapping,
+  onChange,
+  pending,
+}: {
+  mapping: ReturnType<typeof usernameMapping>
+  onChange?: (id: string, value: string) => void
+  pending?: boolean
+}) {
+  return (
+    <FieldSet className="gap-3">
+      <FieldLegend variant="label">
+        用户名映射（Username）
+        <span className="inline-flex items-center gap-2" role="status">
+          <Badge variant={mapping.invalid ? "destructive" : "secondary"}>
+            {mapping.status}
+          </Badge>
+          {mapping.changed && <Badge variant="outline">未保存</Badge>}
+        </span>
+      </FieldLegend>
+      {mapping.rows.map(({ organizationId, name, value, invalid, status }) => {
+        const id = "saml-username-" + organizationId
+        return (
+          <Field key={organizationId} data-invalid={invalid} className="gap-1">
+            <div className="flex items-center justify-between gap-2">
+              <FieldLabel htmlFor={id} className="min-w-0 break-all">
+                {name}
+              </FieldLabel>
+              <Badge
+                id={id + "-status"}
+                variant={invalid ? "destructive" : "outline"}
+              >
+                {status}
+              </Badge>
+            </div>
+            <span className="font-mono text-xs break-all text-muted-foreground">
+              {organizationId}
+            </span>
+            <Input
+              id={id}
+              value={value}
+              placeholder={onChange ? "{username}" : "未配置"}
+              readOnly={!onChange || pending}
+              onChange={(event) =>
+                onChange?.(organizationId, event.target.value)
+              }
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={invalid}
+              aria-describedby={id + "-status"}
+            />
+          </Field>
+        )
+      })}
+    </FieldSet>
+  )
+}
+
 function RegistrationDialog({
+  organizationId,
   item,
   base,
   csrf,
@@ -354,6 +436,7 @@ function RegistrationDialog({
   onClose,
   onComplete,
 }: {
+  organizationId: string
   item?: SAMLServiceProvider
   base: string
   csrf: string
@@ -371,6 +454,20 @@ function RegistrationDialog({
   )
   const ids = mode === "selected" ? approvalIds(approvals) : []
   const warning = enrollmentWarning(item, mode, ids)
+  const [templates, setTemplates] = useState(item?.usernameTemplates ?? {})
+  const organizations = (
+    item?.usernameOrganizations ?? [{ organizationId, name: "归属组织" }]
+  ).filter(
+    (org) =>
+      org.organizationId === organizationId ||
+      mode === "open" ||
+      ids.includes(org.organizationId)
+  )
+  const mapping = usernameMapping(
+    organizations,
+    item?.usernameTemplates,
+    templates
+  )
   const [unsigned, setUnsigned] = useState(item?.allowUnsignedRequests ?? false)
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -384,6 +481,10 @@ function RegistrationDialog({
       )
       if (!unsigned && !certificates.length)
         throw new Error("要求签名的应用至少需要一个 SP 公共证书。")
+      if (mapping.invalid)
+        throw new Error(
+          "请填写一次 {username}。前后可加英文字母、数字、点、下划线或连字符，共最多 63 个字符，前缀须以字母或数字开头。"
+        )
       if (new Set(ids).size !== ids.length)
         throw new Error("请删除重复的组织 ID。")
       if (item && ids.includes(item.organizationId))
@@ -402,6 +503,7 @@ function RegistrationDialog({
         preauthorized: fields.has("preauthorized"),
         enrollmentMode: mode,
         approvedOrganizationIds: ids,
+        usernameTemplates: mapping.templates,
         attributes: [
           ...(fields.has("displayNameAttribute") ? ["DisplayName"] : []),
           ...(fields.has("emailAttribute") ? ["Email"] : []),
@@ -567,6 +669,13 @@ function RegistrationDialog({
                   向应用发送登录成员的组织 ID（OrganizationID）
                 </FieldLabel>
               </Field>
+              <UsernameMapping
+                mapping={mapping}
+                pending={pending}
+                onChange={(id, value) =>
+                  setTemplates({ ...templates, [id]: value })
+                }
+              />
               <Field data-disabled={pending}>
                 <FieldLabel htmlFor="saml-mode">使用范围</FieldLabel>
                 <Select

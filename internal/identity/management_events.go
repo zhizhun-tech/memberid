@@ -21,6 +21,10 @@ func managementEvent(ctx context.Context, tx pgx.Tx, principal Principal, organi
 	if err != nil {
 		return err
 	}
+	return recordManagementEvent(ctx, tx, actorID, organizationID, memberID, action, changes, previous)
+}
+
+func recordManagementEvent(ctx context.Context, tx pgx.Tx, actorID, organizationID, memberID, action string, changes any, previous map[string]any) error {
 	data, err := json.Marshal(changes)
 	if err != nil {
 		return err

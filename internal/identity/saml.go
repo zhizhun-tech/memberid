@@ -19,23 +19,25 @@ import (
 
 // SAMLServiceProvider is organization-owned protocol admission, not application authorization.
 type SAMLServiceProvider struct {
-	LoginRevision           int64    `json:"-"`
-	ID                      string   `json:"id"`
-	DisplayName             string   `json:"displayName"`
-	EntityID                string   `json:"entityId"`
-	OrganizationID          string   `json:"organizationId"`
-	ACSURL                  string   `json:"acsUrl"`
-	NameIDFormat            string   `json:"nameIdFormat"`
-	Enabled                 bool     `json:"enabled"`
-	AllowUnsignedRequests   bool     `json:"allowUnsignedRequests"`
-	SigningCertificates     []string `json:"signingCertificates"`
-	EnrollmentMode          string   `json:"enrollmentMode"`
-	ApprovedOrganizationIDs []string `json:"approvedOrganizationIds,omitempty"`
-	Published               bool     `json:"published,omitempty"`
-	Preauthorized           bool     `json:"preauthorized"`
-	Attributes              []string `json:"attributes"`
-	Revision                int64    `json:"revision"`
-	Retired                 bool     `json:"retired"`
+	LoginRevision           int64                      `json:"-"`
+	ID                      string                     `json:"id"`
+	DisplayName             string                     `json:"displayName"`
+	EntityID                string                     `json:"entityId"`
+	OrganizationID          string                     `json:"organizationId"`
+	ACSURL                  string                     `json:"acsUrl"`
+	NameIDFormat            string                     `json:"nameIdFormat"`
+	Enabled                 bool                       `json:"enabled"`
+	AllowUnsignedRequests   bool                       `json:"allowUnsignedRequests"`
+	SigningCertificates     []string                   `json:"signingCertificates"`
+	EnrollmentMode          string                     `json:"enrollmentMode"`
+	ApprovedOrganizationIDs []string                   `json:"approvedOrganizationIds,omitempty"`
+	Published               bool                       `json:"published,omitempty"`
+	Preauthorized           bool                       `json:"preauthorized"`
+	UsernameTemplates       SAMLUsernameTemplates      `json:"usernameTemplates,omitempty"`
+	UsernameOrganizations   []SAMLUsernameOrganization `json:"usernameOrganizations,omitempty"`
+	Attributes              []string                   `json:"attributes"`
+	Revision                int64                      `json:"revision"`
+	Retired                 bool                       `json:"retired"`
 }
 
 func (sp SAMLServiceProvider) Validate(loopback bool) error {
@@ -54,6 +56,9 @@ func (sp SAMLServiceProvider) Validate(loopback bool) error {
 		return ErrInvalid
 	}
 	if len(sp.SigningCertificates) > 4 || !sp.AllowUnsignedRequests && len(sp.SigningCertificates) == 0 {
+		return ErrInvalid
+	}
+	if !sp.UsernameTemplates.valid() {
 		return ErrInvalid
 	}
 	for index, attribute := range sp.Attributes {
@@ -85,7 +90,8 @@ func validSAMLServiceProviderID(id string) bool {
 	return len(id) >= 1 && len(id) <= 64 && strings.Trim(id, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") == ""
 }
 
-const selectSAMLProvider = `SELECT data,revision,retired_at IS NOT NULL,login_revision,
+const selectSAMLProvider = "SELECT data" + samlProviderColumns
+const samlProviderColumns = `,revision,retired_at IS NOT NULL,login_revision,
  ARRAY(SELECT a.organization_id FROM saml_organization_approvals a WHERE a.service_provider_id=s.id ORDER BY a.organization_id)
  FROM saml_service_providers s`
 
@@ -238,6 +244,10 @@ func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Pri
 		}
 		if sp.Published && !current.Published && !sp.Enabled {
 			return ErrConflict
+		}
+		sp.UsernameOrganizations = nil
+		if err := sp.prepareUsernameTemplates(ctx, tx, current); err != nil {
+			return err
 		}
 		sp.LoginRevision = sp.Revision
 		if current.Revision > 0 && sp.sameLoginPolicy(current) {

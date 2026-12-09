@@ -175,6 +175,10 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 			if err := tx.QueryRow(r.Context(), "SELECT display_name, organization_id FROM members WHERE id=$1", request.MemberID).Scan(&auth.DisplayName, &auth.OrganizationID); err != nil {
 				return err
 			}
+			auth.Username, err = sp.SAMLUsername(r.Context(), tx, auth.OrganizationID, request.MemberID)
+			if err != nil {
+				return err
+			}
 			if slices.Contains(sp.Attributes, "Email") {
 				auth.Email, err = identity.SAMLMemberEmail(r.Context(), tx, request.OrganizationID, request.MemberID)
 				if err != nil {

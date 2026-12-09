@@ -1196,8 +1196,8 @@ test(
         ];
         const upgraded = JSON.parse(cli(...upgradeArgs));
         assert.equal(upgraded.upgraded, true);
-        assert.equal(upgraded.currentVersion, 49);
-        t.diagnostic("upgrade rehearsal: schema 49 committed");
+        assert.equal(upgraded.currentVersion, 50);
+        t.diagnostic("upgrade rehearsal: schema 50 committed");
         const { organizationId: systemID } = JSON.parse(
           cli("setup", "identities"),
         );
@@ -1570,7 +1570,7 @@ test(
               "--organization",
               org.id,
             );
-          async function signIn(beforeConsent, scoped = false) {
+          async function signIn(beforeConsent, scoped = false, expectedUsername) {
             const agent = client(tls.cert);
             const form = await responseForm({
               agent,
@@ -1586,6 +1586,7 @@ test(
               (await agent(`${spOrigin}/session`)).body,
             );
             assert.equal(profile.organizationId, org.id);
+            assert.equal(profile.username, expectedUsername);
             return profile.nameID;
           }
           return { id: org.id, use, signIn };
@@ -1598,7 +1599,16 @@ test(
         const subjectB = await b.signIn(),
           subjectC = await c.signIn();
         assert.notEqual(subjectB, subjectC);
+        const both = { [b.id]: "{username}", [c.id]: "partner-{username}" };
+        configure({ usernameTemplates: both });
+        assert.equal(await b.signIn(undefined, false, "shared-member"), subjectB);
+        assert.equal(await c.signIn(undefined, false, "partner-shared-member"), subjectC);
+        configure({ usernameTemplates: { ...both, [c.id]: "{username}" } });
+        assert.equal(await c.signIn(undefined, false, "shared-member"), subjectC);
+        b.use(false);
+        b.use(true);
         assert.equal(await b.signIn(), subjectB);
+        configure({ usernameTemplates: { [b.id]: "{username}" } });
         const select = (...ids) =>
           configure({ enrollmentMode: "selected", approvedOrganizationIds: ids });
         select(b.id, c.id);
@@ -1606,6 +1616,7 @@ test(
         assert.equal(await c.signIn(() => select(c.id)), subjectC);
         assert.throws(() => b.use(true));
         await assert.rejects(b.signIn(), /consumer organization selected/);
+        assert.equal(inspect().usernameTemplates, undefined);
         select(b.id, c.id);
         await assert.rejects(b.signIn(), /consumer organization selected/);
         b.use(true);

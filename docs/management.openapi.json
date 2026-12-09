@@ -2574,12 +2574,13 @@
           },
           "attributes": {
             "type": "array",
-            "maxItems": 2,
+            "maxItems": 3,
             "items": {
               "type": "string",
               "enum": [
                 "DisplayName",
-                "Email"
+                "Email",
+                "OrganizationID"
               ]
             },
             "default": [],
@@ -2599,6 +2600,18 @@
             ],
             "default": "persistent",
             "description": "Fixed once any mapping exists. Omission selects persistent; preserve the inspected value on replacement."
+          },
+          "usernameTemplates": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "#/components/schemas/OrganizationID"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 73,
+              "pattern": "^(([A-Za-z0-9][A-Za-z0-9._-]*)?\\{username\\}[A-Za-z0-9._-]*)?$"
+            },
+            "description": "Complete Username rules by permanent owner or enrolled organization ID. Empty values remove a rule. Omission clears all rules on replacement."
           }
         },
         "description": "Complete replacement; only the route selects ownership. Request size is limited to 32 KiB. Binding is fixed to Redirect input and POST output. NameID format cannot change once allocated."
@@ -2694,12 +2707,13 @@
               "array",
               "null"
             ],
-            "maxItems": 2,
+            "maxItems": 3,
             "items": {
               "type": "string",
               "enum": [
                 "DisplayName",
-                "Email"
+                "Email",
+                "OrganizationID"
               ]
             },
             "default": [],
@@ -2725,6 +2739,38 @@
             ],
             "default": "persistent",
             "description": "Fixed once any mapping exists. Omission selects persistent; preserve the inspected value on replacement."
+          },
+          "usernameTemplates": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "#/components/schemas/OrganizationID"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 73,
+              "pattern": "^(([A-Za-z0-9][A-Za-z0-9._-]*)?\\{username\\}[A-Za-z0-9._-]*)?$"
+            },
+            "description": "Complete Username rules by permanent owner or enrolled organization ID. Empty values remove a rule. Omission clears all rules on replacement."
+          },
+          "usernameOrganizations": {
+            "type": "array",
+            "readOnly": true,
+            "description": "Owner followed by currently enrolled organizations on directory and detail reads.",
+            "items": {
+              "type": "object",
+              "required": [
+                "organizationId",
+                "name"
+              ],
+              "properties": {
+                "organizationId": {
+                  "$ref": "#/components/schemas/OrganizationID"
+                },
+                "name": {
+                  "type": "string"
+                }
+              }
+            }
           }
         }
       },

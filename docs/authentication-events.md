@@ -423,7 +423,7 @@ events and performs no retention cleanup; configured service cleanup and query
 expiry policy remain authoritative. Repeated operator revocation preserves the
 original revocation timestamp and produces no additional state-change event.
 
-The fresh-install schema is version 49. Startup never migrates or resets existing
+The fresh-install schema is version 50. Startup never migrates or resets existing
 databases; [explicit forward upgrades](database-upgrades.md) start at schema 26.
 The new store intentionally has no foreign keys to transient
 sessions, flows, grants, or causal events. Events remain historical evidence after

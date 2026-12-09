@@ -12,6 +12,83 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
+func TestSAMLUsernameTemplatesHTTP(t *testing.T) {
+	f := newFixture(t)
+	ctx, operator := t.Context(), identity.OperatorPrincipal()
+	owner, _ := f.provision(t)
+	b, _ := f.provision(t)
+	base := "/v1/organizations/" + owner.ID + "/saml-service-providers"
+	input := identity.SAMLServiceProviderInput{EntityID: "urn:example:usernames", ACSURL: "https://sp.example.test/acs", Enabled: true, AllowUnsignedRequests: true, EnrollmentMode: identity.SAMLSelected, ApprovedOrganizationIDs: []string{b.ID}, SigningCertificates: []string{}, Attributes: []string{}, UsernameTemplates: identity.SAMLUsernameTemplates{owner.ID: "{username}"}}
+	var sp identity.SAMLServiceProvider
+	write := func(method, path string, status int) {
+		t.Helper()
+		body, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var result identity.SAMLServiceProvider
+		f.call(t, method, path, string(body), status, &result)
+		if status < 300 {
+			sp = result
+			input.ID, input.Revision = sp.ID, sp.Revision
+		}
+	}
+	write("POST", base, 201)
+	path := base + "/" + sp.ID
+	read := func() identity.SAMLServiceProvider {
+		t.Helper()
+		var result identity.SAMLServiceProvider
+		f.call(t, "GET", path, "", 200, &result)
+		return result
+	}
+	if got := read(); len(got.UsernameOrganizations) != 1 || got.UsernameOrganizations[0].OrganizationID != owner.ID || got.UsernameTemplates[owner.ID] != "{username}" {
+		t.Fatal(got)
+	}
+	input.UsernameTemplates[b.ID] = "partner-{username}"
+	write("PUT", path, 400)
+	enable := func(active bool) {
+		t.Helper()
+		if err := f.store.SetSAMLEnablement(ctx, operator, b.ID, sp.ID, active); err != nil {
+			t.Fatal(err)
+		}
+	}
+	enable(true)
+	for _, bad := range []string{"{email}", "{username}{username}", "literal", "{username} ", "{username}/x", "-x{username}", strings.Repeat("a", 64) + "{username}"} {
+		input.UsernameTemplates[b.ID] = bad
+		write("PUT", path, 400)
+	}
+	for _, raw := range []string{`"x":null`, `"x":"{username}","x":"{username}"`} {
+		f.call(t, "POST", base, `{"usernameTemplates":{`+strings.ReplaceAll(raw, "x", owner.ID)+`},"entityId":"urn:example:bad","acsUrl":"https://sp.example.test/acs","allowUnsignedRequests":true}`, 400, nil)
+	}
+	input.UsernameTemplates[b.ID] = "partner-{username}"
+	write("PUT", path, 200)
+	if got := read(); len(got.UsernameOrganizations) != 2 || got.UsernameOrganizations[1].OrganizationID != b.ID || got.UsernameOrganizations[1].Name != b.Name || got.UsernameTemplates[b.ID] != "partner-{username}" {
+		t.Fatal(got)
+	}
+	history, err := f.store.ManagementEvents(ctx, owner.ID, "", 0)
+	if err != nil || len(history) == 0 || !strings.Contains(string(history[0].Changes), "partner-{username}") || strings.Contains(string(history[0].Previous), "partner-{username}") {
+		t.Fatal("missing template audit", err)
+	}
+	enable(false)
+	history, err = f.store.ManagementEvents(ctx, owner.ID, "", 0)
+	if err != nil || len(history) == 0 || history[0].Actor != b.ID || history[0].Action != "saml.serviceProvider.usernameTemplate.withdraw" || !strings.Contains(string(history[0].Previous), "partner-{username}") {
+		t.Fatal("missing automatic removal audit", err)
+	}
+	enable(true)
+	write("PUT", path, 409)
+	got := read()
+	if len(got.UsernameTemplates) != 1 || got.UsernameTemplates[owner.ID] != "{username}" {
+		t.Fatal("withdrawal restored a template", got)
+	}
+	input.Revision = got.Revision
+	write("PUT", path, 200)
+	input.ApprovedOrganizationIDs = []string{}
+	write("PUT", path, 200)
+	if got := read(); len(got.UsernameTemplates) != 1 || len(got.UsernameOrganizations) != 1 {
+		t.Fatal(got)
+	}
+}
+
 func TestSAMLSelectedEnrollmentHTTP(t *testing.T) {
 	f := newFixture(t)
 	ctx, operator := t.Context(), identity.OperatorPrincipal()
@@ -19,7 +96,7 @@ func TestSAMLSelectedEnrollmentHTTP(t *testing.T) {
 	b, _ := f.provision(t)
 	c, _ := f.provision(t)
 	base := "/v1/organizations/" + owner.ID + "/saml-service-providers"
-	input := identity.SAMLServiceProviderInput{EntityID: "urn:example:shared", ACSURL: "https://sp.example.test/acs", Enabled: true, AllowUnsignedRequests: true, Published: true, SigningCertificates: []string{}, ApprovedOrganizationIDs: []string{}, Attributes: []string{}}
+	input := identity.SAMLServiceProviderInput{EntityID: "urn:example:shared", ACSURL: "https://sp.example.test/acs", Enabled: true, AllowUnsignedRequests: true, Published: true, SigningCertificates: []string{}, ApprovedOrganizationIDs: []string{}, UsernameTemplates: identity.SAMLUsernameTemplates{}, Attributes: []string{}}
 	var sp identity.SAMLServiceProvider
 	write := func(method, path string, status int) {
 		t.Helper()
@@ -107,7 +184,7 @@ func TestSAMLRegistrationManagementHTTP(t *testing.T) {
 	org, _ := f.provision(t)
 	other, _ := f.provision(t)
 	base := "/v1/organizations/" + org.ID + "/saml-service-providers"
-	input := identity.SAMLServiceProviderInput{DisplayName: "Example SP", EntityID: "https://sp.example.test/metadata", ACSURL: "https://sp.example.test/acs", Enabled: true, AllowUnsignedRequests: true, SigningCertificates: []string{}, ApprovedOrganizationIDs: []string{}, Attributes: []string{}}
+	input := identity.SAMLServiceProviderInput{DisplayName: "Example SP", EntityID: "https://sp.example.test/metadata", ACSURL: "https://sp.example.test/acs", Enabled: true, AllowUnsignedRequests: true, SigningCertificates: []string{}, ApprovedOrganizationIDs: []string{}, UsernameTemplates: identity.SAMLUsernameTemplates{}, Attributes: []string{}}
 	body := func() string {
 		data, err := json.Marshal(input)
 		if err != nil {

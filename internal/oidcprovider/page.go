@@ -90,6 +90,9 @@ func (service *Service) renderLogin(w http.ResponseWriter, r *http.Request, requ
 		OrganizationRestricted: client.registration.OrganizationID != "", ProviderOrganizationID: client.registration.OrganizationID,
 		FactorClient: client.registration.SubjectKind == "factor", ConsentRequired: !client.registration.Preauthorized || slices.Contains(request.prompts(), "consent"),
 	}
+	if client.usernameTemplates[loginOrganizationID(request, client)] != "" {
+		data.Scopes += ", Username"
+	}
 	if request.browserHeldSAML() || r.URL.Path == "/login" && request.ProviderOrganizationID != "" {
 		// Continue at the bound organization after a callback or a common-entry submission.
 		data.Action = "/login"
