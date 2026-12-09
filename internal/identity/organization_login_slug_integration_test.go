@@ -21,7 +21,12 @@ func TestOrganizationSlugReservations(t *testing.T) {
 	}
 	platform := admins[store.SystemOrganizationID()]
 	assign := func(id, slug string) error { return service.ChangeOrganizationSlug(ctx, admins[id], id, "", slug) }
-	for _, principal := range []Principal{Principal{}, OperatorPrincipal(), platform, admins[second.ID]} {
+	former, factor := administratorMember(t, store, first.ID, 4)
+	revoked := administratorActor(t, store, former, factor).Principal()
+	if err := store.SetAdministrator(ctx, OperatorPrincipal(), first.ID, former.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, principal := range []Principal{Principal{}, OperatorPrincipal(), revoked, admins[second.ID]} {
 		if err := service.ChangeOrganizationSlug(ctx, principal, first.ID, "", "example"); !errors.Is(err, ErrForbidden) {
 			t.Fatalf("unauthorized first assignment: %v", err)
 		}
@@ -101,5 +106,46 @@ func TestOrganizationSlugReservations(t *testing.T) {
 	events, err := store.ManagementEvents(ctx, id, "", 0)
 	if err != nil || len(events) == 0 || events[0].Action != "organization.slug.update" || events[0].Actor != platform.memberID {
 		t.Fatal("missing rename audit", events, err)
+	}
+}
+
+func TestConcurrentFirstOrganizationSlug(t *testing.T) {
+	store := testStore(t)
+	ctx := t.Context()
+	service := NewManagementService(store, nil, nil, 0)
+	org, member := organizationAndMember(t, store)
+	local, localFactor := administratorMember(t, store, org.ID, 1)
+	platform, platformFactor := administratorMember(t, store, store.SystemOrganizationID(), 2)
+	owner := administratorActor(t, store, local, localFactor).Principal()
+	admin := administratorActor(t, store, platform, platformFactor).Principal()
+	sp := nameIDProvider(t, store, org.ID, "slug", "persistent")
+	subject, err := allocateNameID(t, store, sp, member.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type attempt struct {
+		slug string
+		err  error
+	}
+	results := make(chan attempt, 2)
+	for slug, caller := range map[string]Principal{"local": owner, "platform": admin} {
+		go func() { results <- attempt{slug, service.ChangeOrganizationSlug(ctx, caller, org.ID, "", slug)} }()
+	}
+	winner, loser := <-results, <-results
+	if winner.err != nil {
+		winner, loser = loser, winner
+	}
+	if winner.err != nil || !errors.Is(loser.err, ErrConflict) {
+		t.Fatalf("concurrent first assignments: %v, %v", winner.err, loser.err)
+	}
+	if id, err := store.LoginOrganizationIDBySlug(ctx, winner.slug); err != nil || id != org.ID {
+		t.Fatal("winning alias changed organization", id, err)
+	}
+	if _, err := store.LoginOrganizationIDBySlug(ctx, loser.slug); !errors.Is(err, ErrNotFound) {
+		t.Fatal("losing alias resolved", err)
+	}
+	if mapping, err := store.InspectSAMLNameID(ctx, OperatorPrincipal(), org.ID, sp.ID, member.ID); err != nil || mapping.Value != subject {
+		t.Fatal("slug assignment changed the Member or its NameID", err)
 	}
 }

@@ -1295,17 +1295,17 @@ export default function App() {
                 organization={data.organization}
                 canChangeSlug={
                   org !== systemOrganizationId &&
-                  (data.organization.slug
-                    ? actor.platform
-                    : actor.organizationId === org)
+                  (actor.platform ||
+                    (!data.organization.slug && actor.organizationId === org))
                 }
                 onChangeSlug={(slug) => {
                   const previous = data.organization?.slug ?? ""
+                  const target = `“${scopeName}”（${org}）`
                   setAction({
                     title: previous ? "修改组织登录名" : "设置组织登录名",
                     description: previous
-                      ? `将“${previous}”改为“${slug}”后，旧登录链接将无法访问本组织。成员须更新密码管理器中以 @${previous} 结尾的用户名。其他组织可以立即使用旧登录名。`
-                      : `将本组织的登录名设为“${slug}”。设置后，仅平台管理员可以修改。`,
+                      ? `将${target}的登录名从“${previous}”改为“${slug}”后，旧登录链接将无法访问该组织。成员须更新密码管理器中以 @${previous} 结尾的用户名。其他组织可以立即使用旧登录名。`
+                      : `将${target}的登录名设为“${slug}”。设置后，仅平台管理员可以修改。`,
                     path: base + "/login-slug",
                     method: "PUT",
                     body: { expectedSlug: previous, slug },
@@ -2331,7 +2331,7 @@ function ActionDialog({
           <AlertDialogHeader>
             <AlertDialogTitle>{action.title}</AlertDialogTitle>
             {action.description && (
-              <AlertDialogDescription>
+              <AlertDialogDescription className="wrap-anywhere">
                 {action.description}
               </AlertDialogDescription>
             )}

@@ -184,6 +184,9 @@ func TestConsoleOIDCOrganizationScopeAndRevocation(t *testing.T) {
 	consoleJSON(t, f, server, "GET", "/api/oidc-applications", "", "", 403)
 	consoleJSON(t, f, server, "POST", "/api/oidc-applications", csrf, `{"displayName":"Tenant client","redirectUris":["https://example.invalid/callback"]}`, 403)
 	base := "/api/organizations/" + f.member.OrganizationID
+	consoleJSON(t, f, server, "PUT", "/api/organizations/"+f.otherMember.OrganizationID+"/login-slug", csrf, `{"expectedSlug":"","slug":"foreign"}`, 403)
+	consoleJSON(t, f, server, "PUT", base+"/login-slug", csrf, `{"expectedSlug":"","slug":"local"}`, 200)
+	consoleJSON(t, f, server, "PUT", base+"/login-slug", csrf, `{"expectedSlug":"local","slug":"renamed"}`, 403)
 	consoleJSON(t, f, server, "POST", base+"/members/"+f.member.ID+"/password", csrf, `{"username":"example"}`, 403)
 	consoleJSON(t, f, server, "POST", base+"/members/"+f.member.ID+"/password/reset", csrf, `{}`, 403)
 	loginName := base + "/members/" + f.member.ID + "/login-name"
@@ -392,9 +395,30 @@ func TestConsolePlatformLoginAndPersonalAudit(t *testing.T) {
 	}
 	consoleJSON(t, f, server, "PATCH", "/api/organizations/"+f.store.SystemOrganizationID(), csrf, `{"status":"disabled"}`, 403)
 	created := consoleJSON(t, f, server, "POST", "/api/organizations", csrf, `{"name":"Created by operator"}`, 200)
-	events := consoleJSON(t, f, server, "GET", "/api/events?organizationId="+created["id"].(string), "", "", 200)
+	target := created["id"].(string)
+	eventsPath := "/api/events?organizationId=" + target
+	events := consoleJSON(t, f, server, "GET", eventsPath, "", "", 200)
 	if events["items"].([]any)[0].(map[string]any)["actor"] != m.ID {
 		t.Fatal("initiating identity was lost")
+	}
+	path := "/api/organizations/" + target + "/login-slug"
+	consoleJSON(t, f, server, "PUT", path, csrf, `{"slug":"north"}`, 400)
+	first := consoleJSON(t, f, server, "PUT", path, csrf, `{"expectedSlug":"","slug":"North"}`, 200)
+	if first["slug"] != "north" {
+		t.Fatal("first assignment was not canonicalized", first)
+	}
+	consoleJSON(t, f, server, "PUT", path, csrf, `{"expectedSlug":"","slug":"other"}`, 409)
+	consoleJSON(t, f, server, "PUT", "/api/organizations/"+m.OrganizationID+"/login-slug", csrf, `{"expectedSlug":"system","slug":"other"}`, 403)
+	alias := f.call(f.browser, "GET", "/login/NORTH", nil, nil)
+	f.status(alias, http.StatusSeeOther)
+	if alias.header.Get("Location") != "/login/"+target {
+		t.Fatal("login alias did not preserve the organization ID")
+	}
+	events = consoleJSON(t, f, server, "GET", eventsPath, "", "", 200)
+	event := events["items"].([]any)[0].(map[string]any)
+	if event["action"] != "organization.slug.create" || event["actor"] != m.ID || event["organizationId"] != target ||
+		event["changes"].(map[string]any)["slug"] != "north" {
+		t.Fatal("incorrect first assignment audit", event)
 	}
 	consoleJSON(t, f, server, "POST", "/api/logout", csrf, `{}`, 200)
 	consoleJSON(t, f, server, "GET", "/api/session", "", "", 401)
@@ -407,6 +431,7 @@ func TestConsoleRejectsOrdinaryMember(t *testing.T) {
 	if r.header.Get("Location") != "/?error=not_administrator" {
 		t.Fatal(r.header)
 	}
+	consoleJSON(t, f, server, "PUT", "/api/organizations/"+f.member.OrganizationID+"/login-slug", "", `{"expectedSlug":"","slug":"denied"}`, 401)
 	consoleJSON(t, f, server, "GET", "/api/session", "", "", 401)
 }
 
