@@ -12,6 +12,7 @@ import (
 
 	"github.com/rs/cors"
 	"github.com/zhizhun-tech/memberid/internal/authevent"
+	"github.com/zhizhun-tech/memberid/internal/browserauth"
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zhizhun-tech/memberid/internal/samlprovider"
@@ -387,7 +388,7 @@ func (service *Service) Cleanup(ctx context.Context) error {
 	// Code issuance shortens expires_at. Keep the unique request ID until
 	// every browser-held copy of the original interaction has expired.
 	now := service.now()
-	if _, err := service.store.Database().Exec(ctx, "DELETE FROM authentication_requests WHERE expires_at<$1 AND (code_hash IS NULL OR expires_at<$2)", now, now.Add(-oidcLoginLifetime)); err != nil {
+	if _, err := service.store.Database().Exec(ctx, "DELETE FROM authentication_requests WHERE expires_at<$1 AND (code_hash IS NULL OR expires_at<$2)", now, now.Add(-browserauth.OIDCLoginLifetime)); err != nil {
 		return err
 	}
 	// Expired browser SSO does not end an actively renewed client grant.

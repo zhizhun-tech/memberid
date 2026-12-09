@@ -143,7 +143,7 @@ func (s *Service) beginLogin(w http.ResponseWriter, r *http.Request, login conso
 	if err := s.sessions.BeginLogin(r.Context(), state, browser, login); err != nil {
 		return "", err
 	}
-	s.cookie(w, "login", browser, 300)
+	s.cookie(w, "login", browser, int(consolestate.LoginLifetime/time.Second))
 	options = append(options, oauth2.S256ChallengeOption(login.Verifier), oauth2.SetAuthURLParam("nonce", login.Nonce), oauth2.SetAuthURLParam("max_age", strconv.Itoa(int(loginMaxAge/time.Second))))
 	return s.party.OAuthConfig().AuthCodeURL(state, options...), nil
 }

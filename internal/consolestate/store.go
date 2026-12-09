@@ -8,8 +8,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/zhizhun-tech/memberid/internal/browserauth"
 	"github.com/zhizhun-tech/memberid/internal/config"
 )
+
+// LoginLifetime includes time for both redirects around the provider interaction.
+const LoginLifetime = browserauth.OIDCLoginLifetime + 2*time.Minute
 
 const sessionIdleTimeout = 4 * time.Hour
 
@@ -34,7 +38,7 @@ func (store *Store) BeginLogin(ctx context.Context, state, browser string, login
 		_, err = store.pool.Exec(ctx, "DELETE FROM console_sessions WHERE expires_at<clock_timestamp() OR absolute_expires_at<clock_timestamp()")
 	}
 	if err == nil {
-		_, err = store.pool.Exec(ctx, "INSERT INTO console_logins(state_hash,browser_hash,verifier,nonce,return_to,switch_member_id,source_session_hash,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,clock_timestamp()+interval '5 minutes')", config.SecretHash(state), config.SecretHash(browser), login.Verifier, login.Nonce, login.ReturnTo, login.SwitchMemberID, login.SourceSessionHash)
+		_, err = store.pool.Exec(ctx, "INSERT INTO console_logins(state_hash,browser_hash,verifier,nonce,return_to,switch_member_id,source_session_hash,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,clock_timestamp()+$8::interval)", config.SecretHash(state), config.SecretHash(browser), login.Verifier, login.Nonce, login.ReturnTo, login.SwitchMemberID, login.SourceSessionHash, LoginLifetime)
 	}
 	return err
 }
