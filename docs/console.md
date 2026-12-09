@@ -30,6 +30,8 @@ The table lists the console operations available to each [MemberID management ro
 | List/view organizations | All organizations | Own organization only |
 | Create or enable/disable ordinary organizations | Yes | No |
 | Rename organization | Any | Own organization |
+| Set the first organization login slug | Any ordinary organization | Own organization |
+| Rename an existing organization login slug | Any ordinary organization | No |
 | List/create/rename/block/unblock Members | Any organization | Own organization |
 | Grant/revoke administrator assignment | Any organization | Own organization |
 | Read bindings and management events | Any organization | Own organization |

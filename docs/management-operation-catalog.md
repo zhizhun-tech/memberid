@@ -107,7 +107,7 @@ comes from stored relationships, not caller-supplied path strings.
 | --- | --- |
 | `organizations` | Platform organization collection; creation and platform listing. |
 | `O` | One organization; ordinary properties and status share this target. |
-| `O/loginSlug` | `PUT /api/organizations/{organizationId}/login-slug` compares `expectedSlug` with the current mapping. An empty expected slug selects `create` and requires an administrator belonging to the organization. Renaming requires `update`. The system organization is protected. |
+| `O/loginSlug` | `PUT /api/organizations/{organizationId}/login-slug` compares `expectedSlug` with the current mapping. An empty expected slug selects `create` for a platform administrator or the target organization’s administrator. It cannot replace an existing mapping. Renaming requires `update`, reserved for platform administrators. The system organization is protected. |
 | `O/members`, `M` | Member collection and individual Member. |
 | `M/loginName` | One Member’s organization-local login username, including a name awaiting its first password. |
 | `M/samlNameIds/{serviceProviderId}` | One enrolled application and one local Member. Signed-in administrators require `get` to inspect and `create` to preallocate. |
@@ -141,7 +141,7 @@ Member. All administrative entries require current identity/session eligibility.
 | Read organizations | Global collection and any organization | Own organization only | Account-page organization context only |
 | Create organization | `create` on `organizations` | No | No |
 | Rename organization or configure first username self-service | `update` on any `O` | `update` on own `O` | No |
-| Assign or rename an organization login slug | Rename an existing ordinary organization slug | First assignment in own organization | No |
+| Assign or rename an organization login slug | First assignment or rename in any ordinary organization | First assignment in own organization | No |
 | Enable/disable organization | `status.update` on ordinary `O` | No | No |
 | List/get/create Members | Any organization's collection or Member; global directory | Own organization's collection or Member | Account-page self context only; no management directory |
 | Rename Member | `update` on any `M` | `update` on own organization's `M` | No self-service rename interface |

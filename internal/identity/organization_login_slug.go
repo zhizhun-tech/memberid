@@ -25,7 +25,7 @@ func ValidOrganizationSlug(slug string) bool {
 }
 
 // ChangeOrganizationSlug compares the observed slug with the current mapping.
-// Only an administrator who belongs to the organization can first assign its name.
+// An empty expected slug selects create and must never replace a concurrent assignment.
 func (service *ManagementService) ChangeOrganizationSlug(ctx context.Context, principal Principal, id, expected, slug string) error {
 	if !principal.management() {
 		return ErrForbidden
@@ -41,22 +41,15 @@ func (service *ManagementService) ChangeOrganizationSlug(ctx context.Context, pr
 		if err := managementLock(ctx, tx); err != nil {
 			return err
 		}
-		actor, err := principal.currentManagementActor(ctx, tx)
-		if err != nil {
-			return err
-		}
 		action, event := actionUpdate, "organization.slug.update"
 		if expected == "" {
-			if actor.OrganizationID != id {
-				return ErrForbidden
-			}
 			action, event = actionCreate, "organization.slug.create"
 		}
-		if err := checkManagementPermissions(managementPermissions(actor), organizationSlugResource.require(action, id)); err != nil {
+		if err := authorizeAll(ctx, tx, principal, organizationSlugResource.require(action, id)); err != nil {
 			return err
 		}
 		if expected == "" {
-			_, err = tx.Exec(ctx, "INSERT INTO organization_login_slugs(organization_id,slug) VALUES($1,$2)", id, slug)
+			_, err := tx.Exec(ctx, "INSERT INTO organization_login_slugs(organization_id,slug) VALUES($1,$2)", id, slug)
 			if err != nil {
 				return storageError(err)
 			}
