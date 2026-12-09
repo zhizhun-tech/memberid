@@ -38,6 +38,8 @@ type pageData struct {
 	ApplicationName, Scopes, Message, Nonce                        string
 	Action, SelectedMemberID                                       string
 	Members                                                        []memberChoice
+	VerificationLabel, AccountLabel                                string
+	NoEligibleMember                                               bool
 	Verified, Pending, PhonePending, FactorClient, ConsentRequired bool
 	Direct                                                         bool
 	PhoneEnabled, ProviderEnabled, OrganizationRestricted          bool
@@ -63,17 +65,6 @@ func (service *Service) renderLogin(w http.ResponseWriter, r *http.Request, requ
 		choices = append(choices, memberChoice{member.ID, organization.Name + " — " + member.DisplayName})
 	}
 	verified := request.Verification != nil
-	if verified && message == "" {
-		switch request.Method {
-		case "dingtalk":
-			message = "DingTalk verified."
-		case "feishu":
-			message = "Feishu verified."
-		}
-	}
-	if verified && client.registration.SubjectKind == "member" && len(choices) == 0 {
-		message = "No eligible Member identity is available. Contact your organization administrator."
-	}
 	if !verified && request.phonePending() && request.ChallengeID == "" && message == "" {
 		message = "Phone verification is pending. Cancel verification to start again."
 	}
@@ -84,6 +75,7 @@ func (service *Service) renderLogin(w http.ResponseWriter, r *http.Request, requ
 	data := pageData{
 		Request: request, ApplicationName: applicationName, Scopes: client.registration.IdentityInformation, Message: message,
 		Action: r.URL.Path, Nonce: config.RandomSecret(), Members: choices, Verified: verified, Direct: request.ClientID == "",
+		NoEligibleMember:     verified && client.registration.SubjectKind == "member" && len(choices) == 0,
 		OrganizationRequired: client.registration.SubjectKind == "member" && loginOrganizationID(request, client) == "" && !verified,
 		Pending:              request.phonePending() || request.externalPending(), PhonePending: request.ChallengeID != "",
 		PhoneEnabled: service.phone != nil, ProviderEnabled: client.registration.SubjectKind == "member" && (service.dingtalk != nil || service.feishu != nil),
@@ -106,7 +98,30 @@ func (service *Service) renderLogin(w http.ResponseWriter, r *http.Request, requ
 	if !data.OrganizationRestricted {
 		data.ProviderOrganizationID = request.ProviderOrganizationID
 	}
-	if client.registration.SubjectKind == "member" {
+	if verified {
+		factor := request.Verification.Factor
+		switch factor.Type {
+		case "phone":
+			data.VerificationLabel = "Phone verified by SMS"
+			if phone, err := identity.NormalizePhone(factor.Subject); err == nil {
+				data.AccountLabel = phone[3:6] + "****" + phone[10:]
+			}
+		case "password":
+			data.VerificationLabel = "Password verified"
+			suffix, err := service.store.OrganizationLoginSuffix(r.Context(), factor.Namespace)
+			if err != nil {
+				writeLoginOrganizationError(w, err)
+				return
+			}
+			data.AccountLabel = factor.Subject + "@" + suffix
+		case "dingtalk":
+			data.VerificationLabel, data.AccountLabel = "DingTalk verified", request.Verification.ProviderName
+		case "feishu":
+			data.VerificationLabel, data.AccountLabel = "Feishu verified", request.Verification.ProviderName
+		default:
+			data.VerificationLabel = "Account verified"
+		}
+	} else if client.registration.SubjectKind == "member" {
 		data.PasswordEnabled, err = service.store.HasPasswordCredentials(r.Context(), loginOrganizationID(request, client))
 		if err != nil {
 			http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
@@ -140,7 +155,7 @@ func (service *Service) renderLogin(w http.ResponseWriter, r *http.Request, requ
 			return
 		}
 		data.ProviderOrganizationName = organization.Name
-		if data.ProviderEnabled && organization.Status == "enabled" {
+		if !verified && data.ProviderEnabled && organization.Status == "enabled" {
 			providers, err := service.store.Providers(ctx, organization.ID)
 			if err != nil {
 				http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)

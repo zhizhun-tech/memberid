@@ -33,6 +33,15 @@ type Verification struct {
 	Factor          Factor    `json:"factor"`
 	AuthenticatedAt time.Time `json:"authenticatedAt"`
 	Method          string    `json:"method"`
+	// ProviderName is a display-only snapshot from the verified provider response.
+	ProviderName string `json:"providerName,omitempty"`
+}
+
+func verifiedProviderName(name string) string {
+	if !validText(name, 128) {
+		return ""
+	}
+	return name
 }
 
 type PhoneChallenge struct {

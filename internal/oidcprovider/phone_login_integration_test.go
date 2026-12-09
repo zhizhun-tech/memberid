@@ -15,6 +15,52 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
+func TestVerifiedAccountSwitch(t *testing.T) {
+	for _, mode := range []string{"fresh", "reused"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newFixture(t)
+			path := "/login/" + f.member.OrganizationID
+			page, verifier := f.loginPage("example-web", "openid")
+			sent := f.submitDirect(page, path, "send", url.Values{"phone": {"19900000002"}})
+			f.status(sent, 200)
+			page = f.submitDirect(sent, path, "verify", url.Values{"code": {f.sender.latest()}})
+			f.status(page, 200)
+			if mode == "reused" {
+				page, verifier = f.loginPage("example-web", "openid")
+			}
+			for _, label := range []string{"Phone verified by SMS", "199****0002", "This account cannot currently sign in to example-web for Example Team.", "Use another account"} {
+				if !strings.Contains(page.body, label) {
+					t.Fatalf("missing %q on the unavailable account page", label)
+				}
+			}
+			for _, hidden := range []string{"19900000002", "Second Team", `name="member"`, `name="consent"`, `value="continue"`, "Cancel verification"} {
+				if strings.Contains(page.body, hidden) {
+					t.Fatalf("unexpected %q on the unavailable account page", hidden)
+				}
+			}
+			again := f.submitDirect(page, path, "cancel", nil)
+			f.status(again, 200)
+			if !strings.Contains(again.body, `action="`+path+`"`) || !strings.Contains(again.body, `id="phone"`) || strings.Contains(again.body, "199****0002") {
+				t.Fatal("account switch did not return to verification in the same organization")
+			}
+			other, _ := f.loginPage("registration", "openid registration_identity")
+			if !strings.Contains(other.body, "199****0002") || !strings.Contains(other.body, `value="continue"`) {
+				t.Fatal("switching accounts disrupted SSO for a phone-only application")
+			}
+			eligible := f.verifyPhone(again)
+			reused, _ := f.loginPage("example-web", "openid")
+			for _, result := range []reply{eligible, reused} {
+				if !strings.Contains(result.body, "199****0001") || strings.Contains(result.body, "19900000001") ||
+					!strings.Contains(result.body, "Use another account") || !strings.Contains(result.body, `value="continue"`) ||
+					!strings.Contains(result.body, f.member.ID) || strings.Contains(result.body, f.otherMember.ID) || strings.Contains(result.body, "Second Team") {
+					t.Fatal("eligible account page lost the verified phone, actions or organization boundary")
+				}
+			}
+			f.status(f.exchange("example-web", f.complete(eligible, f.member.ID), verifier), 200)
+		})
+	}
+}
+
 func TestPhoneLoginSendReservation(t *testing.T) {
 	for _, mode := range []string{"concurrent send", "cancel", "delivery failure"} {
 		t.Run(mode, func(t *testing.T) {

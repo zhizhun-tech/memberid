@@ -188,6 +188,9 @@ func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
 		f.status(f.call(f.browser, http.MethodGet, path, nil, nil), 400)
 		page := f.call(f.browser, http.MethodGet, r.header.Get("Location"), nil, nil)
 		f.status(page, 200)
+		if !strings.Contains(page.body, "Feishu verified") || !strings.Contains(page.body, "<bdi>Example Member</bdi>") || strings.Contains(page.body, "ou_example") {
+			t.Fatal("expected the verified Feishu name without the provider identifier")
+		}
 		var memberID string
 		if err := f.store.Database().QueryRow(t.Context(), `SELECT b.member_id FROM member_auth_factor_bindings b
  JOIN authentication_factors f ON f.id=b.authentication_factor_id WHERE f.type='feishu' AND f.namespace=$1 AND f.subject='ou_example'`, id).Scan(&memberID); err != nil {

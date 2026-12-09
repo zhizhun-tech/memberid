@@ -2096,7 +2096,9 @@ test(
         });
         assert.equal(denied.status, 200);
         assert.ok(
-          denied.body.includes("No eligible Member identity is available"),
+          denied.body.includes("This account cannot currently sign in") &&
+            denied.body.includes("Use another account") &&
+            !denied.body.includes('value="continue"'),
           "the pending login must report the Member's ineligibility",
         );
         assert.ok(

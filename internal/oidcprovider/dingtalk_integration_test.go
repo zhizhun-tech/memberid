@@ -146,6 +146,31 @@ func TestDingTalkOnlyOIDCLoginRefreshAndIndependentSubjects(t *testing.T) {
 	page = f.call(f.browser, "GET", response.header.Get("Location"), nil, nil)
 	f.status(page, 200)
 	memberID := admittedMember(t, f, f.member.OrganizationID)
+	// A different login hint excludes this Member from the selector. The
+	// verified account must still be recognizable without exposing a binding.
+	withHint := func() reply {
+		start, _ := f.authorization("example-web", "openid", url.Values{"login_hint": {f.member.ID}})
+		f.status(start, 302)
+		result := f.call(f.browser, "GET", start.header.Get("Location"), nil, nil)
+		f.status(result, 200)
+		return result
+	}
+	reused := withHint()
+	for _, result := range []reply{page, reused} {
+		if !strings.Contains(result.body, "DingTalk verified") || !strings.Contains(result.body, "Example Member") || strings.Contains(result.body, "example-union") {
+			t.Fatal("expected the verified DingTalk name without the provider identifier")
+		}
+	}
+	if strings.Contains(reused.body, memberID) || strings.Contains(reused.body, `name="member"`) {
+		t.Fatal("login hint exposed an unrelated binding")
+	}
+	if _, err := f.store.Database().Exec(t.Context(), "UPDATE authentication_sessions SET verification=verification-'providerName'"); err != nil {
+		t.Fatal(err)
+	}
+	legacy := withHint()
+	if !strings.Contains(legacy.body, "DingTalk verified") || strings.Contains(legacy.body, "Example Member") || strings.Contains(legacy.body, "example-union") {
+		t.Fatal("session without a verified name must show only the provider")
+	}
 	if memberID == f.member.ID {
 		t.Fatal("contact information implicitly linked a Member")
 	}
@@ -158,7 +183,7 @@ func TestDingTalkOnlyOIDCLoginRefreshAndIndependentSubjects(t *testing.T) {
 	if claims["sub"] != memberID || idClaims["sub"] != memberID || claims["org_id"] != f.member.OrganizationID || claims["authentication"].(map[string]any)["factorType"] != "dingtalk" {
 		t.Fatal("incorrect independent Member evidence")
 	}
-	for _, name := range []string{"departments", "departmentIds", "email", "phone_number", "roles", "owner"} {
+	for _, name := range []string{"providerName", "departments", "departmentIds", "email", "phone_number", "roles", "owner"} {
 		if claims[name] != nil || idClaims[name] != nil {
 			t.Fatal("unverified or business attributes became authentication claims")
 		}

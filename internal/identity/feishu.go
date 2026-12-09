@@ -421,5 +421,8 @@ func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof Feis
 	if _, err := tx.Exec(ctx, "INSERT INTO feishu_memberships(binding_id) VALUES($1) ON CONFLICT DO NOTHING", binding.ID); err != nil {
 		return MemberAdmission{}, err
 	}
-	return MemberAdmission{Verification: Verification{Factor: factor, AuthenticatedAt: proof.authenticatedAt, Method: "feishu"}, OrganizationID: org.ID, MemberID: binding.MemberID, BindingID: binding.ID}, nil
+	return MemberAdmission{
+		Verification:   Verification{Factor: factor, AuthenticatedAt: proof.authenticatedAt, Method: "feishu", ProviderName: verifiedProviderName(proof.profile.Name)},
+		OrganizationID: org.ID, MemberID: binding.MemberID, BindingID: binding.ID,
+	}, nil
 }

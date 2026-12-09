@@ -459,7 +459,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 				}
 				return
 			}
-			service.renderLogin(w, r, request, registered, "Phone verified.")
+			service.renderLogin(w, r, request, registered, "")
 			return
 		case "cancel":
 			request.DingTalk, request.Feishu = nil, nil
