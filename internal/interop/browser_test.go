@@ -127,7 +127,7 @@ func (f *gitlabFixture) login(clientID string) {
 				})
 				form = url.Values{"request": {hiddenField(f.t, response.body, "request")}, "csrf": {hiddenField(f.t, response.body, "csrf")}, "action": {"verify"}, "code": {code}}
 				response = request(target, form)
-				if response.status != 200 || !strings.Contains(response.body, "No eligible Member identity is available") {
+				if response.status != 200 || !strings.Contains(response.body, "This account cannot currently sign in") || strings.Contains(response.body, `value="continue"`) {
 					f.t.Fatal("verified phone did not reach explicit Member enrollment")
 				}
 				factor := object(f.t, f.operator(nil, "factor", "inspect", "--phone", "19900000001"))

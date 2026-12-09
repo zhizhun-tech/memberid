@@ -93,6 +93,8 @@ form.section, div.section { border-top: 1px solid var(--border); padding-top: 0.
 .identity-note { margin: 1.5rem 0 0; padding-top: 1.25rem; border-top: 1px solid var(--border); text-align: center; font-size: 0.75rem; }
 a { color: var(--primary); }
 .organization-name { margin: -0.5rem 0 1rem; font-size: 0.875rem; }
+.verified-account { overflow-wrap: anywhere; line-height: 1.5; }
+.verified-account + .feedback:empty { display: none; }
 .password-login .feedback { min-height: 2.5rem; margin: 0.5rem 0; }
 @media (max-width: 32rem) {
   body { padding: 1rem; }
@@ -109,9 +111,10 @@ a { color: var(--primary); }
 <p>Sign in to <strong>{{.ApplicationName}}</strong>.</p>
 </div>
 </header>
-{{if .ConsentRequired}}<small>Requested identity information: {{.Scopes}}</small>{{end}}
 {{if and (not .OrganizationRequired) .ProviderOrganizationName}}<small class="organization-name">{{.ProviderOrganizationName}}</small>{{end}}
-<div class="feedback" role="status" aria-live="polite">{{.Message}}</div>
+{{if and .ConsentRequired (not .NoEligibleMember)}}<small>Requested identity information: {{.Scopes}}</small>{{end}}
+{{if .Verified}}<div class="verified-account">{{.VerificationLabel}}{{if .AccountLabel}} · <strong><bdi>{{.AccountLabel}}</bdi></strong>{{end}}</div>{{end}}
+<div class="feedback" role="status" aria-live="polite">{{if .NoEligibleMember}}This account cannot currently sign in to {{.ApplicationName}}{{if .ProviderOrganizationName}} for {{.ProviderOrganizationName}}{{end}}.{{else}}{{.Message}}{{end}}</div>
 {{if and .PasswordEnabled (not .Verified) (not .Pending)}}
 <form method="post" action="{{.Action}}" {{if and (not .OrganizationRequired) (or .PhoneEnabled .ProviderEnabled)}}class="section"{{end}}>
 <input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
@@ -170,13 +173,7 @@ username.form.addEventListener("submit", completeUsername);
 {{end}}
 </div>
 {{end}}
-{{if or .Pending .Verified}}
-<form method="post" action="{{.Action}}">
-<input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
-<button class="secondary" name="action" value="cancel">Cancel verification</button>
-</form>
-{{end}}
-{{if .Verified}}
+{{if and .Verified (not .NoEligibleMember)}}
 <form method="post" action="{{.Action}}" class="section">
 <input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
 <label for="member">Organization identity</label><select id="member" name="member" {{if .FactorClient}}disabled{{else}}required{{end}}>
@@ -189,6 +186,12 @@ username.form.addEventListener("submit", completeUsername);
 </select>
 {{if not .Direct}}<label class="consent"><input name="consent" type="checkbox" value="yes" {{if .ConsentRequired}}required{{else}}checked{{end}}>Allow this application to receive the requested identity information.</label>{{end}}
 <button name="action" value="continue">{{if .Direct}}Continue to account{{else}}Continue to application{{end}}</button>
+</form>
+{{end}}
+{{if or .Pending .Verified}}
+<form method="post" action="{{.Action}}">
+<input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
+<button {{if not .NoEligibleMember}}class="secondary" {{end}}name="action" value="cancel">{{if .Verified}}Use another account{{else}}Cancel verification{{end}}</button>
 </form>
 {{end}}
 {{end}}

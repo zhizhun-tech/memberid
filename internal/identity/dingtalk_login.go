@@ -135,7 +135,10 @@ func (verifier *DingTalkVerifier) admit(ctx context.Context, tx pgx.Tx, proof Di
 	if err != nil {
 		return MemberAdmission{}, err
 	}
-	return MemberAdmission{Verification: Verification{Factor: result.factor, AuthenticatedAt: proof.authenticatedAt, Method: "dingtalk"}, OrganizationID: proof.application.OrganizationID, MemberID: result.memberID, BindingID: result.bindingID}, nil
+	return MemberAdmission{
+		Verification:   Verification{Factor: result.factor, AuthenticatedAt: proof.authenticatedAt, Method: "dingtalk", ProviderName: verifiedProviderName(proof.member.DisplayName)},
+		OrganizationID: proof.application.OrganizationID, MemberID: result.memberID, BindingID: result.bindingID,
+	}, nil
 }
 
 type resolvedEmployee struct {

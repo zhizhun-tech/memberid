@@ -98,6 +98,9 @@ func TestCommonQualifiedPasswordLogin(t *testing.T) {
 		common = f.call(f.browser, "GET", start.header.Get("Location"), nil, nil)
 		consent := f.submit(common.body, "password", fields)
 		f.status(consent, http.StatusOK)
+		if !strings.Contains(consent.body, "Password verified") || !strings.Contains(consent.body, "casey@"+suffix) {
+			t.Fatal("missing verified organization-qualified username")
+		}
 		if !strings.Contains(consent.body, `action="/login/`+member.OrganizationID+`"`) {
 			t.Fatal("consent was not bound to the selected organization")
 		}
