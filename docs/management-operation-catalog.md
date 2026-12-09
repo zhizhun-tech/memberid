@@ -110,6 +110,7 @@ comes from stored relationships, not caller-supplied path strings.
 | `O/loginSlug` | `PUT /api/organizations/{organizationId}/login-slug` compares `expectedSlug` with the current mapping. An empty expected slug selects `create` and requires an administrator belonging to the organization. Renaming requires `update`. The system organization is protected. |
 | `O/members`, `M` | Member collection and individual Member. |
 | `M/loginName` | One Member’s organization-local login username, including a name awaiting its first password. |
+| `M/samlNameIds/{serviceProviderId}` | One enrolled application and one local Member. Signed-in administrators require `get` to inspect and `create` to preallocate. |
 | `M/password` | One Member's local password credential. |
 | `M/email` | One Member's administrator-managed email and provenance; supported actions are `get` and `update`. |
 | `M/bindings`, `M/bindings/{bindingId}` | Explicit Member bindings; no authority over the shared factor or its other bindings. |
@@ -361,9 +362,11 @@ permission storage, and new capabilities remain separate design work. No deletio
 Members, or provider applications, custom roles, deny rules, or external policy
 service is introduced here.
 
-## Operator-only SAML NameID provisioning
+## SAML NameID operations
 
-`memberid saml nameid inspect` and `provision` require trusted installation operator access; they are not Member management actions or private API operations. Provisioning checks organization ownership, current SP revision, nonretired registration, explicit unspecified format and permanent mapping uniqueness. Its `saml.nameId.provision` audit event commits with the mapping. Console administrators and installation API credentials cannot invoke this boundary. See [NameID mapping operations](saml-nameid.md).
+Signed-in administrators use `GET` and `PUT` on `/api/organizations/{organizationId}/saml-application-uses/{serviceProviderId}/name-ids/{memberId}` for an active consumer enrollment. The Member and the permission target belong to that consumer. SP ownership confers no authority over consumer Members. Application identities cannot call these operations. Allocation writes `saml.nameId.allocate` when it creates a reservation.
+
+The installation operator can `inspect` an exact pair after withdrawal or `allocate` for eligible Members of the owner or an enrolled consumer. The separate `memberid saml nameid provision` command imports a legacy value for an owner Member only. Provisioning checks organization ownership, current SP revision, nonretired registration, explicit unspecified format and permanent mapping uniqueness. Its `saml.nameId.provision` audit event commits with the mapping. Console administrators and installation API credentials cannot invoke this boundary. See [NameID mapping operations](saml-nameid.md).
 
 The console Member detail's existing `M/bindings` list permission also covers read-only source identifiers and binding timestamps. It grants no binding edit/transfer authority. `POST /api/account-link` is a current-session self-service continuation: an empty JSON object plus CSRF initiates fresh OIDC authentication for the current administrator's Member, and the callback verifies the same subject and recent authentication. The issuer's `/account` chooser and existing link endpoints independently enforce the verified Member evidence; console administrator authority is never accepted as binding proof.
 

@@ -13,13 +13,13 @@ import (
 )
 
 func manageSAMLNameID(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	if len(args) == 0 || args[0] != "inspect" && args[0] != "provision" {
-		return errors.New("usage: memberid saml nameid <inspect|provision> --directory PATH --organization ID --sp ID --member ID")
+	if len(args) == 0 || args[0] != "inspect" && args[0] != "allocate" && args[0] != "provision" {
+		return errors.New("usage: memberid saml nameid <inspect|allocate|provision> --directory PATH --organization ID --sp ID --member ID")
 	}
 	flags := flag.NewFlagSet("saml nameid "+args[0], flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	directory := flags.String("directory", "", "protected installation directory")
-	organizationID := flags.String("organization", "", "organization identifier")
+	organizationID := flags.String("organization", "", "organization that owns the Member")
 	serviceProviderID := flags.String("sp", "", "registered service provider ID")
 	memberID := flags.String("member", "", "Member identifier")
 	value, revision := "", int64(0)
@@ -45,9 +45,12 @@ func manageSAMLNameID(ctx context.Context, args []string, stdout, stderr io.Writ
 	}
 	defer store.Close()
 	var result identity.SAMLNameIDMapping
-	if args[0] == "inspect" {
+	switch args[0] {
+	case "inspect":
 		result, err = store.InspectSAMLNameID(ctx, identity.OperatorPrincipal(), *organizationID, *serviceProviderID, *memberID)
-	} else {
+	case "allocate":
+		result, err = store.AllocateSAMLNameID(ctx, identity.OperatorPrincipal(), *organizationID, *serviceProviderID, *memberID)
+	case "provision":
 		result, err = store.ProvisionSAMLNameID(ctx, identity.OperatorPrincipal(), *organizationID, *serviceProviderID, *memberID, value, revision)
 	}
 	if err != nil {

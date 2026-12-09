@@ -195,6 +195,10 @@ export function describeEvent(event: ManagementEvent) {
     case "oidc.application.credential.rotate":
       label = "轮换 OIDC 应用密钥"
       break
+    case "saml.nameId.allocate":
+      label = "预分配 SAML NameID"
+      differences.push("应用 " + (name(changes.displayName) || changes.serviceProviderId))
+      break
     case "saml.nameId.provision":
       label = "预设 SAML NameID"
       break

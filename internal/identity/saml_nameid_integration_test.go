@@ -5,6 +5,7 @@ package identity
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 
@@ -197,6 +198,197 @@ func TestSAMLNameIDFormatRacesFirstAllocation(t *testing.T) {
 		stored, err := store.InspectSAMLNameID(t.Context(), OperatorPrincipal(), org.ID, sp.ID, member.ID)
 		if err != nil || stored.NameIDFormat != issuedFormat {
 			t.Fatal("format changed after initial allocation", issuedFormat, stored, err)
+		}
+	}
+}
+
+func TestSAMLNameIDConsumerScopeAndWithdrawal(t *testing.T) {
+	store := testStore(t)
+	ctx, op := t.Context(), OperatorPrincipal()
+	service := NewManagementService(store, nil, nil, 0)
+	owner, _ := organizationAndMember(t, store)
+	consumer, target := organizationAndMember(t, store)
+	other, _ := organizationAndMember(t, store)
+	admin := func(org string, n int) Principal {
+		m, f := administratorMember(t, store, org, n)
+		return administratorActor(t, store, m, f).Principal()
+	}
+	ownerAdmin, local, foreign := admin(owner.ID, 11), admin(consumer.ID, 12), admin(other.ID, 13)
+	sp := nameIDProvider(t, store, owner.ID, "consumer", "persistent")
+	sp.EnrollmentMode, sp.ApprovedOrganizationIDs = SAMLSelected, []string{consumer.ID, other.ID}
+	sp, err := store.PutSAMLServiceProvider(ctx, op, sp, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetMemberPassword(ctx, op, consumer.ID, target.ID, "alex"); err != nil {
+		t.Fatal(err)
+	}
+	denied := func(caller Principal, org string, want error) {
+		t.Helper()
+		if _, err := service.InspectSAMLNameID(ctx, caller, org, sp.ID, target.ID); !errors.Is(err, want) {
+			t.Fatalf("inspect: got %v, want %v", err, want)
+		}
+		if _, err := service.AllocateSAMLNameID(ctx, caller, org, sp.ID, target.ID); !errors.Is(err, want) {
+			t.Fatalf("allocate: got %v, want %v", err, want)
+		}
+	}
+	denied(local, consumer.ID, ErrNotFound)
+	for _, org := range []string{consumer.ID, other.ID} {
+		if err := store.SetSAMLEnablement(ctx, op, org, sp.ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, caller := range []Principal{ownerAdmin, foreign, {}, op, {kind: applicationPrincipal}, {kind: accountPrincipal}} {
+		denied(caller, consumer.ID, ErrForbidden)
+	}
+	denied(ownerAdmin, owner.ID, ErrNotFound)
+	denied(foreign, other.ID, ErrNotFound)
+	if _, err := store.AllocateSAMLNameID(ctx, local, consumer.ID, sp.ID, target.ID); !errors.Is(err, ErrForbidden) {
+		t.Fatal(err)
+	}
+	if got, err := service.InspectSAMLNameID(ctx, local, consumer.ID, sp.ID, target.ID); err != nil || got.Value != "" || got.DisplayName != target.DisplayName {
+		t.Fatal(got, err)
+	}
+	if _, err := store.InspectSAMLNameID(ctx, op, consumer.ID, sp.ID, target.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("lookup allocated", err)
+	}
+	allocate := func() (SAMLNameIDMapping, error) {
+		return service.AllocateSAMLNameID(ctx, local, consumer.ID, sp.ID, target.ID)
+	}
+	reserved, err := allocate()
+	if err != nil || reserved.Value == "" || reserved.CreatedBy != local.memberID || reserved.OwnerOrganizationID != owner.ID || reserved.OrganizationID != consumer.ID {
+		t.Fatal(reserved, err)
+	}
+	if got, err := allocate(); err != nil || got != reserved {
+		t.Fatal("retry changed mapping", err)
+	}
+	denied(foreign, other.ID, ErrNotFound)
+	denied(ownerAdmin, consumer.ID, ErrForbidden)
+	if _, err := store.InspectSAMLNameID(ctx, op, owner.ID, sp.ID, target.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("wrong organization", err)
+	}
+	if err := store.SetSAMLEnablement(ctx, op, consumer.ID, sp.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	denied(local, consumer.ID, ErrNotFound)
+	if got, err := store.InspectSAMLNameID(ctx, op, consumer.ID, sp.ID, target.ID); err != nil || got != reserved {
+		t.Fatal("withdrawal lost reservation", err)
+	}
+	if err := store.SetSAMLEnablement(ctx, op, consumer.ID, sp.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := allocate(); err != nil || got != reserved {
+		t.Fatal("re-enrollment replaced mapping", err)
+	}
+	history, err := store.ManagementEvents(ctx, consumer.ID, target.ID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, event := range history {
+		if event.Action == "saml.nameId.allocate" {
+			count++
+			if event.Actor != local.memberID || !strings.Contains(string(event.Changes), sp.ID) || strings.Contains(string(event.Changes), reserved.Value) {
+				t.Fatal("incorrect audit")
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatal("allocation events", count)
+	}
+	administratorMember(t, store, consumer.ID, 14)
+	if err := store.SetAdministrator(ctx, op, consumer.ID, local.memberID, false); err != nil {
+		t.Fatal(err)
+	}
+	denied(local, consumer.ID, ErrForbidden)
+}
+
+func TestSAMLNameIDAllocationEligibilityAndRollback(t *testing.T) {
+	store := testStore(t)
+	org, m := organizationAndMember(t, store)
+	ctx, op := t.Context(), OperatorPrincipal()
+	sp := nameIDProvider(t, store, org.ID, "eligibility", "unspecified")
+	allocate := func() (SAMLNameIDMapping, error) { return store.AllocateSAMLNameID(ctx, op, org.ID, sp.ID, m.ID) }
+	if _, err := allocate(); !errors.Is(err, ErrNotFound) {
+		t.Fatal("member without login", err)
+	}
+	if _, err := store.SetMemberPassword(ctx, op, org.ID, m.ID, "alex"); err != nil {
+		t.Fatal(err)
+	}
+	for _, blocked := range []bool{true, false} {
+		if _, err := store.UpdateMember(ctx, op, org.ID, m.ID, MemberChange{ManualBlocked: &blocked}); err != nil {
+			t.Fatal(err)
+		}
+		if blocked {
+			if _, err := allocate(); !errors.Is(err, ErrNotFound) {
+				t.Fatal("blocked member", err)
+			}
+		}
+	}
+	generated := nameIDProvider(t, store, org.ID, "other", "unspecified")
+	mapping, err := store.AllocateSAMLNameID(ctx, op, org.ID, generated.ID, m.ID)
+	if err != nil || mapping.NameIDFormat != "unspecified" || mapping.Source != "generated" || mapping.CreatedBy != "installation-operator" || mapping.Value == "" {
+		t.Fatal(mapping, err)
+	}
+	if got, err := allocateNameID(t, store, generated, m.ID); err != nil || got != mapping.Value {
+		t.Fatal("issuance replaced preallocated unspecified identifier", err)
+	}
+	sp.Enabled = false
+	sp, err = store.PutSAMLServiceProvider(ctx, op, sp, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := allocate(); !errors.Is(err, ErrNotFound) {
+		t.Fatal("disabled registration", err)
+	}
+	sp.Enabled = true
+	sp, err = store.PutSAMLServiceProvider(ctx, op, sp, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.pool.Exec(ctx, "ALTER TABLE management_events ADD CONSTRAINT fail_nameid_allocation CHECK (action <> 'saml.nameId.allocate') NOT VALID"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := allocate(); err == nil {
+		t.Fatal("allocation survived failed audit")
+	}
+	if _, err := store.InspectSAMLNameID(ctx, op, org.ID, sp.ID, m.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("failed audit left mapping", err)
+	}
+	legacy, err := store.ProvisionSAMLNameID(ctx, op, org.ID, sp.ID, m.ID, "old-value", sp.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := allocate(); !errors.Is(err, ErrConflict) {
+		t.Fatal("legacy relabeled", err)
+	}
+	if got, err := store.InspectSAMLNameID(ctx, op, org.ID, sp.ID, m.ID); err != nil || got != legacy {
+		t.Fatal(got, err)
+	}
+}
+
+func TestSAMLNameIDPreallocationRacesIssuance(t *testing.T) {
+	store := testStore(t)
+	org, m := organizationAndMember(t, store)
+	ctx, op := t.Context(), OperatorPrincipal()
+	if _, err := store.SetMemberPassword(ctx, op, org.ID, m.ID, "alex"); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 6 {
+		format := []string{"persistent", "unspecified"}[i%2]
+		sp := nameIDProvider(t, store, org.ID, fmt.Sprintf("reserve-%d", i), format)
+		var group sync.WaitGroup
+		var issued string
+		var issueErr error
+		var reservations [2]SAMLNameIDMapping
+		var errs [2]error
+		for index := range reservations {
+			group.Go(func() { reservations[index], errs[index] = store.AllocateSAMLNameID(ctx, op, org.ID, sp.ID, m.ID) })
+		}
+		group.Go(func() { issued, issueErr = allocateNameID(t, store, sp, m.ID) })
+		group.Wait()
+		if issueErr != nil || errs[0] != nil || errs[1] != nil || issued == "" || reservations[0] != reservations[1] || issued != reservations[0].Value || reservations[0].NameIDFormat != format {
+			t.Fatal("concurrent allocation diverged", issueErr, errs)
 		}
 	}
 }

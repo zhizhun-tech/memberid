@@ -40,6 +40,7 @@ const (
 	providerTypeResource                     managementResource = providersResource + "/{providerType}"
 	providerResource                         managementResource = providerTypeResource + "/{providerId}"
 	samlServiceProvidersResource             managementResource = organizationResource + "/samlServiceProviders"
+	samlNameIDResource                       managementResource = memberResource + "/samlNameIds/{serviceProviderId}"
 	samlServiceProviderResource              managementResource = samlServiceProvidersResource + "/{serviceProviderId}"
 	organizationEventsResource               managementResource = organizationResource + "/managementEvents"
 	memberDirectoryResource                  managementResource = "memberDirectory"
@@ -76,6 +77,7 @@ var managementOperations = map[managementResource][]string{
 	providerTypeResource:                     {actionCreate},
 	providerResource:                         {actionUpdate, actionStatusUpdate, "credential.check", actionDelete},
 	samlServiceProvidersResource:             {actionCreate, actionList},
+	samlNameIDResource:                       {actionGet, actionCreate},
 	samlServiceProviderResource:              {actionGet, actionUpdate, actionStatusUpdate, actionDelete, "enablement.update"},
 	organizationEventsResource:               {actionList},
 	memberDirectoryResource:                  {actionList},

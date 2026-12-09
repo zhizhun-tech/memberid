@@ -14,7 +14,7 @@ import (
 
 func manageSAML(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) < 2 {
-		return errors.New("usage: memberid saml sp <apply|list|inspect|disable|retire|enable-use|withdraw-use> or saml signing <inspect|export-certificate|activate> or saml nameid <inspect|provision>")
+		return errors.New("usage: memberid saml sp <apply|list|inspect|disable|retire|enable-use|withdraw-use> or saml signing <inspect|export-certificate|activate> or saml nameid <inspect|allocate|provision>")
 	}
 	if args[0] == "signing" {
 		return manageSAMLSigning(args[1:], stdout, stderr)

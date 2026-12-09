@@ -35,6 +35,7 @@ export function createConsumer({
   idpCert,
   idpIssuer,
   privateKey,
+  allowCreate = true,
   identifierFormat = "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent",
 }) {
   const saml = new SAML({
@@ -46,6 +47,7 @@ export function createConsumer({
     privateKey,
     signatureAlgorithm: "sha256",
     identifierFormat,
+    allowCreate,
     disableRequestedAuthnContext: true,
     wantAuthnResponseSigned: true,
     wantAssertionsSigned: true,

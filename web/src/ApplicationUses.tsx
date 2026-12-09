@@ -1,5 +1,7 @@
 import { useState } from "react"
 import { Button } from "@/components/ui/button"
+import { Field, FieldLabel, FieldSet, FieldLegend } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import {
   Card,
@@ -25,7 +27,11 @@ import {
   TableCell,
   TableRow,
 } from "@/components/ui/table"
-import { DirectoryState, DirectoryResults } from "@/components/directory"
+import {
+  DirectoryState,
+  DirectoryResults,
+  RecordIdentifier,
+} from "@/components/directory"
 import { Link } from "@/navigation"
 import { routeURL } from "@/routes"
 
@@ -359,6 +365,17 @@ export function ApplicationUses({
           )}
         </dl>
         {policyForm(preview)}
+        {view === "saml-service-providers" &&
+          preview.enabled &&
+          preview.use === "enabled" && (
+            <MemberNameID
+              key={org.id + "/" + applicationID(preview)}
+              organizationId={org.id}
+              applicationId={applicationID(preview)}
+              request={request}
+              csrf={csrf}
+            />
+          )}
       </CardContent>
       {(withdrawing || (preview.enabled && preview.use !== "included")) && (
         <CardFooter>
@@ -432,5 +449,131 @@ export function ApplicationUses({
         </AlertDialogContent>
       </AlertDialog>
     </Card>
+  )
+}
+
+type NameIDResult = { displayName: string; value: string; nameIdFormat: string }
+
+function MemberNameID({
+  organizationId,
+  applicationId,
+  csrf,
+  request,
+}: {
+  organizationId: string
+  applicationId: string
+  csrf: string
+  request: <T>(path: string, init?: RequestInit) => Promise<T>
+}) {
+  const [member, setMember] = useState("")
+  const [result, setResult] = useState<NameIDResult>()
+  const [error, setError] = useState("")
+  const [pending, setPending] = useState(false)
+  async function lookup(allocate: boolean) {
+    if (pending) return
+    const id = member.trim()
+    if (!/^mbr_[0-9bcdfghjkmnpqrstvwxz]{27}$/.test(id)) {
+      setError("请填写完整的本组织成员 ID。")
+      return
+    }
+    const path =
+      "/api/organizations/" +
+      encodeURIComponent(organizationId) +
+      "/saml-application-uses/" +
+      encodeURIComponent(applicationId) +
+      "/name-ids/" +
+      id
+    setPending(true)
+    setError("")
+    try {
+      if (allocate && result) {
+        const mapping = await request<
+          Pick<NameIDResult, "value" | "nameIdFormat">
+        >(path, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+          body: "{}",
+        })
+        setResult({ ...result, ...mapping })
+      } else {
+        setResult(await request<NameIDResult>(path))
+      }
+    } catch (err) {
+      setResult(undefined)
+      setError(
+        err instanceof Error && "status" in err && err.status === 404
+          ? "请检查本组织成员 ID、登录资格和应用启用状态。"
+          : err instanceof Error
+            ? err.message
+            : "操作失败，请重新查询。"
+      )
+    } finally {
+      setPending(false)
+    }
+  }
+  return (
+    <form
+      className="mt-5 border-t pt-4"
+      onSubmit={(event) => {
+        event.preventDefault()
+        void lookup(false)
+      }}
+    >
+      <FieldSet className="gap-2">
+        <FieldLegend>成员 NameID</FieldLegend>
+        <Field>
+          <FieldLabel htmlFor="saml-member-id">本组织成员 ID</FieldLabel>
+          <div className="flex items-center gap-2">
+            <Input
+              id="saml-member-id"
+              value={member}
+              readOnly={pending}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => {
+                setMember(event.target.value)
+                setResult(undefined)
+                setError("")
+              }}
+            />
+            <Button
+              type="submit"
+              variant="outline"
+              disabled={pending || !member.trim()}
+            >
+              查询
+            </Button>
+          </div>
+        </Field>
+        <div role="status" className="min-h-5 text-sm">
+          {error && <span className="text-destructive">{error}</span>}
+          {result && (
+            <p className="break-all">
+              {result.displayName} · {result.nameIdFormat} ·{" "}
+              {result.value ? "已分配" : "未分配"}
+            </p>
+          )}
+        </div>
+        {result &&
+          (result.value ? (
+            <RecordIdentifier
+              key={result.value}
+              label="NameID"
+              value={result.value}
+            />
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm">分配后不可更改或转让。</span>
+              <Button
+                type="button"
+                disabled={pending}
+                onClick={() => void lookup(true)}
+              >
+                预分配 NameID
+              </Button>
+            </div>
+          ))}
+      </FieldSet>
+    </form>
   )
 }

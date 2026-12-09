@@ -10,14 +10,15 @@ import (
 )
 
 type SAMLNameIDMapping struct {
-	OrganizationID    string    `json:"organizationId"`
-	ServiceProviderID string    `json:"serviceProviderId"`
-	MemberID          string    `json:"memberId"`
-	Value             string    `json:"value"`
-	NameIDFormat      string    `json:"nameIdFormat"`
-	Source            string    `json:"source"`
-	CreatedBy         string    `json:"createdBy"`
-	CreatedAt         time.Time `json:"createdAt"`
+	OwnerOrganizationID string    `json:"ownerOrganizationId"`
+	OrganizationID      string    `json:"organizationId"`
+	ServiceProviderID   string    `json:"serviceProviderId"`
+	MemberID            string    `json:"memberId"`
+	Value               string    `json:"value"`
+	NameIDFormat        string    `json:"nameIdFormat"`
+	Source              string    `json:"source"`
+	CreatedBy           string    `json:"createdBy"`
+	CreatedAt           time.Time `json:"createdAt"`
 }
 
 func validLegacyNameID(value string) bool {
@@ -26,11 +27,11 @@ func validLegacyNameID(value string) bool {
 
 func readSAMLNameIDMapping(ctx context.Context, db queryer, organizationID, serviceProviderID, memberID string) (SAMLNameIDMapping, error) {
 	result := SAMLNameIDMapping{OrganizationID: organizationID, ServiceProviderID: serviceProviderID, MemberID: memberID}
-	err := db.QueryRow(ctx, `SELECT n.value,s.data->>'nameIdFormat',n.source,n.created_by,n.created_at
+	err := db.QueryRow(ctx, `SELECT s.organization_id,n.value,s.data->>'nameIdFormat',n.source,n.created_by,n.created_at
  FROM saml_name_ids n JOIN saml_service_providers s ON s.id=n.service_provider_id
- JOIN members m ON m.id=n.member_id AND m.organization_id=s.organization_id
- WHERE s.organization_id=$1 AND s.id=$2 AND n.member_id=$3`, organizationID, serviceProviderID, memberID).
-		Scan(&result.Value, &result.NameIDFormat, &result.Source, &result.CreatedBy, &result.CreatedAt)
+ JOIN members m ON m.id=n.member_id
+ WHERE m.organization_id=$1 AND s.id=$2 AND n.member_id=$3`, organizationID, serviceProviderID, memberID).
+		Scan(&result.OwnerOrganizationID, &result.Value, &result.NameIDFormat, &result.Source, &result.CreatedBy, &result.CreatedAt)
 	return result, storageError(err)
 }
 
@@ -43,6 +44,114 @@ func (store *Store) InspectSAMLNameID(ctx context.Context, principal Principal, 
 		return SAMLNameIDMapping{}, ErrInvalid
 	}
 	return readSAMLNameIDMapping(ctx, store.pool, organizationID, serviceProviderID, memberID)
+}
+
+// AllocateSAMLNameID is the operator entry point. Organization administrators
+// use the enrolled application in their own management scope.
+func (store *Store) AllocateSAMLNameID(ctx context.Context, principal Principal, organizationID, serviceProviderID, memberID string) (SAMLNameIDMapping, error) {
+	if !principal.installation() {
+		return SAMLNameIDMapping{}, ErrForbidden
+	}
+	return store.allocateSAMLNameID(ctx, principal, organizationID, serviceProviderID, memberID)
+}
+
+func (store *Store) allocateSAMLNameID(ctx context.Context, principal Principal, organizationID, serviceProviderID, memberID string) (SAMLNameIDMapping, error) {
+	var result SAMLNameIDMapping
+	if !ValidID(organizationID, OrganizationKind) || !ValidID(memberID, MemberKind) || !validSAMLServiceProviderID(serviceProviderID) {
+		return result, ErrInvalid
+	}
+	err := pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
+		if err := managementLock(ctx, tx); err != nil {
+			return err
+		}
+		if err := authorizeAll(ctx, tx, principal, samlNameIDResource.require(actionCreate, organizationID, memberID, serviceProviderID)); err != nil {
+			return err
+		}
+		// Serialize the absent mapping with issuance, legacy import and withdrawal.
+		sp, err := readSAMLProvider(tx.QueryRow(ctx, selectSAMLProvider+" WHERE id=$1 FOR UPDATE", serviceProviderID))
+		if err != nil {
+			return err
+		}
+		if sp.Retired || !sp.Enabled || !principal.installation() && sp.OrganizationID == organizationID {
+			return ErrNotFound
+		}
+		if _, err := sp.OrganizationActivation(ctx, tx, organizationID); err != nil {
+			if errors.Is(err, ErrIneligible) {
+				return ErrNotFound
+			}
+			return err
+		}
+		var factorID string
+		err = tx.QueryRow(ctx, "SELECT f.id"+eligibleBindings+" AND m.organization_id=$1 AND m.id=$2 LIMIT 1", organizationID, memberID).Scan(&factorID)
+		if err != nil {
+			return storageError(err)
+		}
+		if _, err := LockSAMLMemberEvidence(ctx, tx, organizationID, memberID, factorID); err != nil {
+			return err
+		}
+		result, err = readSAMLNameIDMapping(ctx, tx, organizationID, serviceProviderID, memberID)
+		if err == nil {
+			if result.Source != "generated" {
+				return ErrConflict
+			}
+			return nil
+		}
+		if !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		actor, err := principal.auditID()
+		if err != nil {
+			return err
+		}
+		if _, err = insertGeneratedNameID(ctx, tx, serviceProviderID, organizationID, memberID, actor); err != nil {
+			return err
+		}
+		result, err = readSAMLNameIDMapping(ctx, tx, organizationID, serviceProviderID, memberID)
+		if err != nil {
+			return err
+		}
+		return managementEvent(ctx, tx, principal, organizationID, memberID, "saml.nameId.allocate", map[string]string{"serviceProviderId": sp.ID, "displayName": sp.DisplayName, "ownerOrganizationId": sp.OrganizationID, "nameIdFormat": sp.NameIDFormat}, nil)
+	})
+	if err != nil {
+		return SAMLNameIDMapping{}, err
+	}
+	return result, nil
+}
+
+// EnrolledNameID is the consumer console view. A missing value lets the
+// administrator confirm the exact local Member before reserving an identifier.
+type EnrolledNameID struct {
+	DisplayName  string `json:"displayName"`
+	NameIDFormat string `json:"nameIdFormat"`
+	Value        string `json:"value"`
+}
+
+func (service *ManagementService) InspectSAMLNameID(ctx context.Context, principal Principal, organizationID, serviceProviderID, memberID string) (EnrolledNameID, error) {
+	var result EnrolledNameID
+	if principal.kind != memberPrincipal {
+		return result, ErrForbidden
+	}
+	if !ValidID(organizationID, OrganizationKind) || !ValidID(memberID, MemberKind) || !validSAMLServiceProviderID(serviceProviderID) {
+		return result, ErrInvalid
+	}
+	if err := service.store.authorizeManagementRead(ctx, principal, samlNameIDResource.require(actionGet, organizationID, memberID, serviceProviderID)); err != nil {
+		return result, err
+	}
+	err := service.store.pool.QueryRow(ctx, `SELECT m.display_name,s.data->>'nameIdFormat',COALESCE(n.value,'')
+ FROM saml_application_enablements e
+ JOIN saml_service_providers s ON s.id=e.service_provider_id
+ JOIN members m ON m.organization_id=e.organization_id
+ LEFT JOIN saml_name_ids n ON n.service_provider_id=s.id AND n.member_id=m.id
+ WHERE e.organization_id=$1 AND s.id=$2 AND m.id=$3 AND s.organization_id<>$1
+ AND s.retired_at IS NULL AND s.data @> '{"enabled":true}'`, organizationID, serviceProviderID, memberID).Scan(&result.DisplayName, &result.NameIDFormat, &result.Value)
+	return result, storageError(err)
+}
+
+func (service *ManagementService) AllocateSAMLNameID(ctx context.Context, principal Principal, organizationID, serviceProviderID, memberID string) (SAMLNameIDMapping, error) {
+	if principal.kind != memberPrincipal {
+		return SAMLNameIDMapping{}, ErrForbidden
+	}
+	return service.store.allocateSAMLNameID(ctx, principal, organizationID, serviceProviderID, memberID)
 }
 
 // ProvisionSAMLNameID establishes a legacy value before any allocation for this
