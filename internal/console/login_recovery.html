@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Message}} · MemberID</title>
+<style>
+body { margin: 0; min-height: 100dvh; display: grid; place-items: center; text-align: center; background: oklch(0.982 0.003 265); color: oklch(0.145 0 0); font-family: system-ui, sans-serif; }
+main { padding: 2rem 1rem; }
+h1 { margin: 0.5rem 0 1.5rem; font-size: 1.5rem; }
+a { display: inline-block; padding: 0.65rem 1.5rem; border-radius: 0.5rem; color: white; background: oklch(0.51 0.19 265); text-decoration: none; }
+a:focus-visible { outline-offset: 4px; }
+</style>
+</head>
+<body>
+<main>
+<span>MemberID</span>
+<h1>{{.Message}}</h1>
+<a href="{{.Retry}}">重新登录</a>
+</main>
+</body>
+</html>

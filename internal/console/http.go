@@ -149,24 +149,24 @@ func (s *Service) beginLogin(w http.ResponseWriter, r *http.Request, login conso
 }
 
 func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	state, browser := q.Get("state"), s.cookieValue(r, "login")
+	if err != nil || len(state) != 43 || len(browser) != 43 {
+		loginRecovery(w, consolestate.ErrInvalidLogin, "")
+		return
+	}
 	for _, v := range q {
 		if len(v) != 1 {
-			managementapi.Problem(w, 400, "invalid_callback")
+			loginRecovery(w, consolestate.ErrInvalidLogin, "")
 			return
 		}
 	}
-	state, browser := q.Get("state"), s.cookieValue(r, "login")
-	if len(state) != 43 || len(browser) != 43 {
-		managementapi.Problem(w, 400, "invalid_callback")
-		return
-	}
 	login, err := s.sessions.ConsumeLogin(r.Context(), state, browser)
-	verifier, nonce, returnTo := login.Verifier, login.Nonce, login.ReturnTo
 	if err != nil {
-		managementapi.Problem(w, 400, "invalid_callback")
+		loginRecovery(w, err, login.ReturnTo)
 		return
 	}
+	verifier, nonce, returnTo := login.Verifier, login.Nonce, login.ReturnTo
 	s.cookie(w, "login", "", -1)
 	failure := "login_failed"
 	var source session
@@ -242,7 +242,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		if login.SwitchMemberID != "" {
 			loginFailure(w, r, returnTo, failure)
 		} else {
-			managementapi.Problem(w, 503, "login_unavailable")
+			loginRecovery(w, err, returnTo)
 		}
 		return
 	}

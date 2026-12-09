@@ -138,6 +138,72 @@ func TestConsoleLoginWindow(t *testing.T) {
 	}
 }
 
+func TestConsoleCallbackRecovery(t *testing.T) {
+	f := newFixture(t)
+	if err := f.store.SetAdministrator(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	server := consoleFixture(t, f)
+	const target = "/members?q=Alice%26Bob&status=enabled"
+	start := func() (string, string) {
+		t.Helper()
+		r := f.call(f.browser, "GET", server.URL+"/auth/login?returnTo="+url.QueryEscape(target), nil, nil)
+		f.status(r, 303)
+		auth, err := url.Parse(r.header.Get("Location"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := auth.Query().Get("state")
+		return state, server.URL + "/auth/callback?state=" + state + "&code=private-code&returnTo=/events"
+	}
+	state, callback := start()
+	check := func(r reply, status int, message, destination string) string {
+		t.Helper()
+		f.status(r, status)
+		retry := "/auth/login?returnTo=" + url.QueryEscape(destination)
+		if !strings.HasPrefix(r.header.Get("Content-Type"), "text/html") || !strings.Contains(r.body, message) ||
+			!strings.Contains(r.body, `href="`+retry+`"`) || !strings.Contains(r.body, "重新登录") ||
+			strings.Contains(r.body, state) || strings.Contains(r.body, "private-code") ||
+			r.header.Get("Cache-Control") != "no-store" || r.header.Get("Referrer-Policy") != "no-referrer" {
+			t.Fatal("unsafe or missing recovery page", message)
+		}
+		consoleJSON(t, f, server, "GET", "/api/session", "", "", 401)
+		return retry
+	}
+	check(f.call(browserClient(), "GET", callback, nil, nil), 400, "本次登录已失效", "/")
+	check(f.call(f.browser, "GET", callback+"&state=duplicate", nil, nil), 400, "本次登录已失效", "/")
+	check(f.call(f.browser, "GET", callback+"&extra=%ZZ", nil, nil), 400, "本次登录已失效", "/")
+	if _, err := f.store.Database().Exec(t.Context(), "UPDATE console_logins SET expires_at=clock_timestamp()-interval '1 second'"); err != nil {
+		t.Fatal(err)
+	}
+	retry := check(f.call(f.browser, "GET", callback, nil, nil), 400, "本次登录已超时", target)
+	check(f.call(f.browser, "GET", callback, nil, nil), 400, "本次登录已失效", "/")
+	r := f.call(f.browser, "GET", server.URL+retry, nil, nil)
+	f.status(r, 303)
+	if strings.Contains(r.header.Get("Location"), state) {
+		t.Fatal("retry reused the old state")
+	}
+	prompt := f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
+	f.status(prompt, 302)
+	if result := finishConsoleLogin(t, f, prompt, f.member.ID); result.header.Get("Location") != target {
+		t.Fatal("retry lost the original destination")
+	}
+	consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)
+
+	f.browser = browserClient()
+	state, callback = start()
+	if _, err := f.store.Database().Exec(t.Context(), "UPDATE console_logins SET expires_at=clock_timestamp(),return_to='//example.invalid'"); err != nil {
+		t.Fatal(err)
+	}
+	check(f.call(f.browser, "GET", callback, nil, nil), 400, "本次登录已超时", "/")
+
+	state, callback = start()
+	if _, err := f.store.Database().Exec(t.Context(), "ALTER TABLE console_logins RENAME TO unavailable_console_logins"); err != nil {
+		t.Fatal(err)
+	}
+	check(f.call(f.browser, "GET", callback, nil, nil), 503, "登录服务暂时不可用", "/")
+}
+
 func TestConsoleLoginReturnsToRequestedPage(t *testing.T) {
 	f := newFixture(t)
 	if err := f.store.SetAdministrator(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, true); err != nil {
