@@ -540,7 +540,7 @@ func TestSchema48UpgradePreservesSAMLSharing(t *testing.T) {
 	defer store.Close()
 	for id, mode := range map[string]string{"single": SAMLOwnerOnly, "shared": SAMLOpen} {
 		sp, err := store.SAMLServiceProvider(ctx, id)
-		if err != nil || sp.EnrollmentMode != mode || sp.LoginRevision != 7 || sp.Revision != 7 || len(sp.ApprovedOrganizationIDs) != 0 {
+		if err != nil || sp.EnrollmentMode != mode || sp.LoginRevision != 7 || sp.Revision != 7 || len(sp.UsernameTemplates) != 0 || len(sp.ApprovedOrganizationIDs) != 0 {
 			t.Fatal(sp, err)
 		}
 		if mode == SAMLOpen {

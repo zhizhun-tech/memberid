@@ -5,6 +5,7 @@ import {
   enrollmentWarning,
   registrationInput,
   signingCertificates,
+  usernameMapping,
 } from "../src/saml-service-providers.ts"
 import type { SAMLServiceProvider } from "../src/saml-service-providers.ts"
 import { routeURL, parseRoute } from "../src/routes.ts"
@@ -43,7 +44,14 @@ test("registration edits preserve an explicit legacy NameID format", () => {
     retired: false,
     enrollmentMode: "selected",
     approvedOrganizationIds: ["org_b", "org_c"],
+    usernameTemplates: { org_b: "partner-{username}" },
+    usernameOrganizations: [{ organizationId: "org_b", name: "Partner" }],
   }
+  assert.deepEqual(
+    registrationInput(item).usernameTemplates,
+    item.usernameTemplates
+  )
+  assert.ok(!("usernameOrganizations" in registrationInput(item)))
   assert.equal(registrationInput(item).nameIdFormat, "unspecified")
   assert.equal(registrationInput(item).enrollmentMode, "selected")
   assert.deepEqual(registrationInput(item).approvedOrganizationIds, [
@@ -55,6 +63,43 @@ test("registration edits preserve an explicit legacy NameID format", () => {
   assert.match(enrollmentWarning(item, "selected", ["org_c"]), /重新加入/)
   assert.match(enrollmentWarning(item, "open", []), /清空名单/)
   assert.match(enrollmentWarning(item, "ownerOnly", []), /所有外部组织/)
+})
+
+test("username mapping status follows visible rows, edits and clearing", () => {
+  const orgs = [
+    { organizationId: "org_a", name: "Team" },
+    { organizationId: "org_b", name: "Team" },
+  ]
+  const saved = { org_b: "partner-{username}" }
+  const current = usernameMapping(orgs, saved)
+  assert.equal(current.status, "已启用 1/2")
+  assert.equal(current.changed, false)
+  assert.deepEqual(
+    current.rows.map((row) => row.status),
+    ["不发送", "有用户名时发送"]
+  )
+  for (const value of [
+    "{email}",
+    "{username}{username}",
+    "-invalid{username}",
+    "a".repeat(64) + "{username}",
+  ]) {
+    const invalid = usernameMapping(orgs, saved, { org_b: value })
+    assert.equal(invalid.invalid, true)
+    assert.equal(invalid.status, "模板无效")
+  }
+  for (const off of [
+    usernameMapping(orgs, saved, { org_b: "" }),
+    usernameMapping(orgs.slice(0, 1), saved),
+  ]) {
+    assert.equal(off.status, "已关闭")
+    assert.equal(off.changed, true)
+    assert.deepEqual(off.templates, {})
+  }
+  assert.equal(
+    usernameMapping(orgs, {}, { org_a: "a".repeat(63) + "{username}" }).invalid,
+    false
+  )
 })
 
 test("SAML directory links retain scope, cursor and selected registration", () => {

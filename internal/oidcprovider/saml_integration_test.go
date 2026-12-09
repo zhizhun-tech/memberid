@@ -65,6 +65,87 @@ func TestSAMLOrganizationAttributeAfterRename(t *testing.T) {
 	check()
 }
 
+func TestSAMLUsernameAfterPhoneSignIn(t *testing.T) {
+	f := newFixture(t)
+	ctx, operator, m := t.Context(), identity.OperatorPrincipal(), f.member
+	if err := f.store.SetAdministrator(ctx, operator, m.OrganizationID, m.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	page, verifier := f.loginPage("example-web", "openid")
+	f.status(f.exchange("example-web", f.complete(f.verifyPhone(page), m.ID), verifier), 200)
+	var grant string
+	if err := f.store.Database().QueryRow(ctx, "SELECT id FROM oidc_grants WHERE data->>'memberId'=$1", m.ID).Scan(&grant); err != nil {
+		t.Fatal(err)
+	}
+	management := identity.NewManagementService(f.store, nil, nil, 0)
+	rename := func(previous, next string) {
+		t.Helper()
+		if err := management.ChangeMemberLoginName(ctx, identity.ManagementPrincipal(m.ID, grant), m.OrganizationID, m.ID, previous, next); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sp := enableSAML(t, f)
+	configure := func(template string) {
+		t.Helper()
+		sp.UsernameTemplates = identity.SAMLUsernameTemplates{m.OrganizationID: template}
+		var err error
+		sp, err = f.store.PutSAMLServiceProvider(ctx, operator, sp, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	var subject string
+	check := func(expected string) {
+		t.Helper()
+		consent := samlPage(t, f, sp)
+		if strings.Contains(consent.body, ", Username") != (sp.UsernameTemplates[m.OrganizationID] != "") {
+			t.Fatal("incorrect consent attributes")
+		}
+		response := verifySAMLResponse(t, f, sp, f.submit(consent.body, "continue", url.Values{"member": {m.ID}, "consent": {"yes"}}))
+		if subject == "" {
+			subject = response.Assertion.Subject.NameID.Value
+		}
+		if subject != response.Assertion.Subject.NameID.Value {
+			t.Fatal("NameID changed")
+		}
+		found := false
+		for _, statement := range response.Assertion.AttributeStatements {
+			for _, attr := range statement.Attributes {
+				if attr.Name != "Username" {
+					continue
+				}
+				if found || expected == "" || len(attr.Values) != 1 || attr.Values[0].Value != expected {
+					t.Fatal("unexpected username", attr)
+				}
+				found = true
+			}
+		}
+		if !found && expected != "" {
+			t.Fatal("missing Username", expected)
+		}
+	}
+	check("")
+	stale := samlPage(t, f, sp)
+	configure("{username}")
+	if result := f.submit(stale.body, "continue", url.Values{"member": {m.ID}, "consent": {"yes"}}); strings.Contains(result.body, "SAMLResponse") {
+		t.Fatal("old consent released Username")
+	}
+	check("")
+	rename("", "alex")
+	check("alex")
+	configure("team-{username}.dev")
+	rename("alex", "casey")
+	name := "Renamed organization"
+	if _, err := f.store.UpdateOrganization(ctx, operator, m.OrganizationID, identity.OrganizationChange{Name: &name}); err != nil {
+		t.Fatal(err)
+	}
+	check("team-casey.dev")
+	configure(strings.Repeat("a", 63) + "{username}")
+	check("")
+	configure("")
+	check("")
+}
+
 func enableSAML(t *testing.T, f *fixture) identity.SAMLServiceProvider {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)

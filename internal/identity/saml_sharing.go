@@ -45,6 +45,16 @@ func (sp SAMLServiceProvider) validateEnrollment() error {
 // Enrollment changes are checked against the selected organization and its
 // activation. Other registration changes invalidate pending requests globally.
 func (sp SAMLServiceProvider) sameLoginPolicy(other SAMLServiceProvider) bool {
+	for id, template := range other.UsernameTemplates {
+		if (id == sp.OrganizationID || sp.allowsConsumer(id)) && sp.UsernameTemplates[id] != template {
+			return false
+		}
+	}
+	for id, template := range sp.UsernameTemplates {
+		if other.UsernameTemplates[id] != template {
+			return false
+		}
+	}
 	return sp.Enabled == other.Enabled && sp.Retired == other.Retired &&
 		sp.DisplayName == other.DisplayName && sp.ACSURL == other.ACSURL &&
 		sp.NameIDFormat == other.NameIDFormat && sp.Preauthorized == other.Preauthorized &&
@@ -144,6 +154,24 @@ func (store *Store) SetSAMLEnablement(ctx context.Context, principal Principal, 
 		tag, err := tx.Exec(ctx, query, id, organizationID)
 		if err != nil || tag.RowsAffected() == 0 {
 			return storageError(err)
+		}
+		// Invalidate stale editors even if the organization rejoins before
+		// they save. Other organizations keep their pending sign-ins.
+		if !enabled {
+			if _, err := tx.Exec(ctx, `UPDATE saml_service_providers SET revision=revision+1,
+                data=jsonb_set(data #- ARRAY['usernameTemplates',$2::text],'{revision}',to_jsonb(revision+1))
+                WHERE id=$1`, id, organizationID); err != nil {
+				return err
+			}
+			// The owner sees which organization withdrew, without disclosing
+			// that organization's administrator. Its own audit identifies the caller.
+			if template := sp.UsernameTemplates[organizationID]; template != "" {
+				if err := recordManagementEvent(ctx, tx, organizationID, sp.OrganizationID, "", "saml.serviceProvider.usernameTemplate.withdraw",
+					map[string]any{"id": id, "displayName": sp.DisplayName, "revision": sp.Revision + 1},
+					map[string]any{"usernameTemplates": SAMLUsernameTemplates{organizationID: template}, "revision": sp.Revision}); err != nil {
+					return err
+				}
+			}
 		}
 		return managementEvent(ctx, tx, principal, organizationID, "", "saml.serviceProvider.enablement.update", map[string]any{
 			"id": id, "displayName": sp.DisplayName, "ownerOrganizationId": sp.OrganizationID, "enabled": enabled,

@@ -198,6 +198,9 @@ export function describeEvent(event: ManagementEvent) {
     case "saml.nameId.provision":
       label = "预设 SAML NameID"
       break
+    case "saml.serviceProvider.usernameTemplate.withdraw":
+      label = "组织退出，清除用户名映射"
+      break
     case "saml.serviceProvider.configure":
       label =
         changes.retired === true
@@ -251,6 +254,7 @@ export function describeEvent(event: ManagementEvent) {
       for (const [key, text] of [
         ["signingCertificates", "更新 SP 签名证书"],
         ["attributes", "更新属性授权"],
+        ["usernameTemplates", "更新用户名映射"],
       ]) {
         if (JSON.stringify(changes[key]) !== JSON.stringify(previous[key]))
           operations.push(text)
@@ -306,11 +310,13 @@ export function describeEvent(event: ManagementEvent) {
     action: operations.join("、") || label,
     changes: differences,
     actorName:
-      event.actor === "installation-operator"
-        ? "安装运维"
-        : event.actor === "installation-manager"
-          ? "私有管理 API 调用方"
-          : snapshot.actorName || "姓名未记录",
+      action === "saml.serviceProvider.usernameTemplate.withdraw"
+        ? event.actor
+        : event.actor === "installation-operator"
+          ? "安装运维"
+          : event.actor === "installation-manager"
+            ? "私有管理 API 调用方"
+            : snapshot.actorName || "姓名未记录",
     organizationName: snapshot.organizationName || "组织名称未记录",
     targetName: snapshot.targetName || recordedName || "名称未记录",
     targetURL: oidc

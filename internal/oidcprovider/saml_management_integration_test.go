@@ -46,6 +46,12 @@ func TestSAMLConsumerAdminWorkflow(t *testing.T) {
 	consoleJSON(t, f, server, "GET", base+"/saml-service-providers/"+sp.ID, "", "", 404)
 	consoleJSON(t, f, server, "PUT", enrollment, "missing", `{"enabled":true}`, 403)
 	consoleJSON(t, f, server, "PUT", enrollment, csrf, `{"enabled":true}`, 200)
+	attempt, err := json.Marshal(identity.SAMLServiceProviderInput{ID: sp.ID, EntityID: sp.EntityID, ACSURL: sp.ACSURL, Enabled: true, AllowUnsignedRequests: true, SigningCertificates: []string{}, ApprovedOrganizationIDs: []string{}, EnrollmentMode: identity.SAMLOpen, UsernameTemplates: identity.SAMLUsernameTemplates{consumer.OrganizationID: "{username}"}, Attributes: []string{}, Revision: sp.Revision})
+	if err != nil {
+		t.Fatal(err)
+	}
+	consoleJSON(t, f, server, "PUT", "/api/organizations/"+sp.OrganizationID+"/saml-service-providers/"+sp.ID, csrf, string(attempt), 403)
+	consoleJSON(t, f, server, "PUT", base+"/saml-service-providers/"+sp.ID, csrf, string(attempt), 404)
 	items := consoleJSON(t, f, server, "GET", base+"/saml-application-uses", "", "", 200)["items"].([]any)
 	if len(items) != 1 || items[0].(map[string]any)["use"] != "enabled" {
 		t.Fatal(items)
@@ -55,6 +61,10 @@ func TestSAMLConsumerAdminWorkflow(t *testing.T) {
 		t.Fatal(got)
 	}
 	consoleJSON(t, f, server, "PUT", enrollment, csrf, `{"enabled":true}`, 200)
+	sp, err = f.store.SAMLServiceProvider(ctx, sp.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	selectConsumers()
 	consoleJSON(t, f, server, "GET", preview, "", "", 404)
 	consoleJSON(t, f, server, "PUT", enrollment, csrf, `{"enabled":true}`, 404)
@@ -80,7 +90,7 @@ func TestSAMLConsoleManagementAndInFlightInvalidation(t *testing.T) {
 	consoleJSON(t, f, server, "GET", path, "", "", 200)
 	consoleJSON(t, f, server, "GET", foreign, "", "", 403)
 	consoleJSON(t, f, server, "GET", foreign+"/"+sp.ID, "", "", 403)
-	input := identity.SAMLServiceProviderInput{ID: sp.ID, EntityID: sp.EntityID, ACSURL: sp.ACSURL, Enabled: true, AllowUnsignedRequests: true, SigningCertificates: []string{}, ApprovedOrganizationIDs: []string{}, Attributes: []string{}, Revision: sp.Revision}
+	input := identity.SAMLServiceProviderInput{ID: sp.ID, EntityID: sp.EntityID, ACSURL: sp.ACSURL, Enabled: true, AllowUnsignedRequests: true, SigningCertificates: []string{}, ApprovedOrganizationIDs: []string{}, UsernameTemplates: identity.SAMLUsernameTemplates{}, Attributes: []string{}, Revision: sp.Revision}
 	body := func() string {
 		value, err := json.Marshal(input)
 		if err != nil {
