@@ -5,6 +5,7 @@ package oidcprovider
 import (
 	"encoding/base64"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -247,5 +248,74 @@ func TestDingTalkLinkVerificationEvents(t *testing.T) {
 				assertUnlinked(t, f)
 			}
 		})
+	}
+}
+
+func TestRetryFailedExternalLogin(t *testing.T) {
+	for _, flow := range []string{"direct", "oidc", "saml"} {
+		for _, method := range []string{"feishu", "dingtalk"} {
+			t.Run(flow+"/"+method, func(t *testing.T) {
+				s := newSAMLIdentityFixture(t)
+				path := "/login/" + s.member.OrganizationID
+				var page reply
+				var verifier string
+				switch flow {
+				case "direct":
+					page = s.openDirectLogin(path)
+				case "oidc":
+					page, verifier = s.loginPage("example-web", "openid")
+				case "saml":
+					page = samlPage(t, s.fixture, s.sp)
+				}
+				counts := func() [3]int {
+					t.Helper()
+					var n [3]int
+					if err := s.store.Database().QueryRow(t.Context(), "SELECT (SELECT count(*) FROM members), (SELECT count(*) FROM member_auth_factor_bindings), (SELECT count(*) FROM authentication_sessions)").Scan(&n[0], &n[1], &n[2]); err != nil {
+						t.Fatal(err)
+					}
+					return n
+				}
+				before := counts()
+				callback := s.externalCallback(page, method)
+				failed := s.call(s.browser, "GET", strings.Replace(callback, "synthetic-code", "invalid-code", 1), nil, nil)
+				s.status(failed, 200)
+				s.status(s.call(s.browser, "POST", callback, url.Values{}, nil), 405)
+				form := regexp.MustCompile(`<form method="post" action="([^"]+)"`).FindStringSubmatch(failed.body)
+				if len(form) != 2 || !strings.Contains(failed.body, `value="cancel"`) {
+					t.Fatal("missing cancel form")
+				}
+				retry := s.submitDirect(failed, form[1], "cancel", nil)
+				if retry.status == 303 {
+					retry = s.call(s.browser, "GET", retry.header.Get("Location"), nil, nil)
+				}
+				s.status(retry, 200)
+				if !strings.Contains(retry.body, `action="`+path+`"`) || !strings.Contains(retry.body, `value="`+method+`"`) {
+					t.Fatal("missing retry in original organization")
+				}
+				fresh := s.externalCallback(retry, method)
+				s.status(s.call(s.browser, "GET", callback, nil, nil), 400)
+				if counts() != before {
+					t.Fatal("failed verification or cancellation created an identity, binding or session")
+				}
+				result := s.call(s.browser, "GET", fresh, nil, nil)
+				s.status(result, 303)
+				page = s.call(s.browser, "GET", result.header.Get("Location"), nil, nil)
+				s.status(page, 200)
+				switch flow {
+				case "direct":
+					done := s.submitDirect(page, path, "continue", url.Values{"member": {s.member.ID}})
+					s.status(done, 303)
+					if done.header.Get("Location") != "/account?memberId="+s.member.ID {
+						t.Fatal("retry did not open the Member account")
+					}
+				case "oidc":
+					s.status(s.exchange("example-web", s.complete(page, s.member.ID), verifier), 200)
+				case "saml":
+					if !strings.Contains(s.completeSAML(page).body, "SAMLResponse") {
+						t.Fatal("retry did not complete SAML sign-in")
+					}
+				}
+			})
+		}
 	}
 }

@@ -74,7 +74,8 @@ func (service *Service) renderLogin(w http.ResponseWriter, r *http.Request, requ
 	}
 	data := pageData{
 		Request: request, ApplicationName: applicationName, Scopes: client.registration.IdentityInformation, Message: message,
-		Action: r.URL.Path, Nonce: config.RandomSecret(), Members: choices, Verified: verified, Direct: request.ClientID == "",
+		// A failed external callback renders this page on a GET-only endpoint.
+		Action: organizationLoginPath(request.ProviderOrganizationID), Nonce: config.RandomSecret(), Members: choices, Verified: verified, Direct: request.ClientID == "",
 		NoEligibleMember:     verified && client.registration.SubjectKind == "member" && len(choices) == 0,
 		OrganizationRequired: client.registration.SubjectKind == "member" && loginOrganizationID(request, client) == "" && !verified,
 		Pending:              request.phonePending() || request.externalPending(), PhonePending: request.ChallengeID != "",
@@ -84,13 +85,6 @@ func (service *Service) renderLogin(w http.ResponseWriter, r *http.Request, requ
 	}
 	if client.usernameTemplates[loginOrganizationID(request, client)] != "" {
 		data.Scopes += ", Username"
-	}
-	if request.browserHeldSAML() || r.URL.Path == "/login" && request.ProviderOrganizationID != "" {
-		// Continue at the bound organization after a callback or a common-entry submission.
-		data.Action = "/login"
-		if request.ProviderOrganizationID != "" {
-			data.Action += "/" + request.ProviderOrganizationID
-		}
 	}
 	if request.SAML == nil && len(choices) == 1 {
 		data.SelectedMemberID = choices[0].ID

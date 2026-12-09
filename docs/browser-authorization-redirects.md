@@ -10,6 +10,8 @@ Consider a form on `https://id.example.invalid` that starts verification at `htt
 2. Return an HTML 200 page with a **Continue to Feishu** link and a link back to the pending interaction. Build the destination from the configured provider endpoint and the saved transaction. A nonce-authorized script follows the visible link as a fresh top-level navigation. The form submission has now ended, so the provider can perform its own redirects.
 3. At the registered MemberID callback, consume the browser-bound state once and use the stored verifier to exchange the upstream code. For sign-in, confirm the selected Member reaches the relying application. For linking, confirm the new binding belongs to the Member who started the operation. [Feishu browser regression](account-linking.md#browser-regression-external-authorization-redirects)
 
+If upstream verification fails, **Cancel verification** posts to the login interaction for the selected organization. The callback remains GET-only. A retry starts a new upstream authorization in the original interaction and cannot reuse the previous callback state.
+
 ## From a registered HTTPS callback to a desktop application
 
 Suppose a desktop application opens the system browser and its confidential backend registers `https://app.example.invalid/oidc/callback` with MemberID. Use query response mode so the backend receives the code. Before opening the browser, the desktop binds a listener to a loopback IP on an available port. The backend associates that listener with the pending desktop login.
