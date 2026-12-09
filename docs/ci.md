@@ -31,4 +31,4 @@ To run the nightly path immediately, choose **Actions → Full CI → Run workfl
 
 A release preview reports matching Full CI and GitLab evidence. To run only the GitLab check, open **Actions → GitLab candidate validation → Run workflow** on `main` and supply a SHA build `RUN_ID/ATTEMPT` or RC tag. The Linux job matches the packaged executable to the pinned registry image, runs that image with an unmodified GitLab and checks the authenticated GitLab account. Publication confirmation dispatches missing checks and waits. A missing or skipped session test blocks publication. The release links both attempts under `fullValidation` and `gitlabValidation`. A changed commit or digest requires fresh evidence.
 
-CI uses disposable test systems. See [versioned releases](releases.md) for the artifact publication procedure.
+CI uses disposable test systems. Before confirming a version tag, the maintainer must also verify [staging acceptance](releases.md#staging-acceptance) for the same commit and digest. The release workflow checks that the maintainer's confirmation matches the selected build. It has no access to the staging installation or its private records.

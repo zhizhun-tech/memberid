@@ -92,6 +92,9 @@ def main():
     else:
         raise ValueError("Unknown release operation")
 
+    if confirm and os.environ.get("STAGING_BUILD", "").strip() != f"{sha}@{digest}":
+        raise ValueError("Enter the exact COMMIT@sha256:DIGEST from the passing staging acceptance record")
+
     schema_source = git("show", f"{sha}:internal/identity/database_upgrade.go")
     schema_match = re.search(r"^const SchemaVersion = ([0-9]+)$", schema_source, re.M)
     if not schema_match:
@@ -133,6 +136,8 @@ def main():
     registry = Registry(repo, bool(confirm))
     registry.alias(digest, version, bool(confirm))
     if not confirm:
+        print("Before tagging, verify staging acceptance for this commit and digest. "
+              "Use the accepted build from the operator record when confirming publication.")
         return
     body = "```json\n" + json.dumps(receipt, sort_keys=True) + "\n```\n\n"
     body += " · ".join(f"[{check.label}]({attempt_url(repo, receipt[key])})" for key, check in CHECKS.items()) + "\n\n"
