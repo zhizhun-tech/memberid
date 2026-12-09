@@ -2721,6 +2721,11 @@
             "default": "persistent",
             "description": "Fixed once any mapping exists. Omission selects persistent; preserve the inspected value on replacement."
           },
+          "allowMissingUsername": {
+            "type": "boolean",
+            "default": false,
+            "description": "Set true to permit a successful assertion without Username. Omission requires a valid local login username and a valid mapping for the authenticated organization."
+          },
           "usernameTemplates": {
             "type": "object",
             "propertyNames": {
@@ -2745,6 +2750,7 @@
           "acsUrl",
           "enabled",
           "allowUnsignedRequests",
+          "allowMissingUsername",
           "signingCertificates",
           "preauthorized",
           "attributes",
@@ -2859,6 +2865,11 @@
             ],
             "default": "persistent",
             "description": "Fixed once any mapping exists. Omission selects persistent; preserve the inspected value on replacement."
+          },
+          "allowMissingUsername": {
+            "type": "boolean",
+            "default": false,
+            "description": "Set true to permit a successful assertion without Username. Omission requires a valid local login username and a valid mapping for the authenticated organization."
           },
           "usernameTemplates": {
             "type": "object",

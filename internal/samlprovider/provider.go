@@ -358,7 +358,8 @@ func (provider *Provider) Response(r *http.Request, txn *Transaction, sp identit
 		if auth.ExpiresAt.Before(expires) {
 			expires = auth.ExpiresAt
 		}
-		if !expires.After(now) || auth.NameID == "" {
+		releaseUsername := auth.Username != "" && sp.UsernameTemplates[auth.OrganizationID] != ""
+		if !expires.After(now) || auth.NameID == "" || !sp.AllowMissingUsername && !releaseUsername {
 			return nil, ErrRequest
 		}
 		req.Assertion = &saml.Assertion{ID: "_" + rand.Text(), Version: "2.0", IssueInstant: now, Issuer: saml.Issuer{Value: idp.MetadataURL.String()}, Subject: &saml.Subject{NameID: &saml.NameID{Format: string(format), NameQualifier: idp.MetadataURL.String(), SPNameQualifier: sp.EntityID, Value: auth.NameID}, SubjectConfirmations: []saml.SubjectConfirmation{{Method: "urn:oasis:names:tc:SAML:2.0:cm:bearer", SubjectConfirmationData: &saml.SubjectConfirmationData{InResponseTo: txn.RequestID, Recipient: sp.ACSURL, NotOnOrAfter: expires}}}}, Conditions: &saml.Conditions{NotBefore: now.Add(-ClockSkew), NotOnOrAfter: expires, AudienceRestrictions: []saml.AudienceRestriction{{Audience: saml.Audience{Value: sp.EntityID}}}}, AuthnStatements: []saml.AuthnStatement{{AuthnInstant: auth.AuthenticatedAt, SessionIndex: auth.SessionID, SessionNotOnOrAfter: &auth.ExpiresAt, AuthnContext: saml.AuthnContext{AuthnContextClassRef: &saml.AuthnContextClassRef{Value: ContextUnspecified}}}}}
@@ -370,7 +371,7 @@ func (provider *Provider) Response(r *http.Request, txn *Transaction, sp identit
 			{"DisplayName", auth.DisplayName, slices.Contains(sp.Attributes, "DisplayName")},
 			{"Email", auth.Email, slices.Contains(sp.Attributes, "Email")},
 			{"OrganizationID", auth.OrganizationID, slices.Contains(sp.Attributes, "OrganizationID")},
-			{"Username", auth.Username, sp.UsernameTemplates[auth.OrganizationID] != ""},
+			{"Username", auth.Username, releaseUsername},
 		} {
 			if claim.enabled && claim.value != "" {
 				attributes = append(attributes, saml.Attribute{Name: claim.name, NameFormat: "urn:oasis:names:tc:SAML:2.0:attrname-format:basic", Values: []saml.AttributeValue{{Type: "xs:string", Value: claim.value}}})

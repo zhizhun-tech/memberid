@@ -34,7 +34,8 @@ export type UsernameOrganization = { organizationId: string; name: string }
 export function usernameMapping(
   organizations: UsernameOrganization[],
   saved: Record<string, string> = {},
-  draft = saved
+  draft = saved,
+  requireUsername = true
 ) {
   const templates: Record<string, string> = {}
   const rows = organizations.map(({ organizationId, name }) => {
@@ -51,7 +52,15 @@ export function usernameMapping(
       name,
       value,
       invalid,
-      status: invalid ? "模板无效" : value ? "有用户名时发送" : "不发送",
+      status: invalid
+        ? "模板无效"
+        : requireUsername
+          ? value
+            ? "必须发送"
+            : "未配置，无法登录"
+          : value
+            ? "有用户名时发送"
+            : "不发送",
     }
   })
   const count = Object.keys(templates).length
@@ -63,7 +72,9 @@ export function usernameMapping(
     ? "模板无效"
     : count
       ? "已启用 " + count + "/" + rows.length
-      : "已关闭"
+      : requireUsername
+        ? "未配置"
+        : "已关闭"
   return { rows, templates, invalid, status, changed }
 }
 
@@ -80,6 +91,7 @@ export type SAMLServiceProvider = {
   enrollmentMode: EnrollmentMode
   approvedOrganizationIds?: string[]
   preauthorized: boolean
+  allowMissingUsername: boolean
   usernameTemplates?: Record<string, string>
   usernameOrganizations?: UsernameOrganization[]
   attributes: string[] | null
@@ -138,6 +150,7 @@ export function registrationInput(item: SAMLServiceProvider) {
     enrollmentMode,
     approvedOrganizationIds,
     preauthorized,
+    allowMissingUsername: item.allowMissingUsername,
     usernameTemplates: item.usernameTemplates ?? {},
     attributes: attributes ?? [],
     revision,

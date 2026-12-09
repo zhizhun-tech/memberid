@@ -284,6 +284,8 @@ export function SAMLServiceProviders({
               <dd>{viewing.nameIdFormat}</dd>
               <dt>用户授权确认</dt>
               <dd>{viewing.preauthorized ? "跳过" : "每次确认"}</dd>
+              <dt>有效用户名（Username）</dt>
+              <dd>{viewing.allowMissingUsername ? "可选" : "必需"}</dd>
               <dt>允许发送的属性</dt>
               <dd>
                 {[
@@ -305,7 +307,9 @@ export function SAMLServiceProviders({
                 viewing.usernameOrganizations ?? [
                   { organizationId, name: "归属组织" },
                 ],
-                viewing.usernameTemplates
+                viewing.usernameTemplates,
+                viewing.usernameTemplates,
+                !viewing.allowMissingUsername
               )}
             />
             <Field>
@@ -454,6 +458,9 @@ function RegistrationDialog({
   )
   const ids = mode === "selected" ? approvalIds(approvals) : []
   const warning = enrollmentWarning(item, mode, ids)
+  const [requireUsername, setRequireUsername] = useState(
+    !item?.allowMissingUsername
+  )
   const [templates, setTemplates] = useState(item?.usernameTemplates ?? {})
   const organizations = (
     item?.usernameOrganizations ?? [{ organizationId, name: "归属组织" }]
@@ -466,7 +473,8 @@ function RegistrationDialog({
   const mapping = usernameMapping(
     organizations,
     item?.usernameTemplates,
-    templates
+    templates,
+    requireUsername
   )
   const [unsigned, setUnsigned] = useState(item?.allowUnsignedRequests ?? false)
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -503,6 +511,7 @@ function RegistrationDialog({
         preauthorized: fields.has("preauthorized"),
         enrollmentMode: mode,
         approvedOrganizationIds: ids,
+        allowMissingUsername: !requireUsername,
         usernameTemplates: mapping.templates,
         attributes: [
           ...(fields.has("displayNameAttribute") ? ["DisplayName"] : []),
@@ -667,6 +676,19 @@ function RegistrationDialog({
                 />
                 <FieldLabel htmlFor="saml-organization-attribute">
                   向应用发送登录成员的组织 ID（OrganizationID）
+                </FieldLabel>
+              </Field>
+              <Field orientation="horizontal" data-disabled={pending}>
+                <Checkbox
+                  id="saml-require-username"
+                  nativeButton
+                  render={<button type="button" />}
+                  checked={requireUsername}
+                  onCheckedChange={setRequireUsername}
+                  disabled={pending}
+                />
+                <FieldLabel htmlFor="saml-require-username">
+                  登录时必须提供有效用户名（Username）
                 </FieldLabel>
               </Field>
               <UsernameMapping

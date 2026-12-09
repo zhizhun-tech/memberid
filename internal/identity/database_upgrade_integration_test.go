@@ -490,6 +490,43 @@ func TestSchema45UpgradePreservesDingTalkSource(t *testing.T) {
 	}
 }
 
+func TestSchema50UpgradeRequiresSAMLUsername(t *testing.T) {
+	ctx, dsn := t.Context(), baselineDatabase(t)
+	source := recoveryConnection(t, dsn)
+	prepared, err := syntheticBackup(ctx, "", 26)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pgx.BeginFunc(ctx, source, func(tx pgx.Tx) error {
+		if err := applyDatabaseMigrations(ctx, tx, 26, 50, prepared); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,login_revision,data)
+			SELECT id,'urn:example:'||id,system_organization_id(),7,5,
+				jsonb_build_object('id',id,'organizationId',system_organization_id(),'enabled',true,'preauthorized',true)
+				|| CASE WHEN id='mapped' THEN jsonb_build_object('usernameTemplates',jsonb_build_object(system_organization_id(),'team-{username}')) ELSE '{}'::jsonb END
+			FROM (VALUES ('mapped'),('unmapped')) AS registrations(id)`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	source.Close(ctx)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	for id, rule := range map[string]string{"mapped": "team-{username}", "unmapped": ""} {
+		sp, err := store.SAMLServiceProvider(ctx, id)
+		if err != nil || sp.AllowMissingUsername || !sp.Enabled || !sp.Preauthorized || sp.LoginRevision != 5 || sp.Revision != 7 || sp.UsernameTemplates[store.SystemOrganizationID()] != rule {
+			t.Fatal("unexpected upgraded username policy or registration", sp, err)
+		}
+	}
+}
+
 func TestSchema48UpgradePreservesSAMLSharing(t *testing.T) {
 	ctx, dsn := t.Context(), baselineDatabase(t)
 	source := recoveryConnection(t, dsn)

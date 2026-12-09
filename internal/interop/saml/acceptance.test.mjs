@@ -491,7 +491,9 @@ test(
     writeFileSync(
       spFile,
       JSON.stringify({
-        ...(upgradeBaseline ? { id: "independent-sp" } : {}),
+        ...(upgradeBaseline
+          ? { id: "independent-sp" }
+          : { usernameTemplates: { [organization.id]: "{username}" } }),
         organizationId: organization.id,
         entityId: `${spOrigin}/metadata`,
         acsUrl: acs,
@@ -743,7 +745,7 @@ test(
         writeFileSync(
           file,
           JSON.stringify({
-            ...(upgradeBaseline ? { id: "legacy-sp" } : {}),
+            ...(upgradeBaseline ? { id: "legacy-sp" } : { allowMissingUsername: true }),
             organizationId: organization.id,
             entityId: `${spOrigin}/legacy-metadata`,
             acsUrl: acs,
@@ -1196,8 +1198,8 @@ test(
         ];
         const upgraded = JSON.parse(cli(...upgradeArgs));
         assert.equal(upgraded.upgraded, true);
-        assert.equal(upgraded.currentVersion, 50);
-        t.diagnostic("upgrade rehearsal: schema 50 committed");
+        assert.equal(upgraded.currentVersion, 51);
+        t.diagnostic("upgrade rehearsal: schema 51 committed");
         const { organizationId: systemID } = JSON.parse(
           cli("setup", "identities"),
         );
@@ -1407,6 +1409,14 @@ test(
         t.diagnostic(
           "cutover rejected old credentials and preserved the OIDC account on a fresh grant",
         );
+        const upgradedSP = JSON.parse(
+          cli("saml", "sp", "list", "--directory", installation),
+        ).find((sp) => sp.entityId === initialSP.entityId);
+        assert.equal(upgradedSP.allowMissingUsername, false);
+        await assert.rejects(responseForm(), /SAML issuance/);
+        upgradedSP.usernameTemplates = { [organization.id]: "{username}" };
+        writeFileSync(spFile, JSON.stringify(upgradedSP));
+        cli("saml", "sp", "apply", "--directory", installation, "--file", spFile);
         assert.equal((await browser(acs, await responseForm())).status, 303);
         assert.equal(
           JSON.parse((await browser(`${spOrigin}/session`)).body).nameID,
@@ -1610,20 +1620,34 @@ test(
         assert.equal(reserved.createdBy, "installation-operator");
         assert.deepEqual(b.nameID("allocate"), reserved);
         const subjectB = reserved.value;
+        assert.equal(inspect().allowMissingUsername, false);
+        const inventory = readFileSync(
+          path.join(distribution, "docs", "saml-username-preflight.sql"),
+          "utf8",
+        );
+        const blocked = pg(inventory);
+        for (const org of [b, c]) {
+          assert.ok(blocked.includes(`${sharedSP.id}|${org.id}||missing template`));
+        }
+        await assert.rejects(b.signIn(), /SAML issuance/);
+        await assert.rejects(c.signIn(), /SAML issuance/);
+        assert.throws(() => c.nameID("inspect"));
+        const both = { [b.id]: "{username}", [c.id]: "partner-{username}" };
+        configure({ usernameTemplates: both });
+        const repaired = pg(inventory);
+        for (const org of [b, c]) {
+          assert.ok(!repaired.includes(`${sharedSP.id}|${org.id}|`));
+        }
         consumer = createConsumer({ ...consumerOptions, allowCreate: false });
         try {
-          assert.equal(await b.signIn(), subjectB);
+          assert.equal(await b.signIn(undefined, false, "shared-member"), subjectB);
         } finally {
           consumer = createConsumer(consumerOptions);
         }
-        const subjectC = await c.signIn();
+        const subjectC = await c.signIn(undefined, false, "partner-shared-member");
         assert.equal(c.nameID("inspect").value, subjectC);
         assert.equal(c.nameID("inspect").createdBy, "protocol");
         assert.notEqual(subjectB, subjectC);
-        const both = { [b.id]: "{username}", [c.id]: "partner-{username}" };
-        configure({ usernameTemplates: both });
-        assert.equal(await b.signIn(undefined, false, "shared-member"), subjectB);
-        assert.equal(await c.signIn(undefined, false, "partner-shared-member"), subjectC);
         configure({ usernameTemplates: { ...both, [c.id]: "{username}" } });
         assert.equal(await c.signIn(undefined, false, "shared-member"), subjectC);
         b.use(false);
@@ -1631,6 +1655,8 @@ test(
         assert.throws(() => b.nameID("allocate"));
         b.use(true);
         assert.deepEqual(b.nameID("allocate"), reserved);
+        await assert.rejects(b.signIn(), /SAML issuance/);
+        configure({ allowMissingUsername: true });
         assert.equal(await b.signIn(), subjectB);
         configure({ usernameTemplates: { [b.id]: "{username}" } });
         const select = (...ids) =>
@@ -1706,7 +1732,12 @@ test(
         assert.equal(await c.signIn(), subjectC);
         configure({ enabled: false });
         await assert.rejects(c.signIn(), /signed Node-SAML request admission/);
-        configure({ enabled: true, enrollmentMode: "ownerOnly" });
+        configure({
+          enabled: true,
+          enrollmentMode: "ownerOnly",
+          allowMissingUsername: false,
+          usernameTemplates: { [organization.id]: "{username}" },
+        });
       },
     );
     await t.test(

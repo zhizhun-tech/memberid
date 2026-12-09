@@ -4,7 +4,7 @@ MemberID implements a restricted, SP-initiated SAML 2.0 Web Browser SSO profile 
 
 ## Enable signing and register an SP
 
-Use schema 42, initialized in a fresh database or [explicitly upgraded from schema 26–41](database-upgrades.md). Earlier demo schemas are unsupported; no automatic migration or data reset is performed. Follow [operator setup](operations.md) to create the installation, organization, Member, and authentication source.
+Use schema 51, initialized in a fresh database or [explicitly upgraded from schema 26–50](database-upgrades.md). Earlier demo schemas are unsupported; no automatic migration or data reset is performed. Follow [operator setup](operations.md) to create the installation, organization, Member, and authentication source.
 
 Provision a dedicated RSA private key of at least 2048 bits and its matching X.509 signing certificate in the protected installation directory. The certificate must be currently valid and permit digital signatures if it declares key usage. Use separate key material from TLS and OIDC. MemberID rejects an OIDC key found in its retained public key set. The SAML certificate is an explicitly distributed signing trust anchor; a publicly trusted TLS certificate is not required.
 
@@ -33,6 +33,8 @@ Register one organization-scoped SP using a JSON file:
   "allowUnsignedRequests": false,
   "signingCertificates": ["REPLACE_WITH_PEM_ENCODED_SP_SIGNING_CERTIFICATE"],
   "preauthorized": false,
+  "allowMissingUsername": false,
+  "usernameTemplates": { "org_REPLACE_WITH_CREATED_ORGANIZATION": "{username}" },
   "attributes": [],
   "revision": 0
 }
@@ -74,7 +76,9 @@ A SaaS issuing distinct entity IDs and trust configurations per customer uses se
 
 ## Username mapping
 
-Use **用户名映射（Username）** on the owning registration or add `usernameTemplates` to its inspected JSON before applying a replacement. Substitute the permanent organization IDs. Only the owner and currently enrolled organizations can have rules. Approval alone is insufficient. New and upgraded registrations start with no rules.
+Use **用户名映射（Username）** on the owning registration or add `usernameTemplates` to its inspected JSON before applying a replacement. Substitute the permanent organization IDs. Only the owner and currently enrolled organizations can have rules. Approval alone is insufficient. New registrations start with no rules. Upgrades keep existing rules.
+
+**Breaking change in schema 51.** Every application requires a valid `Username` by default, including upgraded registrations. Configure a rule for each participating organization and check its Members’ login names before resuming sign-ins. See the [cutover inventory](database-upgrades.md#saml-username-cutover-schema-51). To allow an application to accept missing usernames, clear **登录时必须提供有效用户名（Username）** or set `"allowMissingUsername": true` in the CLI or management API. Preserve this value and the complete map on replacement.
 
 ```json
 {
@@ -89,16 +93,16 @@ Use **用户名映射（Username）** on the owning registration or add `usernam
 | --- | --- | --- |
 | Owner | `alex` | `alex` |
 | Enrolled partner | `alex` | `partner-alex` |
-| Enrolled partner | None | Omitted |
-| Another enrolled organization without a rule | `alex` | Omitted |
+| Enrolled partner | None | Sign-in denied by default |
+| Another enrolled organization without a rule | `alex` | Sign-in denied by default |
 
 Each nonempty template contains exactly one literal `{username}`. Prefix and suffix together may contain up to 63 ASCII letters, digits, periods, underscores or hyphens. A prefix must start with a letter or digit. Literal case is preserved. No other placeholders, expressions or escaping are supported. An empty value removes that rule. The `attributes` array does not accept `Username`.
 
-At issuance MemberID reads the authenticated Member’s current organization-local login name regardless of sign-in method or password issuance. It emits one basic-format `Username` attribute with one `xs:string` value. An absent rule, missing username or invalid result (including more than 64 characters) omits this attribute without failing sign-in. MemberID never truncates the value, assigns a name or substitutes an email, display name or upstream identifier.
+At issuance MemberID reads the authenticated Member’s current organization-local login name regardless of sign-in method or password issuance. It emits one basic-format `Username` attribute with one `xs:string` value. An absent rule, missing or invalid login name, or invalid result (including more than 64 characters) blocks issuance before NameID allocation, even with an existing session or NameID. The interactive page directs the Member to an administrator. A passive request reaching this check receives a signed `Responder / RequestDenied` response without an assertion. With the opt-out enabled these cases omit the attribute and otherwise allow sign-in. MemberID never truncates the value, assigns a name or substitutes an email, display name or upstream identifier.
 
 Names may change, be reused or collide across organizations, including when both rules are `{username}`. Identify the account by the verified issuer and pairwise NameID. Changing the username, rule or organization display name preserves that NameID. Never select, link or transfer an account by username. The SP owns provisioning, uniqueness, renaming and authorization. An SP requiring a username should reject the login or provisioning step when it is absent or conflicts with another account and direct the user to an administrator.
 
-Withdrawal, loss of eligibility through a sharing change or retirement clears the affected rules. Re-enrollment requires fresh configuration. Disabling an application preserves its settings. Changes to active templates invalidate pending requests so an earlier consent cannot release a newly configured name.
+Withdrawal, loss of eligibility through a sharing change or retirement clears the affected rules. Re-enrollment requires fresh configuration. Disabling an application preserves its settings. Changes to the requirement or active templates invalidate pending requests so an earlier consent cannot release a newly configured name.
 
 ## Launching from a tenant workspace
 
@@ -117,7 +121,7 @@ A SaaS with one IdP setting continues to use the common metadata and SSO URL. A 
 | Time limits | Request at most five minutes old or one minute in the future; interaction expires after ten minutes; assertion valid for at most two minutes, capped by the original session expiry |
 | Replay | Durable `(SP, request ID)` reservation; issuance and transaction consumption commit atomically; only one concurrent completion emits a response |
 | Subject | Stable pairwise `(SP, Member)` mapping; random persistent by default, or explicit unspecified with optional operator-provisioned legacy value. See [NameID mappings](saml-nameid.md). |
-| Claims | Optional [`Username` mapping](#username-mapping) and independently enabled `OrganizationID`, `DisplayName` and administrator-managed `Email`; missing email is omitted. No mailbox-verification claim, phone, or business permissions. See [managed email](member-email.md). |
+| Claims | Required by default [`Username` mapping](#username-mapping) and independently enabled `OrganizationID`, `DisplayName` and administrator-managed `Email`; missing email is omitted. No mailbox-verification claim, phone, or business permissions. See [managed email](member-email.md). |
 | Authentication context | `urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified`; original authentication time and session limit retained |
 
 The assertion omits [MemberID management roles](roles.md). A service provider cannot tell from the assertion whether the Member is a platform or organization administrator.
