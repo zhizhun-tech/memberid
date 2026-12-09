@@ -83,6 +83,19 @@ export function parseRoute(location: string) {
   }
 }
 
+export function organizationSwitchRoute(
+  route: NonNullable<ReturnType<typeof parseRoute>>,
+  org: string
+): Route {
+  const { view, query } = route
+  if (
+    org &&
+    (view === "oidc-applications" || view === "saml-service-providers")
+  )
+    return { view, org, join: query.get("join") || undefined }
+  return { view, org }
+}
+
 export function isOrganizationDetail(route: Route): boolean {
   return (route.view ?? "organization") === "organization" && !!route.org
 }

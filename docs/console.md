@@ -133,6 +133,13 @@ In **本组织管理**, set the audience to **仅本组织** (the default) or **
 
 Console registration creation and editing accept `audience` (`ownerOnly` or `enrollable`). An owner can also send a CSRF-protected `PUT /api/organizations/{ownerId}/oidc-applications/{clientId}/audience` with `{"audience":"enrollable","expectedRevision":1}`. The consumer's `PUT /api/organizations/{consumerId}/oidc-applications/{clientId}/enablement` accepts `{"enabled":true}` for enrollment or `{"enabled":false}` for **解除接入**. Consumers see the publisher, application name and ID, status and local use; credentials and callbacks stay under the owner's control.
 
+When opening an OIDC or SAML enrollment link, a platform administrator can
+choose **切换使用组织** or switch organizations in the sidebar. Each selection
+reloads the preview for that organization, even if the previous organization
+could not access the application. Check the publisher, consumer and current
+status before confirming. Opening a link or changing organizations does not
+enroll an organization. Choosing **所有组织** leaves the preview.
+
 Under **本组织使用**, **已接入外部应用的默认登录策略** controls enrolled external apps that inherit their organization's setting. New and upgraded organizations start with **允许使用**. Open an enrolled app and select **使用组织默认**, **允许使用** or **阻止使用**, then select **保存策略**. The directory and detail show the effective result and its source. A local block keeps the enrollment and its share link. Withdrawal removes the enrollment and its override. Owned apps allow local use by default and support a local block independently of their audience. The protected console uses its own access rules.
 
 Withdrawing a consumer (`{"enabled":false}`) prevents further authorization and revokes its grants, including refresh and online UserInfo access. Other consumers remain eligible. A new enablement requires fresh authorization. Unpublishing removes all external enablements and revokes their grants. Global application disablement revokes every grant. Offline JWT validation can continue until token expiry, and relying parties control their own sessions.
