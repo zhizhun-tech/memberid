@@ -1,3 +1,4 @@
+import { enrollmentModes } from "./saml-service-providers.ts"
 import { routeURL } from "./routes.ts"
 
 export type ManagementEvent = {
@@ -206,7 +207,23 @@ export function describeEvent(event: ManagementEvent) {
             : "配置 SAML 应用"
       if (changes.retired === true || changes.revision === 1) break
       field("displayName", "重命名 SAML 应用", name)
-      if (Boolean(changes.published) !== Boolean(previous.published))
+      if (changes.enrollmentMode) {
+        field(
+          "enrollmentMode",
+          "更新使用范围",
+          (value) => enrollmentModes[value as keyof typeof enrollmentModes]
+        )
+        const before = Array.isArray(previous.approvedOrganizationIds)
+          ? previous.approvedOrganizationIds
+          : []
+        const after = Array.isArray(changes.approvedOrganizationIds)
+          ? changes.approvedOrganizationIds
+          : []
+        for (const id of after)
+          if (!before.includes(id)) differences.push("批准组织 " + id)
+        for (const id of before)
+          if (!after.includes(id)) differences.push("移除组织 " + id)
+      } else if (Boolean(changes.published) !== Boolean(previous.published))
         operations.push(
           changes.published ? "开放跨组织使用" : "恢复仅归属组织使用"
         )

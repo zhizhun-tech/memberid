@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import {
+  approvalIds,
+  enrollmentWarning,
   registrationInput,
   signingCertificates,
 } from "../src/saml-service-providers.ts"
@@ -39,8 +41,20 @@ test("registration edits preserve an explicit legacy NameID format", () => {
     attributes: null,
     revision: 2,
     retired: false,
+    enrollmentMode: "selected",
+    approvedOrganizationIds: ["org_b", "org_c"],
   }
   assert.equal(registrationInput(item).nameIdFormat, "unspecified")
+  assert.equal(registrationInput(item).enrollmentMode, "selected")
+  assert.deepEqual(registrationInput(item).approvedOrganizationIds, [
+    "org_b",
+    "org_c",
+  ])
+  const ids = approvalIds(" org_c\r\n\norg_b  ")
+  assert.equal(enrollmentWarning(item, "selected", ids), "")
+  assert.match(enrollmentWarning(item, "selected", ["org_c"]), /重新加入/)
+  assert.match(enrollmentWarning(item, "open", []), /清空名单/)
+  assert.match(enrollmentWarning(item, "ownerOnly", []), /所有外部组织/)
 })
 
 test("SAML directory links retain scope, cursor and selected registration", () => {

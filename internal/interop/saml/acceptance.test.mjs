@@ -1039,7 +1039,7 @@ test(
         const snapshot = (systemID) =>
           Object.fromEntries(
             pg(
-              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','application_ids','oidc_application_enablements','saml_application_enablements','management_application_identities','management_application_tokens','dingtalk_provisioning_guards') ORDER BY tablename",
+              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','application_ids','oidc_application_enablements','saml_application_enablements','saml_organization_approvals','management_application_identities','management_application_tokens','dingtalk_provisioning_guards') ORDER BY tablename",
             )
               .split(/\r?\n/)
               .map((name) => {
@@ -1062,7 +1062,7 @@ test(
                     authentication_requests:
                       "to_jsonb(t) - 'consumed_at' - 'saml_service_provider_id'",
                     saml_service_providers:
-                      "(to_jsonb(t) - 'id') #- '{data,id}'",
+                      "(to_jsonb(t) - 'id' - 'login_revision') #- '{data,id}'",
                     saml_name_ids: "to_jsonb(t) - 'service_provider_id'",
                   }[name] ?? "to_jsonb(t)";
                 return [
@@ -1196,8 +1196,8 @@ test(
         ];
         const upgraded = JSON.parse(cli(...upgradeArgs));
         assert.equal(upgraded.upgraded, true);
-        assert.equal(upgraded.currentVersion, 48);
-        t.diagnostic("upgrade rehearsal: schema 48 committed");
+        assert.equal(upgraded.currentVersion, 49);
+        t.diagnostic("upgrade rehearsal: schema 49 committed");
         const { organizationId: systemID } = JSON.parse(
           cli("setup", "identities"),
         );
@@ -1227,6 +1227,7 @@ test(
           pg("SELECT count(*) FROM organizations WHERE allow_self_service_username"),
           "0",
         );
+        assert.equal(pg("SELECT count(*) FROM saml_organization_approvals"), "0");
         assert.deepEqual(snapshot(systemID), before);
         assert.equal(
           pg(
@@ -1591,13 +1592,34 @@ test(
         }
         const b = organizationLogin("Subscriber B", "subscriber-b"),
           c = organizationLogin("Subscriber C");
-        configure({ published: true, attributes: ["OrganizationID"] });
+        configure({ enrollmentMode: "open", attributes: ["OrganizationID"] });
         b.use(true);
         c.use(true);
         const subjectB = await b.signIn(),
           subjectC = await c.signIn();
         assert.notEqual(subjectB, subjectC);
         assert.equal(await b.signIn(), subjectB);
+        const select = (...ids) =>
+          configure({ enrollmentMode: "selected", approvedOrganizationIds: ids });
+        select(b.id, c.id);
+        // An unrelated revocation must not invalidate C's pending consent.
+        assert.equal(await c.signIn(() => select(c.id)), subjectC);
+        assert.throws(() => b.use(true));
+        await assert.rejects(b.signIn(), /consumer organization selected/);
+        select(b.id, c.id);
+        await assert.rejects(b.signIn(), /consumer organization selected/);
+        b.use(true);
+        await assert.rejects(
+          b.signIn(() => {
+            select(c.id);
+            select(b.id, c.id);
+            b.use(true);
+          }),
+          /SAML issuance/,
+        );
+        assert.equal(await b.signIn(), subjectB);
+        configure({ enrollmentMode: "open", approvedOrganizationIds: [] });
+        assert.equal(await c.signIn(), subjectC);
         const metadataURL = `${issuer}/saml/organizations/${b.id}/metadata`;
         const metadata = await browser(metadataURL);
         assert.equal(metadata.status, 200);
@@ -1641,15 +1663,15 @@ test(
         b.use(false);
         await assert.rejects(b.signIn(), /consumer organization selected/);
         assert.equal(await c.signIn(), subjectC);
-        configure({ published: false });
+        configure({ enrollmentMode: "ownerOnly" });
         assert.throws(() => b.use(true));
-        configure({ published: true });
+        configure({ enrollmentMode: "open" });
         await assert.rejects(c.signIn(), /consumer organization selected/);
         c.use(true);
         assert.equal(await c.signIn(), subjectC);
         configure({ enabled: false });
         await assert.rejects(c.signIn(), /signed Node-SAML request admission/);
-        configure({ enabled: true, published: false });
+        configure({ enabled: true, enrollmentMode: "ownerOnly" });
       },
     );
     await t.test(

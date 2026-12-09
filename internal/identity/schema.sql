@@ -1,7 +1,7 @@
 CREATE TABLE memberid_schema (
-    version integer PRIMARY KEY CHECK (version = 48)
+    version integer PRIMARY KEY CHECK (version = 49)
 );
-INSERT INTO memberid_schema(version) VALUES (48);
+INSERT INTO memberid_schema(version) VALUES (49);
 
 CREATE TABLE database_upgrades (
     to_version integer PRIMARY KEY,
@@ -134,7 +134,13 @@ CREATE TABLE saml_service_providers (
     organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
     revision bigint NOT NULL CHECK (revision > 0),
     data jsonb NOT NULL,
-    retired_at timestamptz
+    retired_at timestamptz,
+    login_revision bigint NOT NULL DEFAULT 1 CHECK (login_revision > 0)
+);
+CREATE TABLE saml_organization_approvals (
+    service_provider_id text COLLATE "C" NOT NULL REFERENCES saml_service_providers(id),
+    organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
+    PRIMARY KEY (service_provider_id, organization_id)
 );
 CREATE TABLE saml_application_enablements (
     service_provider_id text COLLATE "C" NOT NULL REFERENCES saml_service_providers(id),

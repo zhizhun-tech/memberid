@@ -61,7 +61,7 @@ func (store *Store) ProvisionSAMLNameID(ctx context.Context, principal Principal
 			return err
 		}
 		// Same lock order as SP configuration and issuance: SP before Member.
-		sp, err := readSAMLProvider(tx.QueryRow(ctx, "SELECT data,revision,retired_at IS NOT NULL FROM saml_service_providers WHERE organization_id=$1 AND id=$2 FOR UPDATE", organizationID, serviceProviderID))
+		sp, err := readSAMLProvider(tx.QueryRow(ctx, selectSAMLProvider+" WHERE organization_id=$1 AND id=$2 FOR UPDATE", organizationID, serviceProviderID))
 		if err != nil {
 			return err
 		}

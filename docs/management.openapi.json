@@ -2547,6 +2547,27 @@
             "description": "PEM public RSA certificates; at least one unless unsigned requests are explicitly allowed.",
             "default": []
           },
+          "enrollmentMode": {
+            "type": "string",
+            "enum": [
+              "ownerOnly",
+              "selected",
+              "open"
+            ],
+            "description": "Explicit mode overrides published. Required when replacing a selected registration."
+          },
+          "approvedOrganizationIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationID"
+            },
+            "uniqueItems": true,
+            "description": "Full set of approved external organizations. Only selected mode accepts a nonempty list."
+          },
+          "published": {
+            "type": "boolean",
+            "description": "Legacy sharing flag. Use enrollmentMode for new integrations."
+          },
           "preauthorized": {
             "type": "boolean",
             "default": false
@@ -2597,6 +2618,7 @@
           "revision",
           "organizationId",
           "retired",
+          "enrollmentMode",
           "nameIdFormat"
         ],
         "properties": {
@@ -2641,6 +2663,27 @@
             },
             "description": "PEM public RSA certificates; at least one unless unsigned requests are explicitly allowed.",
             "default": []
+          },
+          "enrollmentMode": {
+            "type": "string",
+            "enum": [
+              "ownerOnly",
+              "selected",
+              "open"
+            ],
+            "description": "Explicit mode overrides published. Required when replacing a selected registration."
+          },
+          "approvedOrganizationIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationID"
+            },
+            "uniqueItems": true,
+            "description": "Full set of approved external organizations. Only selected mode accepts a nonempty list."
+          },
+          "published": {
+            "type": "boolean",
+            "description": "Legacy sharing flag. Use enrollmentMode for new integrations."
           },
           "preauthorized": {
             "type": "boolean",

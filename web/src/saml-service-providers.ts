@@ -1,3 +1,34 @@
+export const enrollmentModes = {
+  ownerOnly: "仅归属组织",
+  selected: "指定组织",
+  open: "所有组织",
+}
+
+export type EnrollmentMode = keyof typeof enrollmentModes
+
+export function approvalIds(text: string) {
+  return text.split(/\s+/).filter(Boolean)
+}
+
+export function enrollmentWarning(
+  item: SAMLServiceProvider | undefined,
+  mode: EnrollmentMode,
+  ids: string[]
+) {
+  if (!item || item.enrollmentMode === "ownerOnly") return ""
+  if (mode === "ownerOnly")
+    return "保存后将清空名单并取消所有外部组织的启用。再次开放后，各组织需要重新启用。"
+  if (mode === "open" && item.enrollmentMode === "selected")
+    return "保存后将清空名单，所有组织均可通过分享链接自行启用。"
+  if (
+    mode === "selected" &&
+    (item.enrollmentMode === "open" ||
+      item.approvedOrganizationIds?.some((id) => !ids.includes(id)))
+  )
+    return "保存后将取消名单外组织的启用。重新加入名单后，这些组织需要再次启用。"
+  return ""
+}
+
 export type SAMLServiceProvider = {
   id: string
   displayName: string
@@ -8,7 +39,8 @@ export type SAMLServiceProvider = {
   enabled: boolean
   allowUnsignedRequests: boolean
   signingCertificates: string[] | null
-  published?: boolean
+  enrollmentMode: EnrollmentMode
+  approvedOrganizationIds?: string[]
   preauthorized: boolean
   attributes: string[] | null
   revision: number
@@ -48,7 +80,8 @@ export function registrationInput(item: SAMLServiceProvider) {
     enabled,
     allowUnsignedRequests,
     signingCertificates,
-    published,
+    enrollmentMode,
+    approvedOrganizationIds,
     preauthorized,
     attributes,
     revision,
@@ -62,7 +95,8 @@ export function registrationInput(item: SAMLServiceProvider) {
     enabled,
     allowUnsignedRequests,
     signingCertificates: signingCertificates ?? [],
-    published,
+    enrollmentMode,
+    approvedOrganizationIds,
     preauthorized,
     attributes: attributes ?? [],
     revision,

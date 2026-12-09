@@ -21,6 +21,14 @@ import {
   AlertDialogFooter,
 } from "@/components/ui/alert-dialog"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import {
@@ -39,6 +47,10 @@ import {
 import { Link } from "@/navigation"
 import { routeURL } from "@/routes"
 import {
+  approvalIds,
+  enrollmentModes,
+  enrollmentWarning,
+  type EnrollmentMode,
   registrationInput,
   signingCertificates,
   type SAMLDirectory,
@@ -217,8 +229,18 @@ export function SAMLServiceProviders({
               <dt>状态</dt>
               <dd>{status(viewing)}</dd>
               <dt>使用范围</dt>
-              <dd>{viewing.published ? "已开放跨组织使用" : "仅归属组织"}</dd>
-              {viewing.published && !viewing.retired && (
+              <dd>{enrollmentModes[viewing.enrollmentMode]}</dd>
+              {viewing.enrollmentMode === "selected" && (
+                <>
+                  <dt>获准组织</dt>
+                  <dd>
+                    {viewing.approvedOrganizationIds?.map((id) => (
+                      <RecordIdentifier key={id} value={id} label="组织 ID" />
+                    )) ?? "暂无"}
+                  </dd>
+                </>
+              )}
+              {viewing.enrollmentMode !== "ownerOnly" && !viewing.retired && (
                 <>
                   <dt>分享链接</dt>
                   <dd>
@@ -341,7 +363,14 @@ function RegistrationDialog({
 }) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState("")
-  const [published, setPublished] = useState(item?.published ?? false)
+  const [mode, setMode] = useState<EnrollmentMode>(
+    item?.enrollmentMode ?? "ownerOnly"
+  )
+  const [approvals, setApprovals] = useState(
+    item?.approvedOrganizationIds?.join("\n") ?? ""
+  )
+  const ids = mode === "selected" ? approvalIds(approvals) : []
+  const warning = enrollmentWarning(item, mode, ids)
   const [unsigned, setUnsigned] = useState(item?.allowUnsignedRequests ?? false)
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -355,6 +384,12 @@ function RegistrationDialog({
       )
       if (!unsigned && !certificates.length)
         throw new Error("要求签名的应用至少需要一个 SP 公共证书。")
+      if (new Set(ids).size !== ids.length)
+        throw new Error("请删除重复的组织 ID。")
+      if (item && ids.includes(item.organizationId))
+        throw new Error("归属组织无需加入名单，请移除其 ID。")
+      if (ids.some((id) => !/^org_[0-9bcdfghjkmnpqrstvwxz]{27}$/.test(id)))
+        throw new Error("请检查组织 ID，每行填写一个完整的组织 ID。")
       const input = {
         ...(item ? { id: item.id } : {}),
         displayName: String(fields.get("displayName")).trim(),
@@ -365,7 +400,8 @@ function RegistrationDialog({
         allowUnsignedRequests: unsigned,
         signingCertificates: certificates,
         preauthorized: fields.has("preauthorized"),
-        published,
+        enrollmentMode: mode,
+        approvedOrganizationIds: ids,
         attributes: [
           ...(fields.has("displayNameAttribute") ? ["DisplayName"] : []),
           ...(fields.has("emailAttribute") ? ["Email"] : []),
@@ -531,22 +567,48 @@ function RegistrationDialog({
                   向应用发送登录成员的组织 ID（OrganizationID）
                 </FieldLabel>
               </Field>
-              <Field orientation="horizontal" data-disabled={pending}>
-                <Checkbox
-                  id="saml-published"
-                  checked={published}
-                  onCheckedChange={setPublished}
+              <Field data-disabled={pending}>
+                <FieldLabel htmlFor="saml-mode">使用范围</FieldLabel>
+                <Select
+                  value={mode}
+                  items={enrollmentModes}
+                  onValueChange={(value) => {
+                    if (value) setMode(value)
+                  }}
                   disabled={pending}
-                  nativeButton
-                  render={<button type="button" />}
-                />
-                <FieldLabel htmlFor="saml-published">开放跨组织使用</FieldLabel>
+                >
+                  <SelectTrigger id="saml-mode" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {Object.entries(enrollmentModes).map(([value, label]) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
               </Field>
-              {item?.published && !published && (
+              {mode === "selected" && (
+                <Field data-disabled={pending}>
+                  <FieldLabel htmlFor="saml-approvals">
+                    获准组织 ID（每行一个）
+                  </FieldLabel>
+                  <Textarea
+                    id="saml-approvals"
+                    value={approvals}
+                    onChange={(event) => setApprovals(event.target.value)}
+                    disabled={pending}
+                    spellCheck={false}
+                    rows={4}
+                  />
+                </Field>
+              )}
+              {warning && (
                 <Alert>
-                  <AlertDescription>
-                    保存后，外部组织将失去登录权限。再次共享后，各组织需要重新启用。
-                  </AlertDescription>
+                  <AlertDescription>{warning}</AlertDescription>
                 </Alert>
               )}
               <Field orientation="horizontal" data-disabled={pending}>

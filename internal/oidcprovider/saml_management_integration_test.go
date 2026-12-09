@@ -26,10 +26,19 @@ func TestSAMLConsumerAdminWorkflow(t *testing.T) {
 	preview := base + "/saml-application-uses/" + sp.ID
 	enrollment := base + "/saml-service-providers/" + sp.ID + "/enablement"
 	consoleJSON(t, f, server, "GET", preview, "", "", 404)
-	sp.Published = true
-	if _, err := f.store.PutSAMLServiceProvider(ctx, identity.OperatorPrincipal(), sp, false); err != nil {
-		t.Fatal(err)
+	selectConsumers := func(ids ...string) {
+		t.Helper()
+		sp.EnrollmentMode, sp.ApprovedOrganizationIDs = identity.SAMLSelected, ids
+		var err error
+		sp, err = f.store.PutSAMLServiceProvider(ctx, identity.OperatorPrincipal(), sp, false)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
+	selectConsumers(f.store.SystemOrganizationID())
+	consoleJSON(t, f, server, "GET", preview, "", "", 404)
+	consoleJSON(t, f, server, "PUT", enrollment, csrf, `{"enabled":true}`, 404)
+	selectConsumers(consumer.OrganizationID, f.store.SystemOrganizationID())
 	use := consoleJSON(t, f, server, "GET", preview, "", "", 200)
 	if len(use) != 6 || use["applicationId"] != sp.ID || use["ownerOrganizationId"] != sp.OrganizationID || use["use"] != "available" {
 		t.Fatal("unexpected consumer preview", use)
@@ -44,6 +53,14 @@ func TestSAMLConsumerAdminWorkflow(t *testing.T) {
 	consoleJSON(t, f, server, "PUT", enrollment, csrf, `{"enabled":false}`, 200)
 	if got := consoleJSON(t, f, server, "GET", preview, "", "", 200)["use"]; got != "withdrawn" {
 		t.Fatal(got)
+	}
+	consoleJSON(t, f, server, "PUT", enrollment, csrf, `{"enabled":true}`, 200)
+	selectConsumers()
+	consoleJSON(t, f, server, "GET", preview, "", "", 404)
+	consoleJSON(t, f, server, "PUT", enrollment, csrf, `{"enabled":true}`, 404)
+	selectConsumers(consumer.OrganizationID)
+	if got := consoleJSON(t, f, server, "GET", preview, "", "", 200)["use"]; got != "available" {
+		t.Fatal("reapproval restored enrollment", got)
 	}
 }
 
@@ -63,7 +80,7 @@ func TestSAMLConsoleManagementAndInFlightInvalidation(t *testing.T) {
 	consoleJSON(t, f, server, "GET", path, "", "", 200)
 	consoleJSON(t, f, server, "GET", foreign, "", "", 403)
 	consoleJSON(t, f, server, "GET", foreign+"/"+sp.ID, "", "", 403)
-	input := identity.SAMLServiceProviderInput{ID: sp.ID, EntityID: sp.EntityID, ACSURL: sp.ACSURL, Enabled: true, AllowUnsignedRequests: true, SigningCertificates: []string{}, Attributes: []string{}, Revision: sp.Revision}
+	input := identity.SAMLServiceProviderInput{ID: sp.ID, EntityID: sp.EntityID, ACSURL: sp.ACSURL, Enabled: true, AllowUnsignedRequests: true, SigningCertificates: []string{}, ApprovedOrganizationIDs: []string{}, Attributes: []string{}, Revision: sp.Revision}
 	body := func() string {
 		value, err := json.Marshal(input)
 		if err != nil {

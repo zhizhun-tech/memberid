@@ -35,7 +35,7 @@ func (service *Service) loginPolicy(ctx context.Context, request *authorizationR
 		if err != nil {
 			return loginPolicy{}, err
 		}
-		if !sp.Enabled || sp.Retired || sp.Revision != request.SAML.Revision {
+		if !sp.Enabled || sp.Retired || sp.LoginRevision != request.SAML.Revision {
 			return loginPolicy{}, identity.ErrIneligible
 		}
 		var activation func(context.Context, string) (string, error)
@@ -43,10 +43,10 @@ func (service *Service) loginPolicy(ctx context.Context, request *authorizationR
 			activation = func(ctx context.Context, org string) (string, error) {
 				return sp.OrganizationActivation(ctx, service.store.Database(), org)
 			}
-			if request.ProviderOrganizationID != "" {
-				if err := sp.CheckActivation(ctx, service.store.Database(), request.ProviderOrganizationID, request.EnablementID); err != nil {
-					return loginPolicy{}, err
-				}
+		}
+		if request.ProviderOrganizationID != "" {
+			if err := sp.CheckActivation(ctx, service.store.Database(), request.ProviderOrganizationID, request.EnablementID); err != nil {
+				return loginPolicy{}, err
 			}
 		}
 		return loginPolicy{activation: activation, displayName: sp.DisplayName, registration: browserauth.Policy{ID: sp.ID, OrganizationID: sp.LoginOrganizationID(), SubjectKind: "member", Preauthorized: sp.Preauthorized, ReturnURI: sp.ACSURL, IdentityInformation: strings.Join(append([]string{"persistent identifier"}, sp.Attributes...), ", ")}}, nil
@@ -132,7 +132,7 @@ func (service *Service) validateLoginPolicy(ctx context.Context, tx pgx.Tx, requ
 	if err != nil {
 		return err
 	}
-	if service.saml == nil || !sp.Enabled || sp.Retired || sp.Revision != request.SAML.Revision {
+	if service.saml == nil || !sp.Enabled || sp.Retired || sp.LoginRevision != request.SAML.Revision {
 		return identity.ErrIneligible
 	}
 	return sp.CheckActivation(ctx, tx, request.ProviderOrganizationID, request.EnablementID)

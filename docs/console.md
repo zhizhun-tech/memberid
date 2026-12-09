@@ -155,7 +155,7 @@ Add an application with its external entity ID, exact HTTPS POST ACS, request-si
 
 The allowed attributes include independent `DisplayName`, `Email`, and `OrganizationID` checkboxes. `OrganizationID` releases the signed-in Member's organization ID and defaults to off. Email is disabled by default, comes only from the managed Member record, and is omitted when unset. Allowing it does not assert mailbox ownership.
 
-Select **开放跨组织使用** and save to publish a SAML application. Its detail view provides a share link. Consumer administrators can confirm enrollment and withdrawal under **本组织使用**. Returning to owner-only removes all external enrollments. The application controls its existing sessions.
+Under **使用范围**, choose **仅归属组织**, **指定组织** or **所有组织**. For **指定组织**, enter one permanent organization ID per line. Remove a line to revoke approval. Saving removes enrollments outside the new scope. Leaving **指定组织** clears the list. Review the warning before saving. Shared applications show their link in the detail view. Eligible consumer administrators can enable or withdraw under **本组织使用**. A removed organization must enable the application again after reapproval. See [sharing a registration](saml.md#sharing-a-registration) for effects on pending sign-ins and existing sessions.
 
 Edit an application's enabled state to disable it reversibly. The detail dialog offers permanent retirement with a separate confirmation and a reversible disable alternative. Retirement preserves the entity ID and NameID mappings, cannot be undone, and does not sign out existing downstream sessions. Retired applications remain inspectable. A concurrent update returns a conflict without overwriting the other administrator's work; refresh and inspect before saving again. An uncertain response is not retried automatically.
 
@@ -227,7 +227,7 @@ targets. Explicit console logout returns to `/`.
 
 Build with `sh scripts/check.sh` or `sh scripts/package.sh VERSION NEW_OUTPUT_DIRECTORY`. Both build the locked frontend before embedding it in Go. Node/npm are build dependencies; the resulting executable needs neither at runtime.
 
-Initialize a protected installation and a new database as described in [operator setup](operations.md). Fresh installations use schema version **48**. Existing schema 26–47 databases use the [explicit forward upgrade](database-upgrades.md); startup never migrates or erases data. Start the OIDC process before starting the console so its discovery and keys are reachable.
+Initialize a protected installation and a new database as described in [operator setup](operations.md). Fresh installations use schema version **49**. Existing schema 26–48 databases use the [explicit forward upgrade](database-upgrades.md); startup never migrates or erases data. Start the OIDC process before starting the console so its discovery and keys are reachable.
 
 Register a dedicated confidential Member client with no organization restriction:
 

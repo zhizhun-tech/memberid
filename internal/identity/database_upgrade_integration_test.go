@@ -490,6 +490,73 @@ func TestSchema45UpgradePreservesDingTalkSource(t *testing.T) {
 	}
 }
 
+func TestSchema48UpgradePreservesSAMLSharing(t *testing.T) {
+	ctx, dsn := t.Context(), baselineDatabase(t)
+	source := recoveryConnection(t, dsn)
+	prepared, err := syntheticBackup(ctx, "", 26)
+	if err != nil {
+		t.Fatal(err)
+	}
+	consumer, err := NewID(OrganizationKind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	member, err := NewID(MemberKind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var activation string
+	if err := pgx.BeginFunc(ctx, source, func(tx pgx.Tx) error {
+		if err := applyDatabaseMigrations(ctx, tx, 26, 48, prepared); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO organizations(id,name) VALUES($1,'Consumer')", consumer); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,'Member')", member, consumer); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,data)
+			SELECT id,'urn:example:'||id,system_organization_id(),7,
+			  jsonb_build_object('id',id,'organizationId',system_organization_id(),'enabled',true,'published',id='shared')
+			FROM (VALUES ('single'),('shared')) AS registrations(id)`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO saml_name_ids(service_provider_id,member_id,value) VALUES('shared',$1,'stable-subject')", member); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, "INSERT INTO saml_application_enablements(service_provider_id,organization_id) VALUES('shared',$1) RETURNING activation_id::text", consumer).Scan(&activation)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	source.Close(ctx)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	for id, mode := range map[string]string{"single": SAMLOwnerOnly, "shared": SAMLOpen} {
+		sp, err := store.SAMLServiceProvider(ctx, id)
+		if err != nil || sp.EnrollmentMode != mode || sp.LoginRevision != 7 || sp.Revision != 7 || len(sp.ApprovedOrganizationIDs) != 0 {
+			t.Fatal(sp, err)
+		}
+		if mode == SAMLOpen {
+			if err := sp.CheckActivation(ctx, store.pool, consumer, activation); err != nil {
+				t.Fatal(err)
+			}
+		} else if _, err := sp.OrganizationActivation(ctx, store.pool, consumer); !errors.Is(err, ErrIneligible) {
+			t.Fatal(err)
+		}
+	}
+	var value string
+	if err := store.pool.QueryRow(ctx, "SELECT value FROM saml_name_ids WHERE service_provider_id='shared' AND member_id=$1", member).Scan(&value); err != nil || value != "stable-subject" {
+		t.Fatal(value, err)
+	}
+}
+
 func TestSchema47UpgradePreservesMemberLogin(t *testing.T) {
 	ctx := t.Context()
 	dsn := baselineDatabase(t)
