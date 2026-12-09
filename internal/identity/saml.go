@@ -291,7 +291,8 @@ func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Pri
 // Retired registrations retain their mappings permanently.
 func SAMLNameID(ctx context.Context, tx pgx.Tx, sp SAMLServiceProvider, organizationID, memberID string, allowCreate bool) (string, error) {
 	var value string
-	err := tx.QueryRow(ctx, "SELECT value FROM saml_name_ids WHERE service_provider_id=$1 AND member_id=$2", sp.ID, memberID).Scan(&value)
+	err := tx.QueryRow(ctx, `SELECT n.value FROM saml_name_ids n JOIN members m ON m.id=n.member_id
+ WHERE n.service_provider_id=$1 AND m.id=$2 AND m.organization_id=$3`, sp.ID, memberID, organizationID).Scan(&value)
 	if err == nil {
 		return value, nil
 	}
@@ -301,10 +302,14 @@ func SAMLNameID(ctx context.Context, tx pgx.Tx, sp SAMLServiceProvider, organiza
 	if !allowCreate {
 		return "", ErrNotFound
 	}
-	value = rand.Text()
-	err = tx.QueryRow(ctx, `INSERT INTO saml_name_ids(service_provider_id,member_id,value)
- SELECT $1,id,$3 FROM members WHERE id=$2 AND organization_id=$4
- ON CONFLICT(service_provider_id,member_id) DO UPDATE SET value=saml_name_ids.value RETURNING value`, sp.ID, memberID, value, organizationID).Scan(&value)
+	return insertGeneratedNameID(ctx, tx, sp.ID, organizationID, memberID, "protocol")
+}
+
+func insertGeneratedNameID(ctx context.Context, tx pgx.Tx, serviceProviderID, organizationID, memberID, actor string) (string, error) {
+	var value string
+	err := tx.QueryRow(ctx, `INSERT INTO saml_name_ids(service_provider_id,member_id,value,created_by)
+ SELECT $1,id,$3,$5 FROM members WHERE id=$2 AND organization_id=$4
+ ON CONFLICT(service_provider_id,member_id) DO UPDATE SET value=saml_name_ids.value RETURNING value`, serviceProviderID, memberID, rand.Text(), organizationID, actor).Scan(&value)
 	return value, storageError(err)
 }
 

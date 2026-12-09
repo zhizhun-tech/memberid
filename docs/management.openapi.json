@@ -336,6 +336,126 @@
         }
       }
     },
+    "/api/organizations/{organizationId}/saml-application-uses/{serviceProviderId}/name-ids/{memberId}": {
+      "parameters": [
+        {
+          "name": "organizationId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OrganizationID"
+          }
+        },
+        {
+          "name": "serviceProviderId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+          }
+        },
+        {
+          "name": "memberId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/MemberID"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "inspectEnrolledSAMLNameID",
+        "summary": "Inspect one local Member without creating a reservation",
+        "description": "Requires a signed-in Member administrator authorized for the enrolled consumer. The application must be enabled. Application identities are excluded.",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "nameIdFormat",
+                    "value",
+                    "displayName"
+                  ],
+                  "properties": {
+                    "nameIdFormat": {
+                      "type": "string",
+                      "enum": [
+                        "persistent",
+                        "unspecified"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "description": "Empty when no NameID has been allocated."
+                    },
+                    "displayName": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "allocateEnrolledSAMLNameID",
+        "summary": "Reserve or reuse a generated NameID for one eligible local Member",
+        "description": "Requires a signed-in Member administrator authorized for the enrolled consumer. The application must be enabled. Application identities are excluded.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "nameIdFormat",
+                    "value"
+                  ],
+                  "properties": {
+                    "nameIdFormat": {
+                      "type": "string",
+                      "enum": [
+                        "persistent",
+                        "unspecified"
+                      ]
+                    },
+                    "value": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/v1/organizations": {
       "get": {
         "operationId": "listOrganizations",

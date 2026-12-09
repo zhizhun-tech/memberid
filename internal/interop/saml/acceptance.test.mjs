@@ -1589,15 +1589,36 @@ test(
             assert.equal(profile.username, expectedUsername);
             return profile.nameID;
           }
-          return { id: org.id, use, signIn };
+          const nameID = (action) =>
+            JSON.parse(
+              cli(
+                "saml", "nameid", action, "--directory", installation,
+                "--organization", org.id, "--sp", sharedSP.id, "--member", actor.id,
+              ),
+            );
+          return { id: org.id, use, signIn, nameID };
         }
         const b = organizationLogin("Subscriber B", "subscriber-b"),
           c = organizationLogin("Subscriber C");
         configure({ enrollmentMode: "open", attributes: ["OrganizationID"] });
         b.use(true);
         c.use(true);
-        const subjectB = await b.signIn(),
-          subjectC = await c.signIn();
+        assert.throws(() => b.nameID("inspect"));
+        const reserved = b.nameID("allocate");
+        assert.equal(reserved.ownerOrganizationId, sharedSP.organizationId);
+        assert.equal(reserved.organizationId, b.id);
+        assert.equal(reserved.createdBy, "installation-operator");
+        assert.deepEqual(b.nameID("allocate"), reserved);
+        const subjectB = reserved.value;
+        consumer = createConsumer({ ...consumerOptions, allowCreate: false });
+        try {
+          assert.equal(await b.signIn(), subjectB);
+        } finally {
+          consumer = createConsumer(consumerOptions);
+        }
+        const subjectC = await c.signIn();
+        assert.equal(c.nameID("inspect").value, subjectC);
+        assert.equal(c.nameID("inspect").createdBy, "protocol");
         assert.notEqual(subjectB, subjectC);
         const both = { [b.id]: "{username}", [c.id]: "partner-{username}" };
         configure({ usernameTemplates: both });
@@ -1606,7 +1627,10 @@ test(
         configure({ usernameTemplates: { ...both, [c.id]: "{username}" } });
         assert.equal(await c.signIn(undefined, false, "shared-member"), subjectC);
         b.use(false);
+        assert.deepEqual(b.nameID("inspect"), reserved);
+        assert.throws(() => b.nameID("allocate"));
         b.use(true);
+        assert.deepEqual(b.nameID("allocate"), reserved);
         assert.equal(await b.signIn(), subjectB);
         configure({ usernameTemplates: { [b.id]: "{username}" } });
         const select = (...ids) =>
