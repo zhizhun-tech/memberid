@@ -28,6 +28,13 @@ The repository is being bootstrapped. These guidelines define intended implement
 - Do not require a shared browser origin or application-specific behavior for protocol interoperability. Browser and backend clients must follow their documented security model, including appropriate credential storage, cookie protection, and CSRF defenses.
 - Treat compatibility with an unmodified GitLab OIDC client as an acceptance target. Do not claim OIDC certification or complete conformance from a successful integration alone.
 
+## Security and Responsible Development
+
+- Follow applicable usage policies and safety requirements. Respect safety interventions and never try to bypass them.
+- Keep security work within the authorized scope of defensive development, code review, remediation, and regression testing. Never expand routine development into offensive testing or exploit development on your own.
+- Use isolated environments and synthetic data. Verify both that unauthorized operations fail and that authorized workflows still succeed. Obtain explicit authorization before accessing production environments or real user data.
+- Report new security issues with their impact, available evidence, and recommended remediation. Distinguish confirmed behavior from suspected risks and redact sensitive evidence.
+
 ## Project Structure, Build, and Run
 
 - Before changing code, read applicable directory instructions and relevant documentation. Inspect the actual implementation, dependency manifests, lockfiles, scripts, and runtime requirements rather than assuming a stack or layout.
@@ -45,7 +52,7 @@ The repository is being bootstrapped. These guidelines define intended implement
 
 ## Coding Style and Documentation
 
-- Write documentation, code comments, commit messages, issue titles and bodies, and pull request text in English. Localized UI and explicitly localized documentation use their target language.
+- Use English for documentation, code comments, commits, and all repository collaboration. This includes issue, work item, and PR titles, descriptions, discussions, reviews, inline comments, and replies. Localized UI and explicitly localized documentation use their target language.
 - Follow the conventions and formatters of each language and package. Prefer clear domain names such as `organization` over project-defined abbreviations.
 - In Go, use `ID` for identifier initialisms, such as `OrganizationID`, and `id` for a standalone unexported identifier. Use explicit JSON tags for API names.
 - Use lowerCamelCase for project-defined HTTP/JSON fields, with `Id` suffixes such as `organizationId` and `memberId`. Preserve names required by OIDC, OAuth, and other external protocols, including `client_id`, `redirect_uri`, and `refresh_token`.
@@ -63,6 +70,7 @@ The repository is being bootstrapped. These guidelines define intended implement
 - Schema 26 is the first supported database upgrade baseline. Persisted schema changes from this baseline require explicit versioned forward migrations, populated-installation upgrade acceptance, and a tested recovery procedure. Do not add reverse migrations or promise support for earlier demo schemas. Normal service startup must remain non-destructive; neither an upgrade nor recovery authorizes deleting or replacing existing user data. Changes unrelated to persistence do not require repeating upgrade rehearsals without a relevant regression risk.
 - Recovery supports only the backed-up version. Restore its database, configuration, and keys together and verify the restored installation with the executable from that deployment. Any later upgrade is a separate, explicit forward migration. See the [recovery procedure](docs/database-upgrades.md#recover-an-unusable-deployment).
 - Deploy each feature in its own temporary local environment for validation. Use a free HTTPS port from 19001 through 19009, distinct hostnames, and an isolated database. When the work is complete, remove the temporary environment and its data. Port 19000 is reserved for the persistent local development preview. Update the preview version only when explicitly requested by a human.
+- Local tooling must automatically allocate and register temporary instances across worktrees and support safe cleanup after checkout removal. Follow the [instance ownership rules and current manual procedure](docs/local-development.md#temporary-feature-deployments).
 - Prioritize implemented business behavior and focused automated checks. Use actual-browser inspection for a concrete UI or browser-specific uncertainty, not as a mandatory gate for every change. Do not repeat passed acceptance without a relevant change, failed assertion, or unresolved gap.
 - For local TLS, trust, or renewal changes, follow the [local TLS and CA workflow](docs/local-development.md#local-tls-and-ca-changes) and verify trust in the affected browser.
 - Test meaningful behavior and security regressions, not implementation details or coverage counts. Reuse existing helpers before adding new test infrastructure.
@@ -94,12 +102,12 @@ The repository is being bootstrapped. These guidelines define intended implement
 - For an unusually large PR, explain why its changes form one coherent outcome, why further splitting is not reasonable, and provide validation evidence covering the affected components and their interactions.
 - The first commit on the empty default branch requires explicit authorization. After bootstrap, integrate changes into `main` through PRs. Do not push directly or force-push to `main`.
 - Merge pull requests using squash merge. The PR merge operation must not create a merge commit; merge commits already present in the source branch are allowed.
-- Branches other than `main` may contain merge commits and may be rebased or force-pushed when needed. For example, merge `main` into a feature branch or rebase that branch onto `main` while retaining the existing PR. Use `--force-with-lease` for history updates and preserve other contributors' work.
+- Local, unpublished work may be rebased. Once a branch has been pushed, synchronize it with `main` only by merging `main` into that branch. Never rebase a published branch for synchronization. For a separately necessary history correction, preserve other contributors' work and use `--force-with-lease`.
 - Require the lightweight PR and repository security checks. Run the full suite nightly and bind full release validation to the selected commit and immutable image digest before publication. See [CI procedures](CONTRIBUTING.md#pull-requests).
 - Keep required CI checks enabled, but disable GitHub's "Require branches to be up to date before merging" requirement. A PR branch does not need updating solely because `main` advanced. Resolve conflicts or incompatible changes in the existing PR when needed; do not recreate it just to follow newer `main` commits.
 - Use descriptive purpose-based branch names such as `feat/oidc-discovery` or `fix/refresh-token-replay`. Do not use agent-branded prefixes such as `codex/`, `claude/`, `copilot/`, or `cursor/`, or include agent credits elsewhere in branch names.
 - Preserve the configured human Git identity. Verify author and committer identities before committing and the submitting account before opening a PR.
-- Review the complete staged diff and proposed commit message. Run `git diff --check`, `git diff --cached --check`, relevant validation, and a staged Gitleaks secret scan before committing. Do not bypass hooks or weaken checks to make a change pass.
+- Review the complete staged diff and proposed commit message. Run `git diff --check`, `git diff --cached --check`, relevant validation, and a successful Gitleaks scan of the exact staged changes for every commit. Repeat the scan after any index change. If Gitleaks is unavailable, the scan is incomplete, or it reports a finding, stop the commit and report the reason. Installing Gitleaks requires separate explicit authorization. Never bypass hooks or weaken checks.
 - When versioned hooks exist under `.githooks/`, enable them with `git config --local core.hooksPath .githooks`. Verify that the directory and hooks exist first; until then, run the required checks explicitly.
 - Describe the concrete problem, resulting behavior, and validation in each PR. Include relevant UI evidence where useful and identify any unperformed checks. Merge only within the authorized scope after required checks pass and blocking findings are resolved.
 - Treat releases, package or image publication, deployment, and shared-environment changes as separate operations that require authorization within the task scope.
@@ -113,13 +121,14 @@ The repository is being bootstrapped. These guidelines define intended implement
 - Review the actual versions and license files of direct and transitive dependencies, copied code, assets, generators, and bundled material before adoption or updates. Include browser-delivered, build, development, test, and distributed binary or image contents in the review.
 - Prefer the latest suitable upstream-supported LTS release, or the latest stable release when no LTS exists. Verify support status and compatibility, and document any constraint requiring an older supported version.
 - Record dependency versions, licenses, attribution requirements, and distribution constraints in `docs/third-party-components.md` when introducing third-party components. Preserve required notices and keep the resolved inventory current.
+- Require [automated inventory checks](CONTRIBUTING.md#licensing) for resolved Go and npm dependencies and distribution notices. Review the actual license terms and distribution obligations separately.
 - Do not incorporate material with missing, unclear, or incompatible license terms. Do not introduce disclosure obligations, commercial-use restrictions, or redistribution constraints without an explicit project licensing decision.
 - MemberID's project license has not been selected. Public repository visibility does not settle that decision. Do not add a project license file, declare a project license in metadata, or describe a release as licensed open source until the owner selects the license.
 
 ## Coding Agent Attribution
 
-- Never credit coding agents, tools, vendors, or models as authors or contributors in commits, PRs, generated notices, badges, hidden comments, or session links. Ordinary factual references to a product being integrated are allowed.
-- Never use agent identities as Git authors, committers, or PR authors. Preserve legitimate human authorship.
-- The attribution ban applies regardless of capitalization, formatting, or trailer name, including agent credits in `Co-Authored-By`, `Assisted-by`, `Generated-by`, `Signed-off-by`, or `Reviewed-by`.
-- Disable automatic attribution where supported. Inspect effective settings, branch names, Git identities, the full commit message, and raw PR text before publication.
+- Never credit a coding agent, model, tool, or vendor for authorship, assistance, review, or sign-off. This covers every part of branch names, commit subjects, bodies and trailers (including merge and squash messages), issues, PRs, reviews, inline comments, replies, files, generated notices, badges, hidden markup, session links or IDs, and other metadata. Factual references to products being integrated or documented are allowed.
+- Preserve legitimate human authorship. Never use agent identities, bot accounts acting for agents, or agent aliases as authors, committers, submitters, reviewers, or commenters. Never invent a human identity or claim someone else's review or sign-off.
+- The ban applies regardless of capitalization, formatting, or trailer name, including agent credits in `Co-Authored-By`, `Assisted-by`, `Generated-by`, `Signed-off-by`, or `Reviewed-by`.
+- Disable automatic attribution wherever supported. Before creating a branch or commit, check effective settings, the proposed branch name, Git identities, and the complete message as applicable. Before posting or editing content, verify the submitting account and inspect the raw text, including template footers and hidden markup.
 - If a tool or enforced setting cannot comply, stop before creating the affected Git object or publishing the affected content and report the blocker. Never bypass security controls or accept prohibited attribution.

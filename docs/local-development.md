@@ -66,7 +66,17 @@ When changing the port of an existing installation, set `MEMBERID_LOCAL_HTTPS_PO
 
 ## Temporary feature deployments
 
-Deploy each feature in an isolated local environment for validation. From the feature checkout root, choose an unused environment name and a free HTTPS port from 19001 through 19009:
+### Instance ownership
+
+Each feature worktree owns one isolated temporary instance. Reserve port 19000 for the persistent preview. Only an explicit human request authorizes updating that preview.
+
+Local tooling must automatically allocate a distinct name and HTTPS port from 19001 through 19009. Check both listeners and reservations, serialize concurrent allocations, reuse a worktree's assignment, and stop on exhaustion. A stopped instance retains its reservation until cleanup completes.
+
+Keep a per-developer registry outside the checkout so instances can be listed and retired after a worktree disappears. Record the worktree, name, port, Compose project, owned resources, and cleanup status. Keep credentials and keys out of the registry. Preview the exact resources before cleanup, verify ownership, and allow interrupted cleanup to resume. Preserve the shared CA, persistent preview, and other worktrees' resources.
+
+### Current manual procedure
+
+Automatic allocation and registration are pending implementation. Check other worktrees' `.local/compose/compose.env` files, Compose projects, and listening ports for conflicts. Run setup from the feature checkout root with the selected name and free port. This example uses `review` on port 19001.
 
 ```sh
 sh dev/setup.sh --name review --port 19001
@@ -75,9 +85,9 @@ dc up -d --wait
 
 This prints the two URLs and configures `https://auth-review.memberid.localhost:19001` as the OIDC issuer and `https://admin-review.memberid.localhost:19001` as the console origin. Use those addresses for that checkout's sign-in, callbacks, and HTTPS checks. Names can contain lowercase ASCII letters, digits, and internal hyphens, up to 57 characters. Choose a free port and a distinct name for every concurrently running environment. The separate hostnames keep the browser's authentication cookies isolated.
 
-Each setup has a separate Compose project, PostgreSQL volume, installation directory, and server key. The environments share the developer's CA. Configure a development provider and administrator for the fixture, and run `dc` from the checkout you want to operate.
+Each setup has a separate Compose project, PostgreSQL volume, installation directory, and server key. The environments share the developer's CA. Record the assignment and generated project name locally outside the checkout. Configure a development provider and administrator for the fixture, and run `dc` from the checkout you want to operate.
 
-When feature work is complete, run these commands from its checkout to remove the temporary containers, networks, database volume, and local image:
+When feature work is complete, compare the checkout's project and port with your record. Inspect the project's containers, networks, database volume, and image. If ownership is uncertain, stop and resolve the discrepancy. Run these commands from the owning checkout:
 
 ```sh
 project=$(sed -n 's/^MEMBERID_LOCAL_PROJECT=//p' .local/compose/compose.env)
@@ -85,7 +95,7 @@ dc --profile integration down --volumes --remove-orphans
 docker image rm "memberid:$project"
 ```
 
-Delete that checkout's `.local/compose/` directory, including its generated credentials and server key. Confirm its HTTPS port is no longer listening. Keep the shared CA and its trust entry for the other environments. If the fixture used a separate root from an older setup, remove that fixture's specific trust entry.
+Delete that checkout's `.local/compose/` directory, including its generated credentials and server key. Confirm its HTTPS port is no longer listening. Keep the shared CA and its trust entry for the other environments. If the fixture used a separate root from an older setup, remove that fixture's specific trust entry. Mark the assignment free after verifying cleanup and before removing the worktree.
 
 ## Local TLS and CA changes
 
