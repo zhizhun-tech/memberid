@@ -6,19 +6,21 @@ Schema 26 is the first supported baseline. Upgrades are explicit operator operat
 
 Stable release `0.5.0` uses schema 51. MemberID supports forward upgrades from **every schema from 26 through 51**, including intermediate versions, and from every subsequent frozen schema. This includes schemas first shipped in a Beta or RC, even if the series never reaches a stable release. Preserve the schema 26 fixture, the ordered steps through 51, and their checksums. An older installation follows all outstanding steps in order up to the selected target.
 
-Track three values independently. The executable's `SchemaVersion` declares its target. Every non-Alpha release freezes the definition and migration history it ships. Each database records its applied version in `memberid_schema` only when initialization or upgrade commits successfully. A tag, image rollout, or failed service check cannot change that record.
+Track three values independently. The executable's `SchemaVersion` declares its target. A numbered service release other than Alpha freezes the definition and migration history it ships. Each database records its applied version in `memberid_schema` only when initialization or upgrade commits successfully. A tag, image rollout, or failed service check cannot change that record.
 
 ### When a schema freezes
 
-1. Start at the latest frozen schema `N`. Any release can reuse it for service-only changes. The first change requiring DDL or a stored-data transformation opens one logical `N → N+1` migration. Define its starting state, ordered operations, and verifiable end state. Keep the fresh-install definition equivalent to the upgraded result.
-2. **Only Alpha releases leave a pending step open.** During development, subsequent PRs, snapshots, and Alphas may refine that step under the same target number. Preserve every issued build and its checksums. If all pending changes are withdrawn before the step freezes, a newly validated build may target `N` again.
-3. **Every Beta, RC, stable, or other non-Alpha release freezes the exact definition, migration steps, and checksums it ships.** Any of these releases may introduce a new schema. Publication makes that schema a supported upgrade source even if deployment fails or the release is superseded.
+1. Start at the latest frozen schema `N`. Any release can reuse it for service-only changes. The first change requiring DDL or a stored-data transformation opens one logical `N → N+1` migration. The source may target `N+1` immediately, even in a commit with no service version. Define the starting state, ordered operations, and verifiable end state. Keep the fresh-install definition equivalent to the upgraded result.
+2. **Unversioned commits and Alpha releases follow the same schema rules.** Committing, merging a PR, publishing a SHA snapshot, or issuing an Alpha never increments or freezes a schema by itself. Keep refining the pending step under the same number. Preserve every issued build and its checksums. If all pending changes are withdrawn before the step freezes, a newly validated build may target `N` again.
+3. **Only publication of a numbered service release other than Alpha freezes the schema.** This includes every Beta, RC, and stable release. Freeze the exact definition, migration steps, and checksums the release ships. Publication makes that schema a supported upgrade source even if deployment fails or the release is superseded.
 4. Once `N+1` is frozen, the next change requiring an upgrade opens `N+1 → N+2`. This also applies to fixes to frozen migrations and to later Alphas. When a stabilization branch ships first, carry its frozen step back to `main` and move any remaining database changes to the next step.
 
 For example, one service version could go through the following sequence.
 
-| Release | Database change | Result |
+| Development or release event | Database change | Result |
 | --- | --- | --- |
+| Unversioned commit | Add a table | Set `SchemaVersion` to 52 and open `51 → 52`. |
+| Further commits, PR merges, and SHA snapshots | Revise the table | Keep target 52 and edit the same pending step. |
 | Alpha 1 and Alpha 2 | Refine the same migration | `51 → 52` remains pending. |
 | Beta 1 | Publish the reviewed migration | Freeze `51 → 52` and support upgrades from 52. |
 | Beta 2 | Add a column | Freeze `52 → 53`. |

@@ -38,7 +38,9 @@ Apply the [schema version policy](database-upgrades.md#schema-version-policy) to
 
 Before publication, compare the selected build with the latest frozen schema and its migration history. Keep checksum evidence with the operator record. The release workflow reads the numeric target from source and offers `rc`, `stable`, and `promote`.
 
-Alpha is the only release stage that leaves a pending migration open. Beta, RC, stable, and all other non-Alpha releases may introduce a new schema and freeze it on publication. After an RC ships, a subsequent RC requiring a database change must supply a new forward step. A service-only RC can reuse the frozen schema. Promoting an RC carries its exact schema and checksums into the stable release.
+Unversioned commits and Alpha releases follow the same schema rules. Both leave a pending migration open under its current target number, as do PR merges and `sha-<commit>` images. Only publication of a numbered service release other than Alpha freezes the schema. If the same commit later ships as a Beta, RC, or stable release, the freeze takes effect at that publication.
+
+After an RC ships, a subsequent RC requiring a database change must supply a new forward step. A service-only RC can reuse the frozen schema. Promoting an RC carries its exact schema and checksums into the stable release.
 
 Run the workflow again with the same selection. Enter the exact proposed version in **confirm_version**. In **staging_build**, enter the full commit SHA, an `@` and the full `sha256:` digest from the passing operator record, without spaces. This is the maintainer's confirmation that staging passed. The workflow compares both identifiers with the selected build. It cannot verify the private test results or deploy to staging.
 
