@@ -4,13 +4,15 @@
 
 Use Git, Go 1.27.4, Node.js 26.13.1 LTS with npm 11.20.0, a POSIX shell, and Gitleaks 8.x (8.30.1 or newer). On Windows, Git Bash provides the shell. Reuse matching system or user installations and keep new toolchains outside temporary directories. If only Go is missing or mismatched, run `mise install go` from the repository root when mise is available. For Node.js, use `mise install node` in the same way. Each command installs only the named runtime at the version in `.mise.toml`. The frontend lockfile is `web/package-lock.json`.
 
-From the repository root, enable the versioned hooks:
+From the repository root, inspect the existing hooks configuration and verify that `.githooks/pre-commit`, `commit-msg`, and `pre-push` exist before enabling them.
 
 ```sh
 git config --local core.hooksPath .githooks
 ```
 
-Inspect any existing hooks configuration before changing it. The hooks require Gitleaks on Git's PATH and reject whitespace errors, detected secrets, and known coding-agent attribution patterns. The hooks leave staged content unchanged. Never bypass them with `--no-verify`.
+The hooks require Gitleaks on Git's PATH and reject whitespace errors, detected secrets, and known coding-agent attribution patterns. Never bypass them with `--no-verify`. Review identities, messages, and raw collaboration text against the [attribution rules](AGENTS.md#coding-agent-attribution) even when automated checks pass.
+
+Every commit requires a successful scan of exactly what is staged. If the versioned pre-commit hook is unavailable, run `git diff --cached --check` and `gitleaks git --pre-commit --staged --redact` directly. Repeat the checks whenever the staged content changes. If Gitleaks is missing, fails to finish, or reports a finding, stop before committing and report the reason with secrets redacted. Obtain explicit installation approval separately from permission to commit.
 
 Review each fixture exception. For a confirmed false positive, add the finding's fingerprint to `.gitleaksignore` or limit a `.gitleaks.toml` allowlist entry to that specific finding. Include the following section when creating `.gitleaks.toml` to keep the built-in rules active.
 
@@ -58,7 +60,9 @@ Merge pull requests using squash merge. The PR merge operation must not create a
 
 Use an English Conventional Commit PR title. Configure the repository squash title as `PR_TITLE` and preserve it when merging. Release calculations use the final first-parent commit subjects. See the [title rules and manual release procedure](docs/releases.md).
 
-Direct pushes and force pushes to `main` are prohibited. Other branches may be merged, rebased, or force-pushed when needed. Update an existing PR by merging `main` into its branch or rebasing that branch. Push normally after a merge; after a rebase, use `git push --force-with-lease origin BRANCH` with the actual non-`main` branch name. A rejected lease means the remote branch changed; inspect and preserve that work before retrying.
+Use English throughout issues, work items, PRs, reviews, inline comments, and replies. Follow the [security and responsible development rules](AGENTS.md#security-and-responsible-development) when investigating or reporting a finding.
+
+Direct pushes and force pushes to `main` are prohibited. You may rebase local work before its first push. When a published branch needs changes from `main`, run `git fetch origin` and `git merge origin/main` on the feature branch. Resolve conflicts there, validate, and push normally to the existing PR. Rebasing to synchronize a published branch is prohibited. Reserve `git push --force-with-lease` for a separate, necessary history correction on a non-`main` branch. Inspect and preserve remote work before retrying a rejected lease.
 
 Require the two GitHub Actions checks `Repository security` and `PR checks` for merges to `main`. Keep "Require branches to be up to date before merging" disabled and the PR branch-update option enabled. A newer `main` commit alone does not require updating or replacing the PR. Resolve merge conflicts or incompatible changes in the existing PR, and wait for required checks on its latest revision before squash merging.
 
@@ -71,6 +75,10 @@ Before committing, inspect the full staged diff and verify the configured human 
 ## Licensing
 
 The project license remains undecided. Review exact dependency and bundled-material licenses before adoption, record the outcome in [the component inventory](docs/third-party-components.md), and retain required notices.
+
+For changes to dependencies, inventories, or packaging, CI must compare resolved Go modules and both npm lockfiles (`web` and `internal/interop/saml`) with their reviewed inventories, including transitive and optional packages. It must flag missing, stale, or unreviewed entries and verify that distributions carry the required license and notice files. Review license terms and the intended use of each component manually.
+
+These automated comparisons are pending implementation. Until available, perform the affected comparisons during review and record the results in the PR. For Go, use the resolved module graph and the modules linked into the distribution. For npm, include nested versions and packages for other platforms in each lockfile.
 
 ## PostgreSQL integration tests
 
