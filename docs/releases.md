@@ -27,7 +27,7 @@ For example, after `1.4.2`, a fix gives `1.4.3-rc.1`. A further compatible fix g
 
 Every version tag requires a passing staging result for the **exact commit and image digest** in the preview. This includes RCs, direct stable releases and RC promotions. A push CI snapshot can be tested before it has a version tag.
 
-Apply the [schema version policy](database-upgrades.md#schema-version-policy) to each selected build. Keep the target schema and SHA-256 checksums of the fresh-install definition and each migration's executed SQL with the build evidence. Preserve each snapshot or RC used for acceptance by commit and digest. A revised pending migration requires a new build and fresh acceptance, even when the target number matches an earlier candidate.
+Apply the [schema version policy](database-upgrades.md#schema-version-policy) to each selected build. Keep the target schema and SHA-256 checksums of the fresh-install definition and each migration's executed SQL with the build evidence. Identify each accepted build by commit and digest. Revising a pending migration after a development snapshot or Alpha requires a new build and fresh acceptance.
 
 1. Have an authorized operator deploy the selected image by digest to staging using the installation's own tooling. Verify the running auth and console images and the database schema. For a schema change, follow the [upgrade and recovery procedure](database-upgrades.md).
 2. Check HTTPS discovery against the expected issuer and complete a fresh console sign-in. Verify the authenticated session and exercise the flows affected by the changes, including relevant external integrations.
@@ -36,7 +36,9 @@ Apply the [schema version policy](database-upgrades.md#schema-version-policy) to
 
 ## Confirm and publish
 
-Before publishing a stable release directly or promoting an RC, verify the selected build against the last stable schema and its frozen history. Stable publication freezes the exact definition and any new step in that build. RC publication preserves that candidate's checksums while allowing a later candidate to revise the pending step. Keep the checksum evidence with the operator record. The release workflow reads the numeric target from source.
+Before publication, compare the selected build with the latest frozen schema and its migration history. Keep checksum evidence with the operator record. The release workflow reads the numeric target from source and offers `rc`, `stable`, and `promote`.
+
+Alpha is the only release stage that leaves a pending migration open. Beta, RC, stable, and all other non-Alpha releases may introduce a new schema and freeze it on publication. After an RC ships, a subsequent RC requiring a database change must supply a new forward step. A service-only RC can reuse the frozen schema. Promoting an RC carries its exact schema and checksums into the stable release.
 
 Run the workflow again with the same selection. Enter the exact proposed version in **confirm_version**. In **staging_build**, enter the full commit SHA, an `@` and the full `sha256:` digest from the passing operator record, without spaces. This is the maintainer's confirmation that staging passed. The workflow compares both identifiers with the selected build. It cannot verify the private test results or deploy to staging.
 
