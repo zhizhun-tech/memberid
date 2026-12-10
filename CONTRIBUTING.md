@@ -42,9 +42,15 @@ For a focused frontend change, run `npm --prefix web ci`, `npm --prefix web run 
 
 The executable can serve process health alone or the configured [OIDC provider](docs/oidc.md), with an optional native [SAML IdP](docs/saml.md) sharing its browser authentication flow; operator commands and the separate [management process](docs/management-api.md) manage stored organizations, Members, and explicit factor bindings. See [the implementation plan](docs/implementation-plan.md) for the remaining identity and OIDC work.
 
-Select focused checks for the affected behavior and preserve the required PR CI checks. Schema 26 is the first supported upgrade baseline. Persisted schema changes must include a versioned forward migration, fresh-install equivalence checks, populated upgrade acceptance and recovery rehearsal. Keep released migrations and the frozen schema 26 fixture unchanged; add new versions rather than editing an already supported migration. Changes unrelated to persistence do not require repeating upgrade acceptance without a relevant regression risk. Actual-browser inspection is targeted to UI or browser-specific uncertainty; automated real-client interoperability and interactive browser results must be reported separately. See [database upgrades and recovery](docs/database-upgrades.md).
+Select focused checks for the affected behavior and preserve the required PR CI checks. Actual-browser inspection is targeted to UI or browser-specific uncertainty. Report automated real-client interoperability and interactive browser results separately.
 
-Before merging a new schema, restore its own database backup and matching installation in isolation and run the packaged recovery SQL. The candidate executable must reject the backed-up refresh credential, require the old browser session to authenticate again and admit the same Member on a fresh sign-in.
+### Database changes
+
+Follow the [schema version policy](docs/database-upgrades.md#schema-version-policy). Keep the frozen schema 26 fixture and all steps through 51 intact. Start from the latest stable schema and check for a pending step on `main` before assigning a number. The first change requiring an upgrade opens the next step. Fold subsequent changes into that step, including changes developed concurrently. Resolve overlapping migrations in execution order and test the combined result before merging.
+
+Keep the target version, fresh installation, migration, recovery support, tests, and support matrix consistent. For each change to a pending step, verify fresh-install equivalence, upgrade with populated data from the stable baseline, and rehearse recovery. Retain coverage of all supported historical sources. Changes unrelated to persistence require another rehearsal only for a relevant regression risk.
+
+Before merging a new or revised schema, restore its own database backup and matching installation in isolation and run the packaged recovery SQL. The candidate executable must reject the backed-up refresh credential, require the old browser session to authenticate again and admit the same Member on a fresh sign-in.
 
 ## Local distributions
 

@@ -2,6 +2,33 @@
 
 Schema 26 is the first supported baseline. Upgrades are explicit operator operations during a maintenance window. Ordinary startup and `database check` never initialize, migrate, reset or downgrade a database.
 
+## Schema version policy
+
+Stable release `0.5.0` uses schema 51. MemberID supports forward upgrades from **every schema from 26 through 51**, including intermediate versions, and from each subsequent stable schema. Preserve the schema 26 fixture, the ordered steps through 51, and their checksums. An older installation follows all outstanding steps in order up to the selected target.
+
+Track three values independently. The executable's `SchemaVersion` declares its target. A stable release fixes the exact schema definition and migration history it ships. Each database records its applied version in `memberid_schema` only when initialization or upgrade commits successfully. A tag, image rollout, or failed service check cannot change that record.
+
+### One pending step per stable release cycle
+
+1. Start at the latest stable schema `N`. Any number of service releases may use it. Changing a service version or merging a PR alone never consumes a schema number.
+2. The first change requiring DDL or a stored-data transformation opens one logical `N → N+1` migration. Define its starting state, ordered operations, and verifiable end state. Revise this same step across all subsequent PRs, snapshots, and RCs until stable publication. Keep the fresh-install definition equivalent to the upgraded result.
+3. If all pending database changes are withdrawn, a newly validated build may target `N` again. Preserve each earlier build's exact contents and checksums. A build containing the pending changes must target `N+1`.
+4. Direct stable publication or RC promotion freezes the definition and checksums shipped for the new schema, even if a deployment later fails. Correct a released migration with a later forward step. When a stabilization branch ships first, carry its frozen step back to `main` and move any remaining changes to the next step.
+
+For example, after schema 51 a service-only fix can ship at 51. The first database change opens `51 → 52`. Two RCs may refine that same step. Once a stable release ships 52, the next change requiring an upgrade opens `52 → 53`.
+
+### Verifying candidate databases
+
+Use the [release and staging records](releases.md#staging-acceptance) to identify the installed and proposed builds. Compare `database_upgrades.migration_sha256` with the SHA-256 of the exact SQL each step executes. For example, the `37 → 38` step joins two embedded scripts with an additional LF byte. For a fresh installation with an empty ledger, use the installation record and the installing build's `internal/identity/schema.sql` to establish the definition for that version. The current `upgrade-plan` compares version numbers. Operators must check provenance and compatibility separately.
+
+| Observed state | Operator action |
+| --- | --- |
+| Supported source below target with matching history | Rehearse the path from the actual source version with representative synthetic records. Apply each outstanding step in order using the maintenance and backup procedure below. |
+| Equal versions and matching definitions | Verify compatibility with existing records and start the selected service without replaying SQL. |
+| Different definitions at the same number, missing or uncertain history, or source above target | Stop the rollout and preserve the database. Investigate before allowing writes. Never overwrite the ledger, replay a different script under the same number, or downgrade automatically. |
+
+Upgrades between different revisions of a pending step are optional. For a disposable test instance with a changed step, notify testers and prepare a separate database from the last stable baseline with synthetic fixtures. Apply the replacement candidate there. For retained data, preserve the original installation and require a separately verified migration or recovery plan.
+
 ## Support matrix
 
 | Source | Target | Result |
@@ -145,6 +172,7 @@ The command creates the archive while holding PostgreSQL SHARE locks over the pu
 
 ## Failure, interruption and retries
 
+- Record the database outcome and the service verification result separately. If migration commits and the service fails its smoke check, retain the committed schema and record the failed rollout. Inspect the database before retrying or recovering.
 - Preflight or backup failure commits no database changes. An incomplete recovery directory may remain for inspection; it is not a completed backup without a valid manifest. Choose a new destination on a new attempt. Never delete the source to make initialization or upgrade pass.
 - Concurrent upgrades fail promptly on the database advisory lock. No process is terminated automatically. Locks are released with the connection/transaction; there is no stale filesystem lock to remove.
 - A SQL error or interruption before commit rolls back the DDL, ledger and version together. Keep the source offline, inspect it and correct the cause before retrying.
