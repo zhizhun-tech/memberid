@@ -27,12 +27,16 @@ For example, after `1.4.2`, a fix gives `1.4.3-rc.1`. A further compatible fix g
 
 Every version tag requires a passing staging result for the **exact commit and image digest** in the preview. This includes RCs, direct stable releases and RC promotions. A push CI snapshot can be tested before it has a version tag.
 
+Apply the [schema version policy](database-upgrades.md#schema-version-policy) to each selected build. Keep the target schema and SHA-256 checksums of the fresh-install definition and each migration's executed SQL with the build evidence. Preserve each snapshot or RC used for acceptance by commit and digest. A revised pending migration requires a new build and fresh acceptance, even when the target number matches an earlier candidate.
+
 1. Have an authorized operator deploy the selected image by digest to staging using the installation's own tooling. Verify the running auth and console images and the database schema. For a schema change, follow the [upgrade and recovery procedure](database-upgrades.md).
 2. Check HTTPS discovery against the expected issuer and complete a fresh console sign-in. Verify the authenticated session and exercise the flows affected by the changes, including relevant external integrations.
-3. Keep a dated operator record of the full commit, running digest, schema, checks, results, unresolved issues and release decision. Keep installation details, credentials and personal data out of this repository and workflow inputs.
+3. Keep a dated operator record of the full commit, running digest, source and applied schemas, definition checksums, database outcome, service checks and results, unresolved issues and release decision. For an upgrade, verify the rehearsed starting state still matches the installation before deployment. Keep installation details, credentials and personal data out of this repository and workflow inputs.
 4. Stop at preview if the record is missing, any required check failed or was blocked, or the build differs. Resolve the problem and repeat the affected checks. A changed commit or digest requires fresh acceptance, including after a rebuild. A promotion may reuse a passing RC record when the commit, digest and tested conditions still match.
 
 ## Confirm and publish
+
+Before publishing a stable release directly or promoting an RC, verify the selected build against the last stable schema and its frozen history. Stable publication freezes the exact definition and any new step in that build. RC publication preserves that candidate's checksums while allowing a later candidate to revise the pending step. Keep the checksum evidence with the operator record. The release workflow reads the numeric target from source.
 
 Run the workflow again with the same selection. Enter the exact proposed version in **confirm_version**. In **staging_build**, enter the full commit SHA, an `@` and the full `sha256:` digest from the passing operator record, without spaces. This is the maintainer's confirmation that staging passed. The workflow compares both identifiers with the selected build. It cannot verify the private test results or deploy to staging.
 
