@@ -4,18 +4,27 @@ Schema 26 is the first supported baseline. Upgrades are explicit operator operat
 
 ## Schema version policy
 
-Stable release `0.5.0` uses schema 51. MemberID supports forward upgrades from **every schema from 26 through 51**, including intermediate versions, and from each subsequent stable schema. Preserve the schema 26 fixture, the ordered steps through 51, and their checksums. An older installation follows all outstanding steps in order up to the selected target.
+Stable release `0.5.0` uses schema 51. MemberID supports forward upgrades from **every schema from 26 through 51**, including intermediate versions, and from every subsequent frozen schema. This includes schemas first shipped in a Beta or RC, even if the series never reaches a stable release. Preserve the schema 26 fixture, the ordered steps through 51, and their checksums. An older installation follows all outstanding steps in order up to the selected target.
 
-Track three values independently. The executable's `SchemaVersion` declares its target. A stable release fixes the exact schema definition and migration history it ships. Each database records its applied version in `memberid_schema` only when initialization or upgrade commits successfully. A tag, image rollout, or failed service check cannot change that record.
+Track three values independently. The executable's `SchemaVersion` declares its target. Every non-Alpha release freezes the definition and migration history it ships. Each database records its applied version in `memberid_schema` only when initialization or upgrade commits successfully. A tag, image rollout, or failed service check cannot change that record.
 
-### One pending step per stable release cycle
+### When a schema freezes
 
-1. Start at the latest stable schema `N`. Any number of service releases may use it. Changing a service version or merging a PR alone never consumes a schema number.
-2. The first change requiring DDL or a stored-data transformation opens one logical `N → N+1` migration. Define its starting state, ordered operations, and verifiable end state. Revise this same step across all subsequent PRs, snapshots, and RCs until stable publication. Keep the fresh-install definition equivalent to the upgraded result.
-3. If all pending database changes are withdrawn, a newly validated build may target `N` again. Preserve each earlier build's exact contents and checksums. A build containing the pending changes must target `N+1`.
-4. Direct stable publication or RC promotion freezes the definition and checksums shipped for the new schema, even if a deployment later fails. Correct a released migration with a later forward step. When a stabilization branch ships first, carry its frozen step back to `main` and move any remaining changes to the next step.
+1. Start at the latest frozen schema `N`. Any release can reuse it for service-only changes. The first change requiring DDL or a stored-data transformation opens one logical `N → N+1` migration. Define its starting state, ordered operations, and verifiable end state. Keep the fresh-install definition equivalent to the upgraded result.
+2. **Only Alpha releases leave a pending step open.** During development, subsequent PRs, snapshots, and Alphas may refine that step under the same target number. Preserve every issued build and its checksums. If all pending changes are withdrawn before the step freezes, a newly validated build may target `N` again.
+3. **Every Beta, RC, stable, or other non-Alpha release freezes the exact definition, migration steps, and checksums it ships.** Any of these releases may introduce a new schema. Publication makes that schema a supported upgrade source even if deployment fails or the release is superseded.
+4. Once `N+1` is frozen, the next change requiring an upgrade opens `N+1 → N+2`. This also applies to fixes to frozen migrations and to later Alphas. When a stabilization branch ships first, carry its frozen step back to `main` and move any remaining database changes to the next step.
 
-For example, after schema 51 a service-only fix can ship at 51. The first database change opens `51 → 52`. Two RCs may refine that same step. Once a stable release ships 52, the next change requiring an upgrade opens `52 → 53`.
+For example, one service version could go through the following sequence.
+
+| Release | Database change | Result |
+| --- | --- | --- |
+| Alpha 1 and Alpha 2 | Refine the same migration | `51 → 52` remains pending. |
+| Beta 1 | Publish the reviewed migration | Freeze `51 → 52` and support upgrades from 52. |
+| Beta 2 | Add a column | Freeze `52 → 53`. |
+| RC 1 | Service-only fix | Reuse 53. |
+| RC 2 | Transform stored data | Freeze `53 → 54`. |
+| Stable promotion of RC 2 | Promote the same build | Reuse 54. |
 
 ### Verifying candidate databases
 
@@ -27,7 +36,7 @@ Use the [release and staging records](releases.md#staging-acceptance) to identif
 | Equal versions and matching definitions | Verify compatibility with existing records and start the selected service without replaying SQL. |
 | Different definitions at the same number, missing or uncertain history, or source above target | Stop the rollout and preserve the database. Investigate before allowing writes. Never overwrite the ledger, replay a different script under the same number, or downgrade automatically. |
 
-Upgrades between different revisions of a pending step are optional. For a disposable test instance with a changed step, notify testers and prepare a separate database from the last stable baseline with synthetic fixtures. Apply the replacement candidate there. For retained data, preserve the original installation and require a separately verified migration or recovery plan.
+Direct upgrades from a provisional Alpha or development snapshot with a superseded definition are optional. For a disposable test instance with a changed step, notify testers and prepare a separate database from the latest frozen schema with synthetic fixtures. Apply the replacement build there. For retained data, preserve the original installation and require a separately verified migration or recovery plan. Any checksum conflict involving a frozen step requires investigation before rollout.
 
 ## Support matrix
 

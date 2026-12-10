@@ -46,9 +46,11 @@ Select focused checks for the affected behavior and preserve the required PR CI 
 
 ### Database changes
 
-Follow the [schema version policy](docs/database-upgrades.md#schema-version-policy). Keep the frozen schema 26 fixture and all steps through 51 intact. Start from the latest stable schema and check for a pending step on `main` before assigning a number. The first change requiring an upgrade opens the next step. Fold subsequent changes into that step, including changes developed concurrently. Resolve overlapping migrations in execution order and test the combined result before merging.
+Follow the [schema version policy](docs/database-upgrades.md#schema-version-policy). Keep the frozen schema 26 fixture and all steps through 51 intact. Check the latest frozen schema and the pending step on `main` before assigning a number. The first change requiring an upgrade opens the next step. Fold concurrent changes into that step while it is pending and test the combined result in execution order.
 
-Keep the target version, fresh installation, migration, recovery support, tests, and support matrix consistent. For each change to a pending step, verify fresh-install equivalence, upgrade with populated data from the stable baseline, and rehearse recovery. Retain coverage of all supported historical sources. Changes unrelated to persistence require another rehearsal only for a relevant regression risk.
+Recheck the release history before merging. Only Alpha releases allow the pending step to evolve under the same number. If a Beta, RC, stable, or other non-Alpha release has shipped that step, preserve its exact contents and move any further database changes into the next forward migration. This applies even between two Betas or two RCs for the same service version.
+
+Keep the target version, fresh installation, migration, recovery support, tests, and support matrix consistent. For each change to a pending step, verify fresh-install equivalence, upgrade with populated data from the latest frozen schema, and rehearse recovery. Retain coverage of all supported historical sources, including frozen prerelease schemas. Changes unrelated to persistence require another rehearsal only for a relevant regression risk.
 
 Before merging a new or revised schema, restore its own database backup and matching installation in isolation and run the packaged recovery SQL. The candidate executable must reject the backed-up refresh credential, require the old browser session to authenticate again and admit the same Member on a fresh sign-in.
 
