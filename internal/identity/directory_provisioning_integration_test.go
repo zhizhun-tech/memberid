@@ -158,7 +158,7 @@ func TestDirectoryProvisioningDenial(t *testing.T) {
 			apps := f.service.dingTalk
 			denied := func() error { return dingtalk.ErrAuthorizationDenied }
 			var err error
-			want := ErrIneligible
+			want := dingtalk.ErrAuthorizationDenied
 			switch stage {
 			case "search":
 				f.provider.search = denied
@@ -181,7 +181,7 @@ func TestDirectoryProvisioningDenial(t *testing.T) {
 				_, err = f.provision(ctx, pick)
 			}
 			current, readErr := apps.InspectSource(ctx, f.app.OrganizationID, f.app.Namespace)
-			revoked := want == ErrIneligible
+			revoked := want == dingtalk.ErrAuthorizationDenied
 			if !errors.Is(err, want) || readErr != nil || (current.AuthorizationStatus == "revoked") != revoked {
 				t.Fatal("denial handling", err, current.AuthorizationStatus, readErr)
 			}

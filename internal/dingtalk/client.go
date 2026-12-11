@@ -19,6 +19,8 @@ var ErrUnavailable = errors.New("DingTalk provider unavailable")
 var ErrAuthorizationDenied = errors.New("DingTalk application authorization denied")
 var ErrNotMember = errors.New("DingTalk subject is not an internal employee")
 var ErrIdentityConflict = errors.New("DingTalk identity evidence conflicts")
+var ErrDirectoryPermission = errors.New("DingTalk directory permission denied")
+var ErrRateLimited = errors.New("DingTalk rate limit reached")
 
 var identifier = regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}$`)
 
@@ -62,6 +64,9 @@ func (client *Client) request(ctx context.Context, method, address string, body 
 		return ErrUnavailable
 	}
 	defer response.Body.Close()
+	if response.StatusCode == http.StatusTooManyRequests {
+		return ErrRateLimited
+	}
 	data, err = io.ReadAll(io.LimitReader(response.Body, (64<<10)+1))
 	if err != nil || len(data) > 64<<10 {
 		return ErrUnavailable
@@ -76,15 +81,28 @@ func (client *Client) request(ctx context.Context, method, address string, body 
 	if applicationToken && response.StatusCode == http.StatusBadRequest && string(envelope.Code) == `"unauthorized.client"` {
 		return ErrAuthorizationDenied
 	}
+	if !applicationToken && response.StatusCode == http.StatusForbidden && string(envelope.Code) == `"Forbidden.AccessDenied.AccessTokenPermissionDenied"` {
+		return ErrDirectoryPermission
+	}
 	if response.StatusCode != http.StatusOK {
 		return ErrUnavailable
+	}
+	legacy := strings.HasPrefix(address, "https://oapi.dingtalk.com/")
+	var legacyCode json.Number
+	if legacy && json.Unmarshal(envelope.ErrCode, &legacyCode) == nil {
+		switch legacyCode.String() {
+		case "60011":
+			return ErrDirectoryPermission
+		case "90002", "90005", "90006", "90008", "90010", "90014", "90018", "90019":
+			return ErrRateLimited
+		}
 	}
 	for _, code := range []json.RawMessage{envelope.Code, envelope.ErrCode} {
 		if len(code) != 0 && string(code) != "null" && !zero(code) {
 			return ErrUnavailable
 		}
 	}
-	if strings.HasPrefix(address, "https://oapi.dingtalk.com/") && !zero(envelope.ErrCode) {
+	if legacy && !zero(envelope.ErrCode) {
 		return ErrUnavailable
 	}
 	if json.Unmarshal(data, target) != nil {

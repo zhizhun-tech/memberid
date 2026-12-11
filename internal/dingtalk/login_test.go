@@ -2,6 +2,7 @@ package dingtalk
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
@@ -110,7 +111,7 @@ func TestLoginRejectsUncertainOrConflictingEvidence(t *testing.T) {
 			if test.name == "wrong union" || test.name == "wrong employee" {
 				want = ErrIdentityConflict
 			}
-			if err != want || member.UnionID != "" || *calls != test.step+1 {
+			if !errors.Is(err, want) || member.UnionID != "" || *calls != test.step+1 {
 				t.Fatal("uncertain evidence admitted or retried", err)
 			}
 		})

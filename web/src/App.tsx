@@ -1,4 +1,5 @@
 import { DingTalkDirectory } from "@/DingTalkDirectory"
+import { RequestError } from "@/request-error"
 import { MemberGrants } from "@/MemberGrants"
 import {
   MemberBindings,
@@ -205,15 +206,6 @@ const messages: Record<string, string> = {
   identity_switch_failed:
     "身份切换未完成。请刷新后重试，登录过期时请重新登录。",
 }
-class RequestError extends Error {
-  readonly status: number
-
-  constructor(status: number, message: string) {
-    super(message)
-    this.status = status
-  }
-}
-
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, { credentials: "same-origin", ...init })
   if (!response.ok) {
@@ -226,7 +218,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const body = await response.json().catch(() => null)
     throw new RequestError(
       response.status,
-      messages[body?.error] ?? "请求未完成，请稍后重试。"
+      messages[body?.error] ?? "请求未完成，请稍后重试。",
+      body?.error,
+      body?.operation
     )
   }
   return response.json() as Promise<T>

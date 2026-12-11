@@ -23,6 +23,9 @@ func (p *testDingTalk) SearchEmployees(_ context.Context, _, _, _, q string, _ i
 	if p.searchBefore != nil {
 		p.searchBefore()
 	}
+	if p.searchError != nil {
+		return nil, false, p.searchError
+	}
 	if q != "Example" {
 		return []dingtalk.DirectoryEmployee{}, false, nil
 	}
@@ -107,7 +110,7 @@ func TestDirectoryProvisioningAndFirstSignIn(t *testing.T) {
 			f := newConfiguredFixture(t, true)
 			org := f.member.OrganizationID
 			ctx := t.Context()
-			_, apps := configureDingTalk(t, f, true, race)
+			provider, apps := configureDingTalk(t, f, true, race)
 			if err := f.store.SetAdministrator(ctx, identity.OperatorPrincipal(), org, f.member.ID, true); err != nil {
 				t.Fatal(err)
 			}
@@ -229,6 +232,26 @@ func TestDirectoryProvisioningAndFirstSignIn(t *testing.T) {
 				if count() != before {
 					t.Fatal("provisioning created a session or grant")
 				}
+				for _, tc := range []struct {
+					stage  dingtalk.DirectoryOperation
+					cause  error
+					status int
+					code   string
+				}{
+					{dingtalk.EmployeeSearch, dingtalk.ErrDirectoryPermission, 403, "directory_permission_denied"},
+					{dingtalk.EmployeeDetail, dingtalk.ErrRateLimited, 429, "provider_rate_limited"},
+					{dingtalk.EmployeeSearch, dingtalk.ErrUnavailable, 503, "provider_unavailable"},
+				} {
+					provider.searchError = &dingtalk.DirectoryError{Operation: tc.stage, Cause: tc.cause}
+					failure := call(search, `{"query":"Example"}`)
+					check(failure, tc.status)
+					var problem map[string]string
+					if json.Unmarshal(failure.data, &problem) != nil || len(problem) != 2 || problem["error"] != tc.code || problem["operation"] != string(tc.stage) {
+						t.Fatalf("unexpected directory error body: %s", failure.data)
+					}
+				}
+				// An unavailable search capability must leave this binding usable at sign-in.
+				provider.searchError = &dingtalk.DirectoryError{Operation: dingtalk.EmployeeSearch, Cause: dingtalk.ErrDirectoryPermission}
 				login = f.call(f.browser, "GET", callback, nil, nil)
 			}
 			f.status(login, 303)
