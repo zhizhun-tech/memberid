@@ -25,6 +25,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { RecordIdentifier } from "@/components/directory"
+import { directoryErrorMessage } from "@/dingtalk-directory-error"
 type Source = { id: string; displayName: string }
 
 type Candidate = {
@@ -97,10 +98,12 @@ function DirectoryPicker({
       .then(({ items }) => {
         if (!signal.aborted) setSources(items)
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (signal.aborted) return
         setSources([])
-        setError("无法加载钉钉身份源，请关闭后重试。")
+        setError(
+          directoryErrorMessage(error, "无法加载钉钉身份源，请关闭后重试。")
+        )
       })
     return () => controller.abort()
   }, [base, request])
@@ -127,8 +130,8 @@ function DirectoryPicker({
           ? { ...next, items: [...(prev?.items ?? []), ...next.items] }
           : next
       )
-    } catch {
-      setError("查询失败，请检查钉钉通讯录权限后重试。")
+    } catch (error) {
+      setError(directoryErrorMessage(error, "查询失败，请稍后重试。"))
     } finally {
       setBusy(false)
     }
@@ -144,10 +147,8 @@ function DirectoryPicker({
       })
       setResult(item.memberId)
       onProvisioned()
-    } catch {
-      setError(
-        "未能确认该员工。请重新查询，并检查身份绑定、员工状态和通讯录权限。"
-      )
+    } catch (error) {
+      setError(directoryErrorMessage(error, "未能确认该员工，请重新查询。"))
     } finally {
       setBusy(false)
     }

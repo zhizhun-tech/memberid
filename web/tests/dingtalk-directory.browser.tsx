@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client"
 import { DingTalkDirectory } from "../src/DingTalkDirectory"
+import { RequestError } from "../src/request-error"
 
 const root = createRoot(document.getElementById("root")!)
 const tick = () => new Promise<void>((done) => setTimeout(done, 10))
@@ -20,6 +21,7 @@ async function exercise(count: number) {
     .slice(0, count)
     .map((id) => ({ id, displayName: id }))
   const calls: string[] = []
+  let searchError: RequestError | undefined
   async function request<T>(path: string, init?: RequestInit): Promise<T> {
     if (path.endsWith("/sources")) {
       calls.push("sources")
@@ -28,6 +30,7 @@ async function exercise(count: number) {
     if (path.endsWith("/search")) {
       const { providerId, query } = JSON.parse(String(init?.body))
       calls.push(`search ${providerId} ${query}`)
+      if (searchError) throw searchError
       return { items: [] } as T
     }
     throw new Error("Unexpected request")
@@ -96,6 +99,39 @@ async function exercise(count: number) {
   )
   if (calls.join() !== `sources,search ${selected} Example`)
     throw new Error("wrong source or duplicate requests")
+  if (count === 1) {
+    for (const [status, code, operation, message] of [
+      [
+        403,
+        "directory_permission_denied",
+        "employeeDetail",
+        "缺少读取员工详情的权限",
+      ],
+      [
+        503,
+        "provider_unavailable",
+        "employeeSearch",
+        "搜索员工失败，请稍后重试",
+      ],
+    ] as const) {
+      searchError = new RequestError(
+        status,
+        "private diagnostic",
+        code,
+        operation
+      )
+      button("查询")!.click()
+      await until(
+        () =>
+          !!document
+            .querySelector("[role=status]")
+            ?.textContent?.includes(message),
+        "show the cause and operation for a failed directory call"
+      )
+      if (document.body.textContent?.includes("未找到可见员工"))
+        throw new Error("failed search displayed an empty result")
+    }
+  }
 }
 
 void (async () => {

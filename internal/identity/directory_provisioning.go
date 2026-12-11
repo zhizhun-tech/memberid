@@ -152,10 +152,13 @@ func (s *ManagementService) directoryFailure(ctx context.Context, app DingTalkAp
 		if _, recordErr := s.dingTalk.recordAuthorization(ctx, app, app.organizationRevision, "revoked"); recordErr != nil {
 			return recordErr
 		}
-		return ErrIneligible
+		return &dingtalk.DirectoryError{Operation: dingtalk.ApplicationToken, Cause: dingtalk.ErrAuthorizationDenied}
 	}
 	if errors.Is(err, dingtalk.ErrNotMember) || errors.Is(err, dingtalk.ErrIdentityConflict) {
 		return ErrConflict
+	}
+	if failure, ok := errors.AsType[*dingtalk.DirectoryError](err); ok {
+		return failure
 	}
 	return ErrProviderUnavailable
 }

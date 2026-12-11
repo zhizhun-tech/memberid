@@ -50,6 +50,18 @@ For a dispatch or assignment application, a signed-in Member administrator can g
 2. Let the caller select the intended employee. POST `{"selection":"SELECTION"}` to `/api/organizations/{organizationId}/dingtalk-directory/provision`. MemberID rechecks the internal employee and both provider identifiers using the organization's credentials. A successful response contains `{"memberId":"MEMBER_ID"}`. Keep the Member ID for the assignment. Repeated and concurrent requests for the same verified employee return that same ID.
 3. When the employee signs in, an ordinary Member client receives that Member ID as its OIDC subject. Provisioning does not authenticate the employee or issue tokens, sessions or business roles.
 
+Search and provisioning report upstream failures with an `error` code and an `operation` identifying the failed call: `applicationToken`, `employeeSearch`, `employeeDetail` or `membershipLookup`. Employee details are read during search and checked again during provisioning. No partial page is returned if a detail lookup fails.
+
+| HTTP | Error | Meaning and next action |
+| --- | --- | --- |
+| 403 | `forbidden` | MemberID denied the operation locally. Check management authority and eligibility in the target organization. |
+| 403 | `directory_permission_denied` | DingTalk explicitly denied the application's API permission for the indicated operation. Check the selected application's directory permissions. |
+| 403 | `provider_authorization_revoked` | The application-token endpoint definitively denied authorization for the current source. Restore application authorization. |
+| 429 | `provider_rate_limited` | DingTalk throttled this operation. Wait before retrying. |
+| 503 | `provider_unavailable` | A timeout, outage or unrecognized response prevented a reliable result. Retry later. The operation is omitted if the provider could not be invoked. |
+
+A successful search with no matches returns HTTP 200 with an empty `items` list. Missing search permission leaves the source authorization, existing bindings and otherwise eligible sign-ins intact.
+
 A conflict or expired selection requires a new search. A departure since the search or an application revocation invalidates the selection even after recovery. Events for other employees leave it intact. If the selected employee changes during verification, MemberID discards the result and verifies once more before returning a conflict for continued changes. Disabled organizations and sources, blocked Members, revoked bindings and the reserved system organization cannot be provisioned this way. Callers must also respect their own user's authority to assign work. DingTalk visibility follows the configured provider application. A provider outage or inaccessible record leaves local identity state unchanged.
 
 
