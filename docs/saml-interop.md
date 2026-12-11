@@ -4,7 +4,7 @@ The opt-in fixture in `internal/interop/saml/` uses Node-SAML 5.2.0 and its inde
 
 ## Run
 
-Use the repository's Go 1.27.4 and Node.js 26.13.1/npm 11.20.0 toolchains, Docker with Linux containers, and OpenSSL with `req -addext` support. Run from the repository root; Git Bash provides the POSIX shell on Windows:
+Use the repository's Go 1.27.4 and Node.js 26.13.1/npm 11.20.0 toolchains, native PostgreSQL 18 server and client tools, and OpenSSL with `req -addext` support. Run from the repository root; Git Bash provides the POSIX shell on Windows:
 
 ```sh
 mkdir -p dist
@@ -24,13 +24,13 @@ export MEMBERID_UPGRADE_BASELINE_PACKAGE="$(node -e 'console.log(require("node:p
 npm --prefix internal/interop/saml test
 ```
 
-Without the baseline variable the upgrade subtest is explicitly skipped. Linux CI supplies both ordinary packages. The fixture's small test-only Go adapter invokes the real `pg_dump` in its owned PostgreSQL container; installed PostgreSQL clients are needed by operators outside this fixture. See [database upgrade acceptance](database-upgrades.md#validation).
+Without the baseline variable the upgrade subtest is explicitly skipped. Linux CI supplies both ordinary packages. The fixture runs the host installation's `pg_dump`, `pg_restore` and `psql` against its private cluster. See [database upgrade acceptance](database-upgrades.md#validation).
 
 Use a new package destination. The executable must match the host (Linux or Windows amd64); the fixture checks `BUILDINFO` and its SHA-256 entry before starting it. In PowerShell, set `$env:MEMBERID_SAML_PACKAGE` to the absolute package directory. Without this variable, the test reports a skip, not acceptance. The Linux build job supplies its native package and runs the test in CI.
 
-The fixture binds a free HTTPS port from 19001 through 19009, uses distinct random `auth-saml-*.memberid.localhost` and `sp-saml-*.memberid.localhost` names, and creates a labelled, disposable PostgreSQL 18.6 container with loopback-only database access and tmpfs data. The native executable listens on an additional ephemeral loopback HTTP port behind the fixture's HTTPS proxy. Port 19000 and the persistent development preview are not used.
+The fixture binds a free HTTPS port from 19001 through 19009, uses distinct random `auth-saml-*.memberid.localhost` and `sp-saml-*.memberid.localhost` names, and creates a private native PostgreSQL 18 cluster with password-authenticated loopback access. The native executable listens on an additional ephemeral loopback HTTP port behind the fixture's HTTPS proxy. Port 19000 and the persistent development preview are not used.
 
-TLS, SP signing, and IdP signing use separate generated keys. The automated client resolves only its fixture names to loopback and explicitly trusts the generated TLS certificate while checking hostnames. No system/browser trust entries are installed. The owner-checked cleanup stops the executable and HTTPS server, removes the database container and its data, and deletes its generated installation and keys under `.local/saml-interop-*`. The caller's distribution remains available. After a force-killed runner, inspect any remaining labelled resources before removing only those owned by that run.
+TLS, SP signing, and IdP signing use separate generated keys. The automated client resolves only its fixture names to loopback and explicitly trusts the generated TLS certificate while checking hostnames. No system/browser trust entries are installed. The owner-checked cleanup stops the executable and HTTPS server, removes the database cluster and its data, and deletes its generated installation and keys under `.local/saml-interop-*`. The caller's distribution remains available. After a force-killed runner, inspect any remaining fixture directory and processes before removing only those owned by that run.
 
 ## Consumer policy and checks
 

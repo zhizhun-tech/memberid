@@ -21,7 +21,8 @@ DATABASE_INPUTS = (
     "internal/identity/*database*", "internal/identity/migrations/*", "internal/identity/*.sql",
     "internal/identity/testdata/*.sql", "internal/recovery/*", "cmd/memberid/database*",
     "internal/testbuild/migration_target.go", "docs/recovery-sessions.sql",
-    "scripts/update_recovery_sql.py", "scripts/test-integration.sh",
+    "scripts/update_recovery_sql.py", "scripts/test-integration.sh", "scripts/run-integration.sh",
+    "dev/postgres.mjs", "scripts/native-integration.mjs", "scripts/ci-postgres.sh", "internal/pgtools/*",
 )
 RELEASE_AUTOMATION = {
     "scripts/ci_image.py", "scripts/full_ci.py", "scripts/publish_release.py",
@@ -118,7 +119,8 @@ def select(paths, previous=None):
             "internal/interop/management-token.mjs", "scripts/pr_checks.py", ".github/workflows/ci.yml",
         ) for path in paths)
     tests = integration_tests(paths, previous, database_changed)
-    return {"code": str(product).lower(), "automation": str(automation).lower(),
+    native = any(path.startswith("dev/") or path == "scripts/ci-postgres.sh" for path in paths)
+    return {"code": str(product).lower(), "automation": str(automation).lower(), "native": str(native).lower(),
             "package": str(package or image or recovery).lower(), "image": str(image).lower(),
             "recovery": str(recovery).lower(),
             "integration": json.dumps(tests, separators=(",", ":")) if tests else ""}

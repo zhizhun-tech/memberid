@@ -274,6 +274,8 @@ Capture the returned secret directly into a protected file named `console-client
 }
 ```
 
+For a private issuer CA, set the optional `issuerCaFile` to a PEM certificate filename in the installation directory. The console verifies issuer HTTPS requests against that CA bundle. Omitting the field uses the operating system trust store.
+
 The console validates the client, secret, all-organization Member policy, and exact callback against the database registration. It requests only `openid profile`, with no Refresh Token. The registration is available immediately. After rotating the protected console secret, replace its local secret file and restart the console process to load it.
 
 ```sh

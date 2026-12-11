@@ -38,6 +38,7 @@ type Settings struct {
 	Origin           string `json:"origin"`
 	ClientID         string `json:"clientId"`
 	ClientSecretFile string `json:"clientSecretFile"`
+	IssuerCAFile     string `json:"issuerCaFile,omitempty"`
 }
 
 type Service struct {

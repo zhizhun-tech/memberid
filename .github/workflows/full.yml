@@ -101,6 +101,9 @@ jobs:
         run: |
           cd .local/schema26-source
           sh scripts/package.sh baseline26 ../../dist/baseline26
+      - name: Select native PostgreSQL 18
+        if: runner.os == 'Linux'
+        run: sh scripts/ci-postgres.sh
       - name: Independent SAML consumer acceptance
         if: runner.os == 'Linux'
         env:
@@ -128,6 +131,8 @@ jobs:
           cache: true
       - name: Install reviewed Node LTS
         run: sh scripts/ci-node.sh
+      - name: Select native PostgreSQL 18
+        run: sh scripts/ci-postgres.sh
       - name: Test with disposable PostgreSQL
         run: sh scripts/test-integration.sh
 

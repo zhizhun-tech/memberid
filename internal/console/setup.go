@@ -2,13 +2,17 @@ package console
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
@@ -35,7 +39,34 @@ func New(ctx context.Context, store *identity.Store, installation *config.Loaded
 		!slices.Contains(client.RedirectURIs, settings.Origin+"/auth/callback") {
 		return nil, errors.New("console requires its own protected all-organization Member client and exact callback")
 	}
-	party, err := rp.NewRelyingPartyOIDC(ctx, installation.Issuer, settings.ClientID, secret, settings.Origin+"/auth/callback", []string{"openid", "profile"}, rp.WithHTTPClient(&http.Client{Timeout: 15 * time.Second}), rp.WithAuthStyle(oauth2.AuthStyleInHeader), rp.WithVerifierOpts(rp.WithNonce(func(ctx context.Context) string { value, _ := ctx.Value(nonceKey{}).(string); return value }), rp.WithSupportedSigningAlgorithms("RS256")))
+	httpClient := &http.Client{Timeout: 15 * time.Second}
+	if settings.IssuerCAFile != "" {
+		certificate, err := os.ReadFile(settings.IssuerCAFile)
+		roots := x509.NewCertPool()
+		if err != nil || !roots.AppendCertsFromPEM(certificate) {
+			return nil, errors.New("cannot load console issuer CA")
+		}
+		transport := http.DefaultTransport.(*http.Transport).Clone()
+		transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+		// Browsers resolve .localhost locally. Do the same for the configured
+		// development issuer on hosts whose system resolver lacks this rule.
+		issuer, err := url.Parse(installation.Issuer)
+		if err != nil {
+			return nil, err
+		}
+		if strings.HasSuffix(issuer.Hostname(), ".memberid.localhost") {
+			dial := transport.DialContext
+			transport.Proxy = nil
+			transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+				if host, port, err := net.SplitHostPort(address); err == nil && host == issuer.Hostname() {
+					address = net.JoinHostPort("127.0.0.1", port)
+				}
+				return dial(ctx, network, address)
+			}
+		}
+		httpClient.Transport = transport
+	}
+	party, err := rp.NewRelyingPartyOIDC(ctx, installation.Issuer, settings.ClientID, secret, settings.Origin+"/auth/callback", []string{"openid", "profile"}, rp.WithHTTPClient(httpClient), rp.WithAuthStyle(oauth2.AuthStyleInHeader), rp.WithVerifierOpts(rp.WithNonce(func(ctx context.Context) string { value, _ := ctx.Value(nonceKey{}).(string); return value }), rp.WithSupportedSigningAlgorithms("RS256")))
 	if err != nil {
 		return nil, err
 	}

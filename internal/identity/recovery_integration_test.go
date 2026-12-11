@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/zhizhun-tech/memberid/internal/pgtools"
 	"github.com/zhizhun-tech/memberid/internal/testdb"
 )
 
@@ -31,17 +32,15 @@ func recoveryConnection(t *testing.T, dsn string) *pgx.Conn {
 	return conn
 }
 
-// Run the same PostgreSQL major version as the disposable server. Pass only
-// the generated database name and test role to the container's local socket.
 func recoveryTool(t *testing.T, conn *pgx.Conn, input []byte, tool string, args ...string) []byte {
 	t.Helper()
-	container := os.Getenv("MEMBERID_TEST_DATABASE_CONTAINER")
-	if container == "" {
-		t.Fatal("set MEMBERID_TEST_DATABASE_CONTAINER to the disposable PostgreSQL container")
+	env, cleanup, err := pgtools.DumpEnvironment(conn.Config().ConnString())
+	if err != nil {
+		t.Fatal(err)
 	}
-	config := conn.Config()
-	command := []string{"exec", "-i", container, tool, "--username", config.User, "--dbname", config.Database}
-	cmd := exec.CommandContext(t.Context(), "docker", append(command, args...)...)
+	defer cleanup()
+	cmd := exec.CommandContext(t.Context(), tool, append([]string{"--dbname", conn.Config().Database}, args...)...)
+	cmd.Env = env
 	cmd.Stdin = bytes.NewReader(input)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

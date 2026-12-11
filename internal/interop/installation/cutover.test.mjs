@@ -1,3 +1,4 @@
+import { startPostgres } from "../../../dev/postgres.mjs";
 import { managementToken } from "../management-token.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
@@ -25,9 +26,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 const source = process.env.MEMBERID_SCHEMA37_PACKAGE;
 const target = process.env.MEMBERID_UPGRADE_PACKAGE;
-const postgres =
-  "postgres:18.6@sha256:bd5dfa494a5a259704365813dbfa5fa6b3e69be7348d43b547f540c730478583";
-
 async function origin() {
   const listener = net.createServer();
   await new Promise((resolve) => listener.listen(0, "127.0.0.1", resolve));
@@ -107,8 +105,12 @@ async function passwordCallback(
 
 async function installationFixture(t) {
   const temp = mkdtempSync(path.join(os.tmpdir(), "memberid-installation-"));
-  t.after(() => rmSync(temp, { recursive: true }));
-  const env = { ...process.env };
+  const cluster = await startPostgres(path.join(temp, "postgres"));
+  t.after(() => {
+    cluster.stop();
+    rmSync(temp, { recursive: true });
+  });
+  const env = { ...cluster.env, MEMBERID_DATABASE_URL: cluster.url };
   const command = (binary, args, input) => {
     // Suppress command stdout/stderr on failure: they may contain credentials.
     try {
@@ -124,45 +126,15 @@ async function installationFixture(t) {
       throw Error(path.basename(binary) + " " + args[0] + " failed");
     }
   };
-  const container = command("docker", [
-    "run",
-    "--detach",
-    "--rm",
-    "--tmpfs",
-    "/var/lib/postgresql",
-    "-p",
-    "127.0.0.1::5432",
-    "-e",
-    "POSTGRES_HOST_AUTH_METHOD=trust",
-    postgres,
-  ]);
-  const pg = (...args) => command("docker", ["exec", container, ...args]);
-  t.after(() => command("docker", ["stop", container]));
-  let ready = false;
-  for (let i = 0; i < 60; i++) {
-    try {
-      pg("pg_isready", "-h", "127.0.0.1", "-U", "postgres");
-      ready = true;
-      break;
-    } catch {
-      await sleep(250);
-    }
-  }
-  assert.ok(ready, "PostgreSQL startup");
-  const port = command("docker", ["port", container, "5432/tcp"])
-    .split(":")
-    .at(-1);
-  env.MEMBERID_DATABASE_URL =
-    "postgres://postgres@127.0.0.1:" + port + "/postgres?sslmode=disable";
-  env.MEMBERID_TEST_PGDUMP_CONTAINER = container;
-  return { temp, env, command, pg, container };
+  const pg = (tool, ...args) => command(tool, args);
+  return { temp, env, command, pg };
 }
 
 test(
   "schema 37 root, protected console and relying-party account across cutover and recovery",
   { skip: !source || !target, timeout: 180000 },
   async (t) => {
-    const { temp, env, command, pg, container } = await installationFixture(t);
+    const { temp, env, command, pg } = await installationFixture(t);
     const exe = process.platform === "win32" ? "memberid.exe" : "memberid";
     let binary = path.join(source, exe);
     let config = path.join(temp, "installation");
@@ -355,11 +327,6 @@ test(
       links.set(newKey, links.get(oldKey));
       links.delete(oldKey);
     };
-    const pgDump = path.join(
-      temp,
-      process.platform === "win32" ? "pgdump.exe" : "pgdump",
-    );
-    command("go", ["build", "-o", pgDump, "./internal/interop/saml/pgdump"]);
     const recovery = path.join(temp, "recovery");
     binary = path.join(target, exe);
     const upgraded = JSON.parse(
@@ -371,8 +338,6 @@ test(
         "--backup-directory",
         recovery,
         "--maintenance-confirmed",
-        "--pg-dump",
-        pgDump,
       ),
     );
     assert.equal(upgraded.currentVersion, 38);
@@ -392,12 +357,8 @@ test(
     );
     pg("createdb", "-U", "postgres", "restored");
     command(
-      "docker",
+      "pg_restore",
       [
-        "exec",
-        "-i",
-        container,
-        "pg_restore",
         "-U",
         "postgres",
         "-d",
@@ -408,12 +369,8 @@ test(
       readFileSync(path.join(recovery, "database.dump")),
     );
     command(
-      "docker",
+      "psql",
       [
-        "exec",
-        "-i",
-        container,
-        "psql",
         "-U",
         "postgres",
         "-d",
