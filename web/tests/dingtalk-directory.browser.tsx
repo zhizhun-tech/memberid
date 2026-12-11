@@ -19,7 +19,7 @@ const button = (text: string) =>
 async function exercise(count: number) {
   const sources = ["First", "Second"]
     .slice(0, count)
-    .map((id) => ({ id, displayName: id }))
+    .map((id) => ({ id, displayName: "企业应用", clientId: "example-" + id }))
   const calls: string[] = []
   let searchError: RequestError | undefined
   async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -33,6 +33,7 @@ async function exercise(count: number) {
       if (searchError) throw searchError
       return { items: [] } as T
     }
+    calls.push(path)
     throw new Error("Unexpected request")
   }
   root.render(
@@ -75,7 +76,7 @@ async function exercise(count: number) {
     )
     const option = [
       ...document.querySelectorAll<HTMLElement>("[role=option]"),
-    ].find((el) => el.textContent === "Second")!
+    ].find((el) => el.textContent?.includes("example-Second"))!
     option.dispatchEvent(
       new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" })
     )
@@ -83,7 +84,11 @@ async function exercise(count: number) {
   }
   const selected = sources.at(-1)!.id
   await until(
-    () => !input.disabled && !!trigger.textContent?.includes(selected),
+    () =>
+      !input.disabled &&
+      !!trigger.textContent?.includes(
+        count === 2 ? "example-Second" : "企业应用"
+      ),
     "select the intended source"
   )
   Object.getOwnPropertyDescriptor(
@@ -99,6 +104,73 @@ async function exercise(count: number) {
   )
   if (calls.join() !== `sources,search ${selected} Example`)
     throw new Error("wrong source or duplicate requests")
+  if (count === 2) {
+    searchError = new RequestError(
+      403,
+      "private diagnostic",
+      "directory_permission_denied",
+      "employeeSearch"
+    )
+    button("查询")!.click()
+    await until(
+      () => !!button("重新查询"),
+      "show permission guidance for employee search"
+    )
+    const status = document.querySelector("[role=status]")!.textContent ?? ""
+    const link = document.querySelector<HTMLAnchorElement>(
+      'a[href="https://open-dev.dingtalk.com/"]'
+    )
+    const code = document.querySelector<HTMLInputElement>(
+      'input[aria-label="权限码"]'
+    )
+    if (
+      !status.includes("企业应用") ||
+      !status.includes("example-Second") ||
+      status.includes("example-First") ||
+      !status.includes("企业通讯录搜索权限") ||
+      code?.value !== "qyapi_addresslist_search" ||
+      !link ||
+      link.target !== "_blank" ||
+      !document.body.textContent?.includes("权限管理") ||
+      !document.body.textContent?.includes("发布新版本") ||
+      document.body.textContent?.includes("private diagnostic")
+    )
+      throw new Error(
+        "expected the selected application, exact permission and trusted instructions"
+      )
+    let copied = ""
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (value: string) => {
+          copied = value
+        },
+      },
+    })
+    document
+      .querySelector<HTMLButtonElement>('button[aria-label="复制权限码"]')!
+      .click()
+    await until(
+      () => copied === "qyapi_addresslist_search",
+      "copy exact permission code"
+    )
+    searchError = undefined
+    button("重新查询")!.click()
+    await until(
+      () => !!document.body.textContent?.includes("未找到可见员工"),
+      "retry search"
+    )
+    if (
+      calls.join() !==
+        "sources,search Second Example,search Second Example,search Second Example" ||
+      input.value !== "Example" ||
+      !trigger.textContent?.includes("example-Second") ||
+      document.querySelector('input[aria-label="权限码"]')
+    )
+      throw new Error(
+        "retry must preserve the source and query and only search"
+      )
+  }
   if (count === 1) {
     for (const [status, code, operation, message] of [
       [
@@ -130,6 +202,13 @@ async function exercise(count: number) {
       )
       if (document.body.textContent?.includes("未找到可见员工"))
         throw new Error("failed search displayed an empty result")
+      if (
+        document.querySelector('input[aria-label="权限码"]') ||
+        document.querySelector('a[href="https://open-dev.dingtalk.com/"]')
+      )
+        throw new Error(
+          "unrelated errors must not recommend changing search permissions"
+        )
     }
   }
 }
