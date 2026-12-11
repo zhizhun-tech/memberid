@@ -59,13 +59,14 @@ func (s *ManagementService) authorizeDirectory(ctx context.Context, db queryer, 
 type DirectorySource struct {
 	ID          string `json:"id"`
 	DisplayName string `json:"displayName"`
+	ClientID    string `json:"clientId"`
 }
 
 func (s *ManagementService) DingTalkDirectorySources(ctx context.Context, p Principal, org string) ([]DirectorySource, error) {
 	if err := s.authorizeDirectory(ctx, s.store.pool, p, org); err != nil {
 		return nil, err
 	}
-	rows, err := s.store.pool.Query(ctx, `SELECT a.namespace,a.display_name FROM dingtalk_applications a JOIN organizations o ON o.id=a.organization_id WHERE o.id=$1 AND o.status='enabled' AND a.enabled AND a.authorization_status='active' ORDER BY a.display_name,a.namespace`, org)
+	rows, err := s.store.pool.Query(ctx, `SELECT a.namespace,a.display_name,a.client_id FROM dingtalk_applications a JOIN organizations o ON o.id=a.organization_id WHERE o.id=$1 AND o.status='enabled' AND a.enabled AND a.authorization_status='active' ORDER BY a.display_name,a.namespace`, org)
 	if err != nil {
 		return nil, err
 	}

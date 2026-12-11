@@ -26,7 +26,9 @@ import {
 } from "@/components/ui/table"
 import { RecordIdentifier } from "@/components/directory"
 import { directoryErrorMessage } from "@/dingtalk-directory-error"
-type Source = { id: string; displayName: string }
+import { RequestError } from "@/request-error"
+
+type Source = { id: string; displayName: string; clientId: string }
 
 type Candidate = {
   selection: string
@@ -82,13 +84,20 @@ function DirectoryPicker({
 }: Props & { onProvisioned: () => void }) {
   const [sources, setSources] = useState<Source[]>()
   const [chosenSource, setChosenSource] = useState<string | null>(null)
-  const source = sources?.length === 1 ? sources[0].id : chosenSource
+  const source =
+    sources?.length === 1
+      ? sources[0]
+      : sources?.find((p) => p.id === chosenSource)
+  const sourceLabel = (item: Source) =>
+    sources?.some((p) => p.id !== item.id && p.displayName === item.displayName)
+      ? `${item.displayName} · ${item.clientId}`
+      : item.displayName
   const [query, setQuery] = useState("")
   const [page, setPage] = useState<Page>()
   const [picked, setPicked] = useState<Candidate>()
   const [result, setResult] = useState("")
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError] = useState<string | { searchPermission: Source }>("")
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
@@ -121,7 +130,7 @@ function DirectoryPicker({
     if (!offset) setPage(undefined)
     try {
       const next = await post<Page>("search", {
-        providerId: source,
+        providerId: source.id,
         query: query.trim(),
         offset,
       })
@@ -131,7 +140,16 @@ function DirectoryPicker({
           : next
       )
     } catch (error) {
-      setError(directoryErrorMessage(error, "查询失败，请稍后重试。"))
+      if (
+        error instanceof RequestError &&
+        error.status === 403 &&
+        error.code === "directory_permission_denied" &&
+        error.operation === "employeeSearch"
+      ) {
+        setError({ searchPermission: source })
+      } else {
+        setError(directoryErrorMessage(error, "查询失败，请稍后重试。"))
+      }
     } finally {
       setBusy(false)
     }
@@ -142,7 +160,7 @@ function DirectoryPicker({
     setError("")
     try {
       const item = await post<{ memberId: string }>("provision", {
-        providerId: source,
+        providerId: source.id,
         selection: picked.selection,
       })
       setResult(item.memberId)
@@ -176,7 +194,7 @@ function DirectoryPicker({
               <Field>
                 <FieldLabel htmlFor="dt-source">钉钉身份源</FieldLabel>
                 <Select
-                  value={source}
+                  value={source?.id ?? null}
                   disabled={busy || (sources?.length ?? 0) < 2}
                   onValueChange={(v) => {
                     setChosenSource(v)
@@ -187,19 +205,20 @@ function DirectoryPicker({
                 >
                   <SelectTrigger id="dt-source">
                     <SelectValue>
-                      {sources?.find((p) => p.id === source)?.displayName ??
-                        (sources === undefined
+                      {source
+                        ? sourceLabel(source)
+                        : sources === undefined
                           ? "正在加载…"
                           : sources.length
                             ? "选择身份源"
-                            : "无可用身份源")}
+                            : "无可用身份源"}
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectGroup>
                       {sources?.map((p) => (
                         <SelectItem key={p.id} value={p.id}>
-                          {p.displayName}
+                          {sourceLabel(p)}
                         </SelectItem>
                       ))}
                     </SelectGroup>
@@ -226,7 +245,7 @@ function DirectoryPicker({
                     type="submit"
                     disabled={!source || busy || !query.trim()}
                   >
-                    查询
+                    {typeof error === "object" ? "重新查询" : "查询"}
                   </Button>
                 </div>
               </Field>
@@ -282,16 +301,42 @@ function DirectoryPicker({
               )}
             </div>
           )}
-          <p role="status" className="min-h-6">
-            {error ||
-              (sources?.length === 0
-                ? "本组织没有已启用并获授权的钉钉身份源。"
-                : busy
-                  ? "正在处理…"
-                  : picked
-                    ? `已选择 ${picked.displayName} · ${picked.jobNumber || picked.employeeId}`
-                    : "")}
-          </p>
+          {typeof error === "object" ? (
+            <FieldGroup className="gap-2">
+              <p role="status">
+                身份源「{error.searchPermission.displayName}」（Client ID：
+                {error.searchPermission.clientId}）缺少
+                <strong>企业通讯录搜索权限</strong>。
+              </p>
+              <RecordIdentifier
+                label="权限码"
+                value="qyapi_addresslist_search"
+              />
+              <p>
+                在
+                <a
+                  className="underline"
+                  href="https://open-dev.dingtalk.com/"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  钉钉开发者后台
+                </a>
+                打开该应用，进入「权限管理」，搜索并开通此权限。如平台要求发布，请发布新版本后重新查询。
+              </p>
+            </FieldGroup>
+          ) : (
+            <p role="status" className="min-h-6">
+              {error ||
+                (sources?.length === 0
+                  ? "本组织没有已启用并获授权的钉钉身份源。"
+                  : busy
+                    ? "正在处理…"
+                    : picked
+                      ? `已选择 ${picked.displayName} · ${picked.jobNumber || picked.employeeId}`
+                      : "")}
+            </p>
+          )}
           <Button disabled={!picked || busy} onClick={() => void provision()}>
             确认并获取成员 ID
           </Button>

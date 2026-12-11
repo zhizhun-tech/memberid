@@ -168,7 +168,7 @@ func TestDirectoryProvisioningAndFirstSignIn(t *testing.T) {
 			var sources struct{ Items []identity.DirectorySource }
 			err = json.NewDecoder(sourceResponse.Body).Decode(&sources)
 			sourceResponse.Body.Close()
-			if err != nil || sourceResponse.StatusCode != 200 || len(sources.Items) != 1 || sources.Items[0].ID == "" {
+			if err != nil || sourceResponse.StatusCode != 200 || len(sources.Items) != 1 || sources.Items[0].ID == "" || sources.Items[0].ClientID != "example-client" {
 				t.Fatal("directory-only source listing", sourceResponse.StatusCode, err)
 			}
 			search := base + "/dingtalk-directory/search"
