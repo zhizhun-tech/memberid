@@ -6,7 +6,7 @@ MemberID is under development. It provides PostgreSQL identity storage, OIDC Aut
 
 ## Development
 
-Use Go 1.27.4 and Node.js 26.13.1 LTS, and follow [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks, and the PR workflow.
+Use Go 1.27.4 and Node.js 26.13.1 LTS. Follow [native local development](docs/local-development.md) to start an isolated HTTPS instance with PostgreSQL 18, and [CONTRIBUTING.md](CONTRIBUTING.md) for checks and the PR workflow.
 
 ```sh
 go run ./cmd/memberid version

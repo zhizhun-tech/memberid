@@ -1,4 +1,4 @@
-name: "${MEMBERID_LOCAL_PROJECT:?Run sh dev/setup.sh and pass --env-file .local/compose/compose.env}"
+name: "${MEMBERID_LOCAL_PROJECT:?Pass the existing legacy .local/compose/compose.env file}"
 
 x-memberid: &memberid
   image: "memberid:${MEMBERID_LOCAL_PROJECT}"

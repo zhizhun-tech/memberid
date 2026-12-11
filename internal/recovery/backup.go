@@ -20,6 +20,7 @@ import (
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
+	"github.com/zhizhun-tech/memberid/internal/pgtools"
 )
 
 type Manifest struct {
@@ -171,7 +172,7 @@ func Create(ctx context.Context, databaseURL, directory, destination, pgDump, sn
 	if err != nil || !strings.HasPrefix(string(version), "pg_dump (PostgreSQL) 18.") {
 		return receipt, errors.New("PostgreSQL 18 pg_dump is required")
 	}
-	environment, cleanup, err := dumpEnvironment(databaseURL)
+	environment, cleanup, err := pgtools.DumpEnvironment(databaseURL)
 	if err != nil {
 		return receipt, err
 	}

@@ -51,6 +51,14 @@ jobs:
           image=""
           if [ "$TEST_IMAGE" = true ]; then image="memberid-pr:$GITHUB_SHA"; fi
           sh scripts/smoke-package.sh "sha-$GITHUB_SHA" "$RUNNER_TEMP/memberid-package" "$image"
+      - name: Select native PostgreSQL 18
+        if: steps.scope.outputs.integration != '' || steps.scope.outputs.recovery == 'true' || steps.scope.outputs.native == 'true'
+        run: sh scripts/ci-postgres.sh
+      - name: Sign in to the native HTTPS instance before and after renewal
+        if: steps.scope.outputs.native == 'true'
+        run: |
+          if ! command -v certutil >/dev/null; then sudo apt-get install -y libnss3-tools; fi
+          python3 -B dev/test_native_https.py
       - name: Restore the current schema and sign in again
         if: steps.scope.outputs.recovery == 'true'
         shell: bash

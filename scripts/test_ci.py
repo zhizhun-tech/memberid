@@ -12,7 +12,8 @@ class PRChecks(unittest.TestCase):
     def test_documentation_and_mixed_changes(self):
         self.assertEqual(select(["README.md", "docs/releases.md"]),
                          {"code": "false", "automation": "false", "package": "false",
-                          "image": "false", "recovery": "false", "integration": ""})
+                          "image": "false", "recovery": "false", "native": "false", "integration": ""})
+        self.assertEqual(select(["dev/local.py"])["native"], "true")
         self.assertEqual(select(["docs/releases.md", "web/src/app.tsx"])["code"], "true")
         recovery = json.loads(select(["docs/recovery-sessions.sql"])["integration"])
         self.assertIn("TestDatabaseInitRecordsInstalledVersion", recovery["cmd/memberid"])

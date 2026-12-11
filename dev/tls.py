@@ -129,6 +129,9 @@ def check_served(hosts, port):
 
 
 def recreate():
+    if COMPOSE_ENV.name == "instance.env":
+        # The native proxy reads the certificate pair on each new handshake.
+        return
     subprocess.run(
         ["docker", "compose", "--env-file", str(COMPOSE_ENV), "up", "-d", "--no-deps",
          "--force-recreate", "--wait", "--wait-timeout", "45", "proxy", "console"],
@@ -190,10 +193,15 @@ def update(command, directory, hosts, port):
 
 
 def main():
+    global COMPOSE_ENV, TLS_DIRECTORY
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ca-dir", type=Path, default=CA_DIRECTORY)
+    parser.add_argument("--native-dir", type=Path, help="native instance directory")
     parser.add_argument("command", choices=("init", "issue", "renew", "check"))
     args = parser.parse_args()
+    if args.native_dir:
+        COMPOSE_ENV = args.native_dir / "instance.env"
+        TLS_DIRECTORY = args.native_dir / "tls"
     os.umask(0o077)
     try:
         if args.command == "init":

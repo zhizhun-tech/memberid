@@ -10,16 +10,16 @@ the Member exists in the requested organization.
 
 ## Reproduce the profile
 
-From the repository root, with the documented Go toolchain and Docker:
+From the repository root, with the documented toolchains and PostgreSQL 18 with the pg_stat_statements extension:
 
 ```sh
 MEMBERID_TEST_QUERY_PROFILE=1 sh scripts/test-integration.sh
 ```
 
-The script uses the same pinned PostgreSQL 18.6 image as the integration suite,
+The script uses the same native PostgreSQL 18 fixture as the integration suite,
 preloads its bundled `pg_stat_statements` module, and runs only
 `TestConsoleQueryProfile`, without the race detector. It removes its owned
-container afterward. No extension is added to an installation's database and
+cluster afterward. No extension is added to an installation's database and
 the production service does not depend on this module.
 
 The fixture creates its own database, synthetic identities and administrators,

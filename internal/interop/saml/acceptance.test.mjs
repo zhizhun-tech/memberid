@@ -1,3 +1,4 @@
+import { startPostgres } from "../../../dev/postgres.mjs";
 import { managementToken, signInTokens } from "../management-token.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
@@ -26,8 +27,6 @@ import { test } from "node:test";
 import { alterAndSign, createConsumer, parse } from "./consumer.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
-const postgres =
-  "postgres:18.6@sha256:bd5dfa494a5a259704365813dbfa5fa6b3e69be7348d43b547f540c730478583";
 const distribution = process.env.MEMBERID_SAML_PACKAGE;
 const upgradeBaseline = process.env.MEMBERID_UPGRADE_BASELINE_PACKAGE;
 
@@ -164,8 +163,7 @@ test(
     const local = path.join(root, ".local");
     mkdirSync(local, { recursive: true });
     const directory = mkdtempSync(path.join(local, "saml-interop-"));
-    const database = `memberid-saml-${owner}`;
-    let databaseCreated = false;
+    let cluster;
     let processHandle;
     let edge;
     let logs = "";
@@ -180,19 +178,7 @@ test(
         processHandle.kill();
         await exited;
       }
-      if (databaseCreated) {
-        assert.equal(
-          command("docker", [
-            "inspect",
-            "--format",
-            '{{index .Config.Labels "memberid.saml-interop"}}',
-            database,
-          ]),
-          owner,
-          "database ownership",
-        );
-        command("docker", ["rm", "--force", "--volumes", database]);
-      }
+      cluster?.stop();
       assert.equal(path.dirname(directory), local, "fixture cleanup boundary");
       rmSync(directory, { recursive: true });
     });
@@ -338,67 +324,12 @@ test(
       privateKey: spKeys.key,
     };
     consumer = createConsumer(consumerOptions);
-    command("docker", [
-      "run",
-      "--detach",
-      "--name",
-      database,
-      "--label",
-      `memberid.saml-interop=${owner}`,
-      "--tmpfs",
-      "/var/lib/postgresql",
-      "--publish",
-      "127.0.0.1::5432",
-      "--env",
-      "POSTGRES_HOST_AUTH_METHOD=trust",
-      postgres,
-    ]);
-    databaseCreated = true;
-    let ready = false;
-    for (let i = 0; i < 60; i++) {
-      try {
-        command("docker", [
-          "exec",
-          database,
-          "pg_isready",
-          // The image's temporary initialization server listens only on a
-          // Unix socket. Wait for the final TCP listener used by MemberID.
-          "--host",
-          "127.0.0.1",
-          "--username",
-          "postgres",
-        ]);
-        ready = true;
-        break;
-      } catch {
-        await sleep(200);
-      }
-    }
-    assert.ok(ready, "disposable PostgreSQL startup");
-    const databasePort = command("docker", ["port", database, "5432/tcp"])
-      .split(":")
-      .at(-1);
-    const env = {
-      ...process.env,
-      MEMBERID_DATABASE_URL: `postgres://postgres@127.0.0.1:${databasePort}/postgres?sslmode=disable`,
-    };
-    const pg = (sql) =>
-      command("docker", [
-        "exec",
-        database,
-        "psql",
-        "--username",
-        "postgres",
-        "--dbname",
-        "postgres",
-        "--no-psqlrc",
-        "--tuples-only",
-        "--no-align",
-        "--set",
-        "ON_ERROR_STOP=1",
-        "--command",
-        sql,
-      ]);
+    cluster = await startPostgres(path.join(directory, "postgres"));
+    const env = { ...cluster.env, MEMBERID_DATABASE_URL: cluster.url };
+    const pg = (sql) => command("psql", [
+      "--dbname", "postgres", "--no-psqlrc", "--tuples-only", "--no-align",
+      "--set", "ON_ERROR_STOP=1", "--command", sql,
+    ], env);
     const cli = (...args) => command(executable, args, env);
     let installation = path.join(directory, "installation");
     cli("config", "init", "--directory", installation, "--issuer", issuer);
@@ -1156,17 +1087,6 @@ test(
         assert.equal(claims.sub, member.id);
         await stopProvider();
         const before = snapshot("org_system");
-        const pgDump = path.join(
-          directory,
-          process.platform === "win32" ? "pgdump.exe" : "pgdump",
-        );
-        command("go", [
-          "build",
-          "-o",
-          pgDump,
-          path.join(root, "internal", "interop", "saml", "pgdump"),
-        ]);
-        env.MEMBERID_TEST_PGDUMP_CONTAINER = database;
         executable = upgradedExecutable;
         const recovery = path.join(directory, "upgrade-recovery");
         const manifestFile = path.join(directory, "application-ids.json");
@@ -1193,8 +1113,6 @@ test(
           "--backup-directory",
           recovery,
           "--maintenance-confirmed",
-          "--pg-dump",
-          pgDump,
         ];
         const upgraded = JSON.parse(cli(...upgradeArgs));
         assert.equal(upgraded.upgraded, true);
@@ -1425,51 +1343,11 @@ test(
         await stopProvider();
         // Rehearse a failed deployment: restore the pre-upgrade set to a new DB
         // and directory; retain the upgraded database without reverse migration.
-        command("docker", [
-          "exec",
-          database,
-          "createdb",
-          "--username",
-          "postgres",
-          "recovered26",
-        ]);
-        command("docker", [
-          "cp",
-          path.join(recovery, "database.dump"),
-          `${database}:/tmp/upgrade-recovery.dump`,
-        ]);
-        command("docker", [
-          "exec",
-          database,
-          "pg_restore",
-          "--username",
-          "postgres",
-          "--dbname",
-          "recovered26",
-          "--no-owner",
-          "--no-acl",
-          "--exit-on-error",
-          "--single-transaction",
-          "/tmp/upgrade-recovery.dump",
-        ]);
-        command("docker", [
-          "cp",
-          path.join(root, "docs", "recovery-sessions.sql"),
-          `${database}:/tmp/recovery-sessions.sql`,
-        ]);
-        command("docker", [
-          "exec",
-          database,
-          "psql",
-          "--username",
-          "postgres",
-          "--dbname",
-          "recovered26",
-          "--set",
-          "ON_ERROR_STOP=1",
-          "--file",
-          "/tmp/recovery-sessions.sql",
-        ]);
+        command("createdb", ["recovered26"], env);
+        command("pg_restore", ["--dbname", "recovered26", "--no-owner", "--no-acl",
+          "--exit-on-error", "--single-transaction", path.join(recovery, "database.dump")], env);
+        command("psql", ["--dbname", "recovered26", "--set", "ON_ERROR_STOP=1",
+          "--file", path.join(root, "docs", "recovery-sessions.sql")], env);
         installation = path.join(directory, "recovered26-installation");
         cpSync(path.join(recovery, "installation"), installation, {
           recursive: true,
@@ -1830,16 +1708,8 @@ test(
           errorOnExist: true,
           force: false,
         });
-        command("docker", [
-          "exec",
-          database,
-          "pg_dump",
-          "--username",
-          "postgres",
-          "--format=custom",
-          "--file=/tmp/saml-backup.dump",
-          "postgres",
-        ]);
+        const dump = path.join(directory, "saml-backup.dump");
+        command("pg_dump", ["--format=custom", "--file", dump, "postgres"], env);
         await startProvider();
 
         // Consume the exact credential on the source only after the backup captured it.
@@ -2016,50 +1886,17 @@ test(
         // Restore into a new owned database and directory; never overwrite the
         // current database or discard the installation being recovered from.
         await stopProvider();
-        command("docker", [
-          "exec",
-          database,
-          "createdb",
-          "--username",
-          "postgres",
-          "restored",
-        ]);
-        command("docker", [
-          "exec",
-          database,
-          "pg_restore",
-          "--username",
-          "postgres",
-          "--exit-on-error",
-          "--dbname",
-          "restored",
-          "/tmp/saml-backup.dump",
-        ]);
+        command("createdb", ["restored"], env);
+        command("pg_restore", ["--exit-on-error", "--dbname", "restored", dump], env);
         installation = path.join(directory, "restored-installation");
         cpSync(backup, installation, {
           recursive: true,
           errorOnExist: true,
           force: false,
         });
-        env.MEMBERID_DATABASE_URL = `postgres://postgres@127.0.0.1:${databasePort}/restored?sslmode=disable`;
-        command("docker", [
-          "cp",
-          path.join(distribution, "docs", "recovery-sessions.sql"),
-          `${database}:/tmp/current-recovery.sql`,
-        ]);
-        command("docker", [
-          "exec",
-          database,
-          "psql",
-          "-U",
-          "postgres",
-          "-d",
-          "restored",
-          "-v",
-          "ON_ERROR_STOP=1",
-          "-f",
-          "/tmp/current-recovery.sql",
-        ]);
+        env.MEMBERID_DATABASE_URL = cluster.url.replace("/postgres?", "/restored?");
+        command("psql", ["-d", "restored", "-v", "ON_ERROR_STOP=1",
+          "-f", path.join(distribution, "docs", "recovery-sessions.sql")], env);
         cli("database", "check");
         consumer = createConsumer(consumerOptions);
         await startProvider();

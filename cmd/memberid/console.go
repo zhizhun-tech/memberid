@@ -61,6 +61,12 @@ func consoleConfiguration(directory string) (console.Settings, string, error) {
 	if settings.ClientSecretFile == "" || filepath.Base(settings.ClientSecretFile) != settings.ClientSecretFile || strings.ContainsAny(settings.ClientSecretFile, `/\:`) {
 		return settings, "", errors.New("console client secret must be a protected local filename")
 	}
+	if settings.IssuerCAFile != "" {
+		if !filepath.IsLocal(settings.IssuerCAFile) || filepath.Base(settings.IssuerCAFile) != settings.IssuerCAFile || strings.ContainsAny(settings.IssuerCAFile, `/\:`) {
+			return settings, "", errors.New("issuer CA must be a local certificate filename")
+		}
+		settings.IssuerCAFile = filepath.Join(directory, settings.IssuerCAFile)
+	}
 	data, err := os.ReadFile(filepath.Join(directory, settings.ClientSecretFile))
 	if err != nil {
 		return settings, "", errors.New("could not read the configured console client secret")

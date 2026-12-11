@@ -1,4 +1,5 @@
-package recovery
+// Package pgtools prepares native PostgreSQL utilities for a specific connection.
+package pgtools
 
 import (
 	"errors"
@@ -24,7 +25,9 @@ var dumpOptions = map[string]string{
 	"min_protocol_version": "PGMINPROTOCOLVERSION", "max_protocol_version": "PGMAXPROTOCOLVERSION",
 }
 
-func dumpEnvironment(databaseURL string) ([]string, func(), error) {
+// DumpEnvironment prepares private libpq settings for native backup and restore tools.
+// The caller must run the returned cleanup after the child exits.
+func DumpEnvironment(databaseURL string) ([]string, func(), error) {
 	connection, err := pgconn.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, nil, errors.New("invalid database connection settings for pg_dump")

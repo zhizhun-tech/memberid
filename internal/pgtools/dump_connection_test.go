@@ -1,4 +1,4 @@
-package recovery
+package pgtools
 
 import (
 	"net/url"
@@ -24,7 +24,7 @@ func TestDumpEnvironmentUsesProtectedFiles(t *testing.T) {
 		RawQuery: "sslrootcert=system&connect_timeout=8&channel_binding=require",
 	}
 	t.Setenv("MEMBERID_DATABASE_URL", connection.String())
-	environment, cleanup, err := dumpEnvironment(connection.String())
+	environment, cleanup, err := DumpEnvironment(connection.String())
 	if err != nil {
 		t.Fatal(err)
 	}
