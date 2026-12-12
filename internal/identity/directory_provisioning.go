@@ -99,9 +99,12 @@ func (s *ManagementService) directorySource(ctx context.Context, p Principal, or
 	return app, provider, nil
 }
 
-func selectionAAD(app DingTalkApplication) []byte {
-	data, _ := json.Marshal([]any{"MemberID DingTalk directory selection v2", app.OrganizationID, app.ProviderID, app.Revision, app.organizationRevision, app.lastRevocationRevision})
-	return data
+func selectionAAD(app DingTalkApplication) ([]byte, error) {
+	org, provider := ParseKey[Organization](app.OrganizationID), ParseKey[Provider](app.ProviderID)
+	if !org.Valid() || !provider.Valid() {
+		return nil, ErrProviderConfiguration
+	}
+	return json.Marshal([]any{"MemberID DingTalk directory selection v3", org.canonicalUUID(), provider.canonicalUUID(), app.Revision, app.organizationRevision, app.lastRevocationRevision})
 }
 
 func (s *ManagementService) SearchDingTalkEmployees(ctx context.Context, p Principal, org, source, query string, offset int) (DirectorySearch, error) {
@@ -130,8 +133,15 @@ func (s *ManagementService) SearchDingTalkEmployees(ctx context.Context, p Princ
 	if err != nil {
 		return result, err
 	}
-	aad := selectionAAD(app.DingTalkApplication)
-	if string(aad) != string(selectionAAD(current.DingTalkApplication)) {
+	aad, err := selectionAAD(app.DingTalkApplication)
+	if err != nil {
+		return result, err
+	}
+	nowAAD, err := selectionAAD(current.DingTalkApplication)
+	if err != nil {
+		return result, err
+	}
+	if string(aad) != string(nowAAD) {
 		return result, ErrConflict
 	}
 	result.Items = make([]DirectoryCandidate, 0, len(employees))
@@ -240,7 +250,11 @@ func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Pri
 	if err != nil || len(blob) < s.dingTalk.cipher.Overhead() {
 		return DirectoryProvisioningResult{}, ErrInvalid
 	}
-	data, err := s.dingTalk.cipher.Open(nil, nil, blob, selectionAAD(app.DingTalkApplication))
+	aad, err := selectionAAD(app.DingTalkApplication)
+	if err != nil {
+		return DirectoryProvisioningResult{}, err
+	}
+	data, err := s.dingTalk.cipher.Open(nil, nil, blob, aad)
 	var check provisioningCheck
 	if err != nil || json.Unmarshal(data, &check.directorySelection) != nil {
 		return DirectoryProvisioningResult{}, ErrConflict

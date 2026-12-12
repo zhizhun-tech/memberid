@@ -3,8 +3,6 @@ package identity
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -53,16 +51,12 @@ func (store *Store) EnrollOrganization(ctx context.Context, principal Principal,
 
 func (store *Store) enrollOrganization(ctx context.Context, principal Principal, input OrganizationEnrollment) (EnrollmentReceipt, error) {
 	var receipt EnrollmentReceipt
-	if !ValidUUID(input.IdempotencyKey) || !ValidID(input.FactorID, FactorKind) || !validText(input.Name, 128) {
+	factorID := ParseKey[Factor](input.FactorID)
+	if !ValidUUID(input.IdempotencyKey) || !factorID.Valid() || !validText(input.Name, 128) {
 		return receipt, ErrInvalid
 	}
 	input.IdempotencyKey = strings.ToLower(input.IdempotencyKey)
-	encoded, err := json.Marshal(input)
-	if err != nil {
-		return receipt, err
-	}
-	fingerprint := sha256.Sum256(encoded)
-	err = pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "memberid:enrollment:"+input.IdempotencyKey); err != nil {
 			return err
 		}
@@ -70,34 +64,30 @@ func (store *Store) enrollOrganization(ctx context.Context, principal Principal,
 			return err
 		}
 		var accepted []byte
-		err := tx.QueryRow(ctx, "SELECT request_hash FROM organization_enrollments WHERE idempotency_key=$1", input.IdempotencyKey).Scan(&accepted)
+		var version int16
+		err := tx.QueryRow(ctx, "SELECT request_hash,request_hash_version FROM organization_enrollments WHERE idempotency_key=$1", input.IdempotencyKey).Scan(&accepted, &version)
 		if err == nil {
 			receipt, err = readEnrollment(tx.QueryRow(ctx, "SELECT "+enrollmentColumns+" FROM organization_enrollments WHERE idempotency_key=$1", input.IdempotencyKey))
 			if err != nil {
 				return err
 			}
+			fingerprint, err := enrollmentHash(version, input.IdempotencyKey, input.Name, factorID, receipt.BindingID)
+			if err != nil {
+				return err
+			}
 			if !bytes.Equal(accepted, fingerprint[:]) {
-				// Pre-upgrade receipts included the original binding in the signed-off request.
-				legacy, err := json.Marshal(struct {
-					Key     string `json:"idempotencyKey"`
-					Name    string `json:"name"`
-					Binding string `json:"bindingId"`
-					Factor  string `json:"authenticationFactorId"`
-				}{input.IdempotencyKey, input.Name, receipt.BindingID, input.FactorID})
-				if err != nil {
-					return err
-				}
-				old := sha256.Sum256(legacy)
-				if !bytes.Equal(accepted, old[:]) {
-					return ErrConflict
-				}
+				return ErrConflict
 			}
 			return nil
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		factor, err := readFactor(tx.QueryRow(ctx, "SELECT "+factorColumns+" FROM authentication_factors WHERE id=$1 FOR SHARE", keyOf[Factor](input.FactorID)))
+		fingerprint, err := enrollmentHash(currentRequestHash, input.IdempotencyKey, input.Name, factorID, "")
+		if err != nil {
+			return err
+		}
+		factor, err := readFactor(tx.QueryRow(ctx, "SELECT "+factorColumns+" FROM authentication_factors WHERE id=$1 FOR SHARE", factorID))
 		if err != nil {
 			return err
 		}
@@ -123,10 +113,10 @@ func (store *Store) enrollOrganization(ctx context.Context, principal Principal,
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type) VALUES($4,$1,$2,$3,'phone')", keyOf[Member](memberID), keyOf[Organization](organizationID), keyOf[Factor](input.FactorID), bindingID); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type) VALUES($4,$1,$2,$3,'phone')", keyOf[Member](memberID), keyOf[Organization](organizationID), factorID, bindingID); err != nil {
 			return storageError(err)
 		}
-		receipt, err = readEnrollment(tx.QueryRow(ctx, "INSERT INTO organization_enrollments(organization_id,member_id,binding_id,authentication_factor_id,request_hash,created_at,idempotency_key) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING "+enrollmentColumns, ParseKey[Organization](organizationID), ParseKey[Member](memberID), bindingID, ParseKey[Factor](input.FactorID), fingerprint[:], created, input.IdempotencyKey))
+		receipt, err = readEnrollment(tx.QueryRow(ctx, "INSERT INTO organization_enrollments(organization_id,member_id,binding_id,authentication_factor_id,request_hash,created_at,idempotency_key,request_hash_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING "+enrollmentColumns, ParseKey[Organization](organizationID), ParseKey[Member](memberID), bindingID, factorID, fingerprint[:], created, input.IdempotencyKey, currentRequestHash))
 		if err != nil {
 			return err
 		}

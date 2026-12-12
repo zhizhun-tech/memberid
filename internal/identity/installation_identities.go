@@ -68,12 +68,13 @@ func stageInstallationIDs(ctx context.Context, tx pgx.Tx, key []byte) (string, s
 		if err != nil {
 			return "", "", ErrProviderConfiguration
 		}
-		secret, err := cipher.Open(nil, nil, encrypted, applicationAAD(app))
+		original := legacyCredentialAAD("DingTalk", app.OrganizationID, app.ProviderID, app.CorpID, app.ClientID, app.Revision)
+		secret, err := cipher.Open(nil, nil, encrypted, original)
 		if err != nil {
 			return "", "", ErrProviderConfiguration
 		}
-		app.OrganizationID = org
-		encrypted = cipher.Seal(nil, nil, secret, applicationAAD(app))
+		updated := legacyCredentialAAD("DingTalk", org, app.ProviderID, app.CorpID, app.ClientID, app.Revision)
+		encrypted = cipher.Seal(nil, nil, secret, updated)
 		clear(secret)
 		if _, err := tx.Exec(ctx, "UPDATE dingtalk_applications SET secret_ciphertext=$1 WHERE namespace=$2", encrypted, namespace); err != nil {
 			return "", "", err

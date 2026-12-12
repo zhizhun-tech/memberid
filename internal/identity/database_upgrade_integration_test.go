@@ -4,8 +4,11 @@ package identity
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -424,8 +427,8 @@ func TestSchema27UpgradeRetainsAdmittedFeishuBindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := feishuApplication{organizationID: org, Provider: Provider{ID: "synthetic-feishu", TenantID: "synthetic-tenant", ClientID: "cli_synthetic", Revision: 1}}
-	sealed := cipher.Seal(nil, nil, []byte("synthetic credential"), feishuAAD(old))
+	original, _ := json.Marshal([]string{"MemberID Feishu credential v1", org, "synthetic-feishu", "synthetic-tenant", "cli_synthetic", "1"})
+	sealed := cipher.Seal(nil, nil, []byte("synthetic credential"), original)
 	if _, err := c.Exec(t.Context(), "INSERT INTO feishu_applications(organization_id,namespace,display_name,enabled,tenant_key,client_id,revision,secret_ciphertext) VALUES($1,'synthetic-feishu','Synthetic Feishu',true,'synthetic-tenant','cli_synthetic',1,$2)", org, sealed); err != nil {
 		t.Fatal(err)
 	}
@@ -500,7 +503,8 @@ func TestSchema45UpgradePreservesDingTalkSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sealed := cipher.Seal(nil, nil, []byte("example credential"), applicationAAD(DingTalkApplication{OrganizationID: owner, ProviderID: "fixture", CorpID: "example-corp", ClientID: "example-client", Revision: 3}))
+	original, _ := json.Marshal([]string{"MemberID DingTalk credential v1", owner, "fixture", "example-corp", "example-client", "3"})
+	sealed := cipher.Seal(nil, nil, []byte("example credential"), original)
 	if _, err := source.Exec(ctx, "INSERT INTO dingtalk_applications(organization_id,namespace,corp_id,client_id,revision,secret_ciphertext,directory_revision,authorization_status) VALUES(system_organization_id(),'fixture','example-corp','example-client',3,$1,12,'revoked')", sealed); err != nil {
 		t.Fatal(err)
 	}
@@ -697,5 +701,73 @@ func TestSchema47UpgradePreservesMemberLogin(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSchema51RequestReplay(t *testing.T) {
+	ctx, dsn := t.Context(), baselineDatabase(t)
+	source := recoveryConnection(t, dsn)
+	prepared, err := syntheticBackup(ctx, "", 26)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pgx.BeginFunc(ctx, source, func(tx pgx.Tx) error {
+		return applyDatabaseMigrations(ctx, tx, 26, 51, prepared)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := source.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	org, _ := NewID(OrganizationKind)
+	member, _ := NewID(MemberKind)
+	factor, _ := NewID(FactorKind)
+	const key = "00000000-0000-4000-8000-000000000112"
+	const binding = "00000000-0000-4000-8000-000000000113"
+	const update = "00000000-0000-4000-8000-000000000114"
+	exec("INSERT INTO organizations(id,name) VALUES($1,'Renamed')", org)
+	exec("INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,'Later')", member, org)
+	exec("INSERT INTO authentication_factors(id,type,namespace,subject) VALUES($1,'phone','phone:e164','+12025550123')", factor)
+	exec("INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type) VALUES($1,$2,$3,$4,'phone')", binding, member, org, factor)
+	enrollHash := sha256.Sum256([]byte(fmt.Sprintf(`{"idempotencyKey":%q,"name":"First","bindingId":%q,"authenticationFactorId":%q}`, key, binding, factor)))
+	exec(`INSERT INTO organization_enrollments(organization_id,member_id,binding_id,authentication_factor_id,request_hash,created_at,idempotency_key)
+    VALUES($1,$2,$3,$4,$5,clock_timestamp(),$6)`, org, member, binding, factor, enrollHash[:], key)
+	updateHash := sha256.Sum256([]byte(fmt.Sprintf(`{"organizationId":%q,"memberId":%q,"change":{"displayName":"Former","manualBlocked":null}}`, org, member)))
+	snapshot := fmt.Sprintf(`{"id":%q,"organizationId":%q,"memberId":%q,"member":{"id":%q,"organizationId":%q,"displayName":"Former"}}`, update, org, member, member, org)
+	exec(`INSERT INTO member_updates(id,organization_id,member_id,request_hash,response,created_at)
+    VALUES($1,$2,$3,$4,$5,clock_timestamp())`, update, org, member, updateHash[:], snapshot)
+	closeUpgradeFixture(t, source)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	input := OrganizationEnrollment{IdempotencyKey: key, Name: "First", FactorID: factor}
+	receipt, err := store.EnrollOrganization(ctx, OperatorPrincipal(), input)
+	if err != nil || receipt.OrganizationID != org || receipt.MemberID != member || receipt.BindingID != binding {
+		t.Fatal("lost original enrollment", err)
+	}
+	input.FactorID, _ = NewID(FactorKind)
+	if _, err := store.EnrollOrganization(ctx, OperatorPrincipal(), input); !errors.Is(err, ErrConflict) {
+		t.Fatal("accepted changed factor", err)
+	}
+	name := "Former"
+	result, created, err := store.UpdateMemberOnce(ctx, OperatorPrincipal(), org, member, update, MemberChange{DisplayName: &name})
+	if err != nil || created || result.Member.DisplayName != name {
+		t.Fatal("lost original update", err)
+	}
+	name = "Changed"
+	if _, _, err := store.UpdateMemberOnce(ctx, OperatorPrincipal(), org, member, update, MemberChange{DisplayName: &name}); !errors.Is(err, ErrConflict) {
+		t.Fatal("accepted changed update", err)
+	}
+	current, err := store.Member(ctx, ParseKey[Organization](org), ParseKey[Member](member))
+	if err != nil || current.DisplayName != "Later" {
+		t.Fatal("replay changed the Member", err)
 	}
 }

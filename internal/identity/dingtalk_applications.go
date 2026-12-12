@@ -7,7 +7,6 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
-	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -127,9 +126,15 @@ func (applications *DingTalkApplications) InspectSource(ctx context.Context, org
 	return app, err
 }
 
-func applicationAAD(app DingTalkApplication) []byte {
-	data, _ := json.Marshal([]string{"MemberID DingTalk credential v1", app.OrganizationID, app.ProviderID, app.CorpID, app.ClientID, strconv.FormatInt(app.Revision, 10)})
-	return data
+func credentialAAD(kind string, org OrganizationID, provider ProviderID, tenant, client string, revision int64) ([]byte, error) {
+	if !org.Valid() || !provider.Valid() {
+		return nil, ErrProviderConfiguration
+	}
+	return json.Marshal([]any{"MemberID provider credential v2", kind, org.canonicalUUID(), provider.canonicalUUID(), tenant, client, revision})
+}
+
+func applicationAAD(app DingTalkApplication) ([]byte, error) {
+	return credentialAAD("dingtalk", ParseKey[Organization](app.OrganizationID), ParseKey[Provider](app.ProviderID), app.CorpID, app.ClientID, app.Revision)
 }
 
 // Load supplies credentials only to trusted, in-process provider operations.
@@ -146,7 +151,11 @@ func (applications *DingTalkApplications) loadSource(ctx context.Context, organi
 	if err != nil {
 		return DingTalkCredentials{}, err
 	}
-	secret, err := applications.cipher.Open(nil, nil, encrypted, applicationAAD(app))
+	aad, err := applicationAAD(app)
+	if err != nil {
+		return DingTalkCredentials{}, err
+	}
+	secret, err := applications.cipher.Open(nil, nil, encrypted, aad)
 	if err != nil {
 		return DingTalkCredentials{}, ErrProviderConfiguration
 	}
@@ -242,7 +251,11 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 			secret = credentials.Secret
 		}
 		candidate.Revision++
-		encrypted = applications.cipher.Seal(nil, nil, []byte(secret), applicationAAD(candidate))
+		aad, err := applicationAAD(candidate)
+		if err != nil {
+			return DingTalkApplication{}, err
+		}
+		encrypted = applications.cipher.Seal(nil, nil, []byte(secret), aad)
 	}
 	var result DingTalkApplication
 	err = pgx.BeginFunc(ctx, applications.store.pool, func(tx pgx.Tx) error {

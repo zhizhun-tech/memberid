@@ -270,7 +270,11 @@ func TestDirectoryProvisioningGuardScopeAndExpiry(t *testing.T) {
 	}
 	f.provider.verify = func() error { t.Fatal("expired selection contacted provider"); return nil }
 	expired, _ := json.Marshal(directorySelection{User: "example-employee", Union: "example-union", Expires: time.Now().Add(-time.Hour)})
-	token := base64.RawURLEncoding.EncodeToString(f.service.dingTalk.cipher.Seal(nil, nil, expired, selectionAAD(f.app)))
+	aad, err := selectionAAD(f.app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := base64.RawURLEncoding.EncodeToString(f.service.dingTalk.cipher.Seal(nil, nil, expired, aad))
 	if _, err := f.provision(ctx, token); !errors.Is(err, ErrConflict) {
 		t.Fatal("expired selection accepted", err)
 	}

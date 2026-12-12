@@ -27,6 +27,8 @@ Each installation generates its own system organization and bootstrap Member IDs
 
 MemberID allocates organization and Member IDs for both standalone create endpoints. Atomic enrollment also allocates both IDs and returns them in an immutable receipt. See [management creation and enrollment](management-api.md#organization-and-member-id-allocation).
 
+Provider credential associated data and new enrollment and Member update digests use versioned JSON arrays. Resource identities use lowercase hyphenated UUIDs independent of the API spelling. Credentials bind the provider type, organization, provider, upstream tenant, client and configuration revision. Enrollment binds the normalized request key, name and factor. Member updates bind the organization, Member and requested changes, preserving the difference between an omitted field and an explicit false value.
+
 ## Factors and explicit relationships
 
 A password username is unique within its organization. A phone factor identifies a normalized E.164 number across the installation. A DingTalk or Feishu subject is unique within its provider. Each provider has its own UUIDv7 and belongs to one organization. Deleting its configuration removes its credentials and retains the provider ID for revoked bindings. Recording verified factor evidence does not create a Member or a binding.

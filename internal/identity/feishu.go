@@ -3,10 +3,7 @@ package identity
 import (
 	"context"
 	"crypto/cipher"
-
-	"encoding/json"
 	"errors"
-	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -52,13 +49,16 @@ func readFeishu(row pgx.Row) (feishuApplication, error) {
 	return app, storageError(err)
 }
 
-func feishuAAD(app feishuApplication) []byte {
-	data, _ := json.Marshal([]string{"MemberID Feishu credential v1", app.organizationID, app.ID, app.TenantID, app.ClientID, strconv.FormatInt(app.Revision, 10)})
-	return data
+func feishuAAD(app feishuApplication) ([]byte, error) {
+	return credentialAAD("feishu", ParseKey[Organization](app.organizationID), ParseKey[Provider](app.ID), app.TenantID, app.ClientID, app.Revision)
 }
 
 func (apps *FeishuApplications) secret(app feishuApplication) (string, error) {
-	secret, err := apps.cipher.Open(nil, nil, app.ciphertext, feishuAAD(app))
+	aad, err := feishuAAD(app)
+	if err != nil {
+		return "", err
+	}
+	secret, err := apps.cipher.Open(nil, nil, app.ciphertext, aad)
 	if err != nil {
 		return "", ErrProviderConfiguration
 	}
@@ -124,7 +124,11 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 			return Provider{}, err
 		}
 	}
-	encrypted := apps.cipher.Seal(nil, nil, []byte(secret), feishuAAD(candidate))
+	aad, err := feishuAAD(candidate)
+	if err != nil {
+		return Provider{}, err
+	}
+	encrypted := apps.cipher.Seal(nil, nil, []byte(secret), aad)
 	credentialsUpdated := false
 	if providerID != "" && checked {
 		previousSecret, err := apps.secret(current)

@@ -102,6 +102,10 @@ Stored UUID columns project the identity references used by active grants, authe
 
 Allow downtime and space for PostgreSQL to rewrite tables and rebuild indexes. The upgrade decodes existing resource IDs, including references, without allocating new subjects or changing external spellings. The earlier schema 32 and 38 cutovers still apply to installations crossing those steps. Keep the matching provider key available. Each DingTalk and Feishu configuration receives a new provider UUID, and its credential is authenticated and encrypted again in the same transaction. A missing or incorrect key for a stored credential aborts the transaction. Revoked bindings retain their source association after provider deletion.
 
+Credentials are re-encrypted with version 2 associated data. Repeat any pending DingTalk directory search after the upgrade to obtain a fresh selection. The new service never tries the historical credential format when opening a stored secret.
+
+The upgrade labels existing enrollment and Member update digests as version 1 without rewriting them. Exact retries use that version, including the original binding ID for enrollments and any original system IDs saved by schema 38. Changed inputs still conflict. New receipts use version 2.
+
 Upgrade the management service, console and CLI together. Refresh saved provider IDs through the provider list, including any CLI selectors, and restart pending upstream sign-ins. Password factors now return `organizationId`, external factors return `providerId`, and phone factors omit both. Remove `bindingId` from enrollment requests and keep the original idempotency key for retries. See [management enrollment](management-api.md#organization-and-member-id-allocation). Existing binding IDs, receipts and historical event data are retained.
 
 ## SAML username cutover (schema 51)
