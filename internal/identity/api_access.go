@@ -70,7 +70,7 @@ func readAPIPolicy(ctx context.Context, db queryer, org, clientID, resourceID st
  LEFT JOIN oauth_api_decisions cd ON cd.resource_id=r.id AND cd.client_id=c.client_id AND cd.organization_id=co.id AND cd.authority='client'
  LEFT JOIN oauth_api_decisions ud ON ud.resource_id=r.id AND ud.client_id=c.client_id AND ud.organization_id=o.id AND ud.authority='consumer'
  WHERE r.id=$3 AND r.enabled AND c.enabled AND NOT c.system AND c.registration->>'subjectKind'='member'
- AND c.registration->'redirect_uris'->>0 IS NOT NULL AND ro.status='enabled' AND co.status='enabled'`, ParseKey[Organization](org), keyOf[OIDCApplication](clientID), keyOf[APIResource](resourceID)).Scan(
+ AND c.registration->'redirect_uris'->>0 IS NOT NULL AND ro.status='enabled' AND co.status='enabled'`, OptionalKey[Organization](org), keyOf[OIDCApplication](clientID), keyOf[APIResource](resourceID)).Scan(
 		&p.DisplayName, &p.ResourceURI, &p.Available, &p.resourceRevision, ScanKey[Organization](&p.ResourceOwnerID), &p.ResourceOwnerName, &p.resourceLifecycle,
 		&p.ClientName, &p.clientRevision, ScanKey[Organization](&p.ClientOwnerID), &p.ClientOwnerName, &p.clientLifecycle,
 		&p.consumerLifecycle, &p.enrolled, &p.activation, &p.resource, &p.client, &p.consumer)
