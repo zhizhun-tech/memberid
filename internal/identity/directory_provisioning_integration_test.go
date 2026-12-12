@@ -60,7 +60,8 @@ func (f provisioningFixture) pick(t *testing.T) string {
 }
 
 func (f provisioningFixture) provision(ctx context.Context, pick string) (string, error) {
-	return f.service.ProvisionDingTalkEmployee(ctx, f.actor, f.app.OrganizationID, f.app.Namespace, pick)
+	result, err := f.service.ProvisionDingTalkEmployee(ctx, f.actor, f.app.OrganizationID, f.app.Namespace, pick)
+	return result.MemberID, err
 }
 
 func (f provisioningFixture) event(t *testing.T, id, kind, user string) {

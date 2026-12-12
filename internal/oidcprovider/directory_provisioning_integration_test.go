@@ -219,14 +219,26 @@ func TestDirectoryProvisioningAndFirstSignIn(t *testing.T) {
 				login = f.call(f.browser, "GET", callback, nil, nil)
 			}
 			var id string
+			created := 0
+			type outcome struct {
+				MemberID string `json:"memberId"`
+				Created  *bool  `json:"created"`
+			}
 			for range 2 {
 				r := <-done
 				check(r, 200)
-				var v struct{ MemberID string }
-				if json.Unmarshal(r.data, &v) != nil || !identity.ValidID(v.MemberID, identity.MemberKind) || id != "" && id != v.MemberID {
+				var v outcome
+				if json.Unmarshal(r.data, &v) != nil || v.Created == nil || !identity.ValidID(v.MemberID, identity.MemberKind) || id != "" && id != v.MemberID {
 					t.Fatal("unstable provisioned Member")
 				}
 				id = v.MemberID
+				if *v.Created {
+					created++
+				}
+			}
+			// A concurrent first sign-in can win creation before both confirmations.
+			if created > 1 || !race && created != 1 {
+				t.Fatalf("unexpected creation count %d", created)
 			}
 			if !race {
 				if count() != before {
@@ -271,8 +283,8 @@ func TestDirectoryProvisioningAndFirstSignIn(t *testing.T) {
 			}
 			again := call(resolve, selection(1))
 			check(again, 200)
-			var reused struct{ MemberID string }
-			if json.Unmarshal(again.data, &reused) != nil || reused.MemberID != id || memberCount() != beforeMembers+1 {
+			var reused outcome
+			if json.Unmarshal(again.data, &reused) != nil || reused.Created == nil || *reused.Created || reused.MemberID != id || memberCount() != beforeMembers+1 {
 				t.Fatal("repeated provisioning and sign-in must resolve to one new Member")
 			}
 			if _, err := f.store.SetManualBlock(ctx, identity.OperatorPrincipal(), org, id, true); err != nil {

@@ -72,6 +72,8 @@ Open the ordinary organization's Member directory and choose **从钉钉通讯�
 
 If DingTalk denies the employee search permission, match the selected source's **Client ID** to the application in the [DingTalk developer console](https://open-dev.dingtalk.com/). Open **权限管理**, search for **企业通讯录搜索权限** (permission code `qyapi_addresslist_search`), and enable it. Publish the application version if DingTalk requires publication for the change to take effect. Return to the Member directory and choose **重新查询**. It repeats the search with the same source and employee name. Provisioning requires selecting an employee and confirming separately.
 
+Searching and selecting an employee are read-only. Review the selected employee and choose **确认添加** to create a Member or reuse the verified binding. The dialog reports which occurred, offers the Member ID for copying and links to the Member. Concurrent confirmations resolve to the same Member. A conflicting identity requires a new lookup and verification.
+
 ## Member admission and identity evidence
 
 A successful code exchange must report the configured corporation. MemberID resolves the verified `unionId`, obtains a fresh application token for that corporation, requires an internal employee (`contact_type=0`), and verifies consistent `userid` and `unionid` in the employee detail response. Missing visibility, unknown contact types, provider errors, and conflicting identifiers fail closed; they do not prove departure. See the provider's [subject mapping](https://developer.alibaba.com/docs/api.htm?apiId=52234) and [employee detail](https://jaq-doc.alibaba.com/docs/api.htm?apiId=52243) contracts.

@@ -55,7 +55,7 @@ func (s *operations) registerDirectoryProvisioning() {
 		if !management.DecodeRequest(w, r, &in) {
 			return
 		}
-		id, err := s.management.ProvisionDingTalkEmployee(r.Context(), s.principal(r), r.PathValue("organizationId"), in.ProviderID, in.Selection)
-		respondDirectory(w, map[string]string{"memberId": id}, err)
+		result, err := s.management.ProvisionDingTalkEmployee(r.Context(), s.principal(r), r.PathValue("organizationId"), in.ProviderID, in.Selection)
+		respondDirectory(w, result, err)
 	})
 }
