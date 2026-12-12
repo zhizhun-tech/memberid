@@ -1,0 +1,285 @@
+package identity
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"slices"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type APIDecision struct {
+	Authority     string   `json:"authority"`
+	Scopes        []string `json:"scopes"`
+	Preauthorized bool     `json:"preauthorized"`
+}
+
+type APIAccessChange struct {
+	ExpectedReview string        `json:"expectedReview"`
+	Decisions      []APIDecision `json:"decisions"`
+}
+
+type APIAccessReview struct {
+	OrganizationID    string        `json:"organizationId"`
+	ClientID          string        `json:"clientId"`
+	ClientName        string        `json:"clientName"`
+	ClientOwnerID     string        `json:"clientOwnerId"`
+	ClientOwnerName   string        `json:"clientOwnerName"`
+	ResourceID        string        `json:"resourceId"`
+	DisplayName       string        `json:"displayName"`
+	ResourceOwnerID   string        `json:"resourceOwnerId"`
+	ResourceOwnerName string        `json:"resourceOwnerName"`
+	ResourceURI       string        `json:"resourceUri"`
+	Selected          []string      `json:"selected,omitempty"`
+	Available         []APIScope    `json:"available"`
+	Decisions         []APIDecision `json:"decisions"`
+	Review            string        `json:"review"`
+}
+
+type storedDecision struct {
+	Revision      string   `json:"revision"`
+	Reviewed      string   `json:"reviewed"`
+	Scopes        []string `json:"scopes"`
+	Preauthorized bool     `json:"preauthorized"`
+}
+
+type apiPolicy struct {
+	APIAccessReview
+	resourceRevision, clientRevision                      int64
+	resourceLifecycle, clientLifecycle, consumerLifecycle int64
+	activation                                            string
+	enrolled                                              bool
+	resource, client, consumer                            storedDecision
+}
+
+// Read one consistent snapshot. The consumer join is always limited to the
+// acting organization, including when a publisher also uses its own client.
+func readAPIPolicy(ctx context.Context, db queryer, org, clientID, resourceID string) (apiPolicy, error) {
+	p := apiPolicy{APIAccessReview: APIAccessReview{OrganizationID: org, ClientID: clientID, ResourceID: resourceID}}
+	err := db.QueryRow(ctx, `SELECT r.display_name,r.resource_uri,r.scopes,r.revision,ro.id,ro.name,ro.lifecycle_revision,
+  c.display_name,c.revision,co.id,co.name,co.lifecycle_revision,
+  coalesce(o.lifecycle_revision,0),coalesce(e.allowed,false) AND o.status='enabled',coalesce(e.activation_id::text,''),
+  coalesce(to_jsonb(rd),'{}'),coalesce(to_jsonb(cd),'{}'),coalesce(to_jsonb(ud),'{}')
+ FROM oauth_api_resources r JOIN organizations ro ON ro.id=r.owner_organization_id
+ JOIN oidc_clients c ON c.client_id=$2 JOIN organizations co ON co.id=c.owner_organization_id
+ LEFT JOIN organizations o ON o.id=$1
+ LEFT JOIN oidc_organization_application_policies e ON e.client_id=c.client_id AND e.organization_id=o.id
+ LEFT JOIN oauth_api_decisions rd ON rd.resource_id=r.id AND rd.client_id=c.client_id AND rd.organization_id=ro.id AND rd.authority='resource'
+ LEFT JOIN oauth_api_decisions cd ON cd.resource_id=r.id AND cd.client_id=c.client_id AND cd.organization_id=co.id AND cd.authority='client'
+ LEFT JOIN oauth_api_decisions ud ON ud.resource_id=r.id AND ud.client_id=c.client_id AND ud.organization_id=o.id AND ud.authority='consumer'
+ WHERE r.id=$3 AND r.enabled AND c.enabled AND NOT c.system AND c.registration->>'subjectKind'='member'
+ AND c.registration->'redirect_uris'->>0 IS NOT NULL AND ro.status='enabled' AND co.status='enabled'`, org, clientID, resourceID).Scan(
+		&p.DisplayName, &p.ResourceURI, &p.Available, &p.resourceRevision, &p.ResourceOwnerID, &p.ResourceOwnerName, &p.resourceLifecycle,
+		&p.ClientName, &p.clientRevision, &p.ClientOwnerID, &p.ClientOwnerName, &p.clientLifecycle,
+		&p.consumerLifecycle, &p.enrolled, &p.activation, &p.resource, &p.client, &p.consumer)
+	return p, storageError(err)
+}
+
+// These comparison keys detect stale reviews. They are never credentials.
+// Keeping withdrawn rows with a new revision prevents reapproval from
+// reviving old grants even when exactly the same permissions are selected.
+func reviewKey(fields ...any) string {
+	data, _ := json.Marshal(fields)
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func (p *apiPolicy) resourceKey() string {
+	return reviewKey(p.ResourceID, p.resourceRevision, p.resourceLifecycle, p.ClientID, p.clientRevision, p.clientLifecycle)
+}
+func (p *apiPolicy) clientKey() string {
+	return reviewKey(p.resourceKey(), p.resource.Revision)
+}
+func (p *apiPolicy) consumerKey() string {
+	return reviewKey(p.clientKey(), p.client.Revision, p.OrganizationID, p.consumerLifecycle, p.activation)
+}
+func (d storedDecision) current(key string) []string {
+	if d.Reviewed != key {
+		return []string{}
+	}
+	return d.Scopes
+}
+
+func (p *apiPolicy) review() (APIAccessReview, error) {
+	view := p.APIAccessReview
+	view.Review = reviewKey(p.consumerKey(), p.consumer.Revision, p.enrolled)
+	org := p.OrganizationID
+	offered := p.resource.current(p.resourceKey())
+	selected := p.client.current(p.clientKey())
+	allowed := selected
+	if org == p.ResourceOwnerID {
+		view.Decisions = append(view.Decisions, APIDecision{Authority: "resource", Scopes: offered})
+		allowed = nil
+	}
+	if org == p.ClientOwnerID && (org == p.ResourceOwnerID || len(offered) > 0) {
+		view.Decisions = append(view.Decisions, APIDecision{Authority: "client", Scopes: selected})
+		if org != p.ResourceOwnerID {
+			allowed = offered
+		}
+	}
+	if p.enrolled && (len(selected) > 0 || org == p.ClientOwnerID && len(view.Decisions) > 0) {
+		view.Selected = selected
+		current := p.consumer.current(p.consumerKey())
+		view.Decisions = append(view.Decisions, APIDecision{Authority: "consumer", Scopes: current, Preauthorized: len(current) > 0 && p.consumer.Preauthorized})
+	}
+	if len(view.Decisions) == 0 {
+		return APIAccessReview{}, ErrNotFound
+	}
+	if org != p.ResourceOwnerID {
+		view.Available = slices.DeleteFunc(slices.Clone(view.Available), func(scope APIScope) bool { return !slices.Contains(allowed, scope.Name) })
+	}
+	return view, nil
+}
+
+func (service *ManagementService) APIAccess(ctx context.Context, principal Principal, org, clientID, resourceID string) (APIAccessReview, error) {
+	if principal.kind != memberPrincipal {
+		return APIAccessReview{}, ErrForbidden
+	}
+	if err := service.store.authorizeManagementRead(ctx, principal, apiAccessResource.require(actionGet, org, clientID, resourceID)); err != nil {
+		return APIAccessReview{}, err
+	}
+	policy, err := readAPIPolicy(ctx, service.store.pool, org, clientID, resourceID)
+	if err != nil {
+		return APIAccessReview{}, err
+	}
+	return policy.review()
+}
+
+func (service *ManagementService) SetAPIAccess(ctx context.Context, principal Principal, org, clientID, resourceID string, in APIAccessChange) error {
+	if principal.kind != memberPrincipal {
+		return ErrForbidden
+	}
+	if in.ExpectedReview == "" || len(in.Decisions) == 0 || len(in.Decisions) > 3 {
+		return ErrInvalid
+	}
+	return pgx.BeginFunc(ctx, service.store.pool, func(tx pgx.Tx) error {
+		if err := managementLock(ctx, tx); err != nil {
+			return err
+		}
+		if err := authorizeAll(ctx, tx, principal, apiAccessResource.require(actionUpdate, org, clientID, resourceID)); err != nil {
+			return err
+		}
+		// Issuance takes the matching shared client lock before touching grants.
+		if _, err := tx.Exec(ctx, "SELECT client_id FROM oidc_clients WHERE client_id=$1 FOR UPDATE", clientID); err != nil {
+			return err
+		}
+		p, err := readAPIPolicy(ctx, tx, org, clientID, resourceID)
+		if err != nil {
+			return err
+		}
+		view, err := p.review()
+		if err != nil {
+			return err
+		}
+		if in.ExpectedReview != view.Review {
+			return ErrConflict
+		}
+		p.Review = view.Review
+		pending := in.Decisions
+		for _, before := range view.Decisions {
+			if len(pending) == 0 || pending[0].Authority != before.Authority {
+				continue
+			}
+			next := pending[0]
+			pending = pending[1:]
+			if err := p.decide(ctx, tx, principal, before, next); err != nil {
+				return err
+			}
+		}
+		if len(pending) != 0 {
+			return ErrForbidden
+		}
+		return nil
+	})
+}
+
+func (p *apiPolicy) decide(ctx context.Context, tx pgx.Tx, principal Principal, before, next APIDecision) error {
+	if next.Scopes == nil || next.Preauthorized && (next.Authority != "consumer" || len(next.Scopes) == 0) {
+		return ErrInvalid
+	}
+	var key string
+	var dest *storedDecision
+	var available []string
+	switch next.Authority {
+	case "resource":
+		key, dest = p.resourceKey(), &p.resource
+		for _, scope := range p.Available {
+			available = append(available, scope.Name)
+		}
+	case "client":
+		key, dest, available = p.clientKey(), &p.client, p.resource.current(p.resourceKey())
+	case "consumer":
+		key, dest, available = p.consumerKey(), &p.consumer, p.client.current(p.clientKey())
+	default:
+		return ErrForbidden
+	}
+	for i, name := range next.Scopes {
+		if !slices.Contains(available, name) || slices.Contains(next.Scopes[:i], name) {
+			return ErrInvalid
+		}
+	}
+	if len(next.Scopes) == 0 && len(before.Scopes) == 0 {
+		return nil
+	}
+	slices.Sort(next.Scopes)
+	if dest.Reviewed == key && slices.Equal(dest.Scopes, next.Scopes) && dest.Preauthorized == next.Preauthorized {
+		return nil
+	}
+	*dest = storedDecision{Reviewed: key, Scopes: next.Scopes, Preauthorized: next.Preauthorized}
+	err := tx.QueryRow(ctx, `INSERT INTO oauth_api_decisions(resource_id,client_id,organization_id,authority,reviewed,scopes,preauthorized)
+ VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(resource_id,client_id,organization_id,authority) DO UPDATE
+ SET revision=gen_random_uuid(),reviewed=excluded.reviewed,scopes=excluded.scopes,preauthorized=excluded.preauthorized RETURNING revision::text`,
+		p.ResourceID, p.ClientID, p.OrganizationID, next.Authority, key, next.Scopes, next.Preauthorized).Scan(&dest.Revision)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND revoked_at IS NULL
+ AND (data->'apiAccess') ? $2 AND ($3 OR data->>'organizationId'=$4)`, p.ClientID, p.ResourceID, next.Authority != "consumer", p.OrganizationID); err != nil {
+		return err
+	}
+	action := "oauth.access.approve"
+	if len(next.Scopes) == 0 {
+		action = "oauth.access.withdraw"
+	} else if slices.ContainsFunc(before.Scopes, func(name string) bool { return !slices.Contains(next.Scopes, name) }) {
+		action = "oauth.access.narrow"
+	}
+	return managementEvent(ctx, tx, principal, p.OrganizationID, "", action, map[string]any{
+		"displayName": p.DisplayName, "resourceId": p.ResourceID, "resourceUri": p.ResourceURI, "clientId": p.ClientID, "clientName": p.ClientName,
+		"review": p.Review, "decision": next, "revision": dest.Revision,
+	}, map[string]any{"decision": before})
+}
+
+// ApprovedAPI is the subset needed for consent and token eligibility.
+type ApprovedAPI struct {
+	Resource         APIResource
+	ClientRevision   string
+	ConsumerRevision string
+	Preauthorized    bool
+}
+
+func ReadApprovedAPI(ctx context.Context, db queryer, org, clientID, resourceID string) (ApprovedAPI, error) {
+	p, err := readAPIPolicy(ctx, db, org, clientID, resourceID)
+	if err != nil {
+		return ApprovedAPI{}, err
+	}
+	names := p.client.current(p.clientKey())
+	if len(p.resource.current(p.resourceKey())) == 0 || len(names) == 0 {
+		return ApprovedAPI{}, ErrIneligible
+	}
+	out := ApprovedAPI{ClientRevision: p.client.Revision, Resource: APIResource{ID: p.ResourceID, DisplayName: p.DisplayName, OwnerOrganizationID: p.ResourceOwnerID, ResourceURI: p.ResourceURI, Revision: p.resourceRevision, Enabled: true}}
+	if org != "" {
+		names = p.consumer.current(p.consumerKey())
+		if !p.enrolled || len(names) == 0 {
+			return ApprovedAPI{}, ErrIneligible
+		}
+		out.ConsumerRevision, out.Preauthorized = p.consumer.Revision, p.consumer.Preauthorized
+	}
+	for _, scope := range p.Available {
+		if slices.Contains(names, scope.Name) {
+			out.Resource.Scopes = append(out.Resource.Scopes, scope)
+		}
+	}
+	return out, nil
+}

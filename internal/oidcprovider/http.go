@@ -224,6 +224,9 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if resourceEndpoint && r.Form.Has("resource") {
 		ctx = context.WithValue(ctx, resourceIndicatorsKey{}, r.Form["resource"])
 	}
+	if resourceEndpoint && r.Form.Has("scope") {
+		ctx = context.WithValue(ctx, originalScopesKey{}, strings.Fields(r.Form.Get("scope")))
+	}
 	if r.URL.Path == "/oauth/token" {
 		if r.PostForm.Get("grant_type") == "client_credentials" {
 			ctx = context.WithValue(ctx, applicationOrganizationKey{}, r.PostForm.Get("memberid_organization"))

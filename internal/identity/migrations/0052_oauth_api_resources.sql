@@ -36,6 +36,18 @@ CREATE TABLE oidc_logout_sessions (
 );
 CREATE INDEX oidc_logout_due ON oidc_logout_sessions(next_attempt_at) WHERE next_attempt_at IS NOT NULL;
 
+CREATE TABLE oauth_api_decisions (
+    resource_id text COLLATE "C" NOT NULL REFERENCES oauth_api_resources(id),
+    client_id text COLLATE "C" NOT NULL REFERENCES oidc_clients(client_id),
+    organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
+    authority text NOT NULL CHECK (authority IN ('resource', 'client', 'consumer')),
+    revision uuid NOT NULL DEFAULT gen_random_uuid(),
+    reviewed text NOT NULL,
+    scopes text[] NOT NULL,
+    preauthorized boolean NOT NULL CHECK (NOT preauthorized OR (authority = 'consumer' AND cardinality(scopes) > 0)),
+    PRIMARY KEY (resource_id, client_id, organization_id, authority)
+);
+
 ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
 ALTER TABLE memberid_schema ADD CONSTRAINT memberid_schema_version_check CHECK (version = 52) NOT VALID;
 UPDATE memberid_schema SET version = 52;

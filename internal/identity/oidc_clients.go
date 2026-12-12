@@ -437,6 +437,9 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 			id, registration.DisplayName, registration.Enabled, registration.Revision, registration.Client, registration.Published); err != nil {
 			return storageError(err)
 		}
+		if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND revoked_at IS NULL AND data ? 'apiAccess'", id); err != nil {
+			return err
+		}
 		var removedScopes []string
 		if previous.EvidenceScope != "" && (previous.EvidenceScope != registration.Client.EvidenceScope || previous.EvidenceAudience != registration.Client.EvidenceAudience) {
 			removedScopes = append(removedScopes, previous.EvidenceScope)

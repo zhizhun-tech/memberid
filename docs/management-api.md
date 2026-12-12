@@ -52,6 +52,36 @@ Each successful mutation records an audit event. PATCH returns the resulting res
 
 Registration creates no approvals or grants and changes no existing login or evidence grants. The approval boundary is the specific resource ID and revision. Removing or restoring a permission, editing details or disabling and enabling a resource creates a new revision. Prior decisions cannot authorize that revision. A different audience requires entirely new approval. Offline verification alone cannot observe withdrawal before token expiry. Business roles, record ownership and access decisions remain with the API.
 
+## API access decisions
+
+Use **应用接入 → API 资源 → API 授权** in the acting organization. Enter the exact client and resource IDs exchanged with the other administrators. A signed-in organization administrator can act for that organization. A platform administrator can explicitly select the organization. Applications cannot approve themselves through their management identity. Only interactive Member clients outside the system registration are eligible.
+
+| Acting organization | Decision | Scope limit |
+| --- | --- | --- |
+| API owner | `resource` offers permissions to one client | Current permissions of this API |
+| Client owner | `client` selects which permissions to request | Current offer |
+| Organization using the client | `consumer` accepts this recipient and data for its Members | Current client selection and active sign-in enrollment |
+
+Roles can coincide. Review each role explicitly and save them in the order shown, in one transaction if desired. Only the consumer can check **免个人确认（仅在线访问）**. Leave it unchecked to require individual confirmation. Sign-in enrollment and the client's general sign-in preferences never supply API approvals. There is no automatic conversion of existing enrollments or grants.
+
+GET `/api/organizations/{organizationId}/api-access/{clientId}/{resourceId}` returns the client and API names, IDs, owners, exact `resourceUri`, descriptions in `available`, applicable `decisions` and an opaque `review` value. A consumer sees the selected permissions. The client owner sees the offer. Neither receives a list of consumers or another consumer's choices. There is no cross-organization search. A disabled registration or a pair with no applicable role returns 404. Review the [data shared with the client and API](oidc.md#registered-api-identifiers) before approval.
+
+PUT the same path with the latest review and one or more complete decisions. For example, an enrolled client owner can select and approve a permission after the API owner offers it.
+
+```json
+{
+  "expectedReview": "<review from GET>",
+  "decisions": [
+    {"authority": "client", "scopes": ["read"]},
+    {"authority": "consumer", "scopes": ["read"], "preauthorized": false}
+  ]
+}
+```
+
+An empty scope array withdraws that decision. An omitted role receives no new approval. Invalid scope sets return 400, an unauthorized role returns 403 and a stale review returns 409. Fetch and review again after a conflict. Success returns `{"saved":true}`. Each changed decision records its actor, organization, role, recipient, client, previous and current permissions, preauthorization and revision. Operation history distinguishes approval, narrowing and withdrawal.
+
+Changes to a decision invalidate dependent decisions, even if the same permissions are later restored. For example, offering `publish` alongside `read` requires renewed selection by the client owner. Two enrolled organizations may approve different subsets or leave access pending. If one later withdraws, the other keeps its decision. Re-enrollment requires a fresh consumer decision. A new client registration revision, API revision or owner lifecycle requires review from the start. This rule for API access does not change ordinary OIDC or SAML enrollment.
+
 ## Unattended application access
 
 1. Register an ordinary confidential OIDC application with `clientCredentials: true`, or enable **启用客户端凭据授权（Client Credentials）** in its OIDC registration. An operator can also use `memberid client add --directory INSTALLATION --client-credentials --owner-organization ORG_ID --name WORKER`. A backend-only application can omit redirect URIs. An application supporting both flows retains its registered login callbacks. Use `audience: "enrollable"` to make the registration available to other organizations.

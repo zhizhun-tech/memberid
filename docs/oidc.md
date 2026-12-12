@@ -134,7 +134,18 @@ An [API registration](management-api.md#oauth-api-resources) defines a recipient
 
 The multi-resource convention pairs one exact `resource` parameter per destination with one space-separated `scope` parameter containing qualified names. Each prefix must identify one of the selected resources. A name from one API never grants the same local permission on another. Ordinary API permissions do not request login evidence or identity claims.
 
-This registry alone does not enable token issuance. Registered API targets without approved client access are rejected. The existing supported targets and UserInfo behavior are described below.
+After [approval by all three authorities](management-api.md#api-access-decisions), an interactive Member client can request one registered API with one or more approved scopes. Include `openid` and, for a refresh-enabled client that needs renewal, `offline_access`. For example, use the following decoded fields with the normal Authorization Code and PKCE parameters, replacing the placeholder with the actual resource ID.
+
+```text
+resource=https://api.example.test/reports
+scope=openid offline_access {resourceId}/read {resourceId}/publish
+```
+
+Both the URI and every qualified scope must match. Unknown targets, mixed destinations and unapproved permissions fail. When a shared client omits `memberid_organization`, the provider checks the consumer decision when the Member selects an organization. Each authorization displays the client, recipient, Member and organization identifiers to be shared, and the requested permissions with descriptions. API access requires personal confirmation by default. Only an explicit consumer decision for that client and API can waive it online. `prompt=consent` still requires confirmation. Offline access requires a separate affirmative choice on every authorization. Silent requests fail if interaction is required.
+
+Redeem the code once for the indicated API. Its access token carries the Member subject, `org_id` and only the authorized API scopes. The ID Token authenticates the Member to the client. A refresh request can select a subset of the API scopes without changing the original approval. A registered API token does not grant UserInfo access.
+
+MemberID checks the approved revisions at interaction, code redemption, renewal and online token validation. Changing a decision or disabling a registration stops affected pending authorizations, invalidates outstanding codes and prevents renewal of affected grants. Reapproval cannot revive them. Members can identify and revoke an individual grant in **My sign-ins**. That ends renewal and online acceptance for that grant. A subsequent authorization requires a new decision under the current consent policy. An API checking only an offline signature and claims may accept an already issued token until expiry. Its own business authorization rules still apply.
 
 ## Request access tokens for separate APIs
 

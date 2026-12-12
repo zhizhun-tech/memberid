@@ -13,7 +13,7 @@ import (
 
 const signInsPath = "/account/sign-ins"
 
-type signInGrant struct{ ID, Name string }
+type signInGrant struct{ ID, Name, APIAccess string }
 type memberSignIn struct {
 	ID, Time                 string
 	Current, Expired, CanEnd bool
@@ -44,7 +44,10 @@ func (service *Service) memberSignIns(r *http.Request, member identity.Member, c
 		UNION SELECT session_id FROM oidc_grants WHERE data->>'memberId'=$1 AND data->>'organizationId'=$2
 	)
 	SELECT s.id,(s.verification->>'authenticatedAt')::timestamptz,s.expires_at<=$3,
-		coalesce((` + memberCanEndSession + `),false),g.id,coalesce(c.display_name,nullif(g.data->>'clientName',''),g.client_id)
+		coalesce((` + memberCanEndSession + `),false),g.id,coalesce(c.display_name,nullif(g.data->>'clientName',''),g.client_id),
+        CASE WHEN g.data ? 'apiAccess' THEN concat(g.client_id, ' | ',
+           array_to_string(ARRAY(SELECT jsonb_array_elements_text(g.data->'audience')), ', '), ' | ',
+           array_to_string(ARRAY(SELECT jsonb_array_elements_text(g.data->'scopes')), ' ')) ELSE '' END
 	FROM owned JOIN authentication_sessions s ON s.id=owned.id
 	LEFT JOIN oidc_grants g ON g.session_id=s.id AND g.data->>'memberId'=$1 AND g.data->>'organizationId'=$2
 		AND g.revoked_at IS NULL AND least(g.expires_at,g.absolute_expires_at)>$3
@@ -62,7 +65,8 @@ func (service *Service) memberSignIns(r *http.Request, member identity.Member, c
 		var item memberSignIn
 		var at time.Time
 		var appID, name *string
-		if err := rows.Scan(&item.ID, &at, &item.Expired, &item.CanEnd, &appID, &name); err != nil {
+		var apiAccess string
+		if err := rows.Scan(&item.ID, &at, &item.Expired, &item.CanEnd, &appID, &name, &apiAccess); err != nil {
 			return nil, err
 		}
 		if len(sessions) == 0 || sessions[len(sessions)-1].ID != item.ID {
@@ -71,7 +75,7 @@ func (service *Service) memberSignIns(r *http.Request, member identity.Member, c
 		}
 		if appID != nil {
 			last := &sessions[len(sessions)-1]
-			last.Apps = append(last.Apps, signInGrant{*appID, *name})
+			last.Apps = append(last.Apps, signInGrant{*appID, *name, apiAccess})
 		}
 	}
 	return sessions, rows.Err()

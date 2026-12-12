@@ -227,6 +227,18 @@ CREATE TABLE oidc_clients (
     CHECK ((registration->>'client_id') IS NOT DISTINCT FROM client_id)
 );
 
+CREATE TABLE oauth_api_decisions (
+    resource_id text COLLATE "C" NOT NULL REFERENCES oauth_api_resources(id),
+    client_id text COLLATE "C" NOT NULL REFERENCES oidc_clients(client_id),
+    organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
+    authority text NOT NULL CHECK (authority IN ('resource', 'client', 'consumer')),
+    revision uuid NOT NULL DEFAULT gen_random_uuid(),
+    reviewed text NOT NULL,
+    scopes text[] NOT NULL,
+    preauthorized boolean NOT NULL CHECK (NOT preauthorized OR (authority = 'consumer' AND cardinality(scopes) > 0)),
+    PRIMARY KEY (resource_id, client_id, organization_id, authority)
+);
+
 CREATE TABLE management_application_identities (
     id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^aid_[0-9bcdfghjkmnpqrstvwxz]{27}$'),
     organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),

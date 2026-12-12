@@ -81,6 +81,9 @@ func (c client) accessForResource(issuer string, g grant, targets, requestedScop
 	if len(targets) != 1 || !slices.Contains(g.Audience, targets[0]) {
 		return grant{}, oidc.ErrInvalidTarget()
 	}
+	if len(g.APIAccess) > 0 {
+		return g.apiToken(targets[0], requestedScopes)
+	}
 	scope := c.resourceScope(issuer, targets[0])
 	if scope == "" || !slices.Contains(g.Scopes, scope) || len(requestedScopes) != 0 && !slices.Contains(requestedScopes, scope) {
 		return grant{}, oidc.ErrInvalidScope()

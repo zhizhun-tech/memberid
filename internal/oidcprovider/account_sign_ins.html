@@ -19,7 +19,7 @@
 {{range .Sessions}}{{$session := .}}<section>
 <h2>{{.Time}}{{if .Current}} · Current browser{{end}}</h2>
 {{if .Expired}}<p>Browser sign-in expired. Apps can still renew access.</p>{{end}}
-{{if .Apps}}<ul>{{range .Apps}}<li><span>{{.Name}}</span>
+{{if .Apps}}<ul>{{range .Apps}}<li><span>{{.Name}}{{if .APIAccess}}<br><small>{{.APIAccess}}</small>{{end}}</span>
 <form method="post" action="/account/sign-ins">
 <input type="hidden" name="memberId" value="{{$.MemberID}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <input type="hidden" name="sessionId" value="{{$session.ID}}"><input type="hidden" name="grantId" value="{{.ID}}">

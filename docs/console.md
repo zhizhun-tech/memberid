@@ -199,7 +199,7 @@ and Member IDs identify resources; names do not participate in routing.
 | `/organizations/{organizationId}/authentication-events` | Organization authentication events. |
 | `/providers` | Organization picker for provider management (platform administrators). |
 | `/api-resources` | Select a resource owner as a platform administrator. |
-| `/organizations/{organizationId}/api-resources` | [Register, inspect, edit and disable API resources](management-api.md#oauth-api-resources) for this organization. |
+| `/organizations/{organizationId}/api-resources` | [Manage API registrations](management-api.md#oauth-api-resources) and [review client access](management-api.md#api-access-decisions) for this organization. |
 | `/oidc-applications` | Installation OIDC application management with all-organization management scope (platform administrators). |
 | `/organizations/{organizationId}/oidc-applications` | Registrations owned by the selected organization. Organization administrators can create and manage their own Member applications here. Platform administrators can use the installation-wide view to create platform-owned applications. |
 | `/saml-service-providers` | Organization picker for SAML application management (platform administrators). |

@@ -49,6 +49,7 @@ const (
 	authenticationEventResource              managementResource = authenticationEventsResource + "/{eventId}"
 	organizationAuthenticationEventsResource managementResource = organizationResource + "/authenticationEvents"
 	organizationAuthenticationEventResource  managementResource = organizationAuthenticationEventsResource + "/{eventId}"
+	apiAccessResource                        managementResource = organizationResource + "/apiAccess/{clientId}/{resourceId}"
 	apiResourceCollection                    managementResource = organizationResource + "/apiResources"
 	apiResource                              managementResource = apiResourceCollection + "/{resourceId}"
 	organizationOIDCClientsResource          managementResource = organizationResource + "/oidcApplications"
@@ -88,6 +89,7 @@ var managementOperations = map[managementResource][]string{
 	authenticationEventResource:              {actionGet},
 	organizationAuthenticationEventsResource: {actionList},
 	organizationAuthenticationEventResource:  {actionGet},
+	apiAccessResource:                        {actionGet, actionUpdate},
 	apiResourceCollection:                    {actionCreate, actionList},
 	apiResource:                              {actionGet, actionUpdate, actionStatusUpdate},
 	organizationOIDCClientsResource:          {actionList, actionCreate, actionSignInPolicyUpdate},
