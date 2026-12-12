@@ -148,6 +148,36 @@ func TestDatabaseUpgradeRecovery(t *testing.T) {
 	}
 }
 
+func TestSchema51UpgradeStartsWithoutLogoutAssociations(t *testing.T) {
+	ctx, dsn := t.Context(), baselineDatabase(t)
+	source := recoveryConnection(t, dsn)
+	prepared, err := syntheticBackup(ctx, "", 26)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pgx.BeginFunc(ctx, source, func(tx pgx.Tx) error {
+		return applyDatabaseMigrations(ctx, tx, 26, 51, prepared)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.Exec(ctx, recoveryFixture); err != nil {
+		t.Fatal(err)
+	}
+	before := checkRecoveredState(t, source, false)
+	source.Close(ctx)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	upgraded := recoveryConnection(t, dsn)
+	var count int
+	if err := upgraded.QueryRow(ctx, "SELECT count(*) FROM oidc_logout_sessions").Scan(&count); err != nil || count != 0 {
+		t.Fatal("unexpected historical logout association", count, err)
+	}
+	if checkRecoveredState(t, upgraded, false) != before {
+		t.Fatal("upgrade changed existing identity or session data")
+	}
+}
+
 func TestSchema41UpgradePreservesGrantsWithoutInferringSessionMembers(t *testing.T) {
 	ctx := t.Context()
 	dsn := baselineDatabase(t)

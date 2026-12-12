@@ -69,6 +69,7 @@ func New(configuration *config.Loaded, store *identity.Store, phone *identity.Ph
 	decoded, _ := base64.StdEncoding.DecodeString(configuration.Secrets.ProtocolKey)
 	copy(key[:], decoded)
 	options := []op.Option{
+		op.WithIDTokenHintKeySet(idTokenHintKeys{&op.OpenIDKeySet{Storage: service.storage}}),
 		// MemberID has no legacy opaque ciphertext requiring unauthenticated fallback.
 		op.WithCrypto(op.NewAES256GCMCrypto(key, "")),
 		op.WithCORSOptions(&cors.Options{AllowedOrigins: []string{configuration.Issuer}, AllowedMethods: []string{"GET", "POST"}, AllowedHeaders: []string{"Authorization", "Content-Type"}}),
@@ -79,7 +80,7 @@ func New(configuration *config.Loaded, store *identity.Store, phone *identity.Ph
 	if configuration.IssuerValidation.AllowLoopbackHTTP {
 		options = append(options, op.WithAllowInsecure())
 	}
-	provider, err := op.NewProvider(&op.Config{CryptoKey: key, CodeMethodS256: true, GrantTypeRefreshToken: true, SupportedScopes: []string{"openid", "profile", "email", "phone", "offline_access"}, SupportedClaims: []string{"iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "amr", "at_hash", "c_hash", "client_id", "azp", "sid", "name", "preferred_username", "phone_number", "phone_number_verified", "org_id"}, DefaultLogoutRedirectURI: configuration.Issuer + "/signed-out"}, service.storage, op.StaticIssuer(configuration.Issuer), options...)
+	provider, err := op.NewProvider(&op.Config{CryptoKey: key, CodeMethodS256: true, BackChannelLogoutSupported: true, BackChannelLogoutSessionSupported: true, GrantTypeRefreshToken: true, SupportedScopes: []string{"openid", "profile", "email", "phone", "offline_access"}, SupportedClaims: []string{"iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "amr", "at_hash", "c_hash", "client_id", "azp", "sid", "name", "preferred_username", "phone_number", "phone_number_verified", "org_id"}, DefaultLogoutRedirectURI: configuration.Issuer + "/signed-out"}, service.storage, op.StaticIssuer(configuration.Issuer), options...)
 	if err != nil {
 		return nil, err
 	}
@@ -392,7 +393,9 @@ func (service *Service) Cleanup(ctx context.Context) error {
 		return err
 	}
 	// Expired browser SSO does not end an actively renewed client grant.
-	if _, err := service.store.Database().Exec(ctx, "DELETE FROM authentication_sessions s WHERE s.absolute_expires_at<$1 OR (s.expires_at<$1 AND NOT EXISTS(SELECT 1 FROM oidc_grants g WHERE g.session_id=s.id))", service.now()); err != nil {
+	if _, err := service.store.Database().Exec(ctx, `DELETE FROM authentication_sessions s
+		WHERE (s.absolute_expires_at<$1 OR (s.expires_at<$1 AND NOT EXISTS(SELECT 1 FROM oidc_grants g WHERE g.session_id=s.id)))
+		AND NOT EXISTS (SELECT 1 FROM oidc_logout_sessions l WHERE l.session_id=s.id AND l.logged_out_at>$2)`, service.now(), service.now().Add(-logoutLifetime)); err != nil {
 		return err
 	}
 	if _, err := service.store.Database().Exec(ctx, "DELETE FROM dingtalk_provisioning_guards WHERE expires_at<statement_timestamp()"); err != nil {

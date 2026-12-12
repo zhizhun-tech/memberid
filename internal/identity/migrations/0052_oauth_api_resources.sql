@@ -22,6 +22,20 @@ SELECT DISTINCT uri FROM (
     UNION ALL SELECT previous->>'evidenceAudience' FROM management_events WHERE action LIKE 'oidc.application.%'
 ) AS evidence WHERE octet_length(uri) BETWEEN 1 AND 2048;
 
+CREATE TABLE oidc_logout_sessions (
+    session_id text COLLATE "C" NOT NULL REFERENCES authentication_sessions(id) ON DELETE CASCADE,
+    client_id text COLLATE "C" NOT NULL REFERENCES oidc_clients(client_id),
+    subject text COLLATE "C" NOT NULL,
+    destination_hash text NOT NULL,
+    sid uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+    logout_id uuid NOT NULL DEFAULT gen_random_uuid(),
+    logged_out_at timestamptz,
+    next_attempt_at timestamptz,
+    attempts integer NOT NULL DEFAULT 0,
+    PRIMARY KEY (session_id, client_id, subject, destination_hash)
+);
+CREATE INDEX oidc_logout_due ON oidc_logout_sessions(next_attempt_at) WHERE next_attempt_at IS NOT NULL;
+
 ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
 ALTER TABLE memberid_schema ADD CONSTRAINT memberid_schema_version_check CHECK (version = 52) NOT VALID;
 UPDATE memberid_schema SET version = 52;

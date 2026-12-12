@@ -365,6 +365,17 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		if err := s.eligible(ctx, tx, &request.grant); err != nil {
 			return err
 		}
+		if uri := registered.registration.BackchannelLogoutURI; uri != "" {
+			// The session lock serializes issuance with confirmed logout. Keep
+			// the RP binding even when its grant expires or is revoked separately.
+			err := tx.QueryRow(ctx, `INSERT INTO oidc_logout_sessions(session_id,client_id,subject,destination_hash)
+				VALUES($1,$2,$3,$4) ON CONFLICT (session_id,client_id,subject,destination_hash)
+				DO UPDATE SET subject=EXCLUDED.subject RETURNING sid::text`,
+				sessionID, request.ClientID, request.GetSubject(), config.SecretHash(uri)).Scan(&request.RPSessionID)
+			if err != nil {
+				return err
+			}
+		}
 		data, err := json.Marshal(&request.grant)
 		if err != nil {
 			return err
@@ -447,7 +458,11 @@ func (s *storage) SetUserinfoFromRequest(ctx context.Context, info *oidc.UserInf
 	if g.MemberID != "" {
 		info.AppendClaims("org_id", g.OrganizationID)
 	}
-	info.AppendClaims("sid", g.SessionID)
+	sid := g.RPSessionID
+	if sid == "" {
+		sid = g.SessionID
+	}
+	info.AppendClaims("sid", sid)
 	return s.userinfo(ctx, info, g, scopes)
 }
 func (s *storage) userinfo(ctx context.Context, info *oidc.UserInfo, g *grant, scopes []string) error {

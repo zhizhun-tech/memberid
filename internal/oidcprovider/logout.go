@@ -62,9 +62,21 @@ func (service *Service) logout(w http.ResponseWriter, r *http.Request) {
 		op.RequestError(w, r, oidc.ErrServerError(), nil)
 		return
 	}
-	if sessionID != "" && validated.IDTokenHintClaims != nil && validated.IDTokenHintClaims.SessionID == sessionID {
-		service.completeLogout(w, r, sessionID, secret, validated.RedirectURI)
-		return
+	if hint := validated.IDTokenHintClaims; sessionID != "" && hint != nil {
+		matches := hint.SessionID == sessionID
+		if !matches {
+			err := service.store.Database().QueryRow(r.Context(), `SELECT EXISTS (
+				SELECT 1 FROM oidc_logout_sessions WHERE session_id=$1 AND client_id=$2 AND subject=$3 AND sid::text=$4)`,
+				sessionID, validated.ClientID, validated.UserID, hint.SessionID).Scan(&matches)
+			if err != nil {
+				op.RequestError(w, r, oidc.ErrServerError(), nil)
+				return
+			}
+		}
+		if matches {
+			service.completeLogout(w, r, sessionID, secret, validated.RedirectURI)
+			return
+		}
 	}
 	confirmation := logoutConfirmation{SessionID: sessionID, SessionHash: config.SecretHash(secret), BrowserHash: config.SecretHash(accountBrowser(r)), RedirectURI: validated.RedirectURI, ExpiresAt: service.now().Add(10 * time.Minute)}
 	data, err := json.Marshal(confirmation)

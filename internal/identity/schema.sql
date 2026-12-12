@@ -280,6 +280,20 @@ CREATE TRIGGER oidc_reserve_application_id AFTER INSERT ON oidc_clients
 CREATE TRIGGER saml_reserve_application_id AFTER INSERT ON saml_service_providers
     FOR EACH ROW EXECUTE FUNCTION reserve_application_id('id');
 
+CREATE TABLE oidc_logout_sessions (
+    session_id text COLLATE "C" NOT NULL REFERENCES authentication_sessions(id) ON DELETE CASCADE,
+    client_id text COLLATE "C" NOT NULL REFERENCES oidc_clients(client_id),
+    subject text COLLATE "C" NOT NULL,
+    destination_hash text NOT NULL,
+    sid uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+    logout_id uuid NOT NULL DEFAULT gen_random_uuid(),
+    logged_out_at timestamptz,
+    next_attempt_at timestamptz,
+    attempts integer NOT NULL DEFAULT 0,
+    PRIMARY KEY (session_id, client_id, subject, destination_hash)
+);
+CREATE INDEX oidc_logout_due ON oidc_logout_sessions(next_attempt_at) WHERE next_attempt_at IS NOT NULL;
+
 CREATE TABLE oidc_grants (
     id text COLLATE "C" PRIMARY KEY,
     client_id text NOT NULL,

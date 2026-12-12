@@ -107,6 +107,11 @@ func authenticationHandler(ctx context.Context, directory string) (http.Handler,
 	}
 	provider.SetEventRecorder(events)
 	cleanup, cancel := context.WithCancel(ctx)
+	logoutFinished := make(chan struct{})
+	go func() {
+		defer close(logoutFinished)
+		provider.RunBackchannelLogout(cleanup)
+	}()
 	finished := make(chan struct{})
 	synchronized := make(chan struct{})
 	go func() {
@@ -144,6 +149,7 @@ func authenticationHandler(ctx context.Context, directory string) (http.Handler,
 	}()
 	return provider, func() {
 		cancel()
+		<-logoutFinished
 		<-finished
 		<-synchronized
 		<-feishuFinished

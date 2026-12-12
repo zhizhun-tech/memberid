@@ -600,10 +600,9 @@ func TestFactorSubjectAndAuthenticationAge(t *testing.T) {
 	}
 }
 
-func TestRestartWithSigningKeyRollover(t *testing.T) {
-	f := newFixture(t)
-	original := f.tokens()
-	oldToken := original["access_token"].(string)
+func (f *fixture) restartWithSigningKeyRollover() jose.JSONWebKeySet {
+	t := f.t
+	t.Helper()
 	oldKey := f.service.configuration.SigningKey
 	configuration := *f.service.configuration
 	nextKey, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -646,6 +645,14 @@ func TestRestartWithSigningKeyRollover(t *testing.T) {
 			t.Fatal("published JWKS differs from offline export key material")
 		}
 	}
+	return bundle
+}
+
+func TestRestartWithSigningKeyRollover(t *testing.T) {
+	f := newFixture(t)
+	original := f.tokens()
+	oldToken := original["access_token"].(string)
+	bundle := f.restartWithSigningKeyRollover()
 	parsed, err := jwt.ParseSigned(oldToken, []jose.SignatureAlgorithm{jose.RS256})
 	if err != nil {
 		t.Fatal(err)

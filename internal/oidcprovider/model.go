@@ -147,6 +147,7 @@ type grant struct {
 	ClientID       string      `json:"clientId"`
 	ClientName     string      `json:"clientName,omitempty"`
 	SessionID      string      `json:"sessionId"`
+	RPSessionID    string      `json:"rpSessionId,omitempty"`
 	FactorID       string      `json:"factorId"`
 	FactorType     string      `json:"factorType"`
 	MemberID       string      `json:"memberId,omitempty"`

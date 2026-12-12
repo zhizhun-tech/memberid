@@ -39,7 +39,8 @@ func TestConfigurationCommands(t *testing.T) {
 	if strings.Contains(stdout.String(), "PRIVATE KEY") || strings.Contains(stdout.String(), "protocolKey") {
 		t.Fatal("initialization exposed private material")
 	}
-	execute("client", "add", "--directory", directory, "--name", "example", "--redirect", "https://app.example.invalid/callback", "--refresh")
+	execute("client", "add", "--directory", directory, "--name", "example", "--redirect", "https://app.example.invalid/callback", "--refresh",
+		"--backchannel-logout-uri", "https://app.example.invalid/logout", "--backchannel-logout-session-required")
 	var first map[string]string
 	if json.Unmarshal(stdout.Bytes(), &first) != nil || len(first["client_secret"]) != 43 {
 		t.Fatal("missing one-time client credential")
@@ -64,6 +65,14 @@ func TestConfigurationCommands(t *testing.T) {
 	var app identity.OIDCApplication
 	if json.Unmarshal(stdout.Bytes(), &app) != nil || app.Audience != identity.OIDCEnrollable || app.OwnerOrganizationID != store.SystemOrganizationID() {
 		t.Fatal("audience change not returned")
+	}
+	if app.BackchannelLogoutURI != "https://app.example.invalid/logout" || !app.BackchannelLogoutSessionRequired {
+		t.Fatal("registration did not survive edits")
+	}
+	execute("client", "set-backchannel-logout", "--directory", directory, "--id", first["client_id"], "--expected-revision", "3", "--disable")
+	loaded, err = store.OIDCClient(t.Context(), first["client_id"])
+	if err != nil || loaded.Client.BackchannelLogoutURI != "" || loaded.Client.BackchannelLogoutSessionRequired || !loaded.Client.Refresh {
+		t.Fatal("removing back-channel logout changed other settings or failed")
 	}
 	execute("config", "check", "--directory", directory)
 	if strings.Contains(stdout.String(), next["client_secret"]) {
