@@ -198,6 +198,16 @@ export function describeEvent(event: ManagementEvent) {
       if (decision.preauthorized) differences.push("在线访问免个人确认")
       break
     }
+    case "oauth.access.delegation.propose":
+    case "oauth.access.delegation.approve":
+    case "oauth.access.delegation.withdraw":
+      label = action.endsWith(".approve")
+        ? "批准 API 委托"
+        : action.endsWith(".withdraw")
+          ? "撤回 API 委托"
+          : "发起 API 委托"
+      differences.push(String(changes.delegationId), String(changes.consumerId))
+      break
     case "oauth.resource.verifier.issue":
     case "oauth.resource.verifier.revoke":
       label = action.endsWith(".issue")

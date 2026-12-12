@@ -1,0 +1,246 @@
+//go:build integration
+
+package oidcprovider
+
+import (
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/zhizhun-tech/memberid/internal/authevent"
+	"github.com/zhizhun-tech/memberid/internal/identity"
+	"github.com/zitadel/oidc/v3/pkg/oidc"
+)
+
+func TestConstrainedDelegation(t *testing.T) {
+	a := newAccessFixture(t)
+	ctx := t.Context()
+	newOrg := func(name string) string {
+		o, err := a.store.CreateOrganization(ctx, identity.OperatorPrincipal(), "", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return o.ID
+	}
+	sourceOwner, targetOwner := newOrg("Source"), newOrg("Target")
+	publisher, org := a.member.OrganizationID, a.otherMember.OrganizationID
+	source := a.register(sourceOwner, "https://reports.example.test")
+	target := a.register(targetOwner, "https://details.example.test")
+	a.decide(sourceOwner, source.ID, `[{"authority":"resource","scopes":["read","write"]}]`, 200)
+	a.decide(publisher, source.ID, `[{"authority":"client","scopes":["read","write"]},{"authority":"consumer","scopes":["read"]}]`, 200)
+	a.decide(org, source.ID, `[{"authority":"consumer","scopes":["read","write"],"preauthorized":true}]`, 200)
+	from, to := source.ScopeToken("read"), target.ScopeToken("read")
+	path := func(owner string) string { return "/api/organizations/" + owner + "/api-delegations" }
+	proposal := fmt.Sprintf(`{"clientId":%q,"sourceId":%q,"targetId":%q,"sourceScope":"read","targetScopes":["read"]}`, exampleClientID, source.ID, target.ID)
+	id := a.manage("POST", path(org), proposal, 200)["id"].(string)
+	other := newOrg("Unrelated")
+	action := func(owner, op string, revision, status int) map[string]any {
+		t.Helper()
+		return a.manage("PUT", path(owner)+"/"+id, fmt.Sprintf(`{"operation":%q,"expectedRevision":%d}`, op, revision), status)
+	}
+	a.manage("GET", path(other)+"/"+id, "", 404)
+	action(other, "approve", 1, 404)
+	if action(org, "approve", 1, 200)["secret"] != nil {
+		t.Fatal("consumer received actor key")
+	}
+	action(org, "approve", 2, 409)
+	actor := action(sourceOwner, "approve", 2, 200)
+	key := basicCredential(actor["actorClientId"].(string), actor["secret"].(string))
+	action(targetOwner, "approve", 2, 409)
+	action(targetOwner, "approve", 3, 200)
+	rejectAuthorization := func(consumer string, scope, recipient string) {
+		t.Helper()
+		r, _ := a.authorization(exampleClientID, "openid "+scope, url.Values{"memberid_organization": {consumer}, "resource": {recipient}, "memberid_delegation": {id}})
+		requireAuthorizationError(t, r, "invalid_target")
+	}
+	rejectAuthorization(org, from, source.ResourceURI)
+	if action(publisher, "approve", 4, 200)["active"] != true {
+		t.Fatal("missing four-party approval")
+	}
+	review := a.manage("GET", path(sourceOwner)+"/"+id, "", 200)
+	if review["secret"] != nil || len(review["approvedBy"].([]any)) != 4 {
+		t.Fatal("unsafe or incomplete policy")
+	}
+	metadata := jsonObject(t, a.call(browserClient(), "GET", "/.well-known/openid-configuration", nil, nil))
+	if !slices.Contains(metadata["grant_types_supported"].([]any), any(string(oidc.GrantTypeTokenExchange))) {
+		t.Fatal("exchange not advertised")
+	}
+	rejectAuthorization(publisher, from, source.ResourceURI)
+	rejectAuthorization(org, to, target.ResourceURI)
+	rejectAuthorization(org, source.ScopeToken("write"), source.ResourceURI)
+	// Even a preauthorized source must obtain personal consent to delegate.
+	silent, _ := a.authorization(exampleClientID, "openid "+from, url.Values{"memberid_organization": {org}, "resource": {source.ResourceURI}, "memberid_delegation": {id}, "prompt": {"none"}})
+	for i := 0; i < 5 && !strings.HasPrefix(silent.header.Get("Location"), callback) && (silent.status == 302 || silent.status == 303); i++ {
+		silent = a.call(a.browser, "GET", silent.header.Get("Location"), nil, nil)
+	}
+	if u, err := url.Parse(silent.header.Get("Location")); err != nil || u.Query().Get("code") != "" || u.Query().Get("error") == "" {
+		t.Fatal("silent delegation allowed")
+	}
+	acquire := func(member identity.Member, policy string) map[string]any {
+		t.Helper()
+		var details []string
+		scope := from
+		if policy != "" {
+			details = []string{"act on your behalf", "act on my behalf", target.ResourceURI, to}
+			scope += " " + source.ScopeToken("write")
+		}
+		code, v := a.apiCodeWithPolicy(member, scope, []string{source.ResourceURI}, policy, details)
+		result := a.exchange(exampleClientID, code, v)
+		if result.status != 200 {
+			t.Fatal("source exchange failed", result.status)
+		}
+		return jsonObject(t, result)
+	}
+	exchange := func(credential, subject string, extra url.Values, status int, problem string) map[string]any {
+		t.Helper()
+		params := url.Values{"grant_type": {string(oidc.GrantTypeTokenExchange)}, "subject_token": {subject}, "subject_token_type": {string(oidc.AccessTokenType)}, "resource": {target.ResourceURI}, "scope": {to}}
+		for field, values := range extra {
+			params[field] = values
+		}
+		r := a.call(browserClient(), "POST", "/oauth/token", params, map[string]string{"Authorization": credential})
+		if r.status != status || r.header.Get("Cache-Control") != "no-store" {
+			t.Fatalf("exchange status %d want %d", r.status, status)
+		}
+		out := jsonObject(t, r)
+		if status != 200 && (out["error"] != problem || out["access_token"] != nil || strings.Contains(r.body, subject)) {
+			t.Fatal("wrong error or token disclosure", out["error"])
+		}
+		return out
+	}
+	foreign := acquire(a.member, "")
+	exchange(key, foreign["access_token"].(string), nil, 400, "invalid_request")
+	ordinary := acquire(a.otherMember, "")
+	exchange(key, ordinary["access_token"].(string), nil, 400, "invalid_request")
+	approved := acquire(a.otherMember, id)
+	raw := approved["access_token"].(string)
+	exchange(basicCredential(exampleClientID, a.secret), raw, nil, 401, "invalid_client")
+	exchange(basicCredential(actor["actorClientId"].(string), a.secret), raw, nil, 401, "invalid_client")
+	exchange(key, raw, url.Values{"resource": {source.ResourceURI}}, 400, "invalid_target")
+	exchange(key, raw, url.Values{"resource": {target.ResourceURI, target.ResourceURI}}, 400, "invalid_target")
+	exchange(key, raw, url.Values{"scope": {target.ScopeToken("write")}}, 400, "invalid_scope")
+	exchange(key, raw, url.Values{"scope": {to + " offline_access"}}, 400, "invalid_scope")
+	exchange(key, raw, url.Values{"requested_token_type": {string(oidc.RefreshTokenType)}}, 400, "invalid_request")
+	exchange(key, raw, url.Values{"actor_token": {"invalid"}}, 400, "invalid_request")
+	exchange(key, approved["id_token"].(string), nil, 400, "invalid_request")
+	exchange(key, approved["refresh_token"].(string), nil, 400, "invalid_request")
+	verifier := a.manage("POST", "/api/organizations/"+targetOwner+"/api-resources/"+target.ID+"/verifiers", fmt.Sprintf(`{"operation":"issue","organizationId":%q,"expectedRevision":0,"expectedResourceRevision":1}`, org), 200)
+	verifyKey := basicCredential(verifier["verifierId"].(string), verifier["secret"].(string))
+	exchange(verifyKey, raw, nil, 401, "invalid_client")
+	recorder := enableAuthenticationEvents(t, a.fixture)
+	result := exchange(key, raw, url.Values{"requested_token_type": {string(oidc.AccessTokenType)}}, 200, "")
+	if result["issued_token_type"] != string(oidc.AccessTokenType) || result["scope"] != to || result["refresh_token"] != nil || result["id_token"] != nil || result["expires_in"].(float64) > 120 {
+		t.Fatal("unexpected delegated response")
+	}
+	delegated := result["access_token"].(string)
+	claims, err := verifyAPIJWT(delegated, a.server.URL, a.service.configuration.JWKS(), target, a.service.now())
+	if err != nil || claims.Subject != a.otherMember.ID || claims.OrganizationID != org || claims.Actor == nil || claims.Actor.Subject != source.ID || claims.ClientID != actor["actorClientId"] || claims.OriginalClientID != exampleClientID || claims.Scope != to {
+		t.Fatal("invalid actor or authority")
+	}
+	recorder.Close(3 * time.Second)
+	events := authenticationEvents(t, a.fixture)
+	if !slices.ContainsFunc(events, func(e authevent.Event) bool {
+		return e.Type == "oidc.token.exchange" && e.EventID == claims.JWTID && e.Actor.ID == source.ID && e.DelegationID == id && e.TargetResourceID == target.ID && e.GrantID != ""
+	}) {
+		t.Fatal("exchange correlation missing")
+	}
+	exchange(key, delegated, nil, 400, "invalid_request")
+	inspect := func(access string, active bool) {
+		t.Helper()
+		r := a.call(browserClient(), "POST", "/oauth/introspect", url.Values{"token": {access}}, map[string]string{"Authorization": verifyKey})
+		out := jsonObject(t, r)
+		if r.status != 200 || out["active"] != active || active && (out["act"].(map[string]any)["sub"] != source.ID || out["original_client_id"] != exampleClientID) || !active && len(out) != 1 {
+			t.Fatal("incorrect online delegation status")
+		}
+	}
+	inspect(delegated, true)
+	inspect(raw, false)
+	clock := a.service.now
+	end := time.Unix(int64(a.signedClaims(raw)["exp"].(float64)), 0)
+	a.service.now = func() time.Time { return end.Add(-15 * time.Second) }
+	inspect(delegated, false)
+	short := exchange(key, raw, nil, 200, "")
+	if short["expires_in"] != float64(15) {
+		t.Fatal("delegation outlived input")
+	}
+	a.service.now = func() time.Time { return end }
+	exchange(key, raw, nil, 400, "invalid_request")
+	a.service.now = clock
+	revoke := a.call(browserClient(), "POST", "/oauth/revoke", url.Values{"token": {approved["refresh_token"].(string)}}, map[string]string{"Authorization": basicCredential(exampleClientID, a.secret)})
+	a.status(revoke, 200)
+	exchange(key, raw, nil, 400, "invalid_request")
+	inspect(delegated, false)
+	fresh := acquire(a.otherMember, id)
+	raw = fresh["access_token"].(string)
+	renew := func(targetURI, scope string) reply {
+		return a.call(browserClient(), "POST", "/oauth/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {fresh["refresh_token"].(string)}, "resource": {targetURI}, "scope": {scope}}, map[string]string{"Authorization": basicCredential(exampleClientID, a.secret)})
+	}
+	if got := jsonObject(t, renew(target.ResourceURI, to))["error"]; got != "invalid_scope" {
+		t.Fatal("unexpected response to ungranted downstream scope", got)
+	}
+	if got := jsonObject(t, renew(target.ResourceURI, from))["error"]; got != "invalid_target" {
+		t.Fatal("unexpected response to ungranted downstream target", got)
+	}
+	narrowed := jsonObject(t, renew(source.ResourceURI, source.ScopeToken("write")))
+	exchange(key, narrowed["access_token"].(string), nil, 400, "invalid_request")
+	fresh = narrowed
+	delegated = exchange(key, raw, nil, 200, "")["access_token"].(string)
+	inspect(delegated, true)
+	action(targetOwner, "withdraw", 5, 200)
+	inspect(delegated, false)
+	exchange(key, raw, nil, 401, "invalid_client")
+	a.invalidRefresh(exampleClientID, fresh["refresh_token"].(string))
+	action(targetOwner, "approve", 6, 409)
+}
+
+func TestDelegationCombinedAuthority(t *testing.T) {
+	a := newAccessFixture(t)
+	org := a.member.OrganizationID
+	source := a.register(org, "https://totals.example.test")
+	target := a.register(org, "https://rows.example.test")
+	a.decide(org, source.ID, `[{"authority":"resource","scopes":["read"]},{"authority":"client","scopes":["read"]},{"authority":"consumer","scopes":["read"],"preauthorized":true}]`, 200)
+	path := "/api/organizations/" + org + "/api-delegations"
+	proposal := fmt.Sprintf(`{"clientId":%q,"sourceId":%q,"targetId":%q,"sourceScope":"read","targetScopes":["read","write"]}`, exampleClientID, source.ID, target.ID)
+	id := a.manage("POST", path, proposal, 200)["id"].(string)
+	actor := a.manage("PUT", path+"/"+id, `{"operation":"approve","expectedRevision":1}`, 200)
+	if actor["active"] != true || len(actor["approvedBy"].([]any)) != 1 {
+		t.Fatal("combined approval missing")
+	}
+	scope := source.ScopeToken("read")
+	code, v := a.apiCodeWithPolicy(a.member, scope, []string{source.ResourceURI}, id, []string{target.ScopeToken("read"), target.ScopeToken("write")})
+	result := jsonObject(t, a.exchange(exampleClientID, code, v))
+	page := a.signIns()
+	if !strings.Contains(page.body, "acting on your behalf at "+target.ResourceURI) {
+		t.Fatal("delegation missing from active grant")
+	}
+	actorKey := basicCredential(actor["actorClientId"].(string), actor["secret"].(string))
+	exchange := func() reply {
+		return a.call(browserClient(), "POST", "/oauth/token", url.Values{"grant_type": {string(oidc.GrantTypeTokenExchange)}, "subject_token": {result["access_token"].(string)}, "subject_token_type": {string(oidc.AccessTokenType)}, "resource": {target.ResourceURI}, "scope": {target.ScopeToken("read")}}, map[string]string{"Authorization": actorKey})
+	}
+	narrowed := jsonObject(t, exchange())
+	if narrowed["scope"] != target.ScopeToken("read") {
+		t.Fatal("added unrequested permission")
+	}
+	start, _ := a.authorization(exampleClientID, "openid "+scope, url.Values{"memberid_organization": {org}, "resource": {source.ResourceURI}, "memberid_delegation": {id}, "prompt": {"none"}})
+	for i := 0; i < 5 && !strings.HasPrefix(start.header.Get("Location"), callback) && (start.status == 302 || start.status == 303); i++ {
+		start = a.call(a.browser, "GET", start.header.Get("Location"), nil, nil)
+	}
+	u, _ := url.Parse(start.header.Get("Location"))
+	if u.Query().Get("error") != "consent_required" {
+		t.Fatal("personal confirmation was not required", u.Query().Get("error"))
+	}
+	pending, proof := a.apiCodeWithPolicy(a.member, scope, []string{source.ResourceURI}, id, nil)
+	_, err := identity.NewManagementService(a.store, nil, nil, 0).UpdateAPIResource(t.Context(), identity.OperatorPrincipal(), org, target.ID, identity.APIResourceChange{ExpectedRevision: 1, DisplayName: "Revised", Scopes: target.Scopes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exchange().status != 401 {
+		t.Fatal("stale policy was active")
+	}
+	a.invalidRefresh(exampleClientID, result["refresh_token"].(string))
+	if a.exchange(exampleClientID, pending, proof).status == 200 {
+		t.Fatal("pending code survived target change")
+	}
+}

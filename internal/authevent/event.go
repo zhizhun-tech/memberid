@@ -19,35 +19,37 @@ type Actor struct {
 // Event has no arbitrary attributes or credential-bearing payloads. Producers
 // capture established references at the operation boundary, never during delivery.
 type Event struct {
-	EventID        string    `json:"eventId"`
-	Type           string    `json:"type"`
-	Outcome        string    `json:"outcome"`
-	ReasonCode     string    `json:"reasonCode,omitempty"`
-	OccurredAt     time.Time `json:"occurredAt"`
-	RecordedAt     time.Time `json:"recordedAt,omitzero"`
-	InteractionID  string    `json:"interactionId,omitempty"`
-	RequestID      string    `json:"requestId,omitempty"`
-	Actor          Actor     `json:"actor,omitzero"`
-	OrganizationID string    `json:"organizationId,omitempty"`
-	MemberID       string    `json:"memberId,omitempty"`
-	ClientID       string    `json:"clientId,omitempty"`
-	ClientName     string    `json:"clientName,omitempty"`
-	FactorID       string    `json:"factorId,omitempty"`
-	BindingID      string    `json:"bindingId,omitempty"`
-	SessionID      string    `json:"sessionId,omitempty"`
-	GrantID        string    `json:"grantId,omitempty"`
-	ProviderID     string    `json:"providerId,omitempty"`
-	Method         string    `json:"method,omitempty"`
-	Purpose        string    `json:"purpose,omitempty"`
-	Trigger        string    `json:"trigger,omitempty"`
-	CausationID    string    `json:"causationId,omitempty"`
+	EventID          string    `json:"eventId"`
+	Type             string    `json:"type"`
+	Outcome          string    `json:"outcome"`
+	ReasonCode       string    `json:"reasonCode,omitempty"`
+	OccurredAt       time.Time `json:"occurredAt"`
+	RecordedAt       time.Time `json:"recordedAt,omitzero"`
+	InteractionID    string    `json:"interactionId,omitempty"`
+	RequestID        string    `json:"requestId,omitempty"`
+	Actor            Actor     `json:"actor,omitzero"`
+	OrganizationID   string    `json:"organizationId,omitempty"`
+	MemberID         string    `json:"memberId,omitempty"`
+	ClientID         string    `json:"clientId,omitempty"`
+	ClientName       string    `json:"clientName,omitempty"`
+	FactorID         string    `json:"factorId,omitempty"`
+	BindingID        string    `json:"bindingId,omitempty"`
+	SessionID        string    `json:"sessionId,omitempty"`
+	DelegationID     string    `json:"delegationId,omitempty"`
+	TargetResourceID string    `json:"targetResourceId,omitempty"`
+	GrantID          string    `json:"grantId,omitempty"`
+	ProviderID       string    `json:"providerId,omitempty"`
+	Method           string    `json:"method,omitempty"`
+	Purpose          string    `json:"purpose,omitempty"`
+	Trigger          string    `json:"trigger,omitempty"`
+	CausationID      string    `json:"causationId,omitempty"`
 }
 
 func NewID() string { return rand.Text() }
 
 func (event Event) valid() bool {
 	switch event.Type {
-	case "sms.send", "authentication.verify", "oidc.grant.issue", "saml.request", "saml.assertion.issue", "session.revoke", "grant.revoke":
+	case "sms.send", "authentication.verify", "oidc.grant.issue", "oidc.token.exchange", "saml.request", "saml.assertion.issue", "session.revoke", "grant.revoke":
 		if !oneOf(event.Outcome, "succeeded", "rejected", "failed") {
 			return false
 		}
@@ -73,7 +75,7 @@ func (event Event) valid() bool {
 		strings.IndexFunc(event.ClientName, unicode.IsControl) != -1) {
 		return false
 	}
-	for _, value := range []string{event.EventID, event.InteractionID, event.RequestID, event.Actor.ID, event.OrganizationID, event.MemberID, event.ClientID, event.FactorID, event.BindingID, event.SessionID, event.GrantID, event.CausationID, event.ProviderID} {
+	for _, value := range []string{event.EventID, event.InteractionID, event.RequestID, event.Actor.ID, event.OrganizationID, event.MemberID, event.ClientID, event.FactorID, event.BindingID, event.SessionID, event.GrantID, event.DelegationID, event.TargetResourceID, event.CausationID, event.ProviderID} {
 		if len(value) > 128 {
 			return false
 		}

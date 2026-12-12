@@ -41,10 +41,15 @@ func (service *Service) introspectAPI(w http.ResponseWriter, r *http.Request) bo
 		oidchttp.MarshalJSON(w, map[string]bool{"active": false})
 		return true
 	}
-	oidchttp.MarshalJSON(w, map[string]any{
+	info := map[string]any{
 		"active": true, "iss": c.Issuer, "sub": c.Subject, "org_id": org, "client_id": c.ClientID,
 		"aud": c.Audience, "scope": c.Scope, "exp": c.Expiration.AsTime().Unix(),
-	})
+	}
+	if c.Actor != nil {
+		info["act"] = c.Actor
+		info["original_client_id"] = c.OriginalClientID
+	}
+	oidchttp.MarshalJSON(w, info)
 	return true
 }
 
@@ -54,8 +59,16 @@ func (service *Service) activeAPIClaims(ctx context.Context, raw string, resourc
 		return nil, errAPIJWT
 	}
 	g, err := service.storage.accessGrant(ctx, c.JWTID, c.Subject)
-	if err != nil || g.OrganizationID != org || g.ClientID != c.ClientID || g.APIAccess[resource.ID].URI != resource.ResourceURI ||
+	if err != nil || g.OrganizationID != org ||
 		!slices.Equal(g.Audience, c.Audience) || strings.Join(g.Scopes, " ") != c.Scope {
+		return nil, errAPIJWT
+	}
+	if g.Delegated {
+		d := g.Delegation
+		if d == nil || c.Actor == nil || d.SourceID != c.Actor.Subject || d.TargetID != resource.ID || d.ActorClientID() != c.ClientID || g.ClientID != c.OriginalClientID {
+			return nil, errAPIJWT
+		}
+	} else if c.Actor != nil || g.ClientID != c.ClientID || g.APIAccess[resource.ID].URI != resource.ResourceURI {
 		return nil, errAPIJWT
 	}
 	return c, nil

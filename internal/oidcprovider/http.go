@@ -209,6 +209,10 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/oauth/introspect" && service.introspectAPI(w, r) {
 		return
 	}
+	if r.URL.Path == "/oauth/token" && r.PostForm.Get("grant_type") == string(oidc.GrantTypeTokenExchange) {
+		service.exchangeDelegation(w, r)
+		return
+	}
 	if r.URL.Path == "/oauth/revoke" {
 		if r.Form.Get("token") == "" {
 			op.RequestError(w, r, oidc.ErrInvalidRequest().WithDescription("token is required"), nil)
@@ -239,6 +243,9 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/oauth/authorize" && r.Form.Has("memberid_organization") {
 		ctx = context.WithValue(ctx, launchOrganizationKey{}, r.Form.Get("memberid_organization"))
+	}
+	if r.URL.Path == "/oauth/authorize" && r.Form.Has("memberid_delegation") {
+		ctx = context.WithValue(ctx, delegationKey{}, r.Form.Get("memberid_delegation"))
 	}
 	r = r.WithContext(ctx)
 	if scoped, ok := strings.CutPrefix(r.URL.Path, "/saml/organizations/"); ok {
@@ -298,6 +305,9 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if capabilities.Refresh {
 			metadata.ScopesSupported = append(metadata.ScopesSupported, "offline_access")
 			metadata.GrantTypesSupported = append(metadata.GrantTypesSupported, oidc.GrantTypeRefreshToken)
+		}
+		if capabilities.Delegation {
+			metadata.GrantTypesSupported = append(metadata.GrantTypesSupported, oidc.GrantTypeTokenExchange)
 		}
 		metadata.TokenEndpointAuthMethodsSupported = []oidc.AuthMethod{oidc.AuthMethodBasic}
 		if capabilities.ManagementCLI {

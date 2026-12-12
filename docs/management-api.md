@@ -52,6 +52,20 @@ Each successful mutation records an audit event. PATCH returns the resulting res
 
 Registration creates no approvals or grants and changes no existing login or evidence grants. The approval boundary is the specific resource ID and revision. Removing or restoring a permission, editing details or disabling and enabling a resource creates a new revision. Prior decisions cannot authorize that revision. A different audience requires entirely new approval. Offline verification alone cannot observe withdrawal before token expiry. Business roles, record ownership and access decisions remain with the API.
 
+## API delegations
+
+In **API 委托**, a consuming organization administrator proposes a single mapping from an approved application and source API permission to one distinct target API and a set of permissions. Use local permission names in this form. Participants use the resulting ID to open the same review. The proposal grants no permission. Review the client ID, exact API URIs and owners, consuming organization and mapping before approval. The operation history includes the delegation ID.
+
+Only Member administrators acting for a participant can review or decide. Each of the client owner, source owner, target owner and consuming organization must approve. One organization can explicitly approve all its displayed roles together. The source owner's approval returns the actor secret once. Store it only on the source service. The secret works only for [Token Exchange](oidc.md#constrained-service-delegation) after all approvals and Member consent. It cannot authorize ordinary login, renewal or introspection.
+
+Use `/api/organizations/{organizationId}/api-delegations` with the acting organization.
+
+- POST a proposal as the consumer. Supply `clientId`, `sourceId`, `sourceScope`, `targetId` and `targetScopes` (an array). The source approval must already cover the input scope. The response includes the policy `id`, its `revision` and the details below.
+- GET `/{id}` returns the exact mapping with `clientName`, `clientOwnerId`, `organizationId`, `source`, `target`, `approvedBy` (organization IDs), `active`, `withdrawn` and `revision`. Only the mapped permissions are shown. There is no global directory.
+- PUT `/{id}` with `expectedRevision` and `operation` equal to `approve` or `withdraw`. Read again before acting after a 409 conflict. Only the source approval response includes `actorClientId` and `secret`. The database keeps a digest.
+
+Any participating organization can permanently withdraw the route. To change the mapping or replace a credential, withdraw and propose a new policy. A change that invalidates the source approval or target revision also requires a fresh proposal and consent. The policy never adds a target to the application's direct resource selection.
+
 ## Resource verifiers
 
 Open an owned API in the console and select **令牌查询凭据**. Enter the exact consuming organization ID or select a previous entry. Only a signed-in Member authorized to administer the resource owner can issue, rotate or revoke the [introspection credential](oidc.md#resource-server-introspection). One credential covers one registered API and one consuming organization. This operation grants no application access. Every query requires a still-approved client grant for that organization.
