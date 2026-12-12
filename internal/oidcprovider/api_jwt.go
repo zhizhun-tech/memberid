@@ -1,0 +1,170 @@
+package oidcprovider
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/zhizhun-tech/memberid/internal/identity"
+	oidchttp "github.com/zitadel/oidc/v3/pkg/http"
+	"github.com/zitadel/oidc/v3/pkg/oidc"
+	"github.com/zitadel/oidc/v3/pkg/op"
+)
+
+// The provider's default JWT signer uses the same type for ID and access
+// tokens. Select the registered API signer after normal request validation,
+// before the provider computes the ID Token's access token hash.
+func (service *Service) apiTokenProfile(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/oauth/token" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ctx := r.Context()
+		provider := service.protocol
+		var request op.IDTokenRequest
+		var client op.Client
+		var code, refresh string
+		var err error
+		switch r.PostForm.Get("grant_type") {
+		case string(oidc.GrantTypeCode):
+			input, e := op.ParseAccessTokenRequest(r, provider.Decoder())
+			if e != nil {
+				op.RequestError(w, r, e, nil)
+				return
+			}
+			if input.Code == "" {
+				op.RequestError(w, r, oidc.ErrInvalidRequest().WithDescription("code missing"), nil)
+				return
+			}
+			code = input.Code
+			request, client, err = op.ValidateAccessTokenRequest(ctx, input, provider)
+		case string(oidc.GrantTypeRefreshToken):
+			input, e := op.ParseRefreshTokenRequest(r, provider.Decoder())
+			if e != nil {
+				op.RequestError(w, r, e, nil)
+				return
+			}
+			refresh = input.RefreshToken
+			request, client, err = op.ValidateRefreshTokenRequest(ctx, input, provider)
+		default:
+			next.ServeHTTP(w, r)
+			return
+		}
+		if err != nil {
+			op.RequestError(w, r, err, nil)
+			return
+		}
+		response, err := service.tokenResponse(ctx, request, client, code, refresh)
+		if err != nil {
+			op.RequestError(w, r, err, nil)
+			return
+		}
+		oidchttp.MarshalJSON(w, response)
+	})
+}
+
+func (service *Service) tokenResponse(ctx context.Context, request op.IDTokenRequest, client op.Client, code, refresh string) (*oidc.AccessTokenResponse, error) {
+	g, err := requestGrant(request)
+	if err != nil {
+		return nil, err
+	}
+	if len(g.APIAccess) == 0 || slices.Equal(requestedResources(ctx), []string{service.configuration.Issuer + identity.UserInfoPath}) {
+		return op.CreateTokenResponse(ctx, request, client, service.protocol, true, code, refresh)
+	}
+	var id, rotated string
+	var expiry time.Time
+	if refresh != "" || slices.Contains(request.GetScopes(), oidc.ScopeOfflineAccess) {
+		id, rotated, expiry, err = service.storage.CreateAccessAndRefreshTokens(ctx, request, refresh)
+	} else {
+		id, expiry, err = service.storage.CreateAccessToken(ctx, request)
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Issuance has narrowed the request to exactly one authorized resource.
+	now := service.now()
+	access, err := service.signAPIJWT(g, id, now, expiry)
+	if err != nil {
+		return nil, oidc.ErrServerError()
+	}
+	idToken, err := op.CreateIDToken(ctx, service.configuration.Issuer, request, client.IDTokenLifetime(), access, code, service.storage, client)
+	if err != nil {
+		return nil, err
+	}
+	return &oidc.AccessTokenResponse{AccessToken: access, IDToken: idToken, RefreshToken: rotated, TokenType: oidc.BearerToken, ExpiresIn: uint64(expiry.Unix() - now.Unix()), Scope: oidc.SpaceDelimitedArray(g.Scopes)}, nil
+}
+
+type apiAccessClaims struct {
+	oidc.TokenClaims
+	OrganizationID string `json:"org_id"`
+	Scope          string `json:"scope"`
+	TokenUse       string `json:"tokenUse"`
+}
+
+var errAPIJWT = errors.New("invalid API access token")
+
+func (service *Service) signAPIJWT(g *grant, id string, now, expiry time.Time) (string, error) {
+	if len(g.Audience) != 1 || len(g.Scopes) == 0 || expiry.Unix() <= now.Unix() || expiry.After(g.AbsoluteExpiry) || expiry.After(now.Add(accessLifetime)) {
+		return "", errAPIJWT
+	}
+	for _, scope := range g.Scopes {
+		prefix, ok := apiScope(scope)
+		if !ok || g.APIAccess[prefix].URI != g.Audience[0] {
+			return "", errAPIJWT
+		}
+	}
+	config := service.configuration
+	options := new(jose.SignerOptions).WithType("at+jwt").WithHeader("kid", config.KeyID)
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: config.SigningKey}, options)
+	if err != nil {
+		return "", err
+	}
+	claims := apiAccessClaims{
+		TokenClaims:    oidc.TokenClaims{Issuer: config.Issuer, Subject: g.MemberID, Audience: g.Audience, ClientID: g.ClientID, JWTID: id, IssuedAt: oidc.FromTime(now), NotBefore: oidc.FromTime(now), Expiration: oidc.FromTime(expiry)},
+		OrganizationID: g.OrganizationID, Scope: strings.Join(g.Scopes, " "), TokenUse: "access",
+	}
+	return jwt.Signed(signer).Claims(claims).Serialize()
+}
+
+// verifyAPIJWT checks the offline profile using a pinned issuer, its trusted
+// public keys and an expected registration. The caller still enforces the
+// operation's required permissions and its own organization boundary.
+func verifyAPIJWT(raw, issuer string, keys jose.JSONWebKeySet, resource identity.APIResource, now time.Time) (*apiAccessClaims, error) {
+	parsed, err := jwt.ParseSigned(raw, []jose.SignatureAlgorithm{jose.RS256})
+	if err != nil || len(parsed.Headers) != 1 {
+		return nil, errAPIJWT
+	}
+	header := parsed.Headers[0]
+	typ := header.ExtraHeaders[jose.HeaderType]
+	if header.KeyID == "" || typ != "at+jwt" && typ != "application/at+jwt" {
+		return nil, errAPIJWT
+	}
+	matching := keys.Key(header.KeyID)
+	if len(matching) != 1 || !matching[0].IsPublic() || matching[0].Use != "sig" || matching[0].Algorithm != string(jose.RS256) {
+		return nil, errAPIJWT
+	}
+	var c apiAccessClaims
+	if parsed.Claims(matching[0].Key, &c) != nil {
+		return nil, errAPIJWT
+	}
+	issued, expiry := c.IssuedAt.AsTime(), c.Expiration.AsTime()
+	if issuer == "" || c.Issuer != issuer || c.TokenUse != "access" || !validTokenID(c.JWTID) || strings.TrimSpace(c.ClientID) == "" ||
+		!identity.ValidID(c.Subject, identity.MemberKind) || !identity.ValidID(c.OrganizationID, identity.OrganizationKind) ||
+		!resource.Enabled || resource.ResourceURI == "" || !slices.Equal(c.Audience, []string{resource.ResourceURI}) ||
+		issued.Unix() <= 0 || issued.After(now) || c.NotBefore.AsTime().After(now) || !now.Before(expiry) || expiry.Sub(issued) > accessLifetime {
+		return nil, errAPIJWT
+	}
+	scopes := strings.Split(c.Scope, " ")
+	for i, scope := range scopes {
+		if scope == "" || slices.Contains(scopes[:i], scope) || !hasAPIScope(resource, scope) {
+			return nil, errAPIJWT
+		}
+	}
+	return &c, nil
+}

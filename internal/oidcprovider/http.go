@@ -69,6 +69,7 @@ func New(configuration *config.Loaded, store *identity.Store, phone *identity.Ph
 	decoded, _ := base64.StdEncoding.DecodeString(configuration.Secrets.ProtocolKey)
 	copy(key[:], decoded)
 	options := []op.Option{
+		op.WithHttpInterceptors(service.apiTokenProfile),
 		op.WithIDTokenHintKeySet(idTokenHintKeys{&op.OpenIDKeySet{Storage: service.storage}}),
 		// MemberID has no legacy opaque ciphertext requiring unauthenticated fallback.
 		op.WithCrypto(op.NewAES256GCMCrypto(key, "")),

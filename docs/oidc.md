@@ -208,6 +208,42 @@ With multiple approved resources, select exactly one on each token request. With
 
 Upgrade all serving instances before clients opt in. Before routing traffic back to an older version, allow pending explicit authorizations and codes to expire and revoke any live explicit-resource grants.
 
+## JWT profile for registered APIs
+
+Access tokens issued for a [registered API](#registered-api-identifiers) use the [RFC 9068 profile](https://www.rfc-editor.org/rfc/rfc9068.html#section-2). Both code redemption and refresh issue a signed compact JWT with a protected `typ` of `at+jwt`, `alg` of `RS256` and the signing key's `kid`. The OAuth response still uses `token_type=Bearer`. ID Tokens, UserInfo, current-organization, management and evidence tokens retain their existing formats.
+
+This synthetic decoded payload shows a client authorized to read reports for one Member.
+
+```json
+{
+  "iss": "https://auth.example.test",
+  "sub": "mbr_00d2b4wx7ht82dpn0jskzs27894",
+  "org_id": "org_00d2b4wx7ht82dpn0jskzs27895",
+  "aud": ["https://api.example.test/reports"],
+  "client_id": "app_00d2b4wx7ht82dpn0jskzs27897",
+  "iat": 1800000000,
+  "nbf": 1800000000,
+  "exp": 1800000600,
+  "jti": "00000000-0000-4000-8000-000000000001",
+  "scope": "api_00d2b4wx7ht82dpn0jskzs27896/read",
+  "tokenUse": "access"
+}
+```
+
+### Resource server checks
+
+1. Configure the exact trusted HTTPS issuer, API URI, resource ID and accepted permissions. Fetch `/.well-known/openid-configuration` from that issuer and verify `issuer` exactly before trusting `jwks_uri`. An [authenticated offline key distribution](operations.md#export-public-verification-keys) also works. Ignore token-supplied key locations.
+2. Use a maintained JOSE library with an RS256-only allowlist. Require a signed compact token with protected `typ` equal to `at+jwt` or `application/at+jwt`. Select one trusted RSA signing key by `kid` and verify the signature. On an unfamiliar key ID, refresh the trusted JWKS with rate limiting. Reject unknown or ambiguous keys. [Retain previous keys during rollover](operations.md#signing-key-material) until all tokens they signed have expired.
+3. Enforce [issuer and audience validation](https://www.rfc-editor.org/rfc/rfc9068.html#section-4). Require exactly one audience matching the configured API URI. Require nonempty `client_id`, a stable Member `sub`, its `org_id` and a unique token identifier `jti`. Require `tokenUse=access` in addition to the protected type. Use `(iss, sub)` as the identity and verify that the organization and client may perform this operation.
+4. Require `iat` and `exp`. Reject future issuance, a future `nbf`, an expired token or a lifetime over 600 seconds. The provider also caps expiry at the original grant deadline. The reference verifier uses no clock tolerance. Synchronize clocks.
+5. Parse `scope` as space-separated exact permissions for this registration. Require the operation's full permission, such as `api_00d2b4wx7ht82dpn0jskzs27896/read`. Do not infer access from the local name alone. Check business permissions separately. Profile, login evidence and management roles are absent.
+
+The [verification implementation](../internal/oidcprovider/api_jwt.go) and [rollover tests](../internal/oidcprovider/api_jwt_integration_test.go) demonstrate these checks. Offline validation can accept a revoked credential until expiry, at most ten minutes from issuance. The issuing client can use authenticated `POST /oauth/introspect` for current status. Never distribute its secret to other services.
+
+### Migration from generic JWTs
+
+Before switching issuers to this format, prepare registered API verifiers for the new profile. For a strict cutover, pause issuance for the affected recipients and let outstanding generic access tokens expire. Switch all serving instances and verifiers together, then obtain fresh tokens with the normal grant. Reject generic `JWT` headers at those APIs after cutover, even when `tokenUse` matches. A client passing a bearer credential through unchanged needs no new request parameter. A client validating `at_hash` uses the final serialized access token.
+
 ## Token validation and eligibility
 
 Relying parties must verify the exact issuer, RS256 signature against the issuer's JWKS, client audience, expiry, applicable nonce, and `azp` when present. The provider library includes both the resource audience and client ID in the ID Token audience and identifies the client in `azp`; OIDC permits multiple audiences. Do not assume `aud` is a scalar or accept a token intended only for another client. Follow [OIDC Core's ID Token validation rules](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation).
