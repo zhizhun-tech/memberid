@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react"
 import { Plus } from "lucide-react"
+import { DingTalkDirectoryCheck } from "./DingTalkDirectoryCheck"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import {
   DirectoryResults,
@@ -214,6 +215,18 @@ export function Providers({
               csrf={csrf}
               save={save}
             />
+            {enabled &&
+              !system &&
+              viewing.type === "dingtalk" &&
+              viewing.enabled &&
+              viewing.authorizationStatus === "active" && (
+                <DingTalkDirectoryCheck
+                  key={`directory-${viewing.id}`}
+                  path={`${base}/providers/dingtalk/${encodeURIComponent(viewing.id)}/directory-check`}
+                  csrf={csrf}
+                  request={save}
+                />
+              )}
             {enabled && (
               <DeleteProvider
                 item={viewing}
@@ -418,9 +431,7 @@ function ProviderDialog({
     >
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>
-            {item ? "编辑身份源" : "添加身份源"}
-          </DialogTitle>
+          <DialogTitle>{item ? "编辑身份源" : "添加身份源"}</DialogTitle>
         </DialogHeader>
         <form onSubmit={submit} className="flex min-h-0 flex-col">
           <div className="min-h-0 overflow-y-auto px-1 py-1">
@@ -660,9 +671,7 @@ function ProviderCheck({
                 {checkMessages[result.status]}（配置版本 {result.revision}）
               </span>
               <RecordTime value={result.checkedAt} />
-              <span>
-                通讯录权限、成员可见范围、企业身份和回调配置仍需通过实际登录验证。
-              </span>
+              <span>此项仅检查应用凭据。</span>
             </AlertDescription>
           </Alert>
         )}

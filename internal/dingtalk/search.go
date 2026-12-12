@@ -37,40 +37,58 @@ func (client *Client) SearchEmployees(ctx context.Context, corp, app, secret, qu
 	if err != nil {
 		return nil, false, &DirectoryError{ApplicationToken, err}
 	}
+	ids, more, err := client.searchEmployeeIDs(ctx, token, query, offset, DirectoryPageSize)
+	if err != nil {
+		return nil, false, err
+	}
+	employees := make([]DirectoryEmployee, 0, len(ids))
+	for _, id := range ids {
+		employee, err := client.employeeDetail(ctx, token, id)
+		if err != nil {
+			return nil, false, err
+		}
+		employees = append(employees, employee)
+	}
+	return employees, more, nil
+}
+
+func (client *Client) searchEmployeeIDs(ctx context.Context, token, query string, offset, size int) ([]string, bool, error) {
 	var page struct {
 		List []string `json:"list"`
 		More *bool    `json:"hasMore"`
 	}
-	err = client.request(ctx, http.MethodPost, "https://api.dingtalk.com/v1.0/contact/users/search", map[string]any{"queryWord": query, "offset": offset, "size": DirectoryPageSize}, token, false, &page)
+	err := client.request(ctx, http.MethodPost, "https://api.dingtalk.com/v1.0/contact/users/search", map[string]any{"queryWord": query, "offset": offset, "size": size}, token, false, &page)
 	if err != nil {
 		return nil, false, &DirectoryError{EmployeeSearch, err}
 	}
-	if page.List == nil || page.More == nil || len(page.List) > DirectoryPageSize || *page.More && len(page.List) == 0 {
+	if page.List == nil || page.More == nil || len(page.List) > size || *page.More && len(page.List) == 0 {
 		return nil, false, &DirectoryError{EmployeeSearch, ErrUnavailable}
 	}
-	employees := make([]DirectoryEmployee, 0, len(page.List))
 	for _, id := range page.List {
 		if !validValue(id, 512) {
 			return nil, false, &DirectoryError{EmployeeSearch, ErrUnavailable}
 		}
-		var detail struct {
-			Result struct {
-				UserID    string `json:"userid"`
-				UnionID   string `json:"unionid"`
-				Name      string `json:"name"`
-				Title     string `json:"title"`
-				JobNumber string `json:"job_number"`
-			} `json:"result"`
-		}
-		err = client.request(ctx, http.MethodPost, "https://oapi.dingtalk.com/topapi/v2/user/get?access_token="+url.QueryEscape(token), map[string]string{"userid": id}, "", false, &detail)
-		d := detail.Result
-		if err != nil {
-			return nil, false, &DirectoryError{EmployeeDetail, err}
-		}
-		if d.UserID != id || !validValue(d.UnionID, 512) || !validValue(d.Name, 128) {
-			return nil, false, &DirectoryError{EmployeeDetail, ErrUnavailable}
-		}
-		employees = append(employees, DirectoryEmployee{id, d.UnionID, d.Name, d.Title, d.JobNumber})
 	}
-	return employees, *page.More, nil
+	return page.List, *page.More, nil
+}
+
+func (client *Client) employeeDetail(ctx context.Context, token, id string) (DirectoryEmployee, error) {
+	var detail struct {
+		Result struct {
+			UserID    string `json:"userid"`
+			UnionID   string `json:"unionid"`
+			Name      string `json:"name"`
+			Title     string `json:"title"`
+			JobNumber string `json:"job_number"`
+		} `json:"result"`
+	}
+	err := client.request(ctx, http.MethodPost, "https://oapi.dingtalk.com/topapi/v2/user/get?access_token="+url.QueryEscape(token), map[string]string{"userid": id}, "", false, &detail)
+	d := detail.Result
+	if err != nil {
+		return DirectoryEmployee{}, &DirectoryError{EmployeeDetail, err}
+	}
+	if d.UserID != id || !validValue(d.UnionID, 512) || !validValue(d.Name, 128) {
+		return DirectoryEmployee{}, &DirectoryError{EmployeeDetail, ErrUnavailable}
+	}
+	return DirectoryEmployee{id, d.UnionID, d.Name, d.Title, d.JobNumber}, nil
 }

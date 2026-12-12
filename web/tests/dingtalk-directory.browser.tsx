@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client"
 import { DingTalkDirectory } from "../src/DingTalkDirectory"
 import { RequestError } from "../src/request-error"
+import { Providers } from "../src/Providers"
 
 const root = createRoot(document.getElementById("root")!)
 const tick = () => new Promise<void>((done) => setTimeout(done, 10))
@@ -269,8 +270,90 @@ async function exercise(count: number) {
     )
 }
 
+async function exerciseCheck() {
+  const calls: string[] = []
+  const checkedAt = "2026-01-01T01:00:00Z"
+  const verified = { status: "verified", checkedAt }
+  root.render(
+    <Providers
+      directory={{
+        items: [
+          {
+            id: "second",
+            type: "dingtalk",
+            displayName: "企业应用",
+            tenantId: "corp",
+            clientId: "app",
+            enabled: true,
+            autoCreateMembers: false,
+            authorizationStatus: "active",
+            revision: 1,
+            createdAt: checkedAt,
+          },
+        ],
+        dingTalkCallback: "https://example.test/login",
+        dingTalkLinkCallback: "https://example.test/link",
+        feishuCallback: "",
+        feishuLinkCallback: "",
+      }}
+      enabled
+      system={false}
+      base="/api/organizations/example"
+      csrf="csrf"
+      selectedId="second"
+      onComplete={() => {
+        throw new Error("unexpected mutation")
+      }}
+      save={async (path, init) => {
+        calls.push(
+          [init.method, path, JSON.parse(String(init.body)).query].join(" ")
+        )
+        return {
+          revision: 1,
+          applicationToken: verified,
+          employeeSearch: verified,
+          employeeDetail: { status: "unchecked" },
+          match: "none",
+        }
+      }}
+    />
+  )
+  await until(() => !!button("检查通讯录"), "manual check missing")
+  const input = document.querySelector<HTMLInputElement>("#dt-check-name")!
+  const enter = (value: string) => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )!.set!.call(input, value)
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+  }
+  enter("Example")
+  await until(
+    () => button("检查通讯录")?.disabled === false,
+    "enable manual check"
+  )
+  if (calls.length) throw new Error("unexpected automatic provider call")
+  button("检查通讯录")!.click()
+  const result = () => input.closest("form")!.querySelector("[role=status]")!
+  await until(
+    () => !!result().textContent?.includes("未找到可见员工"),
+    "explain empty search"
+  )
+  if (
+    calls.join() !==
+      "POST /api/organizations/example/providers/dingtalk/second/directory-check Example" ||
+    result().querySelectorAll("time").length !== 2 ||
+    !result().textContent?.includes("未检查")
+  ) {
+    throw new Error("expected scoped check and two observations")
+  }
+  enter("Changed")
+  await until(() => !result().textContent, "clear stale observations")
+}
+
 void (async () => {
   for (const count of [2, 1, 0]) await exercise(count)
+  await exerciseCheck()
   document.body.dataset.verdict = "passed"
 })().catch((error: Error) => {
   document.body.dataset.verdict = error.message
