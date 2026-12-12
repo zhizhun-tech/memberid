@@ -112,7 +112,7 @@ a { color: var(--primary); }
 </div>
 </header>
 {{if and (not .OrganizationRequired) .ProviderOrganizationName}}<small class="organization-name">{{.ProviderOrganizationName}}</small>{{end}}
-{{if and .ConsentRequired (not .NoEligibleMember)}}<small>Requested identity information: {{.Scopes}}</small>{{end}}
+{{if and (or .ConsentRequired .Request.APIAccess) (not .NoEligibleMember)}}<small>{{if .Request.APIAccess}}Requested API access and shared data:{{else}}Requested identity information:{{end}} {{.Scopes}}</small>{{end}}
 {{if .Verified}}<div class="verified-account">{{.VerificationLabel}}{{if .AccountLabel}} · <strong><bdi>{{.AccountLabel}}</bdi></strong>{{end}}</div>{{end}}
 <div class="feedback" role="status" aria-live="polite">{{if .NoEligibleMember}}This account cannot currently sign in to {{.ApplicationName}}{{if .ProviderOrganizationName}} for {{.ProviderOrganizationName}}{{end}}.{{else}}{{.Message}}{{end}}</div>
 {{if and .PasswordEnabled (not .Verified) (not .Pending)}}
@@ -184,7 +184,8 @@ username.form.addEventListener("submit", completeUsername);
 {{end}}
 {{end}}
 </select>
-{{if not .Direct}}<label class="consent"><input name="consent" type="checkbox" value="yes" {{if .ConsentRequired}}required{{else}}checked{{end}}>Allow this application to receive the requested identity information.</label>{{end}}
+{{if and (not .Direct) (or .ConsentRequired (not .Request.APIAccess))}}<label class="consent"><input name="consent" type="checkbox" value="yes" {{if .ConsentRequired}}required{{else}}checked{{end}}>{{if .Request.APIAccess}}Allow this application to use the listed API permissions and receive the shared data.{{else}}Allow this application to receive the requested identity information.{{end}}</label>{{end}}
+{{if .Request.APIRequiresOfflineConsent}}<label class="consent"><input name="offlineConsent" type="checkbox" value="yes" required>Allow this application to renew access while I am away.</label>{{end}}
 <button name="action" value="continue">{{if .Direct}}Continue to account{{else}}Continue to application{{end}}</button>
 </form>
 {{end}}

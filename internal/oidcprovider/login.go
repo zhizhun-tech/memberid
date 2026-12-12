@@ -245,6 +245,9 @@ func (service *Service) selectLoginOrganization(ctx context.Context, request *au
 		}
 		request.EnablementID = activation
 	}
+	if err := request.selectAPIConsumer(ctx, service.store.Database(), id); err != nil {
+		return err
+	}
 	request.ProviderOrganizationID = id
 	return nil
 }
@@ -485,6 +488,14 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			}
 			if (!registered.registration.Preauthorized || slices.Contains(request.prompts(), "consent")) && r.PostForm.Get("consent") != "yes" {
 				message = "Approve the requested identity information before continuing."
+				if len(request.APIAccess) > 0 {
+					message = "Approve the requested API permissions before continuing."
+				}
+				service.renderLogin(w, r, request, registered, message)
+				return
+			}
+			if request.APIRequiresOfflineConsent() && r.PostForm.Get("offlineConsent") != "yes" {
+				message = "Confirm offline access before continuing."
 				service.renderLogin(w, r, request, registered, message)
 				return
 			}

@@ -202,6 +202,9 @@ func (service *ManagementService) UpdateAPIResource(ctx context.Context, princip
 		if _, err := tx.Exec(ctx, "UPDATE oauth_api_resources SET display_name=$2,scopes=$3,enabled=$4,revision=$5 WHERE id=$1", id, resource.DisplayName, resource.Scopes, resource.Enabled, resource.Revision); err != nil {
 			return storageError(err)
 		}
+		if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE revoked_at IS NULL AND (data->'apiAccess') ? $1", id); err != nil {
+			return err
+		}
 		result = resource
 		return managementEvent(ctx, tx, principal, owner, "", "oauth.resource."+action, resource, previous)
 	})

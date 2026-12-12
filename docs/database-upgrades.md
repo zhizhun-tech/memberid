@@ -42,7 +42,7 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 
 ## Support matrix
 
-The source target is 52. The pending 51 → 52 step adds an empty [API resource registry](management-api.md#oauth-api-resources) and reserves evidence audiences from current client registrations and their recorded history. It preserves existing clients, grants, consent and sessions. No client receives API access. Before reopening traffic, check the resource list and an existing resource-indicator client. For recovery, restore the matching pre-upgrade set as described below.
+The source target is 52. The pending 51 → 52 step adds an empty [API resource registry](management-api.md#oauth-api-resources) and an empty [API approval table](management-api.md#api-access-decisions). It reserves evidence audiences from current client registrations and their recorded history. It preserves existing clients, grants, consent and sessions. No client receives API access. Before reopening traffic, check the resource list and an existing resource-indicator client. For recovery, restore the matching pre-upgrade set as described below.
 
 The same step adds an empty table for [back-channel logout](oidc.md#back-channel-logout). Existing clients remain opted out. Recovery cleanup removes pending notifications with their restored sessions.
 

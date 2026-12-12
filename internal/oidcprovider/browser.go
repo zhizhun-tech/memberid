@@ -72,6 +72,15 @@ func (service *Service) loginPolicy(ctx context.Context, request *authorizationR
 	}
 	c := registered.registration
 	consentScopes := slices.Clone(request.Scopes)
+	if len(request.APIAccess) > 0 {
+		var preauthorized bool
+		consentScopes, preauthorized, err = request.apiConsent(ctx, service.store.Database(), request.ProviderOrganizationID)
+		if err != nil {
+			return loginPolicy{}, err
+		}
+		c.Preauthorized = preauthorized
+		registered.displayName += " (" + c.ID + ")"
+	}
 	if i := slices.Index(consentScopes, identity.ManagementScope); c.ManagementAccess && i >= 0 {
 		consentScopes[i] = "manage MemberID using your current management role (" + service.configuration.Issuer + identity.ManagementResourcePath + ")"
 	}

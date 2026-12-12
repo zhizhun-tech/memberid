@@ -27,6 +27,7 @@ func TestManagementOperationMatrix(t *testing.T) {
 			target                 string
 			supported, admin, self []string
 		}{
+			{apiAccessResource, []string{targetOrganization, "example-client", resourceID}, base + "/apiAccess/example-client/" + resourceID, []string{"get", "update"}, []string{"get", "update"}, nil},
 			{apiResourceCollection, []string{targetOrganization}, base + "/apiResources", []string{"create", "list"}, []string{"create", "list"}, nil},
 			{apiResource, []string{targetOrganization, resourceID}, base + "/apiResources/" + resourceID, []string{"get", "update", "status.update"}, []string{"get", "update", "status.update"}, nil},
 			{organizationOIDCClientsResource, []string{targetOrganization}, base + "/oidcApplications", []string{"list", "create", "signInPolicy.update"}, []string{"list", "create", "signInPolicy.update"}, nil},

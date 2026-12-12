@@ -99,6 +99,11 @@ func (c client) RestrictAdditionalAccessTokenScopes() func([]string) []string {
 	return func(scopes []string) []string { return scopes }
 }
 func (c client) IsScopeAllowed(scope string) bool {
+	// Preserve qualified names through library filtering. The authorization
+	// request must still match an explicit recipient and live approvals.
+	if _, ok := apiScope(scope); ok {
+		return c.localPolicy
+	}
 	if scope == identity.ManagementScope && c.registration.ManagementAccess {
 		return true
 	}
@@ -161,7 +166,8 @@ type grant struct {
 	Audience       []string    `json:"audience"`
 
 	// Older grants derive their audiences from scopes and narrow permanently on refresh.
-	ExplicitResources bool `json:"explicitResources,omitempty"`
+	ExplicitResources bool                  `json:"explicitResources,omitempty"`
+	APIAccess         map[string]apiBinding `json:"apiAccess,omitempty"`
 }
 
 func (g *grant) GetAMR() []string       { return []string{g.Method} }

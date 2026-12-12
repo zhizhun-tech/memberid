@@ -8,6 +8,19 @@ import (
 )
 
 func (s *operations) registerAPIResourceRoutes(issuer string) {
+	const access = "/api/organizations/{organizationId}/api-access/{clientId}/{resourceId}"
+	s.routes.HandleFunc("GET "+access, func(w http.ResponseWriter, r *http.Request) {
+		review, err := s.management.APIAccess(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.PathValue("resourceId"))
+		Respond(w, review, err)
+	})
+	s.routes.HandleFunc("PUT "+access, func(w http.ResponseWriter, r *http.Request) {
+		var input identity.APIAccessChange
+		if !management.DecodeRequest(w, r, &input) {
+			return
+		}
+		err := s.management.SetAPIAccess(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.PathValue("resourceId"), input)
+		Respond(w, map[string]bool{"saved": true}, err)
+	})
 	const collection = "/api/organizations/{organizationId}/api-resources"
 	const item = collection + "/{resourceId}"
 	s.routes.HandleFunc("GET "+collection, func(w http.ResponseWriter, r *http.Request) {

@@ -25,6 +25,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { RequestError } from "@/request-error"
+import { APIAccess } from "@/APIAccess"
 
 type Scope = { name: string; description: string }
 export type APIResource = {
@@ -101,7 +102,8 @@ export function APIResources({
   }
   return (
     <section aria-label="API 资源列表">
-      <div className="flex justify-end pb-4">
+      <div className="flex flex-wrap justify-end gap-2 pb-4">
+        <APIAccess owner={owner} request={request} csrf={csrf} />
         <Button onClick={() => open({ kind: "create" })}>
           <Plus data-icon="inline-start" />
           登记 API 资源
@@ -217,7 +219,8 @@ export function APIResources({
             <>
               <p className="break-all">
                 确认{toggle}“{panel.resource.displayName}”？
-                {panel.resource.enabled && "停用后，资源 URI 仍归本组织所有。"}
+                {panel.resource.enabled &&
+                  "停用后，资源 URI 仍归本组织所有，已有批准和续期将失效。"}
               </p>
               <p role="alert" className="min-h-6 text-destructive">
                 {error}
@@ -322,7 +325,11 @@ function ResourceEditor({
             placeholder="https://api.example.test/v1"
             maxLength={2048}
           />
-          {!resource && (
+          {resource ? (
+            <p className="text-sm text-muted-foreground">
+              保存变更将使已有批准和续期失效，离线验证的令牌可能继续有效至到期。
+            </p>
+          ) : (
             <p className="text-sm text-muted-foreground">
               登记后无法更改 URI，停用也不会释放。
             </p>

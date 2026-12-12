@@ -20,6 +20,31 @@ const event: ManagementEvent = {
   },
 }
 
+test("API decisions identify the client, recipient and acting authority", () => {
+  const view = describeEvent({
+    ...event,
+    action: "oauth.access.narrow",
+    changes: {
+      clientId: "example-web",
+      resourceUri: "https://api.example.test/v1",
+      decision: {
+        authority: "consumer",
+        scopes: ["read"],
+        preauthorized: true,
+      },
+    },
+  })
+  assert.equal(view.action, "缩小 API 授权")
+  assert.deepEqual(view.changes, [
+    "example-web",
+    "https://api.example.test/v1",
+    "使用方",
+    "read",
+    "在线访问免个人确认",
+  ])
+  assert.equal(view.targetURL, "/organizations/org_example/api-resources")
+})
+
 test("API resource status identifies the owner and the exact recipient", () => {
   const view = describeEvent({
     ...event,

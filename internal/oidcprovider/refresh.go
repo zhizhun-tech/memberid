@@ -94,6 +94,9 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		if !registered.registration.Refresh {
 			return oidc.ErrInvalidGrant()
 		}
+		if err := request.lockAPIs(ctx, tx); err != nil {
+			return err
+		}
 		var sessionID string
 		// A refresh does not depend on a browser cookie or the browser SSO idle deadline.
 		// Lock sessions before grants, matching code issuance and RP-initiated logout.

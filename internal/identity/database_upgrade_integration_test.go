@@ -306,7 +306,7 @@ func TestSchema43UpgradePreservesApplicationTokenValidity(t *testing.T) {
 		return id
 	}
 	current, staleClient, staleRole := issue(2, 2), issue(1, 2), issue(2, 1)
-	source.Close(ctx)
+	closeUpgradeFixture(t, source)
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
 		t.Fatal(err)
 	}
@@ -473,7 +473,7 @@ func TestSchema45UpgradePreservesDingTalkSource(t *testing.T) {
  INSERT INTO dingtalk_events(namespace,event_id,event_hash) VALUES('fixture','existing',decode(repeat('00',32),'hex'))`); err != nil {
 		t.Fatal(err)
 	}
-	source.Close(ctx)
+	closeUpgradeFixture(t, source)
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
 		t.Fatal(err)
 	}
@@ -510,7 +510,7 @@ func TestSchema50UpgradeRequiresSAMLUsername(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	source.Close(ctx)
+	closeUpgradeFixture(t, source)
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
 		t.Fatal(err)
 	}
@@ -566,7 +566,7 @@ func TestSchema48UpgradePreservesSAMLSharing(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	source.Close(ctx)
+	closeUpgradeFixture(t, source)
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
 		t.Fatal(err)
 	}
@@ -632,7 +632,7 @@ func TestSchema47UpgradePreservesMemberLogin(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	source.Close(ctx)
+	closeUpgradeFixture(t, source)
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
 		t.Fatal(err)
 	}

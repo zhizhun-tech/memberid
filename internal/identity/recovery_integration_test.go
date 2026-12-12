@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/zhizhun-tech/memberid/internal/pgtools"
@@ -30,6 +31,34 @@ func recoveryConnection(t *testing.T, dsn string) *pgx.Conn {
 	}
 	t.Cleanup(func() { conn.Close(context.Background()) })
 	return conn
+}
+
+// Closing the fixture socket can return before PostgreSQL removes the backend.
+// Observe that specific backend from the disposable server's control database
+// so the check itself cannot keep the upgrade target busy.
+func closeUpgradeFixture(t *testing.T, source *pgx.Conn) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	pid, database := source.PgConn().PID(), source.Config().Database
+	if err := source.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	observer, err := pgx.Connect(ctx, os.Getenv("MEMBERID_TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer observer.Close(context.Background())
+	for {
+		var present bool
+		if err := observer.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid=$1 AND datname=$2)`, pid, database).Scan(&present); err != nil {
+			t.Fatal("waiting for upgrade fixture to disconnect", err)
+		}
+		if !present {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func recoveryTool(t *testing.T, conn *pgx.Conn, input []byte, tool string, args ...string) []byte {
@@ -164,7 +193,7 @@ func TestSchema51UpgradeStartsWithoutLogoutAssociations(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := checkRecoveredState(t, source, false)
-	source.Close(ctx)
+	closeUpgradeFixture(t, source)
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
 		t.Fatal(err)
 	}
@@ -172,6 +201,9 @@ func TestSchema51UpgradeStartsWithoutLogoutAssociations(t *testing.T) {
 	var count int
 	if err := upgraded.QueryRow(ctx, "SELECT count(*) FROM oidc_logout_sessions").Scan(&count); err != nil || count != 0 {
 		t.Fatal("unexpected historical logout association", count, err)
+	}
+	if err := upgraded.QueryRow(ctx, "SELECT count(*) FROM oauth_api_decisions").Scan(&count); err != nil || count != 0 {
+		t.Fatal("upgrade inferred an API approval", count, err)
 	}
 	if checkRecoveredState(t, upgraded, false) != before {
 		t.Fatal("upgrade changed existing identity or session data")
@@ -195,7 +227,7 @@ func TestSchema41UpgradePreservesGrantsWithoutInferringSessionMembers(t *testing
 		t.Fatal(err)
 	}
 	before := checkRecoveredState(t, source, false)
-	source.Close(ctx)
+	closeUpgradeFixture(t, source)
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
 		t.Fatal(err)
 	}

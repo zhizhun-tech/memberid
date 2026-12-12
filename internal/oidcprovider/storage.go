@@ -50,9 +50,6 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 			return nil, oidc.ErrInvalidRequest()
 		}
 	}
-	if slices.Contains(input.Scopes, "offline_access") && !registered.registration.Preauthorized && !slices.Contains(input.Prompt, "consent") && !slices.Contains(input.Prompt, "none") {
-		input.Prompt = append(input.Prompt, "consent")
-	}
 	browser, _ := ctx.Value(browserKey{}).(string)
 	if browser == "" {
 		return nil, oidc.ErrServerError()
@@ -60,10 +57,19 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 	issuer := s.service.configuration.Issuer
 	audiences := requestedResources(ctx)
 	explicit := len(audiences) != 0
-	if explicit {
-		err = registered.validateResources(issuer, input.Scopes, audiences)
-	} else {
-		audiences, err = registered.accessAudiences(issuer, input.Scopes)
+	access, err := s.bindAPI(ctx, registered, input.Scopes, audiences)
+	if err != nil {
+		return nil, err
+	}
+	if (len(access) > 0 || !registered.registration.Preauthorized) && slices.Contains(input.Scopes, "offline_access") && !slices.Contains(input.Prompt, "consent") && !slices.Contains(input.Prompt, "none") {
+		input.Prompt = append(input.Prompt, "consent")
+	}
+	if len(access) == 0 {
+		if explicit {
+			err = registered.validateResources(issuer, input.Scopes, audiences)
+		} else {
+			audiences, err = registered.accessAudiences(issuer, input.Scopes)
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -71,6 +77,7 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 	request := &authorizationRequest{ClientRevision: registered.revision, grant: grant{InteractionID: newID(), ID: newID(), ClientID: input.ClientID, ClientName: registered.displayName, Scopes: grantScopes(input.Scopes), Audience: audiences}, Input: *input, HintSubject: hintSubject, Interaction: browserauth.Interaction{BrowserHash: config.SecretHash(browser), CSRF: config.RandomSecret()}}
 	request.Input.IDTokenHint = "" // The OP already validated the hint and supplied its subject.
 	request.ExplicitResources = explicit
+	request.APIAccess = access
 	request.ProviderOrganizationID = registered.registration.OrganizationID
 	if registered.localPolicy && request.ProviderOrganizationID != "" {
 		request.EnablementID, err = registered.organizationActivation(ctx, s.service.store.Database(), request.ProviderOrganizationID)
@@ -236,7 +243,14 @@ func (s *storage) eligible(ctx context.Context, database databaseReader, g *gran
 			return oidc.ErrInvalidGrant()
 		}
 	}
-	if !registered.permitsAudiences(s.service.configuration.Issuer, g) {
+	if len(g.APIAccess) > 0 {
+		if !g.ExplicitResources || !registered.localPolicy {
+			return oidc.ErrInvalidGrant()
+		}
+		if err := g.checkAPIs(ctx, database); err != nil {
+			return err
+		}
+	} else if !registered.permitsAudiences(s.service.configuration.Issuer, g) {
 		return oidc.ErrInvalidGrant()
 	}
 	var factorType string
@@ -329,6 +343,9 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		if !request.permitsClient(registered) || withRefresh && !registered.registration.Refresh {
 			return oidc.ErrInvalidGrant()
 		}
+		if err := request.lockAPIs(ctx, tx); err != nil {
+			return err
+		}
 		var sessionID string
 		var sessionExpiry time.Time
 		if err := tx.QueryRow(ctx, "SELECT id,expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2 FOR UPDATE", request.SessionID, now).Scan(&sessionID, &sessionExpiry); err != nil {
@@ -383,7 +400,11 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		if _, err := tx.Exec(ctx, "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES($1,$2,$3,$4,$5,$6)", request.ID, request.ClientID, request.SessionID, data, minimum(now.Add(s.service.grantIdleLifetime), request.AbsoluteExpiry), request.AbsoluteExpiry); err != nil {
 			return err
 		}
-		accessGrant, err = registered.accessForResource(s.service.configuration.Issuer, request.grant, requestedResources(ctx), nil)
+		var requested []string
+		if len(request.APIAccess) > 0 {
+			requested, _ = ctx.Value(originalScopesKey{}).([]string)
+		}
+		accessGrant, err = registered.accessForResource(s.service.configuration.Issuer, request.grant, requestedResources(ctx), requested)
 		if err != nil {
 			return err
 		}
@@ -430,6 +451,9 @@ func (s *storage) GetPrivateClaimsFromRequest(ctx context.Context, input op.Toke
 		return nil, err
 	}
 	claims := map[string]any{"scope": strings.Join(g.Scopes, " "), "tokenUse": "access", "auth_time": g.AuthTime.Unix(), "amr": g.GetAMR()}
+	if len(g.APIAccess) > 0 {
+		return map[string]any{"scope": strings.Join(g.Scopes, " "), "tokenUse": "access", "org_id": g.OrganizationID}, nil
+	}
 	registered, err := s.client(ctx, g.ClientID)
 	if err != nil {
 		return nil, err
