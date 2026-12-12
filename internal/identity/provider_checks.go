@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
@@ -79,4 +80,53 @@ func (service *ManagementService) CheckProviderCredentials(ctx context.Context, 
 		return ProviderCredentialCheck{status, revision, time.Now().UTC()}, nil
 	}
 	return ProviderCredentialCheck{}, ErrNotFound
+}
+
+type directoryChecker interface {
+	CheckDirectory(context.Context, string, string, string, string) (dingtalk.DirectoryCheck, error)
+}
+
+type DingTalkDirectoryCheck struct {
+	SourceID string `json:"sourceId"`
+	Revision int64  `json:"revision"`
+	dingtalk.DirectoryCheck
+}
+
+func (s *ManagementService) CheckDingTalkDirectory(ctx context.Context, principal Principal, org, source, query string) (DingTalkDirectoryCheck, error) {
+	var result DingTalkDirectoryCheck
+	if source == "" || !validText(query, 128) || len(query) > 128 || strings.TrimSpace(query) != query {
+		return result, ErrInvalid
+	}
+	requirement := providerResource.require("credential.check", org, "dingtalk", source)
+	load := func() (DingTalkCredentials, directoryProvider, error) {
+		if err := s.store.authorizeManagementRead(ctx, principal, requirement); err != nil {
+			return DingTalkCredentials{}, nil, err
+		}
+		return s.directorySource(ctx, principal, org, source)
+	}
+	app, provider, err := load()
+	if err != nil {
+		return result, err
+	}
+	checker, ok := provider.(directoryChecker)
+	if !ok {
+		return result, ErrProviderUnavailable
+	}
+	timeout, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	check, failure := checker.CheckDirectory(timeout, app.CorpID, app.ClientID, app.Secret, query)
+	current, _, err := load()
+	if err != nil {
+		return result, err
+	}
+	if current.Revision != app.Revision || current.organizationRevision != app.organizationRevision || current.lastRevocationRevision != app.lastRevocationRevision {
+		return result, ErrConflict
+	}
+	// Directory permissions and outages never change sign-in eligibility.
+	if errors.Is(failure, dingtalk.ErrAuthorizationDenied) {
+		if _, err := s.dingTalk.recordAuthorization(ctx, app.DingTalkApplication, app.organizationRevision, "revoked"); err != nil {
+			return result, err
+		}
+	}
+	return DingTalkDirectoryCheck{source, app.Revision, check}, nil
 }

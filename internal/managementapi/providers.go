@@ -53,6 +53,16 @@ func (s *operations) registerProviderRoutes(installation *config.Loaded) {
 		err := s.management.DeleteProvider(r.Context(), principal, r.PathValue("organizationId"), r.PathValue("kind"), r.PathValue("providerId"), input.ExpectedRevision, *input.AffectedMembers, *input.LosingLastSignIn)
 		Respond(w, map[string]bool{"deleted": true}, err)
 	})
+	s.routes.HandleFunc("POST "+path+"/dingtalk/{providerId}/directory-check", func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			Query string `json:"query"`
+		}
+		if !management.DecodeRequest(w, r, &input) {
+			return
+		}
+		result, err := s.management.CheckDingTalkDirectory(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("providerId"), input.Query)
+		Respond(w, result, err)
+	})
 	s.routes.HandleFunc("POST "+path+"/{kind}/{providerId}/check", func(w http.ResponseWriter, r *http.Request) {
 		principal := s.principal(r)
 		result, err := s.management.CheckProviderCredentials(r.Context(), principal, r.PathValue("organizationId"), r.PathValue("kind"), r.PathValue("providerId"))

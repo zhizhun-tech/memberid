@@ -74,6 +74,12 @@ If DingTalk denies the employee search permission, match the selected source's *
 
 Searching and selecting an employee are read-only. Review the selected employee and choose **确认添加** to create a Member or reuse the verified binding. The dialog reports which occurred, offers the Member ID for copying and links to the Member. Concurrent confirmations resolve to the same Member. A conflicting identity requires a new lookup and verification.
 
+### Check directory access
+
+In an enabled ordinary organization's provider details, select an active DingTalk application, enter a specific employee name and choose **检查通讯录**. This manual check requests an application token and searches once for that name, asking for one ID. A valid empty result verifies the search call only. If there is another page, narrow the query. Only a single visible match with no further page triggers one employee detail request.
+
+A successful detail read establishes access only for that employee at the displayed time. It cannot establish access across the directory, internal membership, sign-in eligibility or callback configuration. An explicit search or detail denial is local to that operation. Throttling, timeouts and unrecognized responses are inconclusive. Only a [definitive application denial](#synchronize-application-authorization) can revoke the source. Checks create no Members, bindings, selections or sign-in sessions. MemberID neither schedules checks nor stores a history of results.
+
 ## Member admission and identity evidence
 
 A successful code exchange must report the configured corporation. MemberID resolves the verified `unionId`, obtains a fresh application token for that corporation, requires an internal employee (`contact_type=0`), and verifies consistent `userid` and `unionid` in the employee detail response. Missing visibility, unknown contact types, provider errors, and conflicting identifiers fail closed; they do not prove departure. See the provider's [subject mapping](https://developer.alibaba.com/docs/api.htm?apiId=52234) and [employee detail](https://jaq-doc.alibaba.com/docs/api.htm?apiId=52243) contracts.

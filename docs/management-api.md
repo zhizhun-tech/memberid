@@ -42,6 +42,12 @@ Application management access tokens expire within ten minutes. The issuing clie
 | Rotate the client secret | All outstanding tokens for this client are immediately invalid. Only the new secret can obtain fresh tokens. |
 | Change the audience to owner-only | Tokens for external organizations are immediately invalid. Making the application enrollable again requires those callers to obtain fresh tokens. Owner-organization tokens retain their original expiry. |
 
+## Check a DingTalk directory source
+
+A management administrator with provider credential check, provider listing and Member creation permissions in an enabled ordinary organization can POST `{"query":"Example"}` to `/api/organizations/{organizationId}/providers/dingtalk/{providerId}/directory-check`. Choose an active, enabled source and supply a trimmed employee name of 1–128 UTF-8 bytes. Directory provisioning grants alone do not authorize this operation.
+
+The response identifies the selected `sourceId` and configuration `revision`. The `applicationToken`, `employeeSearch` and `employeeDetail` observations each have a `status` of `verified`, `denied`, `inconclusive` or `unchecked`. Attempted steps include a UTC `checkedAt`. They cover only that application, that query and the single matching employee, respectively. A successful search adds `match` with value `none`, `multiple` or `single`. Only `single` permits a detail request. See [check directory access](dingtalk.md#check-directory-access) for interpretation and revocation behavior.
+
 ## Provision a Member from the DingTalk directory
 
 For a dispatch or assignment application, a signed-in Member administrator can grant only directory lookup and provisioning in an ordinary organization. Send `PUT /api/organizations/{organizationId}/application-identities/{clientId}/directory-provisioning` with `{"enabled":true}` for a confidential client enabled for Client Credentials and available in that organization. Do not assign the administrator role to a directory-only caller. Use the same organization, management resource and token request described above. Changing either assignment invalidates outstanding tokens for that application identity. Send `{"enabled":false}` to revoke directory access. An application that still holds a separate management role retains the permissions of that role on a fresh token.
