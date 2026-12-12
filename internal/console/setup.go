@@ -25,6 +25,9 @@ import (
 
 // New wires protected management operations and bounded session persistence.
 func New(ctx context.Context, store *identity.Store, installation *config.Loaded, settings Settings, secret string, dingTalk identity.DingTalkAuthorizationChecker, feishu identity.FeishuProvider) (*Service, error) {
+	if err := installation.Footer.Validate(); err != nil {
+		return nil, err
+	}
 	u, err := url.Parse(settings.Origin)
 	if err != nil || u.Host == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.ForceQuery {
 		return nil, errors.New("console origin must be an exact HTTPS origin")
@@ -84,6 +87,7 @@ func New(ctx context.Context, store *identity.Store, installation *config.Loaded
 	}
 	s := &Service{management: identity.NewManagementService(store, dingTalkApps, feishuApps, installation.AuthenticationEventRetention()), sessions: consolestate.New(store.Database()), origin: settings.Origin, clientID: settings.ClientID, party: party, routes: http.NewServeMux()}
 	s.issuer = installation.Issuer
+	s.footer = installation.Footer.Items
 	s.routes.HandleFunc("GET /auth/login", s.login)
 	s.routes.HandleFunc("GET /auth/callback", s.callback)
 	s.routes.HandleFunc("POST /api/logout", s.logout)
@@ -99,6 +103,6 @@ func New(ctx context.Context, store *identity.Store, installation *config.Loaded
 		return r.Context().Value(sessionKey{}).(session).principal()
 	})
 	static, _ := fs.Sub(assets, "static")
-	registerPages(s.routes, static)
+	registerPages(s.routes, static, s.footer)
 	return s, nil
 }

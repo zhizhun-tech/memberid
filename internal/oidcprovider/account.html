@@ -6,7 +6,7 @@
 <style nonce="{{.Nonce}}">
 :root{font-family:system-ui,sans-serif;color:#172a34;background:#f3f6f7;color-scheme:light}
 *{box-sizing:border-box}body{margin:0;padding:2rem 1rem}main{max-width:30rem;margin:auto;background:white;border:1px solid #d8e2e6;border-radius:1rem;padding:1.5rem}h1{margin:0 0 .5rem;font-size:1.6rem}p{line-height:1.5}label{display:block;margin:.7rem 0 .3rem}input,select,button{font:inherit;min-height:2.75rem;border:1px solid #9aadb7;border-radius:.4rem;padding:.5rem .7rem;width:100%}input{background:#f1f4f5}button{background:#17566b;color:white;border-color:#17566b;cursor:pointer;margin:.6rem 0}button:disabled{background:#dce5e9;border-color:#dce5e9;color:#586b75;cursor:default}.secondary{background:white;color:#17566b}.feedback{min-height:10rem;overflow-wrap:anywhere;color:#304d5c;font-size:.95rem;margin:.6rem 0}small{display:block;color:#4c626d;overflow-wrap:anywhere;margin:.4rem 0}a{color:#17566b}.return{min-height:3rem;display:flex;align-items:center}
-</style>
+{{if .Footer}}{{template "footer-style"}}{{end}}</style>
 </head>
 <body><main>
 <h1>MemberID</h1><p>Link a {{.ProviderLabel}} identity</p>
@@ -24,4 +24,4 @@
 </form>
 <div class="return"><a href="{{.ReopenURI}}">Reopen account page</a></div>
 <div class="return">{{if .Request.ReturnURI}}<a href="{{.Request.ReturnURI}}">Return to {{.Request.ClientID}}</a>{{else}}<small>You can close this page when you are finished.</small>{{end}}</div>
-</main></body></html>
+</main>{{template "footer" .Footer}}</body></html>

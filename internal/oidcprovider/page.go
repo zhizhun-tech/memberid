@@ -11,11 +11,20 @@ import (
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
+	"github.com/zhizhun-tech/memberid/internal/pagefooter"
 )
 
-//go:embed login.html
+//go:embed *.html
 var pageFiles embed.FS
-var loginPage = template.Must(template.ParseFS(pageFiles, "login.html"))
+
+var (
+	loginPage        = pagefooter.Parse(pageFiles, "login.html")
+	accountPage      = pagefooter.Parse(pageFiles, "account.html")
+	accountHomePage  = pagefooter.Parse(pageFiles, "account_home.html")
+	phoneAccountPage = pagefooter.Parse(pageFiles, "account_phone.html")
+	signInsPage      = pagefooter.Parse(pageFiles, "account_sign_ins.html")
+	logoutPage       = pagefooter.Parse(pageFiles, "logout.html")
+)
 
 func writeHTMLPage(w http.ResponseWriter, page *template.Template, data any) {
 	writeHTMLPageStatus(w, page, data, http.StatusOK)
@@ -34,6 +43,7 @@ func writeHTMLPageStatus(w http.ResponseWriter, page *template.Template, data an
 
 type memberChoice struct{ ID, Label string }
 type pageData struct {
+	Footer                                                         []config.FooterItem
 	Request                                                        *authorizationRequest
 	ApplicationName, Scopes, Message, Nonce                        string
 	Action, SelectedMemberID                                       string
@@ -73,6 +83,7 @@ func (service *Service) renderLogin(w http.ResponseWriter, r *http.Request, requ
 		applicationName = client.registration.ID
 	}
 	data := pageData{
+		Footer:  service.configuration.Footer.Items,
 		Request: request, ApplicationName: applicationName, Scopes: client.registration.IdentityInformation, Message: message,
 		// A failed external callback renders this page on a GET-only endpoint.
 		Action: organizationLoginPath(request.ProviderOrganizationID), Nonce: config.RandomSecret(), Members: choices, Verified: verified, Direct: request.ClientID == "",

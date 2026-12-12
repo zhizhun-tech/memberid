@@ -17,6 +17,8 @@ Administrators start at the console hostname. The browser goes to the issuer to 
 
 Both processes currently use the protected installation configuration and the same database. The console's configuration loader reads the OIDC signing key. The two hostnames let operators enforce different network access policies for the login and console endpoints.
 
+The [installation footer](operations.md#installation-footer) is shared by the console and authentication pages. Configure it in `memberid.json` for both processes.
+
 ## First-version access model
 
 Fresh database initialization creates the enabled system organization with a generated ID and the permanent login name `system`. It cannot be created by ordinary organization APIs, adopted through enrollment, or disabled. There is no organization-kind field, default customer organization, or organization-less Member.

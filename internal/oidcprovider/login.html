@@ -101,7 +101,7 @@ a { color: var(--primary); }
   main { padding: 1.5rem; border-radius: 1rem; }
   .brand-mark { width: 2.5rem; height: 2.5rem; border-radius: 0.75rem; }
 }
-</style>
+{{if .Footer}}{{template "footer-style"}}{{end}}</style>
 </head>
 <body><main{{if .PasswordEnabled}} class="password-login"{{end}}>
 <header class="brand">
@@ -196,4 +196,4 @@ username.form.addEventListener("submit", completeUsername);
 {{end}}
 {{end}}
 <small class="identity-note">Each organization has an independent Member identity.</small>
-</main></body></html>
+</main>{{template "footer" .Footer}}</body></html>

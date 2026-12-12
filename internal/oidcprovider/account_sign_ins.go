@@ -1,9 +1,7 @@
 package oidcprovider
 
 import (
-	_ "embed"
 	"errors"
-	"html/template"
 	"net/http"
 	"time"
 
@@ -15,10 +13,6 @@ import (
 
 const signInsPath = "/account/sign-ins"
 
-//go:embed account_sign_ins.html
-var signInsHTML string
-var signInsPage = template.Must(template.New("sign-ins").Parse(signInsHTML))
-
 type signInGrant struct{ ID, Name string }
 type memberSignIn struct {
 	ID, Time                 string
@@ -26,6 +20,7 @@ type memberSignIn struct {
 	Apps                     []signInGrant
 }
 type signInsView struct {
+	Footer                                             []config.FooterItem
 	MemberID, Name, OrgID, OrgName, CSRF, Nonce, Login string
 	Result                                             string
 	EndedCurrent                                       bool
@@ -98,7 +93,7 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid account request", 400)
 		return
 	}
-	view := signInsView{Nonce: config.RandomSecret(), MemberID: id}
+	view := signInsView{Nonce: config.RandomSecret(), MemberID: id, Footer: service.configuration.Footer.Items}
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+view.Nonce+"'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 	session, err := service.accountSession(r, service.store.Database(), false)
 	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, identity.ErrIneligible) || err == nil && session.memberID != id {

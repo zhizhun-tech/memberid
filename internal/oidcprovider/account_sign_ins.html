@@ -3,7 +3,7 @@
 <title>My sign-ins · MemberID</title>
 <style nonce="{{.Nonce}}">
 :root{font-family:system-ui,sans-serif;color:#172a34;background:#f3f6f7;color-scheme:light}*{box-sizing:border-box}body{margin:0;padding:2rem 1rem}main{max-width:40rem;margin:auto;background:white;border:1px solid #d8e2e6;border-radius:1rem;padding:1.5rem}h1{font-size:1.6rem}h2{font-size:1.1rem}section{border-top:1px solid #d8e2e6;padding:.8rem 0}a{color:#17566b}ul{padding:0;list-style:none}li{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem;padding:.5rem 0}p,li{overflow-wrap:anywhere}button{font:inherit;padding:.45rem .65rem;color:#702b1a;background:white;border:1px solid #a99892;border-radius:.4rem;cursor:pointer}button:focus-visible,a:focus-visible{outline:3px solid #17566b}
-</style></head><body><main>
+{{if .Footer}}{{template "footer-style"}}{{end}}</style></head><body><main>
 <h1>My sign-ins</h1>
 {{if .Login}}<p>Sign in again to manage this Member’s sign-ins.</p><a href="{{.Login}}">Sign in</a>
 {{else}}<p>Organization: <strong>{{.OrgName}}</strong> · Member: <strong>{{.Name}}</strong><br>
@@ -29,4 +29,4 @@
 <input type="hidden" name="memberId" value="{{$.MemberID}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="sessionId" value="{{.ID}}">
 <button type="submit">End this sign-in</button></form>{{else}}<p>Only individual app grants can be revoked here. Other Members keep their access.</p>{{end}}
 </section>{{end}}{{end}}
-</main></body></html>
+</main>{{template "footer" .Footer}}</body></html>

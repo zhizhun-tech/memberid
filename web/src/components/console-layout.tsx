@@ -81,6 +81,7 @@ type ConsoleLayoutProps = {
     platform: boolean
   }
   scope: ReactNode
+  footer: ReactNode
   children: ReactNode
   onSignOut: () => Promise<void>
   onChooseIdentity: () => void
@@ -197,6 +198,7 @@ function ConsoleContents({
   breadcrumbs,
   actor,
   scope,
+  footer,
   children,
   onSignOut,
   onChooseIdentity,
@@ -359,6 +361,7 @@ function ConsoleContents({
         <div id="console-content" className="page-content w-full" tabIndex={-1}>
           {children}
         </div>
+        {footer}
       </SidebarInset>
     </>
   )

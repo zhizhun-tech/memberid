@@ -6,7 +6,13 @@ import {
   SelfAccountLink,
   type MemberBinding,
 } from "@/MemberBindings"
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react"
 import {
   Building2,
   AppWindow,
@@ -68,6 +74,7 @@ import {
 } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ConsoleLayout, type BreadcrumbItem } from "@/components/console-layout"
+import { SiteFooter } from "@/components/site-footer"
 import {
   SidebarMenu,
   SidebarMenuButton,
@@ -349,6 +356,23 @@ function EventDetails({
         </pre>
       </DialogContent>
     </Dialog>
+  )
+}
+
+const footer = (
+  <SiteFooter
+    items={JSON.parse(
+      document.getElementById("site-footer")?.textContent ?? "[]"
+    )}
+  />
+)
+
+function LoginPage({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <main className="login-page">{children}</main>
+      {footer}
+    </div>
   )
 }
 
@@ -684,18 +708,18 @@ export default function App() {
 
   if (!route)
     return (
-      <main className="login-page">
+      <LoginPage>
         <h1>页面不存在</h1>
         <p>请检查链接，或返回管理首页。</p>
         <Button render={<Link href="/" />} nativeButton={false}>
           返回管理首页
         </Button>
-      </main>
+      </LoginPage>
     )
 
   if (sessionCheckFailed)
     return (
-      <main className="login-page">
+      <LoginPage>
         <h1 role="alert">暂时无法检查登录状态</h1>
         <Button
           onClick={() => {
@@ -705,15 +729,15 @@ export default function App() {
         >
           重试
         </Button>
-      </main>
+      </LoginPage>
     )
 
   if (session === undefined || (session && route.root))
     return (
-      <main className="login-page">
+      <LoginPage>
         <Skeleton className="h-12 w-64" />
         <p>正在检查登录状态…</p>
-      </main>
+      </LoginPage>
     )
   if (!session) {
     const code = new URLSearchParams(window.location.search).get("error") ?? ""
@@ -722,7 +746,7 @@ export default function App() {
     const returnTo =
       window.location.pathname + (returnQuery.size ? `?${returnQuery}` : "")
     return (
-      <main className="login-page">
+      <LoginPage>
         <div className="identity-mark">
           <Fingerprint />
         </div>
@@ -746,7 +770,7 @@ export default function App() {
             </Alert>
           )}
         </div>
-      </main>
+      </LoginPage>
     )
   }
 
@@ -841,6 +865,7 @@ export default function App() {
 
   return (
     <ConsoleLayout
+      footer={footer}
       actor={actor}
       breadcrumbs={breadcrumbs}
       navigation={[

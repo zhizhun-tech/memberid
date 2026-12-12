@@ -42,6 +42,7 @@ type Settings struct {
 }
 
 type Service struct {
+	footer     []config.FooterItem
 	management *identity.ManagementService
 	sessions   *consolestate.Store
 	origin     string
@@ -153,18 +154,18 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	state, browser := q.Get("state"), s.cookieValue(r, "login")
 	if err != nil || len(state) != 43 || len(browser) != 43 {
-		loginRecovery(w, consolestate.ErrInvalidLogin, "")
+		s.loginRecovery(w, consolestate.ErrInvalidLogin, "")
 		return
 	}
 	for _, v := range q {
 		if len(v) != 1 {
-			loginRecovery(w, consolestate.ErrInvalidLogin, "")
+			s.loginRecovery(w, consolestate.ErrInvalidLogin, "")
 			return
 		}
 	}
 	login, err := s.sessions.ConsumeLogin(r.Context(), state, browser)
 	if err != nil {
-		loginRecovery(w, err, login.ReturnTo)
+		s.loginRecovery(w, err, login.ReturnTo)
 		return
 	}
 	verifier, nonce, returnTo := login.Verifier, login.Nonce, login.ReturnTo
@@ -243,7 +244,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		if login.SwitchMemberID != "" {
 			loginFailure(w, r, returnTo, failure)
 		} else {
-			loginRecovery(w, err, returnTo)
+			s.loginRecovery(w, err, returnTo)
 		}
 		return
 	}

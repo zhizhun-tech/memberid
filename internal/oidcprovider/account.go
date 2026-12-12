@@ -2,10 +2,8 @@ package oidcprovider
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
-	"html/template"
 	"mime"
 	"net/http"
 	"net/url"
@@ -24,10 +22,6 @@ const accountLifetime = identity.AccountFreshness
 const accountPath = "/account/link/dingtalk"
 const feishuAccountPath = "/account/link/feishu"
 const feishuAccountCallbackPath = "/account/feishu/callback"
-
-//go:embed account.html
-var accountHTML string
-var accountPage = template.Must(template.New("account").Parse(accountHTML))
 
 type accountRequest struct {
 	ID, SessionID, State string
@@ -424,6 +418,7 @@ func (service *Service) accountProviderEnabled(kind string) bool {
 }
 
 type accountPageData struct {
+	Footer                                          []config.FooterItem
 	ProviderLabel                                   string
 	Request                                         accountRequest
 	Member, Organization, Message, Nonce, ReopenURI string
@@ -500,5 +495,6 @@ func (service *Service) renderAccount(w http.ResponseWriter, r *http.Request, re
 		data.Message = "No available application. Existing or revoked bindings require an administrator."
 	}
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+data.Nonce+"'; form-action "+formAction+"; base-uri 'none'; frame-ancestors 'none'")
+	data.Footer = service.configuration.Footer.Items
 	writeHTMLPage(w, accountPage, data)
 }

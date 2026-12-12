@@ -77,6 +77,36 @@ Pass `--directory` to `serve` to load this installation and enable OIDC. Omittin
 
 For existing installations, follow the [management credential cutover](management-api.md#migrating-an-existing-installation) before replacing the management service.
 
+### Installation footer
+
+To display a notice or links for every organization, add a top-level `footer`
+object to the installation's `memberid.json`. Merge this fragment into the
+existing file and keep its other settings.
+
+```json
+{
+  "footer": {
+    "items": [
+      { "text": "© Example Corporation" },
+      { "text": "Privacy policy", "url": "https://example.invalid/privacy" },
+      { "text": "Support", "url": "https://example.invalid/support" }
+    ]
+  }
+}
+```
+
+Each item requires nonblank plain text. Omit `url` for a notice. Links require
+an absolute HTTPS URL without embedded credentials, even when loopback HTTP
+is enabled for development. Labels display literally. Custom HTML, scripts
+and styles are unsupported. Both text and URLs are public before sign-in.
+Keep credentials and private information out of them.
+
+Run `memberid config check --directory .local/memberid` with your installation
+path. Restart `serve` and `serve-console` with the same configuration. Sign-in,
+account, sign-out, console login recovery and console pages show the items
+in list order. Redirects, automatic form submissions and protocol responses
+are unchanged. To remove the footer, omit `footer` or set `items` to `[]`.
+
 ## Register confidential clients
 
 ```sh

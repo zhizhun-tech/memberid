@@ -336,8 +336,7 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		service.confirmLogout(w, r)
 		return
 	case "/signed-out":
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = w.Write([]byte("Signed out of MemberID. You may close this page.\n"))
+		service.logoutResult(w, "Signed out of MemberID.")
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/login/") {
