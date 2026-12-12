@@ -15,8 +15,9 @@ import (
 
 type accessFixture struct {
 	*fixture
-	review func(string, string, int) string
-	decide func(string, string, string, int)
+	clientID string
+	review   func(string, string, int) string
+	decide   func(string, string, string, int)
 }
 
 func newAccessFixture(t *testing.T) *accessFixture {
@@ -46,15 +47,17 @@ func newAccessFixture(t *testing.T) *accessFixture {
 	manager := *f
 	consoleLogin(t, &manager, server, root.ID)
 	csrf := consoleJSON(t, &manager, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
-	path := func(org, id string) string { return "/api/organizations/" + org + "/api-access/example-web/" + id }
-	a := &accessFixture{fixture: f}
+	a := &accessFixture{fixture: f, clientID: "example-web"}
+	path := func(org, id string) string {
+		return "/api/organizations/" + org + "/api-access/" + a.clientID + "/" + id
+	}
 	a.review = func(org, id string, status int) string {
 		t.Helper()
 		result := consoleJSON(t, &manager, server, "GET", path(org, id), "", "", status)
 		if status != 200 {
 			return ""
 		}
-		if result["resourceId"] != id || result["clientId"] != "example-web" || result["organizationId"] != org {
+		if result["resourceId"] != id || result["clientId"] != a.clientID || result["organizationId"] != org {
 			t.Fatal(result)
 		}
 		return result["review"].(string)
