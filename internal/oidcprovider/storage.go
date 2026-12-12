@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -609,7 +610,7 @@ func (s *storage) SetIntrospectionFromToken(ctx context.Context, info *oidc.Intr
 func (s *storage) RevokeToken(ctx context.Context, id, subject, clientID string) *oidc.Error {
 	// The protocol adapter also calls this for unrecognized input. A bare identifier
 	// is not a verified token and must never reach the revocation mutation.
-	if subject == "" {
+	if subject == "" || !utf8.ValidString(subject) || strings.ContainsRune(subject, 0) {
 		return nil
 	}
 	source, err := s.tokenSource(ctx, id)
