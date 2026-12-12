@@ -208,48 +208,53 @@ func (c *provisioningCheck) validate(ctx context.Context, tx pgx.Tx, namespace s
 	return nil
 }
 
-func (s *ManagementService) ProvisionDingTalkEmployee(ctx context.Context, p Principal, org, source, selection string) (string, error) {
+type DirectoryProvisioningResult struct {
+	MemberID string `json:"memberId"`
+	Created  bool   `json:"created"`
+}
+
+func (s *ManagementService) ProvisionDingTalkEmployee(ctx context.Context, p Principal, org, source, selection string) (DirectoryProvisioningResult, error) {
 	// Only an observed change to this employee warrants a fresh read. The first
 	// transaction has rolled back before rechecking the caller and selection.
 	for range 2 {
-		id, err := s.provisionSelectedEmployee(ctx, p, org, source, selection)
+		result, err := s.provisionSelectedEmployee(ctx, p, org, source, selection)
 		if !errors.Is(err, errEmployeeChanged) {
-			return id, err
+			return result, err
 		}
 	}
-	return "", ErrConflict
+	return DirectoryProvisioningResult{}, ErrConflict
 }
 
-func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Principal, org, source, selection string) (string, error) {
+func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Principal, org, source, selection string) (DirectoryProvisioningResult, error) {
 	app, provider, err := s.directorySource(ctx, p, org, source)
 	if err != nil {
-		return "", err
+		return DirectoryProvisioningResult{}, err
 	}
 	if len(selection) > 4096 {
-		return "", ErrInvalid
+		return DirectoryProvisioningResult{}, ErrInvalid
 	}
 	blob, err := base64.RawURLEncoding.DecodeString(selection)
 	if err != nil || len(blob) < s.dingTalk.cipher.Overhead() {
-		return "", ErrInvalid
+		return DirectoryProvisioningResult{}, ErrInvalid
 	}
 	data, err := s.dingTalk.cipher.Open(nil, nil, blob, selectionAAD(app.DingTalkApplication))
 	var check provisioningCheck
 	if err != nil || json.Unmarshal(data, &check.directorySelection) != nil {
-		return "", ErrConflict
+		return DirectoryProvisioningResult{}, ErrConflict
 	}
 	if err := check.begin(ctx, s.store.pool, app.DingTalkApplication); err != nil {
-		return "", err
+		return DirectoryProvisioningResult{}, err
 	}
 	timeout, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	employee, err := provider.VerifyMember(timeout, app.CorpID, app.ClientID, app.Secret, check.Union)
 	if err != nil {
-		return "", s.directoryFailure(ctx, app.DingTalkApplication, err)
+		return DirectoryProvisioningResult{}, s.directoryFailure(ctx, app.DingTalkApplication, err)
 	}
 	if employee.UnionID != check.Union || employee.UserID != check.User {
-		return "", ErrConflict
+		return DirectoryProvisioningResult{}, ErrConflict
 	}
-	var memberID string
+	var outcome DirectoryProvisioningResult
 	err = pgx.BeginFunc(ctx, s.store.pool, func(tx pgx.Tx) error {
 		if err := managementLock(ctx, tx); err != nil {
 			return err
@@ -261,14 +266,14 @@ func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Pri
 		if err != nil {
 			return err
 		}
-		memberID = result.memberID
+		outcome = DirectoryProvisioningResult{MemberID: result.memberID, Created: result.created}
 		if result.created {
-			return managementEvent(ctx, tx, p, org, memberID, "member.directoryProvision", map[string]string{"providerId": app.Namespace}, nil)
+			return managementEvent(ctx, tx, p, org, result.memberID, "member.directoryProvision", map[string]string{"providerId": app.Namespace}, nil)
 		}
 		return nil
 	})
 	if err != nil {
-		return "", err
+		return DirectoryProvisioningResult{}, err
 	}
-	return memberID, nil
+	return outcome, nil
 }

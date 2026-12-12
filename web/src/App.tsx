@@ -1012,11 +1012,10 @@ export default function App() {
             data.organization?.status === "enabled" && (
               <DingTalkDirectory
                 key={org}
-                base={base}
+                org={org}
                 csrf={session.csrf}
                 request={request}
-                onCloseAfterProvision={refresh}
-                onDone={(id) => navigate({ view: "members", org, member: id })}
+                onProvisioned={refresh}
               />
             )}
           {showCreateMember && (!emptyMemberPage || memberSearchActive) && (

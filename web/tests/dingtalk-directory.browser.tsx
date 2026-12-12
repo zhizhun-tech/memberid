@@ -22,6 +22,8 @@ async function exercise(count: number) {
     .map((id) => ({ id, displayName: "企业应用", clientId: "example-" + id }))
   const calls: string[] = []
   let searchError: RequestError | undefined
+  let showCandidate = false
+  let refreshed = 0
   async function request<T>(path: string, init?: RequestInit): Promise<T> {
     if (path.endsWith("/sources")) {
       calls.push("sources")
@@ -31,7 +33,19 @@ async function exercise(count: number) {
       const { providerId, query } = JSON.parse(String(init?.body))
       calls.push(`search ${providerId} ${query}`)
       if (searchError) throw searchError
-      return { items: [] } as T
+      const employee = {
+        displayName: "示例员工",
+        title: "工程师",
+        jobNumber: "101",
+        employeeId: "employee-1",
+        selection: "verified",
+      }
+      return { items: showCandidate ? [employee] : [] } as T
+    }
+    if (path.endsWith("/provision")) {
+      const { providerId, selection } = JSON.parse(String(init?.body))
+      calls.push(`provision ${providerId} ${selection}`)
+      return { memberId: "member-1", created: count === 1 } as T
     }
     calls.push(path)
     throw new Error("Unexpected request")
@@ -39,11 +53,12 @@ async function exercise(count: number) {
   root.render(
     <DingTalkDirectory
       key={count}
-      base="/test"
+      org="example"
       csrf=""
       request={request}
-      onDone={() => {}}
-      onCloseAfterProvision={() => {}}
+      onProvisioned={() => {
+        refreshed++
+      }}
     />
   )
   await until(
@@ -211,6 +226,47 @@ async function exercise(count: number) {
         )
     }
   }
+  showCandidate = true
+  searchError = undefined
+  const before = calls.length
+  button("查询")!.click()
+  await until(() => !!button("选择"), "display search results")
+  button("选择")!.click()
+  await until(
+    () => button("确认添加")?.disabled === false,
+    "enable confirmation"
+  )
+  const summary = document.querySelector("[role=status]")!.textContent ?? ""
+  if (
+    !["示例员工", "工程师", "101", "employee-1"].every((field) =>
+      summary.includes(field)
+    ) ||
+    calls.slice(before).join() !== `search ${selected} Example` ||
+    refreshed
+  )
+    throw new Error(
+      "selection must show distinguishing fields without adding a Member"
+    )
+  button("确认添加")!.click()
+  await until(
+    () =>
+      !!document.querySelector(
+        'a[href="/organizations/example/members/member-1"]'
+      ),
+    "link to the resolved Member"
+  )
+  const outcome = count === 1 ? "已添加新成员" : "已绑定现有成员"
+  if (
+    !document.querySelector("[role=status]")?.textContent?.includes(outcome) ||
+    document.querySelector<HTMLInputElement>('input[aria-label="成员 ID"]')
+      ?.value !== "member-1" ||
+    !document.querySelector('button[aria-label="复制成员 ID"]') ||
+    calls.slice(before + 1).join() !== `provision ${selected} verified` ||
+    refreshed !== 1
+  )
+    throw new Error(
+      "show the authoritative result and refresh once after success"
+    )
 }
 
 void (async () => {

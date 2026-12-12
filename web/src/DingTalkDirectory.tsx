@@ -27,6 +27,8 @@ import {
 import { RecordIdentifier } from "@/components/directory"
 import { directoryErrorMessage } from "@/dingtalk-directory-error"
 import { RequestError } from "@/request-error"
+import { Link } from "@/navigation"
+import { routeURL } from "@/routes"
 
 type Source = { id: string; displayName: string; clientId: string }
 
@@ -39,49 +41,29 @@ type Candidate = {
 }
 type Page = { items: Candidate[]; nextOffset?: number }
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>
+type ProvisioningResult = { memberId: string; created: boolean }
 type Props = {
-  base: string
+  org: string
   csrf: string
   request: Request
-  onDone: (id: string) => void
-  onCloseAfterProvision: () => void
+  onProvisioned: () => void
 }
 
 export function DingTalkDirectory(props: Props) {
   const [open, setOpen] = useState(false)
-  const [provisioned, setProvisioned] = useState(false)
   return (
     <>
       <Button variant="outline" onClick={() => setOpen(true)}>
         从钉钉通讯录添加
       </Button>
-      <Dialog
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next)
-          if (!next && provisioned) {
-            props.onCloseAfterProvision()
-            setProvisioned(false)
-          }
-        }}
-      >
-        {open && (
-          <DirectoryPicker
-            {...props}
-            onProvisioned={() => setProvisioned(true)}
-          />
-        )}
+      <Dialog open={open} onOpenChange={setOpen}>
+        {open && <DirectoryPicker {...props} />}
       </Dialog>
     </>
   )
 }
-function DirectoryPicker({
-  base,
-  csrf,
-  request,
-  onDone,
-  onProvisioned,
-}: Props & { onProvisioned: () => void }) {
+function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
+  const base = `/api/organizations/${encodeURIComponent(org)}`
   const [sources, setSources] = useState<Source[]>()
   const [chosenSource, setChosenSource] = useState<string | null>(null)
   const source =
@@ -95,7 +77,7 @@ function DirectoryPicker({
   const [query, setQuery] = useState("")
   const [page, setPage] = useState<Page>()
   const [picked, setPicked] = useState<Candidate>()
-  const [result, setResult] = useState("")
+  const [result, setResult] = useState<ProvisioningResult>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | { searchPermission: Source }>("")
   useEffect(() => {
@@ -159,11 +141,11 @@ function DirectoryPicker({
     setBusy(true)
     setError("")
     try {
-      const item = await post<{ memberId: string }>("provision", {
+      const item = await post<ProvisioningResult>("provision", {
         providerId: source.id,
         selection: picked.selection,
       })
-      setResult(item.memberId)
+      setResult(item)
       onProvisioned()
     } catch (error) {
       setError(directoryErrorMessage(error, "未能确认该员工，请重新查询。"))
@@ -178,9 +160,26 @@ function DirectoryPicker({
       </DialogHeader>
       {result ? (
         <>
-          <div role="status">{picked?.displayName} 的 Member ID</div>
-          <RecordIdentifier value={result} label="成员 ID" />
-          <Button onClick={() => onDone(result)}>查看成员</Button>
+          <p role="status">
+            {result.created
+              ? `已添加新成员「${picked?.displayName}」`
+              : `「${picked?.displayName}」已绑定现有成员`}
+          </p>
+          <RecordIdentifier value={result.memberId} label="成员 ID" />
+          <Button
+            nativeButton={false}
+            render={
+              <Link
+                href={routeURL({
+                  view: "members",
+                  org,
+                  member: result.memberId,
+                })}
+              />
+            }
+          >
+            查看成员
+          </Button>
         </>
       ) : (
         <>
@@ -333,12 +332,12 @@ function DirectoryPicker({
                   : busy
                     ? "正在处理…"
                     : picked
-                      ? `已选择 ${picked.displayName} · ${picked.jobNumber || picked.employeeId}`
+                      ? `已选择 ${[picked.displayName, picked.title, picked.jobNumber, picked.employeeId].filter(Boolean).join(" · ")}`
                       : "")}
             </p>
           )}
           <Button disabled={!picked || busy} onClick={() => void provision()}>
-            确认并获取成员 ID
+            确认添加
           </Button>
         </>
       )}
