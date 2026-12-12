@@ -15,7 +15,7 @@ func requestedResources(ctx context.Context) []string {
 	return targets
 }
 
-// Each supported API has one permission. Match exact registered URIs without
+// Each legacy API has one permission. Match exact registered URIs without
 // resolving or fetching client-supplied resource indicators.
 func (c client) resourceScope(issuer, target string) string {
 	switch target {
@@ -37,6 +37,14 @@ func (c client) resourceScope(issuer, target string) string {
 }
 
 func (c client) validateResources(issuer string, scopes, targets []string) error {
+	if c.localPolicy && slices.Equal(targets, []string{issuer + identity.UserInfoPath}) {
+		for _, scope := range scopes {
+			if !userInfoScope(scope) && scope != "offline_access" {
+				return oidc.ErrInvalidScope()
+			}
+		}
+		return nil
+	}
 	var permissions []string
 	for _, target := range targets {
 		scope := c.resourceScope(issuer, target)
@@ -81,8 +89,9 @@ func (c client) accessForResource(issuer string, g grant, targets, requestedScop
 	if len(targets) != 1 || !slices.Contains(g.Audience, targets[0]) {
 		return grant{}, oidc.ErrInvalidTarget()
 	}
-	if len(g.APIAccess) > 0 {
-		return g.apiToken(targets[0], requestedScopes)
+	userinfo := issuer + identity.UserInfoPath
+	if len(g.APIAccess) > 0 || targets[0] == userinfo {
+		return g.resourceToken(targets[0], userinfo, requestedScopes)
 	}
 	scope := c.resourceScope(issuer, targets[0])
 	if scope == "" || !slices.Contains(g.Scopes, scope) || len(requestedScopes) != 0 && !slices.Contains(requestedScopes, scope) {
