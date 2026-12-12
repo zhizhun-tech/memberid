@@ -1,4 +1,4 @@
--- Read-only inventory for schemas 50 and 51. A missing rule affects the
+-- Read-only inventory for schemas 50 through 52. A missing rule affects the
 -- entire organization, so report it once even when it has no Members.
 WITH participants AS (
     SELECT id AS app_id, organization_id FROM saml_service_providers

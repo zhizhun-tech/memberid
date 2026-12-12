@@ -32,7 +32,7 @@ func recordManagementEvent(ctx context.Context, tx pgx.Tx, actorID, organization
 	var snapshot ManagementEventSnapshot
 	if err := tx.QueryRow(ctx, `SELECT o.name,CASE WHEN $4 IN ('provider.configure','provider.delete') THEN $5::jsonb->>'displayName'
  WHEN $4 LIKE 'saml.serviceProvider.%' THEN COALESCE(NULLIF($5::jsonb->>'displayName',''),$5::jsonb->>'id')
- WHEN $4 LIKE 'oidc.application.%' THEN $5::jsonb->>'displayName'
+ WHEN $4 LIKE 'oidc.application.%' OR $4 LIKE 'oauth.resource.%' THEN $5::jsonb->>'displayName'
  ELSE COALESCE(m.display_name,o.name) END,COALESCE(a.display_name,ac.display_name,'')
  FROM organizations o
  LEFT JOIN members m ON m.id=$2 AND m.organization_id=o.id

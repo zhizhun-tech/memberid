@@ -12,6 +12,13 @@ test("page paths identify resources independently of query parameters", () => {
   for (const [path, view, org, member] of [
     ["/organizations", "organization", "", ""],
     ["/members", "members", "", ""],
+    ["/api-resources", "api-resources", "", ""],
+    [
+      "/organizations/org_example/api-resources",
+      "api-resources",
+      "org_example",
+      "",
+    ],
     ["/providers", "providers", "", ""],
     ["/oidc-applications", "oidc-applications", "", ""],
     ["/events", "events", "", ""],

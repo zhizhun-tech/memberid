@@ -110,6 +110,7 @@ import { MemberPassword } from "@/MemberPassword"
 import { MemberEmail, type ManagedEmail } from "@/MemberEmail"
 import { IdentitySwitch } from "@/IdentitySwitch"
 import { OrganizationDetails, type Organization } from "@/OrganizationDetails"
+import { APIResources, type APIResource } from "@/APIResources"
 import {
   OIDCApplications,
   type OIDCApplicationDirectory,
@@ -174,6 +175,7 @@ type Data = {
   allowEnrolledExternal?: boolean
   applicationUses?: ApplicationUse[]
   applicationPreview?: ApplicationUse | null
+  apiResources?: APIResource[]
   oidcApplications?: OIDCApplicationDirectory
   saml?: SAMLDirectory
   serviceProvider?: SAMLServiceProvider
@@ -372,6 +374,7 @@ export default function App() {
   const events = view === "events"
   const authenticationEvents = view === "authentication-events"
   const providers = view === "providers"
+  const apiResources = view === "api-resources"
   const oidcApplications = view === "oidc-applications"
   const saml = view === "saml-service-providers"
   const appView = saml ? "saml-service-providers" : "oidc-applications"
@@ -602,6 +605,12 @@ export default function App() {
               `/api/organizations/${encodeURIComponent(org)}/providers`,
               options
             )
+          } else if (apiResources) {
+            const directory = await request<{ items: APIResource[] }>(
+              `/api/organizations/${encodeURIComponent(org)}/api-resources`,
+              options
+            )
+            result.apiResources = directory.items
           } else if (saml) {
             const endpoint = `/api/organizations/${encodeURIComponent(org)}/saml-service-providers`
             const selected = params.get("serviceProviderId")
@@ -776,6 +785,8 @@ export default function App() {
     }
   } else if (providers) {
     breadcrumbs.push({ label: "身份源" })
+  } else if (apiResources) {
+    breadcrumbs.push({ label: "API 资源" })
   } else if (oidcApplications) {
     breadcrumbs.push({ label: "OIDC 应用" })
   } else if (saml) {
@@ -871,6 +882,11 @@ export default function App() {
               }),
               active: saml,
             },
+            {
+              label: "API 资源",
+              href: routeURL({ view: "api-resources", ...navigationScope }),
+              active: apiResources,
+            },
           ],
         },
         {
@@ -939,17 +955,19 @@ export default function App() {
                 ? historyTarget
                   ? `${data.historyMember?.displayName ?? "成员"}的操作记录`
                   : "操作记录"
-                : providers
-                  ? "身份源"
-                  : oidcApplications || saml
-                    ? oidcApplications
-                      ? "OIDC 应用"
-                      : "SAML 应用"
-                    : membersView
-                      ? member
-                        ? (selected?.displayName ?? "成员详情")
-                        : "成员"
-                      : (data.organization?.name ?? "组织")}
+                : apiResources
+                  ? "API 资源"
+                  : providers
+                    ? "身份源"
+                    : oidcApplications || saml
+                      ? oidcApplications
+                        ? "OIDC 应用"
+                        : "SAML 应用"
+                      : membersView
+                        ? member
+                          ? (selected?.displayName ?? "成员详情")
+                          : "成员"
+                        : (data.organization?.name ?? "组织")}
           </h1>
         </div>
         <div className="actions">
@@ -1117,19 +1135,21 @@ export default function App() {
                 ? "暂时无法加载认证记录"
                 : events
                   ? "暂时无法加载操作记录"
-                  : providers
-                    ? "暂时无法加载身份源"
-                    : oidcApplications || saml
-                      ? oidcApplications
-                        ? "暂时无法加载 OIDC 应用"
-                        : "暂时无法加载 SAML 应用"
-                      : membersView
-                        ? member
-                          ? "暂时无法加载成员详情"
-                          : "暂时无法加载成员列表"
-                        : org
-                          ? "暂时无法加载组织详情"
-                          : "暂时无法加载组织列表"
+                  : apiResources
+                    ? "暂时无法加载 API 资源"
+                    : providers
+                      ? "暂时无法加载身份源"
+                      : oidcApplications || saml
+                        ? oidcApplications
+                          ? "暂时无法加载 OIDC 应用"
+                          : "暂时无法加载 SAML 应用"
+                        : membersView
+                          ? member
+                            ? "暂时无法加载成员详情"
+                            : "暂时无法加载成员列表"
+                          : org
+                            ? "暂时无法加载组织详情"
+                            : "暂时无法加载组织列表"
             }
             action={
               <Button variant="outline" onClick={refresh}>
@@ -1273,9 +1293,22 @@ export default function App() {
                   count={data.organizations.items.length}
                   after={after}
                   next={data.organizations.nextAfter}
-                  route={providers || saml ? { view: activeView } : {}}
+                  route={
+                    providers || saml || apiResources
+                      ? { view: activeView }
+                      : {}
+                  }
                 />
               </section>
+            )}
+            {data.apiResources && data.organization && (
+              <APIResources
+                key={org}
+                items={data.apiResources}
+                owner={data.organization}
+                csrf={session.csrf}
+                request={request}
+              />
             )}
             {data.providers && data.organization && (
               <Providers

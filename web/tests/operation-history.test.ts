@@ -20,6 +20,21 @@ const event: ManagementEvent = {
   },
 }
 
+test("API resource status identifies the owner and the exact recipient", () => {
+  const view = describeEvent({
+    ...event,
+    action: "oauth.resource.status.update",
+    changes: {
+      enabled: false,
+      resourceUri: "https://api.example.test/v1",
+      scopes: [{ name: "read" }],
+    },
+  })
+  assert.equal(view.action, "停用 API 资源")
+  assert.equal(view.targetURL, "/organizations/org_example/api-resources")
+  assert.deepEqual(view.changes, ["https://api.example.test/v1", "read"])
+})
+
 test("organization history distinguishes first username assignment policy from status", () => {
   const view = describeEvent({
     ...event,
