@@ -22,8 +22,15 @@ func ManagementTokenVerifier(installation *config.Loaded, store *identity.Store)
 			!slices.Contains(claims.Scopes, identity.ManagementScope) || claims.NotBefore.AsTime().After(time.Now()) {
 			return identity.Principal{}, identity.ErrManagementSession
 		}
-		if identity.ValidID(claims.Subject, identity.ApplicationIdentityKind) {
+		source, err := storage.tokenSource(ctx, claims.JWTID)
+		if err != nil {
+			return identity.Principal{}, identity.ErrManagementSession
+		}
+		if source == applicationToken {
 			return store.VerifyApplicationToken(ctx, claims.Subject, claims.JWTID, claims.ClientID)
+		}
+		if source != grantAccessToken {
+			return identity.Principal{}, identity.ErrManagementSession
 		}
 		g, err := storage.accessGrant(ctx, claims.JWTID, claims.Subject)
 		if err != nil || !g.ExplicitResources || g.MemberID == "" || g.ClientID != claims.ClientID ||

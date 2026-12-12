@@ -129,9 +129,9 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 	if f.signedClaims(platform)["sub"] != systemID || systemID == root.ID {
 		t.Fatal("platform application impersonated a Member")
 	}
-	var actor, grantor string
-	if err := f.store.Database().QueryRow(ctx, "SELECT actor FROM management_events WHERE action='member.create' AND organization_id=$1 ORDER BY id DESC LIMIT 1", orgA).Scan(&actor); err != nil || actor != systemID {
-		t.Fatal(actor, err)
+	var actor, actorName, grantor string
+	if err := f.store.Database().QueryRow(ctx, "SELECT actor,snapshot->>'actorName' FROM management_events WHERE action='member.create' AND organization_id=$1 ORDER BY id DESC LIMIT 1", orgA).Scan(&actor, &actorName); err != nil || actor != systemID || actorName != "Shared worker" {
+		t.Fatal(actor, actorName, err)
 	}
 	if err := f.store.Database().QueryRow(ctx, "SELECT actor FROM management_events WHERE action='applicationIdentity.administrator' AND changes->>'id'=$1", systemID).Scan(&grantor); err != nil || grantor != root.ID {
 		t.Fatal(grantor, err)
@@ -141,6 +141,29 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 		r := f.call(browserClient(), "POST", "/oauth/introspect", url.Values{"token": {raw}}, map[string]string{"Authorization": authorization})
 		f.status(r, 200)
 		return jsonObject(t, r)["active"] == true
+	}
+	// An independently allocated grant token with the same identifier must
+	// not select either identity or revoke the other record.
+	tokenID := f.signedClaims(b)["jti"].(string)
+	if err := f.service.storage.RevokeToken(ctx, tokenID, f.member.ID, clientID); err != nil {
+		t.Fatal(err)
+	}
+	if !introspect(b) {
+		t.Fatal("another subject revoked the application token")
+	}
+	tag, err := f.store.Database().Exec(ctx, "INSERT INTO oidc_access_tokens(id,grant_id,data,expires_at) SELECT $1,grant_id,data,expires_at FROM oidc_access_tokens LIMIT 1", tokenID)
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatal("missing console access token", err)
+	}
+	if introspect(b) {
+		t.Fatal("ambiguous token was active")
+	}
+	change(b, orgB, 401)
+	if err := f.service.storage.RevokeToken(ctx, tokenID, bID, clientID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Database().Exec(ctx, "DELETE FROM oidc_access_tokens WHERE id=$1", tokenID); err != nil {
+		t.Fatal(err)
 	}
 	if !introspect(b) {
 		t.Fatal("issued app token is inactive")

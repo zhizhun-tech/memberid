@@ -16,15 +16,28 @@ type ManagementEventSnapshot struct {
 	TargetName       string `json:"targetName"`
 }
 
+type managementEventActor struct {
+	id          string
+	member      *MemberID
+	application *ApplicationIdentityID
+}
+
 func managementEvent(ctx context.Context, tx pgx.Tx, principal Principal, organizationID, memberID, action string, changes any, previous map[string]any) error {
 	actorID, err := principal.auditID()
 	if err != nil {
 		return err
 	}
-	return recordManagementEvent(ctx, tx, actorID, organizationID, memberID, action, changes, previous)
+	actor := managementEventActor{id: actorID}
+	switch principal.kind {
+	case memberPrincipal, accountPrincipal:
+		actor.member = &principal.memberID
+	case applicationPrincipal, directoryApplicationPrincipal:
+		actor.application = &principal.applicationID
+	}
+	return recordManagementEvent(ctx, tx, actor, organizationID, memberID, action, changes, previous)
 }
 
-func recordManagementEvent(ctx context.Context, tx pgx.Tx, actorID, organizationID, memberID, action string, changes any, previous map[string]any) error {
+func recordManagementEvent(ctx context.Context, tx pgx.Tx, actor managementEventActor, organizationID, memberID, action string, changes any, previous map[string]any) error {
 	data, err := json.Marshal(changes)
 	if err != nil {
 		return err
@@ -36,10 +49,10 @@ func recordManagementEvent(ctx context.Context, tx pgx.Tx, actorID, organization
  ELSE COALESCE(m.display_name,o.name) END,COALESCE(a.display_name,ac.display_name,'')
  FROM organizations o
  LEFT JOIN members m ON m.id=resource_uuid($2,'mbr') AND m.organization_id=o.id
- LEFT JOIN members a ON a.id=resource_uuid($3,'mbr')
- LEFT JOIN management_application_identities ai ON ai.id=resource_uuid($3,'aid')
+ LEFT JOIN members a ON a.id=$3
+ LEFT JOIN management_application_identities ai ON ai.id=$6
  LEFT JOIN oidc_clients ac ON ac.client_id=ai.client_id
- WHERE o.id=$1`, keyOf[Organization](organizationID), memberID, actorID, action, data).Scan(&snapshot.OrganizationName, &snapshot.TargetName, &snapshot.ActorName); err != nil {
+ WHERE o.id=$1`, keyOf[Organization](organizationID), memberID, actor.member, action, data, actor.application).Scan(&snapshot.OrganizationName, &snapshot.TargetName, &snapshot.ActorName); err != nil {
 		return err
 	}
 	contextData, err := json.Marshal(snapshot)
@@ -53,7 +66,7 @@ func recordManagementEvent(ctx context.Context, tx pgx.Tx, actorID, organization
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, "INSERT INTO management_events(actor,organization_id,member_id,action,changes,snapshot,previous) VALUES($1,$2,NULLIF($3,''),$4,$5,$6,$7)", actorID, organizationID, memberID, action, data, contextData, previousData)
+	_, err = tx.Exec(ctx, "INSERT INTO management_events(actor,organization_id,member_id,action,changes,snapshot,previous) VALUES($1,$2,NULLIF($3,''),$4,$5,$6,$7)", actor.id, organizationID, memberID, action, data, contextData, previousData)
 	return err
 }
 

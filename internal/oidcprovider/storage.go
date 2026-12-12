@@ -536,8 +536,49 @@ func (s *storage) SetUserinfoFromToken(ctx context.Context, info *oidc.UserInfo,
 	}
 	return s.userinfo(ctx, info, g, g.Scopes)
 }
+
+type tokenSource uint8
+
+const (
+	unknownToken tokenSource = iota
+	applicationToken
+	grantAccessToken
+	grantRefreshToken
+)
+
+// Token IDs are independently allocated. Resolve the issuer's record before
+// validating its subject. Reject a collision rather than choosing a namespace.
+func (s *storage) tokenSource(ctx context.Context, id string) (tokenSource, error) {
+	if !validTokenID(id) {
+		return unknownToken, nil
+	}
+	var application, access, refresh bool
+	err := s.service.store.Database().QueryRow(ctx, `SELECT
+        EXISTS (SELECT 1 FROM management_application_tokens WHERE id=$1),
+        EXISTS (SELECT 1 FROM oidc_access_tokens WHERE id=$2),
+        EXISTS (SELECT 1 FROM oidc_refresh_tokens WHERE id=$2)`, id, id).Scan(&application, &access, &refresh)
+	switch {
+	case err != nil:
+		return unknownToken, err
+	case application && (access || refresh) || access && refresh:
+		return unknownToken, nil
+	case application:
+		return applicationToken, nil
+	case access:
+		return grantAccessToken, nil
+	case refresh:
+		return grantRefreshToken, nil
+	default:
+		return unknownToken, nil
+	}
+}
+
 func (s *storage) SetIntrospectionFromToken(ctx context.Context, info *oidc.IntrospectionResponse, id, subject, clientID string) error {
-	if identity.ValidID(subject, identity.ApplicationIdentityKind) {
+	source, err := s.tokenSource(ctx, id)
+	if err != nil {
+		return oidc.ErrServerError()
+	}
+	if source == applicationToken {
 		if _, err := s.service.store.VerifyApplicationToken(ctx, subject, id, clientID); err != nil {
 			return oidc.ErrInvalidGrant()
 		}
@@ -547,6 +588,9 @@ func (s *storage) SetIntrospectionFromToken(ctx context.Context, info *oidc.Intr
 		info.Audience = []string{s.service.configuration.Issuer + identity.ManagementResourcePath}
 		info.Scope = []string{identity.ManagementScope}
 		return nil
+	}
+	if source != grantAccessToken {
+		return oidc.ErrInvalidGrant()
 	}
 	g, err := s.accessGrant(ctx, id, subject)
 	if err != nil {
@@ -565,20 +609,27 @@ func (s *storage) SetIntrospectionFromToken(ctx context.Context, info *oidc.Intr
 func (s *storage) RevokeToken(ctx context.Context, id, subject, clientID string) *oidc.Error {
 	// The protocol adapter also calls this for unrecognized input. A bare identifier
 	// is not a verified token and must never reach the revocation mutation.
-	if validTokenID(id) && identity.ValidID(subject, identity.ApplicationIdentityKind) {
+	if subject == "" {
+		return nil
+	}
+	source, err := s.tokenSource(ctx, id)
+	if err != nil {
+		return oidc.ErrServerError()
+	}
+	if source == applicationToken {
 		_, err := s.service.store.Database().Exec(ctx, "DELETE FROM management_application_tokens t USING management_application_identities i WHERE t.id=$1 AND t.identity_id=i.id AND i.id=resource_uuid($2,'aid') AND i.client_id=resource_uuid($3,'app')", id, subject, clientID)
 		if err != nil {
 			return oidc.ErrServerError()
 		}
 		return nil
 	}
-	if !validTokenID(id) || !identity.ValidID(subject, identity.MemberKind) && !identity.ValidID(subject, identity.FactorKind) {
+	if source == unknownToken {
 		return nil
 	}
 	event := authevent.Event{Type: "grant.revoke", Trigger: "clientRevocation", ClientID: clientID, RequestID: authevent.FromContext(ctx).RequestID, Actor: authevent.Actor{Kind: "client", ID: clientID}}
 	var grantID string
 	var data []byte
-	err := s.service.store.Database().QueryRow(ctx, "UPDATE oidc_grants SET revoked_at=$3 WHERE revoked_at IS NULL AND client_id=resource_uuid($1,'app') AND COALESCE(NULLIF(data->>'memberId',''),data->>'factorId')=$4 AND id IN (SELECT grant_id FROM oidc_access_tokens WHERE id=$2 UNION SELECT grant_id FROM oidc_refresh_tokens WHERE id=$2) RETURNING id,data", clientID, id, s.service.now(), subject).Scan(&grantID, &data)
+	err = s.service.store.Database().QueryRow(ctx, "UPDATE oidc_grants SET revoked_at=$3 WHERE revoked_at IS NULL AND client_id=resource_uuid($1,'app') AND COALESCE(NULLIF(data->>'memberId',''),data->>'factorId')=$4 AND id IN (SELECT grant_id FROM oidc_access_tokens WHERE id=$2 UNION SELECT grant_id FROM oidc_refresh_tokens WHERE id=$2) RETURNING id,data", clientID, id, s.service.now(), subject).Scan(&grantID, &data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
