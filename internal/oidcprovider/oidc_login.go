@@ -28,6 +28,7 @@ func (service *Service) sealLoginEntry(request *authorizationRequest) error {
 	entry.Request.EnablementID = request.EnablementID
 	entry.Request.APIAccess = request.APIAccess
 	entry.Request.SessionID = request.SessionID
+	entry.Request.SelectedMemberID = request.SelectedMemberID
 	entry.Request.Fresh = request.Fresh
 	data, err := json.Marshal(entry)
 	if err != nil {

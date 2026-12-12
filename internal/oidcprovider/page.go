@@ -42,7 +42,39 @@ func writeHTMLPageStatus(w http.ResponseWriter, page *template.Template, data an
 }
 
 type memberChoice struct{ ID, Label string }
+type methodChoice struct{ Key, Method, Account, Time string }
+type signInGroup struct {
+	Label   string
+	Methods []methodChoice
+}
+
+func (service *Service) signInLabel(r *http.Request, verified identity.Verification) (method, account string, err error) {
+	factor := verified.Factor
+	switch factor.Type {
+	case "phone":
+		method = "Phone verified by SMS"
+		if phone, err := identity.NormalizePhone(factor.Subject); err == nil {
+			account = phone[3:6] + "****" + phone[10:]
+		}
+	case "password":
+		method = "Password verified"
+		suffix, err := service.store.OrganizationLoginSuffix(r.Context(), factor.OrganizationID)
+		if err != nil {
+			return "", "", err
+		}
+		account = factor.Subject + "@" + suffix
+	case "dingtalk":
+		method, account = "DingTalk verified", verified.ProviderName
+	case "feishu":
+		method, account = "Feishu verified", verified.ProviderName
+	default:
+		method = "Account verified"
+	}
+	return method, account, nil
+}
+
 type pageData struct {
+	SignIns                                                        []signInGroup
 	Footer                                                         []config.FooterItem
 	Request                                                        *authorizationRequest
 	ApplicationName, Scopes, Message, Nonce                        string
@@ -60,6 +92,10 @@ type pageData struct {
 }
 
 func (service *Service) renderLogin(w http.ResponseWriter, r *http.Request, request *authorizationRequest, client loginPolicy, message string) {
+	service.renderLoginPage(w, r, request, client, message, nil)
+}
+
+func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, request *authorizationRequest, client loginPolicy, message string, options []signInOption) {
 	members, err := service.members(r, request, client)
 	if err != nil {
 		http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
@@ -94,6 +130,43 @@ func (service *Service) renderLogin(w http.ResponseWriter, r *http.Request, requ
 		OrganizationRestricted: client.registration.OrganizationID != "", ProviderOrganizationID: client.registration.OrganizationID,
 		FactorClient: client.registration.SubjectKind == "factor", ConsentRequired: !client.registration.Preauthorized || slices.Contains(request.prompts(), "consent"),
 	}
+	if request.ClientID == "" && data.OrganizationRequired {
+		sessions, err := service.browserSignIns(r)
+		if err != nil {
+			http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		for _, s := range sessions {
+			options = append(options, signInOption{session: s})
+		}
+	}
+	groups := map[string]int{}
+	for _, option := range options {
+		m := option.member
+		index, ok := groups[m.ID]
+		if !ok {
+			label := "Sign-ins in this browser"
+			if m.ID != "" {
+				org, err := service.store.Organization(r.Context(), identity.ParseKey[identity.Organization](m.OrganizationID))
+				if err != nil {
+					http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				label = org.Name + " — " + m.DisplayName
+			}
+			index = len(data.SignIns)
+			groups[m.ID] = index
+			data.SignIns = append(data.SignIns, signInGroup{Label: label})
+		}
+		verified := option.session.verified
+		method, account, err := service.signInLabel(r, verified)
+		if err != nil {
+			writeLoginOrganizationError(w, err)
+			return
+		}
+		group := &data.SignIns[index]
+		group.Methods = append(group.Methods, methodChoice{option.key, method, account, verified.AuthenticatedAt.UTC().Format("2006-01-02 15:04:05 UTC")})
+	}
 	if client.usernameTemplates[loginOrganizationID(request, client)] != "" {
 		data.Scopes += ", Username"
 	}
@@ -104,27 +177,10 @@ func (service *Service) renderLogin(w http.ResponseWriter, r *http.Request, requ
 		data.ProviderOrganizationID = request.ProviderOrganizationID
 	}
 	if verified {
-		factor := request.Verification.Factor
-		switch factor.Type {
-		case "phone":
-			data.VerificationLabel = "Phone verified by SMS"
-			if phone, err := identity.NormalizePhone(factor.Subject); err == nil {
-				data.AccountLabel = phone[3:6] + "****" + phone[10:]
-			}
-		case "password":
-			data.VerificationLabel = "Password verified"
-			suffix, err := service.store.OrganizationLoginSuffix(r.Context(), factor.OrganizationID)
-			if err != nil {
-				writeLoginOrganizationError(w, err)
-				return
-			}
-			data.AccountLabel = factor.Subject + "@" + suffix
-		case "dingtalk":
-			data.VerificationLabel, data.AccountLabel = "DingTalk verified", request.Verification.ProviderName
-		case "feishu":
-			data.VerificationLabel, data.AccountLabel = "Feishu verified", request.Verification.ProviderName
-		default:
-			data.VerificationLabel = "Account verified"
+		data.VerificationLabel, data.AccountLabel, err = service.signInLabel(r, *request.Verification)
+		if err != nil {
+			writeLoginOrganizationError(w, err)
+			return
 		}
 	} else if client.registration.SubjectKind == "member" {
 		data.PasswordEnabled, err = service.store.HasPasswordCredentials(r.Context(), loginOrganizationID(request, client))

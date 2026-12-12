@@ -2,7 +2,6 @@ package oidcprovider
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"mime"
 	"net/http"
@@ -12,7 +11,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"github.com/zitadel/oidc/v3/pkg/op"
@@ -22,19 +20,24 @@ func (service *Service) loadSession(r *http.Request, request *authorizationReque
 	if request.Fresh || request.externalPending() || slices.Contains(request.prompts(), "login") {
 		return false
 	}
-	secret := service.cookieValue(r, "session")
-	if len(secret) != 43 {
+	client, err := service.loginPolicy(r.Context(), request)
+	if err != nil {
 		return false
 	}
-	var data []byte
-	var id string
-	if err := service.store.Database().QueryRow(r.Context(), "SELECT id,verification FROM authentication_sessions WHERE secret_hash=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2", config.SecretHash(secret), service.now()).Scan(&id, &data); err != nil {
+	sessions, err := service.browserSignIns(r)
+	if err != nil {
 		return false
 	}
-	var verified identity.Verification
-	if json.Unmarshal(data, &verified) != nil {
-		return false
+	for _, s := range sessions {
+		if request.SessionID != "" && s.id == request.SessionID || request.SessionID == "" && s.secret == service.cookieValue(r, "session") {
+			return service.reuseSignIn(r, request, client, s)
+		}
 	}
+	return false
+}
+
+func (service *Service) reuseSignIn(r *http.Request, request *authorizationRequest, registered loginPolicy, session browserSignIn) bool {
+	verified := session.verified
 	if request.SAML == nil && request.Input.MaxAge != nil && service.now().Sub(verified.AuthenticatedAt) > time.Duration(*request.Input.MaxAge)*time.Second {
 		return false
 	}
@@ -45,8 +48,7 @@ func (service *Service) loadSession(r *http.Request, request *authorizationReque
 	if err != nil || factor.Status != "active" {
 		return false
 	}
-	registered, err := service.loginPolicy(r.Context(), request)
-	if err != nil || registered.registration.SubjectKind == "factor" && factor.Type != "phone" {
+	if registered.registration.SubjectKind == "factor" && factor.Type != "phone" {
 		return false
 	}
 	if factor.Type != "phone" {
@@ -81,7 +83,7 @@ func (service *Service) loadSession(r *http.Request, request *authorizationReque
 		}
 	}
 	verified.Factor = factor
-	request.SessionID = id
+	request.SessionID = session.id
 	setVerification(request, verified)
 	return true
 }
@@ -104,6 +106,9 @@ func (service *Service) members(r *http.Request, request *authorizationRequest, 
 	organizationID := loginOrganizationID(request, client)
 	filtered := members[:0]
 	for _, member := range members {
+		if request.SelectedMemberID != "" && request.SelectedMemberID != member.ID {
+			continue
+		}
 		if (organizationID == "" || member.OrganizationID == organizationID) &&
 			(request.SAML != nil || !identity.ValidID(request.Input.LoginHint, identity.MemberKind) || member.ID == request.Input.LoginHint) {
 			if organizationID == "" && client.activation != nil {
@@ -122,6 +127,18 @@ func (service *Service) members(r *http.Request, request *authorizationRequest, 
 			}
 			if policy != nil && !policy.Allows(request.Verification.Factor.Type, request.Verification.Factor.ProviderID) {
 				continue
+			}
+			if organizationID == "" && len(request.APIAccess) > 0 {
+				allowed := true
+				for id := range request.APIAccess {
+					if _, err := request.approvedAPI(r.Context(), service.store.Database(), member.OrganizationID, id); err != nil {
+						allowed = false
+						break
+					}
+				}
+				if !allowed {
+					continue
+				}
 			}
 			filtered = append(filtered, member)
 		}
@@ -386,6 +403,13 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			return
 		}
 		action := r.PostForm.Get("action")
+		if action == "choose-sign-in" {
+			service.chooseSignIn(w, r, request, registered)
+			return
+		}
+		if (action == "send" || action == "password" || action == "dingtalk" || action == "feishu") && !service.canAddSignIn(w, r) {
+			return
+		}
 		if request.entry != nil && request.SessionID != "" {
 			shownSession := request.SessionID
 			if !service.loadSession(r, request) || request.SessionID != shownSession {
@@ -486,7 +510,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			request.Verification = nil
 			request.ChallengeID = ""
 			request.PhoneNumber = ""
-			request.SessionID = ""
+			request.SessionID, request.SelectedMemberID = "", ""
 			request.Fresh = true
 			request.FactorID, request.MemberID, request.OrganizationID, request.BindingID = "", "", "", ""
 			if registered.registration.OrganizationID == "" {
@@ -550,12 +574,47 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			http.Error(w, "Login transaction expired", http.StatusBadRequest)
 			return
 		}
-	} else if request.Verification == nil && (registered.registration.SubjectKind == "factor" || loginOrganizationID(request, registered) != "" || slices.Contains(request.prompts(), "none")) {
-		hadSession := request.entry != nil && request.SessionID != ""
-		if hadSession {
-			request.SessionID = ""
+	} else if request.Verification == nil {
+		if request.SessionID != "" {
+			if !service.loadSession(r, request) {
+				http.Error(w, "Login session changed. Reopen the login page.", http.StatusBadRequest)
+				return
+			}
+		} else {
+			options, err := service.signInOptions(r, request, registered)
+			if err != nil {
+				http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			passive := slices.Contains(request.prompts(), "none")
+			if passive && len(options) > 1 {
+				service.loginError(w, r, request, "interaction_required")
+				return
+			}
+			if len(options) == 1 && (passive || registered.registration.SubjectKind == "factor" || loginOrganizationID(request, registered) != "") {
+				option := options[0]
+				request.SessionID, request.SelectedMemberID = option.session.id, option.member.ID
+				setVerification(request, option.session.verified)
+			} else if len(options) == 0 && request.HintSubject == "" {
+				// A verified account can lack a binding for this request. Preserve
+				// the interaction error and account label without showing other Members.
+				org := loginOrganizationID(request, registered)
+				candidate := *request
+				if (passive || org != "") && service.loadSession(r, &candidate) {
+					if passive {
+						service.loginError(w, r, request, "interaction_required")
+						return
+					}
+					if candidate.FactorType != "password" || candidate.Verification.Factor.OrganizationID == org {
+						*request = candidate
+					}
+				}
+			} else if len(options) > 0 {
+				service.renderLoginPage(w, r, request, registered, "", options)
+				return
+			}
 		}
-		if service.loadSession(r, request) || hadSession {
+		if request.Verification != nil {
 			if request.browserHeldSAML() {
 				request.entryToken, err = service.sealSAMLLogin(request, request.Revision)
 			} else {

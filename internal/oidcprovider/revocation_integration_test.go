@@ -32,7 +32,7 @@ func TestRevocationRejectsUnverifiedInputAndIgnoresTypeHints(t *testing.T) {
 	}
 	revoke(exampleClientID, unknown, "refresh_token")
 	revoke(exampleClientID, id, "access_token")
-	for _, plaintext := range []string{"\xff:" + f.member.ID, id + ":\xff", id + ":" + f.otherMember.ID} {
+	for _, plaintext := range []string{"\xff:" + f.member.ID, id + ":\xff", id + ":\x00", id + ":" + f.otherMember.ID} {
 		malformed, err := f.service.protocol.Crypto().Encrypt(plaintext)
 		if err != nil {
 			t.Fatal(err)

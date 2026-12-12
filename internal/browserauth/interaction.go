@@ -43,6 +43,7 @@ type Interaction struct {
 	Verification           *identity.Verification `json:"verification,omitempty"`
 	DingTalk               *DingTalkAttempt       `json:"dingtalk,omitempty"`
 	Feishu                 *FeishuAttempt         `json:"feishu,omitempty"`
+	SelectedMemberID       string                 `json:"selectedMemberId,omitempty"`
 	ProviderOrganizationID string                 `json:"providerOrganizationId,omitempty"`
 	Fresh                  bool                   `json:"fresh"`
 	Complete               bool                   `json:"complete"`

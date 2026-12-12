@@ -198,6 +198,6 @@ func (service *Service) completeExternalLogin(w http.ResponseWriter, r *http.Req
 	if request.browserHeldSAML() {
 		service.cookie(w, "saml_"+r.Form.Get("state"), "", -time.Second)
 	}
-	service.cookie(w, "session", secret, expires.Sub(service.now()))
+	service.rememberSignIn(w, r, secret, expires)
 	http.Redirect(w, r, requestLoginURL(request), http.StatusSeeOther)
 }
