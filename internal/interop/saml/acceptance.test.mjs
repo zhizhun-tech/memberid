@@ -972,7 +972,7 @@ test(
         const snapshot = (systemID) =>
           Object.fromEntries(
             pg(
-              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','application_ids','oidc_application_enablements','saml_application_enablements','saml_organization_approvals','management_application_identities','management_application_tokens','dingtalk_provisioning_guards','authentication_providers','oauth_api_resources','oauth_evidence_audiences','oidc_logout_sessions','oauth_api_decisions') ORDER BY tablename",
+              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','application_ids','oidc_application_enablements','saml_application_enablements','saml_organization_approvals','management_application_identities','management_application_tokens','dingtalk_provisioning_guards','authentication_providers','oauth_api_resources','oauth_evidence_audiences','oidc_logout_sessions','oauth_api_decisions','oauth_api_verifiers','oauth_api_delegations') ORDER BY tablename",
             )
               .split(/\r?\n/)
               .map((name) => {
@@ -985,17 +985,18 @@ test(
                       "to_jsonb(t) - 'auto_create_members' - 'last_revocation_revision'",
                     feishu_applications: "to_jsonb(t) - 'auto_create_members'",
                     authentication_sessions:
-                      "to_jsonb(t) - 'account_member_id'",
+                      "to_jsonb(t) - 'account_member_id' - 'authentication_factor_id'",
                     member_updates:
                       "to_jsonb(t) - 'original_organization_id' - 'original_member_id'",
                     member_auth_factor_bindings:
                       "to_jsonb(t) - 'source_deleted'",
                     organization_enrollments: "to_jsonb(t) - 'idempotency_key'",
-                    oidc_grants: "to_jsonb(t) - 'revoked_at'",
+                    oidc_grants: "to_jsonb(t) - 'revoked_at' - 'member_id' - 'organization_id' - 'authentication_factor_id' - 'binding_id'",
+                    account_link_requests: "to_jsonb(t) - 'member_id' - 'client_id'",
                     authentication_requests:
                       "to_jsonb(t) - 'consumed_at' - 'saml_service_provider_id'",
                     saml_service_providers:
-                      "(to_jsonb(t) - 'id' - 'login_revision') #- '{data,id}'",
+                      "(to_jsonb(t) - 'id' - 'login_revision' - 'authentication_policy') #- '{data,id}'",
                     saml_name_ids: "to_jsonb(t) - 'service_provider_id'",
                   }[name] ?? "to_jsonb(t)";
                 // Project native keys back into the original documents before comparing
@@ -1179,6 +1180,24 @@ test(
           "0",
         );
         assert.equal(pg("SELECT count(*) FROM saml_organization_approvals"), "0");
+        assert.equal(pg("SELECT count(*) FROM oauth_api_verifiers"), "0");
+        assert.equal(pg("SELECT count(*) FROM oauth_api_delegations"), "0");
+        assert.equal(
+          pg("SELECT count(*) FROM saml_service_providers WHERE authentication_policy IS NOT NULL"),
+          "0",
+        );
+        assert.equal(
+          pg(`SELECT EXISTS (
+            SELECT 1 FROM oidc_grants g
+            JOIN authentication_sessions s ON s.id=g.session_id
+            JOIN member_auth_factor_bindings b ON b.id=g.binding_id
+            WHERE b.member_id=g.member_id AND b.organization_id=g.organization_id
+              AND b.authentication_factor_id=g.authentication_factor_id
+              AND s.authentication_factor_id=g.authentication_factor_id
+              AND resource_id(g.member_id,'mbr')=g.data->>'memberId')`),
+          "t",
+          "upgraded grants and sessions retain their original binding",
+        );
         assert.deepEqual(snapshot(systemID), before);
         assert.equal(
           pg(

@@ -75,7 +75,7 @@ func (store *Store) Grant(ctx context.Context, sessionID, clientID, memberID, ac
 	var grantID string
 	err := store.pool.QueryRow(ctx, `SELECT g.id FROM oidc_grants g JOIN oidc_access_tokens a ON a.grant_id=g.id
  WHERE a.id=$4 AND a.expires_at>clock_timestamp() AND g.session_id=$1 AND g.client_id=$2
- AND g.data->>'memberId'=$3 AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()`, sessionID, identity.ParseKey[identity.OIDCApplication](clientID), memberID, accessTokenID).Scan(&grantID)
+ AND g.member_id=$3 AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()`, sessionID, identity.ParseKey[identity.OIDCApplication](clientID), identity.ParseKey[identity.Member](memberID), accessTokenID).Scan(&grantID)
 	return grantID, err
 }
 

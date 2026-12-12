@@ -184,7 +184,7 @@ func (service *Service) openAccount(w http.ResponseWriter, r *http.Request, sess
 	// Reopening a pending flow preserves its cancel action and original destination.
 	var existing string
 	err = service.store.Database().QueryRow(r.Context(), `SELECT id FROM account_link_requests WHERE session_id=$1 AND expires_at>$2 AND state IN ('ready','pending','consumed')
-  AND data->>'kind'=$7 AND data->>'memberId'=$3 AND data->>'browserHash'=$4 AND COALESCE(data->>'clientId','')=$5 AND COALESCE(data->>'returnUri','')=$6 ORDER BY expires_at DESC LIMIT 1`, session.id, service.now(), member.ID, details.BrowserHash, details.ClientID, details.ReturnURI, kind).Scan(&existing)
+  AND data->>'kind'=$7 AND member_id=$3 AND data->>'browserHash'=$4 AND client_id IS NOT DISTINCT FROM $5 AND COALESCE(data->>'returnUri','')=$6 ORDER BY expires_at DESC LIMIT 1`, session.id, service.now(), identity.ParseKey[identity.Member](member.ID), details.BrowserHash, identity.OptionalKey[identity.OIDCApplication](details.ClientID), details.ReturnURI, kind).Scan(&existing)
 	if err == nil {
 		request, err = service.readAccount(r, "id", existing)
 	} else if errors.Is(err, pgx.ErrNoRows) {
@@ -259,7 +259,7 @@ func (service *Service) accountExternalPost(w http.ResponseWriter, r *http.Reque
 				return identity.ErrIneligible
 			}
 			// Only the most recently started attempt may finish for this Member/session.
-			if _, err := tx.Exec(r.Context(), "UPDATE account_link_requests SET state='canceled' WHERE session_id=$1 AND id<>$2 AND data->>'memberId'=$3 AND state IN ('ready','pending','consumed')", session.id, request.ID, member.ID); err != nil {
+			if _, err := tx.Exec(r.Context(), "UPDATE account_link_requests SET state='canceled' WHERE session_id=$1 AND id<>$2 AND member_id=$3 AND state IN ('ready','pending','consumed')", session.id, request.ID, identity.ParseKey[identity.Member](member.ID)); err != nil {
 				return err
 			}
 			result, err := tx.Exec(r.Context(), "UPDATE account_link_requests SET state='pending',state_hash=$2,data=$3 WHERE id=$1 AND state='ready' AND expires_at>$4", request.ID, config.SecretHash(state), data, service.now())

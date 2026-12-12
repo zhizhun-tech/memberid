@@ -103,7 +103,7 @@ func (service *Service) accountPhonePost(w http.ResponseWriter, r *http.Request,
 			if err != nil || current.id != request.SessionID || !service.freshAccountSession(current) {
 				return identity.ErrIneligible
 			}
-			if _, err := tx.Exec(r.Context(), "UPDATE account_link_requests SET state='canceled' WHERE session_id=$1 AND id<>$2 AND data->>'memberId'=$3 AND state IN ('ready','pending','consumed')", session.id, request.ID, member.ID); err != nil {
+			if _, err := tx.Exec(r.Context(), "UPDATE account_link_requests SET state='canceled' WHERE session_id=$1 AND id<>$2 AND member_id=$3 AND state IN ('ready','pending','consumed')", session.id, request.ID, identity.ParseKey[identity.Member](member.ID)); err != nil {
 				return err
 			}
 			result, err := tx.Exec(r.Context(), "UPDATE account_link_requests SET state='pending',data=$3 WHERE id=$1 AND state='ready' AND expires_at>$2", request.ID, service.now(), pendingData)

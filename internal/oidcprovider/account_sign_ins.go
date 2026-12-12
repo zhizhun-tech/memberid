@@ -32,16 +32,16 @@ type signInsView struct {
 // A factor-level or another Member's grant prevents account-wide revocation
 // of the underlying SSO session. Older sessions have no recorded origin. Once
 // their browser cookie expires, exclusively owned grants prove what remains.
-const memberCanEndSession = `(s.account_member_id=resource_uuid($1,'mbr') OR
+const memberCanEndSession = `(s.account_member_id=$1 OR
 	(s.account_member_id IS NULL AND s.expires_at<=$3 AND EXISTS
-	(SELECT 1 FROM oidc_grants g WHERE g.session_id=s.id AND g.data->>'memberId'=$1 AND g.data->>'organizationId'=$2)))
+	(SELECT 1 FROM oidc_grants g WHERE g.session_id=s.id AND g.member_id=$1 AND g.organization_id=$2)))
 	AND NOT EXISTS (SELECT 1 FROM oidc_grants g WHERE g.session_id=s.id
-	AND (g.data->>'memberId' IS DISTINCT FROM $1 OR g.data->>'organizationId' IS DISTINCT FROM $2))`
+	AND (g.member_id IS DISTINCT FROM $1 OR g.organization_id IS DISTINCT FROM $2))`
 
 func (service *Service) memberSignIns(r *http.Request, member identity.Member, current string) ([]memberSignIn, error) {
 	const query = `WITH owned AS (
-		SELECT id FROM authentication_sessions WHERE account_member_id=resource_uuid($1,'mbr')
-		UNION SELECT session_id FROM oidc_grants WHERE data->>'memberId'=$1 AND data->>'organizationId'=$2
+		SELECT id FROM authentication_sessions WHERE account_member_id=$1
+		UNION SELECT session_id FROM oidc_grants WHERE member_id=$1 AND organization_id=$2
 	)
 	SELECT s.id,(s.verification->>'authenticatedAt')::timestamptz,s.expires_at<=$3,
 		coalesce((` + memberCanEndSession + `),false),g.id,coalesce(c.display_name,nullif(g.data->>'clientName',''),resource_id(g.client_id,'app')),
@@ -52,13 +52,13 @@ func (service *Service) memberSignIns(r *http.Request, member identity.Member, c
             g.data#>>'{delegation,target,resourceUri}',' (',array_to_string(ARRAY(SELECT jsonb_array_elements_text(g.data#>'{delegation,targetScopes}')),', '),')') END)
            ELSE '' END
 	FROM owned JOIN authentication_sessions s ON s.id=owned.id
-	LEFT JOIN oidc_grants g ON g.session_id=s.id AND g.data->>'memberId'=$1 AND g.data->>'organizationId'=$2
+	LEFT JOIN oidc_grants g ON g.session_id=s.id AND g.member_id=$1 AND g.organization_id=$2
 		AND g.revoked_at IS NULL AND least(g.expires_at,g.absolute_expires_at)>$3
 		AND (s.expires_at>$3 OR EXISTS (SELECT 1 FROM oidc_refresh_tokens t WHERE t.grant_id=g.id AND t.consumed_at IS NULL))
 	LEFT JOIN oidc_clients c ON c.client_id=g.client_id
-	WHERE s.revoked_at IS NULL AND s.absolute_expires_at>$3 AND ((s.account_member_id=resource_uuid($1,'mbr') AND s.expires_at>$3) OR g.id IS NOT NULL)
+	WHERE s.revoked_at IS NULL AND s.absolute_expires_at>$3 AND ((s.account_member_id=$1 AND s.expires_at>$3) OR g.id IS NOT NULL)
 	ORDER BY (s.id=$4) DESC,2 DESC,s.id,6,g.id`
-	rows, err := service.store.Database().Query(r.Context(), query, member.ID, member.OrganizationID, service.now(), current)
+	rows, err := service.store.Database().Query(r.Context(), query, identity.ParseKey[identity.Member](member.ID), identity.ParseKey[identity.Organization](member.OrganizationID), service.now(), current)
 	if err != nil {
 		return nil, err
 	}
@@ -207,15 +207,15 @@ func (service *Service) revokeAccountSignIn(r *http.Request, member identity.Mem
 		if grantID != "" {
 			var data []byte
 			err := tx.QueryRow(ctx, `UPDATE oidc_grants SET revoked_at=$5 WHERE id=$1 AND session_id=$2
-				AND data->>'memberId'=$3 AND data->>'organizationId'=$4 AND revoked_at IS NULL RETURNING data`,
-				grantID, target, member.ID, member.OrganizationID, now).Scan(&data)
+				AND member_id=$3 AND organization_id=$4 AND revoked_at IS NULL RETURNING data`,
+				grantID, target, identity.ParseKey[identity.Member](member.ID), identity.ParseKey[identity.Organization](member.OrganizationID), now).Scan(&data)
 			if err == nil {
 				event = revokedGrantEvent(ctx, grantID, data, event.Actor, event.Trigger)
 			}
 			return err
 		}
 		tag, err := tx.Exec(ctx, `UPDATE authentication_sessions s SET revoked_at=$3
-			WHERE s.id=$4 AND s.revoked_at IS NULL AND (`+memberCanEndSession+`)`, member.ID, member.OrganizationID, now, target)
+			WHERE s.id=$4 AND s.revoked_at IS NULL AND (`+memberCanEndSession+`)`, identity.ParseKey[identity.Member](member.ID), identity.ParseKey[identity.Organization](member.OrganizationID), now, target)
 		if err != nil {
 			return err
 		}

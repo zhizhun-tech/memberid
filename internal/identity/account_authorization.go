@@ -30,7 +30,7 @@ func accountOrganization(ctx context.Context, db queryer, principal Principal) (
  AND EXISTS(SELECT 1 FROM authentication_sessions s WHERE s.id=$4
  AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()
  AND s.absolute_expires_at>clock_timestamp()
- AND s.verification->'factor'->>'id'=resource_id(f.id,'af'))`, principal.memberID, principal.factorID, principal.bindingID, principal.sessionID).Scan(ScanKey[Organization](&organizationID))
+ AND s.authentication_factor_id=f.id)`, principal.memberID, principal.factorID, principal.bindingID, principal.sessionID).Scan(ScanKey[Organization](&organizationID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrForbidden
 	}
@@ -61,8 +61,8 @@ func (store *Store) OtherAccountSessionMembers(ctx context.Context, principal Pr
 			SELECT 1 FROM authentication_sessions s JOIN oidc_grants g ON g.session_id=s.id
 			WHERE s.id=$3 AND s.account_member_id=$2 AND s.revoked_at IS NULL
 			AND least(s.expires_at,s.absolute_expires_at)>clock_timestamp()
-			AND g.data->>'memberId'=resource_id(m.id,'mbr') AND g.data->>'organizationId'=resource_id(o.id,'org')
-			AND g.data->>'bindingId'=b.id::text)
+			AND g.member_id=m.id AND g.organization_id=o.id
+			AND g.binding_id=b.id)
 		ORDER BY o.name,m.display_name,m.id`, principal.factorID, principal.memberID, principal.sessionID)
 	if err != nil {
 		return nil, err

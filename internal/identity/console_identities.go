@@ -21,8 +21,8 @@ func (service *ManagementService) consolePhoneSource(ctx context.Context, princi
 	if _, err = service.store.managementReadActor(ctx, principal); err != nil {
 		return
 	}
-	err = service.store.pool.QueryRow(ctx, `SELECT data->>'factorId',session_id FROM oidc_grants
- WHERE id=$1 AND data->>'factorType'='phone'`, principal.grantID).Scan(&factorID, &sessionID)
+	err = service.store.pool.QueryRow(ctx, `SELECT authentication_factor_id,session_id FROM oidc_grants
+ WHERE id=$1 AND data->>'factorType'='phone'`, principal.grantID).Scan(ScanKey[Factor](&factorID), &sessionID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = nil
 	}
@@ -93,7 +93,7 @@ func (service *ManagementService) CheckConsoleIdentity(ctx context.Context, prin
 		return err
 	}
 	err = service.store.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM oidc_grants
- WHERE id=$1 AND session_id=$2 AND data->>'factorId'=$3)`, grantID, sessionID, factorID).Scan(&allowed)
+ WHERE id=$1 AND session_id=$2 AND authentication_factor_id=$3)`, grantID, sessionID, ParseKey[Factor](factorID)).Scan(&allowed)
 	if err != nil {
 		return err
 	}

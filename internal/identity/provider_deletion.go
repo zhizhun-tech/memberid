@@ -110,11 +110,11 @@ func (service *ManagementService) DeleteProvider(ctx context.Context, principal 
 		// Code exchange takes a shared organization lock. Revoke sessions before
 		// their grants so an in-flight refresh cannot leave a usable successor.
 		if _, err := tx.Exec(ctx, `UPDATE authentication_sessions s SET revoked_at=now() FROM authentication_factors f
-			WHERE s.revoked_at IS NULL AND s.verification->'factor'->>'id'=resource_id(f.id,'af') AND f.type=$1 AND f.provider_id=$2`, kind, id); err != nil {
+			WHERE s.revoked_at IS NULL AND s.authentication_factor_id=f.id AND f.type=$1 AND f.provider_id=$2`, kind, id); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE oidc_grants g SET revoked_at=now() FROM authentication_factors f
-			WHERE g.revoked_at IS NULL AND g.data->>'factorId'=resource_id(f.id,'af') AND f.type=$1 AND f.provider_id=$2`, kind, id); err != nil {
+			WHERE g.revoked_at IS NULL AND g.authentication_factor_id=f.id AND f.type=$1 AND f.provider_id=$2`, kind, id); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE member_auth_factor_bindings b SET status='revoked',revoked_at=coalesce(b.revoked_at,now()),source_deleted=true

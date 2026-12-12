@@ -634,7 +634,7 @@ func (s *storage) RevokeToken(ctx context.Context, id, subject, clientID string)
 	event := authevent.Event{Type: "grant.revoke", Trigger: "clientRevocation", ClientID: clientID, RequestID: authevent.FromContext(ctx).RequestID, Actor: authevent.Actor{Kind: "client", ID: clientID}}
 	var grantID string
 	var data []byte
-	err = s.service.store.Database().QueryRow(ctx, "UPDATE oidc_grants SET revoked_at=$3 WHERE revoked_at IS NULL AND client_id=$1 AND COALESCE(NULLIF(data->>'memberId',''),data->>'factorId')=$4 AND id IN (SELECT grant_id FROM oidc_access_tokens WHERE id=$2 UNION SELECT grant_id FROM oidc_refresh_tokens WHERE id=$2) RETURNING id,data", identity.ParseKey[identity.OIDCApplication](clientID), id, s.service.now(), subject).Scan(&grantID, &data)
+	err = s.service.store.Database().QueryRow(ctx, "UPDATE oidc_grants SET revoked_at=$3 WHERE revoked_at IS NULL AND client_id=$1 AND CASE WHEN member_id IS NULL THEN resource_id(authentication_factor_id,'af') ELSE resource_id(member_id,'mbr') END=$4 AND id IN (SELECT grant_id FROM oidc_access_tokens WHERE id=$2 UNION SELECT grant_id FROM oidc_refresh_tokens WHERE id=$2) RETURNING id,data", identity.ParseKey[identity.OIDCApplication](clientID), id, s.service.now(), subject).Scan(&grantID, &data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

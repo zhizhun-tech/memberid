@@ -236,7 +236,7 @@ func (p *apiPolicy) decide(ctx context.Context, tx pgx.Tx, principal Principal, 
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND revoked_at IS NULL
- AND (data->'apiAccess') ? $2 AND ($3 OR data->>'organizationId'=$4)`, keyOf[OIDCApplication](p.ClientID), p.ResourceID, next.Authority != "consumer", p.OrganizationID); err != nil {
+ AND (data->'apiAccess') ? $2 AND ($3 OR organization_id=$4)`, keyOf[OIDCApplication](p.ClientID), p.ResourceID, next.Authority != "consumer", ParseKey[Organization](p.OrganizationID)); err != nil {
 		return err
 	}
 	action := "oauth.access.approve"
