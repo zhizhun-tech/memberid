@@ -2,13 +2,21 @@
 
 MemberID hosts self-service pages for linking a freshly verified phone, DingTalk, or Feishu identity to an existing Member. It uses MemberID's own browser session and current binding eligibility. It needs no application-specific roles, management API credential, or special identity-evidence scope. This is account functionality, not an alternative login, token, or refresh protocol.
 
+## Sign out of one browser sign-in
+
+Open `/login` and choose **Sign out** next to the verified account and time. This view covers live sign-ins held in this browser. The confirmation lists affected Member choices, alternative verifications and active MemberID grants grouped by application and Member. Application policies determine which alternatives are usable. An organization-specific chooser shows the effects for that organization and links to the full browser view.
+
+Confirming ends the selected sign-in and all of its MemberID grants, including grants for other organizations or a phone-only identity. It also covers grants added between review and confirmation. MemberID queues back-channel logout where configured. Online checks and refresh reject the revoked grants. Applications can retain their own sessions and offline token validators can accept previously issued tokens until expiry.
+
+Other sign-ins, including ones on other devices, keep their original lifetimes. The credential stays linked and the upstream provider keeps its own session. After sign-out, the chooser recalculates which methods can still represent each Member. A pending authorization tied to the ended sign-in cannot switch to another method.
+
 ## My sign-ins
 
 Open **My sign-ins** on the personal account page to see this Member’s app grants grouped by sign-in time. The page marks the current browser. An expired browser sign-in stays visible while one of its grants has an unused refresh token within its renewal period.
 
 The page and its action receipts identify the organization and Member by name and ID. A receipt says whether this browser stayed signed in. Other Members are named only when the caller holds the original live browser session, that session actually granted access for those Members, and their original bindings are still eligible. Remote sessions do not disclose other identities or applications.
 
-Managing sign-ins requires a fresh authentication within five minutes for this Member in their organization. **End this sign-in** ends the selected browser session and all its OIDC grants atomically. **Revoke this app grant** stops renewal for one grant. Other devices keep their own sessions. Ending the session queues [back-channel logout](oidc.md#back-channel-logout) for participating apps. Apps manage their local sessions, and services validating issued access tokens offline may accept them until expiry.
+Managing this Member’s sign-ins through **My sign-ins** requires a fresh authentication within five minutes for this Member in their organization. **End this sign-in** ends the selected browser session and all its OIDC grants atomically. **Revoke this app grant** stops renewal for one grant. Other devices keep their own sessions. Ending the session queues [back-channel logout](oidc.md#back-channel-logout) for participating apps. Apps manage their local sessions, and services validating issued access tokens offline may accept them until expiry.
 
 One SSO session can hold grants for independent Members or a factor-only application. In those cases the page shows only the selected Member’s grants and offers individual revocation. Schema 41 and earlier did not record the originating Member. After upgrading, authenticate again to use this view. Historical grants remain individually manageable; an expired historical session can also be ended when all its grants belong to this Member. Existing sessions with no recorded Member or Member grant cannot be attributed to an account.
 

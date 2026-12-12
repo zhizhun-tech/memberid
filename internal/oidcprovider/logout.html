@@ -6,15 +6,33 @@
 <style nonce="{{.Nonce}}">
 :root{font-family:system-ui,sans-serif;color:#172a34;background:#f3f6f7;color-scheme:light}
 *{box-sizing:border-box}body{margin:0;padding:2rem 1rem}main{max-width:30rem;margin:auto;background:white;border:1px solid #d8e2e6;border-radius:1rem;padding:1.5rem}h1{margin:0 0 .5rem;font-size:1.6rem}p{line-height:1.5}button{font:inherit;min-height:2.75rem;border:1px solid #17566b;border-radius:.4rem;padding:.5rem .7rem;width:100%;background:#17566b;color:white;cursor:pointer;margin:.6rem 0}.secondary{background:white;color:#17566b}
+main{overflow-wrap:anywhere}h2{font-size:1rem;margin:1.25rem 0 .5rem}ul{padding-left:1.25rem}li{margin-bottom:.65rem}small{display:block;color:#425865;line-height:1.5}a{color:#17566b}
 {{if .Footer}}{{template "footer-style"}}{{end}}</style>
 </head>
 <body><main>
 {{if .Request}}
-<h1>Sign out of MemberID?</h1>
-<p>This ends the MemberID session in this browser and its application grants. Other applications may keep their own signed-in sessions.</p>
+{{with .Impact}}
+<h1>End this sign-in?</h1>
+<p><strong>{{.Method}}{{if .Account}} · <bdi>{{.Account}}</bdi>{{end}}</strong>
+<small>This browser · {{.Time}}</small></p>
+<h2>Member choices using this sign-in</h2>
+<ul>{{range .Members}}<li><bdi>{{.Name}}</bdi>
+{{if .Alternatives}}<small>Also verified here: {{.Alternatives}}. Each application decides which methods it accepts.</small>
+{{else}}<small>No other verified sign-in for this Member in this browser.</small>{{end}}</li>
+{{else}}<li>No current Member choices{{if .Scoped}} in this organization{{end}}.</li>{{end}}</ul>
+<h2>MemberID grants to revoke</h2>
+<ul>{{range .Grants}}<li><bdi>{{.App}}</bdi> × {{.Count}}<small>{{.ClientID}}{{if .Member}} · <bdi>{{.Member}}</bdi>{{end}}</small></li>
+{{else}}<li>No active grants{{if .Scoped}} in this organization{{end}}.</li>{{end}}</ul>
+{{if .Scoped}}<p>Only this organization is shown. Signing out affects this sign-in everywhere it was used. <a href="/login" target="_blank" rel="noopener">Review all organizations</a></p>{{end}}
+<p>All grants from this sign-in will end, including any added before you confirm. Apps may keep their own sessions. Offline validation may accept issued tokens until expiry.</p>
+<p>Your linked credentials, upstream provider session and other sign-ins on this or another device stay in place.</p>
+{{else}}
+<h1>No current sign-in</h1>
+<p><a href="/login">View sign-ins in this browser</a></p>
+{{end}}
 <form method="post" action="/logout/confirm">
 <input type="hidden" name="request" value="{{.Request}}">
-<button name="action" value="confirm">Sign out</button>
+<button name="action" value="confirm">{{if .Impact}}Sign out{{else}}Continue{{end}}</button>
 <button name="action" value="cancel" class="secondary">Stay signed in</button>
 </form>
 {{else}}

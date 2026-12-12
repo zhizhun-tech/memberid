@@ -137,7 +137,7 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		for _, s := range sessions {
-			options = append(options, signInOption{session: s})
+			options = append(options, signInOption{session: s, key: s.choiceKey(request.CSRF, "")})
 		}
 	}
 	groups := map[string]int{}

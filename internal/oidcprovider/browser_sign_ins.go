@@ -110,6 +110,10 @@ type signInOption struct {
 	key     string
 }
 
+func (s browserSignIn) choiceKey(csrf, memberID string) string {
+	return config.SecretHash(csrf + ":" + s.id + ":" + memberID)
+}
+
 func (service *Service) signInOptions(r *http.Request, request *authorizationRequest, client loginPolicy) ([]signInOption, error) {
 	if request.Fresh || request.externalPending() || request.phonePending() || slices.Contains(request.prompts(), "login") {
 		return nil, nil
@@ -138,7 +142,7 @@ func (service *Service) signInOptions(r *http.Request, request *authorizationReq
 				continue
 			}
 			// This selector has no authority outside this browser and transaction.
-			key := config.SecretHash(request.CSRF + ":" + s.id + ":" + m.ID)
+			key := s.choiceKey(request.CSRF, m.ID)
 			options = append(options, signInOption{s, m, key})
 		}
 	}
@@ -146,7 +150,8 @@ func (service *Service) signInOptions(r *http.Request, request *authorizationReq
 }
 
 func (service *Service) chooseSignIn(w http.ResponseWriter, r *http.Request, request *authorizationRequest, client loginPolicy) {
-	if request.SessionID != "" || request.Verification != nil || len(r.PostForm["choice"]) != 1 {
+	review := r.PostForm.Has("signOut")
+	if request.SessionID != "" || request.Verification != nil || review == r.PostForm.Has("choice") {
 		http.Error(w, "Invalid sign-in selection", http.StatusBadRequest)
 		return
 	}
@@ -156,6 +161,13 @@ func (service *Service) chooseSignIn(w http.ResponseWriter, r *http.Request, req
 		return
 	}
 	for _, option := range options {
+		if review {
+			if sameSecret(option.key, r.PostForm.Get("signOut")) {
+				service.reviewLogout(w, r, option.session, requestLoginURL(request), true, loginOrganizationID(request, client))
+				return
+			}
+			continue
+		}
 		if !sameSecret(option.key, r.PostForm.Get("choice")) {
 			continue
 		}
