@@ -121,7 +121,7 @@ func (g *grant) approvedAPI(ctx context.Context, db databaseReader, org, id stri
 		return identity.ApprovedAPI{}, identity.ErrIneligible
 	}
 	for _, scope := range g.Scopes {
-		if prefix, ok := apiScope(scope); ok && prefix == id && !hasAPIScope(api.Resource, scope) {
+		if prefix, ok := apiScope(scope); !g.Delegated && ok && prefix == id && !hasAPIScope(api.Resource, scope) {
 			return identity.ApprovedAPI{}, identity.ErrIneligible
 		}
 	}
@@ -150,11 +150,19 @@ func (g *grant) lockAPIs(ctx context.Context, tx pgx.Tx) error {
 	for id := range g.APIAccess {
 		ids = append(ids, id)
 	}
+	if g.Delegation != nil {
+		ids = append(ids, g.Delegation.TargetID)
+	}
 	_, err := tx.Exec(ctx, "SELECT id FROM oauth_api_resources WHERE id IN (SELECT resource_uuid(value,'api') FROM unnest($1::text[]) AS value) ORDER BY id FOR SHARE", ids)
 	return err
 }
 
 func (g *grant) checkAPIs(ctx context.Context, db databaseReader) error {
+	if g.Delegation != nil {
+		if err := g.checkDelegation(ctx, db, g.OrganizationID); err != nil {
+			return grantEligibilityError(err)
+		}
+	}
 	for id, b := range g.APIAccess {
 		if b.Consumer == "" || g.OrganizationID == "" || b.OrganizationID != g.OrganizationID {
 			return oidc.ErrInvalidGrant()
@@ -190,6 +198,16 @@ func (g *grant) apiConsent(ctx context.Context, db databaseReader, org string) (
 			if slices.Contains(g.Scopes, token) {
 				descriptions = append(descriptions, token+" — "+scope.Description)
 			}
+		}
+	}
+	if d := g.Delegation; d != nil {
+		if err := g.checkDelegation(ctx, db, org); err != nil {
+			return nil, false, err
+		}
+		preauthorized = false
+		descriptions = append(descriptions, "Allow "+d.Source.DisplayName+" ("+d.Source.ResourceURI+") to act on your behalf at "+d.Target.DisplayName+" ("+d.Target.ResourceURI+", owner "+d.Target.OwnerOrganizationID+") using "+d.Source.ScopeToken(d.SourceScope))
+		for _, scope := range d.Target.Scopes {
+			descriptions = append(descriptions, "Delegated permission "+d.Target.ScopeToken(scope.Name)+" — "+scope.Description)
 		}
 	}
 	if slices.Contains(g.Scopes, "offline_access") {

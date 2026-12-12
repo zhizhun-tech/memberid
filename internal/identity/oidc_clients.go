@@ -108,6 +108,7 @@ func LockOIDCClient(ctx context.Context, tx pgx.Tx, id string) (OIDCClientRegist
 }
 
 type OIDCClientCapabilities struct {
+	Delegation        bool
 	ClientCredentials bool
 	ActiveClients     int
 	ManagementAccess  bool
@@ -120,8 +121,12 @@ func (store *Store) OIDCClientCapabilities(ctx context.Context) (OIDCClientCapab
 	var capabilities OIDCClientCapabilities
 	err := store.pool.QueryRow(ctx, `SELECT count(*),COALESCE(bool_or(registration @> '{"clientCredentials":true}'),false),COALESCE(bool_or(system AND registration @> '{"managementAccess":true}'),false),COALESCE(bool_or(system AND registration @> '{"managementCli":true}'),false),COALESCE(bool_or(registration->>'refresh'='true'),false),
  COALESCE(array_agg(DISTINCT registration->>'evidenceScope' ORDER BY registration->>'evidenceScope')
- FILTER (WHERE registration->>'evidenceScope' IS NOT NULL),'{}')
- FROM oidc_clients WHERE enabled`).Scan(&capabilities.ActiveClients, &capabilities.ClientCredentials, &capabilities.ManagementAccess, &capabilities.ManagementCLI, &capabilities.Refresh, &capabilities.EvidenceScopes)
+ FILTER (WHERE registration->>'evidenceScope' IS NOT NULL),'{}'),
+ EXISTS(SELECT 1 FROM oauth_api_delegations d
+ JOIN oidc_clients c ON c.client_id=d.client_id JOIN oauth_api_resources s ON s.id=d.source_id JOIN oauth_api_resources t ON t.id=d.target_id
+ WHERE NOT d.withdrawn AND c.enabled AND s.enabled AND t.enabled AND d.secret_sha256 IS NOT NULL
+ AND d.approved_by @> ARRAY[d.organization_id,c.owner_organization_id,s.owner_organization_id,t.owner_organization_id])
+ FROM oidc_clients WHERE enabled`).Scan(&capabilities.ActiveClients, &capabilities.ClientCredentials, &capabilities.ManagementAccess, &capabilities.ManagementCLI, &capabilities.Refresh, &capabilities.EvidenceScopes, &capabilities.Delegation)
 	return capabilities, err
 }
 

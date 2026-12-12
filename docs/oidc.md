@@ -25,7 +25,7 @@ Authorization uses `response_type=code`, mandatory PKCE `S256`, and the `openid`
 
 Authorization responses support `query` (the default) and `fragment`, as advertised in Discovery. `form_post` and other response modes are not enabled and receive `invalid_request` before login. Clients must select one of the advertised modes; successful responses and interaction errors use that selected mode.
 
-Clients explicitly registered with `refresh=true` can request `offline_access` and use rotating Refresh Tokens at the standard token endpoint. Other clients cannot obtain or use refresh grants. Discovery advertises refresh only when at least one registered client enables it. There is no private renewal endpoint. Implicit flow, password grants, token exchange, dynamic registration, request objects, device flow, and iframe session checks are not enabled.
+Clients explicitly registered with `refresh=true` can request `offline_access` and use rotating Refresh Tokens at the standard token endpoint. Other clients cannot obtain or use refresh grants. Discovery advertises refresh only when at least one registered client enables it. There is no private renewal endpoint. See [constrained service delegation](#constrained-service-delegation) for Token Exchange. Implicit flow, password grants, dynamic registration, request objects, device flow, and iframe session checks are not enabled.
 
 Malformed requests at the token, introspection, and revocation endpoints return HTTP 400 with the OAuth `invalid_request` JSON error, including repeated parameters, invalid form encoding, and requests exceeding the configured size limit. These responses retain the endpoint's no-store cache policy.
 
@@ -244,13 +244,51 @@ The [verification implementation](../internal/oidcprovider/api_jwt.go) and [roll
 
 For a current decision, send an [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662.html#section-2) request to the discovered `introspection_endpoint` over authenticated TLS. Use HTTP Basic with a [verifier ID and secret](management-api.md#resource-verifiers) and a form body containing `token`. The optional `token_type_hint` grants no authority. Keep headers, bodies and raw tokens out of logs, traces and diagnostics. Do not send credentials in the URL or from a browser.
 
-A valid verifier receives `{"active":false}` for any unknown, expired, revoked or unrelated token, including an ID Token, Refresh Token, UserInfo token or a token for another API or organization. Bad verifier credentials return HTTP 401. A positive response includes only `active`, `iss`, `sub`, `org_id`, `client_id`, `aud` (a single-element array), `scope` (space separated) and `exp` (Unix seconds). Check all bindings and required scopes for the operation. Apply local business authorization to the Member.
+A valid verifier receives `{"active":false}` for any unknown, expired, revoked or unrelated token, including an ID Token, Refresh Token, UserInfo token or a token for another API or organization. Bad verifier credentials return HTTP 401. For ordinary access tokens, a positive response includes only `active`, `iss`, `sub`, `org_id`, `client_id`, `aud` (a single-element array), `scope` (space separated) and `exp` (Unix seconds). Check all bindings and required scopes for the operation. Apply local business authorization to the Member.
 
 MemberID verifies the signed API token, live access record, session, grant, identity eligibility and current organization and client approvals. A verifier never grants the right to obtain or revoke tokens. The online profile has a **zero-second cache window**. Require a fresh positive response for every protected request. Deny access on timeouts, an unavailable endpoint, authentication failure, malformed responses or any other uncertainty. Do not silently fall back to offline validation.
 
 ### Migration from generic JWTs
 
 Before switching issuers to this format, prepare registered API verifiers for the new profile. For a strict cutover, pause issuance for the affected recipients and let outstanding generic access tokens expire. Switch all serving instances and verifiers together, then obtain fresh tokens with the normal grant. Reject generic `JWT` headers at those APIs after cutover, even when `tokenUse` matches. A client passing a bearer credential through unchanged needs no new request parameter. A client validating `at_hash` uses the final serialized access token.
+
+## Constrained service delegation
+
+When a Member uses an application to export a report, the reporting API may need a limited read from a separate details API. A [delegation policy](management-api.md#api-delegations) authorizes that path. The app cannot request a details token with the report authorization. An independently approved direct grant remains separate.
+
+1. Complete [API access approval](management-api.md#api-access-decisions) for the application, reporting API and consuming organization. Obtain a delegation ID for one approved input permission and a set of target permissions. Give only the reporting service the dedicated actor client ID and secret.
+2. Start a normal code flow with PKCE. Send `memberid_delegation=<policy-id>`, the consuming `memberid_organization` (or a fixed organization registration), the reporting API's `resource` and its qualified input permission alongside `openid`. Request one policy per authorization. The Member must approve the displayed source, destination and mapping even if direct online access is preauthorized. Silent login cannot supply that consent. Offline access still requires separate consent. Omitting the policy creates no delegation authority, even after a later approval.
+3. Obtain an ordinary access token for the reporting API. The service validates the caller as usual. When it needs the details API, it authenticates separately to the discovered `token_endpoint` using `client_secret_basic` and the actor credential. Use a form-encoded HTTPS POST. The following fields are shown decoded.
+
+| Field | Required value |
+| --- | --- |
+| `grant_type` | `urn:ietf:params:oauth:grant-type:token-exchange` |
+| `subject_token` | The current signed Member access token for the reporting API, with the mapped input scope and original consent |
+| `subject_token_type` | `urn:ietf:params:oauth:token-type:access_token` |
+| `resource` | Exactly one target registration URI |
+| `scope` | Nonempty space-separated subset of the approved target's qualified permissions |
+| `requested_token_type` | Optional, only `urn:ietf:params:oauth:token-type:access_token` |
+
+This [RFC 8693 profile](https://www.rfc-editor.org/rfc/rfc8693.html#section-2) binds the actor through client authentication. It rejects `actor_token`, `audience`, other token types, multiple targets and extra fields. Discovery includes the exchange grant when a fully approved route with enabled registrations is configured. Discovery conveys no current authority. Every exchange checks the authenticated route, current policies, subject token and source grant. Invalid actor credentials return `invalid_client`, unacceptable subject tokens or parameters return `invalid_request`, and target and scope mismatches return `invalid_target` and `invalid_scope`.
+
+Success returns `access_token`, `issued_token_type` equal to the access-token URN, `token_type=Bearer`, `expires_in` and `scope`. The signed API JWT lasts at most two minutes, capped by the source token, grant and absolute session deadlines. The service receives no ID Token or Refresh Token. A valid input can support several calls, each with a fresh identifier. Delegation depth is one. An exchanged token cannot serve as input. A refreshed source token missing the required permission is ineligible.
+
+### Checking a delegated call
+
+Apply the [API verification steps](#resource-server-checks) first. Reject delegated calls unless the receiving operation allows this exact actor and mapping. For example, after signature and time validation, check all of the following against trusted configuration.
+
+```text
+aud == [details_uri] and org_id == expected_organization
+client_id == configured_actor_client_id
+original_client_id == approved_application
+act.iss == trusted_issuer and act.sub == reporting_resource_id
+act has no nested act
+scope contains the required qualified read permission and no unapproved permission
+```
+
+`sub` remains the Member. `client_id` identifies the authenticated exchange client. `original_client_id` references the initiating application. The [current actor](https://www.rfc-editor.org/rfc/rfc8693.html#section-4.1) identifies the source API. Historical actors confer no permission. The details API enforces the Member's access to individual rows. Never forward the original token to that API. The target's own [online verifier](#resource-server-introspection) can check this access and receives `act` and `original_client_id` in addition to the ordinary fields. The original client cannot introspect an exchanged credential as its own.
+
+Revoking the original grant or session invalidates delegated access online. Withdrawal invalidates pending use and renewal of the affected grant. Changes to required approvals, registrations or organization eligibility also prevent further use. Offline verification can continue until expiry. Use the delegated `jti` to [correlate issuance](authentication-events.md) without retaining credentials.
 
 ## Token validation and eligibility
 

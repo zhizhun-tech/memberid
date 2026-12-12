@@ -35,6 +35,7 @@ func managementPermissions(actor ManagementActor) []authorization.Permission {
 		permission(providerTypeResource.pattern(organizationID, "?"), actionCreate),
 		permission(providerResource.pattern(organizationID, "?", "?"), actionUpdate, actionStatusUpdate, "credential.check", actionDelete),
 		permission(apiAccessResource.pattern(organizationID, "?", "?"), actionGet, actionUpdate),
+		permission(apiDelegations.pattern(organizationID), actionCreate, actionGet, actionUpdate),
 		permission(apiVerifiers.pattern(organizationID, "?"), actionList, actionUpdate),
 		permission(apiResourceCollection.pattern(organizationID), actionCreate, actionList),
 		permission(apiResource.pattern(organizationID, "?"), actionGet, actionUpdate, actionStatusUpdate),

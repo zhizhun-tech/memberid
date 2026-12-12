@@ -92,7 +92,16 @@ func (a *accessFixture) register(owner, uri string) identity.APIResource {
 
 func (a *accessFixture) apiCode(m identity.Member, scopes string, targets ...string) (string, string) {
 	a.t.Helper()
-	r, verifier := a.authorization(exampleClientID, "openid offline_access "+scopes, url.Values{"resource": targets, "memberid_organization": {m.OrganizationID}})
+	return a.apiCodeWithPolicy(m, scopes, targets, "", nil)
+}
+
+func (a *accessFixture) apiCodeWithPolicy(m identity.Member, scopes string, targets []string, policy string, details []string) (string, string) {
+	a.t.Helper()
+	params := url.Values{"resource": targets, "memberid_organization": {m.OrganizationID}}
+	if policy != "" {
+		params.Set("memberid_delegation", policy)
+	}
+	r, verifier := a.authorization(exampleClientID, "openid offline_access "+scopes, params)
 	a.status(r, 302)
 	page := a.call(a.browser, "GET", r.header.Get("Location"), nil, nil)
 	if page.status == 303 {
@@ -102,6 +111,11 @@ func (a *accessFixture) apiCode(m identity.Member, scopes string, targets ...str
 	page = a.selectOrganization(page, m.OrganizationID)
 	if !strings.Contains(page.body, `name="member"`) {
 		page = a.verifyPhone(page)
+	}
+	for _, detail := range details {
+		if !strings.Contains(page.body, detail) {
+			a.t.Fatal("delegation missing from consent", detail)
+		}
 	}
 	for _, item := range append(append([]string{exampleClientID, "Read totals", "offline access", `value="yes" required`}, targets...), strings.Fields(scopes)...) {
 		if !strings.Contains(page.body, item) {

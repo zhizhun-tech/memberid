@@ -14,6 +14,8 @@ export type AuthenticationEvent = {
   bindingId?: string
   sessionId?: string
   grantId?: string
+  delegationId?: string
+  targetResourceId?: string
   providerId?: string
   requestId?: string
   interactionId?: string
@@ -27,6 +29,7 @@ export const eventTypes: Record<string, string> = {
   "sms.send": "短信发送",
   "authentication.verify": "认证验证",
   "oidc.grant.issue": "授权发放",
+  "oidc.token.exchange": "代查令牌签发",
   "saml.request": "SAML 登录请求",
   "saml.assertion.issue": "SAML 断言签发",
   "saml.request.reuse": "SAML 请求重复使用",

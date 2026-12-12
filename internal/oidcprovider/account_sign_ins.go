@@ -47,7 +47,10 @@ func (service *Service) memberSignIns(r *http.Request, member identity.Member, c
 		coalesce((` + memberCanEndSession + `),false),g.id,coalesce(c.display_name,nullif(g.data->>'clientName',''),resource_id(g.client_id,'app')),
         CASE WHEN g.data ? 'apiAccess' THEN concat(resource_id(g.client_id,'app'), ' | ',
            array_to_string(ARRAY(SELECT jsonb_array_elements_text(g.data->'audience')), ', '), ' | ',
-           array_to_string(ARRAY(SELECT jsonb_array_elements_text(g.data->'scopes')), ' ')) ELSE '' END
+           array_to_string(ARRAY(SELECT jsonb_array_elements_text(g.data->'scopes')), ' '),
+           CASE WHEN g.data ? 'delegation' THEN concat(' | ',g.data#>>'{delegation,source,resourceUri}',' acting on your behalf at ',
+            g.data#>>'{delegation,target,resourceUri}',' (',array_to_string(ARRAY(SELECT jsonb_array_elements_text(g.data#>'{delegation,targetScopes}')),', '),')') END)
+           ELSE '' END
 	FROM owned JOIN authentication_sessions s ON s.id=owned.id
 	LEFT JOIN oidc_grants g ON g.session_id=s.id AND g.data->>'memberId'=$1 AND g.data->>'organizationId'=$2
 		AND g.revoked_at IS NULL AND least(g.expires_at,g.absolute_expires_at)>$3

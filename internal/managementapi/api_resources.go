@@ -9,6 +9,39 @@ import (
 )
 
 func (s *operations) registerAPIResourceRoutes(issuer string) {
+	const proposals = "/api/organizations/{organizationId}/api-delegations"
+	const delegation = proposals + "/{delegationId}"
+	s.routes.HandleFunc("POST "+proposals, func(w http.ResponseWriter, r *http.Request) {
+		var input identity.DelegationInput
+		if !management.DecodeRequest(w, r, &input) {
+			return
+		}
+		out, err := s.management.ProposeDelegation(r.Context(), s.principal(r), r.PathValue("organizationId"), input)
+		Respond(w, out, err)
+	})
+	s.routes.HandleFunc("GET "+delegation, func(w http.ResponseWriter, r *http.Request) {
+		out, err := s.management.APIDelegation(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("delegationId"))
+		Respond(w, out, err)
+	})
+	s.routes.HandleFunc("PUT "+delegation, func(w http.ResponseWriter, r *http.Request) {
+		var input identity.DelegationDecision
+		if !management.DecodeRequest(w, r, &input) {
+			return
+		}
+		org := r.PathValue("organizationId")
+		secret := config.RandomSecret()
+		out, err := s.management.DecideDelegation(r.Context(), s.principal(r), org, r.PathValue("delegationId"), input, config.SecretHash(secret))
+		w.Header().Set("Cache-Control", "no-store")
+		if err == nil && input.Operation == "approve" && org == out.Source.OwnerOrganizationID {
+			Respond(w, struct {
+				identity.APIDelegation
+				ActorClientID string `json:"actorClientId"`
+				Secret        string `json:"secret"`
+			}{out, out.ActorClientID(), secret}, nil)
+			return
+		}
+		Respond(w, out, err)
+	})
 	const access = "/api/organizations/{organizationId}/api-access/{clientId}/{resourceId}"
 	s.routes.HandleFunc("GET "+access, func(w http.ResponseWriter, r *http.Request) {
 		review, err := s.management.APIAccess(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.PathValue("resourceId"))

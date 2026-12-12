@@ -196,6 +196,21 @@ ALTER TABLE console_sessions
 ALTER TABLE installation_identities
     ALTER COLUMN root_member_id TYPE uuid USING pg_temp.require_key(root_member_id,'mbr');
 
+CREATE TABLE oauth_api_delegations (
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    organization_id uuid NOT NULL REFERENCES organizations(id),
+    client_id uuid NOT NULL REFERENCES oidc_clients(client_id),
+    source_id uuid NOT NULL REFERENCES oauth_api_resources(id),
+    source_scope text NOT NULL,
+    target_id uuid NOT NULL REFERENCES oauth_api_resources(id) CHECK (target_id <> source_id),
+    target_scopes text[] NOT NULL CHECK (cardinality(target_scopes) BETWEEN 1 AND 64),
+    reviewed text NOT NULL,
+    revision bigint NOT NULL DEFAULT 1,
+    approved_by uuid[] NOT NULL DEFAULT '{}',
+    secret_sha256 text,
+    withdrawn boolean NOT NULL DEFAULT false
+);
+
 CREATE TABLE oauth_api_verifiers (
     resource_id uuid NOT NULL REFERENCES oauth_api_resources(id),
     organization_id uuid NOT NULL REFERENCES organizations(id),

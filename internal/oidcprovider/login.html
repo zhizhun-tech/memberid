@@ -184,7 +184,7 @@ username.form.addEventListener("submit", completeUsername);
 {{end}}
 {{end}}
 </select>
-{{if and (not .Direct) (or .ConsentRequired (not .Request.APIAccess))}}<label class="consent"><input name="consent" type="checkbox" value="yes" {{if .ConsentRequired}}required{{else}}checked{{end}}>{{if .Request.APIAccess}}Allow this application to use the listed API permissions and receive the shared data.{{else}}Allow this application to receive the requested identity information.{{end}}</label>{{end}}
+{{if and (not .Direct) (or .ConsentRequired (not .Request.APIAccess))}}<label class="consent"><input name="consent" type="checkbox" value="yes" {{if .ConsentRequired}}required{{else}}checked{{end}}>{{if .Request.Delegation}}Allow the listed application access and let {{.Request.Delegation.Source.DisplayName}} act on my behalf at {{.Request.Delegation.Target.DisplayName}} for the listed permissions.{{else if .Request.APIAccess}}Allow this application to use the listed API permissions and receive the shared data.{{else}}Allow this application to receive the requested identity information.{{end}}</label>{{end}}
 {{if .Request.APIRequiresOfflineConsent}}<label class="consent"><input name="offlineConsent" type="checkbox" value="yes" required>Allow this application to renew access while I am away.</label>{{end}}
 <button name="action" value="continue">{{if .Direct}}Continue to account{{else}}Continue to application{{end}}</button>
 </form>

@@ -225,6 +225,8 @@ function EventDetail({
     memberId: "目标成员 ID",
     clientId: "客户端 ID",
     factorId: "认证因子 ID",
+    delegationId: "委托 ID",
+    targetResourceId: "目标资源 ID",
     bindingId: "绑定 ID",
     sessionId: "会话 ID",
     grantId: "授权 ID",

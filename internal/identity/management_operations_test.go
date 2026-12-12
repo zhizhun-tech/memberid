@@ -30,6 +30,7 @@ func TestManagementOperationMatrix(t *testing.T) {
 			supported, admin, self []string
 		}{
 			{apiAccessResource, []string{targetOrganization, applicationID, resourceID}, base + "/apiAccess/" + applicationID + "/" + resourceID, []string{"get", "update"}, []string{"get", "update"}, nil},
+			{apiDelegations, []string{targetOrganization}, base + "/apiDelegations", []string{"create", "get", "update"}, []string{"create", "get", "update"}, nil},
 			{apiVerifiers, []string{targetOrganization, resourceID}, base + "/apiResources/" + resourceID + "/verifiers", []string{"list", "update"}, []string{"list", "update"}, nil},
 			{apiResourceCollection, []string{targetOrganization}, base + "/apiResources", []string{"create", "list"}, []string{"create", "list"}, nil},
 			{apiResource, []string{targetOrganization, resourceID}, base + "/apiResources/" + resourceID, []string{"get", "update", "status.update"}, []string{"get", "update", "status.update"}, nil},

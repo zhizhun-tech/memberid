@@ -102,9 +102,10 @@ func (service *Service) tokenResponse(ctx context.Context, request op.IDTokenReq
 
 type apiAccessClaims struct {
 	oidc.TokenClaims
-	OrganizationID string `json:"org_id"`
-	Scope          string `json:"scope"`
-	TokenUse       string `json:"tokenUse"`
+	OrganizationID   string `json:"org_id"`
+	Scope            string `json:"scope"`
+	TokenUse         string `json:"tokenUse"`
+	OriginalClientID string `json:"original_client_id,omitempty"`
 }
 
 var errAPIJWT = errors.New("invalid API access token")
@@ -115,6 +116,13 @@ func (service *Service) signAPIJWT(g *grant, id string, now, expiry time.Time) (
 	}
 	for _, scope := range g.Scopes {
 		prefix, ok := apiScope(scope)
+		if g.Delegated {
+			d := g.Delegation
+			if d == nil || !ok || prefix != d.TargetID || g.Audience[0] != d.Target.ResourceURI || !hasAPIScope(d.Target, scope) {
+				return "", errAPIJWT
+			}
+			continue
+		}
 		if !ok || g.APIAccess[prefix].URI != g.Audience[0] {
 			return "", errAPIJWT
 		}
@@ -128,6 +136,10 @@ func (service *Service) signAPIJWT(g *grant, id string, now, expiry time.Time) (
 	claims := apiAccessClaims{
 		TokenClaims:    oidc.TokenClaims{Issuer: config.Issuer, Subject: g.MemberID, Audience: g.Audience, ClientID: g.ClientID, JWTID: id, IssuedAt: oidc.FromTime(now), NotBefore: oidc.FromTime(now), Expiration: oidc.FromTime(expiry)},
 		OrganizationID: g.OrganizationID, Scope: strings.Join(g.Scopes, " "), TokenUse: "access",
+	}
+	if g.Delegated {
+		claims.Actor = &oidc.ActorClaims{Issuer: config.Issuer, Subject: g.Delegation.SourceID}
+		claims.OriginalClientID, claims.ClientID = g.ClientID, g.Delegation.ActorClientID()
 	}
 	return jwt.Signed(signer).Claims(claims).Serialize()
 }
@@ -158,6 +170,16 @@ func verifyAPIJWT(raw, issuer string, keys jose.JSONWebKeySet, resource identity
 		!identity.ValidID(c.Subject, identity.MemberKind) || !identity.ValidID(c.OrganizationID, identity.OrganizationKind) ||
 		!resource.Enabled || resource.ResourceURI == "" || !slices.Equal(c.Audience, []string{resource.ResourceURI}) ||
 		issued.Unix() <= 0 || issued.After(now) || c.NotBefore.AsTime().After(now) || !now.Before(expiry) || expiry.Sub(issued) > accessLifetime {
+		return nil, errAPIJWT
+	}
+	if c.Actor != nil {
+		id, ok := strings.CutPrefix(c.ClientID, identity.DelegationClientPrefix)
+		if !ok || !identity.ValidUUID(id) || c.Actor.Issuer != issuer || c.Actor.Actor != nil ||
+			!identity.ValidID(c.Actor.Subject, identity.APIResourceKind) || c.Actor.Subject == resource.ID ||
+			!identity.ValidID(c.OriginalClientID, identity.ApplicationKind) || expiry.Sub(issued) > delegationLifetime {
+			return nil, errAPIJWT
+		}
+	} else if c.OriginalClientID != "" || !identity.ValidID(c.ClientID, identity.ApplicationKind) {
 		return nil, errAPIJWT
 	}
 	scopes := strings.Split(c.Scope, " ")

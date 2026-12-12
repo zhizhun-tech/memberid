@@ -78,6 +78,14 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 	request.Input.IDTokenHint = "" // The OP already validated the hint and supplied its subject.
 	request.ExplicitResources = explicit
 	request.APIAccess = access
+	if id, ok := ctx.Value(delegationKey{}).(string); ok {
+		d, err := identity.ActiveDelegation(ctx, s.service.store.Database(), id)
+		if err != nil || d.ClientID != input.ClientID || d.OrganizationID != access[d.SourceID].OrganizationID ||
+			!slices.Contains(input.Scopes, d.Source.ScopeToken(d.SourceScope)) {
+			return nil, oidc.ErrInvalidTarget()
+		}
+		request.Delegation = &d
+	}
 	request.ProviderOrganizationID = registered.registration.OrganizationID
 	if registered.localPolicy && request.ProviderOrganizationID != "" {
 		request.EnablementID, err = registered.organizationActivation(ctx, s.service.store.Database(), request.ProviderOrganizationID)
@@ -535,7 +543,7 @@ func (s *storage) SetIntrospectionFromToken(ctx context.Context, info *oidc.Intr
 	if err != nil {
 		return err
 	}
-	if g.ClientID != clientID {
+	if g.ClientID != clientID || g.Delegated {
 		return oidc.ErrInvalidClient()
 	}
 	info.Active = true
