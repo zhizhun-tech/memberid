@@ -401,7 +401,7 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 			return err
 		}
 		var requested []string
-		if len(request.APIAccess) > 0 {
+		if request.ExplicitResources && (len(request.APIAccess) > 0 || slices.Contains(request.Audience, s.service.configuration.Issuer+identity.UserInfoPath)) {
 			requested, _ = ctx.Value(originalScopesKey{}).([]string)
 		}
 		accessGrant, err = registered.accessForResource(s.service.configuration.Issuer, request.grant, requestedResources(ctx), requested)

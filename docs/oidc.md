@@ -134,22 +134,47 @@ An [API registration](management-api.md#oauth-api-resources) defines a recipient
 
 The multi-resource convention pairs one exact `resource` parameter per destination with one space-separated `scope` parameter containing qualified names. Each prefix must identify one of the selected resources. A name from one API never grants the same local permission on another. Ordinary API permissions do not request login evidence or identity claims.
 
-After [approval by all three authorities](management-api.md#api-access-decisions), an interactive Member client can request one registered API with one or more approved scopes. Include `openid` and, for a refresh-enabled client that needs renewal, `offline_access`. For example, use the following decoded fields with the normal Authorization Code and PKCE parameters, replacing the placeholder with the actual resource ID.
+After [approval by all three authorities](management-api.md#api-access-decisions), an interactive Member client can request one or more registered APIs with their approved scopes. Include `openid` and, for a refresh-enabled client that needs renewal, `offline_access`. For example, use the following decoded fields with the normal Authorization Code and PKCE parameters, replacing the placeholder with the actual resource ID.
 
 ```text
 resource=https://api.example.test/reports
 scope=openid offline_access {resourceId}/read {resourceId}/publish
 ```
 
-Both the URI and every qualified scope must match. Unknown targets, mixed destinations and unapproved permissions fail. When a shared client omits `memberid_organization`, the provider checks the consumer decision when the Member selects an organization. Each authorization displays the client, recipient, Member and organization identifiers to be shared, and the requested permissions with descriptions. API access requires personal confirmation by default. Only an explicit consumer decision for that client and API can waive it online. `prompt=consent` still requires confirmation. Offline access requires a separate affirmative choice on every authorization. Silent requests fail if interaction is required.
+Each URI and every qualified scope must match. Unknown or repeated targets, unmatched scopes and unapproved permissions fail. When a shared client omits `memberid_organization`, the provider checks the consumer decision when the Member selects an organization. Each authorization displays the client, recipients, identifiers to be shared and requested permissions with descriptions. API access requires personal confirmation by default. Only an explicit consumer decision for each client and API can waive it online. `prompt=consent` still requires confirmation. Offline access requires a separate affirmative choice on every authorization. Silent requests fail if interaction is required.
 
 Redeem the code once for the indicated API. Its access token carries the Member subject, `org_id` and only the authorized API scopes. The ID Token authenticates the Member to the client. A refresh request can select a subset of the API scopes without changing the original approval. A registered API token does not grant UserInfo access.
 
 MemberID checks the approved revisions at interaction, code redemption, renewal and online token validation. Changing a decision or disabling a registration stops affected pending authorizations, invalidates outstanding codes and prevents renewal of affected grants. Reapproval cannot revive them. Members can identify and revoke an individual grant in **My sign-ins**. That ends renewal and online acceptance for that grant. A subsequent authorization requires a new decision under the current consent policy. An API checking only an offline signature and claims may accept an already issued token until expiry. Its own business authorization rules still apply.
 
+## Combine UserInfo and registered APIs
+
+Use the exact `userinfo_endpoint` from discovery as a [resource indicator](https://www.rfc-editor.org/rfc/rfc8707.html#section-2.1) to select UserInfo. With explicit resources, `openid` still requests an ID Token. It does not implicitly add a UserInfo audience. Include the UserInfo resource to request `profile`, `phone` or `email` under the [identity release rules](#login-and-independent-subjects). The normal identity consent policy also applies. The following decoded fields request UserInfo and two APIs in one authorization.
+
+```text
+scope=openid profile offline_access {reportsId}/read {reportsId}/publish {archiveId}/read
+resource=https://auth.example.test/oauth/userinfo
+resource=https://api.example.test/reports
+resource=https://api.example.test/archive
+```
+
+Send exactly one approved `resource` on each token request for this grant. Authenticate the client normally and make each request in sequence. The order of the audiences in the authorization request sets no priority.
+
+| Request | Resource | Result |
+| --- | --- | --- |
+| Redeem the code once with its redirect URI and verifier | `https://auth.example.test/oauth/userinfo` | ID Token, access token with `openid profile` and a refresh token if approved |
+| Exchange that refresh token with `scope={reportsId}/read` | `https://api.example.test/reports` | Read-only access token and a replacement refresh token |
+| Exchange the latest refresh token | `https://api.example.test/archive` | Access token with `{archiveId}/read` and another replacement refresh token |
+
+Any approved API may come first. Omit `scope` at the token endpoint for the selected resource's approved scopes, or provide a subset for that audience. Only UserInfo can return the requested profile. Only the selected audience receives a usable bearer token. No login evidence, management or current-organization API permissions are part of this combination.
+
+Use the latest refresh token once, even when switching audiences. Concurrent use or replay revokes the family. Selecting a subset preserves the original permissions, Member, organization, authentication time and absolute grant deadline. Withdrawal of any required decision invalidates the combined grant, including online checks for its other tokens.
+
+All requested targets must be approved together. If the Member declines, a permission is missing or an optional API is unavailable, stop that flow. Offer a fresh authorization with a smaller set, or sign in with `openid profile` alone and omit all `resource` parameters. Request new permissions through an interactive authorization. Without renewal approval a code obtains only one access token. Start another authorization for another audience.
+
 ## Request access tokens for separate APIs
 
-A client can use [RFC 8707 resource indicators](https://www.rfc-editor.org/rfc/rfc8707.html#section-2.1) to obtain separately targeted access tokens with one authorization. MemberID supports the issuer's current-organization endpoint with `organization.read`, and the client's exact registered evidence audience with its configured evidence scope. Include the matching scope for each requested API. Use the existing OIDC flow without resource indicators for UserInfo, including `profile`, `email` and `phone`.
+The original resource-indicator flow supports the issuer's current-organization endpoint with `organization.read`, and the client's exact registered evidence audience with its configured evidence scope. Include the matching scope for each requested API. Use the existing OIDC flow without resource indicators for identity-only sign-in and UserInfo.
 
 For example, a client with refresh enabled and `member.evidence` configured for its business API adds the following fields to its usual Authorization Code + PKCE request. The examples below show decoded form fields. URL-encode each value when sending the request.
 

@@ -72,14 +72,31 @@ func (service *Service) loginPolicy(ctx context.Context, request *authorizationR
 	}
 	c := registered.registration
 	consentScopes := slices.Clone(request.Scopes)
+	userinfo := service.configuration.Issuer + identity.UserInfoPath
+	includeUserInfo := request.ExplicitResources && slices.Contains(request.Audience, userinfo)
 	if len(request.APIAccess) > 0 {
 		var preauthorized bool
 		consentScopes, preauthorized, err = request.apiConsent(ctx, service.store.Database(), request.ProviderOrganizationID)
 		if err != nil {
 			return loginPolicy{}, err
 		}
-		c.Preauthorized = preauthorized
+		c.Preauthorized = preauthorized && (!includeUserInfo || c.Preauthorized)
 		registered.displayName += " (" + c.ID + ")"
+	}
+	if includeUserInfo {
+		consentScopes = append(consentScopes, "UserInfo ("+userinfo+")")
+		if len(request.APIAccess) > 0 {
+			for _, scope := range request.Scopes {
+				switch scope {
+				case "profile":
+					consentScopes = append(consentScopes, "profile (display name and stable username)")
+				case "phone":
+					consentScopes = append(consentScopes, "phone (verified number for phone sign-in)")
+				case "email":
+					consentScopes = append(consentScopes, "email (no email address released)")
+				}
+			}
+		}
 	}
 	if i := slices.Index(consentScopes, identity.ManagementScope); c.ManagementAccess && i >= 0 {
 		consentScopes[i] = "manage MemberID using your current management role (" + service.configuration.Issuer + identity.ManagementResourcePath + ")"

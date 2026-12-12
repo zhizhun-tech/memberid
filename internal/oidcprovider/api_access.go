@@ -3,6 +3,7 @@ package oidcprovider
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
@@ -28,23 +29,41 @@ func apiScope(scope string) (string, bool) {
 }
 
 func (s *storage) bindAPI(ctx context.Context, c client, scopes, targets []string) (map[string]apiBinding, error) {
-	var id string
+	userinfo := s.service.configuration.Issuer + identity.UserInfoPath
+	permissions := make(map[string][]string)
 	for _, scope := range scopes {
-		if prefix, ok := apiScope(scope); ok {
-			if id != "" && prefix != id {
-				return nil, oidc.ErrInvalidTarget()
-			}
-			id = prefix
+		if id, ok := apiScope(scope); ok {
+			permissions[id] = append(permissions[id], scope)
 		}
 	}
-	if id == "" {
+	if len(permissions) == 0 && !slices.Contains(targets, userinfo) {
 		return nil, nil
 	}
-	if !c.localPolicy || len(targets) != 1 {
+	if !c.localPolicy {
+		return nil, oidc.ErrInvalidTarget()
+	}
+	remaining := make(map[string]bool, len(targets))
+	for _, uri := range targets {
+		if uri == "" || remaining[uri] {
+			return nil, oidc.ErrInvalidTarget()
+		}
+		remaining[uri] = true
+	}
+	includeIdentity := remaining[userinfo]
+	delete(remaining, userinfo)
+	if len(remaining) != len(permissions) {
 		return nil, oidc.ErrInvalidTarget()
 	}
 	if original, ok := ctx.Value(originalScopesKey{}).([]string); ok && !slices.Equal(original, scopes) {
 		return nil, oidc.ErrInvalidScope()
+	}
+	for i, scope := range scopes {
+		if slices.Contains(scopes[:i], scope) {
+			return nil, oidc.ErrInvalidScope()
+		}
+		if _, ok := apiScope(scope); !ok && scope != "openid" && scope != "offline_access" && !(includeIdentity && userInfoScope(scope)) {
+			return nil, oidc.ErrInvalidScope()
+		}
 	}
 	org := c.registration.OrganizationID
 	if selected, ok := ctx.Value(launchOrganizationKey{}).(string); ok {
@@ -53,25 +72,40 @@ func (s *storage) bindAPI(ctx context.Context, c client, scopes, targets []strin
 		}
 		org = selected
 	}
-	approved, err := identity.ReadApprovedAPI(ctx, s.service.store.Database(), org, c.GetID(), id)
-	if errors.Is(err, identity.ErrNotFound) || errors.Is(err, identity.ErrIneligible) {
-		return nil, oidc.ErrInvalidTarget()
-	}
-	if err != nil {
-		return nil, oidc.ErrServerError()
-	}
-	if targets[0] != approved.Resource.ResourceURI {
-		return nil, oidc.ErrInvalidTarget()
-	}
-	for i, scope := range scopes {
-		if scope == "openid" || scope == "offline_access" {
-			continue
+	access := make(map[string]apiBinding, len(permissions))
+	for id, names := range permissions {
+		approved, err := identity.ReadApprovedAPI(ctx, s.service.store.Database(), org, c.GetID(), id)
+		if errors.Is(err, identity.ErrNotFound) || errors.Is(err, identity.ErrIneligible) {
+			return nil, oidc.ErrInvalidTarget()
 		}
-		if slices.Contains(scopes[:i], scope) || !slices.ContainsFunc(approved.Resource.Scopes, func(v identity.APIScope) bool { return approved.Resource.ScopeToken(v.Name) == scope }) {
-			return nil, oidc.ErrInvalidScope()
+		if err != nil {
+			return nil, oidc.ErrServerError()
 		}
+		uri := approved.Resource.ResourceURI
+		if !remaining[uri] {
+			return nil, oidc.ErrInvalidTarget()
+		}
+		delete(remaining, uri)
+		for _, name := range names {
+			if !hasAPIScope(approved.Resource, name) {
+				return nil, oidc.ErrInvalidScope()
+			}
+		}
+		access[id] = apiBinding{Client: approved.ClientRevision, Consumer: approved.ConsumerRevision, OrganizationID: org, URI: uri}
 	}
-	return map[string]apiBinding{id: {Client: approved.ClientRevision, Consumer: approved.ConsumerRevision, OrganizationID: org, URI: targets[0]}}, nil
+	return access, nil
+}
+
+func userInfoScope(scope string) bool {
+	switch scope {
+	case "openid", "profile", "email", "phone":
+		return true
+	}
+	return false
+}
+
+func hasAPIScope(r identity.APIResource, token string) bool {
+	return slices.ContainsFunc(r.Scopes, func(s identity.APIScope) bool { return r.ScopeToken(s.Name) == token })
 }
 
 func (g *grant) approvedAPI(ctx context.Context, db databaseReader, org, id string) (identity.ApprovedAPI, error) {
@@ -87,9 +121,7 @@ func (g *grant) approvedAPI(ctx context.Context, db databaseReader, org, id stri
 		return identity.ApprovedAPI{}, identity.ErrIneligible
 	}
 	for _, scope := range g.Scopes {
-		if prefix, ok := apiScope(scope); ok && prefix == id && !slices.ContainsFunc(api.Resource.Scopes, func(s identity.APIScope) bool {
-			return api.Resource.ScopeToken(s.Name) == scope
-		}) {
+		if prefix, ok := apiScope(scope); ok && prefix == id && !hasAPIScope(api.Resource, scope) {
 			return identity.ApprovedAPI{}, identity.ErrIneligible
 		}
 	}
@@ -141,7 +173,8 @@ func (g *grant) APIRequiresOfflineConsent() bool {
 func (g *grant) apiConsent(ctx context.Context, db databaseReader, org string) ([]string, bool, error) {
 	descriptions := []string{"stable Member ID and organization ID"}
 	preauthorized := org != ""
-	for id, b := range g.APIAccess {
+	for _, id := range slices.Sorted(maps.Keys(g.APIAccess)) {
+		b := g.APIAccess[id]
 		// At organization launch the initial policy lookup precedes selection.
 		if org == "" {
 			org = b.OrganizationID
@@ -166,10 +199,11 @@ func (g *grant) apiConsent(ctx context.Context, db databaseReader, org string) (
 	return descriptions, preauthorized, nil
 }
 
-func (g grant) apiToken(target string, requested []string) (grant, error) {
+func (g grant) resourceToken(target, userinfo string, requested []string) (grant, error) {
 	var effective grantScopes
 	for _, scope := range g.Scopes {
-		if id, ok := apiScope(scope); ok && g.APIAccess[id].URI == target {
+		id, qualified := apiScope(scope)
+		if target == userinfo && userInfoScope(scope) || qualified && g.APIAccess[id].URI == target {
 			effective = append(effective, scope)
 		}
 	}
