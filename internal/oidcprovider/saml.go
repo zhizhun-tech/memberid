@@ -151,6 +151,12 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 			if err := sp.CheckActivation(r.Context(), tx, request.OrganizationID, request.EnablementID); err != nil {
 				return err
 			}
+			if request.Verification == nil || request.Verification.Factor.ID != request.FactorID {
+				return identity.ErrIneligible
+			}
+			if err := checkAuthentication(r.Context(), tx, request, request.Verification.Factor); err != nil {
+				return err
+			}
 			if observationErr != nil {
 				return observationErr
 			}

@@ -82,3 +82,9 @@ SELECT e.client_id, e.organization_id,
 FROM oidc_application_enablements e
 JOIN oidc_clients c ON c.client_id=e.client_id AND c.published
 JOIN organizations o ON o.id=e.organization_id;
+
+-- Scope source IDs to the owner or the lifetime of one enrollment.
+ALTER TABLE oidc_clients ADD COLUMN authentication_policy jsonb;
+ALTER TABLE oidc_application_enablements ADD COLUMN authentication_policy jsonb;
+ALTER TABLE saml_service_providers ADD COLUMN authentication_policy jsonb;
+ALTER TABLE saml_application_enablements ADD COLUMN authentication_policy jsonb;

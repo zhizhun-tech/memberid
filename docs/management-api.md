@@ -356,6 +356,20 @@ For the schema 52 transition, remove `bindingId` from enrollment requests. When 
 3. For a confirmed 404 after draining the old writers, verify the intended resources were not separately provisioned. Submit the new contract once with a persisted key. Retain both the key and the returned identity IDs. Resume writers with the new contract.
 4. If recovering the source database and executable, reconcile acceptances after the backup against the restored installation before allowing either generation of caller to write.
 
+## Application authentication methods
+
+Use GET or PUT on `/v1/organizations/{organizationId}/oidc-applications/{clientId}/authentication-policy` or `/v1/organizations/{organizationId}/saml-service-providers/{serviceProviderId}/authentication-policy`. The management console uses the same paths under `/api`. Both paths require a platform administrator or an administrator of the named organization, with an owned or enrolled application. System clients and factor-only clients are excluded.
+
+```json
+{
+  "publisherMethods": ["dingtalk", "feishu"],
+  "methods": ["dingtalk"],
+  "dingTalkProviderIds": ["01912345-6789-7abc-89ab-0123456789ab"]
+}
+```
+
+Send the complete policy. Both method lists must be nonempty and unique. Allowed values are `password`, `phone`, `dingtalk` and `feishu`. The publisher sets `publisherMethods` for all organizations. Consumers must echo the current list unchanged. Only methods present in both lists are eligible. A disjoint policy prevents sign-in. Each organization, including the owner, can limit its own enterprise methods with nonempty `dingTalkProviderIds` and `feishuProviderIds` from its provider list. Omission permits any eligible source of that type. Deleted source IDs remain ineffective until explicitly replaced or removed. An enrollment's local restrictions expire on withdrawal.
+
 ## Ordinary Member OIDC applications
 
 Use `/v1/organizations/{organizationId}/oidc-applications/{clientId}` with a named management access token. On the owner path, `GET /audience` returns `clientId`, `ownerOrganizationId`, `audience` and `revision`. `PUT /audience` accepts `{"audience":"enrollable","expectedRevision":1}`; `ownerOnly` withdraws all external enrollments and grants. `PUT /status` accepts `enabled` and `expectedRevision` to change global registration status. A stale revision returns 409. On the consumer organization path, `PUT /enablement` accepts `{"enabled":true}` to enroll or `{"enabled":false}` to withdraw. The console applies the same operations using its organization administrator session and CSRF checks.

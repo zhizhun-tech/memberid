@@ -55,7 +55,7 @@ func TestManagementOperationMatrix(t *testing.T) {
 			{providersResource, []string{targetOrganization}, base + "/providers", []string{"list"}, []string{"list"}, nil},
 			{samlNameIDResource, []string{targetOrganization, memberID, applicationID}, base + "/members/" + memberID + "/samlNameIds/" + applicationID, []string{"get", "create"}, []string{"get", "create"}, nil},
 			{samlServiceProvidersResource, []string{targetOrganization}, base + "/samlServiceProviders", []string{"create", "list"}, []string{"create", "list"}, nil},
-			{samlServiceProviderResource, []string{targetOrganization, applicationID}, base + "/samlServiceProviders/" + applicationID, []string{"get", "update", "status.update", "delete", "enablement.update"}, []string{"get", "update", "status.update", "delete", "enablement.update"}, nil},
+			{samlServiceProviderResource, []string{targetOrganization, applicationID}, base + "/samlServiceProviders/" + applicationID, []string{"get", "update", "status.update", "delete", "enablement.update", "signInPolicy.update"}, []string{"get", "update", "status.update", "delete", "enablement.update", "signInPolicy.update"}, nil},
 			{providerTypeResource, []string{targetOrganization, "dingtalk"}, base + "/providers/dingtalk", []string{"create"}, []string{"create"}, nil},
 			{providerTypeResource, []string{targetOrganization, "feishu"}, base + "/providers/feishu", []string{"create"}, []string{"create"}, nil},
 			{providerResource, []string{targetOrganization, "dingtalk", providerID}, base + "/providers/dingtalk/" + providerID, []string{"update", "status.update", "credential.check", "delete"}, []string{"update", "status.update", "credential.check", "delete"}, nil},

@@ -35,6 +35,9 @@ func (service *Service) startFeishu(w http.ResponseWriter, r *http.Request, requ
 		service.renderLogin(w, r, request, registered, "Feishu is not available for that organization.")
 		return
 	}
+	if !service.allowLoginMethod(w, r, request, registered, "feishu", login.ProviderID) {
+		return
+	}
 	state, verifier := config.RandomSecret(), oauth2.GenerateVerifier()
 	request.Feishu = &feishuAttempt{FeishuLoginContext: login, StateHash: config.SecretHash(state), Verifier: verifier, ExpiresAt: service.now().Add(5 * time.Minute)}
 	request.Fresh = true
@@ -130,6 +133,9 @@ func (service *Service) feishuCallback(w http.ResponseWriter, r *http.Request) {
 			failure = callbackFailure(r.Form.Get("error"))
 		}
 		service.renderLogin(w, r, request, registered, "Feishu login did not complete. Cancel verification to try again.")
+		return
+	}
+	if !service.allowLoginMethod(w, r, request, registered, "feishu", attempt.ProviderID) {
 		return
 	}
 	proof, err := service.feishu.Verify(r.Context(), attempt.FeishuLoginContext, service.configuration.Issuer+feishuCallbackPath, r.Form.Get("code"), verifier)

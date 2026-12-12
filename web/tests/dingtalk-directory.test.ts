@@ -31,7 +31,7 @@ test("directory feedback distinguishes permissions, throttling and outages", () 
 
 const browser = process.env.MEMBERID_TEST_BROWSER
 test(
-  "directory sources load on open and the first search uses the selected source",
+  "directory lookup and application authentication restrictions use selected sources",
   { skip: !browser },
   async (t) => {
     const dir = await mkdtemp(join(tmpdir(), "memberid-directory-"))

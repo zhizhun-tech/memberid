@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client"
 import { DingTalkDirectory } from "../src/DingTalkDirectory"
 import { RequestError } from "../src/request-error"
 import { Providers } from "../src/Providers"
+import { AuthenticationPolicy } from "../src/AuthenticationPolicy"
 
 const root = createRoot(document.getElementById("root")!)
 const tick = () => new Promise<void>((done) => setTimeout(done, 10))
@@ -382,9 +383,72 @@ async function exerciseCheck() {
   )
 }
 
+async function exercisePolicy() {
+  let saved = ""
+  const path =
+    "/api/organizations/example/oidc-applications/example/authentication-policy"
+  root.render(
+    <AuthenticationPolicy
+      base="/api/organizations/example"
+      path={path}
+      owner={false}
+      csrf="test"
+      request={async <T,>(url: string, options?: RequestInit): Promise<T> => {
+        if (url.endsWith("/providers"))
+          return {
+            items: [
+              {
+                id: "source-id",
+                type: "dingtalk",
+                displayName: "团队应用",
+                clientId: "demo",
+                enabled: true,
+                authorizationStatus: "active",
+              },
+            ],
+          } as T
+        if (url !== path) throw new Error("incorrect policy path")
+        if (options?.method === "PUT") {
+          saved = String(options.body)
+          return JSON.parse(saved) as T
+        }
+        return { publisherMethods: ["dingtalk"], methods: ["dingtalk"] } as T
+      }}
+    />
+  )
+  await until(() => !!button("保存登录方式"), "load authentication policy")
+  const option = (text: string) =>
+    [...document.querySelectorAll("label")]
+      .find((l) => l.textContent?.includes(text))!
+      .querySelector<HTMLElement>("[role=checkbox]")!
+  if (
+    !option("钉钉").hasAttribute("disabled") &&
+    !option("钉钉").hasAttribute("data-disabled")
+  )
+    throw new Error("consumer can change publisher policy")
+  option("仅允许指定的钉钉身份源").click()
+  await until(
+    () => !!button("保存登录方式")?.disabled,
+    "require explicit source"
+  )
+  option("团队应用").click()
+  await until(
+    () => button("保存登录方式")?.disabled === false,
+    "allow selected source"
+  )
+  button("保存登录方式")!.click()
+  await until(
+    () => !!document.body.textContent?.includes("登录方式已保存"),
+    "save policy"
+  )
+  if (JSON.parse(saved).dingTalkProviderIds.join() !== "source-id")
+    throw new Error("wrong source identity")
+}
+
 void (async () => {
   for (const count of [2, 1, 0]) await exercise(count)
   await exerciseCheck()
+  await exercisePolicy()
   document.body.dataset.verdict = "passed"
 })().catch((error: Error) => {
   document.body.dataset.verdict = error.message

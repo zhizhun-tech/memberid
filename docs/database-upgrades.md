@@ -275,3 +275,7 @@ A populated schema 32 installation upgraded to 33 on Windows amd64 with PostgreS
 A populated schema 33 installation upgraded to 34 on Windows amd64 and PostgreSQL 18.6. Its original registration and Refresh Token retained the Member subject and authentication time with disclosure off. A new opted-in client received the signed organization ID. After restoring the paired schema 33 database and configuration and running the recovery session script, the original executable rejected the recovered Refresh Token and completed a fresh login for the same Member.
 
 A populated schema 34 installation upgraded to 35 on Windows amd64 with PostgreSQL 18.6. The original SP registration, signing certificates and NameID remained unchanged, and the consumer enrollment table was empty. The same independent SP verified a fresh login after recovery to a separate database using the matching schema 34 executable and installation.
+
+### Application authentication policy in schema 52
+
+The pending 51 → 52 step adds nullable policy columns to OIDC and SAML registrations and enrollments. Existing rows retain unrestricted methods. Confirm the method lists on an owned and an enrolled application after upgrade. Recovery restores the matching database and installation as described above.

@@ -43,7 +43,7 @@ func managementPermissions(actor ManagementActor) []authorization.Permission {
 		permission(organizationOIDCClientResource.pattern(organizationID, "?"), actionUpdate, actionStatusUpdate, "credential.rotate", "enablement.update", actionSignInPolicyUpdate),
 		permission(samlNameIDResource.pattern(organizationID, "?", "?"), actionGet, actionCreate),
 		permission(samlServiceProvidersResource.pattern(organizationID), actionList, actionCreate),
-		permission(samlServiceProviderResource.pattern(organizationID, "?"), actionGet, actionUpdate, actionStatusUpdate, actionDelete, "enablement.update"),
+		permission(samlServiceProviderResource.pattern(organizationID, "?"), actionGet, actionUpdate, actionStatusUpdate, actionDelete, "enablement.update", actionSignInPolicyUpdate),
 	}
 }
 

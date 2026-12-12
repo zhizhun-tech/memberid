@@ -149,6 +149,15 @@ func (service *Service) renderLogin(w http.ResponseWriter, r *http.Request, requ
 			}
 		}
 	}
+	policy, err := client.authentication(r.Context(), service.store.Database(), request, data.ProviderOrganizationID)
+	if err != nil {
+		http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if policy != nil {
+		data.PhoneEnabled = data.PhoneEnabled && policy.Allows("phone", "")
+		data.PasswordEnabled = data.PasswordEnabled && policy.Allows("password", "")
+	}
 	if !data.OrganizationRequired && !verified && !data.PhoneEnabled && !data.ProviderEnabled && !data.PasswordEnabled && data.Message == "" {
 		data.Message = "No sign-in methods have been configured."
 	}
@@ -167,12 +176,15 @@ func (service *Service) renderLogin(w http.ResponseWriter, r *http.Request, requ
 				return
 			}
 			for _, provider := range providers {
-				if provider.Enabled && provider.AuthorizationStatus == "active" &&
+				if (policy == nil || policy.Allows(provider.Type, provider.ID)) && provider.Enabled && provider.AuthorizationStatus == "active" &&
 					(provider.Type == "feishu" && service.feishu != nil || provider.Type == "dingtalk" && service.dingtalk != nil) {
 					data.Providers = append(data.Providers, provider)
 				}
 			}
 		}
+	}
+	if policy != nil && !data.OrganizationRequired && !verified && !data.PhoneEnabled && !data.PasswordEnabled && len(data.Providers) == 0 && data.Message == "" {
+		data.Message = "No permitted sign-in method is currently available. Contact your administrator."
 	}
 	formTargets := []string{"'self'"}
 	if client.registration.ReturnURI != "" {
