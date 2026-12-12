@@ -14,7 +14,7 @@ func (applications *DingTalkApplications) SynchronizeAuthorization(ctx context.C
 	return applications.SynchronizeSource(ctx, organizationID, "")
 }
 
-func (applications *DingTalkApplications) SynchronizeSource(ctx context.Context, organizationID, namespace string) (DingTalkApplication, error) {
+func (applications *DingTalkApplications) SynchronizeSource(ctx context.Context, organizationID, providerID string) (DingTalkApplication, error) {
 	organization, err := applications.store.Organization(ctx, organizationID)
 	if err != nil {
 		return DingTalkApplication{}, err
@@ -22,7 +22,7 @@ func (applications *DingTalkApplications) SynchronizeSource(ctx context.Context,
 	if organization.Status != "enabled" {
 		return DingTalkApplication{}, ErrIneligible
 	}
-	app, err := applications.loadSource(ctx, organizationID, namespace)
+	app, err := applications.loadSource(ctx, organizationID, providerID)
 	if err != nil {
 		return DingTalkApplication{}, err
 	}
@@ -41,18 +41,18 @@ func (applications *DingTalkApplications) SynchronizeSource(ctx context.Context,
 func (applications *DingTalkApplications) recordAuthorization(ctx context.Context, observed DingTalkApplication, lifecycle int64, status string) (DingTalkApplication, error) {
 	var result DingTalkApplication
 	err := pgx.BeginFunc(ctx, applications.store.pool, func(tx pgx.Tx) error {
-		organization, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1 FOR UPDATE", observed.OrganizationID))
+		organization, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](observed.OrganizationID)))
 		if err != nil {
 			return err
 		}
 		if organization.Status != "enabled" || organization.lifecycleRevision != lifecycle {
 			return ErrConflict
 		}
-		current, _, err := readApplication(tx.QueryRow(ctx, "SELECT "+applicationColumns+" FROM dingtalk_applications WHERE organization_id=$1 AND namespace=$2 FOR UPDATE", observed.OrganizationID, observed.Namespace))
+		current, _, err := readApplication(tx.QueryRow(ctx, "SELECT "+applicationColumns+" FROM dingtalk_applications WHERE organization_id=$1 AND provider_id=$2 FOR UPDATE", keyOf[Organization](observed.OrganizationID), observed.ProviderID))
 		if err != nil {
 			return err
 		}
-		if current.Revision != observed.Revision || current.AuthorizationRevision != observed.AuthorizationRevision || current.Namespace != observed.Namespace {
+		if current.Revision != observed.Revision || current.AuthorizationRevision != observed.AuthorizationRevision || current.ProviderID != observed.ProviderID {
 			return ErrConflict
 		}
 		// Every observation supersedes older authorization checks. Only a status
@@ -63,7 +63,7 @@ func (applications *DingTalkApplications) recordAuthorization(ctx context.Contex
  directory_revision=directory_revision+CASE WHEN authorization_status<>$3 THEN 1 ELSE 0 END,
  authorization_verified_at=clock_timestamp(),
  updated_at=CASE WHEN authorization_status<>$3 THEN clock_timestamp() ELSE updated_at END
- WHERE organization_id=$1 AND namespace=$2 RETURNING `+applicationColumns, observed.OrganizationID, observed.Namespace, status))
+ WHERE organization_id=$1 AND provider_id=$2 RETURNING `+applicationColumns, keyOf[Organization](observed.OrganizationID), observed.ProviderID, status))
 		return err
 	})
 	return result, err

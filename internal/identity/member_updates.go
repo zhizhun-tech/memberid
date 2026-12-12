@@ -28,7 +28,7 @@ func (store *Store) MemberUpdate(ctx context.Context, organizationID, memberID, 
 		return receipt, ErrInvalid
 	}
 	var response []byte
-	err := store.pool.QueryRow(ctx, "SELECT response FROM member_updates WHERE id=$1 AND organization_id=$2 AND member_id=$3", updateID, organizationID, memberID).Scan(&response)
+	err := store.pool.QueryRow(ctx, "SELECT response FROM member_updates WHERE id=$1 AND organization_id=$2 AND member_id=$3", updateID, keyOf[Organization](organizationID), keyOf[Member](memberID)).Scan(&response)
 	if err != nil {
 		return receipt, storageError(err)
 	}
@@ -119,7 +119,7 @@ func (store *Store) updateMemberOnce(ctx context.Context, principal Principal, o
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, "INSERT INTO member_updates(id,organization_id,member_id,request_hash,response,created_at) VALUES($1,$2,$3,$4,$5,$6)", updateID, organizationID, memberID, fingerprint[:], response, receipt.CreatedAt)
+		_, err = tx.Exec(ctx, "INSERT INTO member_updates(id,organization_id,member_id,request_hash,response,created_at) VALUES($1,resource_uuid($2,'org'),resource_uuid($3,'mbr'),$4,$5,$6)", updateID, organizationID, memberID, fingerprint[:], response, receipt.CreatedAt)
 		created = err == nil
 		return storageError(err)
 	})

@@ -9,6 +9,8 @@ import (
 )
 
 func TestManagementOperationMatrix(t *testing.T) {
+	applicationID, _ := NewID(ApplicationKind)
+	providerID, _ := newProviderID()
 	resourceID, _ := NewID(APIResourceKind)
 	factorID, _ := NewID(FactorKind)
 	organizationID, _ := NewID(OrganizationKind)
@@ -27,14 +29,14 @@ func TestManagementOperationMatrix(t *testing.T) {
 			target                 string
 			supported, admin, self []string
 		}{
-			{apiAccessResource, []string{targetOrganization, "example-client", resourceID}, base + "/apiAccess/example-client/" + resourceID, []string{"get", "update"}, []string{"get", "update"}, nil},
+			{apiAccessResource, []string{targetOrganization, applicationID, resourceID}, base + "/apiAccess/" + applicationID + "/" + resourceID, []string{"get", "update"}, []string{"get", "update"}, nil},
 			{apiVerifiers, []string{targetOrganization, resourceID}, base + "/apiResources/" + resourceID + "/verifiers", []string{"list", "update"}, []string{"list", "update"}, nil},
 			{apiResourceCollection, []string{targetOrganization}, base + "/apiResources", []string{"create", "list"}, []string{"create", "list"}, nil},
 			{apiResource, []string{targetOrganization, resourceID}, base + "/apiResources/" + resourceID, []string{"get", "update", "status.update"}, []string{"get", "update", "status.update"}, nil},
 			{organizationOIDCClientsResource, []string{targetOrganization}, base + "/oidcApplications", []string{"list", "create", "signInPolicy.update"}, []string{"list", "create", "signInPolicy.update"}, nil},
-			{organizationOIDCClientResource, []string{targetOrganization, "example-client"}, base + "/oidcApplications/example-client", []string{"update", "status.update", "credential.rotate", "enablement.update", "signInPolicy.update"}, []string{"update", "status.update", "credential.rotate", "enablement.update", "signInPolicy.update"}, nil},
+			{organizationOIDCClientResource, []string{targetOrganization, applicationID}, base + "/oidcApplications/" + applicationID, []string{"update", "status.update", "credential.rotate", "enablement.update", "signInPolicy.update"}, []string{"update", "status.update", "credential.rotate", "enablement.update", "signInPolicy.update"}, nil},
 			{oidcClientsResource, nil, "oidcApplications", []string{"create", "list"}, nil, nil},
-			{oidcClientResource, []string{"example-client"}, "oidcApplications/example-client", []string{"update", "status.update", "credential.rotate"}, nil, nil},
+			{oidcClientResource, []string{applicationID}, "oidcApplications/" + applicationID, []string{"update", "status.update", "credential.rotate"}, nil, nil},
 			{factorResource, []string{factorID}, "authenticationFactors/" + factorID, []string{"get"}, nil, nil},
 			{organizationsResource, nil, "organizations", []string{"create", "list"}, nil, nil},
 			{organizationResource, []string{targetOrganization}, base, []string{"get", "update", "status.update"}, []string{"get", "update"}, nil},
@@ -50,13 +52,13 @@ func TestManagementOperationMatrix(t *testing.T) {
 			{roleAssignmentsResource, []string{targetOrganization}, base + "/roleAssignments", []string{"create", "list"}, []string{"create", "list"}, nil},
 			{roleAssignmentResource, []string{targetOrganization, memberID}, base + "/roleAssignments/" + memberID, []string{"delete"}, []string{"delete"}, nil},
 			{providersResource, []string{targetOrganization}, base + "/providers", []string{"list"}, []string{"list"}, nil},
-			{samlNameIDResource, []string{targetOrganization, memberID, "example-sp"}, base + "/members/" + memberID + "/samlNameIds/example-sp", []string{"get", "create"}, []string{"get", "create"}, nil},
+			{samlNameIDResource, []string{targetOrganization, memberID, applicationID}, base + "/members/" + memberID + "/samlNameIds/" + applicationID, []string{"get", "create"}, []string{"get", "create"}, nil},
 			{samlServiceProvidersResource, []string{targetOrganization}, base + "/samlServiceProviders", []string{"create", "list"}, []string{"create", "list"}, nil},
-			{samlServiceProviderResource, []string{targetOrganization, "example-sp"}, base + "/samlServiceProviders/example-sp", []string{"get", "update", "status.update", "delete", "enablement.update"}, []string{"get", "update", "status.update", "delete", "enablement.update"}, nil},
+			{samlServiceProviderResource, []string{targetOrganization, applicationID}, base + "/samlServiceProviders/" + applicationID, []string{"get", "update", "status.update", "delete", "enablement.update"}, []string{"get", "update", "status.update", "delete", "enablement.update"}, nil},
 			{providerTypeResource, []string{targetOrganization, "dingtalk"}, base + "/providers/dingtalk", []string{"create"}, []string{"create"}, nil},
 			{providerTypeResource, []string{targetOrganization, "feishu"}, base + "/providers/feishu", []string{"create"}, []string{"create"}, nil},
-			{providerResource, []string{targetOrganization, "dingtalk", "example"}, base + "/providers/dingtalk/example", []string{"update", "status.update", "credential.check", "delete"}, []string{"update", "status.update", "credential.check", "delete"}, nil},
-			{providerResource, []string{targetOrganization, "feishu", "example"}, base + "/providers/feishu/example", []string{"update", "status.update", "credential.check", "delete"}, []string{"update", "status.update", "credential.check", "delete"}, nil},
+			{providerResource, []string{targetOrganization, "dingtalk", providerID}, base + "/providers/dingtalk/" + providerID, []string{"update", "status.update", "credential.check", "delete"}, []string{"update", "status.update", "credential.check", "delete"}, nil},
+			{providerResource, []string{targetOrganization, "feishu", providerID}, base + "/providers/feishu/" + providerID, []string{"update", "status.update", "credential.check", "delete"}, []string{"update", "status.update", "credential.check", "delete"}, nil},
 			{organizationEventsResource, []string{targetOrganization}, base + "/managementEvents", []string{"list"}, []string{"list"}, nil},
 			{memberDirectoryResource, nil, "memberDirectory", []string{"list"}, nil, nil},
 			{managementEventsResource, nil, "managementEvents", []string{"list"}, nil, nil},
@@ -159,6 +161,9 @@ func TestManagementTargetsRejectMalformedArguments(t *testing.T) {
 		bindingResource.require("delete", org, member, factor),
 		roleAssignmentResource.require("delete", org, "00000000-0000-4000-8000-000000000001"),
 		providerTypeResource.require("create", org, "unknown"),
+		providerResource.require("update", org, "feishu", "old-source"),
+		organizationOIDCClientResource.require("update", org, "old-client"),
+		samlServiceProviderResource.require("update", org, "old-sp"),
 		providerResource.require("update", org, "feishu", "example/nested"),
 		providerResource.require("update", org, "feishu", "exam?le"),
 		providerResource.require("update", org, "feishu", "example provider"),

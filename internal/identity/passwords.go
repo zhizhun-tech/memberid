@@ -47,7 +47,7 @@ func (store *Store) HasPasswordCredentials(ctx context.Context, organizationID s
 	var found bool
 	err := store.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM password_credentials c
 		JOIN authentication_factors f ON f.id=c.authentication_factor_id
-		WHERE ($1='' OR f.namespace=$1))`, organizationID).Scan(&found)
+		WHERE ($1='' OR f.organization_id=resource_uuid($1,'org')))`, organizationID).Scan(&found)
 	return found, err
 }
 
@@ -68,7 +68,7 @@ func (store *Store) SetMemberPassword(ctx context.Context, principal Principal, 
 		if err := managementLock(ctx, tx); err != nil {
 			return err
 		}
-		if _, err := readMember(tx.QueryRow(ctx, "SELECT "+memberColumns+" FROM members WHERE id=$1 AND organization_id=$2", memberID, organizationID)); err != nil {
+		if _, err := readMember(tx.QueryRow(ctx, "SELECT "+memberColumns+" FROM members WHERE id=$1 AND organization_id=$2", keyOf[Member](memberID), keyOf[Organization](organizationID))); err != nil {
 			return err
 		}
 		var configured bool
@@ -92,7 +92,7 @@ func (store *Store) SetMemberPassword(ctx context.Context, principal Principal, 
 func insertMemberPassword(ctx context.Context, tx pgx.Tx, principal Principal, organizationID, memberID, username string, hash passwordHash) error {
 	var factorID, assigned string
 	var configured bool
-	err := tx.QueryRow(ctx, "SELECT f.id,f.subject,c.authentication_factor_id IS NOT NULL"+memberLoginBinding, organizationID, memberID).Scan(&factorID, &assigned, &configured)
+	err := tx.QueryRow(ctx, "SELECT resource_id(f.id,'af'),f.subject,c.authentication_factor_id IS NOT NULL"+memberLoginBinding, organizationID, memberID).Scan(&factorID, &assigned, &configured)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		factorID, err = insertLoginBinding(ctx, tx, organizationID, memberID, username)
@@ -104,7 +104,7 @@ func insertMemberPassword(ctx context.Context, tx pgx.Tx, principal Principal, o
 	case configured || assigned != username:
 		return ErrConflict
 	}
-	if _, err := tx.Exec(ctx, "INSERT INTO password_credentials(authentication_factor_id,salt,digest,iterations) VALUES($1,$2,$3,$4)", factorID, hash.salt, hash.digest, hash.iterations); err != nil {
+	if _, err := tx.Exec(ctx, "INSERT INTO password_credentials(authentication_factor_id,salt,digest,iterations) VALUES($1,$2,$3,$4)", keyOf[Factor](factorID), hash.salt, hash.digest, hash.iterations); err != nil {
 		return storageError(err)
 	}
 	return managementEvent(ctx, tx, principal, organizationID, memberID, "password.create", struct{}{}, nil)
@@ -115,10 +115,10 @@ func insertLoginBinding(ctx context.Context, tx pgx.Tx, organizationID, memberID
 	if err != nil {
 		return "", err
 	}
-	if _, err = tx.Exec(ctx, "INSERT INTO authentication_factors(id,type,namespace,subject) VALUES($1,'password',$2,$3)", factorID, organizationID, username); err != nil {
+	if _, err = tx.Exec(ctx, "INSERT INTO authentication_factors(id,type,organization_id,subject) VALUES($1,'password',$2,$3)", keyOf[Factor](factorID), keyOf[Organization](organizationID), username); err != nil {
 		return "", loginNameError(err)
 	}
-	if _, err = tx.Exec(ctx, "INSERT INTO member_auth_factor_bindings(organization_id,member_id,authentication_factor_id,factor_type) VALUES($1,$2,$3,'password')", organizationID, memberID, factorID); err != nil {
+	if _, err = tx.Exec(ctx, "INSERT INTO member_auth_factor_bindings(organization_id,member_id,authentication_factor_id,factor_type) VALUES($1,$2,$3,'password')", keyOf[Organization](organizationID), keyOf[Member](memberID), keyOf[Factor](factorID)); err != nil {
 		return "", storageError(err)
 	}
 	return factorID, nil
@@ -126,7 +126,7 @@ func insertLoginBinding(ctx context.Context, tx pgx.Tx, organizationID, memberID
 
 func rotateMemberPassword(ctx context.Context, tx pgx.Tx, organizationID, memberID, username string, hash passwordHash) error {
 	var factorID string
-	err := tx.QueryRow(ctx, `SELECT f.id`+eligibleBindings+` AND m.id=$1 AND m.organization_id=$2
+	err := tx.QueryRow(ctx, `SELECT resource_id(f.id,'af')`+eligibleBindings+` AND m.id=resource_uuid($1,'mbr') AND m.organization_id=resource_uuid($2,'org')
 		AND f.type='password' AND f.subject=$3`, memberID, organizationID, username).Scan(&factorID)
 	if err != nil {
 		return storageError(err)
@@ -135,7 +135,7 @@ func rotateMemberPassword(ctx context.Context, tx pgx.Tx, organizationID, member
 }
 
 func rotatePassword(ctx context.Context, tx pgx.Tx, principal Principal, organizationID, memberID, factorID, username string, hash passwordHash) error {
-	if _, err := tx.Exec(ctx, "UPDATE password_credentials SET salt=$2,digest=$3,iterations=$4 WHERE authentication_factor_id=$1", factorID, hash.salt, hash.digest, hash.iterations); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE password_credentials SET salt=$2,digest=$3,iterations=$4 WHERE authentication_factor_id=$1", keyOf[Factor](factorID), hash.salt, hash.digest, hash.iterations); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, "UPDATE authentication_sessions SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL AND verification->'factor'->>'id'=$1", factorID); err != nil {
@@ -178,9 +178,9 @@ func (store *Store) VerifyPasswordAndApply(ctx context.Context, organizationID, 
 	}
 	hash := passwordHash{salt: make([]byte, 16), digest: make([]byte, 32), iterations: passwordIterations}
 	var factorID string
-	err = store.pool.QueryRow(ctx, `SELECT f.id,c.salt,c.digest,c.iterations FROM password_credentials c
+	err = store.pool.QueryRow(ctx, `SELECT resource_id(f.id,'af'),c.salt,c.digest,c.iterations FROM password_credentials c
 		JOIN authentication_factors f ON f.id=c.authentication_factor_id
-		WHERE f.type='password' AND f.namespace=$1 AND f.subject=$2`, organizationID, username).Scan(&factorID, &hash.salt, &hash.digest, &hash.iterations)
+		WHERE f.type='password' AND f.organization_id=$1 AND f.subject=$2`, keyOf[Organization](organizationID), username).Scan(&factorID, &hash.salt, &hash.digest, &hash.iterations)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
@@ -193,7 +193,7 @@ func (store *Store) VerifyPasswordAndApply(ctx context.Context, organizationID, 
 	}
 	return pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
 		var current []byte
-		if err := tx.QueryRow(ctx, "SELECT salt FROM password_credentials WHERE authentication_factor_id=$1 FOR SHARE", factorID).Scan(&current); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT salt FROM password_credentials WHERE authentication_factor_id=$1 FOR SHARE", keyOf[Factor](factorID)).Scan(&current); err != nil {
 			return err
 		}
 		if subtle.ConstantTimeCompare(current, hash.salt) != 1 {
@@ -201,14 +201,14 @@ func (store *Store) VerifyPasswordAndApply(ctx context.Context, organizationID, 
 		}
 		var admission MemberAdmission
 		admission.OrganizationID = organizationID
-		err := tx.QueryRow(ctx, "SELECT m.id,b.id::text"+eligibleBindings+" AND o.id=$1 AND f.id=$2 AND f.subject=$3", organizationID, factorID, username).Scan(&admission.MemberID, &admission.BindingID)
+		err := tx.QueryRow(ctx, "SELECT resource_id(m.id,'mbr'),b.id::text"+eligibleBindings+" AND o.id=resource_uuid($1,'org') AND f.id=resource_uuid($2,'af') AND f.subject=$3", organizationID, factorID, username).Scan(&admission.MemberID, &admission.BindingID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrPasswordCredential
 		}
 		if err != nil {
 			return err
 		}
-		factor, err := readFactor(tx.QueryRow(ctx, "SELECT "+factorColumns+" FROM authentication_factors WHERE id=$1", factorID))
+		factor, err := readFactor(tx.QueryRow(ctx, "SELECT "+factorColumns+" FROM authentication_factors WHERE id=$1", keyOf[Factor](factorID)))
 		if err != nil {
 			return err
 		}

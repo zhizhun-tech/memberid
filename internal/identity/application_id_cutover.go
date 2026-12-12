@@ -71,6 +71,13 @@ func PlanApplicationIDs(ctx context.Context, databaseURL string, loadLegacy func
 		if err != nil {
 			return err
 		}
+		if SchemaVersion >= 52 {
+			for _, key := range keys {
+				if !ValidID(key.OldID, ApplicationKind) {
+					return fmt.Errorf("incompatible %s application ID in source inventory, upgrade refused", key.Protocol)
+				}
+			}
+		}
 		plan, err = matchApplicationIDs(keys, previous, true)
 		return err
 	})

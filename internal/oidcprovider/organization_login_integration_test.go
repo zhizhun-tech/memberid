@@ -23,7 +23,7 @@ func TestOrganizationFirstLoginBindsMethodsAndMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r, verifier := f.authorization("example-web", "openid profile", nil)
+	r, verifier := f.authorization(exampleClientID, "openid profile", nil)
 	f.status(r, http.StatusFound)
 	r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
 	f.status(r, http.StatusOK)
@@ -67,7 +67,7 @@ func TestOrganizationFirstLoginBindsMethodsAndMembers(t *testing.T) {
 		t.Fatal("verified identities were not limited to the selected organization")
 	}
 	code := f.complete(r, f.member.ID)
-	f.status(f.exchange("example-web", code, verifier), http.StatusOK)
+	f.status(f.exchange(exampleClientID, code, verifier), http.StatusOK)
 }
 
 func TestCommonQualifiedPasswordLogin(t *testing.T) {
@@ -94,7 +94,7 @@ func TestCommonQualifiedPasswordLogin(t *testing.T) {
 		}
 
 		f.browser = browserClient()
-		start, verifier := f.authorization("example-web", "openid", nil)
+		start, verifier := f.authorization(exampleClientID, "openid", nil)
 		common = f.call(f.browser, "GET", start.header.Get("Location"), nil, nil)
 		consent := f.submit(common.body, "password", fields)
 		f.status(consent, http.StatusOK)
@@ -104,7 +104,7 @@ func TestCommonQualifiedPasswordLogin(t *testing.T) {
 		if !strings.Contains(consent.body, `action="/login/`+member.OrganizationID+`"`) {
 			t.Fatal("consent was not bound to the selected organization")
 		}
-		tokens := f.exchange("example-web", f.complete(consent, member.ID), verifier)
+		tokens := f.exchange(exampleClientID, f.complete(consent, member.ID), verifier)
 		f.status(tokens, http.StatusOK)
 		if f.signedClaims(jsonObject(t, tokens)["id_token"].(string))["sub"] != member.ID {
 			t.Fatal("application sign-in returned the wrong subject")
@@ -200,7 +200,7 @@ func TestReassignedSlugPasswordLogin(t *testing.T) {
 	page := f.openDirectLogin(path)
 	bound := f.submitDirect(page, path, "password", url.Values{"username": {"casey"}, "password": {"wrong"}})
 	f.status(bound, http.StatusOK)
-	if _, err := f.store.Database().Exec(t.Context(), "UPDATE organization_login_slugs SET slug='new-team' WHERE organization_id=$1", a.OrganizationID); err != nil {
+	if _, err := f.store.Database().Exec(t.Context(), "UPDATE organization_login_slugs SET slug='new-team' WHERE organization_id=resource_uuid($1,'org')", a.OrganizationID); err != nil {
 		t.Fatal(err)
 	}
 	f.status(f.call(f.browser, "GET", "/login/old-team", nil, nil), http.StatusNotFound)
@@ -274,7 +274,7 @@ func TestProviderLoginNames(t *testing.T) {
 
 func (f *fixture) seedOrganizationSlug(id, slug string) {
 	f.t.Helper()
-	if _, err := f.store.Database().Exec(f.t.Context(), "INSERT INTO organization_login_slugs(organization_id,slug) VALUES($1,$2)", id, slug); err != nil {
+	if _, err := f.store.Database().Exec(f.t.Context(), "INSERT INTO organization_login_slugs(organization_id,slug) VALUES(resource_uuid($1,'org'),$2)", id, slug); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -318,7 +318,7 @@ func TestOrganizationSlugLogin(t *testing.T) {
 	f.status(f.submitDirect(page, "/login/"+f.otherMember.OrganizationID, "send", url.Values{"phone": {"19900000001"}}), http.StatusForbidden)
 	f.status(f.submitDirect(page, path, "send", url.Values{"phone": {"19900000001"}}), http.StatusOK)
 	f.checkDirectCount(1)
-	start, _ := f.authorization("example-web", "openid", nil)
+	start, _ := f.authorization(exampleClientID, "openid", nil)
 	f.status(start, http.StatusFound)
 	location, err := url.Parse(start.header.Get("Location"))
 	if err != nil || location.RawQuery == "" {

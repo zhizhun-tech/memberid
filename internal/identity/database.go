@@ -69,14 +69,11 @@ func initialize(ctx context.Context, databaseURL string, savePassword func(strin
 		if populated {
 			return ErrDatabaseNotEmpty
 		}
-		if _, err = transaction.Exec(ctx, initialSchema); err != nil {
+		if _, err = transaction.Exec(ctx, resourceCodec+"\n"+initialSchema+"\n"+resourceConstraints); err != nil {
 			return err
 		}
 		var installedVersion int
 		if err := transaction.QueryRow(ctx, "SELECT version FROM memberid_schema").Scan(&installedVersion); err != nil {
-			return err
-		}
-		if _, err := transaction.Exec(ctx, installationIdentitySchema); err != nil {
 			return err
 		}
 		org, err := NewID(OrganizationKind)
@@ -87,10 +84,10 @@ func initialize(ctx context.Context, databaseURL string, savePassword func(strin
 		if err != nil {
 			return err
 		}
-		if _, err := transaction.Exec(ctx, "INSERT INTO organizations(id,name) VALUES($1,'System organization')", org); err != nil {
+		if _, err := transaction.Exec(ctx, "INSERT INTO organizations(id,name) VALUES($1,'System organization')", keyOf[Organization](org)); err != nil {
 			return err
 		}
-		if err := reserveInstallationIdentities(ctx, transaction, org, member); err != nil {
+		if err := reserveInstallationIdentities(ctx, transaction, keyOf[Organization](org), keyOf[Member](member)); err != nil {
 			return err
 		}
 		rootID := ""
@@ -141,7 +138,7 @@ func Open(ctx context.Context, databaseURL string) (*Store, error) {
 		return nil, err
 	}
 	store := &Store{pool: pool}
-	if err := pool.QueryRow(ctx, "SELECT s.organization_id,r.root_member_id FROM installation_identities r JOIN organization_login_slugs s USING(slug) WHERE s.slug='system'").Scan(&store.systemOrganizationID, &store.rootMemberID); err != nil {
+	if err := pool.QueryRow(ctx, "SELECT resource_id(s.organization_id,'org'),resource_id(r.root_member_id,'mbr') FROM installation_identities r JOIN organization_login_slugs s USING(slug) WHERE s.slug='system'").Scan(&store.systemOrganizationID, &store.rootMemberID); err != nil {
 		pool.Close()
 		return nil, err
 	}

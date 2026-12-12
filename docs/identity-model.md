@@ -6,24 +6,28 @@ An organization owns its Members. Each Member has a stable identifier that is in
 
 ## Identifiers
 
-Treat each ID as an opaque, case-sensitive string. Store, compare, and return the complete value, including its prefix. Ordinary OIDC clients identify an account by `(iss, sub)`, where `sub` is the Member ID. See [OIDC account identification](oidc.md#login-and-independent-subjects).
+Treat each ID as an opaque, case-sensitive string. Store, compare, and return the complete value. The formats below describe the current wire representation. Ordinary OIDC clients identify an account by `(iss, sub)`, where `sub` is the Member ID. See [OIDC account identification](oidc.md#login-and-independent-subjects).
 
 | Record | ID format |
 | --- | --- |
 | Organization | `org_` + 27 characters |
 | Member | `mbr_` + 27 characters |
 | Authentication factor | `af_` + 27 characters |
+| OIDC client or SAML service provider | `app_` + 27 characters |
+| Management application identity | `aid_` + 27 characters |
 | OAuth API resource | `api_` + 27 characters |
 
-Each suffix encodes a UUIDv7 using the alphabet `0123456789bcdfghjkmnpqrstvwxz`. Each installation generates its own system organization and bootstrap Member IDs. The permanent organization login name `system` resolves to the enabled system organization. The permanent password username `root` in that organization belongs exclusively to its bootstrap Member. Schema-only initialization reserves the name without provisioning a Member. Other organizations may use the same username. Management authority requires an explicit assignment. Use `memberid setup identities` to read the generated IDs. See [first-time setup](administration.md#first-time-setup) and the [legacy identity cutover](database-upgrades.md#system-organization-and-root-cutover).
+Each suffix encodes a UUIDv7 using the alphabet `0123456789bcdfghjkmnpqrstvwxz`. PostgreSQL stores the underlying UUID in resource keys, reservations and foreign keys. The database checks both the version and variant. Protocol documents and historical event fields preserve their string representation. OIDC clients and SAML applications share an allocation table, including retired IDs.
+
+Each installation generates its own system organization and bootstrap Member IDs. The permanent organization login name `system` resolves to the enabled system organization. The permanent password username `root` in that organization belongs exclusively to its bootstrap Member. Schema-only initialization reserves the name without provisioning a Member. Other organizations may use the same username. Management authority requires an explicit assignment. Use `memberid setup identities` to read the generated IDs. See [first-time setup](administration.md#first-time-setup) and the [legacy identity cutover](database-upgrades.md#system-organization-and-root-cutover).
 
 MemberID allocates organization and Member IDs for both standalone create endpoints. Atomic enrollment also allocates both IDs and returns them in an immutable receipt. See [management creation and enrollment](management-api.md#organization-and-member-id-allocation).
 
 ## Factors and explicit relationships
 
-A factor is uniquely identified by its type, provider namespace, and provider subject. Recording verified factor evidence does not create a Member or a binding.
+A password username is unique within its organization. A phone factor identifies a normalized E.164 number across the installation. A DingTalk or Feishu subject is unique within its provider. Each provider has its own UUIDv7 and belongs to one organization. Deleting its configuration removes its credentials and retains the provider ID for revoked bindings. Recording verified factor evidence does not create a Member or a binding.
 
-A binding explicitly joins a factor to a Member in an organization. Database constraints enforce matching organization ownership and factor type. A Member can bind one phone factor, one DingTalk factor, and one Feishu factor per configured Feishu application. A factor can bind to at most one Member per organization. A phone factor can explicitly bind to different Members in different organizations. An external factor is restricted to the organization whose configured application owns its namespace. Keys are local to an application even when two applications represent the same upstream tenant.
+MemberID allocates UUIDv7 for new bindings. Existing binding IDs remain valid. A binding explicitly joins a factor to a Member in an organization. Database constraints enforce matching organization ownership and factor type. A Member can bind one phone factor, one DingTalk factor, and one Feishu factor per configured Feishu application. A factor can bind to at most one Member per organization. A phone factor can explicitly bind to different Members in different organizations. An external factor is restricted to its provider’s organization. Keys are local to an application even when two applications represent the same upstream tenant.
 
 Revocation retains the relationship and its uniqueness constraints. Repeating an active binding is idempotent; a revoked slot cannot be silently replaced or reactivated. Factor management that changes these relationships requires a separately authorized operation and fresh verification when authentication is involved.
 

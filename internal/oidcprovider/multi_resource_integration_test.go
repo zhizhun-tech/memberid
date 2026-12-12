@@ -36,11 +36,11 @@ func TestMultiResourceAuthorization(t *testing.T) {
 		{read, []string{a, b}, "invalid_target"},
 		{scopes + " " + first.ScopeToken("unknown"), []string{a, b, userinfo}, "invalid_scope"},
 	} {
-		start, _ := f.authorization("example-web", "openid "+tc.scope, url.Values{"resource": tc.targets})
+		start, _ := f.authorization(exampleClientID, "openid "+tc.scope, url.Values{"resource": tc.targets})
 		requireAuthorizationError(t, start, tc.want)
 	}
 	post := func(form url.Values) reply {
-		return f.call(browserClient(), "POST", "/oauth/token", form, map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte("example-web:"+f.secret))})
+		return f.call(browserClient(), "POST", "/oauth/token", form, map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte(exampleClientID+":"+f.secret))})
 	}
 	checkError := func(r reply, want string) {
 		t.Helper()
@@ -100,7 +100,7 @@ func TestMultiResourceAuthorization(t *testing.T) {
 				}
 			}
 			id := f.signedClaims(tokens["id_token"].(string))
-			if id["org_id"] != org || id["sub"] != f.member.ID || id["sid"] == nil || id["azp"] != "example-web" {
+			if id["org_id"] != org || id["sub"] != f.member.ID || id["sid"] == nil || id["azp"] != exampleClientID {
 				t.Fatal("lost ID token identity")
 			}
 			info := f.userinfo(raw)
@@ -163,15 +163,15 @@ func TestMultiResourceAuthorization(t *testing.T) {
 	f.decide(org, second.ID, `[{"authority":"consumer","scopes":[]}]`, 200)
 	f.status(f.userinfo(tokens["access_token"].(string)), 401)
 	checkError(post(refresh(tokens["refresh_token"].(string), a)), "invalid_grant")
-	start, _ := f.authorization("example-web", "openid "+scopes, url.Values{"resource": {a, b, userinfo}, "memberid_organization": {org}})
+	start, _ := f.authorization(exampleClientID, "openid "+scopes, url.Values{"resource": {a, b, userinfo}, "memberid_organization": {org}})
 	requireAuthorizationError(t, start, "invalid_target")
 	// A fresh identity-only authorization still works with or without a resource.
 	for _, params := range []url.Values{nil, {"resource": {userinfo}}} {
-		start, verifier := f.authorization("example-web", "openid profile", params)
+		start, verifier := f.authorization(exampleClientID, "openid profile", params)
 		page := f.call(f.browser, "GET", start.header.Get("Location"), nil, nil)
 		page = f.selectOrganization(page, org)
 		code := f.complete(page, f.member.ID)
-		result = f.exchange("example-web", code, verifier)
+		result = f.exchange(exampleClientID, code, verifier)
 		f.status(result, 200)
 		f.status(f.userinfo(jsonObject(t, result)["access_token"].(string)), 200)
 	}

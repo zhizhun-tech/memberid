@@ -105,7 +105,7 @@ func TestMemberUpdateRollsBackWhenReceiptCannotCommit(t *testing.T) {
 		t.Fatal("failed receipt left a partial mutation", err)
 	}
 	var revision int64
-	if err := store.pool.QueryRow(t.Context(), "SELECT eligibility_revision FROM members WHERE id=$1", member.ID).Scan(&revision); err != nil || revision != 0 {
+	if err := store.pool.QueryRow(t.Context(), "SELECT eligibility_revision FROM members WHERE id=resource_uuid($1,'mbr')", member.ID).Scan(&revision); err != nil || revision != 0 {
 		t.Fatal("failed receipt advanced eligibility revision", err)
 	}
 	if _, err := store.MemberUpdate(t.Context(), organization.ID, member.ID, updateID); !errors.Is(err, ErrNotFound) {

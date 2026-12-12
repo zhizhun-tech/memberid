@@ -1,0 +1,93 @@
+//go:build integration
+
+package identity
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+func TestLegacyReservationBlocksUpgradeBeforeBackup(t *testing.T) {
+	ctx, dsn := t.Context(), baselineDatabase(t)
+	source := recoveryConnection(t, dsn)
+	prepared, err := syntheticBackup(ctx, "", 26)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pgx.BeginFunc(ctx, source, func(tx pgx.Tx) error {
+		return applyDatabaseMigrations(ctx, tx, 26, 51, prepared)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.Exec(ctx, "INSERT INTO application_ids(id) VALUES ('legacy-client')"); err != nil {
+		t.Fatal(err)
+	}
+	closeUpgradeFixture(t, source)
+	check := func(err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "application_ids.id") || strings.Contains(err.Error(), "legacy-client") {
+			t.Fatalf("expected a redacted upgrade blocker, got %v", err)
+		}
+	}
+	_, err = InspectDatabase(ctx, dsn)
+	check(err)
+	_, err = UpgradeDatabase(ctx, dsn, func(context.Context, string, int) (UpgradePreparation, error) {
+		t.Fatal("backup started for incompatible IDs")
+		return UpgradePreparation{}, nil
+	})
+	check(err)
+	source = recoveryConnection(t, dsn)
+	var intact bool
+	if err := source.QueryRow(ctx, "SELECT version=51 AND EXISTS(SELECT FROM application_ids WHERE id='legacy-client') FROM memberid_schema").Scan(&intact); err != nil || !intact {
+		t.Fatal("source changed", err)
+	}
+}
+
+func TestNativeResourceKeysAndOwnership(t *testing.T) {
+	ctx, store := t.Context(), testStore(t)
+	org, _ := organizationAndMember(t, store)
+	other, member := organizationAndMember(t, store)
+	for _, kind := range []Kind{OrganizationKind, MemberKind, FactorKind, ApplicationKind, ApplicationIdentityKind, APIResourceKind} {
+		id, err := NewID(kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var decoded ResourceUUID
+		var public string
+		if err := store.pool.QueryRow(ctx, "SELECT resource_uuid($1,$2),resource_id(resource_uuid($1,$2),$2)", id, string(kind)).Scan(&decoded, &public); err != nil || public != id || decoded.Encode(kind) != id {
+			t.Fatal("UUID codecs disagree", kind, err)
+		}
+	}
+	if _, err := keyOf[Organization](member.ID).UUIDValue(); !errors.Is(err, ErrInvalid) {
+		t.Fatal("Member used as organization key")
+	}
+	reject := func(code, sql string, args ...any) {
+		t.Helper()
+		_, err := store.pool.Exec(ctx, sql, args...)
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != code {
+			t.Fatalf("expected SQLSTATE %s, got %v", code, err)
+		}
+	}
+	reject("23514", "INSERT INTO organizations(id,name) VALUES(gen_random_uuid(),'Wrong version')")
+	reject("23514", "INSERT INTO application_ids(id) VALUES('00000000-0000-7000-0000-000000000000')")
+	reject("23514", "INSERT INTO authentication_factors(id,type,organization_id,subject) VALUES(uuidv7(),'phone',$1,'+12025550110')", keyOf[Organization](org.ID))
+	var factor resourceKey[Factor]
+	if err := store.pool.QueryRow(ctx, "INSERT INTO authentication_factors(id,type,organization_id,subject) VALUES(uuidv7(),'password',$1,'login') RETURNING id", keyOf[Organization](org.ID)).Scan(&factor); err != nil {
+		t.Fatal(err)
+	}
+	reject("23503", "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type) VALUES($1,$2,$3,'password')", keyOf[Member](member.ID), keyOf[Organization](other.ID), factor)
+	phone, err := store.EnsureFactor(ctx, "phone", "", "+12025550113")
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding, err := store.BindFactor(ctx, OperatorPrincipal(), other.ID, member.ID, phone.ID)
+	if err != nil || !ValidUUID(binding.ID) || binding.ID[14] != '7' {
+		t.Fatal("binding must be server-generated UUIDv7", err)
+	}
+}

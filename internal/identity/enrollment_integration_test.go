@@ -3,18 +3,21 @@
 package identity
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
 
 func enrollmentInput(t *testing.T, store *Store) OrganizationEnrollment {
 	t.Helper()
-	factor, err := store.EnsureFactor(t.Context(), "phone", "phone:e164", "+8619900000001")
+	factor, err := store.EnsureFactor(t.Context(), "phone", "", "+8619900000001")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return OrganizationEnrollment{IdempotencyKey: "abcd0000-abcd-4abc-8abc-000000000099", Name: "Example organization", BindingID: "abcd0000-abcd-4abc-8abc-000000000001", FactorID: factor.ID}
+	return OrganizationEnrollment{IdempotencyKey: "abcd0000-abcd-4abc-8abc-000000000099", Name: "Example organization", FactorID: factor.ID}
 }
 
 func TestConcurrentEnrollmentAndImmutableReceipt(t *testing.T) {
@@ -43,12 +46,11 @@ func TestConcurrentEnrollmentAndImmutableReceipt(t *testing.T) {
 			t.Fatal("replay changed receipt")
 		}
 	}
-	if !ValidID(first.OrganizationID, OrganizationKind) || !ValidID(first.MemberID, MemberKind) || first.BindingID != input.BindingID || first.FactorID != input.FactorID || first.CreatedAt.IsZero() {
+	if !ValidID(first.OrganizationID, OrganizationKind) || !ValidID(first.MemberID, MemberKind) || !ValidUUID(first.BindingID) || first.BindingID[14] != '7' || first.FactorID != input.FactorID || first.CreatedAt.IsZero() {
 		t.Fatalf("incorrect receipt: %+v", first)
 	}
 	uppercase := input
 	uppercase.IdempotencyKey = strings.ToUpper(input.IdempotencyKey)
-	uppercase.BindingID = strings.ToUpper(input.BindingID)
 	canonical, err := store.EnrollOrganization(t.Context(), OperatorPrincipal(), uppercase)
 	if err != nil || canonical != first {
 		t.Fatal("UUID casing changed the accepted identity", err)
@@ -58,7 +60,7 @@ func TestConcurrentEnrollmentAndImmutableReceipt(t *testing.T) {
 		t.Fatal("enrollment did not create exactly one independent Member", err)
 	}
 	eligibility, err := store.Eligibility(t.Context(), first.OrganizationID, first.MemberID, input.FactorID, "phone")
-	if err != nil || !eligibility.Eligible || eligibility.BindingID != input.BindingID {
+	if err != nil || !eligibility.Eligible || eligibility.BindingID != first.BindingID {
 		t.Fatal("enrollment binding missing", err)
 	}
 	if _, err := store.SetManualBlock(t.Context(), OperatorPrincipal(), first.OrganizationID, first.MemberID, true); err != nil {
@@ -71,7 +73,7 @@ func TestConcurrentEnrollmentAndImmutableReceipt(t *testing.T) {
 	if _, err := store.UpdateOrganization(t.Context(), OperatorPrincipal(), first.OrganizationID, OrganizationChange{Name: &renamed}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.pool.Exec(t.Context(), "UPDATE authentication_factors SET status='disabled' WHERE id=$1", input.FactorID); err != nil {
+	if _, err := store.pool.Exec(t.Context(), "UPDATE authentication_factors SET status='disabled' WHERE id=resource_uuid($1,'af')", input.FactorID); err != nil {
 		t.Fatal(err)
 	}
 	replay, err := store.EnrollOrganization(t.Context(), OperatorPrincipal(), input)
@@ -89,7 +91,6 @@ func TestConcurrentEnrollmentAndImmutableReceipt(t *testing.T) {
 	for _, change := range []func(*OrganizationEnrollment){
 		func(v *OrganizationEnrollment) { v.Name = "Different organization" },
 		func(v *OrganizationEnrollment) { v.FactorID, _ = NewID(FactorKind) },
-		func(v *OrganizationEnrollment) { v.BindingID = "00000000-0000-4000-8000-000000000002" },
 	} {
 		different := input
 		change(&different)
@@ -99,7 +100,7 @@ func TestConcurrentEnrollmentAndImmutableReceipt(t *testing.T) {
 	}
 }
 
-func TestEnrollmentCollisionRollsBackAndCanRetry(t *testing.T) {
+func TestDistinctEnrollmentKeysAllocateIndependentBindings(t *testing.T) {
 	store := testStore(t)
 	input := enrollmentInput(t, store)
 	first, err := store.EnrollOrganization(t.Context(), OperatorPrincipal(), input)
@@ -108,24 +109,16 @@ func TestEnrollmentCollisionRollsBackAndCanRetry(t *testing.T) {
 	}
 	second := input
 	second.IdempotencyKey = "00000000-0000-4000-8000-000000000099"
-	if _, err := store.EnrollOrganization(t.Context(), OperatorPrincipal(), second); !errors.Is(err, ErrConflict) {
-		t.Fatal("duplicate binding accepted", err)
-	}
-	var organizations, members, receipts int
-	if err := store.pool.QueryRow(t.Context(), "SELECT (SELECT count(*) FROM organizations), (SELECT count(*) FROM members), (SELECT count(*) FROM organization_enrollments)").Scan(&organizations, &members, &receipts); err != nil || organizations != 2 || members != 1 || receipts != 1 {
-		t.Fatal("binding collision left partial data", organizations, members, receipts, err)
-	}
-	second.BindingID = "00000000-0000-4000-8000-000000000002"
 	retry, err := store.EnrollOrganization(t.Context(), OperatorPrincipal(), second)
-	if err != nil || retry.MemberID == first.MemberID || retry.OrganizationID == first.OrganizationID {
-		t.Fatal("retry after rollback did not allocate independent identities", err)
+	if err != nil || retry.BindingID == first.BindingID || retry.MemberID == first.MemberID || retry.OrganizationID == first.OrganizationID {
+		t.Fatal("second enrollment did not allocate independent identities", err)
 	}
 }
 
 func TestEnrollmentRequiresActiveVerifiedPhone(t *testing.T) {
-	for _, kind := range []string{"missing", "disabled", "dingtalk", "namespace"} {
+	for _, kind := range []string{"missing", "disabled", "dingtalk", "phone with provider"} {
 		t.Run(kind, func(t *testing.T) {
-			store := testStore(t)
+			store, apps, org, _ := applicationFixture(t)
 			input := enrollmentInput(t, store)
 			want := ErrIneligible
 			switch kind {
@@ -133,21 +126,25 @@ func TestEnrollmentRequiresActiveVerifiedPhone(t *testing.T) {
 				input.FactorID, _ = NewID(FactorKind)
 				want = ErrNotFound
 			case "disabled":
-				if _, err := store.pool.Exec(t.Context(), "UPDATE authentication_factors SET status='disabled' WHERE id=$1", input.FactorID); err != nil {
+				if _, err := store.pool.Exec(t.Context(), "UPDATE authentication_factors SET status='disabled' WHERE id=resource_uuid($1,'af')", input.FactorID); err != nil {
 					t.Fatal(err)
 				}
 			case "dingtalk":
-				factor, err := store.EnsureFactor(t.Context(), "dingtalk", "example-provider", "example-subject")
+				app, err := apps.Configure(t.Context(), OperatorPrincipal(), org.ID, DingTalkApplicationInput{CorpID: "example-corp", ClientID: "example-client", ClientSecret: rand.Text()})
+				if err != nil {
+					t.Fatal(err)
+				}
+				factor, err := store.EnsureFactor(t.Context(), "dingtalk", app.ProviderID, "example-subject")
 				if err != nil {
 					t.Fatal(err)
 				}
 				input.FactorID = factor.ID
-			case "namespace":
+			case "phone with provider":
 				factor, err := store.EnsureFactor(t.Context(), "phone", "unverified-import", "example-contact")
-				if err != nil {
-					t.Fatal(err)
+				if !errors.Is(err, ErrInvalid) || factor.ID != "" {
+					t.Fatal("invalid scope accepted", err)
 				}
-				input.FactorID = factor.ID
+				return
 			}
 			if _, err := store.EnrollOrganization(t.Context(), OperatorPrincipal(), input); !errors.Is(err, want) {
 				t.Fatalf("error=%v, want %v", err, want)
@@ -166,7 +163,6 @@ func TestEnrollmentInputValidation(t *testing.T) {
 	for _, change := range []func(*OrganizationEnrollment){
 		func(v *OrganizationEnrollment) { v.Name = " " },
 		func(v *OrganizationEnrollment) { v.Name = strings.Repeat("x", 129) },
-		func(v *OrganizationEnrollment) { v.BindingID = "not-a-uuid" },
 		func(v *OrganizationEnrollment) { v.IdempotencyKey = "" },
 		func(v *OrganizationEnrollment) { v.IdempotencyKey = "malformed" },
 	} {
@@ -182,7 +178,7 @@ func TestConflictingConcurrentEnrollmentsAcceptOneTuple(t *testing.T) {
 	store := testStore(t)
 	first := enrollmentInput(t, store)
 	second := first
-	second.BindingID = "00000000-0000-4000-8000-000000000002"
+	second.Name = "Another organization"
 	start := make(chan struct{})
 	type outcome struct {
 		receipt EnrollmentReceipt
@@ -219,5 +215,40 @@ func TestConflictingConcurrentEnrollmentsAcceptOneTuple(t *testing.T) {
 	members, err := store.Members(t.Context(), winner.OrganizationID, "", 100)
 	if err != nil || len(members.Items) != 1 || members.Items[0].ID != winner.MemberID {
 		t.Fatal("conflicting request left partial Member", err)
+	}
+}
+
+func TestEnrollmentRetainsPreUpgradeReceipt(t *testing.T) {
+	ctx, store := t.Context(), testStore(t)
+	input := enrollmentInput(t, store)
+	if _, err := store.pool.Exec(ctx, "ALTER TABLE organization_enrollments ADD CONSTRAINT injected_failure CHECK (false)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.EnrollOrganization(ctx, OperatorPrincipal(), input); err == nil {
+		t.Fatal("enrollment unexpectedly committed")
+	}
+	var count int
+	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM organizations WHERE name=$1", input.Name).Scan(&count); err != nil || count != 0 {
+		t.Fatal("partial organization persisted", err)
+	}
+	if _, err := store.pool.Exec(ctx, "ALTER TABLE organization_enrollments DROP CONSTRAINT injected_failure"); err != nil {
+		t.Fatal(err)
+	}
+	first, err := store.EnrollOrganization(ctx, OperatorPrincipal(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Preserve the exact schema 51 JSON field order used for the immutable digest.
+	old := fmt.Sprintf(`{"idempotencyKey":%q,"name":%q,"bindingId":%q,"authenticationFactorId":%q}`, input.IdempotencyKey, input.Name, first.BindingID, input.FactorID)
+	digest := sha256.Sum256([]byte(old))
+	if _, err := store.pool.Exec(ctx, "UPDATE organization_enrollments SET request_hash=$2 WHERE idempotency_key=$1", input.IdempotencyKey, digest[:]); err != nil {
+		t.Fatal(err)
+	}
+	if replay, err := store.EnrollOrganization(ctx, OperatorPrincipal(), input); err != nil || replay != first {
+		t.Fatal("old receipt was lost", err)
+	}
+	input.Name = "Different"
+	if _, err := store.EnrollOrganization(ctx, OperatorPrincipal(), input); !errors.Is(err, ErrConflict) {
+		t.Fatal("changed retry was accepted", err)
 	}
 }

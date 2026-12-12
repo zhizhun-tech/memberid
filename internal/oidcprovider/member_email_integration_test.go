@@ -109,7 +109,7 @@ func TestMemberEmailConsoleAuthority(t *testing.T) {
 		t.Fatal("missing email detail")
 	}
 	consoleJSON(t, f, server, "PUT", base+"/email", csrf, body, 409)
-	if _, err := f.store.Database().Exec(t.Context(), "DELETE FROM administrators WHERE member_id=$1", f.member.ID); err != nil {
+	if _, err := f.store.Database().Exec(t.Context(), "DELETE FROM administrators WHERE member_id=resource_uuid($1,'mbr')", f.member.ID); err != nil {
 		t.Fatal(err)
 	}
 	consoleJSON(t, f, server, "PUT", base+"/email", csrf, `{"address":"revoked@example.test","revision":1}`, 401)

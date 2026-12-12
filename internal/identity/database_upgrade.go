@@ -100,6 +100,15 @@ var upgrade51 string
 //go:embed migrations/0052_oauth_api_resources.sql
 var upgrade52 string
 
+//go:embed migrations/0052_resource_ids.sql
+var resourceUpgrade string
+
+//go:embed migrations/0052_resource_codec.sql
+var resourceCodec string
+
+//go:embed migrations/0052_resource_constraints.sql
+var resourceConstraints string
+
 type DatabasePlan struct {
 	CurrentVersion  int  `json:"currentVersion"`
 	TargetVersion   int  `json:"targetVersion"`
@@ -169,7 +178,11 @@ func InspectDatabase(ctx context.Context, databaseURL string) (DatabasePlan, err
 	if !locked {
 		return DatabasePlan{}, ErrDatabaseBusy
 	}
-	return databasePlan(ctx, c)
+	plan, err := databasePlan(ctx, c)
+	if err == nil && SchemaVersion >= 52 {
+		err = checkResourceIDs(ctx, c, plan.CurrentVersion)
+	}
+	return plan, err
 }
 
 func requireStoppedClients(ctx context.Context, tx pgx.Tx) error {
@@ -241,6 +254,11 @@ func UpgradeDatabase(ctx context.Context, databaseURL string, prepare func(conte
 				return err
 			}
 		}
+		if SchemaVersion >= 52 {
+			if err := checkResourceIDs(ctx, tx, plan.CurrentVersion); err != nil {
+				return err
+			}
+		}
 		var snapshot string
 		if err := tx.QueryRow(ctx, "SELECT pg_export_snapshot()").Scan(&snapshot); err != nil {
 			return err
@@ -248,6 +266,13 @@ func UpgradeDatabase(ctx context.Context, databaseURL string, prepare func(conte
 		prepared, err := prepare(ctx, snapshot, plan.CurrentVersion)
 		if err != nil {
 			return err
+		}
+		if SchemaVersion >= 52 && plan.CurrentVersion < 29 {
+			for _, registration := range prepared.OIDCClients {
+				if !validOIDCClientID(registration.Client.ID) {
+					return errors.New("incompatible OIDC client ID in legacy client file, upgrade refused")
+				}
+			}
 		}
 		receipt := prepared.Backup
 		digest, err := hex.DecodeString(receipt.SHA256)
@@ -279,7 +304,7 @@ func applyDatabaseMigrations(ctx context.Context, tx pgx.Tx, from, to int, prepa
 	for _, migration := range []struct {
 		from, to int
 		sql      string
-	}{{26, 27, upgrade27}, {27, 28, upgrade28}, {28, 29, upgrade29}, {29, 30, upgrade30}, {30, 31, upgrade31}, {31, 32, upgrade32}, {32, 33, upgrade33}, {33, 34, upgrade34}, {34, 35, upgrade35}, {35, 36, upgrade36}, {36, 37, upgrade37}, {37, 38, upgrade38 + "\n" + installationIdentitySchema}, {38, 39, upgrade39}, {39, 40, upgrade40}, {40, 41, upgrade41}, {41, 42, upgrade42}, {42, 43, upgrade43}, {43, 44, upgrade44}, {44, 45, upgrade45}, {45, 46, upgrade46}, {46, 47, upgrade47}, {47, 48, upgrade48}, {48, 49, upgrade49}, {49, 50, upgrade50}, {50, 51, upgrade51}, {51, 52, upgrade52}} {
+	}{{26, 27, upgrade27}, {27, 28, upgrade28}, {28, 29, upgrade29}, {29, 30, upgrade30}, {30, 31, upgrade31}, {31, 32, upgrade32}, {32, 33, upgrade33}, {33, 34, upgrade34}, {34, 35, upgrade35}, {35, 36, upgrade36}, {36, 37, upgrade37}, {37, 38, upgrade38 + "\n" + installationIdentitySchema}, {38, 39, upgrade39}, {39, 40, upgrade40}, {40, 41, upgrade41}, {41, 42, upgrade42}, {42, 43, upgrade43}, {43, 44, upgrade44}, {44, 45, upgrade45}, {45, 46, upgrade46}, {46, 47, upgrade47}, {47, 48, upgrade48}, {48, 49, upgrade49}, {49, 50, upgrade50}, {50, 51, upgrade51}, {51, 52, strings.Join([]string{upgrade52, resourceCodec, resourceUpgrade, resourceConstraints}, "\n")}} {
 		if migration.from < from || migration.to > to {
 			continue
 		}
@@ -301,7 +326,11 @@ func applyDatabaseMigrations(ctx context.Context, tx pgx.Tx, from, to int, prepa
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, migration.sql); err != nil {
+		if migration.to == 52 {
+			if err := applyResourceSchema(ctx, tx, migration.sql, prepared.ProviderKey); err != nil {
+				return err
+			}
+		} else if _, err := tx.Exec(ctx, migration.sql); err != nil {
 			return err
 		}
 		if migration.to == 38 {

@@ -13,13 +13,13 @@ func provisionRoot(ctx context.Context, tx pgx.Tx, systemID, rootID string, save
 	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,$3)", rootID, systemID, RootUsername); err != nil {
+	if _, err = tx.Exec(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,$3)", keyOf[Member](rootID), keyOf[Organization](systemID), RootUsername); err != nil {
 		return err
 	}
 	if err = insertMemberPassword(ctx, tx, OperatorPrincipal(), systemID, rootID, RootUsername, hash); err != nil {
 		return err
 	}
-	if _, err = tx.Exec(ctx, "INSERT INTO administrators(organization_id,member_id) VALUES($1,$2)", systemID, rootID); err != nil {
+	if _, err = tx.Exec(ctx, "INSERT INTO administrators(organization_id,member_id) VALUES($1,$2)", keyOf[Organization](systemID), keyOf[Member](rootID)); err != nil {
 		return err
 	}
 	if err = managementEvent(ctx, tx, OperatorPrincipal(), systemID, rootID, "administrator.update", map[string]bool{"enabled": true}, map[string]any{"enabled": false}); err != nil {
@@ -42,8 +42,8 @@ func (store *Store) ResetRootPassword(ctx context.Context, principal Principal) 
 			return err
 		}
 		var factorID string
-		err := tx.QueryRow(ctx, `SELECT f.id,f.subject`+eligibleBindings+`
-			AND m.organization_id=$1 AND m.id=$2 AND f.type='password' AND f.subject='root'`, store.systemOrganizationID, store.rootMemberID).Scan(&factorID, &username)
+		err := tx.QueryRow(ctx, `SELECT resource_id(f.id,'af'),f.subject`+eligibleBindings+`
+			AND m.organization_id=resource_uuid($1,'org') AND m.id=resource_uuid($2,'mbr') AND f.type='password' AND f.subject='root'`, store.systemOrganizationID, store.rootMemberID).Scan(&factorID, &username)
 		if err != nil {
 			return storageError(err)
 		}

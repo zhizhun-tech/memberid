@@ -18,7 +18,7 @@ func (service *ManagementService) changeOIDCSharing(ctx context.Context, princip
 		if err := authorizeAll(ctx, tx, principal, organizationOIDCClientResource.require(action, organizationID, clientID)); err != nil {
 			return err
 		}
-		app, err := scanOIDCClient(tx.QueryRow(ctx, "SELECT "+oidcClientColumns+" FROM oidc_clients WHERE client_id=$1 FOR UPDATE", clientID))
+		app, err := scanOIDCClient(tx.QueryRow(ctx, "SELECT "+oidcClientColumns+" FROM oidc_clients WHERE client_id=$1 FOR UPDATE", keyOf[OIDCApplication](clientID)))
 		if err != nil {
 			return err
 		}
@@ -33,13 +33,13 @@ func (service *ManagementService) changeOIDCSharing(ctx context.Context, princip
 }
 
 func withdrawExternalOrganizations(ctx context.Context, tx pgx.Tx, clientID, ownerID string) error {
-	if _, err := tx.Exec(ctx, "UPDATE management_application_identities SET revision=revision+1 WHERE client_id=$1 AND organization_id<>$2 AND (assigned OR directory_provisioning)", clientID, ownerID); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE management_application_identities SET revision=revision+1 WHERE client_id=$1 AND organization_id<>$2 AND (assigned OR directory_provisioning)", keyOf[OIDCApplication](clientID), keyOf[Organization](ownerID)); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "DELETE FROM oidc_application_enablements WHERE client_id=$1", clientID); err != nil {
+	if _, err := tx.Exec(ctx, "DELETE FROM oidc_application_enablements WHERE client_id=$1", keyOf[OIDCApplication](clientID)); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND data->>'organizationId' <> $2 AND revoked_at IS NULL", clientID, ownerID)
+	_, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE client_id=resource_uuid($1,'app') AND data->>'organizationId' <> $2 AND revoked_at IS NULL", clientID, ownerID)
 	return err
 }
 
@@ -61,14 +61,14 @@ func (service *ManagementService) SetOIDCEnablement(ctx context.Context, princip
 			if !app.Enabled {
 				return false, ErrConflict
 			}
-			tag, err := tx.Exec(ctx, "INSERT INTO oidc_application_enablements(client_id,organization_id) VALUES($1,$2) ON CONFLICT DO NOTHING", clientID, organizationID)
+			tag, err := tx.Exec(ctx, "INSERT INTO oidc_application_enablements(client_id,organization_id) VALUES($1,$2) ON CONFLICT DO NOTHING", keyOf[OIDCApplication](clientID), keyOf[Organization](organizationID))
 			return tag.RowsAffected() == 1, storageError(err)
 		}
-		tag, err := tx.Exec(ctx, "DELETE FROM oidc_application_enablements WHERE client_id=$1 AND organization_id=$2", clientID, organizationID)
+		tag, err := tx.Exec(ctx, "DELETE FROM oidc_application_enablements WHERE client_id=$1 AND organization_id=$2", keyOf[OIDCApplication](clientID), keyOf[Organization](organizationID))
 		if err != nil || tag.RowsAffected() == 0 {
 			return false, err
 		}
-		_, err = tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND data->>'organizationId'=$2 AND revoked_at IS NULL", clientID, organizationID)
+		_, err = tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE client_id=resource_uuid($1,'app') AND data->>'organizationId'=$2 AND revoked_at IS NULL", clientID, organizationID)
 		return true, err
 	})
 }

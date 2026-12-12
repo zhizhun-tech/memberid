@@ -40,8 +40,8 @@ func (service *ManagementService) APIVerifiers(ctx context.Context, principal Pr
 	if err := service.store.authorizeManagementRead(ctx, principal, apiVerifiers.require(actionList, owner, id)); err != nil {
 		return nil, err
 	}
-	rows, err := service.store.pool.Query(ctx, `SELECT v.organization_id,coalesce(v.verifier_id,''),v.revision,`+currentVerifier+verifierFrom+`
- WHERE r.owner_organization_id=$1 AND r.id=$2 ORDER BY v.organization_id`, owner, id)
+	rows, err := service.store.pool.Query(ctx, `SELECT resource_id(v.organization_id,'org'),coalesce(v.verifier_id,''),v.revision,`+currentVerifier+verifierFrom+`
+ WHERE r.owner_organization_id=$1 AND r.id=$2 ORDER BY v.organization_id`, keyOf[Organization](owner), keyOf[APIResource](id))
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +71,7 @@ func (service *ManagementService) SetAPIVerifier(ctx context.Context, principal 
 		err := tx.QueryRow(ctx, `SELECT r.display_name,r.revision,o.lifecycle_revision,c.lifecycle_revision,r.enabled AND o.status='enabled' AND c.status='enabled',coalesce(v.revision,0),v.verifier_id IS NOT NULL
   FROM oauth_api_resources r JOIN organizations o ON o.id=r.owner_organization_id JOIN organizations c ON c.id=$3
   LEFT JOIN oauth_api_verifiers v ON v.resource_id=r.id AND v.organization_id=c.id
-  WHERE r.id=$1 AND r.owner_organization_id=$2 FOR UPDATE OF r`, id, owner, in.OrganizationID).Scan(&name, &revision, &ownerLife, &consumerLife, &enabled, &previous, &issued)
+  WHERE r.id=$1 AND r.owner_organization_id=$2 FOR UPDATE OF r`, keyOf[APIResource](id), keyOf[Organization](owner), keyOf[Organization](in.OrganizationID)).Scan(&name, &revision, &ownerLife, &consumerLife, &enabled, &previous, &issued)
 		if err != nil {
 			return storageError(err)
 		}
@@ -83,7 +83,7 @@ func (service *ManagementService) SetAPIVerifier(ctx context.Context, principal 
   VALUES($1,$2,CASE WHEN $3 THEN $4::text||gen_random_uuid() END,NULLIF($5,''),$6,$7,$8,$9)
   ON CONFLICT(resource_id,organization_id) DO UPDATE SET verifier_id=excluded.verifier_id,secret_sha256=excluded.secret_sha256,
   revision=excluded.revision,resource_revision=excluded.resource_revision,owner_lifecycle=excluded.owner_lifecycle,consumer_lifecycle=excluded.consumer_lifecycle
-  RETURNING coalesce(verifier_id,''),revision`, id, in.OrganizationID, issue, VerifierPrefix, hash, previous+1, revision, ownerLife, consumerLife).Scan(&out.VerifierID, &out.Revision)
+  RETURNING coalesce(verifier_id,''),revision`, keyOf[APIResource](id), keyOf[Organization](in.OrganizationID), issue, VerifierPrefix, hash, previous+1, revision, ownerLife, consumerLife).Scan(&out.VerifierID, &out.Revision)
 		if err != nil {
 			return err
 		}
@@ -104,7 +104,7 @@ func (store *Store) AuthenticateAPIVerifier(ctx context.Context, verifierID, has
 	var r APIResource
 	var org string
 	var expected string
-	err := store.pool.QueryRow(ctx, `SELECT r.id,r.resource_uri,r.scopes,r.enabled,v.organization_id,v.secret_sha256`+verifierFrom+`
+	err := store.pool.QueryRow(ctx, `SELECT resource_id(r.id,'api'),r.resource_uri,r.scopes,r.enabled,resource_id(v.organization_id,'org'),v.secret_sha256`+verifierFrom+`
  WHERE v.verifier_id=$1 AND `+currentVerifier, verifierID).Scan(&r.ID, &r.ResourceURI, &r.Scopes, &r.Enabled, &org, &expected)
 	if err == nil && subtle.ConstantTimeCompare([]byte(hash), []byte(expected)) != 1 {
 		return APIResource{}, "", ErrNotFound

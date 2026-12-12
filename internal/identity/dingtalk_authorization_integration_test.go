@@ -22,14 +22,14 @@ func TestDingTalkAuthorizationEvidenceAndPhoneEligibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	factor, err := store.EnsureFactor(t.Context(), "phone", "phone:e164", "+8613800000000")
+	factor, err := store.EnsureFactor(t.Context(), "phone", "", "+8613800000000")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err = store.BindFactor(t.Context(), OperatorPrincipal(), organization.ID, member.ID, factor.ID); err != nil {
 		t.Fatal(err)
 	}
-	dingTalkFactor, err := store.EnsureFactor(t.Context(), "dingtalk", initial.Namespace, "example-union")
+	dingTalkFactor, err := store.EnsureFactor(t.Context(), "dingtalk", initial.ProviderID, "example-union")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestDingTalkConfigurationRecoveryAndObservationConflict(t *testing.T) {
 	input.ExpectedRevision = first.Revision
 	apps.checker = checkDingTalkFunc(func(context.Context, string, string, string) error { return nil })
 	recovered, err := apps.Configure(t.Context(), OperatorPrincipal(), organization.ID, input)
-	if err != nil || recovered.AuthorizationStatus != "active" || recovered.Revision != first.Revision || recovered.AuthorizationRevision != revoked.AuthorizationRevision+1 || recovered.Namespace != first.Namespace {
+	if err != nil || recovered.AuthorizationStatus != "active" || recovered.Revision != first.Revision || recovered.AuthorizationRevision != revoked.AuthorizationRevision+1 || recovered.ProviderID != first.ProviderID {
 		t.Fatal("recovery changed credentials or stable binding", err)
 	}
 	started := make(chan struct{})

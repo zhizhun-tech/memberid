@@ -44,7 +44,7 @@ func (store *Store) BeginLogin(ctx context.Context, state, browser string, login
 		_, err = store.pool.Exec(ctx, "DELETE FROM console_sessions WHERE expires_at<clock_timestamp() OR absolute_expires_at<clock_timestamp()")
 	}
 	if err == nil {
-		_, err = store.pool.Exec(ctx, "INSERT INTO console_logins(state_hash,browser_hash,verifier,nonce,return_to,switch_member_id,source_session_hash,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,clock_timestamp()+$8::interval)", config.SecretHash(state), config.SecretHash(browser), login.Verifier, login.Nonce, login.ReturnTo, login.SwitchMemberID, login.SourceSessionHash, LoginLifetime)
+		_, err = store.pool.Exec(ctx, "INSERT INTO console_logins(state_hash,browser_hash,verifier,nonce,return_to,switch_member_id,source_session_hash,expires_at) VALUES($1,$2,$3,$4,$5,resource_uuid($6,'mbr'),$7,clock_timestamp()+$8::interval)", config.SecretHash(state), config.SecretHash(browser), login.Verifier, login.Nonce, login.ReturnTo, login.SwitchMemberID, login.SourceSessionHash, LoginLifetime)
 	}
 	return err
 }
@@ -53,7 +53,7 @@ func (store *Store) ConsumeLogin(ctx context.Context, state, browser string) (Lo
 	var login Login
 	var expired bool
 	err := store.pool.QueryRow(ctx, `DELETE FROM console_logins WHERE state_hash=$1 AND browser_hash=$2
- RETURNING verifier,nonce,return_to,switch_member_id,source_session_hash,expires_at<=clock_timestamp()`,
+ RETURNING verifier,nonce,return_to,coalesce(resource_id(switch_member_id,'mbr'),''),source_session_hash,expires_at<=clock_timestamp()`,
 		config.SecretHash(state), config.SecretHash(browser)).Scan(&login.Verifier, &login.Nonce, &login.ReturnTo, &login.SwitchMemberID, &login.SourceSessionHash, &expired)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Login{}, ErrInvalidLogin
@@ -73,13 +73,13 @@ func (store *Store) ConsumeLogin(ctx context.Context, state, browser string) (Lo
 func (store *Store) Grant(ctx context.Context, sessionID, clientID, memberID, accessTokenID string) (string, error) {
 	var grantID string
 	err := store.pool.QueryRow(ctx, `SELECT g.id FROM oidc_grants g JOIN oidc_access_tokens a ON a.grant_id=g.id
- WHERE a.id=$4 AND a.expires_at>clock_timestamp() AND g.session_id=$1 AND g.client_id=$2
+ WHERE a.id=$4 AND a.expires_at>clock_timestamp() AND g.session_id=$1 AND g.client_id=resource_uuid($2,'app')
  AND g.data->>'memberId'=$3 AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()`, sessionID, clientID, memberID, accessTokenID).Scan(&grantID)
 	return grantID, err
 }
 
 func (store *Store) CreateSession(ctx context.Context, secret string, session Session, absolute time.Time) error {
-	_, err := store.pool.Exec(ctx, `INSERT INTO console_sessions(secret_hash,grant_id,member_id,csrf,expires_at,absolute_expires_at) VALUES($1,$2,$3,$4,LEAST($5,clock_timestamp()+$6::interval),$5)`, config.SecretHash(secret), session.GrantID, session.MemberID, session.CSRF, absolute, sessionIdleTimeout)
+	_, err := store.pool.Exec(ctx, `INSERT INTO console_sessions(secret_hash,grant_id,member_id,csrf,expires_at,absolute_expires_at) VALUES($1,$2,resource_uuid($3,'mbr'),$4,LEAST($5,clock_timestamp()+$6::interval),$5)`, config.SecretHash(secret), session.GrantID, session.MemberID, session.CSRF, absolute, sessionIdleTimeout)
 	return err
 }
 
@@ -87,7 +87,7 @@ func (store *Store) CreateSession(ctx context.Context, secret string, session Se
 func (store *Store) Session(ctx context.Context, secret string) (Session, error) {
 	var session Session
 	err := store.pool.QueryRow(ctx, `UPDATE console_sessions SET expires_at=LEAST(absolute_expires_at,clock_timestamp()+$2::interval)
- WHERE secret_hash=$1 AND expires_at>clock_timestamp() AND absolute_expires_at>clock_timestamp() RETURNING member_id,grant_id,csrf`, config.SecretHash(secret), sessionIdleTimeout).Scan(&session.MemberID, &session.GrantID, &session.CSRF)
+ WHERE secret_hash=$1 AND expires_at>clock_timestamp() AND absolute_expires_at>clock_timestamp() RETURNING resource_id(member_id,'mbr'),grant_id,csrf`, config.SecretHash(secret), sessionIdleTimeout).Scan(&session.MemberID, &session.GrantID, &session.CSRF)
 	return session, err
 }
 
@@ -109,7 +109,7 @@ func (store *Store) SwitchSession(ctx context.Context, previous, secret string, 
 			return pgx.ErrNoRows
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO console_sessions(secret_hash,grant_id,member_id,csrf,expires_at,absolute_expires_at)
- VALUES($1,$2,$3,$4,LEAST($5,clock_timestamp()+$6::interval),$5)`, config.SecretHash(secret), session.GrantID, session.MemberID, session.CSRF, absolute, sessionIdleTimeout)
+ VALUES($1,$2,resource_uuid($3,'mbr'),$4,LEAST($5,clock_timestamp()+$6::interval),$5)`, config.SecretHash(secret), session.GrantID, session.MemberID, session.CSRF, absolute, sessionIdleTimeout)
 		return err
 	})
 }

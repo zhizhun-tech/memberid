@@ -27,7 +27,7 @@ func TestMalformedClientEndpointRequests(t *testing.T) {
 					t.Fatal(err)
 				}
 				request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-				request.SetBasicAuth("example-web", f.secret)
+				request.SetBasicAuth(exampleClientID, f.secret)
 				response, err := browserClient().Do(request)
 				if err != nil {
 					t.Fatal(err)

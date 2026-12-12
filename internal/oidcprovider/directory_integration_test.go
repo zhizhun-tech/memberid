@@ -17,7 +17,7 @@ import (
 
 func directoryLogin(t *testing.T, f *fixture) (string, string, string) {
 	t.Helper()
-	_, verifier, callback := beginDingTalk(t, f, "example-web", "openid offline_access", f.member.OrganizationID)
+	_, verifier, callback := beginDingTalk(t, f, exampleClientID, "openid offline_access", f.member.OrganizationID)
 	response := f.call(f.browser, "GET", callback, nil, nil)
 	f.status(response, 303)
 	page := f.call(f.browser, "GET", response.header.Get("Location"), nil, nil)
@@ -32,12 +32,12 @@ func TestDirectoryOutageRetryAndReplayRevocation(t *testing.T) {
 			f := newConfiguredFixture(t, true)
 			provider, _ := enableDingTalk(t, f, false)
 			code, verifier, _ := directoryLogin(t, f)
-			request := func() reply { return f.exchange("example-web", code, verifier) }
+			request := func() reply { return f.exchange(exampleClientID, code, verifier) }
 			if kind == "refresh" {
 				first := request()
 				f.status(first, 200)
 				secret := jsonObject(t, first)["refresh_token"].(string)
-				request = func() reply { return f.refresh("example-web", secret, "") }
+				request = func() reply { return f.refresh(exampleClientID, secret, "") }
 			}
 			provider.directoryError = errors.New("private directory diagnostic")
 			failed := request()
@@ -57,7 +57,7 @@ func TestDirectoryOutageRetryAndReplayRevocation(t *testing.T) {
 				t.Fatal("provider failure masked replay")
 			}
 			provider.directoryError = nil
-			f.invalidRefresh("example-web", tokens["refresh_token"].(string))
+			f.invalidRefresh(exampleClientID, tokens["refresh_token"].(string))
 			f.status(f.userinfo(tokens["access_token"].(string)), 401)
 			var revoked bool
 			if err := f.store.Database().QueryRow(t.Context(), "SELECT revoked_at IS NOT NULL FROM oidc_grants").Scan(&revoked); err != nil || !revoked {
@@ -74,7 +74,7 @@ func TestLinkedPhoneDirectoryFallbackAndDefinitiveDenial(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	factor, err := f.store.EnsureFactor(t.Context(), "dingtalk", app.Namespace, "example-union")
+	factor, err := f.store.EnsureFactor(t.Context(), "dingtalk", app.ProviderID, "example-union")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestLinkedPhoneDirectoryFallbackAndDefinitiveDenial(t *testing.T) {
 	provider.directoryError = dingtalk.ErrUnavailable
 	tokens := f.refreshTokens()
 	original := f.signedClaims(tokens["id_token"].(string))
-	response := f.refresh("example-web", tokens["refresh_token"].(string), "")
+	response := f.refresh(exampleClientID, tokens["refresh_token"].(string), "")
 	f.status(response, 200)
 	tokens = jsonObject(t, response)
 	if f.signedClaims(tokens["id_token"].(string))["auth_time"] != original["auth_time"] || provider.directoryCalls.Load() != 2 {
@@ -101,10 +101,10 @@ func TestLinkedPhoneDirectoryFallbackAndDefinitiveDenial(t *testing.T) {
 	}
 	for _, denial := range []error{dingtalk.ErrNotMember, dingtalk.ErrIdentityConflict} {
 		provider.directoryError = denial
-		f.invalidRefresh("example-web", tokens["refresh_token"].(string))
+		f.invalidRefresh(exampleClientID, tokens["refresh_token"].(string))
 	}
 	provider.directoryError = dingtalk.ErrAuthorizationDenied
-	response = f.refresh("example-web", tokens["refresh_token"].(string), "")
+	response = f.refresh(exampleClientID, tokens["refresh_token"].(string), "")
 	f.status(response, 200)
 	tokens = jsonObject(t, response)
 	current, err := apps.Inspect(t.Context(), app.OrganizationID)
@@ -114,7 +114,7 @@ func TestLinkedPhoneDirectoryFallbackAndDefinitiveDenial(t *testing.T) {
 	// A stored application denial prevents further directory calls for the phone grant.
 	calls := provider.directoryCalls.Load()
 	provider.directoryError = nil
-	response = f.refresh("example-web", tokens["refresh_token"].(string), "")
+	response = f.refresh(exampleClientID, tokens["refresh_token"].(string), "")
 	f.status(response, 200)
 	tokens = jsonObject(t, response)
 	f.status(f.userinfo(tokens["access_token"].(string)), 200)
@@ -129,7 +129,7 @@ func TestDirectoryObservationRejectsConcurrentInvalidation(t *testing.T) {
 			f := newConfiguredFixture(t, true)
 			provider, apps := enableDingTalk(t, f, false)
 			code, verifier, memberID := directoryLogin(t, f)
-			first := f.exchange("example-web", code, verifier)
+			first := f.exchange(exampleClientID, code, verifier)
 			f.status(first, 200)
 			secret := jsonObject(t, first)["refresh_token"].(string)
 			started, release := make(chan struct{}), make(chan struct{})
@@ -137,7 +137,7 @@ func TestDirectoryObservationRejectsConcurrentInvalidation(t *testing.T) {
 			defer once.Do(func() { close(release) })
 			provider.directoryBefore = func() { close(started); <-release }
 			result := make(chan reply, 1)
-			go func() { result <- f.refresh("example-web", secret, "") }()
+			go func() { result <- f.refresh(exampleClientID, secret, "") }()
 			select {
 			case <-started:
 			case <-time.After(10 * time.Second):

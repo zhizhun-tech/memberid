@@ -35,11 +35,11 @@ func recordManagementEvent(ctx context.Context, tx pgx.Tx, actorID, organization
  WHEN $4 LIKE 'oidc.application.%' OR $4 LIKE 'oauth.resource.%' OR $4 LIKE 'oauth.access.%' THEN $5::jsonb->>'displayName'
  ELSE COALESCE(m.display_name,o.name) END,COALESCE(a.display_name,ac.display_name,'')
  FROM organizations o
- LEFT JOIN members m ON m.id=$2 AND m.organization_id=o.id
- LEFT JOIN members a ON a.id=$3
- LEFT JOIN management_application_identities ai ON ai.id=$3
+ LEFT JOIN members m ON m.id=resource_uuid($2,'mbr') AND m.organization_id=o.id
+ LEFT JOIN members a ON a.id=resource_uuid($3,'mbr')
+ LEFT JOIN management_application_identities ai ON ai.id=resource_uuid($3,'aid')
  LEFT JOIN oidc_clients ac ON ac.client_id=ai.client_id
- WHERE o.id=$1`, organizationID, memberID, actorID, action, data).Scan(&snapshot.OrganizationName, &snapshot.TargetName, &snapshot.ActorName); err != nil {
+ WHERE o.id=$1`, keyOf[Organization](organizationID), memberID, actorID, action, data).Scan(&snapshot.OrganizationName, &snapshot.TargetName, &snapshot.ActorName); err != nil {
 		return err
 	}
 	contextData, err := json.Marshal(snapshot)
@@ -99,11 +99,11 @@ func managementPrevious(ctx context.Context, tx pgx.Tx, organizationID, memberID
 	if action == "organization.update" {
 		var name, status string
 		var allowed bool
-		err := tx.QueryRow(ctx, "SELECT name,status,allow_self_service_username FROM organizations WHERE id=$1 FOR UPDATE", organizationID).Scan(&name, &status, &allowed)
+		err := tx.QueryRow(ctx, "SELECT name,status,allow_self_service_username FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](organizationID)).Scan(&name, &status, &allowed)
 		return map[string]any{"name": name, "status": status, "allowSelfServiceUsername": allowed}, storageError(err)
 	}
 	var name string
 	var blocked bool
-	err := tx.QueryRow(ctx, "SELECT display_name,manual_block FROM members WHERE id=$1 AND organization_id=$2 FOR UPDATE", memberID, organizationID).Scan(&name, &blocked)
+	err := tx.QueryRow(ctx, "SELECT display_name,manual_block FROM members WHERE id=$1 AND organization_id=$2 FOR UPDATE", keyOf[Member](memberID), keyOf[Organization](organizationID)).Scan(&name, &blocked)
 	return map[string]any{"displayName": name, "manualBlocked": blocked}, storageError(err)
 }

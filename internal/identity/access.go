@@ -13,7 +13,7 @@ func (store *Store) EligibleMembers(ctx context.Context, factorID string) ([]Mem
 	if !ValidID(factorID, FactorKind) {
 		return nil, ErrInvalid
 	}
-	rows, err := store.pool.Query(ctx, "SELECT m.id,m.organization_id,m.display_name,m.manual_block,m.external_departure,m.created_at,m.updated_at"+eligibleBindings+" AND f.id=$1 ORDER BY m.organization_id,m.id", factorID)
+	rows, err := store.pool.Query(ctx, "SELECT m.id,m.organization_id,m.display_name,m.manual_block,m.external_departure,m.created_at,m.updated_at"+eligibleBindings+" AND f.id=resource_uuid($1,'af') ORDER BY m.organization_id,m.id", factorID)
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +35,7 @@ func MemberEvidence(ctx context.Context, database queryer, factorID, memberID, o
 		return "", ErrInvalid
 	}
 	var bindingID string
-	err := database.QueryRow(ctx, "SELECT b.id::text"+eligibleBindings+" AND b.authentication_factor_id=$1 AND b.member_id=$2 AND b.organization_id=$3", factorID, memberID, organizationID).Scan(&bindingID)
+	err := database.QueryRow(ctx, "SELECT b.id::text"+eligibleBindings+" AND b.authentication_factor_id=resource_uuid($1,'af') AND b.member_id=resource_uuid($2,'mbr') AND b.organization_id=resource_uuid($3,'org')", factorID, memberID, organizationID).Scan(&bindingID)
 	return bindingID, storageError(err)
 }
 
@@ -45,5 +45,5 @@ func (store *Store) PhoneFactor(ctx context.Context, number string) (Factor, err
 	if err != nil {
 		return Factor{}, err
 	}
-	return readFactor(store.pool.QueryRow(ctx, "SELECT "+factorColumns+" FROM authentication_factors WHERE type='phone' AND namespace='phone:e164' AND subject=$1", phone))
+	return readFactor(store.pool.QueryRow(ctx, "SELECT "+factorColumns+" FROM authentication_factors WHERE type='phone' AND subject=$1", phone))
 }

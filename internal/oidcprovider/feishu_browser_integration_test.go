@@ -24,11 +24,11 @@ func TestFeishuTopLevelBrowser(t *testing.T) {
 			entry := f.server.URL + feishuAccountPath + "?memberId=" + f.member.ID
 			verifier := ""
 			if flow == "signin" {
-				if _, err := f.store.Database().Exec(t.Context(), "UPDATE feishu_applications SET auto_create_members=true WHERE organization_id=$1", f.member.OrganizationID); err != nil {
+				if _, err := f.store.Database().Exec(t.Context(), "UPDATE feishu_applications SET auto_create_members=true WHERE organization_id=resource_uuid($1,'org')", f.member.OrganizationID); err != nil {
 					t.Fatal(err)
 				}
 				f.browser = browserClient()
-				start, pkce := f.authorization("example-web", "openid", nil)
+				start, pkce := f.authorization(exampleClientID, "openid", nil)
 				f.status(start, 302)
 				entry, verifier = start.header.Get("Location"), pkce
 			}
@@ -48,7 +48,7 @@ func TestFeishuTopLevelBrowser(t *testing.T) {
 				t.Fatal("unexpected upstream token exchanges")
 			}
 			if flow == "signin" {
-				tokens := f.exchange("example-web", strings.TrimSpace(string(code)), verifier)
+				tokens := f.exchange(exampleClientID, strings.TrimSpace(string(code)), verifier)
 				f.status(tokens, 200)
 				if f.signedClaims(jsonObject(t, tokens)["id_token"].(string))["sub"] == "" {
 					t.Fatal("missing signed Member subject")

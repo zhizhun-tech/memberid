@@ -21,7 +21,7 @@ func TestLogoutWithoutHint(t *testing.T) {
 		t.Run(method, func(t *testing.T) {
 			f := newFixture(t)
 			tokens := f.tokens()
-			query := url.Values{"client_id": {"example-web"}, "post_logout_redirect_uri": {"http://127.0.0.1:8484/signed-out"}, "state": {"logout-state"}}
+			query := url.Values{"client_id": {exampleClientID}, "post_logout_redirect_uri": {"http://127.0.0.1:8484/signed-out"}, "state": {"logout-state"}}
 			var page reply
 			if method == "POST" {
 				page = f.call(f.browser, method, "/oauth/logout", query, nil)
@@ -43,7 +43,7 @@ func TestLogoutWithoutHint(t *testing.T) {
 				t.Fatal("logout lost its registered redirect or state")
 			}
 			f.status(f.userinfo(tokens["access_token"].(string)), 401)
-			r, _ := f.authorization("example-web", "openid", url.Values{"prompt": {"none"}})
+			r, _ := f.authorization(exampleClientID, "openid", url.Values{"prompt": {"none"}})
 			r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
 			location, _ := url.Parse(r.header.Get("Location"))
 			if r.status != 302 || location.Query().Get("error") != "login_required" {
@@ -64,20 +64,20 @@ func TestLogoutConfirmationSessionBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	factor, err := f.store.EnsureFactor(t.Context(), "phone", "phone:e164", "+8619900000002")
+	factor, err := f.store.EnsureFactor(t.Context(), "phone", "", "+8619900000002")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.store.BindFactor(t.Context(), identity.OperatorPrincipal(), member.OrganizationID, member.ID, factor.ID); err != nil {
 		t.Fatal(err)
 	}
-	login, verifier := f.loginPage("example-web", "openid")
+	login, verifier := f.loginPage(exampleClientID, "openid")
 	login = f.submit(login.body, "send", url.Values{"phone": {"19900000002"}})
 	f.status(login, 200)
 	login = f.submit(login.body, "verify", url.Values{"code": {f.sender.latest()}})
 	f.status(login, 200)
 	code := f.complete(login, member.ID)
-	response := f.exchange("example-web", code, verifier)
+	response := f.exchange(exampleClientID, code, verifier)
 	f.status(response, 200)
 	current := jsonObject(t, response)
 	form := url.Values{"request": {hidden(t, oldPage.body, "request")}, "action": {"confirm"}}
@@ -104,7 +104,7 @@ func TestLogoutConfirmationValidation(t *testing.T) {
 	tokens := f.tokens()
 	for _, query := range []url.Values{
 		{"client_id": {"unknown"}},
-		{"client_id": {"example-web"}, "post_logout_redirect_uri": {"https://unregistered.example.test"}},
+		{"client_id": {exampleClientID}, "post_logout_redirect_uri": {"https://unregistered.example.test"}},
 		{"post_logout_redirect_uri": {"http://127.0.0.1:8484/signed-out"}},
 		{"id_token_hint": {"invalid"}},
 	} {

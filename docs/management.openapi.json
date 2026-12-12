@@ -2092,11 +2092,9 @@
             "enum": [
               "phone",
               "dingtalk",
-              "feishu"
+              "feishu",
+              "password"
             ]
-          },
-          "namespace": {
-            "type": "string"
           },
           "subject": {
             "type": "string"
@@ -2115,12 +2113,18 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "providerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organizationId": {
+            "$ref": "#/components/schemas/OrganizationID"
           }
         },
         "required": [
           "id",
           "type",
-          "namespace",
           "subject",
           "status",
           "createdAt",
@@ -2399,11 +2403,6 @@
             "minLength": 1,
             "maxLength": 128
           },
-          "bindingId": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Canonicalized to lowercase before idempotency comparison."
-          },
           "authenticationFactorId": {
             "$ref": "#/components/schemas/FactorID"
           }
@@ -2411,7 +2410,6 @@
         "required": [
           "idempotencyKey",
           "name",
-          "bindingId",
           "authenticationFactorId"
         ]
       },
@@ -2487,9 +2485,6 @@
           "organizationId": {
             "$ref": "#/components/schemas/OrganizationID"
           },
-          "namespace": {
-            "type": "string"
-          },
           "displayName": {
             "type": "string"
           },
@@ -2535,11 +2530,14 @@
           "authorizationVerifiedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "providerId": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
           "organizationId",
-          "namespace",
           "displayName",
           "enabled",
           "autoCreateMembers",
@@ -2550,7 +2548,8 @@
           "updatedAt",
           "authorizationStatus",
           "authorizationRevision",
-          "authorizationVerifiedAt"
+          "authorizationVerifiedAt",
+          "providerId"
         ]
       },
       "MemberUpdateReceipt": {

@@ -20,15 +20,15 @@ func TestVerifiedAccountSwitch(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			f := newFixture(t)
 			path := "/login/" + f.member.OrganizationID
-			page, verifier := f.loginPage("example-web", "openid")
+			page, verifier := f.loginPage(exampleClientID, "openid")
 			sent := f.submitDirect(page, path, "send", url.Values{"phone": {"19900000002"}})
 			f.status(sent, 200)
 			page = f.submitDirect(sent, path, "verify", url.Values{"code": {f.sender.latest()}})
 			f.status(page, 200)
 			if mode == "reused" {
-				page, verifier = f.loginPage("example-web", "openid")
+				page, verifier = f.loginPage(exampleClientID, "openid")
 			}
-			for _, label := range []string{"Phone verified by SMS", "199****0002", "This account cannot currently sign in to example-web for Example Team.", "Use another account"} {
+			for _, label := range []string{"Phone verified by SMS", "199****0002", "This account cannot currently sign in to " + exampleClientID + " for Example Team.", "Use another account"} {
 				if !strings.Contains(page.body, label) {
 					t.Fatalf("missing %q on the unavailable account page", label)
 				}
@@ -43,12 +43,12 @@ func TestVerifiedAccountSwitch(t *testing.T) {
 			if !strings.Contains(again.body, `action="`+path+`"`) || !strings.Contains(again.body, `id="phone"`) || strings.Contains(again.body, "199****0002") {
 				t.Fatal("account switch did not return to verification in the same organization")
 			}
-			other, _ := f.loginPage("registration", "openid registration_identity")
+			other, _ := f.loginPage(registrationClientID, "openid registration_identity")
 			if !strings.Contains(other.body, "199****0002") || !strings.Contains(other.body, `value="continue"`) {
 				t.Fatal("switching accounts disrupted SSO for a phone-only application")
 			}
 			eligible := f.verifyPhone(again)
-			reused, _ := f.loginPage("example-web", "openid")
+			reused, _ := f.loginPage(exampleClientID, "openid")
 			for _, result := range []reply{eligible, reused} {
 				if !strings.Contains(result.body, "199****0001") || strings.Contains(result.body, "19900000001") ||
 					!strings.Contains(result.body, "Use another account") || !strings.Contains(result.body, `value="continue"`) ||
@@ -56,7 +56,7 @@ func TestVerifiedAccountSwitch(t *testing.T) {
 					t.Fatal("eligible account page lost the verified phone, actions or organization boundary")
 				}
 			}
-			f.status(f.exchange("example-web", f.complete(eligible, f.member.ID), verifier), 200)
+			f.status(f.exchange(exampleClientID, f.complete(eligible, f.member.ID), verifier), 200)
 		})
 	}
 }
@@ -65,7 +65,7 @@ func TestPhoneLoginSendReservation(t *testing.T) {
 	for _, mode := range []string{"concurrent send", "cancel", "delivery failure"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newFixture(t)
-			page, _ := f.loginPage("example-web", "openid")
+			page, _ := f.loginPage(exampleClientID, "openid")
 			key, _ := base64.StdEncoding.DecodeString(f.service.configuration.Secrets.PhoneCodeKey)
 			calls := 0
 			verifier, err := identity.NewPhoneVerifier(f.store, key, accountPhoneSender(func(ctx context.Context, phone, code string) error {
@@ -117,7 +117,7 @@ func TestPhoneLoginRollback(t *testing.T) {
 	for _, table := range []string{"authentication_sessions", "authentication_requests"} {
 		t.Run(table, func(t *testing.T) {
 			f := newFixture(t)
-			page, _ := f.loginPage("registration", "openid registration_identity")
+			page, _ := f.loginPage(registrationClientID, "openid registration_identity")
 			sent := f.submit(page.body, "send", url.Values{"phone": {"19900000003"}})
 			f.status(sent, 200)
 			// This constraint exists only in the fixture's isolated database.
@@ -147,7 +147,7 @@ func TestPhoneLoginRollback(t *testing.T) {
 
 func TestPhoneLoginCancellationWinsBeforeCommit(t *testing.T) {
 	f := newFixture(t)
-	page, _ := f.loginPage("example-web", "openid")
+	page, _ := f.loginPage(exampleClientID, "openid")
 	sent := f.submit(page.body, "send", url.Values{"phone": {"19900000001"}})
 	f.status(sent, 200)
 	tx, err := f.store.Database().Begin(t.Context())
@@ -193,7 +193,7 @@ func TestPhoneLoginCancellationWinsBeforeCommit(t *testing.T) {
 
 func TestPhoneLoginConcurrentVerification(t *testing.T) {
 	f := newFixture(t)
-	page, _ := f.loginPage("example-web", "openid")
+	page, _ := f.loginPage(exampleClientID, "openid")
 	sent := f.submit(page.body, "send", url.Values{"phone": {"19900000001"}})
 	f.status(sent, 200)
 	code := f.sender.latest()

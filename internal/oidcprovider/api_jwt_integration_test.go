@@ -20,7 +20,7 @@ func TestRegisteredAPIJWT(t *testing.T) {
 	owner, other := f.member.OrganizationID, f.otherMember.OrganizationID
 	r := f.register(owner, "https://reports.example.test/v1")
 	f.decide(owner, r.ID, `[{"authority":"resource","scopes":["read"]},{"authority":"client","scopes":["read"]},{"authority":"consumer","scopes":["read"]}]`, 200)
-	f.clientID = "second-web"
+	f.clientID = secondClientID
 	f.decide(owner, r.ID, `[{"authority":"resource","scopes":["write"]}]`, 200)
 	f.decide(other, r.ID, `[{"authority":"client","scopes":["write"]},{"authority":"consumer","scopes":["write"]}]`, 200)
 	issuer := f.server.URL
@@ -55,10 +55,10 @@ func TestRegisteredAPIJWT(t *testing.T) {
 	}
 	read, write := r.ScopeToken("read"), r.ScopeToken("write")
 	code, verifier := f.apiCode(f.member, read, r.ResourceURI)
-	response := f.exchange("example-web", code, verifier)
+	response := f.exchange(exampleClientID, code, verifier)
 	f.status(response, 200)
 	original := jsonObject(t, response)
-	old := verify(original, "example-web", f.member, read)
+	old := verify(original, exampleClientID, f.member, read)
 	now := f.service.now()
 	reject := func(raw string, at time.Time) {
 		t.Helper()
@@ -109,19 +109,19 @@ func TestRegisteredAPIJWT(t *testing.T) {
 	if _, err := verifyAPIJWT(old, issuer, keys, r, f.service.now()); err != nil {
 		t.Fatal("retained key rejected", err)
 	}
-	rotated := f.refresh("example-web", original["refresh_token"].(string), "")
+	rotated := f.refresh(exampleClientID, original["refresh_token"].(string), "")
 	f.status(rotated, 200)
-	newToken := verify(jsonObject(t, rotated), "example-web", f.member, read)
+	newToken := verify(jsonObject(t, rotated), exampleClientID, f.member, read)
 	if _, err := verifyAPIJWT(newToken, issuer, previous, r, f.service.now()); err == nil {
 		t.Fatal("unknown key accepted")
 	}
-	start, verifier := f.authorization("second-web", "openid "+write, url.Values{"resource": {r.ResourceURI}})
+	start, verifier := f.authorization(secondClientID, "openid "+write, url.Values{"resource": {r.ResourceURI}})
 	page := f.call(f.browser, "GET", start.header.Get("Location"), nil, nil)
 	f.status(page, 200)
-	second := f.exchange("second-web", f.complete(page, f.otherMember.ID), verifier)
+	second := f.exchange(secondClientID, f.complete(page, f.otherMember.ID), verifier)
 	f.status(second, 200)
 	tokens := jsonObject(t, second)
-	verify(tokens, "second-web", f.otherMember, write)
+	verify(tokens, secondClientID, f.otherMember, write)
 	if tokens["refresh_token"] != nil {
 		t.Fatal("unexpected offline access")
 	}

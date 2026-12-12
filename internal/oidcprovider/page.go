@@ -113,7 +113,7 @@ func (service *Service) renderLogin(w http.ResponseWriter, r *http.Request, requ
 			}
 		case "password":
 			data.VerificationLabel = "Password verified"
-			suffix, err := service.store.OrganizationLoginSuffix(r.Context(), factor.Namespace)
+			suffix, err := service.store.OrganizationLoginSuffix(r.Context(), factor.OrganizationID)
 			if err != nil {
 				writeLoginOrganizationError(w, err)
 				return

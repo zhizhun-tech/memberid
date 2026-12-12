@@ -63,7 +63,7 @@ func readMemberEmail(ctx context.Context, db queryer, organizationID, memberID s
 	result := MemberEmail{Source: "administrator"}
 	err := db.QueryRow(ctx, `SELECT COALESCE(e.address,''),COALESCE(e.revision,0),COALESCE(e.updated_by,''),e.updated_at
  FROM members m LEFT JOIN member_emails e ON e.member_id=m.id AND e.organization_id=m.organization_id
- WHERE m.organization_id=$1 AND m.id=$2`, organizationID, memberID).
+ WHERE m.organization_id=$1 AND m.id=$2`, keyOf[Organization](organizationID), keyOf[Member](memberID)).
 		Scan(&result.Address, &result.Revision, &result.UpdatedBy, &result.UpdatedAt)
 	return result, storageError(err)
 }
@@ -106,7 +106,7 @@ func (store *Store) putMemberEmail(ctx context.Context, principal Principal, org
 		// SAML issuance holds a shared lock on this same Member, including when
 		// no email row exists yet. Updates cannot race a signed assertion.
 		var id string
-		if err := tx.QueryRow(ctx, "SELECT id FROM members WHERE organization_id=$1 AND id=$2 FOR UPDATE", organizationID, memberID).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT resource_id(id,'mbr') FROM members WHERE organization_id=$1 AND id=$2 FOR UPDATE", keyOf[Organization](organizationID), keyOf[Member](memberID)).Scan(&id); err != nil {
 			return storageError(err)
 		}
 		previous, err := readMemberEmail(ctx, tx, organizationID, memberID)
@@ -126,7 +126,7 @@ func (store *Store) putMemberEmail(ctx context.Context, principal Principal, org
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO member_emails(member_id,organization_id,address,revision,updated_by)
  VALUES($1,$2,$3,1,$4) ON CONFLICT(member_id) DO UPDATE SET address=EXCLUDED.address,
- revision=member_emails.revision+1,updated_by=EXCLUDED.updated_by,updated_at=clock_timestamp()`, memberID, organizationID, address, actor)
+ revision=member_emails.revision+1,updated_by=EXCLUDED.updated_by,updated_at=clock_timestamp()`, keyOf[Member](memberID), keyOf[Organization](organizationID), address, actor)
 		if err != nil {
 			if errors.Is(storageError(err), ErrConflict) {
 				return ErrMemberEmailTaken

@@ -48,7 +48,7 @@ func TestReconcilePreservesManualBlockAndIndependentIdentity(t *testing.T) {
 		t.Fatal("synchronization changed manual identity policy", err)
 	}
 	var departments string
-	if err := store.pool.QueryRow(t.Context(), "SELECT department_ids::text FROM dingtalk_identities WHERE member_id=$1", member.ID).Scan(&departments); err != nil || departments != "[]" {
+	if err := store.pool.QueryRow(t.Context(), "SELECT department_ids::text FROM dingtalk_identities WHERE member_id=resource_uuid($1,'mbr')", member.ID).Scan(&departments); err != nil || departments != "[]" {
 		t.Fatal("verified empty departments lost", err)
 	}
 	directory.provider = directoryDingTalkFunc(func(context.Context, string, string, string, string) (dingtalk.Member, error) {
@@ -166,7 +166,7 @@ func TestReconcileDoesNotInferDepartureOrReassignIdentifiers(t *testing.T) {
 				t.Fatal("uncertain lookup inferred departure", err)
 			}
 			var employee string
-			if err := store.pool.QueryRow(t.Context(), "SELECT external_member_id FROM dingtalk_identities WHERE member_id=$1", member.ID).Scan(&employee); err != nil || employee != "example-employee" {
+			if err := store.pool.QueryRow(t.Context(), "SELECT external_member_id FROM dingtalk_identities WHERE member_id=resource_uuid($1,'mbr')", member.ID).Scan(&employee); err != nil || employee != "example-employee" {
 				t.Fatal("synchronization reassigned identity", err)
 			}
 		})

@@ -13,7 +13,7 @@ var ErrPasswordUsernameTaken = fmt.Errorf("%w: password username already in use"
 const memberLoginBinding = ` FROM member_auth_factor_bindings b
 	JOIN authentication_factors f ON f.id=b.authentication_factor_id
 	LEFT JOIN password_credentials c ON c.authentication_factor_id=f.id
-	WHERE b.organization_id=$1 AND b.member_id=$2 AND b.factor_type='password' AND f.namespace=$1`
+	WHERE b.organization_id=resource_uuid($1,'org') AND b.member_id=resource_uuid($2,'mbr') AND b.factor_type='password' AND f.organization_id=resource_uuid($1,'org')`
 
 const memberPasswordBinding = memberLoginBinding + " AND c.authentication_factor_id IS NOT NULL"
 
@@ -55,11 +55,11 @@ func (service *ManagementService) GenerateMemberPassword(ctx context.Context, pr
 		var factorID string
 		if username != nil {
 			result.Username = *username
-			if _, err := readMember(tx.QueryRow(ctx, "SELECT "+memberColumns+" FROM members WHERE organization_id=$1 AND id=$2", organizationID, memberID)); err != nil {
+			if _, err := readMember(tx.QueryRow(ctx, "SELECT "+memberColumns+" FROM members WHERE organization_id=$1 AND id=$2", keyOf[Organization](organizationID), keyOf[Member](memberID))); err != nil {
 				return err
 			}
 		} else {
-			err := tx.QueryRow(ctx, "SELECT f.id,f.subject"+memberPasswordBinding,
+			err := tx.QueryRow(ctx, "SELECT resource_id(f.id,'af'),f.subject"+memberPasswordBinding,
 				organizationID, memberID).Scan(&factorID, &result.Username)
 			if err != nil {
 				return storageError(err)
@@ -108,7 +108,7 @@ func (service *ManagementService) ChangeMemberLoginName(ctx context.Context, pri
 			return assignMemberLoginName(ctx, tx, principal, organizationID, memberID, username)
 		}
 		var factorID, current string
-		err := tx.QueryRow(ctx, "SELECT f.id,f.subject"+memberLoginBinding, organizationID, memberID).Scan(&factorID, &current)
+		err := tx.QueryRow(ctx, "SELECT resource_id(f.id,'af'),f.subject"+memberLoginBinding, organizationID, memberID).Scan(&factorID, &current)
 		if err != nil {
 			return storageError(err)
 		}
@@ -119,10 +119,10 @@ func (service *ManagementService) ChangeMemberLoginName(ctx context.Context, pri
 			return nil
 		}
 		// Password verification takes a shared lock on the verifier before checking its current name.
-		if _, err := tx.Exec(ctx, "SELECT 1 FROM password_credentials WHERE authentication_factor_id=$1 FOR UPDATE", factorID); err != nil {
+		if _, err := tx.Exec(ctx, "SELECT 1 FROM password_credentials WHERE authentication_factor_id=$1 FOR UPDATE", keyOf[Factor](factorID)); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE authentication_factors SET subject=$2,updated_at=clock_timestamp() WHERE id=$1", factorID, username); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE authentication_factors SET subject=$2,updated_at=clock_timestamp() WHERE id=$1", keyOf[Factor](factorID), username); err != nil {
 			return loginNameError(err)
 		}
 		return managementEvent(ctx, tx, principal, organizationID, memberID, "password.username.update", struct{}{}, nil)
@@ -131,7 +131,7 @@ func (service *ManagementService) ChangeMemberLoginName(ctx context.Context, pri
 
 // Call under managementLock after checking the actor and validating the canonical username.
 func assignMemberLoginName(ctx context.Context, tx pgx.Tx, principal Principal, organizationID, memberID, username string) error {
-	if _, err := readMember(tx.QueryRow(ctx, "SELECT "+memberColumns+" FROM members WHERE id=$1 AND organization_id=$2", memberID, organizationID)); err != nil {
+	if _, err := readMember(tx.QueryRow(ctx, "SELECT "+memberColumns+" FROM members WHERE id=$1 AND organization_id=$2", keyOf[Member](memberID), keyOf[Organization](organizationID))); err != nil {
 		return err
 	}
 	var assigned bool

@@ -53,7 +53,7 @@ func TestAPIVerifierIntrospection(t *testing.T) {
 	tokens := func(member identity.Member, resource identity.APIResource) map[string]any {
 		t.Helper()
 		code, verifier := a.apiCode(member, resource.ScopeToken("read"), resource.ResourceURI)
-		result := a.exchange("example-web", code, verifier)
+		result := a.exchange(exampleClientID, code, verifier)
 		if result.status != 200 {
 			t.Fatal("exchange failed")
 		}
@@ -76,10 +76,10 @@ func TestAPIVerifierIntrospection(t *testing.T) {
 	}
 	grant := tokens(a.member, r)
 	raw := grant["access_token"].(string)
-	client := basicCredential("example-web", a.secret)
+	client := basicCredential(exampleClientID, a.secret)
 	inspect(client, raw, 200, true)
 	info := inspect(first, raw, 200, true)
-	if len(info) != 8 || info["sub"] != a.member.ID || info["client_id"] != "example-web" || info["org_id"] != org || info["scope"] != r.ScopeToken("read") || !slices.Equal(info["aud"].([]any), []any{r.ResourceURI}) || info["exp"] == nil || info["iss"] != a.server.URL {
+	if len(info) != 8 || info["sub"] != a.member.ID || info["client_id"] != exampleClientID || info["org_id"] != org || info["scope"] != r.ScopeToken("read") || !slices.Equal(info["aud"].([]any), []any{r.ResourceURI}) || info["exp"] == nil || info["iss"] != a.server.URL {
 		t.Fatal("wrong verifier metadata")
 	}
 	inspect(second, raw, 200, false)

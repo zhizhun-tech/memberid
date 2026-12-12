@@ -22,14 +22,14 @@ type feishuMembershipSnapshot struct {
 
 func readFeishuMembership(ctx context.Context, db queryer, bindingID string, lock bool) (feishuMembershipSnapshot, error) {
 	var value feishuMembershipSnapshot
-	query := `SELECT o.id,a.namespace,m.id,b.id::text,b.status,f.id,f.status,f.subject,a.tenant_key,a.client_id,
+	query := `SELECT resource_id(o.id,'org'),a.provider_id,resource_id(m.id,'mbr'),b.id::text,b.status,resource_id(f.id,'af'),f.status,f.subject,a.tenant_key,a.client_id,
  o.lifecycle_revision,m.eligibility_revision,a.revision,a.authorization_revision,a.enabled,a.authorization_status
  FROM member_auth_factor_bindings b
  JOIN members m ON m.id=b.member_id AND m.organization_id=b.organization_id
  JOIN organizations o ON o.id=m.organization_id
  JOIN authentication_factors f ON f.id=b.authentication_factor_id AND f.type='feishu'
- JOIN feishu_applications a ON a.organization_id=o.id AND a.namespace=f.namespace
- WHERE b.id=$1 AND b.factor_type='feishu' AND b.provider_namespace=a.namespace AND o.status='enabled'`
+ JOIN feishu_applications a ON a.organization_id=o.id AND a.provider_id=f.provider_id
+ WHERE b.id=$1 AND b.factor_type='feishu' AND b.provider_id=a.provider_id AND o.status='enabled'`
 	if lock {
 		query += " FOR UPDATE OF a,f,b,m"
 	}
@@ -85,7 +85,7 @@ func (apps *FeishuApplications) observeMembership(ctx context.Context, snapshot 
 	observedAt := time.Now().UTC()
 	err = pgx.BeginFunc(ctx, apps.store.pool, func(tx pgx.Tx) error {
 		var id string
-		if err := tx.QueryRow(ctx, "SELECT id FROM organizations WHERE id=$1 FOR UPDATE", snapshot.organizationID).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT resource_id(id,'org') FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](snapshot.organizationID)).Scan(&id); err != nil {
 			return storageError(err)
 		}
 		current, err := readFeishuMembership(ctx, tx, snapshot.bindingID, true)
@@ -102,7 +102,7 @@ func (apps *FeishuApplications) observeMembership(ctx context.Context, snapshot 
 		if _, err := tx.Exec(ctx, `UPDATE feishu_memberships SET departed=$2,checked_at=$3 WHERE binding_id=$1`, snapshot.bindingID, departed, observedAt); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE members SET eligibility_revision=eligibility_revision+1,updated_at=CASE WHEN $2 THEN clock_timestamp() ELSE updated_at END WHERE id=$1", snapshot.memberID, previous != departed); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE members SET eligibility_revision=eligibility_revision+1,updated_at=CASE WHEN $2 THEN clock_timestamp() ELSE updated_at END WHERE id=resource_uuid($1,'mbr')", snapshot.memberID, previous != departed); err != nil {
 			return err
 		}
 		snapshot.memberRevision++
@@ -132,7 +132,7 @@ func (apps *FeishuApplications) ReconcileMemberships(ctx context.Context) (Feish
  FROM member_auth_factor_bindings b
  JOIN authentication_factors f ON f.id=b.authentication_factor_id AND f.type='feishu' AND f.status='active'
  JOIN organizations o ON o.id=b.organization_id AND o.status='enabled'
- JOIN feishu_applications a ON a.organization_id=o.id AND a.namespace=f.namespace AND a.enabled AND a.authorization_status='active'
+ JOIN feishu_applications a ON a.organization_id=o.id AND a.provider_id=f.provider_id AND a.enabled AND a.authorization_status='active'
  LEFT JOIN feishu_memberships fm ON fm.binding_id=b.id
  WHERE b.factor_type='feishu'
  ORDER BY fm.attempted_at NULLS FIRST,b.id LIMIT $1`, FeishuMembershipBatchSize)

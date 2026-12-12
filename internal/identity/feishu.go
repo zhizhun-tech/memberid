@@ -3,7 +3,7 @@ package identity
 import (
 	"context"
 	"crypto/cipher"
-	"crypto/rand"
+
 	"encoding/json"
 	"errors"
 	"strconv"
@@ -43,7 +43,7 @@ type feishuApplication struct {
 	ciphertext            []byte
 }
 
-const feishuColumns = "namespace,display_name,tenant_key,client_id,enabled,authorization_status,revision,created_at,organization_id,authorization_revision,secret_ciphertext,auto_create_members"
+const feishuColumns = "provider_id,display_name,tenant_key,client_id,enabled,authorization_status,revision,created_at,resource_id(organization_id,'org'),authorization_revision,secret_ciphertext,auto_create_members"
 
 func readFeishu(row pgx.Row) (feishuApplication, error) {
 	app := feishuApplication{Provider: Provider{Type: "feishu"}}
@@ -65,15 +65,18 @@ func (apps *FeishuApplications) secret(app feishuApplication) (string, error) {
 	return string(secret), nil
 }
 
-func (apps *FeishuApplications) lookup(ctx context.Context, db queryer, organizationID, namespace string) (feishuApplication, error) {
-	return readFeishu(db.QueryRow(ctx, "SELECT "+feishuColumns+" FROM feishu_applications WHERE organization_id=$1 AND namespace=$2", organizationID, namespace))
+func (apps *FeishuApplications) lookup(ctx context.Context, db queryer, organizationID, providerID string) (feishuApplication, error) {
+	if !ValidID(organizationID, OrganizationKind) || !validProviderID(providerID) {
+		return feishuApplication{}, ErrInvalid
+	}
+	return readFeishu(db.QueryRow(ctx, "SELECT "+feishuColumns+" FROM feishu_applications WHERE organization_id=$1 AND provider_id=$2", keyOf[Organization](organizationID), providerID))
 }
 
-func (apps *FeishuApplications) configure(ctx context.Context, principal Principal, organizationID, namespace string, input ProviderInput) (Provider, error) {
+func (apps *FeishuApplications) configure(ctx context.Context, principal Principal, organizationID, providerID string, input ProviderInput) (Provider, error) {
 	if !principal.management() {
 		return Provider{}, ErrForbidden
 	}
-	if !validProviderInput(organizationID, namespace, input, true) || organizationID == apps.store.systemOrganizationID ||
+	if !validProviderInput(organizationID, providerID, input, true) || organizationID == apps.store.systemOrganizationID ||
 		!feishu.ValidApplication(input.TenantID, input.ClientID) || input.ClientSecret != "" && !feishu.ValidSecret(input.ClientSecret) {
 		return Provider{}, ErrInvalid
 	}
@@ -85,8 +88,8 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 		return Provider{}, ErrIneligible
 	}
 	current := feishuApplication{organizationID: organizationID}
-	if namespace != "" {
-		current, err = apps.lookup(ctx, apps.store.pool, organizationID, namespace)
+	if providerID != "" {
+		current, err = apps.lookup(ctx, apps.store.pool, organizationID, providerID)
 		if err != nil {
 			return Provider{}, err
 		}
@@ -96,7 +99,11 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 	} else if input.ExpectedRevision != 0 || input.ClientSecret == "" {
 		return Provider{}, ErrInvalid
 	} else {
-		current.Provider = Provider{ID: rand.Text(), Type: "feishu", TenantID: input.TenantID, ClientID: input.ClientID}
+		providerID, err := newProviderID()
+		if err != nil {
+			return Provider{}, err
+		}
+		current.Provider = Provider{ID: providerID, Type: "feishu", TenantID: input.TenantID, ClientID: input.ClientID}
 	}
 
 	candidate := current
@@ -119,7 +126,7 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 	}
 	encrypted := apps.cipher.Seal(nil, nil, []byte(secret), feishuAAD(candidate))
 	credentialsUpdated := false
-	if namespace != "" && checked {
+	if providerID != "" && checked {
 		previousSecret, err := apps.secret(current)
 		if err != nil {
 			return Provider{}, err
@@ -128,20 +135,20 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 	}
 	var result feishuApplication
 	err = pgx.BeginFunc(ctx, apps.store.pool, func(tx pgx.Tx) error {
-		before, err := lockProviderManagement(ctx, tx, principal, organization, current.Enabled && !candidate.Enabled, providerWriteRequirements(organizationID, "feishu", namespace, input.Enabled != nil)...)
+		before, err := lockProviderManagement(ctx, tx, principal, organization, current.Enabled && !candidate.Enabled, providerWriteRequirements(organizationID, "feishu", providerID, input.Enabled != nil)...)
 		if err != nil {
 			return err
 		}
-		if namespace == "" {
+		if providerID == "" {
 			result, err = readFeishu(tx.QueryRow(ctx, `INSERT INTO feishu_applications
- (organization_id,namespace,display_name,enabled,tenant_key,client_id,revision,secret_ciphertext,auto_create_members)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING `+feishuColumns, organizationID, candidate.ID, candidate.DisplayName, candidate.Enabled, candidate.TenantID, candidate.ClientID, candidate.Revision, encrypted, candidate.AutoCreateMembers))
+ (organization_id,provider_id,display_name,enabled,tenant_key,client_id,revision,secret_ciphertext,auto_create_members)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING `+feishuColumns, keyOf[Organization](organizationID), candidate.ID, candidate.DisplayName, candidate.Enabled, candidate.TenantID, candidate.ClientID, candidate.Revision, encrypted, candidate.AutoCreateMembers))
 		} else {
 			result, err = readFeishu(tx.QueryRow(ctx, `UPDATE feishu_applications SET display_name=$3,enabled=$4,revision=$5,secret_ciphertext=$6,auto_create_members=$10,
  authorization_status=CASE WHEN $7 THEN 'active' ELSE authorization_status END,
  authorization_revision=authorization_revision+CASE WHEN $7 THEN 1 ELSE 0 END,updated_at=clock_timestamp()
- WHERE organization_id=$1 AND namespace=$2 AND revision=$8 AND authorization_revision=$9 RETURNING `+feishuColumns,
-				organizationID, namespace, candidate.DisplayName, candidate.Enabled, candidate.Revision, encrypted, checked, current.Revision, current.authorizationRevision, candidate.AutoCreateMembers))
+ WHERE organization_id=resource_uuid($1,'org') AND provider_id=$2 AND revision=$8 AND authorization_revision=$9 RETURNING `+feishuColumns,
+				organizationID, providerID, candidate.DisplayName, candidate.Enabled, candidate.Revision, encrypted, checked, current.Revision, current.authorizationRevision, candidate.AutoCreateMembers))
 			if errors.Is(err, ErrNotFound) {
 				return ErrConflict
 			}
@@ -162,19 +169,19 @@ type FeishuLoginContext struct {
 	OrganizationRevision  int64  `json:"organizationRevision"`
 }
 
-func (apps *FeishuApplications) LoginSource(ctx context.Context, organizationID, namespace string) (Provider, FeishuLoginContext, error) {
+func (apps *FeishuApplications) LoginSource(ctx context.Context, organizationID, providerID string) (Provider, FeishuLoginContext, error) {
 	organization, err := apps.store.Organization(ctx, organizationID)
 	if err != nil {
 		return Provider{}, FeishuLoginContext{}, err
 	}
-	app, err := apps.lookup(ctx, apps.store.pool, organizationID, namespace)
+	app, err := apps.lookup(ctx, apps.store.pool, organizationID, providerID)
 	if err != nil {
 		return Provider{}, FeishuLoginContext{}, err
 	}
 	if organization.Status != "enabled" || !app.Enabled || app.AuthorizationStatus != "active" {
 		return Provider{}, FeishuLoginContext{}, ErrIneligible
 	}
-	return app.Provider, FeishuLoginContext{organizationID, namespace, app.Revision, app.authorizationRevision, organization.lifecycleRevision}, nil
+	return app.Provider, FeishuLoginContext{organizationID, providerID, app.Revision, app.authorizationRevision, organization.lifecycleRevision}, nil
 }
 
 type FeishuProof struct {
@@ -225,7 +232,7 @@ func (apps *FeishuApplications) Verify(ctx context.Context, login FeishuLoginCon
 	proof := FeishuProof{applications: apps, login: login, profile: profile, authenticatedAt: time.Now().UTC()}
 	var bindingID string
 	err = apps.store.pool.QueryRow(ctx, `SELECT b.id::text FROM member_auth_factor_bindings b JOIN authentication_factors f ON f.id=b.authentication_factor_id
- WHERE b.organization_id=$1 AND f.type='feishu' AND f.namespace=$2 AND f.subject=$3`, login.OrganizationID, login.ProviderID, profile.OpenID).Scan(&bindingID)
+ WHERE b.organization_id=resource_uuid($1,'org') AND f.type='feishu' AND f.provider_id=$2 AND f.subject=$3`, login.OrganizationID, login.ProviderID, profile.OpenID).Scan(&bindingID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return proof, nil
 	}
@@ -263,7 +270,7 @@ func (apps *FeishuApplications) checkAuthorization(ctx context.Context, app feis
 		return nil
 	}
 	return pgx.BeginFunc(ctx, apps.store.pool, func(tx pgx.Tx) error {
-		org, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1 FOR UPDATE", app.organizationID))
+		org, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](app.organizationID)))
 		if err != nil {
 			return err
 		}
@@ -272,7 +279,7 @@ func (apps *FeishuApplications) checkAuthorization(ctx context.Context, app feis
 		}
 		tag, err := tx.Exec(ctx, `UPDATE feishu_applications SET authorization_status=$3,
  authorization_revision=authorization_revision+1,updated_at=clock_timestamp()
- WHERE organization_id=$1 AND namespace=$2 AND enabled AND revision=$4 AND authorization_revision=$5`, org.ID, app.ID, status, app.Revision, app.authorizationRevision)
+ WHERE organization_id=$1 AND provider_id=$2 AND enabled AND revision=$4 AND authorization_revision=$5`, keyOf[Organization](org.ID), app.ID, status, app.Revision, app.authorizationRevision)
 		if err == nil && tag.RowsAffected() != 1 {
 			return ErrConflict
 		}
@@ -281,15 +288,15 @@ func (apps *FeishuApplications) checkAuthorization(ctx context.Context, app feis
 }
 
 func (apps *FeishuApplications) CheckApplications(ctx context.Context) error {
-	rows, err := apps.store.pool.Query(ctx, `SELECT a.organization_id,a.namespace,o.lifecycle_revision
+	rows, err := apps.store.pool.Query(ctx, `SELECT resource_id(a.organization_id,'org'),a.provider_id,o.lifecycle_revision
  FROM feishu_applications a JOIN organizations o ON o.id=a.organization_id
- WHERE a.enabled AND o.status='enabled' ORDER BY a.namespace`)
+ WHERE a.enabled AND o.status='enabled' ORDER BY a.provider_id`)
 	if err != nil {
 		return err
 	}
 	type source struct {
-		OrganizationID, Namespace string
-		Lifecycle                 int64
+		OrganizationID, ProviderID string
+		Lifecycle                  int64
 	}
 	sources, err := pgx.CollectRows(rows, pgx.RowToStructByPos[source])
 	if err != nil {
@@ -300,7 +307,7 @@ func (apps *FeishuApplications) CheckApplications(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		app, err := apps.lookup(ctx, apps.store.pool, source.OrganizationID, source.Namespace)
+		app, err := apps.lookup(ctx, apps.store.pool, source.OrganizationID, source.ProviderID)
 		if err == nil && app.Enabled {
 			var secret string
 			secret, err = apps.secret(app)
@@ -339,7 +346,7 @@ func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof Feis
 	if proof.applications != apps || proof.authenticatedAt.IsZero() || proof.authenticatedAt.After(time.Now()) || !proof.authenticatedAt.Add(5*time.Minute).After(time.Now()) || login.OrganizationID == apps.store.systemOrganizationID {
 		return MemberAdmission{}, ErrIneligible
 	}
-	org, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1 FOR UPDATE", login.OrganizationID))
+	org, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](login.OrganizationID)))
 	if err != nil {
 		return MemberAdmission{}, err
 	}
@@ -352,13 +359,13 @@ func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof Feis
 	}
 	if source != nil {
 		var id string
-		if err := tx.QueryRow(ctx, "SELECT id FROM authentication_factors WHERE id=$1 AND status='active' FOR SHARE", source.factorID).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT resource_id(id,'af') FROM authentication_factors WHERE id=$1 AND status='active' FOR SHARE", keyOf[Factor](source.factorID)).Scan(&id); err != nil {
 			return MemberAdmission{}, linkEligibilityError(err)
 		}
-		if err := tx.QueryRow(ctx, "SELECT id::text FROM member_auth_factor_bindings WHERE id=$1 AND member_id=$2 AND organization_id=$3 AND authentication_factor_id=$4 AND status='active' FOR SHARE", source.bindingID, targetID, org.ID, source.factorID).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id::text FROM member_auth_factor_bindings WHERE id=$1 AND member_id=resource_uuid($2,'mbr') AND organization_id=resource_uuid($3,'org') AND authentication_factor_id=resource_uuid($4,'af') AND status='active' FOR SHARE", source.bindingID, targetID, org.ID, source.factorID).Scan(&id); err != nil {
 			return MemberAdmission{}, linkEligibilityError(err)
 		}
-		if err := tx.QueryRow(ctx, "SELECT id FROM members WHERE id=$1 AND organization_id=$2 AND NOT manual_block AND NOT external_departure FOR UPDATE", targetID, org.ID).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT resource_id(id,'mbr') FROM members WHERE id=$1 AND organization_id=$2 AND NOT manual_block AND NOT external_departure FOR UPDATE", keyOf[Member](targetID), keyOf[Organization](org.ID)).Scan(&id); err != nil {
 			return MemberAdmission{}, linkEligibilityError(err)
 		}
 		binding, err := MemberEvidence(ctx, tx, source.factorID, targetID, org.ID)
@@ -373,7 +380,7 @@ func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof Feis
 	if err != nil {
 		return MemberAdmission{}, err
 	}
-	binding, err := readBinding(tx.QueryRow(ctx, "SELECT "+bindingColumns+" FROM member_auth_factor_bindings WHERE organization_id=$1 AND authentication_factor_id=$2 FOR UPDATE", org.ID, factor.ID))
+	binding, err := readBinding(tx.QueryRow(ctx, "SELECT "+bindingColumns+" FROM member_auth_factor_bindings WHERE organization_id=$1 AND authentication_factor_id=$2 FOR UPDATE", keyOf[Organization](org.ID), keyOf[Factor](factor.ID)))
 	if source != nil && err == nil {
 		return MemberAdmission{}, ErrConflict
 	}
@@ -391,12 +398,12 @@ func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof Feis
 			if !validText(name, 128) {
 				name = "Member"
 			}
-			if _, err := tx.Exec(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,$3)", id, org.ID, name); err != nil {
+			if _, err := tx.Exec(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,$3)", keyOf[Member](id), keyOf[Organization](org.ID), name); err != nil {
 				return MemberAdmission{}, storageError(err)
 			}
 		}
-		binding, err = readBinding(tx.QueryRow(ctx, `INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type,provider_namespace)
- VALUES($1,$2,$3,'feishu',$4) RETURNING `+bindingColumns, id, org.ID, factor.ID, app.ID))
+		binding, err = readBinding(tx.QueryRow(ctx, `INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type,provider_id)
+ VALUES($1,$2,$3,'feishu',$4) RETURNING `+bindingColumns, keyOf[Member](id), keyOf[Organization](org.ID), keyOf[Factor](factor.ID), app.ID))
 		if err != nil {
 			return MemberAdmission{}, storageError(err)
 		}

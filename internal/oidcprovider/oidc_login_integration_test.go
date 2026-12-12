@@ -14,7 +14,7 @@ import (
 func (f *fixture) checkOIDCRequests(want int) {
 	f.t.Helper()
 	var count int
-	if err := f.store.Database().QueryRow(f.t.Context(), "SELECT count(*) FROM authentication_requests WHERE protocol='oidc' AND client_id<>''").Scan(&count); err != nil || count != want {
+	if err := f.store.Database().QueryRow(f.t.Context(), "SELECT count(*) FROM authentication_requests WHERE protocol='oidc' AND client_id IS NOT NULL").Scan(&count); err != nil || count != want {
 		f.t.Fatalf("OIDC requests = %d, want %d, err %v", count, want, err)
 	}
 }
@@ -22,7 +22,7 @@ func (f *fixture) checkOIDCRequests(want int) {
 func TestOIDCOrganizationChoiceBeforeAuthentication(t *testing.T) {
 	f := newFixture(t)
 	f.shareExampleApplication(true)
-	start, _ := f.authorization("example-web", "openid", nil)
+	start, _ := f.authorization(exampleClientID, "openid", nil)
 	f.status(start, http.StatusFound)
 	f.checkOIDCRequests(0)
 	entry := start.header.Get("Location")
@@ -54,7 +54,7 @@ func TestOIDCOrganizationChoiceBeforeAuthentication(t *testing.T) {
 func TestOIDCConfirmationRechecksTheDisplayedSSOSession(t *testing.T) {
 	f := newFixture(t)
 	f.tokens()
-	page, _ := f.loginPage("example-web", "openid")
+	page, _ := f.loginPage(exampleClientID, "openid")
 	f.checkOIDCRequests(1)
 	if _, err := f.store.Database().Exec(t.Context(), "UPDATE authentication_sessions SET revoked_at=now()"); err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func TestOIDCConcurrentSSOConfirmationAndExpiry(t *testing.T) {
 	started := time.Now()
 	f.service.now = func() time.Time { return started.Add(time.Duration(elapsed.Load())) }
 	f.tokens()
-	page, verifier := f.loginPage("example-web", "openid")
+	page, verifier := f.loginPage(exampleClientID, "openid")
 	f.checkOIDCRequests(1)
 	form := url.Values{"member": {f.member.ID}, "consent": {"yes"}}
 	confirm := func() reply { return f.submit(page.body, "continue", form) }
@@ -110,7 +110,7 @@ func TestOIDCConcurrentSSOConfirmationAndExpiry(t *testing.T) {
 		}
 		return u.Query().Get("code")
 	})
-	f.status(f.exchange("example-web", code, verifier), http.StatusOK)
+	f.status(f.exchange(exampleClientID, code, verifier), http.StatusOK)
 	f.checkOIDCRequests(2)
 	elapsed.Store(int64(2 * time.Minute))
 	if err := f.service.Cleanup(t.Context()); err != nil {
@@ -129,7 +129,7 @@ func TestOIDCConcurrentSSOConfirmationAndExpiry(t *testing.T) {
 func TestOIDCLargeAuthorizationStateRoundTrip(t *testing.T) {
 	f := newFixture(t)
 	state := strings.Repeat("x", 30<<10)
-	start, verifier := f.authorization("example-web", "openid", url.Values{"state": {state}})
+	start, verifier := f.authorization(exampleClientID, "openid", url.Values{"state": {state}})
 	f.status(start, http.StatusFound)
 	page := f.call(f.browser, "GET", start.header.Get("Location"), nil, nil)
 	f.status(page, http.StatusOK)
@@ -143,5 +143,5 @@ func TestOIDCLargeAuthorizationStateRoundTrip(t *testing.T) {
 	if err != nil || u.Query().Get("state") != state {
 		t.Fatal("authorization response lost the original state", err)
 	}
-	f.status(f.exchange("example-web", u.Query().Get("code"), verifier), http.StatusOK)
+	f.status(f.exchange(exampleClientID, u.Query().Get("code"), verifier), http.StatusOK)
 }

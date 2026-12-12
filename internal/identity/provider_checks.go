@@ -95,7 +95,7 @@ type DingTalkDirectoryCheck struct {
 
 func (s *ManagementService) CheckDingTalkDirectory(ctx context.Context, principal Principal, org, source, query string) (DingTalkDirectoryCheck, error) {
 	var result DingTalkDirectoryCheck
-	if source == "" || !validText(query, 128) || len(query) > 128 || strings.TrimSpace(query) != query {
+	if !validProviderID(source) || !validText(query, 128) || len(query) > 128 || strings.TrimSpace(query) != query {
 		return result, ErrInvalid
 	}
 	requirement := providerResource.require("credential.check", org, "dingtalk", source)

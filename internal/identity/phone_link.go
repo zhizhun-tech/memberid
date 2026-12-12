@@ -20,23 +20,23 @@ func LinkPhone(ctx context.Context, tx pgx.Tx, principal Principal, verified Ver
 	if principal.kind != accountPrincipal || target.SourceFactorID != principal.factorID || target.SourceBindingID != principal.bindingID {
 		return ErrForbidden
 	}
-	if !ValidID(target.OrganizationID, OrganizationKind) || !ValidID(target.MemberID, MemberKind) || !ValidID(target.SourceFactorID, FactorKind) || !ValidUUID(target.SourceBindingID) || !ValidID(verified.Factor.ID, FactorKind) || verified.Method != "sms" || verified.Factor.Type != "phone" || verified.Factor.Namespace != "phone:e164" {
+	if !ValidID(target.OrganizationID, OrganizationKind) || !ValidID(target.MemberID, MemberKind) || !ValidID(target.SourceFactorID, FactorKind) || !ValidUUID(target.SourceBindingID) || !ValidID(verified.Factor.ID, FactorKind) || verified.Method != "sms" || verified.Factor.Type != "phone" {
 		return ErrInvalid
 	}
 	if err := authorizeAll(ctx, tx, principal, bindingsResource.require(actionCreate, target.OrganizationID, target.MemberID)); err != nil {
 		return err
 	}
 	var id string
-	if err := tx.QueryRow(ctx, "SELECT id FROM organizations WHERE id=$1 AND status='enabled' FOR SHARE", target.OrganizationID).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT resource_id(id,'org') FROM organizations WHERE id=$1 AND status='enabled' FOR SHARE", keyOf[Organization](target.OrganizationID)).Scan(&id); err != nil {
 		return linkEligibilityError(err)
 	}
-	if err := tx.QueryRow(ctx, "SELECT id FROM authentication_factors WHERE id=$1 AND status='active' FOR SHARE", target.SourceFactorID).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT resource_id(id,'af') FROM authentication_factors WHERE id=$1 AND status='active' FOR SHARE", keyOf[Factor](target.SourceFactorID)).Scan(&id); err != nil {
 		return linkEligibilityError(err)
 	}
-	if err := tx.QueryRow(ctx, "SELECT id::text FROM member_auth_factor_bindings WHERE id=$1 AND member_id=$2 AND organization_id=$3 AND authentication_factor_id=$4 AND status='active' FOR SHARE", target.SourceBindingID, target.MemberID, target.OrganizationID, target.SourceFactorID).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT id::text FROM member_auth_factor_bindings WHERE id=$1 AND member_id=resource_uuid($2,'mbr') AND organization_id=resource_uuid($3,'org') AND authentication_factor_id=resource_uuid($4,'af') AND status='active' FOR SHARE", target.SourceBindingID, target.MemberID, target.OrganizationID, target.SourceFactorID).Scan(&id); err != nil {
 		return linkEligibilityError(err)
 	}
-	if err := tx.QueryRow(ctx, "SELECT id FROM members WHERE id=$1 AND organization_id=$2 AND NOT manual_block AND NOT external_departure FOR UPDATE", target.MemberID, target.OrganizationID).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT resource_id(id,'mbr') FROM members WHERE id=$1 AND organization_id=$2 AND NOT manual_block AND NOT external_departure FOR UPDATE", keyOf[Member](target.MemberID), keyOf[Organization](target.OrganizationID)).Scan(&id); err != nil {
 		return linkEligibilityError(err)
 	}
 	binding, err := MemberEvidence(ctx, tx, target.SourceFactorID, target.MemberID, target.OrganizationID)
@@ -46,7 +46,7 @@ func LinkPhone(ctx context.Context, tx pgx.Tx, principal Principal, verified Ver
 	if binding != target.SourceBindingID {
 		return ErrIneligible
 	}
-	result, err := tx.Exec(ctx, "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type) VALUES($1,$2,$3,'phone') ON CONFLICT DO NOTHING", target.MemberID, target.OrganizationID, verified.Factor.ID)
+	result, err := tx.Exec(ctx, "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type) VALUES($1,$2,$3,'phone') ON CONFLICT DO NOTHING", keyOf[Member](target.MemberID), keyOf[Organization](target.OrganizationID), keyOf[Factor](verified.Factor.ID))
 	if err != nil {
 		return err
 	}

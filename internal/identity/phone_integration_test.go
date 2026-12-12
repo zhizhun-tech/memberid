@@ -203,7 +203,7 @@ func TestPhoneVerificationOperationRollsBackAtomically(t *testing.T) {
 	apply := func(tx pgx.Tx, verified Verification) error {
 		calls++
 		var id string
-		if err := tx.QueryRow(t.Context(), "SELECT id FROM authentication_factors WHERE id=$1", verified.Factor.ID).Scan(&id); err != nil {
+		if err := tx.QueryRow(t.Context(), "SELECT resource_id(id,'af') FROM authentication_factors WHERE id=resource_uuid($1,'af')", verified.Factor.ID).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
 		return failure

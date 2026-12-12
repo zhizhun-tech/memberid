@@ -162,7 +162,7 @@ func TestPasswordLoginOrganizationIsolationAndRefreshRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, verifier := f.loginPage("second-web", "openid offline_access")
+	page, verifier := f.loginPage(secondClientID, "openid offline_access")
 	form := url.Values{"username": {"example"}, "password": {first}}
 	page = f.submit(page.body, "password", form)
 	f.status(page, 200)
@@ -178,7 +178,7 @@ func TestPasswordLoginOrganizationIsolationAndRefreshRevocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tokens := f.exchange("second-web", redirect.Query().Get("code"), verifier)
+	tokens := f.exchange(secondClientID, redirect.Query().Get("code"), verifier)
 	f.status(tokens, 200)
 	issued := jsonObject(t, tokens)
 	claims := f.signedClaims(issued["id_token"].(string))
@@ -187,12 +187,12 @@ func TestPasswordLoginOrganizationIsolationAndRefreshRevocation(t *testing.T) {
 		t.Fatal("issued token did not identify the password-authenticated Member")
 	}
 	refresh := issued["refresh_token"].(string)
-	rotated := f.refresh("second-web", refresh, "")
+	rotated := f.refresh(secondClientID, refresh, "")
 	f.status(rotated, 200)
 	activeRefresh := jsonObject(t, rotated)["refresh_token"].(string)
 	if _, err = f.store.SetMemberPassword(t.Context(), operator, f.otherMember.OrganizationID, f.otherMember.ID, "example"); err != nil {
 		t.Fatal(err)
 	}
-	f.invalidRefresh("second-web", activeRefresh)
+	f.invalidRefresh(secondClientID, activeRefresh)
 	f.status(f.userinfo(issued["access_token"].(string)), 401)
 }

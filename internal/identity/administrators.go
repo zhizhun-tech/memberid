@@ -29,13 +29,13 @@ type ManagementActor struct {
 
 func managementActor(ctx context.Context, db queryer, memberID, grantID string) (ManagementActor, error) {
 	var actor ManagementActor
-	err := db.QueryRow(ctx, `SELECT m.id,m.organization_id,m.display_name,m.organization_id=system_organization_id()`+eligibleBindings+`
- AND m.id=$1 AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)
+	err := db.QueryRow(ctx, `SELECT resource_id(m.id,'mbr'),resource_id(m.organization_id,'org'),m.display_name,m.organization_id=system_organization_id()`+eligibleBindings+`
+ AND m.id=resource_uuid($1,'mbr') AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)
  AND EXISTS(SELECT 1 FROM oidc_grants g JOIN authentication_sessions s ON s.id=g.session_id
  WHERE g.id=$2 AND g.revoked_at IS NULL AND s.revoked_at IS NULL
  AND g.expires_at>clock_timestamp() AND g.absolute_expires_at>clock_timestamp()
  AND s.expires_at>clock_timestamp() AND s.absolute_expires_at>clock_timestamp()
- AND g.data->>'memberId'=m.id AND g.data->>'factorId'=f.id
+ AND g.data->>'memberId'=resource_id(m.id,'mbr') AND g.data->>'factorId'=resource_id(f.id,'af')
  AND g.data->>'bindingId'=b.id::text)`, memberID, grantID).Scan(&actor.MemberID, &actor.OrganizationID, &actor.DisplayName, &actor.Platform)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return actor, ErrManagementSession
@@ -51,7 +51,7 @@ func managementLock(ctx context.Context, tx pgx.Tx) error {
 	return err
 }
 
-const availableAdministratorBindings = eligibleBindings + ` AND m.organization_id=$1
+const availableAdministratorBindings = eligibleBindings + ` AND m.organization_id=resource_uuid($1,'org')
  AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)`
 
 func availableAdministrators(ctx context.Context, db queryer, organizationID string) (int, error) {
@@ -96,7 +96,7 @@ func (store *Store) setAdministrator(ctx context.Context, principal Principal, o
 		if err := authorizeAll(ctx, tx, principal, requirement); err != nil {
 			return err
 		}
-		if _, err := readMember(tx.QueryRow(ctx, "SELECT "+memberColumns+" FROM members WHERE id=$1 AND organization_id=$2", memberID, organizationID)); err != nil {
+		if _, err := readMember(tx.QueryRow(ctx, "SELECT "+memberColumns+" FROM members WHERE id=$1 AND organization_id=$2", keyOf[Member](memberID), keyOf[Organization](organizationID))); err != nil {
 			return err
 		}
 		before, err := availableAdministrators(ctx, tx, organizationID)
@@ -104,20 +104,20 @@ func (store *Store) setAdministrator(ctx context.Context, principal Principal, o
 			return err
 		}
 		var previouslyEnabled bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM administrators WHERE member_id=$1 AND organization_id=$2)", memberID, organizationID).Scan(&previouslyEnabled); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM administrators WHERE member_id=$1 AND organization_id=$2)", keyOf[Member](memberID), keyOf[Organization](organizationID)).Scan(&previouslyEnabled); err != nil {
 			return err
 		}
 		if enabled {
 			var eligible bool
-			if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1"+eligibleBindings+" AND m.id=$1 AND m.organization_id=$2)", memberID, organizationID).Scan(&eligible); err != nil {
+			if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1"+eligibleBindings+" AND m.id=resource_uuid($1,'mbr') AND m.organization_id=resource_uuid($2,'org'))", memberID, organizationID).Scan(&eligible); err != nil {
 				return err
 			}
 			if !eligible {
 				return ErrIneligible
 			}
-			_, err = tx.Exec(ctx, "INSERT INTO administrators(organization_id,member_id) VALUES($1,$2) ON CONFLICT DO NOTHING", organizationID, memberID)
+			_, err = tx.Exec(ctx, "INSERT INTO administrators(organization_id,member_id) VALUES($1,$2) ON CONFLICT DO NOTHING", keyOf[Organization](organizationID), keyOf[Member](memberID))
 		} else {
-			_, err = tx.Exec(ctx, "DELETE FROM administrators WHERE member_id=$1 AND organization_id=$2", memberID, organizationID)
+			_, err = tx.Exec(ctx, "DELETE FROM administrators WHERE member_id=$1 AND organization_id=$2", keyOf[Member](memberID), keyOf[Organization](organizationID))
 		}
 		if err != nil {
 			return err
@@ -130,7 +130,7 @@ func (store *Store) setAdministrator(ctx context.Context, principal Principal, o
 }
 
 func (store *Store) AdministratorIDs(ctx context.Context, organizationID string) ([]string, error) {
-	rows, err := store.pool.Query(ctx, "SELECT member_id FROM administrators WHERE organization_id=$1 ORDER BY member_id", organizationID)
+	rows, err := store.pool.Query(ctx, "SELECT resource_id(member_id,'mbr') FROM administrators WHERE organization_id=$1 ORDER BY member_id", keyOf[Organization](organizationID))
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +178,7 @@ func (service *ManagementService) Manage(ctx context.Context, principal Principa
 			if err != nil {
 				return err
 			}
-			result, err = readOrganization(tx.QueryRow(ctx, "INSERT INTO organizations(id,name) VALUES($1,$2) RETURNING "+organizationColumns, organizationID, *change.Name))
+			result, err = readOrganization(tx.QueryRow(ctx, "INSERT INTO organizations(id,name) VALUES(resource_uuid($1,'org'),$2) RETURNING "+organizationColumns, organizationID, *change.Name))
 		case "organization.update":
 			result, err = service.store.updateOrganization(ctx, tx, organizationID, change.organizationChange())
 		case "member.create":
@@ -189,7 +189,7 @@ func (service *ManagementService) Manage(ctx context.Context, principal Principa
 			if err != nil {
 				return err
 			}
-			result, err = readMember(tx.QueryRow(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,$3) RETURNING "+memberColumns, memberID, organizationID, *change.DisplayName))
+			result, err = readMember(tx.QueryRow(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES(resource_uuid($1,'mbr'),resource_uuid($2,'org'),$3) RETURNING "+memberColumns, memberID, organizationID, *change.DisplayName))
 		case "member.update":
 			result, err = updateMember(ctx, tx, organizationID, memberID, MemberChange{DisplayName: change.DisplayName, ManualBlocked: change.ManualBlocked})
 		default:

@@ -36,19 +36,6 @@ CREATE TABLE oidc_logout_sessions (
 );
 CREATE INDEX oidc_logout_due ON oidc_logout_sessions(next_attempt_at) WHERE next_attempt_at IS NOT NULL;
 
-CREATE TABLE oauth_api_verifiers (
-    resource_id text COLLATE "C" NOT NULL REFERENCES oauth_api_resources(id),
-    organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
-    verifier_id text COLLATE "C" UNIQUE,
-    secret_sha256 text,
-    revision bigint NOT NULL CHECK (revision > 0),
-    resource_revision bigint NOT NULL,
-    owner_lifecycle bigint NOT NULL,
-    consumer_lifecycle bigint NOT NULL,
-    CHECK ((verifier_id IS NULL) = (secret_sha256 IS NULL)),
-    PRIMARY KEY (resource_id, organization_id)
-);
-
 CREATE TABLE oauth_api_decisions (
     resource_id text COLLATE "C" NOT NULL REFERENCES oauth_api_resources(id),
     client_id text COLLATE "C" NOT NULL REFERENCES oidc_clients(client_id),

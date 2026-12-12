@@ -37,7 +37,7 @@ func TestConsoleAPIResourceRegistration(t *testing.T) {
 	consoleJSON(t, f, server, "PATCH", item, csrf, `{"expectedRevision":1,"resourceUri":"https://changed.example.test"}`, 400)
 	consoleJSON(t, f, server, "PATCH", item, csrf, `{"expectedRevision":1,"clientId":"example-web"}`, 400)
 	consoleJSON(t, f, server, "PATCH", item, csrf, `{"expectedRevision":1,"displayName":"Published","scopes":[{"name":"read","description":"Read public reports"}]}`, 200)
-	r, _ := f.authorization("example-web", "openid "+id+"/read", url.Values{"resource": {resource["resourceUri"].(string)}})
+	r, _ := f.authorization(exampleClientID, "openid "+id+"/read", url.Values{"resource": {resource["resourceUri"].(string)}})
 	redirect, err := url.Parse(r.header.Get("Location"))
 	if err != nil || (redirect.Query().Get("error") != "invalid_target" && redirect.Query().Get("error") != "invalid_scope") {
 		t.Fatalf("registration granted access: HTTP %d %v", r.status, redirect)

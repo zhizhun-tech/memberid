@@ -62,7 +62,7 @@ func (service *Service) loadSession(r *http.Request, request *authorizationReque
 			return false
 		}
 		if organizationID != "" {
-			if _, err := service.dingtalk.ApplicationSource(r.Context(), organizationID, factor.Namespace); err != nil {
+			if _, err := service.dingtalk.ApplicationSource(r.Context(), organizationID, factor.ProviderID); err != nil {
 				return false
 			}
 		}
@@ -71,7 +71,7 @@ func (service *Service) loadSession(r *http.Request, request *authorizationReque
 			return false
 		}
 		if organizationID != "" {
-			if _, _, err := service.feishu.LoginSource(r.Context(), organizationID, factor.Namespace); err != nil {
+			if _, _, err := service.feishu.LoginSource(r.Context(), organizationID, factor.ProviderID); err != nil {
 				return false
 			}
 		}
@@ -356,7 +356,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 	message := ""
 	if r.Method == http.MethodGet && registered.registration.SubjectKind == "member" && loginOrganizationID(request, registered) == "" && slices.Contains(request.prompts(), "none") && request.SAML == nil && identity.ValidID(request.Input.LoginHint, identity.MemberKind) {
 		var organizationID string
-		err := service.store.Database().QueryRow(r.Context(), "SELECT organization_id FROM members WHERE id=$1", request.Input.LoginHint).Scan(&organizationID)
+		err := service.store.Database().QueryRow(r.Context(), "SELECT resource_id(organization_id,'org') FROM members WHERE id=resource_uuid($1,'mbr')", request.Input.LoginHint).Scan(&organizationID)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
 			return

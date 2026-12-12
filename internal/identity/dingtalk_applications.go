@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -29,7 +28,7 @@ type DingTalkApplication struct {
 	AutoCreateMembers       bool      `json:"autoCreateMembers"`
 	Enabled                 bool      `json:"enabled"`
 	OrganizationID          string    `json:"organizationId"`
-	Namespace               string    `json:"namespace"`
+	ProviderID              string    `json:"providerId"`
 	CorpID                  string    `json:"corpId"`
 	ClientID                string    `json:"clientId"`
 	Revision                int64     `json:"revision"`
@@ -81,28 +80,28 @@ func providerCipher(key []byte) (cipher.AEAD, error) {
 	return cipher.NewGCMWithRandomNonce(block)
 }
 
-const applicationColumns = "organization_id,namespace,corp_id,client_id,revision,created_at,updated_at,secret_ciphertext,authorization_status,authorization_revision,authorization_verified_at,directory_revision,display_name,enabled,last_revocation_revision,auto_create_members"
+const applicationColumns = "resource_id(organization_id,'org'),provider_id,corp_id,client_id,revision,created_at,updated_at,secret_ciphertext,authorization_status,authorization_revision,authorization_verified_at,directory_revision,display_name,enabled,last_revocation_revision,auto_create_members"
 
 func readApplication(row pgx.Row) (DingTalkApplication, []byte, error) {
 	var app DingTalkApplication
 	var encrypted []byte
-	err := row.Scan(&app.OrganizationID, &app.Namespace, &app.CorpID, &app.ClientID, &app.Revision, &app.CreatedAt, &app.UpdatedAt, &encrypted, &app.AuthorizationStatus, &app.AuthorizationRevision, &app.AuthorizationVerifiedAt, &app.directoryRevision, &app.DisplayName, &app.Enabled, &app.lastRevocationRevision, &app.AutoCreateMembers)
+	err := row.Scan(&app.OrganizationID, &app.ProviderID, &app.CorpID, &app.ClientID, &app.Revision, &app.CreatedAt, &app.UpdatedAt, &encrypted, &app.AuthorizationStatus, &app.AuthorizationRevision, &app.AuthorizationVerifiedAt, &app.directoryRevision, &app.DisplayName, &app.Enabled, &app.lastRevocationRevision, &app.AutoCreateMembers)
 	app.CreatedAt, app.UpdatedAt = app.CreatedAt.UTC(), app.UpdatedAt.UTC()
 	app.AuthorizationVerifiedAt = app.AuthorizationVerifiedAt.UTC()
 	return app, encrypted, storageError(err)
 }
 
-// dingTalkNamespace resolves the organization-only operator interface when it has one match.
-func dingTalkNamespace(ctx context.Context, db queryer, organizationID, namespace string) (string, error) {
-	if !ValidID(organizationID, OrganizationKind) || namespace != "" && !validText(namespace, 128) {
+// dingTalkProviderID resolves the organization-only operator interface when it has one match.
+func dingTalkProviderID(ctx context.Context, db queryer, organizationID, providerID string) (string, error) {
+	if !ValidID(organizationID, OrganizationKind) || providerID != "" && !validProviderID(providerID) {
 		return "", ErrInvalid
 	}
-	if namespace != "" {
-		return namespace, nil
+	if providerID != "" {
+		return providerID, nil
 	}
 	var found *string
 	var count int
-	err := db.QueryRow(ctx, "SELECT min(namespace), count(*) FROM dingtalk_applications WHERE organization_id=$1", organizationID).Scan(&found, &count)
+	err := db.QueryRow(ctx, "SELECT min(provider_id::text), count(*) FROM dingtalk_applications WHERE organization_id=resource_uuid($1,'org')", organizationID).Scan(&found, &count)
 	if err != nil {
 		return "", err
 	}
@@ -119,17 +118,17 @@ func (applications *DingTalkApplications) Inspect(ctx context.Context, organizat
 	return applications.InspectSource(ctx, organizationID, "")
 }
 
-func (applications *DingTalkApplications) InspectSource(ctx context.Context, organizationID, namespace string) (DingTalkApplication, error) {
-	namespace, err := dingTalkNamespace(ctx, applications.store.pool, organizationID, namespace)
+func (applications *DingTalkApplications) InspectSource(ctx context.Context, organizationID, providerID string) (DingTalkApplication, error) {
+	providerID, err := dingTalkProviderID(ctx, applications.store.pool, organizationID, providerID)
 	if err != nil {
 		return DingTalkApplication{}, err
 	}
-	app, _, err := readApplication(applications.store.pool.QueryRow(ctx, "SELECT "+applicationColumns+" FROM dingtalk_applications WHERE organization_id=$1 AND namespace=$2", organizationID, namespace))
+	app, _, err := readApplication(applications.store.pool.QueryRow(ctx, "SELECT "+applicationColumns+" FROM dingtalk_applications WHERE organization_id=$1 AND provider_id=$2", keyOf[Organization](organizationID), providerID))
 	return app, err
 }
 
 func applicationAAD(app DingTalkApplication) []byte {
-	data, _ := json.Marshal([]string{"MemberID DingTalk credential v1", app.OrganizationID, app.Namespace, app.CorpID, app.ClientID, strconv.FormatInt(app.Revision, 10)})
+	data, _ := json.Marshal([]string{"MemberID DingTalk credential v1", app.OrganizationID, app.ProviderID, app.CorpID, app.ClientID, strconv.FormatInt(app.Revision, 10)})
 	return data
 }
 
@@ -138,12 +137,12 @@ func (applications *DingTalkApplications) Load(ctx context.Context, organization
 	return applications.loadSource(ctx, organizationID, "")
 }
 
-func (applications *DingTalkApplications) loadSource(ctx context.Context, organizationID, namespace string) (DingTalkCredentials, error) {
-	namespace, err := dingTalkNamespace(ctx, applications.store.pool, organizationID, namespace)
+func (applications *DingTalkApplications) loadSource(ctx context.Context, organizationID, providerID string) (DingTalkCredentials, error) {
+	providerID, err := dingTalkProviderID(ctx, applications.store.pool, organizationID, providerID)
 	if err != nil {
 		return DingTalkCredentials{}, err
 	}
-	app, encrypted, err := readApplication(applications.store.pool.QueryRow(ctx, "SELECT "+applicationColumns+" FROM dingtalk_applications WHERE organization_id=$1 AND namespace=$2", organizationID, namespace))
+	app, encrypted, err := readApplication(applications.store.pool.QueryRow(ctx, "SELECT "+applicationColumns+" FROM dingtalk_applications WHERE organization_id=$1 AND provider_id=$2", keyOf[Organization](organizationID), providerID))
 	if err != nil {
 		return DingTalkCredentials{}, err
 	}
@@ -161,23 +160,23 @@ func (applications *DingTalkApplications) Configure(ctx context.Context, princip
 	return applications.ConfigureSource(ctx, principal, organizationID, "", input)
 }
 
-func (applications *DingTalkApplications) ConfigureSource(ctx context.Context, principal Principal, organizationID, namespace string, input DingTalkApplicationInput) (DingTalkApplication, error) {
+func (applications *DingTalkApplications) ConfigureSource(ctx context.Context, principal Principal, organizationID, providerID string, input DingTalkApplicationInput) (DingTalkApplication, error) {
 	if !principal.installation() {
 		return DingTalkApplication{}, ErrForbidden
 	}
 	if !dingtalk.ValidCredentials(input.CorpID, input.ClientID, input.ClientSecret) {
 		return DingTalkApplication{}, ErrInvalid
 	}
-	return applications.configure(ctx, principal, organizationID, namespace, ProviderInput{
+	return applications.configure(ctx, principal, organizationID, providerID, ProviderInput{
 		TenantID: input.CorpID, ClientID: input.ClientID, ClientSecret: input.ClientSecret, ExpectedRevision: input.ExpectedRevision,
 	}, false)
 }
 
-func (applications *DingTalkApplications) configure(ctx context.Context, principal Principal, organizationID, namespace string, input ProviderInput, editPresentation bool) (DingTalkApplication, error) {
+func (applications *DingTalkApplications) configure(ctx context.Context, principal Principal, organizationID, providerID string, input ProviderInput, editPresentation bool) (DingTalkApplication, error) {
 	if !principal.management() && !principal.installation() {
 		return DingTalkApplication{}, ErrForbidden
 	}
-	if !validProviderInput(organizationID, namespace, input, editPresentation) || input.ClientSecret != "" && !dingtalk.ValidCredentials(input.TenantID, input.ClientID, input.ClientSecret) {
+	if !validProviderInput(organizationID, providerID, input, editPresentation) || input.ClientSecret != "" && !dingtalk.ValidCredentials(input.TenantID, input.ClientID, input.ClientSecret) {
 		return DingTalkApplication{}, ErrInvalid
 	}
 	organization, err := applications.store.Organization(ctx, organizationID)
@@ -189,20 +188,24 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 	}
 	var current DingTalkApplication
 	var encrypted []byte
-	if namespace != "" || !editPresentation {
-		current, err = applications.InspectSource(ctx, organizationID, namespace)
+	if providerID != "" || !editPresentation {
+		current, err = applications.InspectSource(ctx, organizationID, providerID)
 		if err != nil && !errors.Is(err, ErrNotFound) {
 			return DingTalkApplication{}, err
 		}
 	}
-	exists := current.Namespace != ""
+	exists := current.ProviderID != ""
 	if exists && (current.Revision != input.ExpectedRevision || current.CorpID != input.TenantID || current.ClientID != input.ClientID) ||
-		!exists && (input.ExpectedRevision != 0 || namespace != "" || input.ClientSecret == "") {
+		!exists && (input.ExpectedRevision != 0 || providerID != "" || input.ClientSecret == "") {
 		return DingTalkApplication{}, ErrConflict
 	}
 	candidate := current
 	if !exists {
-		candidate = DingTalkApplication{OrganizationID: organizationID, Namespace: rand.Text(), CorpID: input.TenantID, ClientID: input.ClientID, DisplayName: "DingTalk", Enabled: true}
+		providerID, err := newProviderID()
+		if err != nil {
+			return DingTalkApplication{}, err
+		}
+		candidate = DingTalkApplication{OrganizationID: organizationID, ProviderID: providerID, CorpID: input.TenantID, ClientID: input.ClientID, DisplayName: "DingTalk", Enabled: true}
 	}
 	if editPresentation {
 		candidate.DisplayName, candidate.Enabled = input.DisplayName, *input.Enabled
@@ -220,7 +223,7 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 			return DingTalkApplication{}, ErrProviderUnavailable
 		}
 		if exists {
-			credentials, err := applications.loadSource(ctx, organizationID, current.Namespace)
+			credentials, err := applications.loadSource(ctx, organizationID, current.ProviderID)
 			if err != nil {
 				return DingTalkApplication{}, err
 			}
@@ -232,7 +235,7 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 	if changed {
 		secret := input.ClientSecret
 		if !checked {
-			credentials, err := applications.loadSource(ctx, organizationID, current.Namespace)
+			credentials, err := applications.loadSource(ctx, organizationID, current.ProviderID)
 			if err != nil {
 				return DingTalkApplication{}, err
 			}
@@ -243,12 +246,12 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 	}
 	var result DingTalkApplication
 	err = pgx.BeginFunc(ctx, applications.store.pool, func(tx pgx.Tx) error {
-		before, err := lockProviderManagement(ctx, tx, principal, organization, exists && current.Enabled && !candidate.Enabled, providerWriteRequirements(organizationID, "dingtalk", current.Namespace, input.Enabled != nil)...)
+		before, err := lockProviderManagement(ctx, tx, principal, organization, exists && current.Enabled && !candidate.Enabled, providerWriteRequirements(organizationID, "dingtalk", current.ProviderID, input.Enabled != nil)...)
 		if err != nil {
 			return err
 		}
 		if exists {
-			locked, _, err := readApplication(tx.QueryRow(ctx, "SELECT "+applicationColumns+" FROM dingtalk_applications WHERE organization_id=$1 AND namespace=$2 FOR UPDATE", organizationID, current.Namespace))
+			locked, _, err := readApplication(tx.QueryRow(ctx, "SELECT "+applicationColumns+" FROM dingtalk_applications WHERE organization_id=$1 AND provider_id=$2 FOR UPDATE", keyOf[Organization](organizationID), current.ProviderID))
 			if err != nil {
 				return err
 			}
@@ -265,10 +268,10 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
  authorization_revision=authorization_revision+CASE WHEN $7 THEN 1 ELSE 0 END,
  directory_revision=directory_revision+CASE WHEN $7 AND authorization_status<>'active' THEN 1 ELSE 0 END,
  authorization_verified_at=CASE WHEN $7 THEN clock_timestamp() ELSE authorization_verified_at END,updated_at=clock_timestamp()
- WHERE organization_id=$1 AND namespace=$2 RETURNING `+applicationColumns, organizationID, current.Namespace, encrypted, candidate.Revision, candidate.DisplayName, candidate.Enabled, checked, candidate.AutoCreateMembers))
+ WHERE organization_id=$1 AND provider_id=$2 RETURNING `+applicationColumns, keyOf[Organization](organizationID), current.ProviderID, encrypted, candidate.Revision, candidate.DisplayName, candidate.Enabled, checked, candidate.AutoCreateMembers))
 		} else {
 			if !editPresentation {
-				_, err := dingTalkNamespace(ctx, tx, organizationID, "")
+				_, err := dingTalkProviderID(ctx, tx, organizationID, "")
 				if err == nil {
 					return ErrConflict
 				}
@@ -277,8 +280,8 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 				}
 			}
 			result, _, err = readApplication(tx.QueryRow(ctx, `INSERT INTO dingtalk_applications
- (organization_id,namespace,corp_id,client_id,revision,secret_ciphertext,display_name,enabled,auto_create_members)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING `+applicationColumns, organizationID, candidate.Namespace, input.TenantID, input.ClientID, candidate.Revision, encrypted, candidate.DisplayName, candidate.Enabled, candidate.AutoCreateMembers))
+ (organization_id,provider_id,corp_id,client_id,revision,secret_ciphertext,display_name,enabled,auto_create_members)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING `+applicationColumns, keyOf[Organization](organizationID), candidate.ProviderID, input.TenantID, input.ClientID, candidate.Revision, encrypted, candidate.DisplayName, candidate.Enabled, candidate.AutoCreateMembers))
 		}
 		if err != nil {
 			return err

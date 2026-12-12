@@ -11,7 +11,7 @@ import (
 func TestOIDCIdentityPreselectionKeepsConsentExplicit(t *testing.T) {
 	t.Run("sole eligible Member", func(t *testing.T) {
 		f := newFixture(t)
-		page, verifier := f.loginPage("example-web", "openid profile")
+		page, verifier := f.loginPage(exampleClientID, "openid profile")
 		selected := `<option value="` + f.member.ID + `" selected>`
 		if strings.Contains(page.body, selected) {
 			t.Fatal("identity selected before verification")
@@ -31,7 +31,7 @@ func TestOIDCIdentityPreselectionKeepsConsentExplicit(t *testing.T) {
 		}
 
 		code := f.complete(refused, f.member.ID)
-		f.status(f.exchange("example-web", code, verifier), 200)
+		f.status(f.exchange(exampleClientID, code, verifier), 200)
 	})
 
 }

@@ -497,8 +497,6 @@ function RegistrationDialog({
         throw new Error("请删除重复的组织 ID。")
       if (item && ids.includes(item.organizationId))
         throw new Error("归属组织无需加入名单，请移除其 ID。")
-      if (ids.some((id) => !/^org_[0-9bcdfghjkmnpqrstvwxz]{27}$/.test(id)))
-        throw new Error("请检查组织 ID，每行填写一个完整的组织 ID。")
       const input = {
         ...(item ? { id: item.id } : {}),
         displayName: String(fields.get("displayName")).trim(),

@@ -104,7 +104,7 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 			return grantEligibilityError(err)
 		}
 		var grantID string
-		if err := tx.QueryRow(ctx, "SELECT id FROM oidc_grants WHERE id=$1 AND client_id=$2 AND session_id=$3 AND revoked_at IS NULL AND expires_at>$4 AND absolute_expires_at>$4 FOR UPDATE", request.ID, request.ClientID, sessionID, now).Scan(&grantID); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id FROM oidc_grants WHERE id=$1 AND client_id=resource_uuid($2,'app') AND session_id=$3 AND revoked_at IS NULL AND expires_at>$4 AND absolute_expires_at>$4 FOR UPDATE", request.ID, request.ClientID, sessionID, now).Scan(&grantID); err != nil {
 			return grantEligibilityError(err)
 		}
 		var consumed *time.Time
@@ -168,7 +168,7 @@ func (s *storage) GetRefreshTokenInfo(ctx context.Context, clientID, secret stri
 	}
 	var id string
 	var data []byte
-	err := s.service.store.Database().QueryRow(ctx, "SELECT r.id,r.data FROM oidc_refresh_tokens r JOIN oidc_grants g ON g.id=r.grant_id WHERE r.secret_hash=$1 AND g.client_id=$2", config.SecretHash(secret), clientID).Scan(&id, &data)
+	err := s.service.store.Database().QueryRow(ctx, "SELECT r.id,r.data FROM oidc_refresh_tokens r JOIN oidc_grants g ON g.id=r.grant_id WHERE r.secret_hash=$1 AND g.client_id=resource_uuid($2,'app')", config.SecretHash(secret), clientID).Scan(&id, &data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", op.ErrInvalidRefreshToken
 	}

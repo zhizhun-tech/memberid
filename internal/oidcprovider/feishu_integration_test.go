@@ -151,17 +151,17 @@ func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
 
 	adminBrowser := f.browser
 	f.browser = browserClient()
-	factorClient, _ := f.loginPage("registration", "openid registration_identity")
+	factorClient, _ := f.loginPage(registrationClientID, "openid registration_identity")
 	if strings.Contains(factorClient.body, "Sign in with Feishu") {
 		t.Fatal("factor client offered Feishu")
 	}
-	foreignPage, _ := f.loginPage("second-web", "openid")
+	foreignPage, _ := f.loginPage(secondClientID, "openid")
 	f.status(f.submit(foreignPage.body, "feishu", url.Values{"organization": {f.member.OrganizationID}, "provider": {first}}), 400)
 
 	start := func(id, clientID string) (string, string) {
 		t.Helper()
 		f.browser = browserClient()
-		page, verifier := f.loginPage("example-web", "openid profile offline_access")
+		page, verifier := f.loginPage(exampleClientID, "openid profile offline_access")
 		for _, label := range []string{"Sign in with DingTalk", "Feishu A", "Renamed Feishu B"} {
 			if !strings.Contains(page.body, label) && !provider.revoked.Load() {
 				t.Fatal("organization login options missing", label)
@@ -192,12 +192,12 @@ func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
 			t.Fatal("expected the verified Feishu name without the provider identifier")
 		}
 		var memberID string
-		if err := f.store.Database().QueryRow(t.Context(), `SELECT b.member_id FROM member_auth_factor_bindings b
- JOIN authentication_factors f ON f.id=b.authentication_factor_id WHERE f.type='feishu' AND f.namespace=$1 AND f.subject='ou_example'`, id).Scan(&memberID); err != nil {
+		if err := f.store.Database().QueryRow(t.Context(), `SELECT resource_id(b.member_id,'mbr') FROM member_auth_factor_bindings b
+ JOIN authentication_factors f ON f.id=b.authentication_factor_id WHERE f.type='feishu' AND f.provider_id=$1 AND f.subject='ou_example'`, id).Scan(&memberID); err != nil {
 			t.Fatal(err)
 		}
 		code := f.complete(page, memberID)
-		r = f.exchange("example-web", code, verifier)
+		r = f.exchange(exampleClientID, code, verifier)
 		f.status(r, 200)
 		tokens := jsonObject(t, r)
 		claims := f.signedClaims(tokens["id_token"].(string))
@@ -225,8 +225,8 @@ func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
 	}
 
 	f.browser = adminBrowser
-	phonePage, phoneVerifier := f.loginPage("example-web", "openid profile phone offline_access")
-	phoneResponse := f.exchange("example-web", f.complete(phonePage, f.member.ID), phoneVerifier)
+	phonePage, phoneVerifier := f.loginPage(exampleClientID, "openid profile phone offline_access")
+	phoneResponse := f.exchange(exampleClientID, f.complete(phonePage, f.member.ID), phoneVerifier)
 	f.status(phoneResponse, 200)
 	phone := jsonObject(t, phoneResponse)
 	provider.revoked.Store(true)
@@ -234,17 +234,17 @@ func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.status(f.userinfo(tokensA["access_token"].(string)), 401)
-	f.invalidRefresh("example-web", tokensA["refresh_token"].(string))
+	f.invalidRefresh(exampleClientID, tokensA["refresh_token"].(string))
 	f.status(f.userinfo(tokensB["access_token"].(string)), 200)
-	f.status(f.refresh("example-web", tokensB["refresh_token"].(string), ""), 200)
-	f.status(f.refresh("example-web", phone["refresh_token"].(string), ""), 200)
+	f.status(f.refresh(exampleClientID, tokensB["refresh_token"].(string), ""), 200)
+	f.status(f.refresh(exampleClientID, phone["refresh_token"].(string), ""), 200)
 
 	dingTalk.authorizationError = dingtalk.ErrAuthorizationDenied
 	if app, err := dingTalkApps.SynchronizeSource(t.Context(), f.member.OrganizationID, ding); err != nil || app.AuthorizationStatus != "revoked" {
 		t.Fatal("could not revoke the selected DingTalk application", err)
 	}
 	f.browser = browserClient()
-	page, verifier := f.loginPage("example-web", "openid")
+	page, verifier := f.loginPage(exampleClientID, "openid")
 	if strings.Contains(page.body, "Feishu A") || strings.Contains(page.body, "DingTalk A") || !strings.Contains(page.body, "DingTalk B") || !strings.Contains(page.body, "Renamed Feishu B") {
 		t.Fatal("revocation modified the wrong login options")
 	}
@@ -256,7 +256,7 @@ func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
 	f.status(r, 303)
 	page = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
 	f.status(page, 200)
-	f.status(f.exchange("example-web", f.complete(page, admittedMember(t, f, f.member.OrganizationID)), verifier), 200)
+	f.status(f.exchange(exampleClientID, f.complete(page, admittedMember(t, f, f.member.OrganizationID)), verifier), 200)
 
 	f.browser = adminBrowser
 	disable := `{"displayName":"Renamed Feishu B","clientId":"cli_second","tenantId":"example-tenant","expectedRevision":2,"enabled":false}`
@@ -275,7 +275,7 @@ func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
 func startExternalLogin(t *testing.T, f *fixture, kind, id string) (string, string) {
 	t.Helper()
 	f.browser = browserClient()
-	page, verifier := f.loginPage("example-web", "openid profile offline_access")
+	page, verifier := f.loginPage(exampleClientID, "openid profile offline_access")
 	r := f.submit(page.body, kind, url.Values{"organization": {f.member.OrganizationID}, "provider": {id}})
 	upstream, err := url.Parse(f.externalDestination(r, kind))
 	if err != nil {
@@ -297,7 +297,7 @@ func verifyExternalSourceDeletion(t *testing.T, f *fixture, server *httptest.Ser
 		return f.complete(page, memberID), verifier
 	}
 	c, v := code()
-	r := f.exchange("example-web", c, v)
+	r := f.exchange(exampleClientID, c, v)
 	f.status(r, 200)
 	tokens := jsonObject(t, r)
 	signedIn := f.browser
@@ -314,16 +314,16 @@ func verifyExternalSourceDeletion(t *testing.T, f *fixture, server *httptest.Ser
 	consoleJSON(t, f, server, "DELETE", path, "invalid", string(body), 403)
 	consoleJSON(t, f, server, "DELETE", path, csrf, string(body), 200)
 	consoleJSON(t, f, server, "DELETE", path, csrf, string(body), 200)
-	f.status(f.exchange("example-web", c, v), 400)
+	f.status(f.exchange(exampleClientID, c, v), 400)
 	f.status(f.userinfo(tokens["access_token"].(string)), 401)
-	f.invalidRefresh("example-web", tokens["refresh_token"].(string))
+	f.invalidRefresh(exampleClientID, tokens["refresh_token"].(string))
 	f.browser = pending
 	r = f.call(f.browser, "GET", callback, nil, nil)
 	if r.status == 303 || r.status >= 500 || !strings.Contains(r.body, "Unable to verify") {
 		t.Fatal("pending callback did not fail closed", kind, r.status)
 	}
 	f.browser = signedIn
-	r, _ = f.authorization("example-web", "openid", url.Values{"prompt": {"none"}})
+	r, _ = f.authorization(exampleClientID, "openid", url.Values{"prompt": {"none"}})
 	f.status(r, 302)
 	r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
 	if !strings.Contains(r.header.Get("Location"), "error=login_required") {

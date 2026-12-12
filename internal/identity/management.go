@@ -17,7 +17,7 @@ func (store *Store) Organizations(ctx context.Context, after string, limit int) 
 	if limit < 1 || limit > 100 || after != "" && !ValidID(after, OrganizationKind) {
 		return page, ErrInvalid
 	}
-	rows, err := store.pool.Query(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id>$1 ORDER BY id LIMIT $2", after, limit+1)
+	rows, err := store.pool.Query(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id>COALESCE(resource_uuid($1,'org'),'00000000-0000-0000-0000-000000000000'::uuid) ORDER BY id LIMIT $2", after, limit+1)
 	if err != nil {
 		return page, err
 	}
@@ -93,8 +93,8 @@ func (store *Store) memberDirectory(ctx context.Context, organizationID, after s
  o.name,a.member_id IS NOT NULL
  FROM members m JOIN organizations o ON o.id=m.organization_id
  LEFT JOIN administrators a ON a.organization_id=m.organization_id AND a.member_id=m.id
- WHERE ($1='' OR m.organization_id=$1) AND m.id>$2
- AND ($4='' OR strpos(lower(m.display_name),lower($4))>0 OR strpos(m.id,lower($4))>0)
+ WHERE ($1='' OR m.organization_id=resource_uuid($1,'org')) AND m.id>COALESCE(resource_uuid($2,'mbr'),'00000000-0000-0000-0000-000000000000'::uuid)
+ AND ($4='' OR strpos(lower(m.display_name),lower($4))>0 OR strpos(resource_id(m.id,'mbr'),lower($4))>0)
  AND ($5='' OR (m.manual_block OR m.external_departure OR `+feishuDeparture+`)=($5='blocked'))
  AND ($6='' OR (a.member_id IS NOT NULL)=($6='yes'))
  ORDER BY m.id LIMIT $3`, organizationID, after, limit+1, filter.Query, filter.Status, filter.Administrator)
@@ -163,7 +163,7 @@ func (store *Store) updateOrganization(ctx context.Context, database queryer, id
  SET name=COALESCE($2,name),status=COALESCE($3,status),
  allow_self_service_username=COALESCE($4,allow_self_service_username),
  lifecycle_revision=lifecycle_revision+CASE WHEN $3 IS NOT NULL AND status<>$3 THEN 1 ELSE 0 END,
- updated_at=clock_timestamp() WHERE id=$1 RETURNING `+organizationColumns, id, change.Name, change.Status, change.AllowSelfServiceUsername))
+ updated_at=clock_timestamp() WHERE id=$1 RETURNING `+organizationColumns, keyOf[Organization](id), change.Name, change.Status, change.AllowSelfServiceUsername))
 }
 
 type MemberChange struct {
@@ -216,7 +216,7 @@ func updateMember(ctx context.Context, database pgx.Tx, organizationID, memberID
 			return Member{}, err
 		}
 	}
-	member, err := readMember(database.QueryRow(ctx, "UPDATE members SET display_name=COALESCE($3,display_name),manual_block=COALESCE($4,manual_block),eligibility_revision=eligibility_revision+CASE WHEN $4 IS NOT NULL AND manual_block<>$4 THEN 1 ELSE 0 END,updated_at=clock_timestamp() WHERE id=$1 AND organization_id=$2 RETURNING "+memberColumns, memberID, organizationID, change.DisplayName, change.ManualBlocked))
+	member, err := readMember(database.QueryRow(ctx, "UPDATE members SET display_name=COALESCE($3,display_name),manual_block=COALESCE($4,manual_block),eligibility_revision=eligibility_revision+CASE WHEN $4 IS NOT NULL AND manual_block<>$4 THEN 1 ELSE 0 END,updated_at=clock_timestamp() WHERE id=$1 AND organization_id=$2 RETURNING "+memberColumns, keyOf[Member](memberID), keyOf[Organization](organizationID), change.DisplayName, change.ManualBlocked))
 	if err != nil {
 		return member, err
 	}
@@ -233,7 +233,7 @@ func (store *Store) Bindings(ctx context.Context, organizationID, memberID strin
 // bindings reads an already resolved Member's binding collection. Callers keep
 // the distinction between a missing Member and an existing empty collection.
 func (store *Store) bindings(ctx context.Context, organizationID, memberID string) ([]Binding, error) {
-	rows, err := store.pool.Query(ctx, "SELECT "+bindingColumns+" FROM member_auth_factor_bindings b WHERE organization_id=$1 AND member_id=$2 AND (factor_type<>'password' OR EXISTS(SELECT 1 FROM password_credentials c WHERE c.authentication_factor_id=b.authentication_factor_id)) ORDER BY factor_type", organizationID, memberID)
+	rows, err := store.pool.Query(ctx, "SELECT "+bindingColumns+" FROM member_auth_factor_bindings b WHERE organization_id=$1 AND member_id=$2 AND (factor_type<>'password' OR EXISTS(SELECT 1 FROM password_credentials c WHERE c.authentication_factor_id=b.authentication_factor_id)) ORDER BY factor_type", keyOf[Organization](organizationID), keyOf[Member](memberID))
 	if err != nil {
 		return nil, err
 	}

@@ -19,7 +19,7 @@ type ProviderDeletionImpact struct {
 }
 
 func providerDeletionTable(org, kind, id string) (string, error) {
-	if !ValidID(org, OrganizationKind) || !validText(id, 128) {
+	if !ValidID(org, OrganizationKind) || !validProviderID(id) {
 		return "", ErrInvalid
 	}
 	switch kind {
@@ -38,13 +38,13 @@ func providerDeletionImpact(ctx context.Context, db queryer, table, org, kind, i
 	impact := ProviderDeletionImpact{OrganizationID: org, ProviderID: id}
 	err := db.QueryRow(ctx, `WITH affected AS (
 		SELECT DISTINCT b.member_id FROM member_auth_factor_bindings b JOIN authentication_factors f ON f.id=b.authentication_factor_id
-		WHERE b.organization_id=$1 AND f.type=$2 AND f.namespace=$3 AND b.status='active'
+		WHERE b.organization_id=resource_uuid($1,'org') AND f.type=$2 AND f.provider_id=$3 AND b.status='active'
 	), usable AS (
-		SELECT b.member_id, bool_and(f.type=$2 AND f.namespace=$3) AS only_source`+eligibleBindings+`
-		AND b.organization_id=$1 AND b.member_id IN (SELECT member_id FROM affected) GROUP BY b.member_id
+		SELECT b.member_id, bool_and(f.type=$2 AND f.provider_id=$3) AS only_source`+eligibleBindings+`
+		AND b.organization_id=resource_uuid($1,'org') AND b.member_id IN (SELECT member_id FROM affected) GROUP BY b.member_id
 	) SELECT o.name,a.display_name,a.revision,(SELECT count(*) FROM affected),(SELECT count(*) FROM usable WHERE only_source),
-	  (SELECT coalesce(bool_and(f.type=$2 AND f.namespace=$3),false)`+availableAdministratorBindings+`)
-	  FROM `+table+` a JOIN organizations o ON o.id=a.organization_id WHERE o.id=$1 AND a.namespace=$3`, org, kind, id).
+	  (SELECT coalesce(bool_and(f.type=$2 AND f.provider_id=$3),false)`+availableAdministratorBindings+`)
+	  FROM `+table+` a JOIN organizations o ON o.id=a.organization_id WHERE o.id=resource_uuid($1,'org') AND a.provider_id=$3`, org, kind, id).
 		Scan(&impact.OrganizationName, &impact.DisplayName, &impact.Revision, &impact.AffectedMembers, &impact.LosingLastSignIn, &impact.LosesLastAdministrator)
 	return impact, storageError(err)
 }
@@ -79,7 +79,7 @@ func (service *ManagementService) DeleteProvider(ctx context.Context, principal 
 			return err
 		}
 		var status string
-		if err := tx.QueryRow(ctx, "SELECT status FROM organizations WHERE id=$1 FOR UPDATE", org).Scan(&status); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT status FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](org)).Scan(&status); err != nil {
 			return storageError(err)
 		}
 		impact, err := providerDeletionImpact(ctx, tx, table, org, kind, id)
@@ -110,29 +110,29 @@ func (service *ManagementService) DeleteProvider(ctx context.Context, principal 
 		// Code exchange takes a shared organization lock. Revoke sessions before
 		// their grants so an in-flight refresh cannot leave a usable successor.
 		if _, err := tx.Exec(ctx, `UPDATE authentication_sessions s SET revoked_at=now() FROM authentication_factors f
-			WHERE s.revoked_at IS NULL AND s.verification->'factor'->>'id'=f.id AND f.type=$1 AND f.namespace=$2`, kind, id); err != nil {
+			WHERE s.revoked_at IS NULL AND s.verification->'factor'->>'id'=resource_id(f.id,'af') AND f.type=$1 AND f.provider_id=$2`, kind, id); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE oidc_grants g SET revoked_at=now() FROM authentication_factors f
-			WHERE g.revoked_at IS NULL AND g.data->>'factorId'=f.id AND f.type=$1 AND f.namespace=$2`, kind, id); err != nil {
+			WHERE g.revoked_at IS NULL AND g.data->>'factorId'=resource_id(f.id,'af') AND f.type=$1 AND f.provider_id=$2`, kind, id); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE member_auth_factor_bindings b SET status='revoked',revoked_at=coalesce(b.revoked_at,now()),source_deleted=true
-			FROM authentication_factors f WHERE b.organization_id=$1 AND f.id=b.authentication_factor_id AND f.type=$2 AND f.namespace=$3`, org, kind, id); err != nil {
+			FROM authentication_factors f WHERE b.organization_id=$1 AND f.id=b.authentication_factor_id AND f.type=$2 AND f.provider_id=$3`, keyOf[Organization](org), kind, id); err != nil {
 			return err
 		}
 		if kind == "dingtalk" {
 			for _, query := range []string{
-				"DELETE FROM system_dingtalk_admissions WHERE namespace=$1",
-				"DELETE FROM dingtalk_events WHERE namespace=$1",
-				"DELETE FROM dingtalk_identities WHERE namespace=$1",
+				"DELETE FROM system_dingtalk_admissions WHERE provider_id=$1",
+				"DELETE FROM dingtalk_events WHERE provider_id=$1",
+				"DELETE FROM dingtalk_identities WHERE provider_id=$1",
 			} {
 				if _, err := tx.Exec(ctx, query, id); err != nil {
 					return err
 				}
 			}
 		}
-		if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE organization_id=$1 AND namespace=$2", org, id); err != nil {
+		if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE organization_id=$1 AND provider_id=$2", keyOf[Organization](org), id); err != nil {
 			return err
 		}
 		if err := preserveAdministrators(ctx, tx, org, before); err != nil {

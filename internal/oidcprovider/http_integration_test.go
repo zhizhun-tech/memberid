@@ -124,7 +124,7 @@ func newFixtureWithInitializer(t *testing.T, refreshEnabled bool, initialize fun
 	if err != nil {
 		t.Fatal(err)
 	}
-	factor, err := store.EnsureFactor(t.Context(), "phone", "phone:e164", "+8619900000001")
+	factor, err := store.EnsureFactor(t.Context(), "phone", "", "+8619900000001")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,9 +134,9 @@ func newFixtureWithInitializer(t *testing.T, refreshEnabled bool, initialize fun
 		}
 	}
 	clients := []config.Client{
-		{ID: "example-web", SecretSHA256: config.SecretHash(secret), RedirectURIs: []string{callback}, PostLogoutRedirectURIs: []string{"http://127.0.0.1:8484/signed-out"}, SubjectKind: "member", OrganizationID: organization.ID},
-		{ID: "second-web", SecretSHA256: config.SecretHash(secret), RedirectURIs: []string{callback}, SubjectKind: "member", OrganizationID: other.ID, Preauthorized: true},
-		{ID: "registration", SecretSHA256: config.SecretHash(secret), RedirectURIs: []string{callback}, SubjectKind: "factor", EvidenceScope: "registration_identity", EvidenceAudience: "https://registration.example.test", Preauthorized: true},
+		{ID: exampleClientID, SecretSHA256: config.SecretHash(secret), RedirectURIs: []string{callback}, PostLogoutRedirectURIs: []string{"http://127.0.0.1:8484/signed-out"}, SubjectKind: "member", OrganizationID: organization.ID},
+		{ID: secondClientID, SecretSHA256: config.SecretHash(secret), RedirectURIs: []string{callback}, SubjectKind: "member", OrganizationID: other.ID, Preauthorized: true},
+		{ID: registrationClientID, SecretSHA256: config.SecretHash(secret), RedirectURIs: []string{callback}, SubjectKind: "factor", EvidenceScope: "registration_identity", EvidenceAudience: "https://registration.example.test", Preauthorized: true},
 	}
 	clients[0].Refresh = refreshEnabled
 	clients[1].Refresh = refreshEnabled
@@ -158,6 +158,14 @@ func newFixtureWithInitializer(t *testing.T, refreshEnabled bool, initialize fun
 	t.Cleanup(server.Close)
 	return &fixture{t: t, server: server, service: service, store: store, sender: sender, browser: browserClient(), member: member, otherMember: otherMember, secret: secret}
 }
+
+const (
+	exampleClientID      = "app_00jsckx0jw4bb31md670kvqht67"
+	secondClientID       = "app_00jsckx0jw4bb31md670kvqht68"
+	attendanceClientID   = "app_00jsckx0jw4bb31md670kvqht69"
+	registrationClientID = "app_00jsckx0jw4bb31md670kvqht6b"
+)
+
 func seedOIDCClient(t *testing.T, store *identity.Store, client config.Client, system bool) {
 	t.Helper()
 	ownerID := store.SystemOrganizationID()
@@ -167,7 +175,7 @@ func seedOIDCClient(t *testing.T, store *identity.Store, client config.Client, s
 		}
 		client.OrganizationID = ownerID
 	}
-	if _, err := store.Database().Exec(t.Context(), "INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id) VALUES($1,$1,true,$2,1,$3,$4)", client.ID, system, client, ownerID); err != nil {
+	if _, err := store.Database().Exec(t.Context(), "INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id) VALUES(resource_uuid($1,'app'),$1,true,$2,1,$3,resource_uuid($4,'org'))", client.ID, system, client, ownerID); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -176,7 +184,7 @@ func (f *fixture) shareExampleApplication(shared bool) {
 	f.t.Helper()
 	ctx := f.t.Context()
 	service := identity.NewManagementService(f.store, nil, nil, 0)
-	reg, err := f.store.OIDCClient(ctx, "example-web")
+	reg, err := f.store.OIDCClient(ctx, exampleClientID)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -185,12 +193,12 @@ func (f *fixture) shareExampleApplication(shared bool) {
 		audience = identity.OIDCEnrollable
 	}
 	if reg.Application().Audience != audience {
-		if _, err := service.SetOIDCAudience(ctx, identity.OperatorPrincipal(), reg.OwnerOrganizationID, "example-web", audience, reg.Revision); err != nil {
+		if _, err := service.SetOIDCAudience(ctx, identity.OperatorPrincipal(), reg.OwnerOrganizationID, exampleClientID, audience, reg.Revision); err != nil {
 			f.t.Fatal(err)
 		}
 	}
 	if shared {
-		if err := service.SetOIDCEnablement(ctx, identity.OperatorPrincipal(), f.otherMember.OrganizationID, "example-web", true); err != nil {
+		if err := service.SetOIDCEnablement(ctx, identity.OperatorPrincipal(), f.otherMember.OrganizationID, exampleClientID, true); err != nil {
 			f.t.Fatal(err)
 		}
 	}
@@ -203,7 +211,7 @@ func (f *fixture) updateClient(id string, change func(*config.Client)) {
 		f.t.Fatal(err)
 	}
 	change(&registration.Client)
-	if _, err := f.store.Database().Exec(f.t.Context(), "UPDATE oidc_clients SET registration=$2 WHERE client_id=$1", id, registration.Client); err != nil {
+	if _, err := f.store.Database().Exec(f.t.Context(), "UPDATE oidc_clients SET registration=$2 WHERE client_id=resource_uuid($1,'app')", id, registration.Client); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -352,10 +360,10 @@ func jsonObject(t *testing.T, r reply) map[string]any {
 }
 func (f *fixture) tokens() map[string]any {
 	f.t.Helper()
-	page, verifier := f.loginPage("example-web", "openid profile email phone")
+	page, verifier := f.loginPage(exampleClientID, "openid profile email phone")
 	page = f.verifyPhone(page)
 	code := f.complete(page, f.member.ID)
-	r := f.exchange("example-web", code, verifier)
+	r := f.exchange(exampleClientID, code, verifier)
 	f.status(r, 200)
 	return jsonObject(f.t, r)
 }
@@ -408,7 +416,7 @@ func TestAuthorizationCodeHTTP(t *testing.T) {
 	id := f.signedClaims(tokens["id_token"].(string))
 	access := f.signedClaims(tokens["access_token"].(string))
 	audience, ok := id["aud"].([]any)
-	if id["iss"] != f.server.URL || id["sub"] != f.member.ID || !ok || len(audience) != 2 || !slices.Contains(audience, any("example-web")) || id["azp"] != "example-web" || id["nonce"] != "example-nonce" || id["sid"] == nil || id["at_hash"] == nil || id["auth_time"] == nil {
+	if id["iss"] != f.server.URL || id["sub"] != f.member.ID || !ok || len(audience) != 2 || !slices.Contains(audience, any(exampleClientID)) || id["azp"] != exampleClientID || id["nonce"] != "example-nonce" || id["sid"] == nil || id["at_hash"] == nil || id["auth_time"] == nil {
 		t.Fatal("wrong ID token claims", id)
 	}
 	if access["sub"] != f.member.ID || access["tokenUse"] != "access" || access["authentication"] != nil {
@@ -422,7 +430,7 @@ func TestAuthorizationCodeHTTP(t *testing.T) {
 	}
 	f.status(f.userinfo(tokens["id_token"].(string)), 401)
 	// An existing SSO cookie authenticates a new transaction, but never chooses a different organization's Member implicitly.
-	page, verifier := f.loginPage("second-web", "openid profile")
+	page, verifier := f.loginPage(secondClientID, "openid profile")
 	if strings.Contains(page.body, `value="`+f.member.ID+`"`) || !strings.Contains(page.body, `value="`+f.otherMember.ID+`"`) {
 		t.Fatal("organization selection leaked")
 	}
@@ -432,7 +440,7 @@ func TestAuthorizationCodeHTTP(t *testing.T) {
 		t.Fatal("cross-organization identity accepted")
 	}
 	code := f.complete(r, f.otherMember.ID)
-	r = f.exchange("second-web", code, verifier)
+	r = f.exchange(secondClientID, code, verifier)
 	f.status(r, 200)
 	second := f.signedClaims(jsonObject(t, r)["id_token"].(string))
 	if second["sub"] != f.otherMember.ID || second["sub"] == id["sub"] {
@@ -442,7 +450,7 @@ func TestAuthorizationCodeHTTP(t *testing.T) {
 
 func TestAuthorizationTransactionSecurity(t *testing.T) {
 	f := newFixture(t)
-	page, verifier := f.loginPage("example-web", "openid profile")
+	page, verifier := f.loginPage(exampleClientID, "openid profile")
 	requestID := hidden(t, page.body, "request")
 	f.status(f.call(browserClient(), "GET", "/login?request="+requestID, nil, nil), 400)
 	form := url.Values{"request": {requestID}, "csrf": {hidden(t, page.body, "csrf")}, "action": {"send"}, "phone": {"19900000001"}}
@@ -461,12 +469,12 @@ func TestAuthorizationTransactionSecurity(t *testing.T) {
 		t.Fatal("consent was bypassed")
 	}
 	code := f.complete(r, f.member.ID)
-	f.status(f.exchange("second-web", code, verifier), 400)
-	f.status(f.exchange("example-web", code, config.RandomSecret()), 400)
-	r = f.exchange("example-web", code, verifier)
+	f.status(f.exchange(secondClientID, code, verifier), 400)
+	f.status(f.exchange(exampleClientID, code, config.RandomSecret()), 400)
+	r = f.exchange(exampleClientID, code, verifier)
 	f.status(r, 200)
 	tokens := jsonObject(t, r)
-	f.status(f.exchange("example-web", code, verifier), 400)
+	f.status(f.exchange(exampleClientID, code, verifier), 400)
 	f.status(f.userinfo(tokens["access_token"].(string)), 401)
 }
 
@@ -477,7 +485,7 @@ func TestAuthorizationRejectsUnsupportedRequests(t *testing.T) {
 		{"resource": {"https://untrusted.example.test"}}, {"scope": {"profile"}}, {"client_id": {"unknown"}},
 		{"redirect_uri": {"http://127.0.0.1:8484/unregistered"}}, {"response_type": {"token"}},
 	} {
-		r, _ := f.authorization("example-web", "openid", query)
+		r, _ := f.authorization(exampleClientID, "openid", query)
 		if strings.Contains(r.header.Get("Location"), "/login?") {
 			t.Fatalf("unsupported request reached login: %v", query)
 		}
@@ -485,14 +493,14 @@ func TestAuthorizationRejectsUnsupportedRequests(t *testing.T) {
 			t.Fatalf("unexpected invalid request status: %d %s", r.status, r.body)
 		}
 	}
-	r, _ := f.authorization("example-web", "openid", url.Values{"prompt": {"none"}})
+	r, _ := f.authorization(exampleClientID, "openid", url.Values{"prompt": {"none"}})
 	f.status(r, 302)
 	r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
 	f.status(r, 302)
 	if !strings.Contains(r.header.Get("Location"), "error=login_required") {
 		t.Fatal("prompt=none did not return login_required", r.header)
 	}
-	r = f.call(f.browser, "GET", "/oauth/authorize?client_id=example-web&client_id=second-web", nil, nil)
+	r = f.call(f.browser, "GET", "/oauth/authorize?client_id="+exampleClientID+"&client_id="+secondClientID, nil, nil)
 	f.status(r, 400)
 }
 
@@ -502,13 +510,13 @@ func TestEligibilityRevocationAndLogout(t *testing.T) {
 			f := newFixture(t)
 			tokens := f.tokens()
 			token := tokens["access_token"].(string)
-			basic := map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte("example-web:"+f.secret))}
+			basic := map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte(exampleClientID+":"+f.secret))}
 			r := f.call(browserClient(), "POST", "/oauth/introspect", url.Values{"token": {token}}, basic)
 			f.status(r, 200)
 			if jsonObject(t, r)["active"] != true {
 				t.Fatal("valid access token is not active", r.body)
 			}
-			other := map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte("second-web:"+f.secret))}
+			other := map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte(secondClientID+":"+f.secret))}
 			r = f.call(browserClient(), "POST", "/oauth/introspect", url.Values{"token": {token}}, other)
 			if r.status == 200 && jsonObject(t, r)["active"] == true {
 				t.Fatal("cross-client introspection succeeded")
@@ -529,7 +537,7 @@ func TestEligibilityRevocationAndLogout(t *testing.T) {
 				if r.header.Get("Location") != "http://127.0.0.1:8484/signed-out?state=logout-state" {
 					t.Fatal("wrong logout redirect", r.header)
 				}
-				r, _ = f.authorization("example-web", "openid", url.Values{"prompt": {"none"}})
+				r, _ = f.authorization(exampleClientID, "openid", url.Values{"prompt": {"none"}})
 				r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
 				if !strings.Contains(r.header.Get("Location"), "error=login_required") {
 					t.Fatal("logout retained SSO")
@@ -542,11 +550,11 @@ func TestEligibilityRevocationAndLogout(t *testing.T) {
 
 func TestConcurrentCodeExchangeRevokesWinner(t *testing.T) {
 	f := newFixture(t)
-	page, verifier := f.loginPage("example-web", "openid")
+	page, verifier := f.loginPage(exampleClientID, "openid")
 	code := f.complete(f.verifyPhone(page), f.member.ID)
 	outcomes := make(chan reply, 8)
 	for range 8 {
-		go func() { outcomes <- f.exchange("example-web", code, verifier) }()
+		go func() { outcomes <- f.exchange(exampleClientID, code, verifier) }()
 	}
 	successes := 0
 	var access string
@@ -567,10 +575,10 @@ func TestConcurrentCodeExchangeRevokesWinner(t *testing.T) {
 
 func TestFactorSubjectAndAuthenticationAge(t *testing.T) {
 	f := newFixture(t)
-	page, verifier := f.loginPage("registration", "openid phone registration_identity organization.read")
+	page, verifier := f.loginPage(registrationClientID, "openid phone registration_identity organization.read")
 	page = f.verifyPhone(page)
 	code := f.complete(page, "")
-	result := f.exchange("registration", code, verifier)
+	result := f.exchange(registrationClientID, code, verifier)
 	f.status(result, 200)
 	tokens := jsonObject(t, result)
 	claims := f.signedClaims(tokens["access_token"].(string))
@@ -590,10 +598,10 @@ func TestFactorSubjectAndAuthenticationAge(t *testing.T) {
 		}
 	}
 	// max_age must check the original authentication, not the time of this SSO request.
-	if _, err := f.store.Database().Exec(t.Context(), `UPDATE authentication_sessions SET verification=jsonb_set(verification,'{authenticatedAt}',to_jsonb(to_char(clock_timestamp()-interval '2 hours','YYYY-MM-DD"T"HH24:MI:SS"Z"')))`); err != nil {
+	if _, err := f.store.Database().Exec(t.Context(), `UPDATE authentication_sessions SET verification=jsonb_set(verification,'{authenticatedAt}',to_jsonb(to_char((clock_timestamp()-interval '2 hours') AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')))`); err != nil {
 		t.Fatal(err)
 	}
-	result, _ = f.authorization("registration", "openid registration_identity", url.Values{"prompt": {"none"}, "max_age": {"60"}})
+	result, _ = f.authorization(registrationClientID, "openid registration_identity", url.Values{"prompt": {"none"}, "max_age": {"60"}})
 	result = f.call(f.browser, "GET", result.header.Get("Location"), nil, nil)
 	if !strings.Contains(result.header.Get("Location"), "error=login_required") {
 		t.Fatal("max_age reused stale authentication")
@@ -662,13 +670,13 @@ func TestRestartWithSigningKeyRollover(t *testing.T) {
 		t.Fatal("old token no longer verifies against retained JWKS")
 	}
 	f.status(f.userinfo(oldToken), 200)
-	page, verifier := f.loginPage("example-web", "openid profile")
+	page, verifier := f.loginPage(exampleClientID, "openid profile")
 	// Persisted verification and the browser cookie still authenticate this request after restart.
 	if !strings.Contains(page.body, `value="`+f.member.ID+`"`) {
 		t.Fatal("restart lost SSO")
 	}
 	code := f.complete(page, f.member.ID)
-	response := f.exchange("example-web", code, verifier)
+	response := f.exchange(exampleClientID, code, verifier)
 	f.status(response, 200)
 	renewed := jsonObject(t, response)
 	claims := f.signedClaims(renewed["id_token"].(string))
@@ -680,10 +688,10 @@ func TestRestartWithSigningKeyRollover(t *testing.T) {
 func TestConfidentialEndpointTransportAndAuthentication(t *testing.T) {
 	f := newFixture(t)
 	tokens := f.tokens()
-	basic := map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte("example-web:"+f.secret))}
+	basic := map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte(exampleClientID+":"+f.secret))}
 	for _, path := range []string{"/oauth/token", "/oauth/introspect", "/oauth/revoke"} {
 		f.status(f.call(browserClient(), "GET", path, nil, basic), 405)
-		body := url.Values{"client_id": {"example-web"}, "client_secret": {f.secret}, "token": {tokens["access_token"].(string)}}
+		body := url.Values{"client_id": {exampleClientID}, "client_secret": {f.secret}, "token": {tokens["access_token"].(string)}}
 		response := f.call(browserClient(), "POST", path, body, nil)
 		f.status(response, 401)
 		if jsonObject(t, response)["error"] != "invalid_client" || response.header.Get("WWW-Authenticate") == "" {

@@ -480,7 +480,7 @@ function MemberNameID({
   async function lookup(allocate: boolean) {
     if (pending) return
     const id = member.trim()
-    if (!/^mbr_[0-9bcdfghjkmnpqrstvwxz]{27}$/.test(id)) {
+    if (!id || id === "." || id === "..") {
       setError("请填写完整的本组织成员 ID。")
       return
     }
@@ -490,7 +490,7 @@ function MemberNameID({
       "/saml-application-uses/" +
       encodeURIComponent(applicationId) +
       "/name-ids/" +
-      id
+      encodeURIComponent(id)
     setPending(true)
     setError("")
     try {

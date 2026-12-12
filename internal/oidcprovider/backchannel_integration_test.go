@@ -55,19 +55,19 @@ func (f *fixture) additionalLogin(client, member string) map[string]any {
 
 func TestBackchannelLogoutDelivery(t *testing.T) {
 	f := newConfiguredFixture(t, true)
-	f.updateClient("second-web", func(c *config.Client) { c.Preauthorized = false })
-	f.registerLogout("example-web", true)
-	f.registerLogout("second-web", false)
+	f.updateClient(secondClientID, func(c *config.Client) { c.Preauthorized = false })
+	f.registerLogout(exampleClientID, true)
+	f.registerLogout(secondClientID, false)
 	metadata := jsonObject(t, f.call(f.browser, "GET", "/.well-known/openid-configuration", nil, nil))
 	if metadata["backchannel_logout_supported"] != true || metadata["backchannel_logout_session_supported"] != true {
 		t.Fatal("incomplete logout discovery")
 	}
 	first := f.refreshTokens()
 	firstID := f.signedClaims(first["id_token"].(string))
-	second := f.additionalLogin("second-web", f.otherMember.ID)
+	second := f.additionalLogin(secondClientID, f.otherMember.ID)
 	secondID := f.signedClaims(second["id_token"].(string))
-	repeated := f.additionalLogin("example-web", f.member.ID)
-	renewed := f.refresh("example-web", first["refresh_token"].(string), "openid")
+	repeated := f.additionalLogin(exampleClientID, f.member.ID)
+	renewed := f.refresh(exampleClientID, first["refresh_token"].(string), "openid")
 	f.status(renewed, 200)
 	if firstID["sid"] == secondID["sid"] || firstID["sid"] != f.signedClaims(repeated["id_token"].(string))["sid"] ||
 		firstID["sid"] != f.signedClaims(jsonObject(t, renewed)["id_token"].(string))["sid"] {
@@ -88,8 +88,8 @@ func TestBackchannelLogoutDelivery(t *testing.T) {
 		f.status(response, 200)
 		return jsonObject(t, response)
 	}
-	otherDevice := passwordLogin("example-web", f.member)
-	otherMember := passwordLogin("second-web", f.otherMember)
+	otherDevice := passwordLogin(exampleClientID, f.member)
+	otherMember := passwordLogin(secondClientID, f.otherMember)
 	if firstID["sid"] == f.signedClaims(otherDevice["id_token"].(string))["sid"] || secondID["sid"] == f.signedClaims(otherMember["id_token"].(string))["sid"] {
 		t.Fatal("different devices shared a session identifier")
 	}
@@ -119,7 +119,7 @@ func TestBackchannelLogoutDelivery(t *testing.T) {
 	healthy := make(chan struct{})
 	var mu sync.Mutex
 	seen := map[string]bool{}
-	sessions := map[string]map[string]any{"example-web": firstID, "second-web": secondID}
+	sessions := map[string]map[string]any{exampleClientID: firstID, secondClientID: secondID}
 	client := localLogoutRecipient(t, func(w http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		if r.Method != "POST" || r.URL.RawQuery != "tenant=test" || r.Header.Get("Content-Type") != "application/x-www-form-urlencoded" ||
@@ -144,7 +144,7 @@ func TestBackchannelLogoutDelivery(t *testing.T) {
 		}
 		mu.Unlock()
 		received <- receipt{name, event.ID, raw}
-		if name == "second-web" {
+		if name == secondClientID {
 			if duplicate {
 				t.Error("healthy recipient got a retry")
 			} else {
@@ -174,7 +174,7 @@ func TestBackchannelLogoutDelivery(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		select {
 		case got := <-received:
-			if got.client == "second-web" {
+			if got.client == secondClientID {
 				success = got
 			} else if failed.id == "" {
 				failed = got
@@ -218,11 +218,11 @@ func TestBackchannelLogoutDelivery(t *testing.T) {
 
 func TestBackchannelLogoutEligibility(t *testing.T) {
 	f := newConfiguredFixture(t, true)
-	if _, err := f.store.SetBackchannelLogout(t.Context(), identity.ManagementPrincipal(f.member.ID, "grant"), "example-web", 1,
+	if _, err := f.store.SetBackchannelLogout(t.Context(), identity.ManagementPrincipal(f.member.ID, "grant"), exampleClientID, 1,
 		"https://rp.example.test/logout", true, f.service.configuration.OIDCURLPolicy()); !errors.Is(err, identity.ErrForbidden) {
 		t.Fatal("management caller could authorize outbound requests", err)
 	}
-	f.registerLogout("example-web", true)
+	f.registerLogout(exampleClientID, true)
 	tokens := f.refreshTokens()
 	session, grant := f.grantTarget(tokens["refresh_token"].(string))
 	f.status(f.revokeFromPage(f.signIns(), session, grant), 200)
@@ -231,7 +231,7 @@ func TestBackchannelLogoutEligibility(t *testing.T) {
 	}
 	// The local session can live beyond its grant. Replacing the destination
 	// must never redirect an established association to a different RP.
-	f.updateClient("example-web", func(c *config.Client) { c.BackchannelLogoutURI = "https://replacement.example.test/logout" })
+	f.updateClient(exampleClientID, func(c *config.Client) { c.BackchannelLogoutURI = "https://replacement.example.test/logout" })
 	query := url.Values{"id_token_hint": {tokens["id_token"].(string)}}
 	f.status(f.call(f.browser, "GET", "/oauth/logout?"+query.Encode(), nil, nil), 302)
 	batch, err := f.service.claimLogouts(t.Context(), 4)
@@ -248,7 +248,7 @@ func TestBackchannelLogoutEligibility(t *testing.T) {
 
 func TestBackchannelLogoutRecoveryAfterOutage(t *testing.T) {
 	f := newFixture(t)
-	f.registerLogout("example-web", true)
+	f.registerLogout(exampleClientID, true)
 	tokens := f.tokens()
 	original := f.signedClaims(tokens["id_token"].(string))["sid"]
 	hint := url.Values{"id_token_hint": {tokens["id_token"].(string)}}
@@ -288,7 +288,7 @@ func TestBackchannelLogoutRecoveryAfterOutage(t *testing.T) {
 
 func TestBackchannelLogoutFailureLimits(t *testing.T) {
 	f := newConfiguredFixture(t, true)
-	f.registerLogout("example-web", false)
+	f.registerLogout(exampleClientID, false)
 	tokens := f.refreshTokens()
 	session, _ := f.grantTarget(tokens["refresh_token"].(string))
 	f.status(f.revokeFromPage(f.signIns(), session, ""), 200)
@@ -310,7 +310,7 @@ func TestBackchannelLogoutFailureLimits(t *testing.T) {
 		t.Fatal("stale notification sent")
 	}
 	redirect := localLogoutRecipient(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/example-web" {
+		if r.URL.Path != "/"+exampleClientID {
 			t.Error("redirect followed")
 		}
 		http.Redirect(w, r, "/other", 307)

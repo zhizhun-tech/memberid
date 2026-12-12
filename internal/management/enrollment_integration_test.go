@@ -11,11 +11,11 @@ import (
 
 func TestEnrollmentManagementContract(t *testing.T) {
 	f := newFixture(t)
-	factor, err := f.store.EnsureFactor(t.Context(), "phone", "phone:e164", "+8619900000001")
+	factor, err := f.store.EnsureFactor(t.Context(), "phone", "", "+8619900000001")
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := identity.OrganizationEnrollment{IdempotencyKey: "00000000-0000-4000-8000-000000000010", FactorID: factor.ID, BindingID: "00000000-0000-4000-8000-000000000001", Name: "Example organization"}
+	input := identity.OrganizationEnrollment{IdempotencyKey: "00000000-0000-4000-8000-000000000010", FactorID: factor.ID, Name: "Example organization"}
 	body, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +36,7 @@ func TestEnrollmentManagementContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.call(t, "POST", "/v1/organization-enrollments", string(body), 409, nil)
-	for _, addition := range []string{`"organizationId":"` + first.OrganizationID + `"`, `"memberId":"` + first.MemberID + `"`, `"memberId":null`, `"organizationId":""`} {
+	for _, addition := range []string{`"bindingId":"00000000-0000-4000-8000-000000000001"`, `"organizationId":"` + first.OrganizationID + `"`, `"memberId":"` + first.MemberID + `"`, `"memberId":null`, `"organizationId":""`} {
 		var failure map[string]string
 		f.call(t, "POST", "/v1/organization-enrollments", string(body[:len(body)-1])+","+addition+"}", 400, &failure)
 		if failure["error"] != "invalid_request" {

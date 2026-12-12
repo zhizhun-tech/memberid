@@ -15,14 +15,14 @@ func TestAuthorizationResponseModes(t *testing.T) {
 		t.Fatal("Discovery does not match the supported response modes")
 	}
 	for _, mode := range []string{"form_post", "unknown"} {
-		r, _ := f.authorization("example-web", "openid", url.Values{"response_mode": {mode}})
+		r, _ := f.authorization(exampleClientID, "openid", url.Values{"response_mode": {mode}})
 		location, _ := url.Parse(r.header.Get("Location"))
 		if r.status != 302 || location.Path != "/callback" || location.Query().Get("error") != "invalid_request" || location.Query().Get("state") != "example-state" {
 			t.Fatalf("unsupported mode %s was not rejected before login", mode)
 		}
 	}
 	for _, mode := range []string{"", "query", "fragment"} {
-		r, _ := f.authorization("example-web", "openid", url.Values{"response_mode": {mode}, "prompt": {"none"}})
+		r, _ := f.authorization(exampleClientID, "openid", url.Values{"response_mode": {mode}, "prompt": {"none"}})
 		f.status(r, 302)
 		r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
 		f.status(r, 302)
@@ -40,7 +40,7 @@ func TestAuthorizationResponseModes(t *testing.T) {
 	}
 	_ = f.tokens()
 	for _, mode := range []string{"query", "fragment"} {
-		r, verifier := f.authorization("example-web", "openid", url.Values{"response_mode": {mode}})
+		r, verifier := f.authorization(exampleClientID, "openid", url.Values{"response_mode": {mode}})
 		f.status(r, 302)
 		page := f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
 		f.status(page, 200)
@@ -59,6 +59,6 @@ func TestAuthorizationResponseModes(t *testing.T) {
 		if values.Get("code") == "" || values.Get("state") != "example-state" {
 			t.Fatal("missing code or state")
 		}
-		f.status(f.exchange("example-web", values.Get("code"), verifier), 200)
+		f.status(f.exchange(exampleClientID, values.Get("code"), verifier), 200)
 	}
 }

@@ -68,14 +68,14 @@ func (service *ManagementService) ConfigureProvider(ctx context.Context, princip
 	}
 }
 
-func validProviderInput(organizationID, namespace string, input ProviderInput, console bool) bool {
-	return ValidID(organizationID, OrganizationKind) && (namespace == "" || validText(namespace, 128)) &&
+func validProviderInput(organizationID, providerID string, input ProviderInput, console bool) bool {
+	return ValidID(organizationID, OrganizationKind) && (providerID == "" || validProviderID(providerID)) &&
 		input.ExpectedRevision >= 0 && input.ExpectedRevision < math.MaxInt64 &&
 		(!console || validText(input.DisplayName, 128) && input.Enabled != nil)
 }
 
 func (app DingTalkApplication) Provider() Provider {
-	return Provider{app.Namespace, "dingtalk", app.DisplayName, app.CorpID, app.ClientID, app.Enabled, app.AutoCreateMembers, app.AuthorizationStatus, app.Revision, app.CreatedAt}
+	return Provider{app.ProviderID, "dingtalk", app.DisplayName, app.CorpID, app.ClientID, app.Enabled, app.AutoCreateMembers, app.AuthorizationStatus, app.Revision, app.CreatedAt}
 }
 
 func (service *ManagementService) Providers(ctx context.Context, principal Principal, organizationID string) ([]Provider, error) {
@@ -90,14 +90,14 @@ func (store *Store) Providers(ctx context.Context, organizationID string) ([]Pro
 	if _, err := store.Organization(ctx, organizationID); err != nil {
 		return nil, err
 	}
-	rows, err := store.pool.Query(ctx, `SELECT namespace,type,display_name,tenant_id,client_id,enabled,auto_create_members,authorization_status,revision,created_at
+	rows, err := store.pool.Query(ctx, `SELECT provider_id,type,display_name,tenant_id,client_id,enabled,auto_create_members,authorization_status,revision,created_at
  FROM (
- SELECT namespace,'dingtalk' AS type,display_name,corp_id AS tenant_id,client_id,enabled,auto_create_members,authorization_status,revision,created_at
- FROM dingtalk_applications WHERE organization_id=$1
+ SELECT provider_id,'dingtalk' AS type,display_name,corp_id AS tenant_id,client_id,enabled,auto_create_members,authorization_status,revision,created_at
+ FROM dingtalk_applications WHERE organization_id=resource_uuid($1,'org')
  UNION ALL
- SELECT namespace,'feishu',display_name,tenant_key,client_id,enabled,auto_create_members,authorization_status,revision,created_at
- FROM feishu_applications WHERE organization_id=$1
- ) providers ORDER BY type,display_name,namespace`, organizationID)
+ SELECT provider_id,'feishu',display_name,tenant_key,client_id,enabled,auto_create_members,authorization_status,revision,created_at
+ FROM feishu_applications WHERE organization_id=resource_uuid($1,'org')
+ ) providers ORDER BY type,display_name,provider_id`, organizationID)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +125,7 @@ func lockProviderManagement(ctx context.Context, tx pgx.Tx, principal Principal,
 	if err := authorizeAll(ctx, tx, principal, requirements...); err != nil {
 		return 0, err
 	}
-	current, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1 FOR UPDATE", observed.ID))
+	current, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](observed.ID)))
 	if err != nil {
 		return 0, err
 	}
