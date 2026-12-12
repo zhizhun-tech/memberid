@@ -52,6 +52,14 @@ Each successful mutation records an audit event. PATCH returns the resulting res
 
 Registration creates no approvals or grants and changes no existing login or evidence grants. The approval boundary is the specific resource ID and revision. Removing or restoring a permission, editing details or disabling and enabling a resource creates a new revision. Prior decisions cannot authorize that revision. A different audience requires entirely new approval. Offline verification alone cannot observe withdrawal before token expiry. Business roles, record ownership and access decisions remain with the API.
 
+## Resource verifiers
+
+Open an owned API in the console and select **令牌查询凭据**. Enter the exact consuming organization ID or select a previous entry. Only a signed-in Member authorized to administer the resource owner can issue, rotate or revoke the [introspection credential](oidc.md#resource-server-introspection). One credential covers one registered API and one consuming organization. This operation grants no application access. Every query requires a still-approved client grant for that organization.
+
+Use `/api/organizations/{organizationId}/api-resources/{resourceId}/verifiers`. GET returns `items` with consuming `organizationId`, `revision`, `current` and, unless revoked, `verifierId`. This lists the owner's own credential records, independent of consumer decisions. POST takes `organizationId` (the consumer), `expectedResourceRevision`, `expectedRevision` (0 for a new pair, otherwise the current credential revision) and `operation`. Use `issue` to generate a new ID and secret or `revoke` to clear them. Stale writes return 409.
+
+The issue response adds a one-time `secret`. Store it in the server's secret manager. Rotation immediately replaces the old pair. A new API revision or disabling either organization invalidates the credential even after re-enablement. Reissue after review. MemberID stores only a digest of the random secret. History identifies the resource, consumer and revision.
+
 ## API access decisions
 
 Use **应用接入 → API 资源 → API 授权** in the acting organization. Enter the exact client and resource IDs exchanged with the other administrators. A signed-in organization administrator can act for that organization. A platform administrator can explicitly select the organization. Applications cannot approve themselves through their management identity. Only interactive Member clients outside the system registration are eligible.

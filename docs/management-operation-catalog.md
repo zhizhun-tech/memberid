@@ -13,7 +13,7 @@ provider callbacks for ordinary login, process setup and signing keys keep their
 
 [API approvals](management-api.md#api-access-decisions) require a signed-in administrator with `get` or `update` on `O/apiAccess/{clientId}/{resourceId}`. The server derives the allowed roles from the two registrations and the acting organization's sign-in policy. It checks the reviewed version, writes each decision, revokes affected grants and records the changes in one transaction.
 
-[API resource registration](management-api.md#oauth-api-resources) uses `list` and `create` on `O/apiResources` and `get`, `update` and `status.update` on `O/apiResources/{resourceId}`. Organization administrators are limited to their own organization. Both read and write paths match the stored owner. The management service serializes changes with evidence registrations and records the resource ID, URI, revision and permissions in the same transaction.
+[API resource registration](management-api.md#oauth-api-resources) uses `list` and `create` on `O/apiResources` and `get`, `update` and `status.update` on `O/apiResources/{resourceId}`. Organization administrators are limited to their own organization. Both read and write paths match the stored owner. The [verifier collection](management-api.md#resource-verifiers) uses `list` and `update` on `O/apiResources/{resourceId}/verifiers` and requires a Member administrator. The management service serializes changes with evidence registrations and records the resource ID, URI, revision and permissions in the same transaction.
 
 ## Signed-in callers
 

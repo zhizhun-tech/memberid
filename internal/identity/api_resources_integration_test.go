@@ -75,6 +75,53 @@ func TestAPIResourceOwnership(t *testing.T) {
 	}
 }
 
+func TestAPIVerifierAuthority(t *testing.T) {
+	ctx, s := t.Context(), testStore(t)
+	service := NewManagementService(s, nil, nil, 0)
+	owner, _ := organizationAndMember(t, s)
+	other, _ := organizationAndMember(t, s)
+	admin := func(org string, n int) Principal {
+		member, factor := administratorMember(t, s, org, n)
+		return administratorActor(t, s, member, factor).Principal()
+	}
+	a, b := admin(owner.ID, 76), admin(other.ID, 77)
+	input := apiTestInput("https://verify.example.test")
+	r, err := service.CreateAPIResource(ctx, a, owner.ID, apiTestIssuer, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := strings.Repeat("a", 64)
+	change := APIVerifierChange{OrganizationID: other.ID, Operation: "issue", ExpectedResourceRevision: 1}
+	for _, p := range []Principal{b, OperatorPrincipal()} {
+		if _, err := service.SetAPIVerifier(ctx, p, owner.ID, r.ID, change, hash); !errors.Is(err, ErrForbidden) {
+			t.Fatal("unauthorized issuance", err)
+		}
+		if _, err := service.APIVerifiers(ctx, p, owner.ID, r.ID); !errors.Is(err, ErrForbidden) {
+			t.Fatal("unauthorized list", err)
+		}
+	}
+	if _, err := service.SetAPIVerifier(ctx, b, other.ID, r.ID, change, hash); !errors.Is(err, ErrNotFound) {
+		t.Fatal("foreign API", err)
+	}
+	issued, err := service.SetAPIVerifier(ctx, a, owner.ID, r.ID, change, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = s.AuthenticateAPIVerifier(ctx, issued.VerifierID, strings.Repeat("b", 64)); !errors.Is(err, ErrNotFound) {
+		t.Fatal("wrong key accepted")
+	}
+	history, err := s.ManagementEvents(ctx, owner.ID, "", 0)
+	if err != nil || len(history) == 0 || history[0].Action != "oauth.resource.verifier.issue" || strings.Contains(string(history[0].Changes), hash) {
+		t.Fatal("unsafe or missing audit entry")
+	}
+	if _, err := service.UpdateAPIResource(ctx, a, owner.ID, r.ID, APIResourceChange{ExpectedRevision: 1, DisplayName: "Updated", Scopes: input.Scopes}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = s.AuthenticateAPIVerifier(ctx, issued.VerifierID, hash); !errors.Is(err, ErrNotFound) {
+		t.Fatal("stale verifier")
+	}
+}
+
 func TestAPIResourceEvidenceSeparation(t *testing.T) {
 	ctx, s := t.Context(), testStore(t)
 	service, p := NewManagementService(s, nil, nil, 0), OperatorPrincipal()
