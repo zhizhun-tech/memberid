@@ -103,7 +103,7 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 	}
 	choices := []memberChoice{}
 	for _, member := range members {
-		organization, err := service.store.Organization(r.Context(), member.OrganizationID)
+		organization, err := service.store.Organization(r.Context(), identity.ParseKey[identity.Organization](member.OrganizationID))
 		if err != nil {
 			http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
 			return
@@ -147,7 +147,7 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 		if !ok {
 			label := "Sign-ins in this browser"
 			if m.ID != "" {
-				org, err := service.store.Organization(r.Context(), m.OrganizationID)
+				org, err := service.store.Organization(r.Context(), identity.ParseKey[identity.Organization](m.OrganizationID))
 				if err != nil {
 					http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
 					return
@@ -219,7 +219,7 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 	}
 	if data.ProviderOrganizationID != "" {
 		ctx := r.Context()
-		organization, err := service.store.Organization(ctx, data.ProviderOrganizationID)
+		organization, err := service.store.Organization(ctx, identity.ParseKey[identity.Organization](data.ProviderOrganizationID))
 		if err != nil {
 			http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
 			return

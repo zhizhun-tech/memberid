@@ -80,7 +80,7 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 		!feishu.ValidApplication(input.TenantID, input.ClientID) || input.ClientSecret != "" && !feishu.ValidSecret(input.ClientSecret) {
 		return Provider{}, ErrInvalid
 	}
-	organization, err := apps.store.Organization(ctx, organizationID)
+	organization, err := apps.store.Organization(ctx, ParseKey[Organization](organizationID))
 	if err != nil {
 		return Provider{}, err
 	}
@@ -170,7 +170,7 @@ type FeishuLoginContext struct {
 }
 
 func (apps *FeishuApplications) LoginSource(ctx context.Context, organizationID, providerID string) (Provider, FeishuLoginContext, error) {
-	organization, err := apps.store.Organization(ctx, organizationID)
+	organization, err := apps.store.Organization(ctx, ParseKey[Organization](organizationID))
 	if err != nil {
 		return Provider{}, FeishuLoginContext{}, err
 	}
@@ -194,7 +194,7 @@ type FeishuProof struct {
 }
 
 func (apps *FeishuApplications) Verify(ctx context.Context, login FeishuLoginContext, callback, code, verifier string) (FeishuProof, error) {
-	organization, err := apps.store.Organization(ctx, login.OrganizationID)
+	organization, err := apps.store.Organization(ctx, ParseKey[Organization](login.OrganizationID))
 	if err != nil {
 		return FeishuProof{}, err
 	}
@@ -359,20 +359,20 @@ func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof Feis
 	}
 	if source != nil {
 		var id string
-		if err := tx.QueryRow(ctx, "SELECT resource_id(id,'af') FROM authentication_factors WHERE id=$1 AND status='active' FOR SHARE", keyOf[Factor](source.factorID)).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT resource_id(id,'af') FROM authentication_factors WHERE id=$1 AND status='active' FOR SHARE", source.factorID).Scan(&id); err != nil {
 			return MemberAdmission{}, linkEligibilityError(err)
 		}
-		if err := tx.QueryRow(ctx, "SELECT id::text FROM member_auth_factor_bindings WHERE id=$1 AND member_id=resource_uuid($2,'mbr') AND organization_id=resource_uuid($3,'org') AND authentication_factor_id=resource_uuid($4,'af') AND status='active' FOR SHARE", source.bindingID, targetID, org.ID, source.factorID).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id::text FROM member_auth_factor_bindings WHERE id=$1 AND member_id=resource_uuid($2,'mbr') AND organization_id=resource_uuid($3,'org') AND authentication_factor_id=$4 AND status='active' FOR SHARE", source.bindingID, targetID, org.ID, source.factorID).Scan(&id); err != nil {
 			return MemberAdmission{}, linkEligibilityError(err)
 		}
 		if err := tx.QueryRow(ctx, "SELECT resource_id(id,'mbr') FROM members WHERE id=$1 AND organization_id=$2 AND NOT manual_block AND NOT external_departure FOR UPDATE", keyOf[Member](targetID), keyOf[Organization](org.ID)).Scan(&id); err != nil {
 			return MemberAdmission{}, linkEligibilityError(err)
 		}
-		binding, err := MemberEvidence(ctx, tx, source.factorID, targetID, org.ID)
+		binding, err := MemberEvidence(ctx, tx, source.factorID.String(), targetID, org.ID)
 		if err != nil {
 			return MemberAdmission{}, linkEligibilityError(err)
 		}
-		if binding != source.bindingID {
+		if binding != source.bindingID.String() {
 			return MemberAdmission{}, ErrIneligible
 		}
 	}

@@ -87,7 +87,7 @@ func (service *ManagementService) Providers(ctx context.Context, principal Princ
 }
 
 func (store *Store) Providers(ctx context.Context, organizationID string) ([]Provider, error) {
-	if _, err := store.Organization(ctx, organizationID); err != nil {
+	if _, err := store.Organization(ctx, ParseKey[Organization](organizationID)); err != nil {
 		return nil, err
 	}
 	rows, err := store.pool.Query(ctx, `SELECT provider_id,type,display_name,tenant_id,client_id,enabled,auto_create_members,authorization_status,revision,created_at

@@ -52,7 +52,7 @@ func feishuLoginCallback(t *testing.T, f *fixture, id string) (string, string) {
 
 func assertFeishuDeparture(t *testing.T, f *fixture, want bool) {
 	t.Helper()
-	member, err := f.store.Member(t.Context(), f.member.OrganizationID, f.member.ID)
+	member, err := f.store.Member(t.Context(), identity.ParseKey[identity.Organization](f.member.OrganizationID), identity.ParseKey[identity.Member](f.member.ID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestFeishuReturningEmployeePreservesLocalRevocations(t *testing.T) {
 					t.Fatal("binding revived", err)
 				}
 			} else {
-				member, err := f.store.Member(t.Context(), f.member.OrganizationID, f.member.ID)
+				member, err := f.store.Member(t.Context(), identity.ParseKey[identity.Organization](f.member.OrganizationID), identity.ParseKey[identity.Member](f.member.ID))
 				if err != nil || member.Status != "blocked" {
 					t.Fatal("local block cleared", member, err)
 				}
@@ -446,7 +446,7 @@ func TestFeishuDepartureEvidenceRemainsIndependentAcrossApplications(t *testing.
 		t.Fatal(err)
 	}
 	assertFeishuDeparture(t, f, false)
-	unrelated, err := f.store.Member(t.Context(), f.otherMember.OrganizationID, f.otherMember.ID)
+	unrelated, err := f.store.Member(t.Context(), identity.ParseKey[identity.Organization](f.otherMember.OrganizationID), identity.ParseKey[identity.Member](f.otherMember.ID))
 	if err != nil || unrelated.Status != "active" {
 		t.Fatal("reconciliation affected another organization", err)
 	}

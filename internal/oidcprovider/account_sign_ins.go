@@ -122,7 +122,7 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 		writeHTMLPageStatus(w, signInsPage, view, 401)
 		return
 	}
-	org, err := service.store.Organization(r.Context(), member.OrganizationID)
+	org, err := service.store.Organization(r.Context(), identity.ParseKey[identity.Organization](member.OrganizationID))
 	if err != nil {
 		http.Error(w, "Sign-ins temporarily unavailable", 503)
 		return

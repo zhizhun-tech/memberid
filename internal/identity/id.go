@@ -41,7 +41,7 @@ func NewID(kind Kind) (string, error) {
 }
 
 func validProviderID(id string) bool {
-	return ValidUUID(id) && id[14] == '7' && strings.ContainsRune("89ab", rune(id[19])) && id == strings.ToLower(id)
+	return keyOf[Provider](id).Valid()
 }
 
 func newProviderID() (string, error) {

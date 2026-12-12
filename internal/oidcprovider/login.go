@@ -44,7 +44,7 @@ func (service *Service) reuseSignIn(r *http.Request, request *authorizationReque
 	if request.ClientID == "" && !service.freshAccountSession(accountSession{verified: verified}) {
 		return false
 	}
-	factor, err := service.store.Factor(r.Context(), verified.Factor.ID)
+	factor, err := service.store.Factor(r.Context(), identity.ParseKey[identity.Factor](verified.Factor.ID))
 	if err != nil || factor.Status != "active" {
 		return false
 	}
@@ -204,7 +204,7 @@ func organizationFromLoginPath(path string) (string, bool) {
 }
 
 func (service *Service) requireLoginOrganization(ctx context.Context, organizationID string) error {
-	organization, err := service.store.Organization(ctx, organizationID)
+	organization, err := service.store.Organization(ctx, identity.ParseKey[identity.Organization](organizationID))
 	if errors.Is(err, identity.ErrNotFound) {
 		return identity.ErrIneligible
 	}
@@ -595,11 +595,19 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 				option := options[0]
 				request.SessionID, request.SelectedMemberID = option.session.id, option.member.ID
 				setVerification(request, option.session.verified)
-			} else if len(options) == 0 && !passive && loginOrganizationID(request, registered) != "" && request.HintSubject == "" {
-				// Retain the existing masked explanation for an unbound phone.
+			} else if len(options) == 0 && request.HintSubject == "" {
+				// A verified account can lack a binding for this request. Preserve
+				// the interaction error and account label without showing other Members.
+				org := loginOrganizationID(request, registered)
 				candidate := *request
-				if service.loadSession(r, &candidate) && candidate.FactorType == "phone" {
-					*request = candidate
+				if (passive || org != "") && service.loadSession(r, &candidate) {
+					if passive {
+						service.loginError(w, r, request, "interaction_required")
+						return
+					}
+					if candidate.FactorType != "password" || candidate.Verification.Factor.OrganizationID == org {
+						*request = candidate
+					}
 				}
 			} else if len(options) > 0 {
 				service.renderLoginPage(w, r, request, registered, "", options)

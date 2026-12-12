@@ -26,7 +26,7 @@ func accountPermissions(organizationID, memberID string) []authorization.Permiss
 func accountOrganization(ctx context.Context, db queryer, principal Principal) (string, error) {
 	var organizationID string
 	err := db.QueryRow(ctx, "SELECT resource_id(m.organization_id,'org')"+eligibleBindings+`
- AND m.id=resource_uuid($1,'mbr') AND f.id=resource_uuid($2,'af') AND b.id::text=$3
+ AND m.id=$1 AND f.id=$2 AND b.id=$3
  AND EXISTS(SELECT 1 FROM authentication_sessions s WHERE s.id=$4
  AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()
  AND s.absolute_expires_at>clock_timestamp()
@@ -43,7 +43,7 @@ func (store *Store) AuthorizeAccountView(ctx context.Context, principal Principa
 	if principal.kind != accountPrincipal {
 		return ErrForbidden
 	}
-	return authorizeAll(ctx, store.pool, principal, memberResource.require(actionGet, organizationID, principal.memberID))
+	return authorizeAll(ctx, store.pool, principal, memberResource.require(actionGet, organizationID, principal.memberID.String()))
 }
 
 type AccountSessionMember struct {
@@ -57,9 +57,9 @@ func (store *Store) OtherAccountSessionMembers(ctx context.Context, principal Pr
 		return nil, err
 	}
 	rows, err := store.pool.Query(ctx, "SELECT resource_id(m.id,'mbr'),m.display_name,resource_id(o.id,'org'),o.name"+eligibleBindings+`
-		AND f.id=resource_uuid($1,'af') AND m.id<>resource_uuid($2,'mbr') AND EXISTS (
+		AND f.id=$1 AND m.id<>$2 AND EXISTS (
 			SELECT 1 FROM authentication_sessions s JOIN oidc_grants g ON g.session_id=s.id
-			WHERE s.id=$3 AND s.account_member_id=resource_uuid($2,'mbr') AND s.revoked_at IS NULL
+			WHERE s.id=$3 AND s.account_member_id=$2 AND s.revoked_at IS NULL
 			AND least(s.expires_at,s.absolute_expires_at)>clock_timestamp()
 			AND g.data->>'memberId'=resource_id(m.id,'mbr') AND g.data->>'organizationId'=resource_id(o.id,'org')
 			AND g.data->>'bindingId'=b.id::text)
@@ -81,7 +81,7 @@ func (store *Store) AccountLoginName(ctx context.Context, principal Principal, o
 		return AccountLoginNameState{}, err
 	}
 	var state AccountLoginNameState
-	err := store.pool.QueryRow(ctx, "SELECT COALESCE((SELECT f.subject"+memberLoginBinding+"),''),allow_self_service_username FROM organizations WHERE id=resource_uuid($1,'org')", organizationID, principal.memberID).Scan(&state.Username, &state.AllowSelfServiceUsername)
+	err := store.pool.QueryRow(ctx, "SELECT COALESCE((SELECT f.subject"+memberLoginBinding+"),''),allow_self_service_username FROM organizations WHERE id=resource_uuid($1,'org')", organizationID, principal.memberID.String()).Scan(&state.Username, &state.AllowSelfServiceUsername)
 	return state, err
 }
 
@@ -106,7 +106,7 @@ func (store *Store) SetFirstAccountLoginName(ctx context.Context, principal Prin
 		if now := time.Now(); authenticatedAt.After(now) || !authenticatedAt.Add(AccountFreshness).After(now) {
 			return ErrIneligible
 		}
-		if err := authorizeAll(ctx, tx, principal, memberLoginNameResource.require(actionCreate, organizationID, principal.memberID)); err != nil {
+		if err := authorizeAll(ctx, tx, principal, memberLoginNameResource.require(actionCreate, organizationID, principal.memberID.String())); err != nil {
 			return err
 		}
 		var allowed bool
@@ -120,9 +120,9 @@ func (store *Store) SetFirstAccountLoginName(ctx context.Context, principal Prin
 		if !passwordUsername.MatchString(username) {
 			return ErrInvalid
 		}
-		if principal.memberID == store.rootMemberID || organizationID == store.systemOrganizationID && username == RootUsername {
+		if principal.memberID.String() == store.rootMemberID || organizationID == store.systemOrganizationID && username == RootUsername {
 			return ErrForbidden
 		}
-		return assignMemberLoginName(ctx, tx, principal, organizationID, principal.memberID, username)
+		return assignMemberLoginName(ctx, tx, principal, organizationID, principal.memberID.String(), username)
 	})
 }

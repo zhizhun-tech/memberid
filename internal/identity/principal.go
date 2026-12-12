@@ -15,10 +15,13 @@ const (
 // Principal identifies a server-authenticated caller, not a role or permission
 // snapshot. Its zero value grants no access. It is never decoded from HTTP input.
 type Principal struct {
-	kind                             principalKind
-	memberID, grantID                string
-	sessionID, factorID, bindingID   string
-	applicationID, tokenID, clientID string
+	kind                        principalKind
+	memberID                    MemberID
+	factorID                    FactorID
+	bindingID                   BindingID
+	applicationID               ApplicationIdentityID
+	clientID                    ApplicationID
+	grantID, sessionID, tokenID string
 }
 
 // Principal retains the authenticated identity reference. Authorization resolves
@@ -31,10 +34,11 @@ func (actor ManagementActor) Principal() Principal {
 // Construction grants no authority: operation services resolve current identity,
 // grant/session validity, and administrator assignments at their check point.
 func ManagementPrincipal(memberID, grantID string) Principal {
-	if !ValidID(memberID, MemberKind) || grantID == "" {
+	p := Principal{kind: memberPrincipal, memberID: keyOf[Member](memberID), grantID: grantID}
+	if !p.memberID.Valid() || grantID == "" {
 		return Principal{}
 	}
-	return Principal{kind: memberPrincipal, memberID: memberID, grantID: grantID}
+	return p
 }
 
 // AccountPrincipal retains references from an authenticated SSO session and its
@@ -42,10 +46,11 @@ func ManagementPrincipal(memberID, grantID string) Principal {
 // verify the cookie/request and authorization resolves current stored evidence.
 // Account context never inherits the Member's administrator permissions.
 func AccountPrincipal(sessionID, memberID, factorID, bindingID string) Principal {
-	if sessionID == "" || !ValidID(memberID, MemberKind) || !ValidID(factorID, FactorKind) || !ValidUUID(bindingID) {
+	p := Principal{kind: accountPrincipal, memberID: keyOf[Member](memberID), sessionID: sessionID, factorID: keyOf[Factor](factorID), bindingID: keyOf[Binding](bindingID)}
+	if sessionID == "" || !p.memberID.Valid() || !p.factorID.Valid() || !p.bindingID.Valid() {
 		return Principal{}
 	}
-	return Principal{kind: accountPrincipal, memberID: memberID, sessionID: sessionID, factorID: factorID, bindingID: bindingID}
+	return p
 }
 
 // OperatorPrincipal marks trusted in-process operator commands and provisioning.
@@ -55,10 +60,11 @@ func OperatorPrincipal() Principal {
 }
 
 func applicationTokenPrincipal(id, tokenID, clientID string) Principal {
-	if !ValidID(id, ApplicationIdentityKind) || !ValidUUID(tokenID) || !validOIDCClientID(clientID) {
+	p := Principal{kind: applicationPrincipal, applicationID: keyOf[ApplicationIdentity](id), tokenID: tokenID, clientID: keyOf[OIDCApplication](clientID)}
+	if !p.applicationID.Valid() || !ValidUUID(tokenID) || !p.clientID.Valid() {
 		return Principal{}
 	}
-	return Principal{kind: applicationPrincipal, applicationID: id, tokenID: tokenID, clientID: clientID}
+	return p
 }
 
 func (principal Principal) management() bool {
@@ -79,16 +85,16 @@ func (principal Principal) LogValue() slog.Value {
 func (principal Principal) auditID() (string, error) {
 	switch principal.kind {
 	case memberPrincipal:
-		if ValidID(principal.memberID, MemberKind) && principal.grantID != "" {
-			return principal.memberID, nil
+		if principal.memberID.Valid() && principal.grantID != "" {
+			return principal.memberID.String(), nil
 		}
 	case accountPrincipal:
-		if ValidID(principal.memberID, MemberKind) && principal.sessionID != "" {
-			return principal.memberID, nil
+		if principal.memberID.Valid() && principal.sessionID != "" {
+			return principal.memberID.String(), nil
 		}
 	case applicationPrincipal, directoryApplicationPrincipal:
-		if ValidID(principal.applicationID, ApplicationIdentityKind) && ValidUUID(principal.tokenID) {
-			return principal.applicationID, nil
+		if principal.applicationID.Valid() && ValidUUID(principal.tokenID) {
+			return principal.applicationID.String(), nil
 		}
 	case operatorPrincipal:
 		return "installation-operator", nil

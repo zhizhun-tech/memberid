@@ -167,7 +167,7 @@ func (store *Store) SetSAMLEnablement(ctx context.Context, principal Principal, 
 			// The owner sees which organization withdrew, without disclosing
 			// that organization's administrator. Its own audit identifies the caller.
 			if template := sp.UsernameTemplates[organizationID]; template != "" {
-				if err := recordManagementEvent(ctx, tx, organizationID, sp.OrganizationID, "", "saml.serviceProvider.usernameTemplate.withdraw",
+				if err := recordManagementEvent(ctx, tx, managementEventActor{id: organizationID}, sp.OrganizationID, "", "saml.serviceProvider.usernameTemplate.withdraw",
 					map[string]any{"id": id, "displayName": sp.DisplayName, "revision": sp.Revision + 1},
 					map[string]any{"usernameTemplates": SAMLUsernameTemplates{organizationID: template}, "revision": sp.Revision}); err != nil {
 					return err

@@ -84,7 +84,7 @@ func (store *Store) memberDirectory(ctx context.Context, organizationID, after s
 		return page, ErrInvalid
 	}
 	if organizationID != "" {
-		if _, err := store.Organization(ctx, organizationID); err != nil {
+		if _, err := store.Organization(ctx, ParseKey[Organization](organizationID)); err != nil {
 			return page, err
 		}
 	}
@@ -224,7 +224,7 @@ func updateMember(ctx context.Context, database pgx.Tx, organizationID, memberID
 }
 
 func (store *Store) Bindings(ctx context.Context, organizationID, memberID string) ([]Binding, error) {
-	if _, err := store.Member(ctx, organizationID, memberID); err != nil {
+	if _, err := store.Member(ctx, ParseKey[Organization](organizationID), ParseKey[Member](memberID)); err != nil {
 		return nil, err
 	}
 	return store.bindings(ctx, organizationID, memberID)

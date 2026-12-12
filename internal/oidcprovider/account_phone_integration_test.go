@@ -27,7 +27,7 @@ func phoneAccountFixture(t *testing.T) (*fixture, reply) {
 	response := f.call(f.browser, "GET", callbackPath, nil, nil)
 	f.status(response, 303)
 	login := f.call(f.browser, "GET", response.header.Get("Location"), nil, nil)
-	member, err := f.store.Member(t.Context(), f.member.OrganizationID, admittedMember(t, f, f.member.OrganizationID))
+	member, err := f.store.Member(t.Context(), identity.ParseKey[identity.Organization](f.member.OrganizationID), identity.ParseKey[identity.Member](admittedMember(t, f, f.member.OrganizationID)))
 	if err != nil {
 		t.Fatal(err)
 	}

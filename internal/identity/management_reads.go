@@ -41,7 +41,7 @@ func (service *ManagementService) Organizations(ctx context.Context, principal P
 	if err := checkManagementPermissions(permissions, organizationResource.require(actionGet, actor.OrganizationID)); err != nil {
 		return Page[Organization]{}, err
 	}
-	organization, err := store.Organization(ctx, actor.OrganizationID)
+	organization, err := store.Organization(ctx, ParseKey[Organization](actor.OrganizationID))
 	if err != nil {
 		return Page[Organization]{}, err
 	}

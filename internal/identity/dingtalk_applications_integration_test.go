@@ -192,7 +192,7 @@ func TestDingTalkConcurrentConfigurationChecksRevisionAfterProviderIO(t *testing
 			<-started
 			<-started
 			// A database operation can complete while both external checks wait.
-			if _, err := store.Organization(t.Context(), organization.ID); err != nil {
+			if _, err := store.Organization(t.Context(), ParseKey[Organization](organization.ID)); err != nil {
 				t.Fatal(err)
 			}
 			close(release)

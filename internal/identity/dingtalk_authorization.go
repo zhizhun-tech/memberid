@@ -15,7 +15,7 @@ func (applications *DingTalkApplications) SynchronizeAuthorization(ctx context.C
 }
 
 func (applications *DingTalkApplications) SynchronizeSource(ctx context.Context, organizationID, providerID string) (DingTalkApplication, error) {
-	organization, err := applications.store.Organization(ctx, organizationID)
+	organization, err := applications.store.Organization(ctx, ParseKey[Organization](organizationID))
 	if err != nil {
 		return DingTalkApplication{}, err
 	}
