@@ -60,6 +60,12 @@ func newResourceUUID() (ResourceUUID, error) {
 
 // Encode preserves the public spelling, including leading zero digits.
 func (value ResourceUUID) Encode(kind Kind) string {
+	return value.encodeV1(kind)
+}
+
+// encodeV1 also reproduces accepted request inputs through schema 51.
+// Those receipts must keep this spelling if the public format changes.
+func (value ResourceUUID) encodeV1(kind Kind) string {
 	if !knownKind(kind) || !value.valid() {
 		return ""
 	}

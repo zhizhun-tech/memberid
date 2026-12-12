@@ -987,10 +987,10 @@ test(
                     authentication_sessions:
                       "to_jsonb(t) - 'account_member_id' - 'authentication_factor_id'",
                     member_updates:
-                      "to_jsonb(t) - 'original_organization_id' - 'original_member_id'",
+                      "to_jsonb(t) - 'original_organization_id' - 'original_member_id' - 'request_hash_version'",
                     member_auth_factor_bindings:
                       "to_jsonb(t) - 'source_deleted'",
-                    organization_enrollments: "to_jsonb(t) - 'idempotency_key'",
+                    organization_enrollments: "to_jsonb(t) - 'idempotency_key' - 'request_hash_version'",
                     oidc_grants: "to_jsonb(t) - 'revoked_at' - 'member_id' - 'organization_id' - 'authentication_factor_id' - 'binding_id'",
                     account_link_requests: "to_jsonb(t) - 'member_id' - 'client_id'",
                     authentication_requests:

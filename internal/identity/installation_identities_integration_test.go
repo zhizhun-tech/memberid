@@ -90,12 +90,11 @@ func TestLegacyRootConflictAndProviderRekey(t *testing.T) {
 	exec(`INSERT INTO member_updates(id,organization_id,member_id,request_hash,response,created_at)
 		VALUES($1,'org_system','mbr_root',$2,'{"memberId":"mbr_root","organizationId":"org_system","member":{"id":"mbr_root","organizationId":"org_system","displayName":"mbr_root"}}',clock_timestamp())`, updateID, fingerprint[:])
 	key := bytes.Repeat([]byte{17}, 32)
-	app := DingTalkApplication{OrganizationID: "org_system", ProviderID: "source", CorpID: "corp", ClientID: "client", Revision: 4}
 	cipher, err := providerCipher(key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sealed := cipher.Seal(nil, nil, []byte("synthetic provider credential"), applicationAAD(app))
+	sealed := cipher.Seal(nil, nil, []byte("synthetic provider credential"), []byte(`["MemberID DingTalk credential v1","org_system","source","corp","client","4"]`))
 	exec("INSERT INTO dingtalk_applications(organization_id,namespace,corp_id,client_id,revision,secret_ciphertext) VALUES('org_system','source','corp','client',4,$1)", sealed)
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); !errors.Is(err, ErrProviderConfiguration) {
 		t.Fatal("missing credential key did not fail closed", err)

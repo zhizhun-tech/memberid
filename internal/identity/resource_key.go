@@ -98,6 +98,12 @@ func (key *resourceKey[T]) ScanUUID(value pgtype.UUID) error {
 	return nil
 }
 
+// canonicalUUID is the lowercase, hyphenated UUID used in versioned internal
+// inputs. It never invokes a public resource formatter.
+func (key resourceKey[T]) canonicalUUID() string {
+	return key.value.String()
+}
+
 func (key resourceKey[T]) String() string {
 	if !key.Valid() {
 		return ""

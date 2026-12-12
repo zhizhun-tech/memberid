@@ -3,7 +3,6 @@ package identity
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -48,22 +47,13 @@ func (store *Store) UpdateMemberOnce(ctx context.Context, principal Principal, o
 
 func (store *Store) updateMemberOnce(ctx context.Context, principal Principal, organizationID, memberID, updateID string, change MemberChange) (MemberUpdateReceipt, bool, error) {
 	var receipt MemberUpdateReceipt
-	if !ValidID(organizationID, OrganizationKind) || !ValidID(memberID, MemberKind) || !ValidUUID(updateID) || !validMemberChange(change) {
+	org, memberKey := ParseKey[Organization](organizationID), ParseKey[Member](memberID)
+	if !org.Valid() || !memberKey.Valid() || !ValidUUID(updateID) || !validMemberChange(change) {
 		return receipt, false, ErrInvalid
 	}
 	updateID = strings.ToLower(updateID)
-	input := struct {
-		OrganizationID string       `json:"organizationId"`
-		MemberID       string       `json:"memberId"`
-		Change         MemberChange `json:"change"`
-	}{organizationID, memberID, change}
-	encoded, err := json.Marshal(input)
-	if err != nil {
-		return receipt, false, err
-	}
-	fingerprint := sha256.Sum256(encoded)
 	created := false
-	err = pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
 		if err := managementLock(ctx, tx); err != nil {
 			return err
 		}
@@ -79,21 +69,17 @@ func (store *Store) updateMemberOnce(ctx context.Context, principal Principal, o
 		}
 		var accepted, response []byte
 		var oldOrg, oldMember *string
-		err = tx.QueryRow(ctx, "SELECT request_hash,response,original_organization_id,original_member_id FROM member_updates WHERE id=$1", updateID).Scan(&accepted, &response, &oldOrg, &oldMember)
+		var version int16
+		var sameTarget bool
+		err = tx.QueryRow(ctx, `SELECT request_hash,request_hash_version,response,original_organization_id,original_member_id,
+            organization_id=$2 AND member_id=$3 FROM member_updates WHERE id=$1`, updateID, org, memberKey).Scan(&accepted, &version, &response, &oldOrg, &oldMember, &sameTarget)
 		if err == nil {
-			if oldOrg != nil && oldMember != nil {
-				if err := json.Unmarshal(response, &receipt); err != nil {
-					return err
-				}
-				if receipt.OrganizationID != organizationID || receipt.MemberID != memberID {
-					return ErrConflict
-				}
-				input.OrganizationID, input.MemberID = *oldOrg, *oldMember
-				encoded, err = json.Marshal(input)
-				if err != nil {
-					return err
-				}
-				fingerprint = sha256.Sum256(encoded)
+			if !sameTarget {
+				return ErrConflict
+			}
+			fingerprint, err := memberUpdateHash(version, org, memberKey, change, oldOrg, oldMember)
+			if err != nil {
+				return err
 			}
 			if !bytes.Equal(accepted, fingerprint[:]) {
 				return ErrConflict
@@ -101,6 +87,10 @@ func (store *Store) updateMemberOnce(ctx context.Context, principal Principal, o
 			return json.Unmarshal(response, &receipt)
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		fingerprint, err := memberUpdateHash(currentRequestHash, org, memberKey, change, nil, nil)
+		if err != nil {
 			return err
 		}
 		previous, err := managementPrevious(ctx, tx, organizationID, memberID, "member.update")
@@ -119,7 +109,7 @@ func (store *Store) updateMemberOnce(ctx context.Context, principal Principal, o
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, "INSERT INTO member_updates(id,organization_id,member_id,request_hash,response,created_at) VALUES($1,$2,$3,$4,$5,$6)", updateID, ParseKey[Organization](organizationID), ParseKey[Member](memberID), fingerprint[:], response, receipt.CreatedAt)
+		_, err = tx.Exec(ctx, "INSERT INTO member_updates(id,organization_id,member_id,request_hash,response,created_at,request_hash_version) VALUES($1,$2,$3,$4,$5,$6,$7)", updateID, org, memberKey, fingerprint[:], response, receipt.CreatedAt, currentRequestHash)
 		created = err == nil
 		return storageError(err)
 	})

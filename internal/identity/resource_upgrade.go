@@ -2,8 +2,10 @@ package identity
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -63,6 +65,13 @@ func checkResourceIDs(ctx context.Context, db interface {
 	return nil
 }
 
+// The schema 38 rewrite and the schema 52 reader must reproduce the exact
+// associated data used with a textual organization and provider namespace.
+func legacyCredentialAAD(label, org, namespace, tenant, client string, revision int64) []byte {
+	data, _ := json.Marshal([]string{"MemberID " + label + " credential v1", org, namespace, tenant, client, strconv.FormatInt(revision, 10)})
+	return data
+}
+
 func applyResourceSchema(ctx context.Context, tx pgx.Tx, sql string, key []byte) error {
 	before, after, ok := strings.Cut(sql, "-- Credential reauthentication runs here in the same transaction.")
 	if !ok {
@@ -71,12 +80,11 @@ func applyResourceSchema(ctx context.Context, tx pgx.Tx, sql string, key []byte)
 	if _, err := tx.Exec(ctx, before); err != nil {
 		return err
 	}
-	// The old and new associated data include the public organization spelling.
-	// Only the provider key changes. Authenticate before replacing any ciphertext.
+	// Authenticate the old namespace before sealing against both native keys.
 	for _, kind := range []string{"dingtalk", "feishu"} {
-		tenant := "corp_id"
+		tenant, label := "corp_id", "DingTalk"
 		if kind == "feishu" {
-			tenant = "tenant_key"
+			tenant, label = "tenant_key", "Feishu"
 		}
 		table := kind + "_applications"
 		rows, err := tx.Query(ctx, `SELECT a.organization_id,a.namespace,k.id::text,a.`+tenant+`,a.client_id,a.revision,a.secret_ciphertext
@@ -98,17 +106,16 @@ func applyResourceSchema(ctx context.Context, tx pgx.Tx, sql string, key []byte)
 			if err != nil {
 				return ErrProviderConfiguration
 			}
-			aad := func(id string) []byte {
-				if kind == "dingtalk" {
-					return applicationAAD(DingTalkApplication{OrganizationID: c.Org, ProviderID: id, CorpID: c.Tenant, ClientID: c.Client, Revision: c.Revision})
-				}
-				return feishuAAD(feishuApplication{organizationID: c.Org, Provider: Provider{ID: id, TenantID: c.Tenant, ClientID: c.Client, Revision: c.Revision}})
+			aad, err := credentialAAD(kind, ParseKey[Organization](c.Org), ParseKey[Provider](c.ID), c.Tenant, c.Client, c.Revision)
+			if err != nil {
+				return err
 			}
-			plain, err := cipher.Open(nil, nil, c.Sealed, aad(c.Old))
+			original := legacyCredentialAAD(label, c.Org, c.Old, c.Tenant, c.Client, c.Revision)
+			plain, err := cipher.Open(nil, nil, c.Sealed, original)
 			if err != nil {
 				return ErrProviderConfiguration
 			}
-			sealed := cipher.Seal(nil, nil, plain, aad(c.ID))
+			sealed := cipher.Seal(nil, nil, plain, aad)
 			clear(plain)
 			if _, err := tx.Exec(ctx, "UPDATE "+table+" SET secret_ciphertext=$1 WHERE namespace=$2", sealed, c.Old); err != nil {
 				return err

@@ -3,6 +3,7 @@
 package identity
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"errors"
@@ -238,10 +239,26 @@ func TestEnrollmentRetainsPreUpgradeReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var version int
+	var rawFactor string
+	var accepted []byte
+	if err := store.pool.QueryRow(ctx, "SELECT request_hash_version,authentication_factor_id::text,request_hash FROM organization_enrollments WHERE idempotency_key=$1", input.IdempotencyKey).Scan(&version, &rawFactor, &accepted); err != nil {
+		t.Fatal(err)
+	}
+	expected := sha256.Sum256([]byte(fmt.Sprintf(`["MemberID enrollment v2",%q,%q,%q]`, input.IdempotencyKey, input.Name, rawFactor)))
+	if version != 2 || !bytes.Equal(accepted, expected[:]) {
+		t.Fatal("enrollment digest must use the native factor UUID")
+	}
 	// Preserve the exact schema 51 JSON field order used for the immutable digest.
 	old := fmt.Sprintf(`{"idempotencyKey":%q,"name":%q,"bindingId":%q,"authenticationFactorId":%q}`, input.IdempotencyKey, input.Name, first.BindingID, input.FactorID)
 	digest := sha256.Sum256([]byte(old))
 	if _, err := store.pool.Exec(ctx, "UPDATE organization_enrollments SET request_hash=$2 WHERE idempotency_key=$1", input.IdempotencyKey, digest[:]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.EnrollOrganization(ctx, OperatorPrincipal(), input); !errors.Is(err, ErrConflict) {
+		t.Fatal("a new receipt fell back to the legacy digest", err)
+	}
+	if _, err := store.pool.Exec(ctx, "UPDATE organization_enrollments SET request_hash_version=1 WHERE idempotency_key=$1", input.IdempotencyKey); err != nil {
 		t.Fatal(err)
 	}
 	if replay, err := store.EnrollOrganization(ctx, OperatorPrincipal(), input); err != nil || replay != first {

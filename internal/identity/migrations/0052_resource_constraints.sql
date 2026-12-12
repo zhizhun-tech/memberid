@@ -137,3 +137,9 @@ ALTER TABLE account_link_requests
     ADD COLUMN client_id uuid GENERATED ALWAYS AS (resource_uuid(data->>'clientId','app')) STORED,
     ADD CHECK (NULLIF(data->>'memberId','') IS NULL OR member_id IS NOT NULL),
     ADD CHECK (NULLIF(data->>'clientId','') IS NULL OR client_id IS NOT NULL);
+
+-- Receipts retain their original digest. New writes name the format explicitly.
+ALTER TABLE organization_enrollments ADD COLUMN request_hash_version smallint NOT NULL DEFAULT 1 CHECK (request_hash_version IN (1,2));
+ALTER TABLE organization_enrollments ALTER COLUMN request_hash_version DROP DEFAULT;
+ALTER TABLE member_updates ADD COLUMN request_hash_version smallint NOT NULL DEFAULT 1 CHECK (request_hash_version IN (1,2));
+ALTER TABLE member_updates ALTER COLUMN request_hash_version DROP DEFAULT;
