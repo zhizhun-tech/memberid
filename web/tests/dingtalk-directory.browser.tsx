@@ -125,7 +125,8 @@ async function exercise(count: number) {
       403,
       "private diagnostic",
       "directory_permission_denied",
-      "employeeSearch"
+      "employeeSearch",
+      "search-reference"
     )
     button("查询")!.click()
     await until(
@@ -170,6 +171,13 @@ async function exercise(count: number) {
       () => copied === "qyapi_addresslist_search",
       "copy exact permission code"
     )
+    document
+      .querySelector<HTMLButtonElement>('button[aria-label="复制请求编号"]')!
+      .click()
+    await until(
+      () => copied === "search-reference",
+      "copy the request reference"
+    )
     searchError = undefined
     button("重新查询")!.click()
     await until(
@@ -181,6 +189,7 @@ async function exercise(count: number) {
         "sources,search Second Example,search Second Example,search Second Example" ||
       input.value !== "Example" ||
       !trigger.textContent?.includes("example-Second") ||
+      document.querySelector('input[aria-label="请求编号"]') ||
       document.querySelector('input[aria-label="权限码"]')
     )
       throw new Error(
@@ -206,7 +215,8 @@ async function exercise(count: number) {
         status,
         "private diagnostic",
         code,
-        operation
+        operation,
+        "failed-" + operation
       )
       button("查询")!.click()
       await until(
@@ -216,6 +226,12 @@ async function exercise(count: number) {
             ?.textContent?.includes(message),
         "show the cause and operation for a failed directory call"
       )
+      if (
+        document.querySelector<HTMLInputElement>('input[aria-label="请求编号"]')
+          ?.value !==
+        "failed-" + operation
+      )
+        throw new Error("missing reference for failed operation")
       if (document.body.textContent?.includes("未找到可见员工"))
         throw new Error("failed search displayed an empty result")
       if (
@@ -308,6 +324,14 @@ async function exerciseCheck() {
         calls.push(
           [init.method, path, JSON.parse(String(init.body)).query].join(" ")
         )
+        if (calls.length > 1)
+          return {
+            revision: 1,
+            applicationToken: verified,
+            employeeSearch: { status: "denied", checkedAt },
+            employeeDetail: { status: "unchecked" },
+            requestReference: "check-reference",
+          }
         return {
           revision: 1,
           applicationToken: verified,
@@ -349,6 +373,13 @@ async function exerciseCheck() {
   }
   enter("Changed")
   await until(() => !result().textContent, "clear stale observations")
+  button("检查通讯录")!.click()
+  await until(
+    () =>
+      result().querySelector<HTMLInputElement>('input[aria-label="请求编号"]')
+        ?.value === "check-reference",
+    "show a request reference for a failed check"
+  )
 }
 
 void (async () => {

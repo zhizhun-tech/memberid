@@ -258,7 +258,7 @@ func TestDirectoryProvisioningAndFirstSignIn(t *testing.T) {
 					failure := call(search, `{"query":"Example"}`)
 					check(failure, tc.status)
 					var problem map[string]string
-					if json.Unmarshal(failure.data, &problem) != nil || len(problem) != 2 || problem["error"] != tc.code || problem["operation"] != string(tc.stage) {
+					if json.Unmarshal(failure.data, &problem) != nil || len(problem) != 3 || problem["requestReference"] == "" || problem["error"] != tc.code || problem["operation"] != string(tc.stage) {
 						t.Fatalf("unexpected directory error body: %s", failure.data)
 					}
 				}

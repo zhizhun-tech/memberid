@@ -80,6 +80,14 @@ In an enabled ordinary organization's provider details, select an active DingTal
 
 A successful detail read establishes access only for that employee at the displayed time. It cannot establish access across the directory, internal membership, sign-in eligibility or callback configuration. An explicit search or detail denial is local to that operation. Throttling, timeouts and unrecognized responses are inconclusive. Only a [definitive application denial](#synchronize-application-authorization) can revoke the source. Checks create no Members, bindings, selections or sign-in sessions. MemberID neither schedules checks nor stores a history of results.
 
+### Investigate a directory failure
+
+Copy **请求编号** from the failed search, provisioning attempt or directory check and give that reference to the operator. Each failed upstream request gets a fresh reference. Do not send employee details, selections, screenshots of results or application credentials.
+
+In the MemberID management service logs, match the exact `requestReference` on the warning `DingTalk directory request failed`. Check `operation` for application token acquisition, employee search, employee detail or membership lookup. Use `reason` to distinguish an authorization denial, a permission gap, throttling, timeout or other unavailability. `httpStatus` is the upstream status when a response arrived. A legacy API can return HTTP 200 with a failing `providerCode`.
+
+Only recognized error codes and validated provider request IDs are included. Use `providerRequestId` when available to correlate with DingTalk support. Missing or unsafe fields are omitted. Diagnose from this record without repeating the employee lookup, collecting request bodies or enabling credential logging. Local validation and authorization failures do not make a provider call.
+
 ## Member admission and identity evidence
 
 A successful code exchange must report the configured corporation. MemberID resolves the verified `unionId`, obtains a fresh application token for that corporation, requires an internal employee (`contact_type=0`), and verifies consistent `userid` and `unionid` in the employee detail response. Missing visibility, unknown contact types, provider errors, and conflicting identifiers fail closed; they do not prove departure. See the provider's [subject mapping](https://developer.alibaba.com/docs/api.htm?apiId=52234) and [employee detail](https://jaq-doc.alibaba.com/docs/api.htm?apiId=52243) contracts.

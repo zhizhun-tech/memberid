@@ -26,14 +26,14 @@ func (client *Client) Login(ctx context.Context, corpID, clientID, secret, code 
 		AccessToken string `json:"accessToken"`
 		CorpID      string `json:"corpId"`
 	}
-	err := client.request(ctx, http.MethodPost, "https://api.dingtalk.com/v1.0/oauth2/userAccessToken", map[string]string{"clientId": clientID, "clientSecret": secret, "code": code, "grantType": "authorization_code"}, "", false, &token)
+	_, err := client.request(ctx, http.MethodPost, "https://api.dingtalk.com/v1.0/oauth2/userAccessToken", map[string]string{"clientId": clientID, "clientSecret": secret, "code": code, "grantType": "authorization_code"}, "", false, &token)
 	if err != nil || !validValue(token.AccessToken, 16384) || token.CorpID != corpID {
 		return Member{}, ErrUnavailable
 	}
 	var user struct {
 		UnionID string `json:"unionId"`
 	}
-	if err := client.request(ctx, http.MethodGet, "https://api.dingtalk.com/v1.0/contact/users/me", nil, token.AccessToken, false, &user); err != nil || !validValue(user.UnionID, 512) {
+	if _, err := client.request(ctx, http.MethodGet, "https://api.dingtalk.com/v1.0/contact/users/me", nil, token.AccessToken, false, &user); err != nil || !validValue(user.UnionID, 512) {
 		return Member{}, ErrUnavailable
 	}
 	return client.VerifyMember(ctx, corpID, clientID, secret, user.UnionID)
@@ -45,9 +45,9 @@ func (client *Client) VerifyMember(ctx context.Context, corpID, clientID, secret
 	if !ValidCredentials(corpID, clientID, secret) || !validValue(unionID, 512) {
 		return Member{}, ErrUnavailable
 	}
-	applicationToken, err := client.applicationToken(ctx, corpID, clientID, secret)
+	applicationToken, info, err := client.applicationToken(ctx, corpID, clientID, secret)
 	if err != nil {
-		return Member{}, &DirectoryError{ApplicationToken, err}
+		return Member{}, info.failure(ApplicationToken, err)
 	}
 	var mapping struct {
 		Result struct {
@@ -55,17 +55,18 @@ func (client *Client) VerifyMember(ctx context.Context, corpID, clientID, secret
 			ContactType json.RawMessage `json:"contact_type"`
 		} `json:"result"`
 	}
-	if err := client.request(ctx, http.MethodPost, "https://oapi.dingtalk.com/topapi/user/getbyunionid?access_token="+url.QueryEscape(applicationToken), map[string]string{"unionid": unionID}, "", false, &mapping); err != nil {
-		return Member{}, &DirectoryError{MembershipLookup, err}
+	info, err = client.request(ctx, http.MethodPost, "https://oapi.dingtalk.com/topapi/user/getbyunionid?access_token="+url.QueryEscape(applicationToken), map[string]string{"unionid": unionID}, "", false, &mapping)
+	if err != nil {
+		return Member{}, info.failure(MembershipLookup, err)
 	}
 	if !validValue(mapping.Result.UserID, 512) {
-		return Member{}, &DirectoryError{MembershipLookup, ErrUnavailable}
+		return Member{}, info.failure(MembershipLookup, ErrUnavailable)
 	}
 	if string(mapping.Result.ContactType) == "1" || string(mapping.Result.ContactType) == `"1"` {
 		return Member{}, ErrNotMember
 	}
 	if !zero(mapping.Result.ContactType) {
-		return Member{}, &DirectoryError{MembershipLookup, ErrUnavailable}
+		return Member{}, info.failure(MembershipLookup, ErrUnavailable)
 	}
 	var detail struct {
 		Result struct {
@@ -75,11 +76,12 @@ func (client *Client) VerifyMember(ctx context.Context, corpID, clientID, secret
 			Departments json.RawMessage `json:"dept_id_list"`
 		} `json:"result"`
 	}
-	if err := client.request(ctx, http.MethodPost, "https://oapi.dingtalk.com/topapi/v2/user/get?access_token="+url.QueryEscape(applicationToken), map[string]string{"userid": mapping.Result.UserID}, "", false, &detail); err != nil {
-		return Member{}, &DirectoryError{EmployeeDetail, err}
+	info, err = client.request(ctx, http.MethodPost, "https://oapi.dingtalk.com/topapi/v2/user/get?access_token="+url.QueryEscape(applicationToken), map[string]string{"userid": mapping.Result.UserID}, "", false, &detail)
+	if err != nil {
+		return Member{}, info.failure(EmployeeDetail, err)
 	}
 	if !validValue(detail.Result.UserID, 512) || !validValue(detail.Result.UnionID, 512) {
-		return Member{}, &DirectoryError{EmployeeDetail, ErrUnavailable}
+		return Member{}, info.failure(EmployeeDetail, ErrUnavailable)
 	}
 	if detail.Result.UserID != mapping.Result.UserID || detail.Result.UnionID != unionID {
 		return Member{}, ErrIdentityConflict

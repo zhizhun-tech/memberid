@@ -36,10 +36,10 @@ func (client *Client) CheckDirectory(ctx context.Context, corp, app, secret, que
 	if !validValue(query, 128) {
 		return result, ErrUnavailable
 	}
-	token, err := client.applicationToken(ctx, corp, app, secret)
+	token, info, err := client.applicationToken(ctx, corp, app, secret)
 	result.ApplicationToken = observe(err, ErrAuthorizationDenied)
 	if err != nil {
-		return result, &DirectoryError{ApplicationToken, err}
+		return result, info.failure(ApplicationToken, err)
 	}
 	ids, more, err := client.searchEmployeeIDs(ctx, token, query, 0, 1)
 	result.EmployeeSearch = observe(err, ErrDirectoryPermission)

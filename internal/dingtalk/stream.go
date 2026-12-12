@@ -45,7 +45,7 @@ func (client *Client) Stream(ctx context.Context, clientID, secret string, conne
 		Ticket   string `json:"ticket"`
 	}
 	body := map[string]any{"clientId": clientID, "clientSecret": secret, "ua": "MemberID", "subscriptions": []map[string]string{{"type": "EVENT", "topic": "*"}}}
-	if err := client.request(ctx, http.MethodPost, "https://api.dingtalk.com/v1.0/gateway/connections/open", body, "", false, &connection); err != nil {
+	if _, err := client.request(ctx, http.MethodPost, "https://api.dingtalk.com/v1.0/gateway/connections/open", body, "", false, &connection); err != nil {
 		return ErrUnavailable
 	}
 	endpoint, err := url.Parse(connection.Endpoint)

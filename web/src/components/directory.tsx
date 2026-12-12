@@ -149,6 +149,15 @@ export function RecordIdentifier({
   )
 }
 
+export function RequestReference({ value }: { value: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className="text-sm font-medium">请求编号</span>
+      <RecordIdentifier value={value} label="请求编号" />
+    </div>
+  )
+}
+
 export function RecordTime({
   value,
   compact = false,

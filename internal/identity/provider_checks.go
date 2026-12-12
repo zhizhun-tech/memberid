@@ -87,8 +87,9 @@ type directoryChecker interface {
 }
 
 type DingTalkDirectoryCheck struct {
-	SourceID string `json:"sourceId"`
-	Revision int64  `json:"revision"`
+	SourceID         string `json:"sourceId"`
+	Revision         int64  `json:"revision"`
+	RequestReference string `json:"requestReference,omitempty"`
 	dingtalk.DirectoryCheck
 }
 
@@ -128,5 +129,9 @@ func (s *ManagementService) CheckDingTalkDirectory(ctx context.Context, principa
 			return result, err
 		}
 	}
-	return DingTalkDirectoryCheck{source, app.Revision, check}, nil
+	result = DingTalkDirectoryCheck{SourceID: source, Revision: app.Revision, DirectoryCheck: check}
+	if upstream, ok := errors.AsType[*dingtalk.DirectoryError](failure); ok {
+		result.RequestReference = upstream.LogFailure()
+	}
+	return result, nil
 }
