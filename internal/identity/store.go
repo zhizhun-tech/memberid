@@ -84,30 +84,21 @@ func readBinding(row pgx.Row) (Binding, error) {
 	return binding, storageError(err)
 }
 
-func (store *Store) CreateOrganization(ctx context.Context, principal Principal, id, name string) (Organization, error) {
+func (store *Store) CreateOrganization(ctx context.Context, principal Principal, name string) (Organization, error) {
 	if !principal.installation() {
 		return Organization{}, ErrForbidden
-	}
-	if id == store.systemOrganizationID {
-		return Organization{}, ErrInvalid
 	}
 	if !validText(name, 128) {
 		return Organization{}, ErrInvalid
 	}
-	if id == "" {
-		var err error
-		id, err = NewID(OrganizationKind)
-		if err != nil {
-			return Organization{}, err
-		}
-	}
-	if !ValidID(id, OrganizationKind) {
-		return Organization{}, ErrInvalid
+	id, err := newResourceKey[Organization]()
+	if err != nil {
+		return Organization{}, err
 	}
 	if err := authorizeAll(ctx, store.pool, principal, organizationsResource.require(actionCreate)); err != nil {
 		return Organization{}, err
 	}
-	return readOrganization(store.pool.QueryRow(ctx, "INSERT INTO organizations(id,name) VALUES($1,$2) RETURNING "+organizationColumns, keyOf[Organization](id), name))
+	return readOrganization(store.pool.QueryRow(ctx, "INSERT INTO organizations(id,name) VALUES($1,$2) RETURNING "+organizationColumns, id, name))
 }
 
 func (store *Store) Organization(ctx context.Context, id OrganizationID) (Organization, error) {
@@ -117,27 +108,21 @@ func (store *Store) Organization(ctx context.Context, id OrganizationID) (Organi
 	return readOrganization(store.pool.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1", id))
 }
 
-func (store *Store) CreateMember(ctx context.Context, principal Principal, organizationID, id, name string) (Member, error) {
+func (store *Store) CreateMember(ctx context.Context, principal Principal, organizationID, name string) (Member, error) {
 	if !principal.installation() {
 		return Member{}, ErrForbidden
 	}
 	if !ValidID(organizationID, OrganizationKind) || !validText(name, 128) {
 		return Member{}, ErrInvalid
 	}
-	if id == "" {
-		var err error
-		id, err = NewID(MemberKind)
-		if err != nil {
-			return Member{}, err
-		}
-	}
-	if id == store.rootMemberID || !ValidID(id, MemberKind) {
-		return Member{}, ErrInvalid
+	id, err := newResourceKey[Member]()
+	if err != nil {
+		return Member{}, err
 	}
 	if err := authorizeAll(ctx, store.pool, principal, membersResource.require(actionCreate, organizationID)); err != nil {
 		return Member{}, err
 	}
-	return readMember(store.pool.QueryRow(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,$3) RETURNING "+memberColumns, keyOf[Member](id), keyOf[Organization](organizationID), name))
+	return readMember(store.pool.QueryRow(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,$3) RETURNING "+memberColumns, id, keyOf[Organization](organizationID), name))
 }
 
 func (store *Store) Member(ctx context.Context, organizationID OrganizationID, memberID MemberID) (Member, error) {
@@ -258,7 +243,11 @@ func (store *Store) bindFactor(ctx context.Context, principal Principal, organiz
 		if err := transaction.QueryRow(ctx, "SELECT id FROM members WHERE id=$1 AND organization_id=$2", memberID, organizationID).Scan(&existingMember); err != nil {
 			return storageError(err)
 		}
-		inserted, err := transaction.Exec(ctx, "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type,provider_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", memberID, organizationID, factorID, factor.Type, providerID)
+		bindingID, err := newResourceKey[Binding]()
+		if err != nil {
+			return err
+		}
+		inserted, err := transaction.Exec(ctx, "INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type,provider_id) VALUES($6,$1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", memberID, organizationID, factorID, factor.Type, providerID, bindingID)
 		if err != nil {
 			return storageError(err)
 		}

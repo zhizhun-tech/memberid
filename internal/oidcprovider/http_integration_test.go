@@ -108,19 +108,19 @@ func newFixtureWithInitializer(t *testing.T, refreshEnabled bool, initialize fun
 		t.Fatal(err)
 	}
 	secret := config.RandomSecret()
-	organization, err := store.CreateOrganization(t.Context(), identity.OperatorPrincipal(), "", "Example Team")
+	organization, err := store.CreateOrganization(t.Context(), identity.OperatorPrincipal(), "Example Team")
 	if err != nil {
 		t.Fatal(err)
 	}
-	member, err := store.CreateMember(t.Context(), identity.OperatorPrincipal(), organization.ID, "", "Example Member")
+	member, err := store.CreateMember(t.Context(), identity.OperatorPrincipal(), organization.ID, "Example Member")
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := store.CreateOrganization(t.Context(), identity.OperatorPrincipal(), "", "Second Team")
+	other, err := store.CreateOrganization(t.Context(), identity.OperatorPrincipal(), "Second Team")
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherMember, err := store.CreateMember(t.Context(), identity.OperatorPrincipal(), other.ID, "", "Example Member")
+	otherMember, err := store.CreateMember(t.Context(), identity.OperatorPrincipal(), other.ID, "Example Member")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -81,7 +81,7 @@ func TestAuthorizationHintBindsSubject(t *testing.T) {
 		t.Fatal("matching hint changed the subject")
 	}
 
-	member, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, "", "Another person")
+	member, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, "Another person")
 	if err != nil {
 		t.Fatal(err)
 	}

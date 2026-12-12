@@ -60,7 +60,7 @@ func TestLogoutConfirmationSessionBoundary(t *testing.T) {
 	oldPage := f.call(f.browser, "GET", "/oauth/logout", nil, nil)
 	f.status(oldPage, 200)
 	f.browser = browserClient()
-	member, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, "", "Another person")
+	member, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, "Another person")
 	if err != nil {
 		t.Fatal(err)
 	}

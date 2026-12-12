@@ -201,11 +201,11 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 	}
 	candidate := current
 	if !exists {
-		providerID, err := newProviderID()
+		providerID, err := newResourceKey[Provider]()
 		if err != nil {
 			return DingTalkApplication{}, err
 		}
-		candidate = DingTalkApplication{OrganizationID: organizationID, ProviderID: providerID, CorpID: input.TenantID, ClientID: input.ClientID, DisplayName: "DingTalk", Enabled: true}
+		candidate = DingTalkApplication{OrganizationID: organizationID, ProviderID: providerID.String(), CorpID: input.TenantID, ClientID: input.ClientID, DisplayName: "DingTalk", Enabled: true}
 	}
 	if editPresentation {
 		candidate.DisplayName, candidate.Enabled = input.DisplayName, *input.Enabled

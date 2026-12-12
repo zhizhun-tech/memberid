@@ -12,11 +12,11 @@ import (
 func TestOrdinaryOIDCAudienceAndEnrollment(t *testing.T) {
 	f := newFixture(t)
 	ctx, operator := t.Context(), identity.OperatorPrincipal()
-	owner, err := f.store.CreateOrganization(ctx, operator, "", "Publisher")
+	owner, err := f.store.CreateOrganization(ctx, operator, "Publisher")
 	if err != nil {
 		t.Fatal(err)
 	}
-	customer, err := f.store.CreateOrganization(ctx, operator, "", "Customer")
+	customer, err := f.store.CreateOrganization(ctx, operator, "Customer")
 	if err != nil {
 		t.Fatal(err)
 	}

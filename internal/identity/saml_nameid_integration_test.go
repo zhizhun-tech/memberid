@@ -39,7 +39,7 @@ func TestSAMLNameIDLegacyAuthorityAndPermanentReservation(t *testing.T) {
 	store := testStore(t)
 	org, member := organizationAndMember(t, store)
 	otherOrg, foreign := organizationAndMember(t, store)
-	other, err := store.CreateMember(t.Context(), OperatorPrincipal(), org.ID, "", member.DisplayName)
+	other, err := store.CreateMember(t.Context(), OperatorPrincipal(), org.ID, member.DisplayName)
 	if err != nil {
 		t.Fatal(err)
 	}

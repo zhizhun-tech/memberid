@@ -74,7 +74,7 @@ func TestSAMLOnlyStartupAndOperatorCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	organization, err := store.CreateOrganization(t.Context(), identity.OperatorPrincipal(), "", "Example")
+	organization, err := store.CreateOrganization(t.Context(), identity.OperatorPrincipal(), "Example")
 	if err != nil {
 		t.Fatal(err)
 	}

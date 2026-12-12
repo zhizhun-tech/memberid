@@ -119,8 +119,11 @@ func (store *Store) enrollOrganization(ctx context.Context, principal Principal,
 		if _, err := tx.Exec(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,'Member')", keyOf[Member](memberID), keyOf[Organization](organizationID)); err != nil {
 			return storageError(err)
 		}
-		var bindingID string
-		if err := tx.QueryRow(ctx, "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type) VALUES($1,$2,$3,'phone') RETURNING id", keyOf[Member](memberID), keyOf[Organization](organizationID), keyOf[Factor](input.FactorID)).Scan(&bindingID); err != nil {
+		bindingID, err := newResourceKey[Binding]()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type) VALUES($4,$1,$2,$3,'phone')", keyOf[Member](memberID), keyOf[Organization](organizationID), keyOf[Factor](input.FactorID), bindingID); err != nil {
 			return storageError(err)
 		}
 		receipt, err = readEnrollment(tx.QueryRow(ctx, "INSERT INTO organization_enrollments(organization_id,member_id,binding_id,authentication_factor_id,request_hash,created_at,idempotency_key) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING "+enrollmentColumns, ParseKey[Organization](organizationID), ParseKey[Member](memberID), bindingID, ParseKey[Factor](input.FactorID), fingerprint[:], created, input.IdempotencyKey))

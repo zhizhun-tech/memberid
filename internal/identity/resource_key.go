@@ -9,7 +9,7 @@ import (
 // Resource keys carry the resource type in Go and only the UUID on the wire to
 // PostgreSQL. OIDC and SAML registrations share the application ID space.
 type resource interface {
-	Organization | Member | Factor | OIDCApplication | SAMLServiceProvider | ApplicationIdentity | APIResource | Provider | Binding
+	Organization | Member | Factor | OIDCApplication | SAMLServiceProvider | ApplicationIdentity | APIResource | Provider | Binding | APIDelegation
 }
 
 // An invalid key is distinct from a historical all-zero binding UUID.
@@ -24,10 +24,18 @@ type APIResourceID = resourceKey[APIResource]
 type ProviderID = resourceKey[Provider]
 type BindingID = resourceKey[Binding]
 
+func newResourceKey[T resource]() (resourceKey[T], error) {
+	raw, err := newResourceUUID()
+	if err != nil {
+		return resourceKey[T]{}, err
+	}
+	return resourceKey[T]{value: pgtype.UUID{Bytes: raw, Valid: true}}, nil
+}
+
 func (key resourceKey[T]) kind() Kind {
 	var record T
 	switch any(record).(type) {
-	case Provider, Binding:
+	case Provider, Binding, APIDelegation:
 		return ""
 	case Organization:
 		return OrganizationKind
@@ -58,7 +66,7 @@ func ParseKey[T resource](public string) resourceKey[T] {
 	if !ValidUUID(public) || raw.Scan(public) != nil {
 		return key
 	}
-	if _, provider := any(*new(T)).(Provider); provider && public != strings.ToLower(public) {
+	if _, binding := any(*new(T)).(Binding); !binding && public != strings.ToLower(public) {
 		return key
 	}
 	if err := key.ScanUUID(raw); err != nil {

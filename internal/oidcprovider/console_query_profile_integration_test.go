@@ -26,7 +26,7 @@ func TestConsoleQueryProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	platform, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.store.SystemOrganizationID(), "", "Profile administrator")
+	platform, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.store.SystemOrganizationID(), "Profile administrator")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestConsoleQueryProfile(t *testing.T) {
 		}
 	}
 	for i, member := range []identity.Member{f.member, f.otherMember} {
-		backup, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), member.OrganizationID, "", "Profile backup")
+		backup, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), member.OrganizationID, "Profile backup")
 		if err != nil {
 			t.Fatal(err)
 		}

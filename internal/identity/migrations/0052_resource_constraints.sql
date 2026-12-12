@@ -14,6 +14,20 @@ ALTER TABLE member_auth_factor_bindings
     ADD FOREIGN KEY (authentication_factor_id,password_organization_id) REFERENCES authentication_factors(id,organization_id),
     ADD FOREIGN KEY (authentication_factor_id,provider_id) REFERENCES authentication_factors(id,provider_id),
     ADD FOREIGN KEY (provider_id,factor_type,organization_id) REFERENCES authentication_providers(id,type,organization_id);
+-- Existing bindings may carry caller-assigned UUIDs. Keep them valid for
+-- status changes and enforce the version only when assigning a new ID.
+CREATE FUNCTION check_new_binding_id() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF (TG_OP = 'INSERT' OR NEW.id IS DISTINCT FROM OLD.id)
+        AND uuid_extract_version(NEW.id) IS DISTINCT FROM 7 THEN
+        RAISE EXCEPTION 'A new binding requires a UUIDv7' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER validate_binding_id BEFORE INSERT OR UPDATE OF id ON member_auth_factor_bindings
+    FOR EACH ROW EXECUTE FUNCTION check_new_binding_id();
+ALTER TABLE oauth_api_delegations ADD CHECK (uuid_extract_version(id) IS NOT DISTINCT FROM 7);
 CREATE UNIQUE INDEX member_feishu_source ON member_auth_factor_bindings (member_id,provider_id) WHERE factor_type='feishu';
 
 ALTER TABLE dingtalk_applications

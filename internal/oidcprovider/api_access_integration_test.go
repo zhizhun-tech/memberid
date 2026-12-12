@@ -26,7 +26,7 @@ func newAccessFixture(t *testing.T) *accessFixture {
 	f.shareExampleApplication(true)
 	ctx, op := t.Context(), identity.OperatorPrincipal()
 	system := f.store.SystemOrganizationID()
-	root, err := f.store.CreateMember(ctx, op, system, "", "Administrator")
+	root, err := f.store.CreateMember(ctx, op, system, "Administrator")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func (a *accessFixture) apiCodeWithPolicy(m identity.Member, scopes string, targ
 func TestAPIApprovalsAcrossOrganizations(t *testing.T) {
 	a := newAccessFixture(t)
 	ctx, op := t.Context(), identity.OperatorPrincipal()
-	owner, err := a.store.CreateOrganization(ctx, op, "", "Resource owner")
+	owner, err := a.store.CreateOrganization(ctx, op, "Resource owner")
 	if err != nil {
 		t.Fatal(err)
 	}

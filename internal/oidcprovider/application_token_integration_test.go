@@ -20,7 +20,7 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 	f := newFixture(t)
 	ctx, op := t.Context(), identity.OperatorPrincipal()
 	system := f.store.SystemOrganizationID()
-	root, err := f.store.CreateMember(ctx, op, system, "", "Granting administrator")
+	root, err := f.store.CreateMember(ctx, op, system, "Granting administrator")
 	if err != nil {
 		t.Fatal(err)
 	}

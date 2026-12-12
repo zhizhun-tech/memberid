@@ -273,7 +273,7 @@ func TestPhoneAccountDoesNotTransferOrRestoreBindings(t *testing.T) {
 			}
 			member := f.member
 			if mode == "other member" {
-				member, err = f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, "", "Another Member")
+				member, err = f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, "Another Member")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -310,7 +310,7 @@ func TestPhoneAccountDoesNotTransferOrRestoreBindings(t *testing.T) {
 
 func TestPhoneAccountAllowsIndependentOrganizations(t *testing.T) {
 	f, page := phoneAccountFixture(t)
-	other, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.otherMember.OrganizationID, "", "Separate Member")
+	other, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.otherMember.OrganizationID, "Separate Member")
 	if err != nil {
 		t.Fatal(err)
 	}

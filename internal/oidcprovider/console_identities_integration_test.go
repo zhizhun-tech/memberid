@@ -51,7 +51,7 @@ func TestConsolePhoneIdentitySwitchPreservesIndependentAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	platform, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.store.SystemOrganizationID(), "", "Separate platform Member")
+	platform, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.store.SystemOrganizationID(), "Separate platform Member")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,11 +110,11 @@ func TestConsolePhoneIdentitySwitchPreservesIndependentAuthority(t *testing.T) {
 func TestConsoleIdentityCandidatesRequireTheVerifiedPhoneAndAdministrator(t *testing.T) {
 	f, server := consoleSwitchFixture(t)
 	for _, state := range []string{"ordinary", "blocked", "disabled organization", "revoked binding", "different phone"} {
-		organization, err := f.store.CreateOrganization(t.Context(), identity.OperatorPrincipal(), "", "Synthetic "+state)
+		organization, err := f.store.CreateOrganization(t.Context(), identity.OperatorPrincipal(), "Synthetic "+state)
 		if err != nil {
 			t.Fatal(err)
 		}
-		member, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), organization.ID, "", "Synthetic Member")
+		member, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), organization.ID, "Synthetic Member")
 		if err != nil {
 			t.Fatal(err)
 		}

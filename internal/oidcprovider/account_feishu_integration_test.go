@@ -277,7 +277,7 @@ func TestFeishuAccountConflictsNeverTransferOrRestore(t *testing.T) {
 			if kind == "elsewhere" {
 				subject = "ou_example"
 				var err error
-				member, err = f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, "", "Another Member")
+				member, err = f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, "Another Member")
 				if err != nil {
 					t.Fatal(err)
 				}

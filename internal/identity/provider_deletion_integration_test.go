@@ -54,11 +54,11 @@ func TestProviderDeletionImpactAndIsolation(t *testing.T) {
 				}
 				return factor
 			}
-			only, err := store.CreateMember(ctx, op, org.ID, "", "Only external")
+			only, err := store.CreateMember(ctx, op, org.ID, "Only external")
 			if err != nil {
 				t.Fatal(err)
 			}
-			otherMember, err := store.CreateMember(ctx, op, org.ID, "", "Another source")
+			otherMember, err := store.CreateMember(ctx, op, org.ID, "Another source")
 			if err != nil {
 				t.Fatal(err)
 			}

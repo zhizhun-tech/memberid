@@ -81,15 +81,17 @@ func TestNativeResourceKeysAndOwnership(t *testing.T) {
 	if err := store.pool.QueryRow(ctx, "INSERT INTO authentication_factors(id,type,organization_id,subject) VALUES(uuidv7(),'password',$1,'login') RETURNING id", keyOf[Organization](org.ID)).Scan(&factor); err != nil {
 		t.Fatal(err)
 	}
-	reject("23503", "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type) VALUES($1,$2,$3,'password')", keyOf[Member](member.ID), keyOf[Organization](other.ID), factor)
+	reject("23503", "INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type) VALUES(uuidv7(),$1,$2,$3,'password')", keyOf[Member](member.ID), keyOf[Organization](other.ID), factor)
 	phone, err := store.EnsureFactor(ctx, "phone", "", "+12025550113")
 	if err != nil {
 		t.Fatal(err)
 	}
+	reject("23514", "INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type) VALUES(gen_random_uuid(),$1,$2,$3,'phone')", keyOf[Member](member.ID), keyOf[Organization](other.ID), keyOf[Factor](phone.ID))
 	binding, err := store.BindFactor(ctx, OperatorPrincipal(), other.ID, member.ID, phone.ID)
 	if err != nil || !ValidUUID(binding.ID) || binding.ID[14] != '7' {
 		t.Fatal("binding must be server-generated UUIDv7", err)
 	}
+	reject("23514", "UPDATE member_auth_factor_bindings SET id=gen_random_uuid() WHERE id=$1", ParseKey[Binding](binding.ID))
 }
 
 func TestResourceQueryParametersAndProjections(t *testing.T) {

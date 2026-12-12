@@ -19,7 +19,7 @@ func TestConstrainedDelegation(t *testing.T) {
 	a := newAccessFixture(t)
 	ctx := t.Context()
 	newOrg := func(name string) string {
-		o, err := a.store.CreateOrganization(ctx, identity.OperatorPrincipal(), "", name)
+		o, err := a.store.CreateOrganization(ctx, identity.OperatorPrincipal(), name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -36,6 +36,9 @@ func TestConstrainedDelegation(t *testing.T) {
 	path := func(owner string) string { return "/api/organizations/" + owner + "/api-delegations" }
 	proposal := fmt.Sprintf(`{"clientId":%q,"sourceId":%q,"targetId":%q,"sourceScope":"read","targetScopes":["read"]}`, exampleClientID, source.ID, target.ID)
 	id := a.manage("POST", path(org), proposal, 200)["id"].(string)
+	if !identity.ParseKey[identity.APIDelegation](id).Valid() {
+		t.Fatal("new delegation must have a UUIDv7")
+	}
 	other := newOrg("Unrelated")
 	action := func(owner, op string, revision, status int) map[string]any {
 		t.Helper()

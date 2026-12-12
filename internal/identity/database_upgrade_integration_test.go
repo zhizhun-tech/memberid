@@ -37,7 +37,7 @@ func TestMaintenanceDoesNotBlockNormalAdministration(t *testing.T) {
 	defer second.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
-	if _, err := first.CreateOrganization(ctx, OperatorPrincipal(), "", "Synthetic organization"); err != nil {
+	if _, err := first.CreateOrganization(ctx, OperatorPrincipal(), "Synthetic organization"); err != nil {
 		t.Fatal("maintenance lock interfered with an ordinary management operation", err)
 	}
 }
@@ -471,6 +471,12 @@ func TestSchema27UpgradeRetainsAdmittedFeishuBindings(t *testing.T) {
 	var count int
 	if err := store.pool.QueryRow(t.Context(), "SELECT count(*) FROM feishu_memberships WHERE NOT departed AND checked_at IS NULL").Scan(&count); err != nil || count != 1 {
 		t.Fatal("upgrade invented directory evidence", count, err)
+	}
+	if binding[14] != '4' {
+		t.Fatal("fixture must exercise a historical UUIDv4 binding")
+	}
+	if err := store.RevokeBinding(t.Context(), OperatorPrincipal(), org, member, factor); err != nil {
+		t.Fatal("cannot revoke the original binding after upgrade", err)
 	}
 }
 

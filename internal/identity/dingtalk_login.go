@@ -291,7 +291,11 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 			}
 		}
 	}
-	if _, err := tx.Exec(ctx, "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type,provider_id) VALUES($1,$2,$3,'dingtalk',$4) ON CONFLICT DO NOTHING", keyOf[Member](memberID), keyOf[Organization](app.OrganizationID), keyOf[Factor](factor.ID), app.ProviderID); err != nil {
+	bindingID, err := newResourceKey[Binding]()
+	if err != nil {
+		return resolvedEmployee{}, err
+	}
+	if _, err := tx.Exec(ctx, "INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type,provider_id) VALUES($5,$1,$2,$3,'dingtalk',$4) ON CONFLICT DO NOTHING", keyOf[Member](memberID), keyOf[Organization](app.OrganizationID), keyOf[Factor](factor.ID), app.ProviderID, bindingID); err != nil {
 		return resolvedEmployee{}, storageError(err)
 	}
 	bound, err = readBinding(tx.QueryRow(ctx, "SELECT "+bindingColumns+" FROM member_auth_factor_bindings WHERE member_id=$1 AND factor_type='dingtalk' AND NOT source_deleted", keyOf[Member](memberID)))

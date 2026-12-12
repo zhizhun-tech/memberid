@@ -54,7 +54,7 @@ func TestConsoleDingTalkDirectoryCheck(t *testing.T) {
 	}
 	setAdmin(true)
 	ctx, operator := t.Context(), identity.OperatorPrincipal()
-	backup, err := f.store.CreateMember(ctx, operator, org, "", "Backup administrator")
+	backup, err := f.store.CreateMember(ctx, operator, org, "Backup administrator")
 	if err != nil {
 		t.Fatal(err)
 	}

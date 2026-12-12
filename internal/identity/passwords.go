@@ -118,7 +118,11 @@ func insertLoginBinding(ctx context.Context, tx pgx.Tx, organizationID, memberID
 	if _, err = tx.Exec(ctx, "INSERT INTO authentication_factors(id,type,organization_id,subject) VALUES($1,'password',$2,$3)", keyOf[Factor](factorID), keyOf[Organization](organizationID), username); err != nil {
 		return "", loginNameError(err)
 	}
-	if _, err = tx.Exec(ctx, "INSERT INTO member_auth_factor_bindings(organization_id,member_id,authentication_factor_id,factor_type) VALUES($1,$2,$3,'password')", keyOf[Organization](organizationID), keyOf[Member](memberID), keyOf[Factor](factorID)); err != nil {
+	bindingID, err := newResourceKey[Binding]()
+	if err != nil {
+		return "", err
+	}
+	if _, err = tx.Exec(ctx, "INSERT INTO member_auth_factor_bindings(id,organization_id,member_id,authentication_factor_id,factor_type) VALUES($4,$1,$2,$3,'password')", keyOf[Organization](organizationID), keyOf[Member](memberID), keyOf[Factor](factorID), bindingID); err != nil {
 		return "", storageError(err)
 	}
 	return factorID, nil

@@ -15,7 +15,7 @@ import (
 
 func TestAdministratorActorScopeAndRevocation(t *testing.T) {
 	s := testStore(t)
-	org, err := s.CreateOrganization(t.Context(), OperatorPrincipal(), "", "Administrator scope")
+	org, err := s.CreateOrganization(t.Context(), OperatorPrincipal(), "Administrator scope")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestMemberRenameDoesNotReadAdministratorAssignments(t *testing.T) {
 
 func administratorMember(t *testing.T, s *Store, org string, n int) (Member, Factor) {
 	t.Helper()
-	m, e := s.CreateMember(t.Context(), OperatorPrincipal(), org, "", fmt.Sprintf("Administrator %d", n))
+	m, e := s.CreateMember(t.Context(), OperatorPrincipal(), org, fmt.Sprintf("Administrator %d", n))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -152,11 +152,13 @@ func TestSystemOrganizationAndAdministratorGuards(t *testing.T) {
 	if _, e := s.Organization(t.Context(), ParseKey[Organization](s.SystemOrganizationID())); e != nil {
 		t.Fatal(e)
 	}
-	if _, e := s.CreateOrganization(t.Context(), OperatorPrincipal(), s.SystemOrganizationID(), "Reserved"); !errors.Is(e, ErrInvalid) {
-		t.Fatal(e)
+	ordinary, err := s.CreateOrganization(t.Context(), OperatorPrincipal(), "Reserved")
+	if err != nil || ordinary.ID == s.SystemOrganizationID() {
+		t.Fatal("ordinary creation claimed the system organization ID", err)
 	}
-	if _, e := s.CreateMember(t.Context(), OperatorPrincipal(), s.SystemOrganizationID(), s.RootMemberID(), "Reserved"); !errors.Is(e, ErrInvalid) {
-		t.Fatal("ordinary creation claimed the reserved Member ID", e)
+	account, err := s.CreateMember(t.Context(), OperatorPrincipal(), s.SystemOrganizationID(), "Reserved")
+	if err != nil || account.ID == s.RootMemberID() {
+		t.Fatal("ordinary creation claimed the root Member ID", err)
 	}
 	disabled := "disabled"
 	if _, e := s.UpdateOrganization(t.Context(), OperatorPrincipal(), s.SystemOrganizationID(), OrganizationChange{Status: &disabled}); !errors.Is(e, ErrForbidden) {
@@ -212,7 +214,7 @@ func TestSystemOrganizationAndAdministratorGuards(t *testing.T) {
 func TestConcurrentAdministratorRevocationAndMemberBlock(t *testing.T) {
 	s := testStore(t)
 	ctx, operator := t.Context(), OperatorPrincipal()
-	org, err := s.CreateOrganization(ctx, operator, "", "Administrator availability")
+	org, err := s.CreateOrganization(ctx, operator, "Administrator availability")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +280,7 @@ func TestSystemOrganizationRejectsAutomaticDingTalkAdmission(t *testing.T) {
 	if e != nil || len(members.Items) != 0 {
 		t.Fatal("automatic admission created a system member", e)
 	}
-	m, e := s.CreateMember(t.Context(), OperatorPrincipal(), s.SystemOrganizationID(), "", "Explicit system member")
+	m, e := s.CreateMember(t.Context(), OperatorPrincipal(), s.SystemOrganizationID(), "Explicit system member")
 	if e != nil {
 		t.Fatal(e)
 	}

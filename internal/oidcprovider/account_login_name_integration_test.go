@@ -59,7 +59,7 @@ func TestAccountFirstLoginNameJourney(t *testing.T) {
 	f.service.now = func() time.Time { return at.Add(accountLifetime + time.Second) }
 	f.status(post(m.ID, csrf, "alpha", f.server.URL), 401)
 	f.service.now = time.Now
-	taken, err := f.store.CreateMember(ctx, op, m.OrganizationID, "", "Another member")
+	taken, err := f.store.CreateMember(ctx, op, m.OrganizationID, "Another member")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -34,9 +34,9 @@ func TestUntrustedPrincipalsCannotUseInstallationMutations(t *testing.T) {
 	for name, principal := range principals {
 		t.Run(name, func(t *testing.T) {
 			operations := map[string]func() error{
-				"create organization": func() error { _, err := store.CreateOrganization(t.Context(), principal, "", "Example"); return err },
+				"create organization": func() error { _, err := store.CreateOrganization(t.Context(), principal, "Example"); return err },
 				"create member": func() error {
-					_, err := store.CreateMember(t.Context(), principal, org, "", "Example")
+					_, err := store.CreateMember(t.Context(), principal, org, "Example")
 					return err
 				},
 				"update organization": func() error {

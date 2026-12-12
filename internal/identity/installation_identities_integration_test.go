@@ -27,7 +27,7 @@ func TestInstallationReservations(t *testing.T) {
 		if _, err := store.Member(ctx, ParseKey[Organization](org), ParseKey[Member](store.RootMemberID())); !errors.Is(err, ErrNotFound) {
 			t.Fatal("schema-only initialization created a root Member", err)
 		}
-		member, err := store.CreateMember(ctx, op, org, "", "System fixture")
+		member, err := store.CreateMember(ctx, op, org, "System fixture")
 		if err != nil {
 			t.Fatal(err)
 		}

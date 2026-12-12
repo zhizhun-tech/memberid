@@ -317,7 +317,7 @@ func TestAccountLinkDoesNotTransferOrReplaceBindings(t *testing.T) {
 			target := f.member
 			if kind == "bound elsewhere" {
 				union = "example-union"
-				target, err = f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, "", "Another Member")
+				target, err = f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, "Another Member")
 				if err != nil {
 					t.Fatal(err)
 				}
