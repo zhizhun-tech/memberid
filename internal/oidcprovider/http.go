@@ -147,8 +147,8 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	const formLimit = 32 << 10
 	limit := formLimit
-	if r.URL.Path == "/login" || strings.HasPrefix(r.URL.Path, "/login/") {
-		// JSON escaping and JWE encoding can expand a valid authorization request.
+	if r.URL.Path == "/login" || strings.HasPrefix(r.URL.Path, "/login/") || r.URL.Path == "/logout/confirm" {
+		// A signed-in browser can return to a sealed login after reviewing logout.
 		limit = 512 << 10
 	}
 	if len(r.URL.RawQuery) > limit {
@@ -167,7 +167,7 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			invalidRequest("Repeated parameter")
 			return
 		}
-		if limit > formLimit && !(key == "request" && strings.HasPrefix(values[0], oidcLoginPrefix)) {
+		if limit > formLimit && !(key == "request" && (strings.HasPrefix(values[0], oidcLoginPrefix) || r.URL.Path == "/logout/confirm")) {
 			formSize += len(key) + len(values[0])
 		}
 	}

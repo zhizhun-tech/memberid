@@ -522,6 +522,19 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 				return
 			}
 		case "continue":
+			// A stored verification may have been signed out from another tab.
+			// SAML rechecks the session under lock when issuing its assertion.
+			if request.entry == nil && request.SAML == nil && request.SessionID != "" {
+				sessions, err := service.browserSignIns(r)
+				if err != nil {
+					http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+					return
+				}
+				if !slices.ContainsFunc(sessions, func(s browserSignIn) bool { return s.id == request.SessionID }) {
+					http.Error(w, "Login session changed. Reopen the login page.", http.StatusBadRequest)
+					return
+				}
+			}
 			if request.Verification == nil {
 				message = "Verify your identity before continuing."
 				service.renderLogin(w, r, request, registered, message)

@@ -91,6 +91,21 @@ func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, orga
 	}
 	action := r.PostForm.Get("action")
 	if organizationID == "" {
+		if action == "choose-sign-in" && r.PostForm.Has("signOut") {
+			sessions, err := service.browserSignIns(r)
+			if err != nil {
+				http.Error(w, "Sign-ins temporarily unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			for _, s := range sessions {
+				if sameSecret(s.choiceKey(request.CSRF, ""), r.PostForm.Get("signOut")) {
+					service.reviewLogout(w, r, s, "/login", true, "")
+					return
+				}
+			}
+			http.Error(w, "This sign-in is no longer available.", http.StatusForbidden)
+			return
+		}
 		if action != "choose-organization" && action != "password" {
 			http.Error(w, "Select an organization before continuing", http.StatusBadRequest)
 			return

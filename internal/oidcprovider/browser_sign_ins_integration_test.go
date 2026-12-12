@@ -140,8 +140,9 @@ func TestBrowserSharedMemberChoices(t *testing.T) {
 	}
 }
 
-func TestBrowserSignInPreservesConsole(t *testing.T) {
-	s := newSAMLIdentityFixture(t)
+func (s *samlIdentityFixture) signInOtherAdmin() func() any {
+	t := s.t
+	t.Helper()
 	server := consoleProviderFixture(t, s.fixture, s.ding, s.feishu)
 	m := s.otherMember
 	op := identity.OperatorPrincipal()
@@ -162,7 +163,12 @@ func TestBrowserSignInPreservesConsole(t *testing.T) {
 	callback := s.call(s.browser, "GET", signed.header.Get("Location"), nil, nil)
 	s.status(callback, 302)
 	s.status(s.call(s.browser, "GET", callback.header.Get("Location"), nil, nil), 303)
-	actor := func() any { return consoleJSON(t, s.fixture, server, "GET", "/api/session", "", "", 200)["actor"] }
+	return func() any { return consoleJSON(t, s.fixture, server, "GET", "/api/session", "", "", 200)["actor"] }
+}
+
+func TestBrowserSignInPreservesConsole(t *testing.T) {
+	s := newSAMLIdentityFixture(t)
+	actor := s.signInOtherAdmin()
 	before := actor()
 	page, v := s.loginPage(exampleClientID, "openid")
 	if strings.Contains(page.body, "another-admin") || strings.Contains(page.body, "Second Team") {

@@ -97,7 +97,10 @@ a { color: var(--primary); }
 .sign-in { overflow-wrap: anywhere; margin-top: 1.25rem; }
 .sign-in h2 { font-size: 1rem; margin: 0; }
 .sign-in button { text-align: left; overflow-wrap: anywhere; }
-.sign-in p { margin-top: 0.75rem; }
+.sign-in p { margin-top: 0.75rem; flex: 1; min-width: 0; }
+.sign-in-row { display: flex; align-items: center; gap: 0.5rem; }
+.sign-in-row .end { width: auto; flex-shrink: 0; font-size: 0.875rem; }
+.sign-in-row .secondary:first-child { min-width: 0; }
 summary { margin-top: 1.25rem; color: var(--primary); cursor: pointer; font-weight: 600; }
 .verified-account + .feedback:empty { display: none; }
 .password-login .feedback { min-height: 2.5rem; margin: 0.5rem 0; }
@@ -120,23 +123,24 @@ summary { margin-top: 1.25rem; color: var(--primary); cursor: pointer; font-weig
 {{if and (or .ConsentRequired .Request.APIAccess) (not .NoEligibleMember)}}<small>{{if .Request.APIAccess}}Requested API access and shared data:{{else}}Requested identity information:{{end}} {{.Scopes}}</small>{{end}}
 {{if .Verified}}<div class="verified-account">{{.VerificationLabel}}{{if .AccountLabel}} · <strong><bdi>{{.AccountLabel}}</bdi></strong>{{end}}</div>{{end}}
 {{if .SignIns}}
-{{if not .Direct}}
 <form method="post" action="{{.Action}}">
 <input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
 <input type="hidden" name="action" value="choose-sign-in">
-{{end}}
 {{range .SignIns}}
 <section class="sign-in">
 <h2><bdi>{{.Label}}</bdi></h2>
 {{range .Methods}}
+<div class="sign-in-row">
 {{if $.Direct}}<p>{{.Method}}{{if .Account}} · <bdi>{{.Account}}</bdi>{{end}}<small>{{.Time}}</small></p>
 {{else}}
 <button class="secondary" name="choice" value="{{.Key}}">{{.Method}}{{if .Account}} · <bdi>{{.Account}}</bdi>{{end}}<small>{{.Time}}</small></button>
 {{end}}
+<button class="secondary end" name="signOut" value="{{.Key}}">Sign out</button>
+</div>
 {{end}}
 </section>
 {{end}}
-{{if not .Direct}}</form>{{end}}
+</form>
 <details><summary>Add account</summary>
 {{end}}
 <div class="feedback" role="status" aria-live="polite">{{if .NoEligibleMember}}This account cannot currently sign in to {{.ApplicationName}}{{if .ProviderOrganizationName}} for {{.ProviderOrganizationName}}{{end}}.{{else}}{{.Message}}{{end}}</div>
@@ -222,5 +226,6 @@ username.form.addEventListener("submit", completeUsername);
 {{end}}
 {{end}}
 {{if .SignIns}}</details>{{end}}
+{{if and (not .Direct) .Verified}}<p class="identity-note"><a href="/login" target="_blank" rel="noopener">Manage sign-ins in this browser</a></p>{{end}}
 <small class="identity-note">Each organization has an independent Member identity.</small>
 </main>{{template "footer" .Footer}}</body></html>
