@@ -237,7 +237,7 @@ func TestProviderLoginNames(t *testing.T) {
 	f := newFixture(t)
 	enableDingTalk(t, f, true)
 	ctx, operator := t.Context(), identity.OperatorPrincipal()
-	third, err := f.store.CreateOrganization(ctx, operator, "", "Callback team")
+	third, err := f.store.CreateOrganization(ctx, operator, "Callback team")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,7 +10,8 @@ import (
 
 func TestManagementOperationMatrix(t *testing.T) {
 	applicationID, _ := NewID(ApplicationKind)
-	providerID, _ := newProviderID()
+	key, _ := newResourceKey[Provider]()
+	providerID := key.String()
 	resourceID, _ := NewID(APIResourceKind)
 	factorID, _ := NewID(FactorKind)
 	organizationID, _ := NewID(OrganizationKind)

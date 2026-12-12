@@ -82,7 +82,7 @@ UPDATE authentication_factors
         provider_id=pg_temp.provider_key(type,namespace);
 
 ALTER TABLE member_auth_factor_bindings DROP COLUMN provider_namespace,
-    ADD COLUMN provider_id uuid, ALTER COLUMN id SET DEFAULT uuidv7();
+    ADD COLUMN provider_id uuid, ALTER COLUMN id DROP DEFAULT;
 ALTER TABLE authentication_factors DROP COLUMN namespace;
 UPDATE member_auth_factor_bindings b SET provider_id=f.provider_id
     FROM authentication_factors f WHERE f.id=b.authentication_factor_id AND f.provider_id IS NOT NULL;
@@ -197,7 +197,7 @@ ALTER TABLE installation_identities
     ALTER COLUMN root_member_id TYPE uuid USING pg_temp.require_key(root_member_id,'mbr');
 
 CREATE TABLE oauth_api_delegations (
-    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    id uuid PRIMARY KEY,
     organization_id uuid NOT NULL REFERENCES organizations(id),
     client_id uuid NOT NULL REFERENCES oidc_clients(client_id),
     source_id uuid NOT NULL REFERENCES oauth_api_resources(id),

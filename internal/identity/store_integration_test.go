@@ -28,11 +28,11 @@ func testStore(t *testing.T) *Store {
 
 func organizationAndMember(t *testing.T, store *Store) (Organization, Member) {
 	t.Helper()
-	organization, err := store.CreateOrganization(t.Context(), OperatorPrincipal(), "", "Example organization")
+	organization, err := store.CreateOrganization(t.Context(), OperatorPrincipal(), "Example organization")
 	if err != nil {
 		t.Fatal(err)
 	}
-	member, err := store.CreateMember(t.Context(), OperatorPrincipal(), organization.ID, "", "Example member")
+	member, err := store.CreateMember(t.Context(), OperatorPrincipal(), organization.ID, "Example member")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,14 +156,14 @@ func TestOrganizationIsolationAndExplicitBindings(t *testing.T) {
 	if _, err := store.SetManualBlock(t.Context(), OperatorPrincipal(), second.ID, firstMember.ID, true); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cross-organization mutation: %v", err)
 	}
-	other, err := store.CreateMember(t.Context(), OperatorPrincipal(), first.ID, "", "Different member")
+	other, err := store.CreateMember(t.Context(), OperatorPrincipal(), first.ID, "Different member")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.BindFactor(t.Context(), OperatorPrincipal(), first.ID, other.ID, factor.ID); !errors.Is(err, ErrConflict) {
 		t.Fatalf("same organization shared a factor: %v", err)
 	}
-	if _, err := store.pool.Exec(t.Context(), "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type) VALUES(resource_uuid($1,'mbr'),resource_uuid($2,'org'),resource_uuid($3,'af'),'dingtalk')", firstMember.ID, second.ID, factor.ID); err == nil {
+	if _, err := store.pool.Exec(t.Context(), "INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type) VALUES(uuidv7(),resource_uuid($1,'mbr'),resource_uuid($2,'org'),resource_uuid($3,'af'),'dingtalk')", firstMember.ID, second.ID, factor.ID); err == nil {
 		t.Fatal("database accepted an inconsistent binding")
 	}
 }
@@ -231,7 +231,7 @@ func TestBindingReplayAndRevocation(t *testing.T) {
 func TestConcurrentFactorAndBindingCreation(t *testing.T) {
 	store := testStore(t)
 	organization, firstMember := organizationAndMember(t, store)
-	secondMember, err := store.CreateMember(t.Context(), OperatorPrincipal(), organization.ID, "", "Second member")
+	secondMember, err := store.CreateMember(t.Context(), OperatorPrincipal(), organization.ID, "Second member")
 	if err != nil {
 		t.Fatal(err)
 	}

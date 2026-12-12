@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/subtle"
 	"slices"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -89,14 +88,15 @@ func (d *APIDelegation) resolve(ctx context.Context, db queryer) error {
 
 func readDelegation(ctx context.Context, db queryer, id string) (APIDelegation, error) {
 	var d APIDelegation
-	if !ValidUUID(id) || strings.ToLower(id) != id {
+	key := ParseKey[APIDelegation](id)
+	if !key.Valid() {
 		return d, ErrNotFound
 	}
 	var approved []OrganizationID
 	err := db.QueryRow(ctx, `SELECT id::text,organization_id,client_id,source_id,source_scope,
   target_id,target_scopes,reviewed,revision,withdrawn,coalesce(secret_sha256,''),
   approved_by
-  FROM oauth_api_delegations WHERE id=$1::text::uuid`, id).Scan(&d.ID, ScanKey[Organization](&d.OrganizationID), ScanKey[OIDCApplication](&d.ClientID), ScanKey[APIResource](&d.SourceID), &d.SourceScope,
+  FROM oauth_api_delegations WHERE id=$1`, key).Scan(&d.ID, ScanKey[Organization](&d.OrganizationID), ScanKey[OIDCApplication](&d.ClientID), ScanKey[APIResource](&d.SourceID), &d.SourceScope,
 		ScanKey[APIResource](&d.TargetID), &d.TargetScopes, &d.reviewed, &d.Revision, &d.Withdrawn, &d.hash, &approved)
 	if err != nil {
 		return APIDelegation{}, storageError(err)
@@ -152,12 +152,17 @@ func (service *ManagementService) ProposeDelegation(ctx context.Context, p Princ
 		if err := d.resolve(ctx, tx); err != nil {
 			return ErrNotFound
 		}
-		err := tx.QueryRow(ctx, `INSERT INTO oauth_api_delegations(organization_id,client_id,source_id,source_scope,target_id,target_scopes,reviewed)
-   VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id::text`, keyOf[Organization](org), keyOf[OIDCApplication](input.ClientID),
-			keyOf[APIResource](input.SourceID), input.SourceScope, keyOf[APIResource](input.TargetID), input.TargetScopes, d.reviewed).Scan(&d.ID)
+		id, err := newResourceKey[APIDelegation]()
 		if err != nil {
 			return err
 		}
+		_, err = tx.Exec(ctx, `INSERT INTO oauth_api_delegations(id,organization_id,client_id,source_id,source_scope,target_id,target_scopes,reviewed)
+   VALUES($8,$1,$2,$3,$4,$5,$6,$7)`, keyOf[Organization](org), keyOf[OIDCApplication](input.ClientID),
+			keyOf[APIResource](input.SourceID), input.SourceScope, keyOf[APIResource](input.TargetID), input.TargetScopes, d.reviewed, id)
+		if err != nil {
+			return err
+		}
+		d.ID = id.String()
 		return d.record(ctx, tx, p, org, "propose")
 	})
 	if err != nil {
@@ -210,7 +215,7 @@ func (service *ManagementService) DecideDelegation(ctx context.Context, p Princi
 			}
 		}
 		_, err = tx.Exec(ctx, `UPDATE oauth_api_delegations SET revision=revision+1,withdrawn=$2,secret_sha256=NULLIF($3,''),
-   approved_by=$4 WHERE id=$1::text::uuid`, id, d.Withdrawn, d.hash, ParseKeys[Organization](d.ApprovedBy))
+   approved_by=$4 WHERE id=$1`, ParseKey[APIDelegation](id), d.Withdrawn, d.hash, ParseKeys[Organization](d.ApprovedBy))
 		if err != nil {
 			return err
 		}

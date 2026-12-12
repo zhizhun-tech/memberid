@@ -4,7 +4,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"math/big"
 	"strings"
 	"time"
@@ -42,14 +41,6 @@ func NewID(kind Kind) (string, error) {
 
 func validProviderID(id string) bool {
 	return keyOf[Provider](id).Valid()
-}
-
-func newProviderID() (string, error) {
-	v, err := newResourceUUID()
-	if err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("%x-%x-%x-%x-%x", v[:4], v[4:6], v[6:8], v[8:10], v[10:]), nil
 }
 
 func newResourceUUID() (ResourceUUID, error) {

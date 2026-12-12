@@ -33,6 +33,8 @@ func recoveryData(version int) string {
 		"'app_00jsckx0jw4bb31md670kvqht69'", "resource_uuid('app_00jsckx0jw4bb31md670kvqht69','app')",
 		"'app_00jsckx0jw4bb31md670kvqht67'", "resource_uuid('app_00jsckx0jw4bb31md670kvqht67','app')",
 		"-id','',", "-id',NULL,",
+		"bindings(member_id,", "bindings(id,member_id,",
+		"SELECT m.id,m.organization_id,f.id,f.type", "SELECT uuidv7(),m.id,m.organization_id,f.id,f.type",
 		"type,namespace", "type,organization_id",
 		"'fixture',organization_id,id,", "'fixture',resource_id(organization_id,'org'),resource_id(id,'mbr'),",
 	).Replace(recoveryFixture)

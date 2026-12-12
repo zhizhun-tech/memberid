@@ -365,7 +365,7 @@ func TestConsoleMemberSearchAcrossPagesAndWithinOrganization(t *testing.T) {
 
 	// Choose the search target from the second page so its position is deterministic.
 	for range 50 {
-		if _, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, "", "Other member"); err != nil {
+		if _, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, "Other member"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -413,7 +413,7 @@ func TestConsoleMemberSearchAcrossPagesAndWithinOrganization(t *testing.T) {
 
 func TestConsoleAllOrganizationMembers(t *testing.T) {
 	f := newFixture(t)
-	operator, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.store.SystemOrganizationID(), "", "Platform operator")
+	operator, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.store.SystemOrganizationID(), "Platform operator")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,7 +434,7 @@ func TestConsoleAllOrganizationMembers(t *testing.T) {
 	consoleLogin(t, f, server, operator.ID)
 
 	for range 50 {
-		if _, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.otherMember.OrganizationID, "", "Directory fixture"); err != nil {
+		if _, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.otherMember.OrganizationID, "Directory fixture"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -497,7 +497,7 @@ func TestConsoleAllOrganizationMembers(t *testing.T) {
 
 func TestConsolePlatformLoginAndPersonalAudit(t *testing.T) {
 	f := newFixture(t)
-	m, e := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.store.SystemOrganizationID(), "", "Platform operator")
+	m, e := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.store.SystemOrganizationID(), "Platform operator")
 	if e != nil {
 		t.Fatal(e)
 	}

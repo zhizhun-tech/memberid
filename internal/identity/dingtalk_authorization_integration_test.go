@@ -18,7 +18,7 @@ func TestDingTalkAuthorizationEvidenceAndPhoneEligibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	member, err := store.CreateMember(t.Context(), OperatorPrincipal(), organization.ID, "", "Example member")
+	member, err := store.CreateMember(t.Context(), OperatorPrincipal(), organization.ID, "Example member")
 	if err != nil {
 		t.Fatal(err)
 	}

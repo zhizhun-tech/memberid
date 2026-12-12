@@ -119,7 +119,7 @@ func TestProviderStatusPreservesLastAdministrator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	member, err := s.CreateMember(t.Context(), OperatorPrincipal(), org.ID, "", "Provider administrator")
+	member, err := s.CreateMember(t.Context(), OperatorPrincipal(), org.ID, "Provider administrator")
 	if err != nil {
 		t.Fatal(err)
 	}

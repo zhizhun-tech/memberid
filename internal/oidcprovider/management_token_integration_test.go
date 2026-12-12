@@ -18,7 +18,7 @@ import (
 func TestMemberManagementAPI(t *testing.T) {
 	f := newFixture(t)
 	ctx, operator := t.Context(), identity.OperatorPrincipal()
-	platform, err := f.store.CreateMember(ctx, operator, f.store.SystemOrganizationID(), "", "Platform administrator")
+	platform, err := f.store.CreateMember(ctx, operator, f.store.SystemOrganizationID(), "Platform administrator")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestMemberManagementAPI(t *testing.T) {
 	call("POST", enroll, local, enrollment, 403)
 	call("GET", orgs+"/"+org+"/enrollment", local, "", 403)
 	// Retain another eligible administrator while removing this Member's role.
-	backup, err := f.store.CreateMember(ctx, operator, f.member.OrganizationID, "", "Backup administrator")
+	backup, err := f.store.CreateMember(ctx, operator, f.member.OrganizationID, "Backup administrator")
 	if err != nil {
 		t.Fatal(err)
 	}

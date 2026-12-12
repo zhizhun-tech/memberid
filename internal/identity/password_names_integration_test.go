@@ -14,7 +14,7 @@ func TestPasswordUsernameCaseSharesReservationAndAttemptLimit(t *testing.T) {
 	ctx := t.Context()
 	op := OperatorPrincipal()
 	org, first := organizationAndMember(t, store)
-	second, err := store.CreateMember(ctx, op, org.ID, "", "Second member")
+	second, err := store.CreateMember(ctx, op, org.ID, "Second member")
 	if err != nil {
 		t.Fatal(err)
 	}

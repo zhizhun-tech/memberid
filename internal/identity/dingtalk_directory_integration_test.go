@@ -79,7 +79,7 @@ func TestDirectoryDistinguishesOutageFromContradiction(t *testing.T) {
 
 func TestDirectoryPhoneWithoutVerifiedExternalIdentity(t *testing.T) {
 	store, apps, organization, _ := applicationFixture(t)
-	member, err := store.CreateMember(t.Context(), OperatorPrincipal(), organization.ID, "", "Example Member")
+	member, err := store.CreateMember(t.Context(), OperatorPrincipal(), organization.ID, "Example Member")
 	if err != nil {
 		t.Fatal(err)
 	}

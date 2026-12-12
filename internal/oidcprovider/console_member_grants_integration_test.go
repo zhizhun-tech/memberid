@@ -60,7 +60,7 @@ func TestConsoleMemberGrantsAreScopedMetadata(t *testing.T) {
 	consoleJSON(t, f, server, "GET", base+"?limit=101", "", "", 400)
 	consoleJSON(t, f, server, "GET", "/api/organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/grants", "", "", 403)
 	consoleJSON(t, f, server, "GET", "/api/organizations/"+f.member.OrganizationID+"/members/"+f.otherMember.ID+"/grants", "", "", 404)
-	empty, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, "", "No grants")
+	empty, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, "No grants")
 	if err != nil {
 		t.Fatal(err)
 	}

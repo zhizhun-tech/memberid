@@ -112,7 +112,7 @@ func TestManageOIDCApplicationWithoutRestart(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
 	operator := identity.OperatorPrincipal()
-	admin, err := f.store.CreateMember(ctx, operator, f.store.SystemOrganizationID(), "", "Platform operator")
+	admin, err := f.store.CreateMember(ctx, operator, f.store.SystemOrganizationID(), "Platform operator")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +348,7 @@ func TestOIDCApplicationPolicyManagement(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
 	operator := identity.OperatorPrincipal()
-	admin, err := f.store.CreateMember(ctx, operator, f.store.SystemOrganizationID(), "", "Policy administrator")
+	admin, err := f.store.CreateMember(ctx, operator, f.store.SystemOrganizationID(), "Policy administrator")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -370,7 +370,7 @@ func TestFeishuDepartureDuringFinalIssuance(t *testing.T) {
 func TestFeishuMembershipBoundedRetriesVisitEveryAdmittedIdentity(t *testing.T) {
 	f, provider, id := admittedFeishuFixture(t)
 	for range identity.FeishuMembershipBatchSize + 1 {
-		member, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, "", "Synthetic admitted employee")
+		member, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, "Synthetic admitted employee")
 		if err != nil {
 			t.Fatal(err)
 		}

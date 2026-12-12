@@ -36,7 +36,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(store.Close)
 	ctx := t.Context()
 	op := identity.OperatorPrincipal()
-	member, err := store.CreateMember(ctx, op, store.SystemOrganizationID(), "", "Integration administrator")
+	member, err := store.CreateMember(ctx, op, store.SystemOrganizationID(), "Integration administrator")
 	if err != nil {
 		t.Fatal(err)
 	}

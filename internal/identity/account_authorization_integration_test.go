@@ -15,7 +15,7 @@ func TestAccountAuthorityResolvesSessionAndSelectedBinding(t *testing.T) {
 	s := testStore(t)
 	org, member := organizationAndMember(t, s)
 	otherOrg, other := organizationAndMember(t, s)
-	systemMember, err := s.CreateMember(t.Context(), OperatorPrincipal(), s.SystemOrganizationID(), "", "System account Member")
+	systemMember, err := s.CreateMember(t.Context(), OperatorPrincipal(), s.SystemOrganizationID(), "System account Member")
 	if err != nil {
 		t.Fatal(err)
 	}

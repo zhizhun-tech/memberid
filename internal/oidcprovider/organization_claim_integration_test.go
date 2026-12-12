@@ -15,12 +15,12 @@ import (
 func TestMemberTokenOrganization(t *testing.T) {
 	f := newFixture(t)
 	ctx, op := t.Context(), identity.OperatorPrincipal()
-	owner, err := f.store.CreateOrganization(ctx, op, "", "Application owner")
+	owner, err := f.store.CreateOrganization(ctx, op, "Application owner")
 	if err != nil {
 		t.Fatal(err)
 	}
 	b, c := f.member, f.otherMember // Two Members of the same person, bound to the same phone.
-	another, err := f.store.CreateMember(ctx, op, b.OrganizationID, "", "Second employee")
+	another, err := f.store.CreateMember(ctx, op, b.OrganizationID, "Second employee")
 	if err != nil {
 		t.Fatal(err)
 	}

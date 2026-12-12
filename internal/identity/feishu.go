@@ -99,11 +99,11 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 	} else if input.ExpectedRevision != 0 || input.ClientSecret == "" {
 		return Provider{}, ErrInvalid
 	} else {
-		providerID, err := newProviderID()
+		providerID, err := newResourceKey[Provider]()
 		if err != nil {
 			return Provider{}, err
 		}
-		current.Provider = Provider{ID: providerID, Type: "feishu", TenantID: input.TenantID, ClientID: input.ClientID}
+		current.Provider = Provider{ID: providerID.String(), Type: "feishu", TenantID: input.TenantID, ClientID: input.ClientID}
 	}
 
 	candidate := current
@@ -403,8 +403,12 @@ func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof Feis
 				return MemberAdmission{}, storageError(err)
 			}
 		}
-		binding, err = readBinding(tx.QueryRow(ctx, `INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type,provider_id)
- VALUES($1,$2,$3,'feishu',$4) RETURNING `+bindingColumns, keyOf[Member](id), keyOf[Organization](org.ID), keyOf[Factor](factor.ID), app.ID))
+		bindingID, err := newResourceKey[Binding]()
+		if err != nil {
+			return MemberAdmission{}, err
+		}
+		binding, err = readBinding(tx.QueryRow(ctx, `INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type,provider_id)
+ VALUES($5,$1,$2,$3,'feishu',$4) RETURNING `+bindingColumns, keyOf[Member](id), keyOf[Organization](org.ID), keyOf[Factor](factor.ID), app.ID, bindingID))
 		if err != nil {
 			return MemberAdmission{}, storageError(err)
 		}

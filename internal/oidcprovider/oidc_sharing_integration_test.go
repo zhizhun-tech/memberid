@@ -95,11 +95,11 @@ func TestOIDCSharingWithdrawal(t *testing.T) {
 	f := newFixture(t)
 	ctx, operator := t.Context(), identity.OperatorPrincipal()
 	owner, b := f.member, f.otherMember
-	org, err := f.store.CreateOrganization(ctx, operator, "", "Third team")
+	org, err := f.store.CreateOrganization(ctx, operator, "Third team")
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := f.store.CreateMember(ctx, operator, org.ID, "", "Third administrator")
+	c, err := f.store.CreateMember(ctx, operator, org.ID, "Third administrator")
 	if err != nil {
 		t.Fatal(err)
 	}

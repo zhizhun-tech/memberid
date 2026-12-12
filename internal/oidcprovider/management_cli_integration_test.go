@@ -25,7 +25,7 @@ func TestManagementCLIAndConsole(t *testing.T) {
 	if err := f.store.SetAdministrator(ctx, op, f.member.OrganizationID, f.member.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	backup, err := f.store.CreateMember(ctx, op, f.member.OrganizationID, "", "Second administrator")
+	backup, err := f.store.CreateMember(ctx, op, f.member.OrganizationID, "Second administrator")
 	if err != nil {
 		t.Fatal(err)
 	}

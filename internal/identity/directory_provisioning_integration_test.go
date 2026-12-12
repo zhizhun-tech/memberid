@@ -247,7 +247,7 @@ func TestDirectoryProvisioningGuardScopeAndExpiry(t *testing.T) {
 	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM dingtalk_provisioning_guards").Scan(&n); err != nil || n != 0 {
 		t.Fatal("ordinary events retained employee data", n, err)
 	}
-	other, err := store.CreateOrganization(ctx, OperatorPrincipal(), "", "Other organization")
+	other, err := store.CreateOrganization(ctx, OperatorPrincipal(), "Other organization")
 	if err != nil {
 		t.Fatal(err)
 	}

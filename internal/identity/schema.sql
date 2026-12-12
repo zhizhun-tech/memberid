@@ -78,7 +78,7 @@ CREATE TABLE authentication_factors (
 
 CREATE TABLE member_auth_factor_bindings (
     source_deleted boolean NOT NULL DEFAULT false CONSTRAINT binding_deleted_source_check CHECK (NOT source_deleted OR (factor_type IN ('dingtalk','feishu') AND status='revoked')),
-    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    id uuid PRIMARY KEY,
     member_id uuid NOT NULL,
     organization_id uuid NOT NULL,
     authentication_factor_id uuid NOT NULL,
@@ -234,7 +234,7 @@ CREATE TABLE oidc_clients (
 );
 
 CREATE TABLE oauth_api_delegations (
-    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    id uuid PRIMARY KEY,
     organization_id uuid NOT NULL REFERENCES organizations(id),
     client_id uuid NOT NULL REFERENCES oidc_clients(client_id),
     source_id uuid NOT NULL REFERENCES oauth_api_resources(id),

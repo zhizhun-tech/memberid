@@ -209,8 +209,7 @@ func TestDirectoryEventsFenceInFlightChecksAndAdmissions(t *testing.T) {
 
 func TestDirectoryEventsDoNotProvisionOrCrossBindings(t *testing.T) {
 	store, apps, directory, verifier, app, member := reconciliationFixture(t)
-	secondID, _ := NewID(OrganizationKind)
-	second, err := store.CreateOrganization(t.Context(), OperatorPrincipal(), secondID, "Another organization")
+	second, err := store.CreateOrganization(t.Context(), OperatorPrincipal(), "Another organization")
 	if err != nil {
 		t.Fatal(err)
 	}

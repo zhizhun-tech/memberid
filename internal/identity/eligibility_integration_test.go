@@ -33,7 +33,7 @@ func TestEligibleMemberIDsBoundedOrganizationSelection(t *testing.T) {
 	if _, err := store.BindFactor(t.Context(), OperatorPrincipal(), second.ID, other.ID, factor.ID); err != nil {
 		t.Fatal(err)
 	}
-	unbound, err := store.CreateMember(t.Context(), OperatorPrincipal(), first.ID, "", "Unbound Member")
+	unbound, err := store.CreateMember(t.Context(), OperatorPrincipal(), first.ID, "Unbound Member")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestMemberEligibilityUsesAnyBindingWithoutAuthenticatingOne(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			member, err := store.CreateMember(t.Context(), OperatorPrincipal(), organization.ID, "", "Example Member")
+			member, err := store.CreateMember(t.Context(), OperatorPrincipal(), organization.ID, "Example Member")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -186,7 +186,7 @@ func TestMemberEligibilityUsesAnyBindingWithoutAuthenticatingOne(t *testing.T) {
 func TestMemberEligibilityObservesOneStatementSnapshot(t *testing.T) {
 	store := testStore(t)
 	organization, first := organizationAndMember(t, store)
-	second, err := store.CreateMember(t.Context(), OperatorPrincipal(), organization.ID, "", "Second Member")
+	second, err := store.CreateMember(t.Context(), OperatorPrincipal(), organization.ID, "Second Member")
 	if err != nil {
 		t.Fatal(err)
 	}
