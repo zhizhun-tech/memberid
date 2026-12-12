@@ -49,6 +49,8 @@ const (
 	authenticationEventResource              managementResource = authenticationEventsResource + "/{eventId}"
 	organizationAuthenticationEventsResource managementResource = organizationResource + "/authenticationEvents"
 	organizationAuthenticationEventResource  managementResource = organizationAuthenticationEventsResource + "/{eventId}"
+	apiResourceCollection                    managementResource = organizationResource + "/apiResources"
+	apiResource                              managementResource = apiResourceCollection + "/{resourceId}"
 	organizationOIDCClientsResource          managementResource = organizationResource + "/oidcApplications"
 	organizationOIDCClientResource           managementResource = organizationOIDCClientsResource + "/{clientId}"
 	oidcClientsResource                      managementResource = "oidcApplications"
@@ -86,6 +88,8 @@ var managementOperations = map[managementResource][]string{
 	authenticationEventResource:              {actionGet},
 	organizationAuthenticationEventsResource: {actionList},
 	organizationAuthenticationEventResource:  {actionGet},
+	apiResourceCollection:                    {actionCreate, actionList},
+	apiResource:                              {actionGet, actionUpdate, actionStatusUpdate},
 	organizationOIDCClientsResource:          {actionList, actionCreate, actionSignInPolicyUpdate},
 	organizationOIDCClientResource:           {actionUpdate, actionStatusUpdate, "credential.rotate", "enablement.update", actionSignInPolicyUpdate},
 	oidcClientsResource:                      {actionCreate, actionList},
@@ -177,6 +181,8 @@ func validManagementPart(template, value string) bool {
 		return validText(value, 128)
 	case "{serviceProviderId}":
 		return validSAMLServiceProviderID(value)
+	case "{resourceId}":
+		return ValidID(value, APIResourceKind)
 	case "{clientId}":
 		return validOIDCClientID(value)
 	default:

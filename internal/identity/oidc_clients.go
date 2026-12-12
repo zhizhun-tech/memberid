@@ -243,6 +243,9 @@ func (store *Store) createOIDCClient(ctx context.Context, principal Principal, r
 		if err := requireOIDCOrganization(ctx, tx, registration.Client.OrganizationID); err != nil {
 			return err
 		}
+		if err := reserveEvidenceAudience(ctx, tx, registration.Client.EvidenceAudience); err != nil {
+			return err
+		}
 		if err := insertOIDCClient(ctx, tx, registration); err != nil {
 			return err
 		}
@@ -389,6 +392,11 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 		revoke, err := change(&registration)
 		if err != nil {
 			return err
+		}
+		if previous.EvidenceAudience != registration.Client.EvidenceAudience {
+			if err := reserveEvidenceAudience(ctx, tx, registration.Client.EvidenceAudience); err != nil {
+				return err
+			}
 		}
 		if previous.Audience == OIDCEnrollable && !registration.Published {
 			if err := withdrawExternalOrganizations(ctx, tx, id, registration.OwnerOrganizationID); err != nil {

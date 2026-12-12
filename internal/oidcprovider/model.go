@@ -112,7 +112,7 @@ func (c client) accessAudiences(issuer string, scopes []string) ([]string, error
 	if c.registration.ManagementAccess && slices.Contains(scopes, identity.ManagementScope) {
 		return nil, oidc.ErrInvalidTarget().WithDescription("Request the management API resource explicitly")
 	}
-	userinfo := issuer + "/oauth/userinfo"
+	userinfo := issuer + identity.UserInfoPath
 	withEvidence := c.registration.EvidenceScope != "" && slices.Contains(scopes, c.registration.EvidenceScope)
 	if slices.Contains(scopes, organizationReadScope) {
 		if withEvidence {

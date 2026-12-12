@@ -28,7 +28,7 @@ func (c client) resourceScope(issuer, target string) string {
 		if c.registration.SubjectKind == "member" {
 			return organizationReadScope
 		}
-	case "", issuer + "/oauth/userinfo":
+	case "", issuer + identity.UserInfoPath:
 		return ""
 	case c.registration.EvidenceAudience:
 		return c.registration.EvidenceScope

@@ -9,6 +9,7 @@ import (
 )
 
 func TestManagementOperationMatrix(t *testing.T) {
+	resourceID, _ := NewID(APIResourceKind)
 	factorID, _ := NewID(FactorKind)
 	organizationID, _ := NewID(OrganizationKind)
 	foreignOrganizationID, _ := NewID(OrganizationKind)
@@ -26,6 +27,8 @@ func TestManagementOperationMatrix(t *testing.T) {
 			target                 string
 			supported, admin, self []string
 		}{
+			{apiResourceCollection, []string{targetOrganization}, base + "/apiResources", []string{"create", "list"}, []string{"create", "list"}, nil},
+			{apiResource, []string{targetOrganization, resourceID}, base + "/apiResources/" + resourceID, []string{"get", "update", "status.update"}, []string{"get", "update", "status.update"}, nil},
 			{organizationOIDCClientsResource, []string{targetOrganization}, base + "/oidcApplications", []string{"list", "create", "signInPolicy.update"}, []string{"list", "create", "signInPolicy.update"}, nil},
 			{organizationOIDCClientResource, []string{targetOrganization, "example-client"}, base + "/oidcApplications/example-client", []string{"update", "status.update", "credential.rotate", "enablement.update", "signInPolicy.update"}, []string{"update", "status.update", "credential.rotate", "enablement.update", "signInPolicy.update"}, nil},
 			{oidcClientsResource, nil, "oidcApplications", []string{"create", "list"}, nil, nil},

@@ -17,6 +17,41 @@ The console authenticates the same operations using its server-side session and 
 
 The self-contained [OpenAPI contract](management.openapi.json) describes the versioned `/v1` request and response schemas. API JSON uses exact lowerCamelCase field names. Unknown, repeated, incorrectly cased, or null request fields are rejected; each request must contain one JSON object of at most 32 KiB with `Content-Type: application/json`.
 
+## OAuth API resources
+
+In **应用接入 → API 资源**, select the owning organization and register the API. Open its name to inspect its ID, URI and copyable permission names, edit its details or change its status. The same operations are available on the private management listener. Use the management access token described above or an authorized application identity. Organization administrators can act only for their own organization. Platform administrators select the organization explicitly. The console uses its normal session and CSRF checks.
+
+The collection is `/api/organizations/{organizationId}/api-resources`. All successful operations return HTTP 200.
+
+| Request | Contract |
+| --- | --- |
+| GET collection | Returns `{"items":[...]}` for this owner, including disabled resources. |
+| POST collection | Send the JSON below. Returns the enabled registration with generated `id`, `ownerOrganizationId`, `enabled` and `revision` (initially 1) alongside the input fields. |
+| GET collection`/{resourceId}` | Returns the same representation. |
+| PATCH collection`/{resourceId}` | Send `expectedRevision` and replace both `displayName` and the entire `scopes` list. Omitted scopes are removed. |
+| PATCH collection`/{resourceId}` | For status alone, send `{"expectedRevision":1,"enabled":false}` or use `true` to enable. |
+
+```json
+{
+  "displayName": "Reports",
+  "resourceUri": "https://api.example.test/reports",
+  "scopes": [
+    {"name": "read", "description": "Read reports"},
+    {"name": "publish", "description": "Publish reports"}
+  ]
+}
+```
+
+An API has a display name of 1–128 characters and 1–64 permissions with nonblank descriptions of up to 256 characters. Use distinct local names matching `[a-z][a-z0-9._-]{0,63}`. The names `openid`, `profile`, `email`, `address`, `phone`, `offline_access`, `organization.read`, `memberid` and every `memberid.` name are reserved. See [qualified scope names](oidc.md#registered-api-identifiers).
+
+MemberID accepts a restricted [RFC 8707 resource identifier](https://www.rfc-editor.org/rfc/rfc8707.html#section-2). Use an absolute ASCII HTTPS URI starting with `https://`, at most 2048 bytes, with a host and no user information, wildcard, query or fragment. The issuer, UserInfo, current-organization and management audiences are reserved. Comparison is exact, including case, escapes and trailing slashes. MemberID never fetches the URI or verifies control of a domain. Review the owner and destination independently.
+
+The owner, ID and URI are permanent. To change the audience, disable the old registration and register another one. There is no delete or transfer operation. Even disabled registrations keep their URI. Evidence audiences and API URIs exclude one another in both directions. Existing evidence clients can continue sharing an evidence audience. Upgrade reserves known evidence URIs from registrations and management history.
+
+Each successful mutation records an audit event. PATCH returns the resulting resource with an incremented revision. Invalid definitions return 400, an unauthorized organization returns 403, a resource absent from the authorized owner returns 404, and a stale revision or reserved registration returns 409. Inspect current state before retrying.
+
+Registration creates no approvals or grants and changes no existing login or evidence grants. The approval boundary is the specific resource ID and revision. Removing or restoring a permission, editing details or disabling and enabling a resource creates a new revision. Prior decisions cannot authorize that revision. A different audience requires entirely new approval. Offline verification alone cannot observe withdrawal before token expiry. Business roles, record ownership and access decisions remain with the API.
+
 ## Unattended application access
 
 1. Register an ordinary confidential OIDC application with `clientCredentials: true`, or enable **启用客户端凭据授权（Client Credentials）** in its OIDC registration. An operator can also use `memberid client add --directory INSTALLATION --client-credentials --owner-organization ORG_ID --name WORKER`. A backend-only application can omit redirect URIs. An application supporting both flows retains its registered login callbacks. Use `audience: "enrollable"` to make the registration available to other organizations.

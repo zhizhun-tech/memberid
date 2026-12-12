@@ -22,6 +22,7 @@ func TestConsolePageRequests(t *testing.T) {
 	})
 	for _, path := range []string{
 		"/", "/organizations", "/members?q=Alice&status=active", "/providers", "/events?before=42",
+		"/api-resources", "/organizations/org_example/api-resources",
 		"/oidc-applications", "/organizations/org_example/oidc-applications",
 		"/organizations/org_example", "/organizations/org_example/members?after=mbr_cursor",
 		"/organizations/org_example/members/mbr_example", "/organizations/org_example/providers",

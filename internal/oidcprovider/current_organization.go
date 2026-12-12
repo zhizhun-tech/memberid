@@ -6,11 +6,12 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"github.com/zitadel/oidc/v3/pkg/op"
 )
 
-const currentOrganizationPath = "/api/me/organization"
+const currentOrganizationPath = identity.CurrentOrganizationPath
 const organizationReadScope = "organization.read"
 
 type organizationAccessClaims struct {

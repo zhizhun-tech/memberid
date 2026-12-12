@@ -2,6 +2,7 @@ export type View =
   | "organization"
   | "members"
   | "providers"
+  | "api-resources"
   | "oidc-applications"
   | "saml-service-providers"
   | "events"
@@ -67,7 +68,7 @@ export function parseRoute(location: string) {
       query,
     }
   const match =
-    /^(?:\/(organizations|members|providers|oidc-applications|saml-service-providers|events|authentication-events)|\/organizations\/([A-Za-z0-9_-]+)(?:\/(members|providers|oidc-applications|saml-service-providers|events|authentication-events)(?:\/([A-Za-z0-9_-]+))?)?)$/.exec(
+    /^(?:\/(organizations|members|providers|api-resources|oidc-applications|saml-service-providers|events|authentication-events)|\/organizations\/([A-Za-z0-9_-]+)(?:\/(members|providers|api-resources|oidc-applications|saml-service-providers|events|authentication-events)(?:\/([A-Za-z0-9_-]+))?)?)$/.exec(
       path
     )
   if (!match || (match[4] && match[3] !== "members")) return null

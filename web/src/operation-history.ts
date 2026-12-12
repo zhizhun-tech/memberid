@@ -169,6 +169,21 @@ export function describeEvent(event: ManagementEvent) {
     case "oidc.application.enablement.update":
       label = changes.enabled ? "本组织启用应用" : "本组织停止使用应用"
       break
+    case "oauth.resource.create":
+    case "oauth.resource.update":
+    case "oauth.resource.status.update":
+      label = action.endsWith(".create")
+        ? "登记 API 资源"
+        : action.endsWith(".status.update")
+          ? changes.enabled
+            ? "启用 API 资源"
+            : "停用 API 资源"
+          : "编辑 API 资源"
+      if (typeof changes.resourceUri === "string")
+        differences.push(changes.resourceUri)
+      if (Array.isArray(changes.scopes))
+        differences.push(changes.scopes.map((scope) => scope.name).join("、"))
+      break
     case "oidc.application.create":
       label = "添加 OIDC 应用"
       break
@@ -326,35 +341,38 @@ export function describeEvent(event: ManagementEvent) {
             : snapshot.actorName || "姓名未记录",
     organizationName: snapshot.organizationName || "组织名称未记录",
     targetName: snapshot.targetName || recordedName || "名称未记录",
-    targetURL: oidc
-      ? routeURL({
-          view: "oidc-applications",
-          org: event.organizationId,
-          used:
-            action === "oidc.application.enablement.update" ||
-            action === "oidc.application.signInPolicy.update",
-        })
-      : saml
+    targetURL: action.startsWith("oauth.resource.")
+      ? routeURL({ view: "api-resources", org: event.organizationId })
+      : oidc
         ? routeURL({
+            view: "oidc-applications",
             org: event.organizationId,
-            view: "saml-service-providers",
-            ...(action === "saml.serviceProvider.enablement.update"
-              ? { join: name(changes.id) }
-              : { serviceProvider: name(changes.id) }),
+            used:
+              action === "oidc.application.enablement.update" ||
+              action === "oidc.application.signInPolicy.update",
           })
-        : provider
-          ? providerId
-            ? routeURL({
-                org: event.organizationId,
-                view: "providers",
-                provider: action === "provider.delete" ? undefined : providerId,
-              })
-            : undefined
-          : routeURL({
+        : saml
+          ? routeURL({
               org: event.organizationId,
-              view: event.memberId ? "members" : "organization",
-              member: event.memberId,
-            }),
+              view: "saml-service-providers",
+              ...(action === "saml.serviceProvider.enablement.update"
+                ? { join: name(changes.id) }
+                : { serviceProvider: name(changes.id) }),
+            })
+          : provider
+            ? providerId
+              ? routeURL({
+                  org: event.organizationId,
+                  view: "providers",
+                  provider:
+                    action === "provider.delete" ? undefined : providerId,
+                })
+              : undefined
+            : routeURL({
+                org: event.organizationId,
+                view: event.memberId ? "members" : "organization",
+                member: event.memberId,
+              }),
     providerId,
   }
 }

@@ -128,6 +128,14 @@ Protected Member clients registered with `--system --management-access` can requ
 
 Confidential registrations with explicit `clientCredentials` opt-in can request a [management access token for an organization-specific application identity](management-api.md#unattended-application-access). This grant requires an explicit assignment and issues no ID Token or Refresh Token.
 
+## Registered API identifiers
+
+An [API registration](management-api.md#oauth-api-resources) defines a recipient and its vocabulary independently of OAuth clients. The wire name of a permission is `{resourceId}/{localName}`. Two resources can each have a local `read` permission. Their full names differ because each starts with its own immutable ID. The slash also excludes collisions with identity, management and authentication evidence scopes. A local name alone never selects a registered API.
+
+The multi-resource convention pairs one exact `resource` parameter per destination with one space-separated `scope` parameter containing qualified names. Each prefix must identify one of the selected resources. A name from one API never grants the same local permission on another. Ordinary API permissions do not request login evidence or identity claims.
+
+This registry alone does not enable token issuance. Registered API targets without approved client access are rejected. The existing supported targets and UserInfo behavior are described below.
+
 ## Request access tokens for separate APIs
 
 A client can use [RFC 8707 resource indicators](https://www.rfc-editor.org/rfc/rfc8707.html#section-2.1) to obtain separately targeted access tokens with one authorization. MemberID supports the issuer's current-organization endpoint with `organization.read`, and the client's exact registered evidence audience with its configured evidence scope. Include the matching scope for each requested API. Use the existing OIDC flow without resource indicators for UserInfo, including `profile`, `email` and `phone`.
@@ -234,7 +242,7 @@ memberid serve --directory .local/memberid --listen 127.0.0.1:8080
 
 Member clients can authenticate with an [organization-scoped password](administration.md#organization-scoped-passwords) and receive `amr=["pwd"]`. The username belongs to the password credential; subject and profile claims retain their existing Member semantics. The password form is part of the browser authorization flow. Token requests continue to use the documented Authorization Code and Refresh Token grants.
 
-Phone, DingTalk, and Feishu can be enabled independently of password login. Omitting `--directory` starts health-only mode. Local signing and installation configuration is loaded at startup. Client policy and organization provider credentials use the current database registrations. The current schema is version 51. Startup refuses older schemas and preserves existing database contents.
+Phone, DingTalk, and Feishu can be enabled independently of password login. Omitting `--directory` starts health-only mode. Local signing and installation configuration is loaded at startup. Client policy and organization provider credentials use the current database registrations. The current schema is version 52. Startup refuses older schemas and preserves existing database contents.
 
 For the first Member, create its organization and Member through the operator CLI, then let the person verify their phone in an application login. Verification creates only the factor. An authorized operator can inspect that existing factor and explicitly bind it:
 

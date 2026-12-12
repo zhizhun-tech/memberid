@@ -1,7 +1,7 @@
 CREATE TABLE memberid_schema (
-    version integer PRIMARY KEY CHECK (version = 51)
+    version integer PRIMARY KEY CHECK (version = 52)
 );
-INSERT INTO memberid_schema(version) VALUES (51);
+INSERT INTO memberid_schema(version) VALUES (52);
 
 CREATE TABLE database_upgrades (
     to_version integer PRIMARY KEY,
@@ -188,6 +188,21 @@ CREATE TABLE authentication_requests (
     CHECK ((protocol='saml') = (saml_service_provider_id IS NOT NULL AND saml_request_id IS NOT NULL)),
     CHECK (protocol='oidc' OR code_hash IS NULL)
 );
+CREATE TABLE oauth_api_resources (
+    id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^api_[0-9bcdfghjkmnpqrstvwxz]{27}$'),
+    owner_organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
+    resource_uri text COLLATE "C" NOT NULL UNIQUE CHECK (octet_length(resource_uri) BETWEEN 1 AND 2048),
+    display_name text NOT NULL CHECK (char_length(display_name) BETWEEN 1 AND 128),
+    scopes jsonb NOT NULL CHECK (jsonb_typeof(scopes) = 'array' AND jsonb_array_length(scopes) BETWEEN 1 AND 64),
+    enabled boolean NOT NULL,
+    revision bigint NOT NULL CHECK (revision > 0)
+);
+CREATE INDEX oauth_api_resources_owner ON oauth_api_resources(owner_organization_id, id);
+
+CREATE TABLE oauth_evidence_audiences (
+    uri text COLLATE "C" PRIMARY KEY
+);
+
 CREATE TABLE oidc_clients (
     owner_blocked boolean NOT NULL DEFAULT false,
     owner_activation_id uuid,

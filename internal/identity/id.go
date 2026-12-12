@@ -18,6 +18,7 @@ const (
 	MemberKind              Kind = "mbr"
 	FactorKind              Kind = "af"
 	ApplicationKind         Kind = "app"
+	APIResourceKind         Kind = "api"
 	ApplicationIdentityKind Kind = "aid"
 	idAlphabet                   = "0123456789bcdfghjkmnpqrstvwxz"
 	idWidth                      = 27
@@ -71,7 +72,7 @@ func ValidID(id string, kind Kind) bool {
 }
 
 func knownKind(kind Kind) bool {
-	return kind == OrganizationKind || kind == MemberKind || kind == FactorKind || kind == ApplicationKind || kind == ApplicationIdentityKind
+	return kind == OrganizationKind || kind == MemberKind || kind == FactorKind || kind == ApplicationKind || kind == ApplicationIdentityKind || kind == APIResourceKind
 }
 
 // ValidUUID validates the canonical textual shape used by opaque binding and protocol identifiers.

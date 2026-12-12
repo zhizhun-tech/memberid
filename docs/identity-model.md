@@ -13,6 +13,7 @@ Treat each ID as an opaque, case-sensitive string. Store, compare, and return th
 | Organization | `org_` + 27 characters |
 | Member | `mbr_` + 27 characters |
 | Authentication factor | `af_` + 27 characters |
+| OAuth API resource | `api_` + 27 characters |
 
 Each suffix encodes a UUIDv7 using the alphabet `0123456789bcdfghjkmnpqrstvwxz`. Each installation generates its own system organization and bootstrap Member IDs. The permanent organization login name `system` resolves to the enabled system organization. The permanent password username `root` in that organization belongs exclusively to its bootstrap Member. Schema-only initialization reserves the name without provisioning a Member. Other organizations may use the same username. Management authority requires an explicit assignment. Use `memberid setup identities` to read the generated IDs. See [first-time setup](administration.md#first-time-setup) and the [legacy identity cutover](database-upgrades.md#system-organization-and-root-cutover).
 

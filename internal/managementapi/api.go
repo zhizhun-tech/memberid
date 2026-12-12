@@ -98,6 +98,7 @@ func Register(routes *http.ServeMux, service *identity.ManagementService, instal
 	s.registerSAMLRoutes()
 	s.registerSAMLIdentityProviderRoute(installation.Issuer)
 	s.registerOIDCApplicationRoutes(installation)
+	s.registerAPIResourceRoutes(installation.Issuer)
 }
 
 func (s *operations) organizations(w http.ResponseWriter, r *http.Request) {
