@@ -9,6 +9,28 @@ import (
 // RegisterOIDCSignInPolicies serves the same policy contract on the console and
 // installation management listeners, using each listener's authenticated principal.
 func RegisterOIDCSignInPolicies(routes *http.ServeMux, prefix string, service *identity.ManagementService, principal func(*http.Request) identity.Principal, result func(http.ResponseWriter, any, error)) {
+	for _, collection := range []string{"oidc-applications", "saml-service-providers"} {
+		path := prefix + "/organizations/{organizationId}/" + collection + "/{applicationId}/authentication-policy"
+		handle := func(w http.ResponseWriter, r *http.Request) {
+			var input *identity.AuthenticationPolicy
+			if r.Method == http.MethodPut {
+				var body struct {
+					Methods             []string `json:"methods"`
+					DingTalkProviderIDs []string `json:"dingTalkProviderIds"`
+					FeishuProviderIDs   []string `json:"feishuProviderIds"`
+					PublisherMethods    []string `json:"publisherMethods"`
+				}
+				if !DecodeRequest(w, r, &body) {
+					return
+				}
+				input = &identity.AuthenticationPolicy{Methods: body.Methods, DingTalkProviderIDs: body.DingTalkProviderIDs, FeishuProviderIDs: body.FeishuProviderIDs, PublisherMethods: body.PublisherMethods}
+			}
+			policy, err := service.ApplicationAuthentication(r.Context(), principal(r), collection == "saml-service-providers", r.PathValue("organizationId"), r.PathValue("applicationId"), input)
+			result(w, policy, err)
+		}
+		routes.HandleFunc("GET "+path, handle)
+		routes.HandleFunc("PUT "+path, handle)
+	}
 	defaultPath := prefix + "/organizations/{organizationId}/oidc-sign-in-policy"
 	appPath := prefix + "/organizations/{organizationId}/oidc-applications/{clientId}/sign-in-policy"
 	routes.HandleFunc("GET "+defaultPath, func(w http.ResponseWriter, r *http.Request) {

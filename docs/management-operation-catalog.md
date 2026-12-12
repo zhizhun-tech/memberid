@@ -380,3 +380,7 @@ The console Member detail's existing `M/bindings` list permission also covers re
 `GET /api/organizations/{organizationId}/members/{memberId}/grants` additionally registers `M/grants:list`, available to platform administrators and administrators of that Member's organization. It also requires `M:get`, verifies ownership and filters exact organization/Member subjects before pagination. This is a read-only projection, not admission to the operator grant-inspection or revocation interfaces; factor subjects and shared session identifiers are not exposed.
 
 Deleting a configured external identity source and reading its impact both require `delete` on the scoped provider item. The confirmation is checked against the current revision and impact in the mutation transaction. See the [console procedure](console.md#organization-identity-providers).
+
+## Application authentication policy
+
+The [authentication endpoints](management-api.md#application-authentication-methods) use the appropriate application collection's `list` permission for reads and the scoped item's `signInPolicy.update` plus provider list authority for writes. The transaction checks ownership or enrollment, restricts publisher edits to the owner and audits both versions.

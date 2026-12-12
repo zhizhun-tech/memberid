@@ -434,3 +434,7 @@ The login page permits form navigation to its own origin, the current registered
 An ordinary Member application admits its owner unless that organization blocks local use. Other organizations must first enroll an enrollable application. An enrolled app inherits the organization's external-app default (initially allow), unless an administrator explicitly allows or blocks it. A global registration disable takes precedence over every local allowance.
 
 MemberID checks admission during login, authorization code exchange, refresh and UserInfo. Blocking a previously allowed app invalidates pending authorizations bound to that organization and revokes its grants for that app. Restoring eligibility requires fresh authorization. Other organizations keep their existing grants. APIs validating an issued JWT offline can continue accepting it until expiry. Relying applications manage their own sessions and permissions.
+
+## Authentication method restrictions
+
+Ordinary Member clients also enforce the [application authentication policy](management-api.md#application-authentication-methods). Existing clients allow every method by default. Only the factor actually used to authenticate can satisfy a restriction. A disallowed browser session requires a new eligible sign-in. Silent authorization cannot switch methods. Code issuance, redemption, refresh and online grant checks re-evaluate the current policy. Other applications keep their own policies. Previously issued tokens validated offline remain subject to their normal expiry.

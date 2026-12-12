@@ -157,6 +157,10 @@ export function describeEvent(event: ManagementEvent) {
           : undefined
       )
       break
+    case "saml.serviceProvider.authentication.update":
+    case "oidc.application.authentication.update":
+      label = "修改应用登录方式"
+      break
     case "oidc.application.signInPolicy.update":
       label = "修改本组织应用登录策略"
       field("policy", label, (value) =>
@@ -398,13 +402,15 @@ export function describeEvent(event: ManagementEvent) {
               org: event.organizationId,
               used:
                 action === "oidc.application.enablement.update" ||
-                action === "oidc.application.signInPolicy.update",
+                action === "oidc.application.signInPolicy.update" ||
+                action === "oidc.application.authentication.update",
             })
           : saml
             ? routeURL({
                 org: event.organizationId,
                 view: "saml-service-providers",
-                ...(action === "saml.serviceProvider.enablement.update"
+                ...(action === "saml.serviceProvider.enablement.update" ||
+                action === "saml.serviceProvider.authentication.update"
                   ? { join: name(changes.id) }
                   : { serviceProvider: name(changes.id) }),
               })

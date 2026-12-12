@@ -261,8 +261,8 @@ func (s *storage) eligible(ctx context.Context, database databaseReader, g *gran
 	} else if !registered.permitsAudiences(s.service.configuration.Issuer, g) {
 		return oidc.ErrInvalidGrant()
 	}
-	var factorType string
-	if err := database.QueryRow(ctx, "SELECT type FROM authentication_factors WHERE id=resource_uuid($1,'af') AND status='active'", g.FactorID).Scan(&factorType); err != nil {
+	var factorType, providerID string
+	if err := database.QueryRow(ctx, "SELECT type,coalesce(provider_id::text,'') FROM authentication_factors WHERE id=resource_uuid($1,'af') AND status='active'", g.FactorID).Scan(&factorType, &providerID); err != nil {
 		return grantEligibilityError(err)
 	}
 	if factorType != g.FactorType {
@@ -279,6 +279,15 @@ func (s *storage) eligible(ctx context.Context, database databaseReader, g *gran
 	}
 	if err := registered.checkActivation(ctx, database, g.OrganizationID, g.EnablementID); err != nil {
 		return grantEligibilityError(err)
+	}
+	if registered.localPolicy {
+		policy, err := identity.ApplicationAuthentication(ctx, database, false, g.OrganizationID, g.ClientID)
+		if err != nil {
+			return grantEligibilityError(err)
+		}
+		if !policy.Allows(factorType, providerID) {
+			return oidc.ErrInvalidGrant()
+		}
 	}
 	binding, err := identity.MemberEvidence(ctx, database, g.FactorID, g.MemberID, g.OrganizationID)
 	if err != nil {

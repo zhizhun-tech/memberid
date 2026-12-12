@@ -47,6 +47,9 @@ func (service *Service) startDingTalk(w http.ResponseWriter, r *http.Request, re
 		service.renderLogin(w, r, request, registered, "DingTalk is not available for that organization.")
 		return
 	}
+	if !service.allowLoginMethod(w, r, request, registered, "dingtalk", app.ProviderID) {
+		return
+	}
 	state := config.RandomSecret()
 	request.DingTalk = &dingTalkAttempt{StateHash: config.SecretHash(state), DingTalkLoginContext: app.LoginContext(), ExpiresAt: service.now().Add(5 * time.Minute)}
 	request.Fresh = true
@@ -114,6 +117,9 @@ func (service *Service) dingTalkCallback(w http.ResponseWriter, r *http.Request)
 		service.renderLogin(w, r, request, registered, "DingTalk login did not complete. Cancel verification to try again.")
 		return
 	}
+	if !service.allowLoginMethod(w, r, request, registered, "dingtalk", attempt.ProviderID) {
+		return
+	}
 	proof, err := service.dingtalk.Verify(r.Context(), attempt.DingTalkLoginContext, code)
 	if err != nil {
 		failure = err
@@ -132,7 +138,13 @@ func (service *Service) completeExternalLogin(w http.ResponseWriter, r *http.Req
 	var admitted identity.MemberAdmission
 	completed := *request
 	err := pgx.BeginFunc(r.Context(), service.store.Database(), func(tx pgx.Tx) error {
-		if err := service.validateLoginPolicy(r.Context(), tx, request); err != nil {
+		var factor identity.Factor
+		if request.DingTalk != nil {
+			factor.Type, factor.ProviderID = "dingtalk", request.DingTalk.ProviderID
+		} else if request.Feishu != nil {
+			factor.Type, factor.ProviderID = "feishu", request.Feishu.ProviderID
+		}
+		if err := service.validateLoginPolicy(r.Context(), tx, request, factor); err != nil {
 			return err
 		}
 		var revision int64

@@ -53,6 +53,9 @@ func (service *Service) passwordLogin(w http.ResponseWriter, r *http.Request, re
 			return
 		}
 	}
+	if !service.allowLoginMethod(w, r, request, registered, "password", "") {
+		return
+	}
 	if request.entry != nil {
 		if err := service.storage.insertLoginEntry(r.Context(), request); err != nil {
 			http.Error(w, "Login transaction expired", http.StatusBadRequest)

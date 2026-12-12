@@ -1886,6 +1886,138 @@
         }
       }
     },
+    "/v1/organizations/{organizationId}/oidc-applications/{clientId}/authentication-policy": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "organizationId",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OrganizationID"
+          }
+        },
+        {
+          "in": "path",
+          "name": "clientId",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getOIDCAuthenticationPolicy",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationPolicy"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "setOIDCAuthenticationPolicy",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationPolicy"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthenticationPolicy"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/organizations/{organizationId}/saml-service-providers/{serviceProviderId}/authentication-policy": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "organizationId",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OrganizationID"
+          }
+        },
+        {
+          "in": "path",
+          "name": "serviceProviderId",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getSAMLAuthenticationPolicy",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationPolicy"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "setSAMLAuthenticationPolicy",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationPolicy"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AuthenticationPolicy"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/organizations/{organizationId}/oidc-applications/{clientId}/sign-in-policy": {
       "parameters": [
         {
@@ -3014,6 +3146,62 @@
         "properties": {
           "allowEnrolledExternal": {
             "type": "boolean"
+          }
+        }
+      },
+      "AuthenticationPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "methods",
+          "publisherMethods"
+        ],
+        "properties": {
+          "methods": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "password",
+                "phone",
+                "dingtalk",
+                "feishu"
+              ]
+            }
+          },
+          "publisherMethods": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "password",
+                "phone",
+                "dingtalk",
+                "feishu"
+              ]
+            }
+          },
+          "dingTalkProviderIds": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "feishuProviderIds": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },

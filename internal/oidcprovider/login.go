@@ -56,6 +56,10 @@ func (service *Service) loadSession(r *http.Request, request *authorizationReque
 		}
 	}
 	organizationID := loginOrganizationID(request, registered)
+	policy, err := registered.authentication(r.Context(), service.store.Database(), request, organizationID)
+	if err != nil || policy != nil && !policy.Allows(factor.Type, factor.ProviderID) {
+		return false
+	}
 	switch factor.Type {
 	case "dingtalk":
 		if service.dingtalk == nil {
@@ -102,12 +106,22 @@ func (service *Service) members(r *http.Request, request *authorizationRequest, 
 	for _, member := range members {
 		if (organizationID == "" || member.OrganizationID == organizationID) &&
 			(request.SAML != nil || !identity.ValidID(request.Input.LoginHint, identity.MemberKind) || member.ID == request.Input.LoginHint) {
-			if request.SAML != nil && organizationID == "" && client.activation != nil {
+			if organizationID == "" && client.activation != nil {
 				if _, err := client.activation(r.Context(), member.OrganizationID); errors.Is(err, identity.ErrIneligible) {
 					continue
 				} else if err != nil {
 					return nil, err
 				}
+			}
+			policy, err := client.authentication(r.Context(), service.store.Database(), request, member.OrganizationID)
+			if errors.Is(err, identity.ErrIneligible) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			if policy != nil && !policy.Allows(request.Verification.Factor.Type, request.Verification.Factor.ProviderID) {
+				continue
 			}
 			filtered = append(filtered, member)
 		}
@@ -381,6 +395,9 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 		}
 		if registered.registration.SubjectKind == "member" && loginOrganizationID(request, registered) == "" && action != "choose-organization" && action != "cancel" && action != "password" {
 			http.Error(w, "Select an organization before continuing", http.StatusBadRequest)
+			return
+		}
+		if (action == "send" || action == "verify") && !service.allowLoginMethod(w, r, request, registered, "phone", "") {
 			return
 		}
 		switch action {

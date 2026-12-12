@@ -129,7 +129,7 @@ func (request *authorizationRequest) prompts() []string {
 
 // Recheck the protocol admission inside the transaction that establishes fresh
 // authentication, including after external provider I/O.
-func (service *Service) validateLoginPolicy(ctx context.Context, tx pgx.Tx, request *authorizationRequest) error {
+func (service *Service) validateLoginPolicy(ctx context.Context, tx pgx.Tx, request *authorizationRequest, factor identity.Factor) error {
 	if request.ClientID == "" {
 		var status string
 		if err := tx.QueryRow(ctx, "SELECT status FROM organizations WHERE id=resource_uuid($1,'org')", request.ProviderOrganizationID).Scan(&status); err != nil {
@@ -149,6 +149,9 @@ func (service *Service) validateLoginPolicy(ctx context.Context, tx pgx.Tx, requ
 			if err := client.checkActivation(ctx, tx, request.ProviderOrganizationID, request.EnablementID); err != nil {
 				return err
 			}
+			if err := checkAuthentication(ctx, tx, request, factor); err != nil {
+				return err
+			}
 		}
 		if !request.permitsClient(client) {
 			return identity.ErrIneligible
@@ -162,14 +165,17 @@ func (service *Service) validateLoginPolicy(ctx context.Context, tx pgx.Tx, requ
 	if service.saml == nil || !sp.Enabled || sp.Retired || sp.LoginRevision != request.SAML.Revision {
 		return identity.ErrIneligible
 	}
-	return sp.CheckActivation(ctx, tx, request.ProviderOrganizationID, request.EnablementID)
+	if err := sp.CheckActivation(ctx, tx, request.ProviderOrganizationID, request.EnablementID); err != nil {
+		return err
+	}
+	return checkAuthentication(ctx, tx, request, factor)
 }
 
 // Store fresh verification and its session in the credential verification
 // transaction. The request revision prevents a competing transition from
 // creating a session for a canceled or already verified interaction.
 func (service *Service) persistVerifiedSession(ctx context.Context, tx pgx.Tx, completed *authorizationRequest, verified identity.Verification, memberID, secret string) (time.Time, error) {
-	if err := service.validateLoginPolicy(ctx, tx, completed); err != nil {
+	if err := service.validateLoginPolicy(ctx, tx, completed, verified.Factor); err != nil {
 		return time.Time{}, err
 	}
 	setVerification(completed, verified)

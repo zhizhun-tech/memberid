@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react"
+import { AuthenticationPolicy } from "./AuthenticationPolicy"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel, FieldSet, FieldLegend } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -373,6 +374,17 @@ export function ApplicationUses({
           )}
         </dl>
         {policyForm(preview)}
+        {(preview.use === "enabled" || preview.use === "included") &&
+          (view === "saml-service-providers" || preview.policy) && (
+            <AuthenticationPolicy
+              key={org.id + applicationID(preview)}
+              base={`/api/organizations/${org.id}`}
+              path={`/api/organizations/${org.id}/${view}/${applicationID(preview)}/authentication-policy`}
+              owner={preview.ownerOrganizationId === org.id}
+              request={request}
+              csrf={csrf}
+            />
+          )}
         {view === "saml-service-providers" &&
           preview.enabled &&
           preview.use === "enabled" && (
