@@ -112,6 +112,6 @@ func (service *Service) verifyPasswordLogin(w http.ResponseWriter, r *http.Reque
 	event.Actor = authevent.Actor{Kind: "member", ID: admission.MemberID}
 	event.MemberID, event.OrganizationID, event.BindingID = admission.MemberID, admission.OrganizationID, admission.BindingID
 	event.FactorID, event.SessionID = admission.Factor.ID, completed.SessionID
-	service.cookie(w, "session", secret, expires.Sub(service.now()))
+	service.rememberSignIn(w, r, secret, expires)
 	return nil
 }

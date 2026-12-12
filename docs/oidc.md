@@ -57,7 +57,13 @@ Submitting a password, requesting an SMS code, or starting DingTalk or Feishu au
 
 The confirmation page shared by OIDC, SAML and direct sign-in identifies the destination, the selected organization and the verified account, including when reusing SSO. SMS shows a masked phone number. Password shows the username qualified by its own organization's current login suffix. For DingTalk and Feishu, MemberID retains the name returned during verification in the login transaction and session when available. Without a usable name, including in older sessions, the page shows only the verified method. These display labels do not add claims or SAML attributes.
 
-**Use another account** returns to verification for the same application and organization without signing out other sessions. If no Member is eligible for this request, it becomes the primary action and replaces selection, consent and continuation. This result says nothing about membership elsewhere. Phone-only factor clients do not require a Member.
+### Sign-ins in this browser
+
+Open `/login` without an application request to see current sign-ins, their verified methods, account labels and verification times. **Add account** starts a separate verification. If no Member is eligible after verification, use **Use another account**. Each verification has its own HttpOnly cookie and server-side expiry. The browser can start a new verification while it holds fewer than 12 active sign-ins. Adding or choosing an account leaves previous expiry times and existing application sessions unchanged. Direct account self-service defaults to the most recent verification.
+
+For OIDC and SAML, MemberID groups eligible choices by Member and lists each verified sign-in separately. An enrolled method alone never appears as verified. The chooser checks the application's organization, active bindings, allowed methods and identity sources. Shared applications can offer separate Members explicitly bound to the same phone. Organization-specific requests show only the requested organization. Phone-only factor clients do not require a Member.
+
+Selecting a method binds that interaction to its sign-in and Member. With one eligible option in a selected organization the confirmation page shows it directly. Selection and confirmation recheck eligibility. A parallel tab can select another Member or method independently. Each OIDC grant remains tied to its originating sign-in. Ambiguous silent requests require interaction, including when multiple methods represent one Member.
 
 The stable account key is `(iss, sub)`, where ordinary clients receive the independent Member identifier as `sub`. Two Members using the same verified phone remain two subjects. Display names and contact attributes must not be used for account matching. Missing verified email is omitted, not manufactured from a phone number or Member identifier.
 

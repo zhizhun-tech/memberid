@@ -144,6 +144,8 @@ The assertion's `Conditions.NotBefore` permits one minute of clock skew; its `No
 
 Phone verification, passwords, DingTalk, and Feishu use the same verified-factor and explicit-binding rules as OIDC. Explicitly binding these factors to one Member preserves that Member's NameID for a given SP. Matching contact details or provider profile fields does not create a binding. SAML request IDs and replay state remain separate from OIDC codes and grants.
 
+The [browser sign-in chooser](oidc.md#sign-ins-in-this-browser) groups eligible methods by Member. Passive requests with multiple eligible sign-ins return `NoPassive`. An interactive selection fixes the Member and sign-in for the pending response.
+
 A usable shared browser session can move between SAML and OIDC without another credential check. Its original authentication time is retained in SAML `AuthnInstant` and OIDC `auth_time`; token refresh and subsequent assertion issuance do not establish fresh authentication or extend the absolute session limit. Session reuse emits no new `authentication.verify` success. `ForceAuthn` remains explicitly unsupported.
 
 Organization disablement, Member blocking or confirmed departure, factor disablement, and binding revocation prevent new assertions. A disabled or revoked DingTalk/Feishu source cannot establish or reuse authentication, but an independent valid source bound to the same eligible Member remains usable. A confirmed Member departure affects that Member across sources. A DingTalk directory outage is not a confirmed departure: DingTalk authentication fails, while the existing linked-phone fallback policy is retained. See [DingTalk authentication](dingtalk.md) for that policy's limits.

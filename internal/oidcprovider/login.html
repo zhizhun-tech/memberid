@@ -94,6 +94,11 @@ form.section, div.section { border-top: 1px solid var(--border); padding-top: 0.
 a { color: var(--primary); }
 .organization-name { margin: -0.5rem 0 1rem; font-size: 0.875rem; }
 .verified-account { overflow-wrap: anywhere; line-height: 1.5; }
+.sign-in { overflow-wrap: anywhere; margin-top: 1.25rem; }
+.sign-in h2 { font-size: 1rem; margin: 0; }
+.sign-in button { text-align: left; overflow-wrap: anywhere; }
+.sign-in p { margin-top: 0.75rem; }
+summary { margin-top: 1.25rem; color: var(--primary); cursor: pointer; font-weight: 600; }
 .verified-account + .feedback:empty { display: none; }
 .password-login .feedback { min-height: 2.5rem; margin: 0.5rem 0; }
 @media (max-width: 32rem) {
@@ -114,11 +119,31 @@ a { color: var(--primary); }
 {{if and (not .OrganizationRequired) .ProviderOrganizationName}}<small class="organization-name">{{.ProviderOrganizationName}}</small>{{end}}
 {{if and (or .ConsentRequired .Request.APIAccess) (not .NoEligibleMember)}}<small>{{if .Request.APIAccess}}Requested API access and shared data:{{else}}Requested identity information:{{end}} {{.Scopes}}</small>{{end}}
 {{if .Verified}}<div class="verified-account">{{.VerificationLabel}}{{if .AccountLabel}} · <strong><bdi>{{.AccountLabel}}</bdi></strong>{{end}}</div>{{end}}
+{{if .SignIns}}
+{{if not .Direct}}
+<form method="post" action="{{.Action}}">
+<input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
+<input type="hidden" name="action" value="choose-sign-in">
+{{end}}
+{{range .SignIns}}
+<section class="sign-in">
+<h2><bdi>{{.Label}}</bdi></h2>
+{{range .Methods}}
+{{if $.Direct}}<p>{{.Method}}{{if .Account}} · <bdi>{{.Account}}</bdi>{{end}}<small>{{.Time}}</small></p>
+{{else}}
+<button class="secondary" name="choice" value="{{.Key}}">{{.Method}}{{if .Account}} · <bdi>{{.Account}}</bdi>{{end}}<small>{{.Time}}</small></button>
+{{end}}
+{{end}}
+</section>
+{{end}}
+{{if not .Direct}}</form>{{end}}
+<details><summary>Add account</summary>
+{{end}}
 <div class="feedback" role="status" aria-live="polite">{{if .NoEligibleMember}}This account cannot currently sign in to {{.ApplicationName}}{{if .ProviderOrganizationName}} for {{.ProviderOrganizationName}}{{end}}.{{else}}{{.Message}}{{end}}</div>
 {{if and .PasswordEnabled (not .Verified) (not .Pending)}}
 <form method="post" action="{{.Action}}" {{if and (not .OrganizationRequired) (or .PhoneEnabled .ProviderEnabled)}}class="section"{{end}}>
 <input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
-<label for="username">Username</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" {{if .OrganizationRequired}}placeholder="username@organization" autofocus{{end}} data-suffix="{{.PasswordSuffix}}" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}(@[A-Za-z0-9_\-]{1,63})?" maxlength="128" value="{{.PasswordUsername}}" required>
+<label for="username">Username</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" {{if .OrganizationRequired}}placeholder="username@organization" {{if not .SignIns}}autofocus{{end}}{{end}} data-suffix="{{.PasswordSuffix}}" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}(@[A-Za-z0-9_\-]{1,63})?" maxlength="128" value="{{.PasswordUsername}}" required>
 <label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" maxlength="1024" required {{if and .PasswordUsername (not .OrganizationRequired)}}autofocus{{end}}>
 <button name="action" value="password">Sign in with password</button>
 </form>
@@ -142,7 +167,7 @@ username.form.addEventListener("submit", completeUsername);
 {{if .OrganizationRequired}}
 <form method="post" action="{{.Action}}" {{if .PasswordEnabled}}class="section"{{end}}>
 <input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
-<label for="organization">Organization login name or ID</label><input id="organization" name="organization" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="63" required {{if not .PasswordEnabled}}autofocus{{end}}>
+<label for="organization">Organization login name or ID</label><input id="organization" name="organization" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="63" required {{if and (not .PasswordEnabled) (not .SignIns)}}autofocus{{end}}>
 <button name="action" value="choose-organization">Continue with organization</button>
 </form>
 {{else}}
@@ -192,9 +217,10 @@ username.form.addEventListener("submit", completeUsername);
 {{if or .Pending .Verified}}
 <form method="post" action="{{.Action}}">
 <input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
-<button {{if not .NoEligibleMember}}class="secondary" {{end}}name="action" value="cancel">{{if .Verified}}Use another account{{else}}Cancel verification{{end}}</button>
+<button {{if not .NoEligibleMember}}class="secondary" {{end}}name="action" value="cancel">{{if .NoEligibleMember}}Use another account{{else if .Verified}}Add account{{else}}Cancel verification{{end}}</button>
 </form>
 {{end}}
 {{end}}
+{{if .SignIns}}</details>{{end}}
 <small class="identity-note">Each organization has an independent Member identity.</small>
 </main>{{template "footer" .Footer}}</body></html>

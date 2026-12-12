@@ -51,7 +51,7 @@ func TestVerifiedAccountSwitch(t *testing.T) {
 			reused, _ := f.loginPage(exampleClientID, "openid")
 			for _, result := range []reply{eligible, reused} {
 				if !strings.Contains(result.body, "199****0001") || strings.Contains(result.body, "19900000001") ||
-					!strings.Contains(result.body, "Use another account") || !strings.Contains(result.body, `value="continue"`) ||
+					!strings.Contains(result.body, "Add account") || !strings.Contains(result.body, `value="continue"`) ||
 					!strings.Contains(result.body, f.member.ID) || strings.Contains(result.body, f.otherMember.ID) || strings.Contains(result.body, "Second Team") {
 					t.Fatal("eligible account page lost the verified phone, actions or organization boundary")
 				}
