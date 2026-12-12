@@ -103,7 +103,7 @@ func (sp SAMLServiceProvider) SAMLUsername(ctx context.Context, tx pgx.Tx, organ
 		return "", nil
 	}
 	var username string
-	err := tx.QueryRow(ctx, "SELECT f.subject"+memberLoginBinding+" FOR SHARE OF b,f", organizationID, memberID).Scan(&username)
+	err := tx.QueryRow(ctx, "SELECT f.subject"+memberLoginBinding+" FOR SHARE OF b,f", ParseKey[Organization](organizationID), ParseKey[Member](memberID)).Scan(&username)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
