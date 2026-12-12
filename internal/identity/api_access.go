@@ -58,21 +58,21 @@ type apiPolicy struct {
 // acting organization, including when a publisher also uses its own client.
 func readAPIPolicy(ctx context.Context, db queryer, org, clientID, resourceID string) (apiPolicy, error) {
 	p := apiPolicy{APIAccessReview: APIAccessReview{OrganizationID: org, ClientID: clientID, ResourceID: resourceID}}
-	err := db.QueryRow(ctx, `SELECT r.display_name,r.resource_uri,r.scopes,r.revision,resource_id(ro.id,'org'),ro.name,ro.lifecycle_revision,
-  c.display_name,c.revision,resource_id(co.id,'org'),co.name,co.lifecycle_revision,
+	err := db.QueryRow(ctx, `SELECT r.display_name,r.resource_uri,r.scopes,r.revision,ro.id,ro.name,ro.lifecycle_revision,
+  c.display_name,c.revision,co.id,co.name,co.lifecycle_revision,
   coalesce(o.lifecycle_revision,0),coalesce(e.allowed,false) AND o.status='enabled',coalesce(e.activation_id::text,''),
   coalesce(to_jsonb(rd),'{}'),coalesce(to_jsonb(cd),'{}'),coalesce(to_jsonb(ud),'{}')
  FROM oauth_api_resources r JOIN organizations ro ON ro.id=r.owner_organization_id
  JOIN oidc_clients c ON c.client_id=$2 JOIN organizations co ON co.id=c.owner_organization_id
- LEFT JOIN organizations o ON o.id=resource_uuid($1,'org')
+ LEFT JOIN organizations o ON o.id=$1
  LEFT JOIN oidc_organization_application_policies e ON e.client_id=c.client_id AND e.organization_id=o.id
  LEFT JOIN oauth_api_decisions rd ON rd.resource_id=r.id AND rd.client_id=c.client_id AND rd.organization_id=ro.id AND rd.authority='resource'
  LEFT JOIN oauth_api_decisions cd ON cd.resource_id=r.id AND cd.client_id=c.client_id AND cd.organization_id=co.id AND cd.authority='client'
  LEFT JOIN oauth_api_decisions ud ON ud.resource_id=r.id AND ud.client_id=c.client_id AND ud.organization_id=o.id AND ud.authority='consumer'
  WHERE r.id=$3 AND r.enabled AND c.enabled AND NOT c.system AND c.registration->>'subjectKind'='member'
- AND c.registration->'redirect_uris'->>0 IS NOT NULL AND ro.status='enabled' AND co.status='enabled'`, org, keyOf[OIDCApplication](clientID), keyOf[APIResource](resourceID)).Scan(
-		&p.DisplayName, &p.ResourceURI, &p.Available, &p.resourceRevision, &p.ResourceOwnerID, &p.ResourceOwnerName, &p.resourceLifecycle,
-		&p.ClientName, &p.clientRevision, &p.ClientOwnerID, &p.ClientOwnerName, &p.clientLifecycle,
+ AND c.registration->'redirect_uris'->>0 IS NOT NULL AND ro.status='enabled' AND co.status='enabled'`, ParseKey[Organization](org), keyOf[OIDCApplication](clientID), keyOf[APIResource](resourceID)).Scan(
+		&p.DisplayName, &p.ResourceURI, &p.Available, &p.resourceRevision, ScanKey[Organization](&p.ResourceOwnerID), &p.ResourceOwnerName, &p.resourceLifecycle,
+		&p.ClientName, &p.clientRevision, ScanKey[Organization](&p.ClientOwnerID), &p.ClientOwnerName, &p.clientLifecycle,
 		&p.consumerLifecycle, &p.enrolled, &p.activation, &p.resource, &p.client, &p.consumer)
 	return p, storageError(err)
 }

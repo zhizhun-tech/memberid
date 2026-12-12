@@ -42,8 +42,8 @@ func (store *Store) ResetRootPassword(ctx context.Context, principal Principal) 
 			return err
 		}
 		var factorID string
-		err := tx.QueryRow(ctx, `SELECT resource_id(f.id,'af'),f.subject`+eligibleBindings+`
-			AND m.organization_id=resource_uuid($1,'org') AND m.id=resource_uuid($2,'mbr') AND f.type='password' AND f.subject='root'`, store.systemOrganizationID, store.rootMemberID).Scan(&factorID, &username)
+		err := tx.QueryRow(ctx, `SELECT f.id,f.subject`+eligibleBindings+`
+			AND m.organization_id=$1 AND m.id=$2 AND f.type='password' AND f.subject='root'`, ParseKey[Organization](store.systemOrganizationID), ParseKey[Member](store.rootMemberID)).Scan(ScanKey[Factor](&factorID), &username)
 		if err != nil {
 			return storageError(err)
 		}

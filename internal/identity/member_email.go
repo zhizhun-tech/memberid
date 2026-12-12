@@ -106,7 +106,7 @@ func (store *Store) putMemberEmail(ctx context.Context, principal Principal, org
 		// SAML issuance holds a shared lock on this same Member, including when
 		// no email row exists yet. Updates cannot race a signed assertion.
 		var id string
-		if err := tx.QueryRow(ctx, "SELECT resource_id(id,'mbr') FROM members WHERE organization_id=$1 AND id=$2 FOR UPDATE", keyOf[Organization](organizationID), keyOf[Member](memberID)).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id FROM members WHERE organization_id=$1 AND id=$2 FOR UPDATE", keyOf[Organization](organizationID), keyOf[Member](memberID)).Scan(ScanKey[Member](&id)); err != nil {
 			return storageError(err)
 		}
 		previous, err := readMemberEmail(ctx, tx, organizationID, memberID)

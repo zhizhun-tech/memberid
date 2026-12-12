@@ -26,7 +26,7 @@ func (store *Store) PrepareSystemDingTalkAdmissionForSource(ctx context.Context,
 	return pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
 		// Match the login transaction's organization-first lock order.
 		var id string
-		if err := tx.QueryRow(ctx, "SELECT resource_id(id,'org') FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](store.systemOrganizationID)).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](store.systemOrganizationID)).Scan(ScanKey[Organization](&id)); err != nil {
 			return err
 		}
 		if _, err := readMember(tx.QueryRow(ctx, "SELECT "+memberColumns+" FROM members WHERE id=$1 AND organization_id=$2", keyOf[Member](memberID), keyOf[Organization](store.systemOrganizationID))); err != nil {

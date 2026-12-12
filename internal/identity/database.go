@@ -138,7 +138,7 @@ func Open(ctx context.Context, databaseURL string) (*Store, error) {
 		return nil, err
 	}
 	store := &Store{pool: pool}
-	if err := pool.QueryRow(ctx, "SELECT resource_id(s.organization_id,'org'),resource_id(r.root_member_id,'mbr') FROM installation_identities r JOIN organization_login_slugs s USING(slug) WHERE s.slug='system'").Scan(&store.systemOrganizationID, &store.rootMemberID); err != nil {
+	if err := pool.QueryRow(ctx, "SELECT s.organization_id,r.root_member_id FROM installation_identities r JOIN organization_login_slugs s USING(slug) WHERE s.slug='system'").Scan(ScanKey[Organization](&store.systemOrganizationID), ScanKey[Member](&store.rootMemberID)); err != nil {
 		pool.Close()
 		return nil, err
 	}

@@ -82,7 +82,7 @@ func (store *Store) LoginOrganizationIDBySlug(ctx context.Context, slug string) 
 		return "", ErrInvalid
 	}
 	var id string
-	err := store.pool.QueryRow(ctx, `SELECT resource_id(o.id,'org') FROM organization_login_slugs s
-		JOIN organizations o ON o.id=s.organization_id WHERE s.slug=$1 AND o.status='enabled'`, CanonicalLoginName(slug)).Scan(&id)
+	err := store.pool.QueryRow(ctx, `SELECT o.id FROM organization_login_slugs s
+		JOIN organizations o ON o.id=s.organization_id WHERE s.slug=$1 AND o.status='enabled'`, CanonicalLoginName(slug)).Scan(ScanKey[Organization](&id))
 	return id, storageError(err)
 }

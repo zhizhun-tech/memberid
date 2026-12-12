@@ -29,14 +29,14 @@ type ManagementActor struct {
 
 func managementActor(ctx context.Context, db queryer, memberID, grantID string) (ManagementActor, error) {
 	var actor ManagementActor
-	err := db.QueryRow(ctx, `SELECT resource_id(m.id,'mbr'),resource_id(m.organization_id,'org'),m.display_name,m.organization_id=system_organization_id()`+eligibleBindings+`
- AND m.id=resource_uuid($1,'mbr') AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)
+	err := db.QueryRow(ctx, `SELECT m.id,m.organization_id,m.display_name,m.organization_id=system_organization_id()`+eligibleBindings+`
+ AND m.id=$1 AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)
  AND EXISTS(SELECT 1 FROM oidc_grants g JOIN authentication_sessions s ON s.id=g.session_id
  WHERE g.id=$2 AND g.revoked_at IS NULL AND s.revoked_at IS NULL
  AND g.expires_at>clock_timestamp() AND g.absolute_expires_at>clock_timestamp()
  AND s.expires_at>clock_timestamp() AND s.absolute_expires_at>clock_timestamp()
  AND g.data->>'memberId'=resource_id(m.id,'mbr') AND g.data->>'factorId'=resource_id(f.id,'af')
- AND g.data->>'bindingId'=b.id::text)`, memberID, grantID).Scan(&actor.MemberID, &actor.OrganizationID, &actor.DisplayName, &actor.Platform)
+ AND g.data->>'bindingId'=b.id::text)`, ParseKey[Member](memberID), grantID).Scan(ScanKey[Member](&actor.MemberID), ScanKey[Organization](&actor.OrganizationID), &actor.DisplayName, &actor.Platform)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return actor, ErrManagementSession
 	}
@@ -51,12 +51,12 @@ func managementLock(ctx context.Context, tx pgx.Tx) error {
 	return err
 }
 
-const availableAdministratorBindings = eligibleBindings + ` AND m.organization_id=resource_uuid($1,'org')
+const availableAdministratorBindings = eligibleBindings + ` AND m.organization_id=$1
  AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)`
 
 func availableAdministrators(ctx context.Context, db queryer, organizationID string) (int, error) {
 	var count int
-	err := db.QueryRow(ctx, "SELECT count(DISTINCT m.id)"+availableAdministratorBindings, organizationID).Scan(&count)
+	err := db.QueryRow(ctx, "SELECT count(DISTINCT m.id)"+availableAdministratorBindings, ParseKey[Organization](organizationID)).Scan(&count)
 	return count, err
 }
 
@@ -109,7 +109,7 @@ func (store *Store) setAdministrator(ctx context.Context, principal Principal, o
 		}
 		if enabled {
 			var eligible bool
-			if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1"+eligibleBindings+" AND m.id=resource_uuid($1,'mbr') AND m.organization_id=resource_uuid($2,'org'))", memberID, organizationID).Scan(&eligible); err != nil {
+			if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1"+eligibleBindings+" AND m.id=$1 AND m.organization_id=$2)", ParseKey[Member](memberID), ParseKey[Organization](organizationID)).Scan(&eligible); err != nil {
 				return err
 			}
 			if !eligible {
@@ -130,7 +130,7 @@ func (store *Store) setAdministrator(ctx context.Context, principal Principal, o
 }
 
 func (store *Store) AdministratorIDs(ctx context.Context, organizationID string) ([]string, error) {
-	rows, err := store.pool.Query(ctx, "SELECT resource_id(member_id,'mbr') FROM administrators WHERE organization_id=$1 ORDER BY member_id", keyOf[Organization](organizationID))
+	rows, err := store.pool.Query(ctx, "SELECT member_id FROM administrators WHERE organization_id=$1 ORDER BY member_id", keyOf[Organization](organizationID))
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +138,7 @@ func (store *Store) AdministratorIDs(ctx context.Context, organizationID string)
 	ids := []string{}
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		if err := rows.Scan(ScanKey[Member](&id)); err != nil {
 			return nil, err
 		}
 		ids = append(ids, id)
@@ -178,7 +178,7 @@ func (service *ManagementService) Manage(ctx context.Context, principal Principa
 			if err != nil {
 				return err
 			}
-			result, err = readOrganization(tx.QueryRow(ctx, "INSERT INTO organizations(id,name) VALUES(resource_uuid($1,'org'),$2) RETURNING "+organizationColumns, organizationID, *change.Name))
+			result, err = readOrganization(tx.QueryRow(ctx, "INSERT INTO organizations(id,name) VALUES($1,$2) RETURNING "+organizationColumns, ParseKey[Organization](organizationID), *change.Name))
 		case "organization.update":
 			result, err = service.store.updateOrganization(ctx, tx, organizationID, change.organizationChange())
 		case "member.create":
@@ -189,7 +189,7 @@ func (service *ManagementService) Manage(ctx context.Context, principal Principa
 			if err != nil {
 				return err
 			}
-			result, err = readMember(tx.QueryRow(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES(resource_uuid($1,'mbr'),resource_uuid($2,'org'),$3) RETURNING "+memberColumns, memberID, organizationID, *change.DisplayName))
+			result, err = readMember(tx.QueryRow(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,$3) RETURNING "+memberColumns, ParseKey[Member](memberID), ParseKey[Organization](organizationID), *change.DisplayName))
 		case "member.update":
 			result, err = updateMember(ctx, tx, organizationID, memberID, MemberChange{DisplayName: change.DisplayName, ManualBlocked: change.ManualBlocked})
 		default:

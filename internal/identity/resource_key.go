@@ -99,3 +99,56 @@ func (key resourceKey[T]) String() string {
 	}
 	return key.value.String()
 }
+
+// OptionalKey binds an omitted optional input as NULL. A malformed non-empty
+// value must still fail encoding instead of disabling a query filter.
+func OptionalKey[T resource](public string) *resourceKey[T] {
+	if public == "" {
+		return nil
+	}
+	key := ParseKey[T](public)
+	return &key
+}
+
+// ParseKeys preserves element order and rejects invalid entries during encoding.
+func ParseKeys[T resource](values []string) []resourceKey[T] {
+	keys := make([]resourceKey[T], len(values))
+	for i, value := range values {
+		keys[i] = ParseKey[T](value)
+	}
+	return keys
+}
+
+// ScanKey projects a native UUID directly into a public response field.
+func ScanKey[T resource](dest *string) pgtype.UUIDScanner { return keyScanner[T]{dest: dest} }
+
+// ScanOptionalKey maps a SQL NULL to an absent public field.
+func ScanOptionalKey[T resource](dest *string) pgtype.UUIDScanner {
+	return keyScanner[T]{dest: dest, optional: true}
+}
+
+type keyScanner[T resource] struct {
+	dest     *string
+	optional bool
+}
+
+func (s keyScanner[T]) ScanUUID(value pgtype.UUID) error {
+	if !value.Valid && s.optional {
+		*s.dest = ""
+		return nil
+	}
+	var key resourceKey[T]
+	if err := key.ScanUUID(value); err != nil {
+		return err
+	}
+	*s.dest = key.String()
+	return nil
+}
+
+func publicKeys[T resource](keys []resourceKey[T]) []string {
+	ids := make([]string, len(keys))
+	for i, k := range keys {
+		ids[i] = k.String()
+	}
+	return ids
+}

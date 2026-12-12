@@ -38,17 +38,17 @@ func (p AuthenticationPolicy) Allows(method, providerID string) bool {
 
 func readAuthenticationPolicy(ctx context.Context, db queryer, saml bool, org, app string, lock bool) (AuthenticationPolicy, bool, string, error) {
 	// The parent lock serializes local edits with protocol issuance and withdrawal.
-	sql := `SELECT c.display_name,coalesce(c.owner_organization_id=resource_uuid($1,'org'),false),c.authentication_policy->'publisherMethods',
- CASE WHEN c.owner_organization_id=resource_uuid($1,'org') THEN c.authentication_policy ELSE e.authentication_policy END
- FROM oidc_clients c LEFT JOIN oidc_application_enablements e ON e.client_id=c.client_id AND e.organization_id=resource_uuid($1,'org')
- WHERE c.client_id=resource_uuid($2,'app') AND NOT c.system AND c.registration->>'subjectKind'='member'
- AND ($1='' OR c.owner_organization_id=resource_uuid($1,'org') OR c.published AND e.activation_id IS NOT NULL)`
+	sql := `SELECT c.display_name,coalesce(c.owner_organization_id=$1,false),c.authentication_policy->'publisherMethods',
+ CASE WHEN c.owner_organization_id=$1 THEN c.authentication_policy ELSE e.authentication_policy END
+ FROM oidc_clients c LEFT JOIN oidc_application_enablements e ON e.client_id=c.client_id AND e.organization_id=$1
+ WHERE c.client_id=$2 AND NOT c.system AND c.registration->>'subjectKind'='member'
+ AND ($1::uuid IS NULL OR c.owner_organization_id=$1 OR c.published AND e.activation_id IS NOT NULL)`
 	if saml {
-		sql = `SELECT coalesce(c.data->>'displayName',resource_id(c.id,'app')),coalesce(c.organization_id=resource_uuid($1,'org'),false),c.authentication_policy->'publisherMethods',
- CASE WHEN c.organization_id=resource_uuid($1,'org') THEN c.authentication_policy ELSE e.authentication_policy END
- FROM saml_service_providers c LEFT JOIN saml_application_enablements e ON e.service_provider_id=c.id AND e.organization_id=resource_uuid($1,'org')
- WHERE c.id=resource_uuid($2,'app') AND c.retired_at IS NULL
- AND ($1='' OR c.organization_id=resource_uuid($1,'org') OR e.activation_id IS NOT NULL)`
+		sql = `SELECT coalesce(c.data->>'displayName',resource_id(c.id,'app')),coalesce(c.organization_id=$1,false),c.authentication_policy->'publisherMethods',
+ CASE WHEN c.organization_id=$1 THEN c.authentication_policy ELSE e.authentication_policy END
+ FROM saml_service_providers c LEFT JOIN saml_application_enablements e ON e.service_provider_id=c.id AND e.organization_id=$1
+ WHERE c.id=$2 AND c.retired_at IS NULL
+ AND ($1::uuid IS NULL OR c.organization_id=$1 OR e.activation_id IS NOT NULL)`
 	}
 	if lock {
 		sql += " FOR UPDATE OF c"
@@ -57,7 +57,7 @@ func readAuthenticationPolicy(ctx context.Context, db queryer, saml bool, org, a
 	var displayName string
 	var local *AuthenticationPolicy
 	var published []string
-	err := db.QueryRow(ctx, sql, org, app).Scan(&displayName, &owner, &published, &local)
+	err := db.QueryRow(ctx, sql, OptionalKey[Organization](org), ParseKey[OIDCApplication](app)).Scan(&displayName, &owner, &published, &local)
 	if err != nil {
 		return AuthenticationPolicy{}, false, "", storageError(err)
 	}
@@ -116,21 +116,21 @@ func (s *ManagementService) ApplicationAuthentication(ctx context.Context, p Pri
 		if slices.Equal(before.Methods, result.Methods) && slices.Equal(before.PublisherMethods, result.PublisherMethods) && slices.Equal(before.DingTalkProviderIDs, result.DingTalkProviderIDs) && slices.Equal(before.FeishuProviderIDs, result.FeishuProviderIDs) {
 			return nil
 		}
-		sql := `UPDATE oidc_clients SET authentication_policy=$1 WHERE client_id=resource_uuid($2,'app') AND owner_organization_id=resource_uuid($3,'org')`
+		sql := `UPDATE oidc_clients SET authentication_policy=$1 WHERE client_id=$2 AND owner_organization_id=$3`
 		action := "oidc.application.authentication.update"
 		if saml {
 			action = "saml.serviceProvider.authentication.update"
-			sql = `UPDATE saml_service_providers SET authentication_policy=$1 WHERE id=resource_uuid($2,'app') AND organization_id=resource_uuid($3,'org')`
+			sql = `UPDATE saml_service_providers SET authentication_policy=$1 WHERE id=$2 AND organization_id=$3`
 		}
 		stored := result
 		if !owner {
 			stored.PublisherMethods = nil
-			sql = `UPDATE oidc_application_enablements SET authentication_policy=$1 WHERE client_id=resource_uuid($2,'app') AND organization_id=resource_uuid($3,'org')`
+			sql = `UPDATE oidc_application_enablements SET authentication_policy=$1 WHERE client_id=$2 AND organization_id=$3`
 			if saml {
-				sql = `UPDATE saml_application_enablements SET authentication_policy=$1 WHERE service_provider_id=resource_uuid($2,'app') AND organization_id=resource_uuid($3,'org')`
+				sql = `UPDATE saml_application_enablements SET authentication_policy=$1 WHERE service_provider_id=$2 AND organization_id=$3`
 			}
 		}
-		tag, err := tx.Exec(ctx, sql, stored, app, org)
+		tag, err := tx.Exec(ctx, sql, stored, ParseKey[OIDCApplication](app), ParseKey[Organization](org))
 		if err != nil {
 			return err
 		}
@@ -166,11 +166,11 @@ func (p AuthenticationPolicy) validate(ctx context.Context, tx pgx.Tx, org strin
 			}
 		}
 		var count int
-		sql := "SELECT count(*) FROM dingtalk_applications WHERE organization_id=resource_uuid($1,'org') AND provider_id::text=ANY($2)"
+		sql := "SELECT count(*) FROM dingtalk_applications WHERE organization_id=$1 AND provider_id=ANY($2::uuid[])"
 		if method == "feishu" {
-			sql = "SELECT count(*) FROM feishu_applications WHERE organization_id=resource_uuid($1,'org') AND provider_id::text=ANY($2)"
+			sql = "SELECT count(*) FROM feishu_applications WHERE organization_id=$1 AND provider_id=ANY($2::uuid[])"
 		}
-		if err := tx.QueryRow(ctx, sql, org, ids).Scan(&count); err != nil {
+		if err := tx.QueryRow(ctx, sql, ParseKey[Organization](org), ParseKeys[Provider](ids)).Scan(&count); err != nil {
 			return err
 		}
 		if count != len(ids) {

@@ -39,13 +39,13 @@ type GrantFilter struct {
 	Limit    int
 }
 
-const grantInfoColumns = `g.id,resource_id(g.client_id,'app'),g.session_id,g.data,g.expires_at,g.absolute_expires_at,g.revoked_at,s.revoked_at,s.absolute_expires_at`
+const grantInfoColumns = `g.id,g.client_id,g.session_id,g.data,g.expires_at,g.absolute_expires_at,g.revoked_at,s.revoked_at,s.absolute_expires_at`
 
 func readGrantInfo(row pgx.Row) (GrantInfo, error) {
 	var result GrantInfo
 	var data []byte
 	var sessionDeadline time.Time
-	err := row.Scan(&result.ID, &result.ClientID, &result.SessionID, &data, &result.ExpiresAt, &result.AbsoluteExpiresAt, &result.RevokedAt, &result.SessionRevokedAt, &sessionDeadline)
+	err := row.Scan(&result.ID, identity.ScanKey[identity.OIDCApplication](&result.ClientID), &result.SessionID, &data, &result.ExpiresAt, &result.AbsoluteExpiresAt, &result.RevokedAt, &result.SessionRevokedAt, &sessionDeadline)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return result, identity.ErrNotFound
 	}
@@ -94,8 +94,8 @@ func ListGrants(ctx context.Context, store *identity.Store, filter GrantFilter) 
 		return result, identity.ErrInvalid
 	}
 	rows, err := store.Database().Query(ctx, "SELECT "+grantInfoColumns+` FROM oidc_grants g JOIN authentication_sessions s ON s.id=g.session_id
-        WHERE ($1='' OR g.client_id=resource_uuid($1,'app')) AND ($2='' OR COALESCE(NULLIF(g.data->>'memberId',''),g.data->>'factorId')=$2)
-        AND g.id>$3 ORDER BY g.id LIMIT $4`, filter.ClientID, filter.Subject, filter.After, filter.Limit+1)
+        WHERE ($1::uuid IS NULL OR g.client_id=$1) AND ($2='' OR COALESCE(NULLIF(g.data->>'memberId',''),g.data->>'factorId')=$2)
+        AND g.id>$3 ORDER BY g.id LIMIT $4`, identity.OptionalKey[identity.OIDCApplication](filter.ClientID), filter.Subject, filter.After, filter.Limit+1)
 	if err != nil {
 		return result, err
 	}

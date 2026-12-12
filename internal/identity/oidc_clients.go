@@ -87,11 +87,11 @@ func (registration OIDCClientRegistration) Application() OIDCApplication {
 
 const oidcClientInsertColumns = "display_name,enabled,system,revision,registration,owner_organization_id"
 
-const oidcClientColumns = "display_name,enabled,system,revision,registration,resource_id(owner_organization_id,'org'),published"
+const oidcClientColumns = "display_name,enabled,system,revision,registration,owner_organization_id,published"
 
 func scanOIDCClient(row pgx.Row) (OIDCClientRegistration, error) {
 	var registration OIDCClientRegistration
-	err := row.Scan(&registration.DisplayName, &registration.Enabled, &registration.System, &registration.Revision, &registration.Client, &registration.OwnerOrganizationID, &registration.Published)
+	err := row.Scan(&registration.DisplayName, &registration.Enabled, &registration.System, &registration.Revision, &registration.Client, ScanKey[Organization](&registration.OwnerOrganizationID), &registration.Published)
 	return registration, storageError(err)
 }
 
@@ -100,11 +100,19 @@ func (store *Store) OIDCClient(ctx context.Context, id string) (OIDCClientRegist
 }
 
 func ReadOIDCClient(ctx context.Context, db queryer, id string) (OIDCClientRegistration, error) {
-	return scanOIDCClient(db.QueryRow(ctx, "SELECT "+oidcClientColumns+" FROM oidc_clients WHERE client_id=resource_uuid($1,'app')", id))
+	key := ParseKey[OIDCApplication](id)
+	if !key.Valid() {
+		return OIDCClientRegistration{}, ErrNotFound
+	}
+	return scanOIDCClient(db.QueryRow(ctx, "SELECT "+oidcClientColumns+" FROM oidc_clients WHERE client_id=$1", key))
 }
 
 func LockOIDCClient(ctx context.Context, tx pgx.Tx, id string) (OIDCClientRegistration, error) {
-	return scanOIDCClient(tx.QueryRow(ctx, "SELECT "+oidcClientColumns+" FROM oidc_clients WHERE client_id=resource_uuid($1,'app') FOR SHARE", id))
+	key := ParseKey[OIDCApplication](id)
+	if !key.Valid() {
+		return OIDCClientRegistration{}, ErrNotFound
+	}
+	return scanOIDCClient(tx.QueryRow(ctx, "SELECT "+oidcClientColumns+" FROM oidc_clients WHERE client_id=$1 FOR SHARE", key))
 }
 
 type OIDCClientCapabilities struct {
@@ -151,7 +159,7 @@ func (service *ManagementService) OIDCApplications(ctx context.Context, principa
 		return OIDCApplicationDirectory{}, err
 	}
 	directory := OIDCApplicationDirectory{Items: []OIDCApplication{}, Organizations: []Organization{}}
-	rows, err := store.pool.Query(ctx, "SELECT "+oidcClientColumns+" FROM oidc_clients WHERE ($1::text = '' OR owner_organization_id=resource_uuid($1,'org')) ORDER BY client_id", ownerID)
+	rows, err := store.pool.Query(ctx, "SELECT "+oidcClientColumns+" FROM oidc_clients WHERE ($1::uuid IS NULL OR owner_organization_id=$1) ORDER BY client_id", OptionalKey[Organization](ownerID))
 	if err != nil {
 		return directory, err
 	}
@@ -399,7 +407,7 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 		if err := authorizeAll(ctx, tx, principal, requirement); err != nil {
 			return err
 		}
-		registration, err := scanOIDCClient(tx.QueryRow(ctx, "SELECT "+oidcClientColumns+" FROM oidc_clients WHERE client_id=resource_uuid($1,'app') FOR UPDATE", id))
+		registration, err := scanOIDCClient(tx.QueryRow(ctx, "SELECT "+oidcClientColumns+" FROM oidc_clients WHERE client_id=$1 FOR UPDATE", ParseKey[OIDCApplication](id)))
 		if err != nil {
 			return err
 		}
@@ -450,8 +458,8 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 			removedScopes = append(removedScopes, previous.EvidenceScope)
 		}
 		if revoke || len(removedScopes) > 0 {
-			if _, err := tx.Exec(ctx, `UPDATE oidc_grants SET revoked_at=$2 WHERE client_id=resource_uuid($1,'app') AND revoked_at IS NULL
- AND ($3 OR (data->'scopes') ?| $4::text[])`, id, time.Now().UTC(), revoke, removedScopes); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE oidc_grants SET revoked_at=$2 WHERE client_id=$1 AND revoked_at IS NULL
+ AND ($3 OR (data->'scopes') ?| $4::text[])`, ParseKey[OIDCApplication](id), time.Now().UTC(), revoke, removedScopes); err != nil {
 				return err
 			}
 		}

@@ -25,12 +25,12 @@ func accountPermissions(organizationID, memberID string) []authorization.Permiss
 // target verification and single-use workflow checks remain at the account commit.
 func accountOrganization(ctx context.Context, db queryer, principal Principal) (string, error) {
 	var organizationID string
-	err := db.QueryRow(ctx, "SELECT resource_id(m.organization_id,'org')"+eligibleBindings+`
+	err := db.QueryRow(ctx, "SELECT m.organization_id"+eligibleBindings+`
  AND m.id=$1 AND f.id=$2 AND b.id=$3
  AND EXISTS(SELECT 1 FROM authentication_sessions s WHERE s.id=$4
  AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()
  AND s.absolute_expires_at>clock_timestamp()
- AND s.verification->'factor'->>'id'=resource_id(f.id,'af'))`, principal.memberID, principal.factorID, principal.bindingID, principal.sessionID).Scan(&organizationID)
+ AND s.verification->'factor'->>'id'=resource_id(f.id,'af'))`, principal.memberID, principal.factorID, principal.bindingID, principal.sessionID).Scan(ScanKey[Organization](&organizationID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrForbidden
 	}
@@ -56,7 +56,7 @@ func (store *Store) OtherAccountSessionMembers(ctx context.Context, principal Pr
 	if err := store.AuthorizeAccountView(ctx, principal, organizationID); err != nil {
 		return nil, err
 	}
-	rows, err := store.pool.Query(ctx, "SELECT resource_id(m.id,'mbr'),m.display_name,resource_id(o.id,'org'),o.name"+eligibleBindings+`
+	rows, err := store.pool.Query(ctx, "SELECT m.id,m.display_name,o.id,o.name"+eligibleBindings+`
 		AND f.id=$1 AND m.id<>$2 AND EXISTS (
 			SELECT 1 FROM authentication_sessions s JOIN oidc_grants g ON g.session_id=s.id
 			WHERE s.id=$3 AND s.account_member_id=$2 AND s.revoked_at IS NULL
@@ -67,7 +67,11 @@ func (store *Store) OtherAccountSessionMembers(ctx context.Context, principal Pr
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[AccountSessionMember])
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (AccountSessionMember, error) {
+		var v AccountSessionMember
+		err := row.Scan(ScanKey[Member](&v.MemberID), &v.MemberName, ScanKey[Organization](&v.OrganizationID), &v.OrganizationName)
+		return v, err
+	})
 }
 
 type AccountLoginNameState struct {
@@ -81,7 +85,7 @@ func (store *Store) AccountLoginName(ctx context.Context, principal Principal, o
 		return AccountLoginNameState{}, err
 	}
 	var state AccountLoginNameState
-	err := store.pool.QueryRow(ctx, "SELECT COALESCE((SELECT f.subject"+memberLoginBinding+"),''),allow_self_service_username FROM organizations WHERE id=resource_uuid($1,'org')", organizationID, principal.memberID.String()).Scan(&state.Username, &state.AllowSelfServiceUsername)
+	err := store.pool.QueryRow(ctx, "SELECT COALESCE((SELECT f.subject"+memberLoginBinding+"),''),allow_self_service_username FROM organizations WHERE id=$1", ParseKey[Organization](organizationID), principal.memberID).Scan(&state.Username, &state.AllowSelfServiceUsername)
 	return state, err
 }
 

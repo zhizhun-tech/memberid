@@ -32,7 +32,7 @@ func (store *Store) Eligibility(ctx context.Context, organizationID, memberID, f
 		return Eligibility{}, ErrInvalid
 	}
 	var result Eligibility
-	err := store.pool.QueryRow(ctx, "SELECT b.id::text"+eligibleBindings+" AND b.organization_id=resource_uuid($1,'org') AND b.member_id=resource_uuid($2,'mbr') AND b.authentication_factor_id=resource_uuid($3,'af') AND f.type=$4", organizationID, memberID, factorID, factorType).Scan(&result.BindingID)
+	err := store.pool.QueryRow(ctx, "SELECT b.id::text"+eligibleBindings+" AND b.organization_id=$1 AND b.member_id=$2 AND b.authentication_factor_id=$3 AND f.type=$4", ParseKey[Organization](organizationID), ParseKey[Member](memberID), ParseKey[Factor](factorID), factorType).Scan(&result.BindingID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return result, nil
 	}
@@ -53,7 +53,7 @@ func (store *Store) EligibleMemberIDs(ctx context.Context, organizationID string
 		}
 		seen[id] = true
 	}
-	rows, err := store.pool.Query(ctx, "SELECT DISTINCT resource_id(b.member_id,'mbr')"+eligibleBindings+" AND b.organization_id=resource_uuid($1,'org') AND b.member_id IN (SELECT resource_uuid(x,'mbr') FROM unnest($2::text[]) x) ORDER BY 1", organizationID, memberIDs)
+	rows, err := store.pool.Query(ctx, "SELECT DISTINCT b.member_id"+eligibleBindings+" AND b.organization_id=$1 AND b.member_id=ANY($2::uuid[]) ORDER BY 1", ParseKey[Organization](organizationID), ParseKeys[Member](memberIDs))
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +61,7 @@ func (store *Store) EligibleMemberIDs(ctx context.Context, organizationID string
 	result := []string{}
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
+		if err := rows.Scan(ScanKey[Member](&id)); err != nil {
 			return nil, err
 		}
 		result = append(result, id)

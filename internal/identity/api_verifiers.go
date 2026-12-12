@@ -40,12 +40,16 @@ func (service *ManagementService) APIVerifiers(ctx context.Context, principal Pr
 	if err := service.store.authorizeManagementRead(ctx, principal, apiVerifiers.require(actionList, owner, id)); err != nil {
 		return nil, err
 	}
-	rows, err := service.store.pool.Query(ctx, `SELECT resource_id(v.organization_id,'org'),coalesce(v.verifier_id,''),v.revision,`+currentVerifier+verifierFrom+`
+	rows, err := service.store.pool.Query(ctx, `SELECT v.organization_id,coalesce(v.verifier_id,''),v.revision,`+currentVerifier+verifierFrom+`
  WHERE r.owner_organization_id=$1 AND r.id=$2 ORDER BY v.organization_id`, keyOf[Organization](owner), keyOf[APIResource](id))
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[APIVerifier])
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (APIVerifier, error) {
+		var v APIVerifier
+		err := row.Scan(ScanKey[Organization](&v.OrganizationID), &v.VerifierID, &v.Revision, &v.Current)
+		return v, err
+	})
 }
 
 func (service *ManagementService) SetAPIVerifier(ctx context.Context, principal Principal, owner, id string, in APIVerifierChange, hash string) (APIVerifier, error) {
@@ -104,8 +108,8 @@ func (store *Store) AuthenticateAPIVerifier(ctx context.Context, verifierID, has
 	var r APIResource
 	var org string
 	var expected string
-	err := store.pool.QueryRow(ctx, `SELECT resource_id(r.id,'api'),r.resource_uri,r.scopes,r.enabled,resource_id(v.organization_id,'org'),v.secret_sha256`+verifierFrom+`
- WHERE v.verifier_id=$1 AND `+currentVerifier, verifierID).Scan(&r.ID, &r.ResourceURI, &r.Scopes, &r.Enabled, &org, &expected)
+	err := store.pool.QueryRow(ctx, `SELECT r.id,r.resource_uri,r.scopes,r.enabled,v.organization_id,v.secret_sha256`+verifierFrom+`
+ WHERE v.verifier_id=$1 AND `+currentVerifier, verifierID).Scan(ScanKey[APIResource](&r.ID), &r.ResourceURI, &r.Scopes, &r.Enabled, ScanKey[Organization](&org), &expected)
 	if err == nil && subtle.ConstantTimeCompare([]byte(hash), []byte(expected)) != 1 {
 		return APIResource{}, "", ErrNotFound
 	}

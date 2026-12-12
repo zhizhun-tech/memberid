@@ -50,7 +50,7 @@ func (store *Store) OrganizationSAMLServiceProvider(ctx context.Context, organiz
 	if !ValidID(organizationID, OrganizationKind) || !validSAMLServiceProviderID(id) {
 		return SAMLServiceProvider{}, ErrInvalid
 	}
-	return readSAMLProvider(store.pool.QueryRow(ctx, selectManagedSAMLProvider+" WHERE organization_id=resource_uuid($1,'org') AND id=resource_uuid($2,'app')", organizationID, id))
+	return readSAMLProvider(store.pool.QueryRow(ctx, selectManagedSAMLProvider+" WHERE organization_id=$1 AND id=$2", ParseKey[Organization](organizationID), ParseKey[SAMLServiceProvider](id)))
 }
 
 func (store *Store) OrganizationSAMLServiceProviders(ctx context.Context, organizationID, after string, limit int) (Page[SAMLServiceProvider], error) {
@@ -61,7 +61,7 @@ func (store *Store) OrganizationSAMLServiceProviders(ctx context.Context, organi
 	if _, err := store.Organization(ctx, ParseKey[Organization](organizationID)); err != nil {
 		return page, err
 	}
-	rows, err := store.pool.Query(ctx, selectManagedSAMLProvider+" WHERE organization_id=resource_uuid($1,'org') AND id>COALESCE(resource_uuid($2,'app'),'00000000-0000-0000-0000-000000000000'::uuid) ORDER BY id LIMIT $3", organizationID, after, limit+1)
+	rows, err := store.pool.Query(ctx, selectManagedSAMLProvider+" WHERE organization_id=$1 AND id>COALESCE($2,'00000000-0000-0000-0000-000000000000'::uuid) ORDER BY id LIMIT $3", ParseKey[Organization](organizationID), OptionalKey[SAMLServiceProvider](after), limit+1)
 	if err != nil {
 		return page, err
 	}

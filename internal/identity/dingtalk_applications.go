@@ -80,12 +80,12 @@ func providerCipher(key []byte) (cipher.AEAD, error) {
 	return cipher.NewGCMWithRandomNonce(block)
 }
 
-const applicationColumns = "resource_id(organization_id,'org'),provider_id,corp_id,client_id,revision,created_at,updated_at,secret_ciphertext,authorization_status,authorization_revision,authorization_verified_at,directory_revision,display_name,enabled,last_revocation_revision,auto_create_members"
+const applicationColumns = "organization_id,provider_id,corp_id,client_id,revision,created_at,updated_at,secret_ciphertext,authorization_status,authorization_revision,authorization_verified_at,directory_revision,display_name,enabled,last_revocation_revision,auto_create_members"
 
 func readApplication(row pgx.Row) (DingTalkApplication, []byte, error) {
 	var app DingTalkApplication
 	var encrypted []byte
-	err := row.Scan(&app.OrganizationID, &app.ProviderID, &app.CorpID, &app.ClientID, &app.Revision, &app.CreatedAt, &app.UpdatedAt, &encrypted, &app.AuthorizationStatus, &app.AuthorizationRevision, &app.AuthorizationVerifiedAt, &app.directoryRevision, &app.DisplayName, &app.Enabled, &app.lastRevocationRevision, &app.AutoCreateMembers)
+	err := row.Scan(ScanKey[Organization](&app.OrganizationID), &app.ProviderID, &app.CorpID, &app.ClientID, &app.Revision, &app.CreatedAt, &app.UpdatedAt, &encrypted, &app.AuthorizationStatus, &app.AuthorizationRevision, &app.AuthorizationVerifiedAt, &app.directoryRevision, &app.DisplayName, &app.Enabled, &app.lastRevocationRevision, &app.AutoCreateMembers)
 	app.CreatedAt, app.UpdatedAt = app.CreatedAt.UTC(), app.UpdatedAt.UTC()
 	app.AuthorizationVerifiedAt = app.AuthorizationVerifiedAt.UTC()
 	return app, encrypted, storageError(err)
@@ -101,7 +101,7 @@ func dingTalkProviderID(ctx context.Context, db queryer, organizationID, provide
 	}
 	var found *string
 	var count int
-	err := db.QueryRow(ctx, "SELECT min(provider_id::text), count(*) FROM dingtalk_applications WHERE organization_id=resource_uuid($1,'org')", organizationID).Scan(&found, &count)
+	err := db.QueryRow(ctx, "SELECT min(provider_id::text), count(*) FROM dingtalk_applications WHERE organization_id=$1", ParseKey[Organization](organizationID)).Scan(&found, &count)
 	if err != nil {
 		return "", err
 	}

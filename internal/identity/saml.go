@@ -93,7 +93,7 @@ func validSAMLServiceProviderID(id string) bool {
 
 const selectSAMLProvider = "SELECT data" + samlProviderColumns
 const samlProviderColumns = `,revision,retired_at IS NOT NULL,login_revision,
- ARRAY(SELECT resource_id(a.organization_id,'org') FROM saml_organization_approvals a WHERE a.service_provider_id=s.id ORDER BY a.organization_id)
+ ARRAY(SELECT a.organization_id FROM saml_organization_approvals a WHERE a.service_provider_id=s.id ORDER BY a.organization_id)
  FROM saml_service_providers s`
 
 func readSAMLProvider(row pgx.Row) (SAMLServiceProvider, error) {
@@ -101,7 +101,7 @@ func readSAMLProvider(row pgx.Row) (SAMLServiceProvider, error) {
 	var data []byte
 	var revision int64
 	var retired bool
-	var approvals []string
+	var approvals []OrganizationID
 	if err := row.Scan(&data, &revision, &retired, &sp.LoginRevision, &approvals); err != nil {
 		return sp, storageError(err)
 	}
@@ -109,13 +109,13 @@ func readSAMLProvider(row pgx.Row) (SAMLServiceProvider, error) {
 		return sp, err
 	}
 	sp.Revision, sp.Retired = revision, retired
-	sp.ApprovedOrganizationIDs = approvals
+	sp.ApprovedOrganizationIDs = publicKeys(approvals)
 	sp.normalizeEnrollment()
 	return sp, nil
 }
 
 func (store *Store) SAMLServiceProvider(ctx context.Context, id string) (SAMLServiceProvider, error) {
-	return readSAMLProvider(store.pool.QueryRow(ctx, selectSAMLProvider+" WHERE id=resource_uuid($1,'app')", id))
+	return readSAMLProvider(store.pool.QueryRow(ctx, selectSAMLProvider+" WHERE id=$1", ParseKey[SAMLServiceProvider](id)))
 }
 
 func (store *Store) SAMLServiceProviderByEntityID(ctx context.Context, entityID string) (SAMLServiceProvider, error) {
@@ -124,7 +124,7 @@ func (store *Store) SAMLServiceProviderByEntityID(ctx context.Context, entityID 
 
 // LockSAMLServiceProvider serializes issuance with registration policy changes.
 func LockSAMLServiceProvider(ctx context.Context, tx pgx.Tx, id string) (SAMLServiceProvider, error) {
-	return readSAMLProvider(tx.QueryRow(ctx, selectSAMLProvider+" WHERE id=resource_uuid($1,'app') FOR SHARE", id))
+	return readSAMLProvider(tx.QueryRow(ctx, selectSAMLProvider+" WHERE id=$1 FOR SHARE", ParseKey[SAMLServiceProvider](id)))
 }
 
 func (store *Store) SAMLServiceProviders(ctx context.Context) ([]SAMLServiceProvider, error) {
@@ -194,7 +194,7 @@ func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Pri
 		if err := authorizeAll(ctx, tx, principal, requirements...); err != nil {
 			return err
 		}
-		current, err := readSAMLProvider(tx.QueryRow(ctx, selectSAMLProvider+" WHERE id=resource_uuid($1,'app') FOR UPDATE", id))
+		current, err := readSAMLProvider(tx.QueryRow(ctx, selectSAMLProvider+" WHERE id=$1 FOR UPDATE", ParseKey[SAMLServiceProvider](id)))
 		var previous map[string]any
 		if errors.Is(err, ErrNotFound) {
 			if revision != 0 || update == nil || update.Retired {
@@ -309,8 +309,8 @@ func SAMLNameID(ctx context.Context, tx pgx.Tx, sp SAMLServiceProvider, organiza
 func insertGeneratedNameID(ctx context.Context, tx pgx.Tx, serviceProviderID, organizationID, memberID, actor string) (string, error) {
 	var value string
 	err := tx.QueryRow(ctx, `INSERT INTO saml_name_ids(service_provider_id,member_id,value,created_by)
- SELECT resource_uuid($1,'app'),id,$3,$5 FROM members WHERE id=resource_uuid($2,'mbr') AND organization_id=resource_uuid($4,'org')
- ON CONFLICT(service_provider_id,member_id) DO UPDATE SET value=saml_name_ids.value RETURNING value`, serviceProviderID, memberID, rand.Text(), organizationID, actor).Scan(&value)
+ SELECT $1,id,$3,$5 FROM members WHERE id=$2 AND organization_id=$4
+ ON CONFLICT(service_provider_id,member_id) DO UPDATE SET value=saml_name_ids.value RETURNING value`, ParseKey[SAMLServiceProvider](serviceProviderID), ParseKey[Member](memberID), rand.Text(), ParseKey[Organization](organizationID), actor).Scan(&value)
 	return value, storageError(err)
 }
 
@@ -318,12 +318,12 @@ func insertGeneratedNameID(ctx context.Context, tx pgx.Tx, serviceProviderID, or
 // committing between the final check and assertion issuance.
 func LockSAMLMemberEvidence(ctx context.Context, tx pgx.Tx, organizationID, memberID, factorID string) (string, error) {
 	var binding string
-	err := tx.QueryRow(ctx, "SELECT b.id::text"+eligibleBindings+" AND b.organization_id=resource_uuid($1,'org') AND m.id=resource_uuid($2,'mbr') AND f.id=resource_uuid($3,'af') FOR SHARE OF b,m,o,f", organizationID, memberID, factorID).Scan(&binding)
+	err := tx.QueryRow(ctx, "SELECT b.id::text"+eligibleBindings+" AND b.organization_id=$1 AND m.id=$2 AND f.id=$3 FOR SHARE OF b,m,o,f", ParseKey[Organization](organizationID), ParseKey[Member](memberID), ParseKey[Factor](factorID)).Scan(&binding)
 	if err != nil {
 		return "", storageError(err)
 	}
 	var factorType, providerID string
-	if err := tx.QueryRow(ctx, "SELECT type,COALESCE(provider_id::text,'') FROM authentication_factors WHERE id=resource_uuid($1,'af')", factorID).Scan(&factorType, &providerID); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT type,COALESCE(provider_id::text,'') FROM authentication_factors WHERE id=$1", ParseKey[Factor](factorID)).Scan(&factorType, &providerID); err != nil {
 		return "", err
 	}
 	if slices.Contains([]string{"dingtalk", "feishu"}, factorType) {

@@ -153,7 +153,7 @@ func (g *grant) lockAPIs(ctx context.Context, tx pgx.Tx) error {
 	if g.Delegation != nil {
 		ids = append(ids, g.Delegation.TargetID)
 	}
-	_, err := tx.Exec(ctx, "SELECT id FROM oauth_api_resources WHERE id IN (SELECT resource_uuid(value,'api') FROM unnest($1::text[]) AS value) ORDER BY id FOR SHARE", ids)
+	_, err := tx.Exec(ctx, "SELECT id FROM oauth_api_resources WHERE id =ANY($1::uuid[]) ORDER BY id FOR SHARE", identity.ParseKeys[identity.APIResource](ids))
 	return err
 }
 

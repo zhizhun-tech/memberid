@@ -13,7 +13,7 @@ func (store *Store) EligibleMembers(ctx context.Context, factorID string) ([]Mem
 	if !ValidID(factorID, FactorKind) {
 		return nil, ErrInvalid
 	}
-	rows, err := store.pool.Query(ctx, "SELECT m.id,m.organization_id,m.display_name,m.manual_block,m.external_departure,m.created_at,m.updated_at"+eligibleBindings+" AND f.id=resource_uuid($1,'af') ORDER BY m.organization_id,m.id", factorID)
+	rows, err := store.pool.Query(ctx, "SELECT m.id,m.organization_id,m.display_name,m.manual_block,m.external_departure,m.created_at,m.updated_at"+eligibleBindings+" AND f.id=$1 ORDER BY m.organization_id,m.id", ParseKey[Factor](factorID))
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +35,7 @@ func MemberEvidence(ctx context.Context, database queryer, factorID, memberID, o
 		return "", ErrInvalid
 	}
 	var bindingID string
-	err := database.QueryRow(ctx, "SELECT b.id::text"+eligibleBindings+" AND b.authentication_factor_id=resource_uuid($1,'af') AND b.member_id=resource_uuid($2,'mbr') AND b.organization_id=resource_uuid($3,'org')", factorID, memberID, organizationID).Scan(&bindingID)
+	err := database.QueryRow(ctx, "SELECT b.id::text"+eligibleBindings+" AND b.authentication_factor_id=$1 AND b.member_id=$2 AND b.organization_id=$3", ParseKey[Factor](factorID), ParseKey[Member](memberID), ParseKey[Organization](organizationID)).Scan(&bindingID)
 	return bindingID, storageError(err)
 }
 

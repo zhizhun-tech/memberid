@@ -119,7 +119,7 @@ func (store *Store) updateMemberOnce(ctx context.Context, principal Principal, o
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, "INSERT INTO member_updates(id,organization_id,member_id,request_hash,response,created_at) VALUES($1,resource_uuid($2,'org'),resource_uuid($3,'mbr'),$4,$5,$6)", updateID, organizationID, memberID, fingerprint[:], response, receipt.CreatedAt)
+		_, err = tx.Exec(ctx, "INSERT INTO member_updates(id,organization_id,member_id,request_hash,response,created_at) VALUES($1,$2,$3,$4,$5,$6)", updateID, ParseKey[Organization](organizationID), ParseKey[Member](memberID), fingerprint[:], response, receipt.CreatedAt)
 		created = err == nil
 		return storageError(err)
 	})

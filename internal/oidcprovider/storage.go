@@ -262,7 +262,7 @@ func (s *storage) eligible(ctx context.Context, database databaseReader, g *gran
 		return oidc.ErrInvalidGrant()
 	}
 	var factorType, providerID string
-	if err := database.QueryRow(ctx, "SELECT type,coalesce(provider_id::text,'') FROM authentication_factors WHERE id=resource_uuid($1,'af') AND status='active'", g.FactorID).Scan(&factorType, &providerID); err != nil {
+	if err := database.QueryRow(ctx, "SELECT type,coalesce(provider_id::text,'') FROM authentication_factors WHERE id=$1 AND status='active'", identity.ParseKey[identity.Factor](g.FactorID)).Scan(&factorType, &providerID); err != nil {
 		return grantEligibilityError(err)
 	}
 	if factorType != g.FactorType {
@@ -403,9 +403,9 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 			// The session lock serializes issuance with confirmed logout. Keep
 			// the RP binding even when its grant expires or is revoked separately.
 			err := tx.QueryRow(ctx, `INSERT INTO oidc_logout_sessions(session_id,client_id,subject,destination_hash)
-				VALUES($1,resource_uuid($2,'app'),$3,$4) ON CONFLICT (session_id,client_id,subject,destination_hash)
+				VALUES($1,$2,$3,$4) ON CONFLICT (session_id,client_id,subject,destination_hash)
 				DO UPDATE SET subject=EXCLUDED.subject RETURNING sid::text`,
-				sessionID, request.ClientID, request.GetSubject(), config.SecretHash(uri)).Scan(&request.RPSessionID)
+				sessionID, identity.ParseKey[identity.OIDCApplication](request.ClientID), request.GetSubject(), config.SecretHash(uri)).Scan(&request.RPSessionID)
 			if err != nil {
 				return err
 			}
@@ -414,7 +414,7 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES($1,resource_uuid($2,'app'),$3,$4,$5,$6)", request.ID, request.ClientID, request.SessionID, data, minimum(now.Add(s.service.grantIdleLifetime), request.AbsoluteExpiry), request.AbsoluteExpiry); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES($1,$2,$3,$4,$5,$6)", request.ID, identity.ParseKey[identity.OIDCApplication](request.ClientID), request.SessionID, data, minimum(now.Add(s.service.grantIdleLifetime), request.AbsoluteExpiry), request.AbsoluteExpiry); err != nil {
 			return err
 		}
 		var requested []string
@@ -617,7 +617,11 @@ func (s *storage) RevokeToken(ctx context.Context, id, subject, clientID string)
 		return oidc.ErrServerError()
 	}
 	if source == applicationToken {
-		_, err := s.service.store.Database().Exec(ctx, "DELETE FROM management_application_tokens t USING management_application_identities i WHERE t.id=$1 AND t.identity_id=i.id AND i.id=resource_uuid($2,'aid') AND i.client_id=resource_uuid($3,'app')", id, subject, clientID)
+		application := identity.ParseKey[identity.ApplicationIdentity](subject)
+		if !application.Valid() {
+			return nil
+		}
+		_, err := s.service.store.Database().Exec(ctx, "DELETE FROM management_application_tokens t USING management_application_identities i WHERE t.id=$1 AND t.identity_id=i.id AND i.id=$2 AND i.client_id=$3", id, application, identity.ParseKey[identity.OIDCApplication](clientID))
 		if err != nil {
 			return oidc.ErrServerError()
 		}
@@ -629,7 +633,7 @@ func (s *storage) RevokeToken(ctx context.Context, id, subject, clientID string)
 	event := authevent.Event{Type: "grant.revoke", Trigger: "clientRevocation", ClientID: clientID, RequestID: authevent.FromContext(ctx).RequestID, Actor: authevent.Actor{Kind: "client", ID: clientID}}
 	var grantID string
 	var data []byte
-	err = s.service.store.Database().QueryRow(ctx, "UPDATE oidc_grants SET revoked_at=$3 WHERE revoked_at IS NULL AND client_id=resource_uuid($1,'app') AND COALESCE(NULLIF(data->>'memberId',''),data->>'factorId')=$4 AND id IN (SELECT grant_id FROM oidc_access_tokens WHERE id=$2 UNION SELECT grant_id FROM oidc_refresh_tokens WHERE id=$2) RETURNING id,data", clientID, id, s.service.now(), subject).Scan(&grantID, &data)
+	err = s.service.store.Database().QueryRow(ctx, "UPDATE oidc_grants SET revoked_at=$3 WHERE revoked_at IS NULL AND client_id=$1 AND COALESCE(NULLIF(data->>'memberId',''),data->>'factorId')=$4 AND id IN (SELECT grant_id FROM oidc_access_tokens WHERE id=$2 UNION SELECT grant_id FROM oidc_refresh_tokens WHERE id=$2) RETURNING id,data", identity.ParseKey[identity.OIDCApplication](clientID), id, s.service.now(), subject).Scan(&grantID, &data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -697,7 +701,7 @@ func (s *storage) lockMemberOrganization(ctx context.Context, tx pgx.Tx, g *gran
 		return nil
 	}
 	var id string
-	if err := tx.QueryRow(ctx, "SELECT resource_id(id,'org') FROM organizations WHERE id=resource_uuid($1,'org') FOR SHARE", g.OrganizationID).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT id FROM organizations WHERE id=$1 FOR SHARE", identity.ParseKey[identity.Organization](g.OrganizationID)).Scan(&id); err != nil {
 		return grantEligibilityError(err)
 	}
 	return nil

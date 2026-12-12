@@ -86,7 +86,7 @@ func (sp *SAMLServiceProvider) prepareUsernameTemplates(ctx context.Context, tx 
 	}
 	var count int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM saml_application_enablements
- WHERE service_provider_id=resource_uuid($1,'app') AND organization_id IN (SELECT resource_uuid(x,'org') FROM unnest($2::text[]) x)`, sp.ID, consumers).Scan(&count); err != nil {
+ WHERE service_provider_id=$1 AND organization_id =ANY($2::uuid[])`, ParseKey[SAMLServiceProvider](sp.ID), ParseKeys[Organization](consumers)).Scan(&count); err != nil {
 		return err
 	}
 	if count != len(consumers) {
