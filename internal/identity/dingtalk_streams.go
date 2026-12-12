@@ -77,7 +77,7 @@ func (directory *DingTalkDirectory) superviseStreams(ctx context.Context, timing
 }
 
 func (directory *DingTalkDirectory) streamApplications(ctx context.Context) ([]DingTalkApplication, error) {
-	rows, err := directory.applications.store.pool.Query(ctx, `SELECT resource_id(a.organization_id,'org'),a.provider_id,a.corp_id,a.client_id,a.revision,o.lifecycle_revision
+	rows, err := directory.applications.store.pool.Query(ctx, `SELECT a.organization_id,a.provider_id,a.corp_id,a.client_id,a.revision,o.lifecycle_revision
   FROM dingtalk_applications a JOIN organizations o ON o.id=a.organization_id
   WHERE o.status='enabled' AND a.enabled AND a.authorization_status='active' ORDER BY a.organization_id`)
 	if err != nil {
@@ -87,7 +87,7 @@ func (directory *DingTalkDirectory) streamApplications(ctx context.Context) ([]D
 	var applications []DingTalkApplication
 	for rows.Next() {
 		var app DingTalkApplication
-		if err := rows.Scan(&app.OrganizationID, &app.ProviderID, &app.CorpID, &app.ClientID, &app.Revision, &app.organizationRevision); err != nil {
+		if err := rows.Scan(ScanKey[Organization](&app.OrganizationID), &app.ProviderID, &app.CorpID, &app.ClientID, &app.Revision, &app.organizationRevision); err != nil {
 			return nil, err
 		}
 		applications = append(applications, app)

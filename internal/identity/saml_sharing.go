@@ -73,12 +73,12 @@ func (sp SAMLServiceProvider) allowsConsumer(id string) bool {
 // Retained enrollments keep their activation IDs. A revoked one never returns.
 func (sp SAMLServiceProvider) replaceApprovals(ctx context.Context, tx pgx.Tx) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM saml_organization_approvals
-		WHERE service_provider_id=resource_uuid($1,'app') AND organization_id NOT IN (SELECT resource_uuid(x,'org') FROM unnest($2::text[]) x)`, sp.ID, sp.ApprovedOrganizationIDs); err != nil {
+		WHERE service_provider_id=$1 AND organization_id <>ALL($2::uuid[])`, ParseKey[SAMLServiceProvider](sp.ID), ParseKeys[Organization](sp.ApprovedOrganizationIDs)); err != nil {
 		return err
 	}
 	if sp.EnrollmentMode == SAMLSelected {
 		if _, err := tx.Exec(ctx, `INSERT INTO saml_organization_approvals(service_provider_id,organization_id)
-			SELECT resource_uuid($1,'app'),resource_uuid(x,'org') FROM unnest($2::text[]) x ON CONFLICT DO NOTHING`, sp.ID, sp.ApprovedOrganizationIDs); err != nil {
+			SELECT $1,x FROM unnest($2::uuid[]) x ON CONFLICT DO NOTHING`, ParseKey[SAMLServiceProvider](sp.ID), ParseKeys[Organization](sp.ApprovedOrganizationIDs)); err != nil {
 			return err
 		}
 	}
@@ -107,7 +107,7 @@ func (sp SAMLServiceProvider) OrganizationActivation(ctx context.Context, db que
 		return "", ErrIneligible
 	}
 	var activation string
-	err := db.QueryRow(ctx, "SELECT activation_id::text FROM saml_application_enablements WHERE service_provider_id=resource_uuid($1,'app') AND organization_id=resource_uuid($2,'org')", sp.ID, organizationID).Scan(&activation)
+	err := db.QueryRow(ctx, "SELECT activation_id::text FROM saml_application_enablements WHERE service_provider_id=$1 AND organization_id=$2", ParseKey[SAMLServiceProvider](sp.ID), ParseKey[Organization](organizationID)).Scan(&activation)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrIneligible
 	}
@@ -138,21 +138,21 @@ func (store *Store) SetSAMLEnablement(ctx context.Context, principal Principal, 
 		if err := authorizeAll(ctx, tx, principal, samlServiceProviderResource.require("enablement.update", organizationID, id)); err != nil {
 			return err
 		}
-		sp, err := readSAMLProvider(tx.QueryRow(ctx, selectSAMLProvider+" WHERE id=resource_uuid($1,'app') FOR UPDATE", id))
+		sp, err := readSAMLProvider(tx.QueryRow(ctx, selectSAMLProvider+" WHERE id=$1 FOR UPDATE", ParseKey[SAMLServiceProvider](id)))
 		if err != nil {
 			return err
 		}
 		if sp.Retired || sp.OrganizationID == organizationID || !sp.allowsConsumer(organizationID) {
 			return ErrNotFound
 		}
-		query := "DELETE FROM saml_application_enablements WHERE service_provider_id=resource_uuid($1,'app') AND organization_id=resource_uuid($2,'org')"
+		query := "DELETE FROM saml_application_enablements WHERE service_provider_id=$1 AND organization_id=$2"
 		if enabled {
 			if !sp.Enabled {
 				return ErrConflict
 			}
-			query = "INSERT INTO saml_application_enablements(service_provider_id,organization_id) VALUES(resource_uuid($1,'app'),resource_uuid($2,'org')) ON CONFLICT DO NOTHING"
+			query = "INSERT INTO saml_application_enablements(service_provider_id,organization_id) VALUES($1,$2) ON CONFLICT DO NOTHING"
 		}
-		tag, err := tx.Exec(ctx, query, id, organizationID)
+		tag, err := tx.Exec(ctx, query, ParseKey[SAMLServiceProvider](id), ParseKey[Organization](organizationID))
 		if err != nil || tag.RowsAffected() == 0 {
 			return storageError(err)
 		}
@@ -161,7 +161,7 @@ func (store *Store) SetSAMLEnablement(ctx context.Context, principal Principal, 
 		if !enabled {
 			if _, err := tx.Exec(ctx, `UPDATE saml_service_providers SET revision=revision+1,
                 data=jsonb_set(data #- ARRAY['usernameTemplates',$2::text],'{revision}',to_jsonb(revision+1))
-                WHERE id=resource_uuid($1,'app')`, id, organizationID); err != nil {
+                WHERE id=$1`, ParseKey[SAMLServiceProvider](id), organizationID); err != nil {
 				return err
 			}
 			// The owner sees which organization withdrew, without disclosing
@@ -196,21 +196,25 @@ func (service *ManagementService) SAMLApplicationUses(ctx context.Context, princ
 	if err := service.store.authorizeManagementRead(ctx, principal, samlServiceProvidersResource.require(actionList, organizationID)); err != nil {
 		return nil, err
 	}
-	rows, err := service.store.pool.Query(ctx, `SELECT resource_id(s.id,'app'),COALESCE(NULLIF(s.data->>'displayName',''),resource_id(s.id,'app')),resource_id(o.id,'org'),o.name,(s.data->>'enabled')::boolean,
-		CASE WHEN s.organization_id=resource_uuid($1,'org') THEN 'included' WHEN e.activation_id IS NOT NULL THEN 'enabled'
-		     WHEN (SELECT m.changes->>'enabled' FROM management_events m WHERE m.organization_id=$1 AND m.action='saml.serviceProvider.enablement.update'
+	rows, err := service.store.pool.Query(ctx, `SELECT s.id,COALESCE(NULLIF(s.data->>'displayName',''),resource_id(s.id,'app')),o.id,o.name,(s.data->>'enabled')::boolean,
+		CASE WHEN s.organization_id=$1 THEN 'included' WHEN e.activation_id IS NOT NULL THEN 'enabled'
+		     WHEN (SELECT m.changes->>'enabled' FROM management_events m WHERE m.organization_id=$3 AND m.action='saml.serviceProvider.enablement.update'
 		           AND m.changes->>'id'=resource_id(s.id,'app') ORDER BY m.id DESC LIMIT 1)='false' THEN 'withdrawn' ELSE 'available' END
 		FROM saml_service_providers s JOIN organizations o ON o.id=s.organization_id
-		LEFT JOIN saml_application_enablements e ON e.service_provider_id=s.id AND e.organization_id=resource_uuid($1,'org')
-		WHERE s.retired_at IS NULL AND ($2::text='' OR s.id=resource_uuid($2,'app')) AND
-		(s.organization_id=resource_uuid($1,'org') OR (s.data @> '{"published":true}' AND ($2<>'' OR e.activation_id IS NOT NULL)
+		LEFT JOIN saml_application_enablements e ON e.service_provider_id=s.id AND e.organization_id=$1
+		WHERE s.retired_at IS NULL AND ($2::uuid IS NULL OR s.id=$2) AND
+		(s.organization_id=$1 OR (s.data @> '{"published":true}' AND ($2::uuid IS NOT NULL OR e.activation_id IS NOT NULL)
 		 AND (COALESCE(s.data->>'enrollmentMode','open')='open' OR
 		      (s.data->>'enrollmentMode'='selected' AND EXISTS (SELECT 1 FROM saml_organization_approvals a
-		        WHERE a.service_provider_id=s.id AND a.organization_id=resource_uuid($1,'org')))))) ORDER BY 2,1`, organizationID, id)
+		        WHERE a.service_provider_id=s.id AND a.organization_id=$1))))) ORDER BY 2,1`, ParseKey[Organization](organizationID), OptionalKey[SAMLServiceProvider](id), organizationID)
 	if err != nil {
 		return nil, err
 	}
-	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[SAMLApplicationUse])
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (SAMLApplicationUse, error) {
+		var v SAMLApplicationUse
+		err := row.Scan(ScanKey[SAMLServiceProvider](&v.ApplicationID), &v.DisplayName, ScanKey[Organization](&v.OwnerOrganizationID), &v.OwnerName, &v.Enabled, &v.Use)
+		return v, err
+	})
 	if err == nil && id != "" && len(items) == 0 {
 		return nil, ErrNotFound
 	}

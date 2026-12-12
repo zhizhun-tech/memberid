@@ -120,8 +120,8 @@ func (service *ManagementService) Member(ctx context.Context, principal Principa
 	var member Member
 	var username, passwordUsername string
 	row := store.pool.QueryRow(ctx, "SELECT "+memberColumns+
-		",COALESCE((SELECT f.subject"+memberLoginBinding+"),''),COALESCE((SELECT f.subject"+memberPasswordBinding+"),'') FROM members WHERE organization_id=resource_uuid($1,'org') AND id=resource_uuid($2,'mbr')",
-		organizationID, memberID)
+		",COALESCE((SELECT f.subject"+memberLoginBinding+"),''),COALESCE((SELECT f.subject"+memberPasswordBinding+"),'') FROM members WHERE organization_id=$1 AND id=$2",
+		ParseKey[Organization](organizationID), ParseKey[Member](memberID))
 	err := scanMember(row, &member, &username, &passwordUsername)
 	if err != nil {
 		return ManagementMemberDetail{}, err

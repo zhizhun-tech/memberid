@@ -193,7 +193,7 @@ func (service *Service) revokeAccountSignIn(r *http.Request, member identity.Mem
 		if current.id != actor.id || current.memberID != member.ID || !service.freshAccountSession(current) {
 			return identity.ErrForbidden
 		}
-		if _, err := tx.Exec(ctx, "SELECT resource_id(id,'org') FROM organizations WHERE id=resource_uuid($1,'org') FOR SHARE", member.OrganizationID); err != nil {
+		if _, err := tx.Exec(ctx, "SELECT id FROM organizations WHERE id=$1 FOR SHARE", identity.ParseKey[identity.Organization](member.OrganizationID)); err != nil {
 			return err
 		}
 		evidence, err := identity.MemberEvidence(ctx, tx, current.verified.Factor.ID, member.ID, member.OrganizationID)

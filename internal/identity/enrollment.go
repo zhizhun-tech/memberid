@@ -26,11 +26,11 @@ type EnrollmentReceipt struct {
 	CreatedAt      time.Time `json:"createdAt"`
 }
 
-const enrollmentColumns = "resource_id(organization_id,'org'),resource_id(member_id,'mbr'),binding_id::text,resource_id(authentication_factor_id,'af'),created_at"
+const enrollmentColumns = "organization_id,member_id,binding_id::text,authentication_factor_id,created_at"
 
 func readEnrollment(row pgx.Row) (EnrollmentReceipt, error) {
 	var receipt EnrollmentReceipt
-	err := row.Scan(&receipt.OrganizationID, &receipt.MemberID, &receipt.BindingID, &receipt.FactorID, &receipt.CreatedAt)
+	err := row.Scan(ScanKey[Organization](&receipt.OrganizationID), ScanKey[Member](&receipt.MemberID), &receipt.BindingID, ScanKey[Factor](&receipt.FactorID), &receipt.CreatedAt)
 	receipt.CreatedAt = receipt.CreatedAt.UTC()
 	return receipt, storageError(err)
 }
@@ -123,7 +123,7 @@ func (store *Store) enrollOrganization(ctx context.Context, principal Principal,
 		if err := tx.QueryRow(ctx, "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type) VALUES($1,$2,$3,'phone') RETURNING id", keyOf[Member](memberID), keyOf[Organization](organizationID), keyOf[Factor](input.FactorID)).Scan(&bindingID); err != nil {
 			return storageError(err)
 		}
-		receipt, err = readEnrollment(tx.QueryRow(ctx, "INSERT INTO organization_enrollments(organization_id,member_id,binding_id,authentication_factor_id,request_hash,created_at,idempotency_key) VALUES(resource_uuid($1,'org'),resource_uuid($2,'mbr'),$3,resource_uuid($4,'af'),$5,$6,$7) RETURNING "+enrollmentColumns, organizationID, memberID, bindingID, input.FactorID, fingerprint[:], created, input.IdempotencyKey))
+		receipt, err = readEnrollment(tx.QueryRow(ctx, "INSERT INTO organization_enrollments(organization_id,member_id,binding_id,authentication_factor_id,request_hash,created_at,idempotency_key) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING "+enrollmentColumns, ParseKey[Organization](organizationID), ParseKey[Member](memberID), bindingID, ParseKey[Factor](input.FactorID), fingerprint[:], created, input.IdempotencyKey))
 		if err != nil {
 			return err
 		}

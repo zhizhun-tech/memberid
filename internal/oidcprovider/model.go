@@ -314,7 +314,7 @@ func (c client) organizationActivation(ctx context.Context, db databaseReader, o
 		return "", nil
 	}
 	var activation string
-	err := db.QueryRow(ctx, "SELECT coalesce(activation_id::text,'') FROM oidc_organization_application_policies WHERE client_id=resource_uuid($1,'app') AND organization_id=resource_uuid($2,'org') AND allowed", c.GetID(), organizationID).Scan(&activation)
+	err := db.QueryRow(ctx, "SELECT coalesce(activation_id::text,'') FROM oidc_organization_application_policies WHERE client_id=$1 AND organization_id=$2 AND allowed", identity.ParseKey[identity.OIDCApplication](c.GetID()), identity.ParseKey[identity.Organization](organizationID)).Scan(&activation)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", identity.ErrIneligible
 	}

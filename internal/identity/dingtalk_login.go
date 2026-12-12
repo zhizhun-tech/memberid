@@ -178,7 +178,7 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 		// Login proofs still require both exact observations.
 		return resolvedEmployee{}, ErrConflict
 	}
-	rows, err := tx.Query(ctx, "SELECT resource_id(member_id,'mbr'),union_id,external_member_id FROM dingtalk_identities WHERE provider_id=$1 AND (union_id=$2 OR external_member_id=$3) FOR UPDATE", app.ProviderID, employee.UnionID, employee.UserID)
+	rows, err := tx.Query(ctx, "SELECT member_id,union_id,external_member_id FROM dingtalk_identities WHERE provider_id=$1 AND (union_id=$2 OR external_member_id=$3) FOR UPDATE", app.ProviderID, employee.UnionID, employee.UserID)
 	if err != nil {
 		return resolvedEmployee{}, err
 	}
@@ -186,7 +186,7 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 	count := 0
 	for rows.Next() {
 		count++
-		if err = rows.Scan(&memberID, &unionID, &storedEmployeeID); err != nil {
+		if err = rows.Scan(ScanKey[Member](&memberID), &unionID, &storedEmployeeID); err != nil {
 			break
 		}
 	}
@@ -207,10 +207,10 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 		// Lock the source factor before target factor/binding/member locks. Operator
 		// factor updates and binding revocation cannot race a successful link.
 		var id string
-		if err := tx.QueryRow(ctx, "SELECT resource_id(id,'af') FROM authentication_factors WHERE id=$1 AND status='active' FOR SHARE", keyOf[Factor](target.factorID)).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id FROM authentication_factors WHERE id=$1 AND status='active' FOR SHARE", keyOf[Factor](target.factorID)).Scan(ScanKey[Factor](&id)); err != nil {
 			return resolvedEmployee{}, linkEligibilityError(err)
 		}
-		if err := tx.QueryRow(ctx, "SELECT id::text FROM member_auth_factor_bindings WHERE id=$1 AND member_id=resource_uuid($2,'mbr') AND organization_id=resource_uuid($3,'org') AND authentication_factor_id=resource_uuid($4,'af') AND status='active' FOR SHARE", target.bindingID, target.memberID, app.OrganizationID, target.factorID).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id::text FROM member_auth_factor_bindings WHERE id=$1 AND member_id=$2 AND organization_id=$3 AND authentication_factor_id=$4 AND status='active' FOR SHARE", target.bindingID, ParseKey[Member](target.memberID), ParseKey[Organization](app.OrganizationID), ParseKey[Factor](target.factorID)).Scan(&id); err != nil {
 			return resolvedEmployee{}, linkEligibilityError(err)
 		}
 	}
@@ -240,7 +240,7 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 		}
 		// Only an operator-selected existing Member can enter the system organization.
 		// Consume approval atomically with verified binding and session creation.
-		if err := tx.QueryRow(ctx, "DELETE FROM system_dingtalk_admissions WHERE provider_id=$1 AND union_id=$2 AND expires_at>clock_timestamp() RETURNING resource_id(member_id,'mbr')", app.ProviderID, employee.UnionID).Scan(&memberID); err != nil {
+		if err := tx.QueryRow(ctx, "DELETE FROM system_dingtalk_admissions WHERE provider_id=$1 AND union_id=$2 AND expires_at>clock_timestamp() RETURNING member_id", app.ProviderID, employee.UnionID).Scan(ScanKey[Member](&memberID)); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return resolvedEmployee{}, ErrIneligible
 			}

@@ -91,3 +91,55 @@ func TestNativeResourceKeysAndOwnership(t *testing.T) {
 		t.Fatal("binding must be server-generated UUIDv7", err)
 	}
 }
+
+func TestResourceQueryParametersAndProjections(t *testing.T) {
+	ctx, store := t.Context(), testStore(t)
+	first, member := organizationAndMember(t, store)
+	second, _ := organizationAndMember(t, store)
+
+	if _, err := store.OIDCClient(ctx, member.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("malformed client ID reached the database", err)
+	}
+	var omitted string
+	if err := store.pool.QueryRow(ctx, "SELECT $1::uuid", OptionalKey[Member]("")).Scan(ScanOptionalKey[Member](&omitted)); err != nil || omitted != "" {
+		t.Fatal("omitted key", err)
+	}
+	if _, err := store.pool.Exec(ctx, "SELECT $1::uuid", OptionalKey[Member](first.ID)); !errors.Is(err, ErrInvalid) {
+		t.Fatal("invalid filter was ignored", err)
+	}
+	var ids []OrganizationID
+	if err := store.pool.QueryRow(ctx, "SELECT $1::uuid[]", ParseKeys[Organization]([]string{first.ID, second.ID})).Scan(&ids); err != nil || len(ids) != 2 || ids[0].String() != first.ID || ids[1].String() != second.ID {
+		t.Fatal("array order", err)
+	}
+	if _, err := store.pool.Exec(ctx, "SELECT $1::uuid[]", ParseKeys[Organization]([]string{first.ID, member.ID})); !errors.Is(err, ErrInvalid) {
+		t.Fatal("mixed UUID array", err)
+	}
+	if err := store.pool.QueryRow(ctx, "SELECT NULL::uuid").Scan(ScanKey[Member](&omitted)); err == nil {
+		t.Fatal("NULL scanned as a required key")
+	}
+
+	seen := map[string]bool{}
+	after := ""
+	for {
+		page, err := store.Organizations(ctx, after, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, org := range page.Items {
+			if seen[org.ID] {
+				t.Fatal("cursor repeated an organization")
+			}
+			seen[org.ID] = true
+		}
+		if page.NextAfter == "" {
+			break
+		}
+		after = page.NextAfter
+	}
+	if !seen[first.ID] || !seen[second.ID] {
+		t.Fatal("cursor skipped an organization")
+	}
+	if _, err := store.Member(ctx, ParseKey[Organization](second.ID), ParseKey[Member](member.ID)); !errors.Is(err, ErrNotFound) {
+		t.Fatal("foreign Member lookup", err)
+	}
+}

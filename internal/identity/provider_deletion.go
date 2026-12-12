@@ -38,13 +38,13 @@ func providerDeletionImpact(ctx context.Context, db queryer, table, org, kind, i
 	impact := ProviderDeletionImpact{OrganizationID: org, ProviderID: id}
 	err := db.QueryRow(ctx, `WITH affected AS (
 		SELECT DISTINCT b.member_id FROM member_auth_factor_bindings b JOIN authentication_factors f ON f.id=b.authentication_factor_id
-		WHERE b.organization_id=resource_uuid($1,'org') AND f.type=$2 AND f.provider_id=$3 AND b.status='active'
+		WHERE b.organization_id=$1 AND f.type=$2 AND f.provider_id=$3 AND b.status='active'
 	), usable AS (
 		SELECT b.member_id, bool_and(f.type=$2 AND f.provider_id=$3) AS only_source`+eligibleBindings+`
-		AND b.organization_id=resource_uuid($1,'org') AND b.member_id IN (SELECT member_id FROM affected) GROUP BY b.member_id
+		AND b.organization_id=$1 AND b.member_id IN (SELECT member_id FROM affected) GROUP BY b.member_id
 	) SELECT o.name,a.display_name,a.revision,(SELECT count(*) FROM affected),(SELECT count(*) FROM usable WHERE only_source),
 	  (SELECT coalesce(bool_and(f.type=$2 AND f.provider_id=$3),false)`+availableAdministratorBindings+`)
-	  FROM `+table+` a JOIN organizations o ON o.id=a.organization_id WHERE o.id=resource_uuid($1,'org') AND a.provider_id=$3`, org, kind, id).
+	  FROM `+table+` a JOIN organizations o ON o.id=a.organization_id WHERE o.id=$1 AND a.provider_id=$3`, ParseKey[Organization](org), kind, id).
 		Scan(&impact.OrganizationName, &impact.DisplayName, &impact.Revision, &impact.AffectedMembers, &impact.LosingLastSignIn, &impact.LosesLastAdministrator)
 	return impact, storageError(err)
 }

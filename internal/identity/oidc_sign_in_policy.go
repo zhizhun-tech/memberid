@@ -41,7 +41,7 @@ func (service *ManagementService) SetOIDCSignInDefault(ctx context.Context, prin
 		// Issuance holds a shared client lock. Serialize both default transitions
 		// with issuance, in the same order for all inherited enrollments.
 		if _, err := tx.Exec(ctx, `SELECT c.client_id FROM oidc_clients c JOIN oidc_application_enablements e USING (client_id)
-			WHERE e.organization_id=resource_uuid($1,'org') AND e.allow_sign_in IS NULL ORDER BY c.client_id FOR UPDATE OF c`, org); err != nil {
+			WHERE e.organization_id=$1 AND e.allow_sign_in IS NULL ORDER BY c.client_id FOR UPDATE OF c`, ParseKey[Organization](org)); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, "UPDATE organizations SET oidc_external_allowed=$2 WHERE id=$1", keyOf[Organization](org), allowed); err != nil {
@@ -50,9 +50,9 @@ func (service *ManagementService) SetOIDCSignInDefault(ctx context.Context, prin
 		if !allowed {
 			if _, err := tx.Exec(ctx, `WITH blocked AS (
 				UPDATE oidc_application_enablements SET activation_id=gen_random_uuid()
-				WHERE organization_id=resource_uuid($1,'org') AND allow_sign_in IS NULL RETURNING client_id
+				WHERE organization_id=$1 AND allow_sign_in IS NULL RETURNING client_id
 			) UPDATE oidc_grants g SET revoked_at=now() FROM blocked
-			WHERE g.client_id=blocked.client_id AND g.data->>'organizationId'=$1 AND g.revoked_at IS NULL`, org); err != nil {
+			WHERE g.client_id=blocked.client_id AND g.data->>'organizationId'=$2 AND g.revoked_at IS NULL`, ParseKey[Organization](org), org); err != nil {
 				return err
 			}
 		}
@@ -91,7 +91,7 @@ func (service *ManagementService) SetOIDCSignInPolicy(ctx context.Context, princ
 			return err
 		}
 		var owner, displayName string
-		if err := tx.QueryRow(ctx, "SELECT resource_id(owner_organization_id,'org'),display_name FROM oidc_clients WHERE client_id=$1 FOR UPDATE", keyOf[OIDCApplication](clientID)).Scan(&owner, &displayName); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT owner_organization_id,display_name FROM oidc_clients WHERE client_id=$1 FOR UPDATE", keyOf[OIDCApplication](clientID)).Scan(ScanKey[Organization](&owner), &displayName); err != nil {
 			return storageError(err)
 		}
 		var before string
@@ -126,7 +126,7 @@ func (service *ManagementService) SetOIDCSignInPolicy(ctx context.Context, princ
 			}
 		}
 		if wasAllowed && !allowed {
-			if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE client_id=resource_uuid($1,'app') AND data->>'organizationId'=$2 AND revoked_at IS NULL", clientID, org); err != nil {
+			if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND data->>'organizationId'=$2 AND revoked_at IS NULL", ParseKey[OIDCApplication](clientID), org); err != nil {
 				return err
 			}
 		}

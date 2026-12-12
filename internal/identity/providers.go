@@ -93,11 +93,11 @@ func (store *Store) Providers(ctx context.Context, organizationID string) ([]Pro
 	rows, err := store.pool.Query(ctx, `SELECT provider_id,type,display_name,tenant_id,client_id,enabled,auto_create_members,authorization_status,revision,created_at
  FROM (
  SELECT provider_id,'dingtalk' AS type,display_name,corp_id AS tenant_id,client_id,enabled,auto_create_members,authorization_status,revision,created_at
- FROM dingtalk_applications WHERE organization_id=resource_uuid($1,'org')
+ FROM dingtalk_applications WHERE organization_id=$1
  UNION ALL
  SELECT provider_id,'feishu',display_name,tenant_key,client_id,enabled,auto_create_members,authorization_status,revision,created_at
- FROM feishu_applications WHERE organization_id=resource_uuid($1,'org')
- ) providers ORDER BY type,display_name,provider_id`, organizationID)
+ FROM feishu_applications WHERE organization_id=$1
+ ) providers ORDER BY type,display_name,provider_id`, ParseKey[Organization](organizationID))
 	if err != nil {
 		return nil, err
 	}

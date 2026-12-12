@@ -132,14 +132,14 @@ func (service *Service) claimLogouts(ctx context.Context, limit int) ([]logoutDe
 	)
 	UPDATE oidc_logout_sessions l SET attempts=attempts+1,next_attempt_at=$1 + interval '15 seconds'
 	FROM due,oidc_clients c WHERE l.sid=due.sid AND c.client_id=l.client_id
-	RETURNING resource_id(l.client_id,'app'),l.subject,l.sid::text,l.logout_id::text,l.logged_out_at,l.attempts,l.destination_hash,
+	RETURNING l.client_id,l.subject,l.sid::text,l.logout_id::text,l.logged_out_at,l.attempts,l.destination_hash,
 		CASE WHEN c.enabled THEN coalesce(c.registration->>'backchannel_logout_uri','') ELSE '' END`, service.now(), limit)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (logoutDelivery, error) {
 		var d logoutDelivery
-		err := row.Scan(&d.clientID, &d.subject, &d.sid, &d.id, &d.loggedOut, &d.attempt, &d.destinationHash, &d.uri)
+		err := row.Scan(identity.ScanKey[identity.OIDCApplication](&d.clientID), &d.subject, &d.sid, &d.id, &d.loggedOut, &d.attempt, &d.destinationHash, &d.uri)
 		return d, err
 	})
 }

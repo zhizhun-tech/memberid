@@ -58,12 +58,12 @@ func (service *Service) accountSession(r *http.Request, database accountQueryer,
 	if len(secret) != 43 {
 		return session, identity.ErrIneligible
 	}
-	query := "SELECT id,verification,coalesce(resource_id(account_member_id,'mbr'),'') FROM authentication_sessions WHERE secret_hash=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2"
+	query := "SELECT id,verification,account_member_id FROM authentication_sessions WHERE secret_hash=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2"
 	if lock {
 		query += " FOR UPDATE"
 	}
 	var data []byte
-	if err := database.QueryRow(r.Context(), query, config.SecretHash(secret), service.now()).Scan(&session.id, &data, &session.memberID); err != nil {
+	if err := database.QueryRow(r.Context(), query, config.SecretHash(secret), service.now()).Scan(&session.id, &data, identity.ScanOptionalKey[identity.Member](&session.memberID)); err != nil {
 		return session, err
 	}
 	if json.Unmarshal(data, &session.verified) != nil {

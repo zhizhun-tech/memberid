@@ -30,7 +30,7 @@ func (service *ManagementService) MemberGrants(ctx context.Context, principal Pr
 	if _, err := service.store.Member(ctx, ParseKey[Organization](organizationID), ParseKey[Member](memberID)); err != nil {
 		return page, err
 	}
-	rows, err := service.store.pool.Query(ctx, `SELECT g.id,resource_id(g.client_id,'app'),COALESCE(c.display_name,NULLIF(g.data->>'clientName',''),resource_id(g.client_id,'app')),
+	rows, err := service.store.pool.Query(ctx, `SELECT g.id,g.client_id,COALESCE(c.display_name,NULLIF(g.data->>'clientName',''),resource_id(g.client_id,'app')),
  COALESCE(g.data->'scopes','[]'::jsonb),(g.data->>'authTime')::timestamptz,
  LEAST(g.expires_at,g.absolute_expires_at,s.absolute_expires_at),
  CASE WHEN g.revoked_at IS NOT NULL OR s.revoked_at IS NOT NULL THEN 'revoked'
@@ -45,7 +45,7 @@ func (service *ManagementService) MemberGrants(ctx context.Context, principal Pr
 	defer rows.Close()
 	for rows.Next() {
 		var item MemberGrant
-		if err := rows.Scan(&item.ID, &item.ClientID, &item.ClientName, &item.Scopes, &item.AuthenticatedAt, &item.ExpiresAt, &item.State); err != nil {
+		if err := rows.Scan(&item.ID, ScanKey[OIDCApplication](&item.ClientID), &item.ClientName, &item.Scopes, &item.AuthenticatedAt, &item.ExpiresAt, &item.State); err != nil {
 			return page, err
 		}
 		if len(page.Items) == limit {

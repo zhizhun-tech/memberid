@@ -43,11 +43,11 @@ type feishuApplication struct {
 	ciphertext            []byte
 }
 
-const feishuColumns = "provider_id,display_name,tenant_key,client_id,enabled,authorization_status,revision,created_at,resource_id(organization_id,'org'),authorization_revision,secret_ciphertext,auto_create_members"
+const feishuColumns = "provider_id,display_name,tenant_key,client_id,enabled,authorization_status,revision,created_at,organization_id,authorization_revision,secret_ciphertext,auto_create_members"
 
 func readFeishu(row pgx.Row) (feishuApplication, error) {
 	app := feishuApplication{Provider: Provider{Type: "feishu"}}
-	err := row.Scan(&app.ID, &app.DisplayName, &app.TenantID, &app.ClientID, &app.Enabled, &app.AuthorizationStatus, &app.Revision, &app.CreatedAt, &app.organizationID, &app.authorizationRevision, &app.ciphertext, &app.AutoCreateMembers)
+	err := row.Scan(&app.ID, &app.DisplayName, &app.TenantID, &app.ClientID, &app.Enabled, &app.AuthorizationStatus, &app.Revision, &app.CreatedAt, ScanKey[Organization](&app.organizationID), &app.authorizationRevision, &app.ciphertext, &app.AutoCreateMembers)
 	app.CreatedAt = app.CreatedAt.UTC()
 	return app, storageError(err)
 }
@@ -147,8 +147,8 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 			result, err = readFeishu(tx.QueryRow(ctx, `UPDATE feishu_applications SET display_name=$3,enabled=$4,revision=$5,secret_ciphertext=$6,auto_create_members=$10,
  authorization_status=CASE WHEN $7 THEN 'active' ELSE authorization_status END,
  authorization_revision=authorization_revision+CASE WHEN $7 THEN 1 ELSE 0 END,updated_at=clock_timestamp()
- WHERE organization_id=resource_uuid($1,'org') AND provider_id=$2 AND revision=$8 AND authorization_revision=$9 RETURNING `+feishuColumns,
-				organizationID, providerID, candidate.DisplayName, candidate.Enabled, candidate.Revision, encrypted, checked, current.Revision, current.authorizationRevision, candidate.AutoCreateMembers))
+ WHERE organization_id=$1 AND provider_id=$2 AND revision=$8 AND authorization_revision=$9 RETURNING `+feishuColumns,
+				ParseKey[Organization](organizationID), providerID, candidate.DisplayName, candidate.Enabled, candidate.Revision, encrypted, checked, current.Revision, current.authorizationRevision, candidate.AutoCreateMembers))
 			if errors.Is(err, ErrNotFound) {
 				return ErrConflict
 			}
@@ -232,7 +232,7 @@ func (apps *FeishuApplications) Verify(ctx context.Context, login FeishuLoginCon
 	proof := FeishuProof{applications: apps, login: login, profile: profile, authenticatedAt: time.Now().UTC()}
 	var bindingID string
 	err = apps.store.pool.QueryRow(ctx, `SELECT b.id::text FROM member_auth_factor_bindings b JOIN authentication_factors f ON f.id=b.authentication_factor_id
- WHERE b.organization_id=resource_uuid($1,'org') AND f.type='feishu' AND f.provider_id=$2 AND f.subject=$3`, login.OrganizationID, login.ProviderID, profile.OpenID).Scan(&bindingID)
+ WHERE b.organization_id=$1 AND f.type='feishu' AND f.provider_id=$2 AND f.subject=$3`, ParseKey[Organization](login.OrganizationID), login.ProviderID, profile.OpenID).Scan(&bindingID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return proof, nil
 	}
@@ -288,15 +288,16 @@ func (apps *FeishuApplications) checkAuthorization(ctx context.Context, app feis
 }
 
 func (apps *FeishuApplications) CheckApplications(ctx context.Context) error {
-	rows, err := apps.store.pool.Query(ctx, `SELECT resource_id(a.organization_id,'org'),a.provider_id,o.lifecycle_revision
+	rows, err := apps.store.pool.Query(ctx, `SELECT a.organization_id,a.provider_id,o.lifecycle_revision
  FROM feishu_applications a JOIN organizations o ON o.id=a.organization_id
  WHERE a.enabled AND o.status='enabled' ORDER BY a.provider_id`)
 	if err != nil {
 		return err
 	}
 	type source struct {
-		OrganizationID, ProviderID string
-		Lifecycle                  int64
+		OrganizationID OrganizationID
+		ProviderID     ProviderID
+		Lifecycle      int64
 	}
 	sources, err := pgx.CollectRows(rows, pgx.RowToStructByPos[source])
 	if err != nil {
@@ -307,7 +308,7 @@ func (apps *FeishuApplications) CheckApplications(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		app, err := apps.lookup(ctx, apps.store.pool, source.OrganizationID, source.ProviderID)
+		app, err := apps.lookup(ctx, apps.store.pool, source.OrganizationID.String(), source.ProviderID.String())
 		if err == nil && app.Enabled {
 			var secret string
 			secret, err = apps.secret(app)
@@ -359,13 +360,13 @@ func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof Feis
 	}
 	if source != nil {
 		var id string
-		if err := tx.QueryRow(ctx, "SELECT resource_id(id,'af') FROM authentication_factors WHERE id=$1 AND status='active' FOR SHARE", source.factorID).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id FROM authentication_factors WHERE id=$1 AND status='active' FOR SHARE", source.factorID).Scan(ScanKey[Factor](&id)); err != nil {
 			return MemberAdmission{}, linkEligibilityError(err)
 		}
-		if err := tx.QueryRow(ctx, "SELECT id::text FROM member_auth_factor_bindings WHERE id=$1 AND member_id=resource_uuid($2,'mbr') AND organization_id=resource_uuid($3,'org') AND authentication_factor_id=$4 AND status='active' FOR SHARE", source.bindingID, targetID, org.ID, source.factorID).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id::text FROM member_auth_factor_bindings WHERE id=$1 AND member_id=$2 AND organization_id=$3 AND authentication_factor_id=$4 AND status='active' FOR SHARE", source.bindingID, ParseKey[Member](targetID), ParseKey[Organization](org.ID), source.factorID).Scan(&id); err != nil {
 			return MemberAdmission{}, linkEligibilityError(err)
 		}
-		if err := tx.QueryRow(ctx, "SELECT resource_id(id,'mbr') FROM members WHERE id=$1 AND organization_id=$2 AND NOT manual_block AND NOT external_departure FOR UPDATE", keyOf[Member](targetID), keyOf[Organization](org.ID)).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id FROM members WHERE id=$1 AND organization_id=$2 AND NOT manual_block AND NOT external_departure FOR UPDATE", keyOf[Member](targetID), keyOf[Organization](org.ID)).Scan(ScanKey[Member](&id)); err != nil {
 			return MemberAdmission{}, linkEligibilityError(err)
 		}
 		binding, err := MemberEvidence(ctx, tx, source.factorID.String(), targetID, org.ID)

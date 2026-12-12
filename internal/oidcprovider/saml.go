@@ -64,8 +64,8 @@ func (service *Service) samlSSO(w http.ResponseWriter, r *http.Request, provider
 	}
 	result, err := service.store.Database().Exec(r.Context(), `INSERT INTO authentication_requests
 		(id,protocol,saml_service_provider_id,saml_request_id,data,expires_at)
-		VALUES($1,'saml',resource_uuid($2,'app'),$3,'{}',$4) ON CONFLICT (saml_service_provider_id,saml_request_id) DO NOTHING`,
-		request.ID, sp.ID, txn.RequestID, service.now().Add(10*time.Minute))
+		VALUES($1,'saml',$2,$3,'{}',$4) ON CONFLICT (saml_service_provider_id,saml_request_id) DO NOTHING`,
+		request.ID, identity.ParseKey[identity.SAMLServiceProvider](sp.ID), txn.RequestID, service.now().Add(10*time.Minute))
 	if err != nil {
 		service.samlEvent(r, request, "saml.request", "failed", "backendUnavailable")
 		http.Error(w, "SAML unavailable", http.StatusServiceUnavailable)
@@ -173,7 +173,7 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 				return identity.ErrIneligible
 			}
 			request.BindingID = binding
-			if err := tx.QueryRow(r.Context(), "SELECT display_name, resource_id(organization_id,'org') FROM members WHERE id=resource_uuid($1,'mbr')", request.MemberID).Scan(&auth.DisplayName, &auth.OrganizationID); err != nil {
+			if err := tx.QueryRow(r.Context(), "SELECT display_name, organization_id FROM members WHERE id=$1", identity.ParseKey[identity.Member](request.MemberID)).Scan(&auth.DisplayName, identity.ScanKey[identity.Organization](&auth.OrganizationID)); err != nil {
 				return err
 			}
 			auth.Username, err = sp.SAMLUsername(r.Context(), tx, auth.OrganizationID, request.MemberID)

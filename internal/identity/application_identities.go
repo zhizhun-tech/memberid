@@ -24,7 +24,7 @@ func (service *ManagementService) ApplicationIdentity(ctx context.Context, princ
 	if err := service.store.authorizeManagementRead(ctx, principal, roleAssignmentsResource.require(actionList, org)); err != nil {
 		return value, err
 	}
-	err := service.store.pool.QueryRow(ctx, "SELECT resource_id(id,'aid'),resource_id(client_id,'app'),resource_id(organization_id,'org'),assigned,directory_provisioning FROM management_application_identities WHERE organization_id=$1 AND client_id=$2", keyOf[Organization](org), keyOf[OIDCApplication](clientID)).Scan(&value.ID, &value.ClientID, &value.OrganizationID, &value.Assigned, &value.DirectoryProvisioning)
+	err := service.store.pool.QueryRow(ctx, "SELECT id,client_id,organization_id,assigned,directory_provisioning FROM management_application_identities WHERE organization_id=$1 AND client_id=$2", keyOf[Organization](org), keyOf[OIDCApplication](clientID)).Scan(ScanKey[ApplicationIdentity](&value.ID), ScanKey[OIDCApplication](&value.ClientID), ScanKey[Organization](&value.OrganizationID), &value.Assigned, &value.DirectoryProvisioning)
 	return value, storageError(err)
 }
 
@@ -59,7 +59,7 @@ func (service *ManagementService) setApplicationGrant(ctx context.Context, princ
 		}
 		var id string
 		var administrator, provisioning bool
-		err := tx.QueryRow(ctx, "SELECT resource_id(id,'aid'),assigned,directory_provisioning FROM management_application_identities WHERE organization_id=$1 AND client_id=$2 FOR UPDATE", keyOf[Organization](org), keyOf[OIDCApplication](clientID)).Scan(&id, &administrator, &provisioning)
+		err := tx.QueryRow(ctx, "SELECT id,assigned,directory_provisioning FROM management_application_identities WHERE organization_id=$1 AND client_id=$2 FOR UPDATE", keyOf[Organization](org), keyOf[OIDCApplication](clientID)).Scan(ScanKey[ApplicationIdentity](&id), &administrator, &provisioning)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -118,7 +118,7 @@ const activeApplicationIdentity = ` FROM management_application_identities i JOI
 
 func (store *Store) AssignedApplicationIdentity(ctx context.Context, clientID, org string) (ApplicationIdentity, error) {
 	var value ApplicationIdentity
-	err := store.pool.QueryRow(ctx, "SELECT resource_id(i.id,'aid'),resource_id(i.client_id,'app'),resource_id(i.organization_id,'org'),i.assigned,i.directory_provisioning"+activeApplicationIdentity+" AND i.client_id=resource_uuid($1,'app') AND o.id=resource_uuid($2,'org')", clientID, org).Scan(&value.ID, &value.ClientID, &value.OrganizationID, &value.Assigned, &value.DirectoryProvisioning)
+	err := store.pool.QueryRow(ctx, "SELECT i.id,i.client_id,i.organization_id,i.assigned,i.directory_provisioning"+activeApplicationIdentity+" AND i.client_id=$1 AND o.id=$2", ParseKey[OIDCApplication](clientID), ParseKey[Organization](org)).Scan(ScanKey[ApplicationIdentity](&value.ID), ScanKey[OIDCApplication](&value.ClientID), ScanKey[Organization](&value.OrganizationID), &value.Assigned, &value.DirectoryProvisioning)
 	return value, storageError(err)
 }
 
@@ -126,7 +126,7 @@ func (store *Store) AssignedApplicationIdentity(ctx context.Context, clientID, o
 // revision in the same snapshot. Revocation advances that revision.
 func (store *Store) IssueApplicationToken(ctx context.Context, id, clientID, verifier, tokenID string, expiry time.Time) error {
 	tag, err := store.pool.Exec(ctx, `INSERT INTO management_application_tokens(id,identity_id,identity_revision,expires_at)
- SELECT $1,i.id,i.revision,$2`+activeApplicationIdentity+` AND i.id=resource_uuid($3,'aid') AND c.client_id=resource_uuid($4,'app') AND c.registration->>'secret_sha256'=$5`, tokenID, expiry, id, clientID, verifier)
+ SELECT $1,i.id,i.revision,$2`+activeApplicationIdentity+` AND i.id=$3 AND c.client_id=$4 AND c.registration->>'secret_sha256'=$5`, tokenID, expiry, ParseKey[ApplicationIdentity](id), ParseKey[OIDCApplication](clientID), verifier)
 	if err == nil && tag.RowsAffected() != 1 {
 		return ErrIneligible
 	}
@@ -141,9 +141,9 @@ func (p Principal) currentManagementActor(ctx context.Context, db queryer) (Mana
 	if p.kind != applicationPrincipal {
 		return actor, ErrForbidden
 	}
-	err := db.QueryRow(ctx, "SELECT resource_id(i.organization_id,'org'),c.display_name,i.organization_id=system_organization_id()"+activeApplicationIdentity+`
+	err := db.QueryRow(ctx, "SELECT i.organization_id,c.display_name,i.organization_id=system_organization_id()"+activeApplicationIdentity+`
  AND i.assigned AND i.id=$1 AND i.client_id=$3 AND EXISTS(SELECT 1 FROM management_application_tokens t WHERE t.id=$2 AND t.identity_id=i.id
- AND t.identity_revision=i.revision AND t.expires_at>clock_timestamp())`, p.applicationID, p.tokenID, p.clientID).Scan(&actor.OrganizationID, &actor.DisplayName, &actor.Platform)
+ AND t.identity_revision=i.revision AND t.expires_at>clock_timestamp())`, p.applicationID, p.tokenID, p.clientID).Scan(ScanKey[Organization](&actor.OrganizationID), &actor.DisplayName, &actor.Platform)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return actor, ErrManagementSession
 	}
@@ -166,8 +166,8 @@ func (store *Store) VerifyApplicationToken(ctx context.Context, subject, tokenID
 }
 
 func applicationTokenAuthority(ctx context.Context, db queryer, p Principal) (org string, admin bool, err error) {
-	err = db.QueryRow(ctx, "SELECT resource_id(i.organization_id,'org'),i.assigned"+activeApplicationIdentity+`
- AND i.id=$1 AND i.client_id=$2 AND EXISTS(SELECT 1 FROM management_application_tokens t WHERE t.id=$3 AND t.identity_id=i.id AND t.identity_revision=i.revision AND t.expires_at>clock_timestamp())`, p.applicationID, p.clientID, p.tokenID).Scan(&org, &admin)
+	err = db.QueryRow(ctx, "SELECT i.organization_id,i.assigned"+activeApplicationIdentity+`
+ AND i.id=$1 AND i.client_id=$2 AND EXISTS(SELECT 1 FROM management_application_tokens t WHERE t.id=$3 AND t.identity_id=i.id AND t.identity_revision=i.revision AND t.expires_at>clock_timestamp())`, p.applicationID, p.clientID, p.tokenID).Scan(ScanKey[Organization](&org), &admin)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrManagementSession
 	}

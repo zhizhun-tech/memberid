@@ -17,7 +17,7 @@ func (store *Store) Organizations(ctx context.Context, after string, limit int) 
 	if limit < 1 || limit > 100 || after != "" && !ValidID(after, OrganizationKind) {
 		return page, ErrInvalid
 	}
-	rows, err := store.pool.Query(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id>COALESCE(resource_uuid($1,'org'),'00000000-0000-0000-0000-000000000000'::uuid) ORDER BY id LIMIT $2", after, limit+1)
+	rows, err := store.pool.Query(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id>COALESCE($1,'00000000-0000-0000-0000-000000000000'::uuid) ORDER BY id LIMIT $2", OptionalKey[Organization](after), limit+1)
 	if err != nil {
 		return page, err
 	}
@@ -93,11 +93,11 @@ func (store *Store) memberDirectory(ctx context.Context, organizationID, after s
  o.name,a.member_id IS NOT NULL
  FROM members m JOIN organizations o ON o.id=m.organization_id
  LEFT JOIN administrators a ON a.organization_id=m.organization_id AND a.member_id=m.id
- WHERE ($1='' OR m.organization_id=resource_uuid($1,'org')) AND m.id>COALESCE(resource_uuid($2,'mbr'),'00000000-0000-0000-0000-000000000000'::uuid)
+ WHERE ($1::uuid IS NULL OR m.organization_id=$1) AND m.id>COALESCE($2,'00000000-0000-0000-0000-000000000000'::uuid)
  AND ($4='' OR strpos(lower(m.display_name),lower($4))>0 OR strpos(resource_id(m.id,'mbr'),lower($4))>0)
  AND ($5='' OR (m.manual_block OR m.external_departure OR `+feishuDeparture+`)=($5='blocked'))
  AND ($6='' OR (a.member_id IS NOT NULL)=($6='yes'))
- ORDER BY m.id LIMIT $3`, organizationID, after, limit+1, filter.Query, filter.Status, filter.Administrator)
+ ORDER BY m.id LIMIT $3`, OptionalKey[Organization](organizationID), OptionalKey[Member](after), limit+1, filter.Query, filter.Status, filter.Administrator)
 	if err != nil {
 		return page, err
 	}

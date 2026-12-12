@@ -22,7 +22,7 @@ type feishuMembershipSnapshot struct {
 
 func readFeishuMembership(ctx context.Context, db queryer, bindingID string, lock bool) (feishuMembershipSnapshot, error) {
 	var value feishuMembershipSnapshot
-	query := `SELECT resource_id(o.id,'org'),a.provider_id,resource_id(m.id,'mbr'),b.id::text,b.status,resource_id(f.id,'af'),f.status,f.subject,a.tenant_key,a.client_id,
+	query := `SELECT o.id,a.provider_id,m.id,b.id::text,b.status,f.id,f.status,f.subject,a.tenant_key,a.client_id,
  o.lifecycle_revision,m.eligibility_revision,a.revision,a.authorization_revision,a.enabled,a.authorization_status
  FROM member_auth_factor_bindings b
  JOIN members m ON m.id=b.member_id AND m.organization_id=b.organization_id
@@ -33,8 +33,8 @@ func readFeishuMembership(ctx context.Context, db queryer, bindingID string, loc
 	if lock {
 		query += " FOR UPDATE OF a,f,b,m"
 	}
-	err := db.QueryRow(ctx, query, bindingID).Scan(&value.organizationID, &value.providerID, &value.memberID, &value.bindingID, &value.bindingStatus,
-		&value.factorID, &value.factorStatus, &value.openID, &value.tenantKey, &value.clientID,
+	err := db.QueryRow(ctx, query, bindingID).Scan(ScanKey[Organization](&value.organizationID), &value.providerID, ScanKey[Member](&value.memberID), &value.bindingID, &value.bindingStatus,
+		ScanKey[Factor](&value.factorID), &value.factorStatus, &value.openID, &value.tenantKey, &value.clientID,
 		&value.organizationRevision, &value.memberRevision, &value.providerRevision, &value.authorizationRevision, &value.enabled, &value.authorizationStatus)
 	return value, storageError(err)
 }
@@ -85,7 +85,7 @@ func (apps *FeishuApplications) observeMembership(ctx context.Context, snapshot 
 	observedAt := time.Now().UTC()
 	err = pgx.BeginFunc(ctx, apps.store.pool, func(tx pgx.Tx) error {
 		var id string
-		if err := tx.QueryRow(ctx, "SELECT resource_id(id,'org') FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](snapshot.organizationID)).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](snapshot.organizationID)).Scan(ScanKey[Organization](&id)); err != nil {
 			return storageError(err)
 		}
 		current, err := readFeishuMembership(ctx, tx, snapshot.bindingID, true)
@@ -102,7 +102,7 @@ func (apps *FeishuApplications) observeMembership(ctx context.Context, snapshot 
 		if _, err := tx.Exec(ctx, `UPDATE feishu_memberships SET departed=$2,checked_at=$3 WHERE binding_id=$1`, snapshot.bindingID, departed, observedAt); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE members SET eligibility_revision=eligibility_revision+1,updated_at=CASE WHEN $2 THEN clock_timestamp() ELSE updated_at END WHERE id=resource_uuid($1,'mbr')", snapshot.memberID, previous != departed); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE members SET eligibility_revision=eligibility_revision+1,updated_at=CASE WHEN $2 THEN clock_timestamp() ELSE updated_at END WHERE id=$1", ParseKey[Member](snapshot.memberID), previous != departed); err != nil {
 			return err
 		}
 		snapshot.memberRevision++

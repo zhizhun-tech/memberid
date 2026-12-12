@@ -184,7 +184,7 @@ func (service *ManagementService) AuthenticationEvents(ctx context.Context, prin
 	}
 	organizationIDs := []string{}
 	for _, event := range page.Items {
-		if event.OrganizationID != "" && !slices.Contains(organizationIDs, event.OrganizationID) {
+		if ValidID(event.OrganizationID, OrganizationKind) && !slices.Contains(organizationIDs, event.OrganizationID) {
 			organizationIDs = append(organizationIDs, event.OrganizationID)
 		}
 	}
@@ -193,14 +193,14 @@ func (service *ManagementService) AuthenticationEvents(ctx context.Context, prin
 	}
 	// Resolve current display names only for organizations in the authorized page.
 	// These names are presentation metadata, not historical event snapshots.
-	names, err := service.store.pool.Query(ctx, "SELECT resource_id(id,'org'),name FROM organizations WHERE id IN (SELECT resource_uuid(x,'org') FROM unnest($1::text[]) x)", organizationIDs)
+	names, err := service.store.pool.Query(ctx, "SELECT id,name FROM organizations WHERE id =ANY($1::uuid[])", ParseKeys[Organization](organizationIDs))
 	if err != nil {
 		return page, err
 	}
 	defer names.Close()
 	for names.Next() {
 		var id, name string
-		if err := names.Scan(&id, &name); err != nil {
+		if err := names.Scan(ScanKey[Organization](&id), &name); err != nil {
 			return page, err
 		}
 		page.OrganizationNames[id] = name

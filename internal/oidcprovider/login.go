@@ -387,7 +387,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 	message := ""
 	if r.Method == http.MethodGet && registered.registration.SubjectKind == "member" && loginOrganizationID(request, registered) == "" && slices.Contains(request.prompts(), "none") && request.SAML == nil && identity.ValidID(request.Input.LoginHint, identity.MemberKind) {
 		var organizationID string
-		err := service.store.Database().QueryRow(r.Context(), "SELECT resource_id(organization_id,'org') FROM members WHERE id=resource_uuid($1,'mbr')", request.Input.LoginHint).Scan(&organizationID)
+		err := service.store.Database().QueryRow(r.Context(), "SELECT organization_id FROM members WHERE id=$1", identity.ParseKey[identity.Member](request.Input.LoginHint)).Scan(identity.ScanKey[identity.Organization](&organizationID))
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
 			return

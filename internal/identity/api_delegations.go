@@ -64,11 +64,11 @@ func (d *APIDelegation) resolve(ctx context.Context, db queryer) error {
 	}
 	var lifecycle int64
 	d.Target.ID = d.TargetID
-	err = db.QueryRow(ctx, `SELECT resource_id(c.owner_organization_id,'org'),c.display_name,resource_id(o.id,'org'),o.lifecycle_revision,
+	err = db.QueryRow(ctx, `SELECT c.owner_organization_id,c.display_name,o.id,o.lifecycle_revision,
   r.resource_uri,r.display_name,r.scopes,r.revision,r.enabled
   FROM oauth_api_resources r JOIN organizations o ON o.id=r.owner_organization_id JOIN oidc_clients c ON c.client_id=$1
   WHERE r.id=$2 AND r.enabled AND o.status='enabled'`, keyOf[OIDCApplication](d.ClientID), keyOf[APIResource](d.TargetID)).Scan(
-		&d.ClientOwnerID, &d.ClientName, &d.Target.OwnerOrganizationID, &lifecycle, &d.Target.ResourceURI, &d.Target.DisplayName, &d.Target.Scopes, &d.Target.Revision, &d.Target.Enabled)
+		ScanKey[Organization](&d.ClientOwnerID), &d.ClientName, ScanKey[Organization](&d.Target.OwnerOrganizationID), &lifecycle, &d.Target.ResourceURI, &d.Target.DisplayName, &d.Target.Scopes, &d.Target.Revision, &d.Target.Enabled)
 	if err != nil {
 		return storageError(err)
 	}
@@ -92,14 +92,16 @@ func readDelegation(ctx context.Context, db queryer, id string) (APIDelegation, 
 	if !ValidUUID(id) || strings.ToLower(id) != id {
 		return d, ErrNotFound
 	}
-	err := db.QueryRow(ctx, `SELECT id::text,resource_id(organization_id,'org'),resource_id(client_id,'app'),resource_id(source_id,'api'),source_scope,
-  resource_id(target_id,'api'),target_scopes,reviewed,revision,withdrawn,coalesce(secret_sha256,''),
-  ARRAY(SELECT resource_id(value,'org') FROM unnest(approved_by) AS value)
-  FROM oauth_api_delegations WHERE id=$1::text::uuid`, id).Scan(&d.ID, &d.OrganizationID, &d.ClientID, &d.SourceID, &d.SourceScope,
-		&d.TargetID, &d.TargetScopes, &d.reviewed, &d.Revision, &d.Withdrawn, &d.hash, &d.ApprovedBy)
+	var approved []OrganizationID
+	err := db.QueryRow(ctx, `SELECT id::text,organization_id,client_id,source_id,source_scope,
+  target_id,target_scopes,reviewed,revision,withdrawn,coalesce(secret_sha256,''),
+  approved_by
+  FROM oauth_api_delegations WHERE id=$1::text::uuid`, id).Scan(&d.ID, ScanKey[Organization](&d.OrganizationID), ScanKey[OIDCApplication](&d.ClientID), ScanKey[APIResource](&d.SourceID), &d.SourceScope,
+		ScanKey[APIResource](&d.TargetID), &d.TargetScopes, &d.reviewed, &d.Revision, &d.Withdrawn, &d.hash, &approved)
 	if err != nil {
 		return APIDelegation{}, storageError(err)
 	}
+	d.ApprovedBy = publicKeys(approved)
 	if err = d.resolve(ctx, db); err != nil {
 		return APIDelegation{}, err
 	}
@@ -208,7 +210,7 @@ func (service *ManagementService) DecideDelegation(ctx context.Context, p Princi
 			}
 		}
 		_, err = tx.Exec(ctx, `UPDATE oauth_api_delegations SET revision=revision+1,withdrawn=$2,secret_sha256=NULLIF($3,''),
-   approved_by=ARRAY(SELECT resource_uuid(value,'org') FROM unnest($4::text[]) AS value) WHERE id=$1::text::uuid`, id, d.Withdrawn, d.hash, d.ApprovedBy)
+   approved_by=$4 WHERE id=$1::text::uuid`, id, d.Withdrawn, d.hash, ParseKeys[Organization](d.ApprovedBy))
 		if err != nil {
 			return err
 		}

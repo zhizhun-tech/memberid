@@ -103,11 +103,11 @@ func reserveEvidenceAudience(ctx context.Context, tx pgx.Tx, uri string) error {
 	return err
 }
 
-const apiResourceColumns = "resource_id(id,'api'),resource_id(owner_organization_id,'org'),resource_uri,display_name,scopes,enabled,revision"
+const apiResourceColumns = "id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision"
 
 func scanAPIResource(row pgx.Row) (APIResource, error) {
 	var r APIResource
-	err := row.Scan(&r.ID, &r.OwnerOrganizationID, &r.ResourceURI, &r.DisplayName, &r.Scopes, &r.Enabled, &r.Revision)
+	err := row.Scan(ScanKey[APIResource](&r.ID), ScanKey[Organization](&r.OwnerOrganizationID), &r.ResourceURI, &r.DisplayName, &r.Scopes, &r.Enabled, &r.Revision)
 	return r, storageError(err)
 }
 

@@ -13,7 +13,7 @@ var ErrPasswordUsernameTaken = fmt.Errorf("%w: password username already in use"
 const memberLoginBinding = ` FROM member_auth_factor_bindings b
 	JOIN authentication_factors f ON f.id=b.authentication_factor_id
 	LEFT JOIN password_credentials c ON c.authentication_factor_id=f.id
-	WHERE b.organization_id=resource_uuid($1,'org') AND b.member_id=resource_uuid($2,'mbr') AND b.factor_type='password' AND f.organization_id=resource_uuid($1,'org')`
+	WHERE b.organization_id=$1 AND b.member_id=$2 AND b.factor_type='password' AND f.organization_id=$1`
 
 const memberPasswordBinding = memberLoginBinding + " AND c.authentication_factor_id IS NOT NULL"
 
@@ -59,8 +59,8 @@ func (service *ManagementService) GenerateMemberPassword(ctx context.Context, pr
 				return err
 			}
 		} else {
-			err := tx.QueryRow(ctx, "SELECT resource_id(f.id,'af'),f.subject"+memberPasswordBinding,
-				organizationID, memberID).Scan(&factorID, &result.Username)
+			err := tx.QueryRow(ctx, "SELECT f.id,f.subject"+memberPasswordBinding,
+				ParseKey[Organization](organizationID), ParseKey[Member](memberID)).Scan(ScanKey[Factor](&factorID), &result.Username)
 			if err != nil {
 				return storageError(err)
 			}
@@ -108,7 +108,7 @@ func (service *ManagementService) ChangeMemberLoginName(ctx context.Context, pri
 			return assignMemberLoginName(ctx, tx, principal, organizationID, memberID, username)
 		}
 		var factorID, current string
-		err := tx.QueryRow(ctx, "SELECT resource_id(f.id,'af'),f.subject"+memberLoginBinding, organizationID, memberID).Scan(&factorID, &current)
+		err := tx.QueryRow(ctx, "SELECT f.id,f.subject"+memberLoginBinding, ParseKey[Organization](organizationID), ParseKey[Member](memberID)).Scan(ScanKey[Factor](&factorID), &current)
 		if err != nil {
 			return storageError(err)
 		}
@@ -135,7 +135,7 @@ func assignMemberLoginName(ctx context.Context, tx pgx.Tx, principal Principal, 
 		return err
 	}
 	var assigned bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1"+memberLoginBinding+")", organizationID, memberID).Scan(&assigned); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1"+memberLoginBinding+")", ParseKey[Organization](organizationID), ParseKey[Member](memberID)).Scan(&assigned); err != nil {
 		return err
 	}
 	if assigned {

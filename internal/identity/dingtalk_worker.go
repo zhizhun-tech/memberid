@@ -81,13 +81,16 @@ func (directory *DingTalkDirectory) reconcileAll(ctx context.Context) error {
 	after := "00000000-0000-0000-0000-000000000000"
 	incomplete := false
 	for {
-		rows, err := directory.applications.store.pool.Query(ctx, `SELECT resource_id(a.organization_id,'org'),a.provider_id FROM dingtalk_applications a
+		rows, err := directory.applications.store.pool.Query(ctx, `SELECT a.organization_id,a.provider_id FROM dingtalk_applications a
  JOIN organizations o ON o.id=a.organization_id AND o.status='enabled'
  WHERE a.enabled AND a.provider_id>$1 ORDER BY a.provider_id LIMIT 100`, after)
 		if err != nil {
 			return err
 		}
-		type source struct{ OrganizationID, ProviderID string }
+		type source struct {
+			OrganizationID OrganizationID
+			ProviderID     ProviderID
+		}
 		applications, err := pgx.CollectRows(rows, pgx.RowToStructByPos[source])
 		if err != nil {
 			return err
@@ -96,13 +99,13 @@ func (directory *DingTalkDirectory) reconcileAll(ctx context.Context) error {
 			break
 		}
 		for _, app := range applications {
-			if _, err := directory.ReconcileSource(ctx, app.OrganizationID, app.ProviderID); err != nil {
+			if _, err := directory.ReconcileSource(ctx, app.OrganizationID.String(), app.ProviderID.String()); err != nil {
 				incomplete = true
 			}
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			after = app.ProviderID
+			after = app.ProviderID.String()
 		}
 	}
 	if incomplete {

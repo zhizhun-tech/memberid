@@ -48,11 +48,11 @@ func recordManagementEvent(ctx context.Context, tx pgx.Tx, actor managementEvent
  WHEN $4 LIKE 'oidc.application.%' OR $4 LIKE 'oauth.resource.%' OR $4 LIKE 'oauth.access.%' THEN $5::jsonb->>'displayName'
  ELSE COALESCE(m.display_name,o.name) END,COALESCE(a.display_name,ac.display_name,'')
  FROM organizations o
- LEFT JOIN members m ON m.id=resource_uuid($2,'mbr') AND m.organization_id=o.id
+ LEFT JOIN members m ON m.id=$2 AND m.organization_id=o.id
  LEFT JOIN members a ON a.id=$3
  LEFT JOIN management_application_identities ai ON ai.id=$6
  LEFT JOIN oidc_clients ac ON ac.client_id=ai.client_id
- WHERE o.id=$1`, keyOf[Organization](organizationID), memberID, actor.member, action, data, actor.application).Scan(&snapshot.OrganizationName, &snapshot.TargetName, &snapshot.ActorName); err != nil {
+ WHERE o.id=$1`, keyOf[Organization](organizationID), OptionalKey[Member](memberID), actor.member, action, data, actor.application).Scan(&snapshot.OrganizationName, &snapshot.TargetName, &snapshot.ActorName); err != nil {
 		return err
 	}
 	contextData, err := json.Marshal(snapshot)

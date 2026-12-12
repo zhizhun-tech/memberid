@@ -47,7 +47,7 @@ func (store *Store) HasPasswordCredentials(ctx context.Context, organizationID s
 	var found bool
 	err := store.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM password_credentials c
 		JOIN authentication_factors f ON f.id=c.authentication_factor_id
-		WHERE ($1='' OR f.organization_id=resource_uuid($1,'org')))`, organizationID).Scan(&found)
+		WHERE ($1::uuid IS NULL OR f.organization_id=$1))`, OptionalKey[Organization](organizationID)).Scan(&found)
 	return found, err
 }
 
@@ -72,7 +72,7 @@ func (store *Store) SetMemberPassword(ctx context.Context, principal Principal, 
 			return err
 		}
 		var configured bool
-		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1"+memberPasswordBinding+")", organizationID, memberID).Scan(&configured); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1"+memberPasswordBinding+")", ParseKey[Organization](organizationID), ParseKey[Member](memberID)).Scan(&configured); err != nil {
 			return err
 		}
 		if !configured {
@@ -92,7 +92,7 @@ func (store *Store) SetMemberPassword(ctx context.Context, principal Principal, 
 func insertMemberPassword(ctx context.Context, tx pgx.Tx, principal Principal, organizationID, memberID, username string, hash passwordHash) error {
 	var factorID, assigned string
 	var configured bool
-	err := tx.QueryRow(ctx, "SELECT resource_id(f.id,'af'),f.subject,c.authentication_factor_id IS NOT NULL"+memberLoginBinding, organizationID, memberID).Scan(&factorID, &assigned, &configured)
+	err := tx.QueryRow(ctx, "SELECT f.id,f.subject,c.authentication_factor_id IS NOT NULL"+memberLoginBinding, ParseKey[Organization](organizationID), ParseKey[Member](memberID)).Scan(ScanKey[Factor](&factorID), &assigned, &configured)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		factorID, err = insertLoginBinding(ctx, tx, organizationID, memberID, username)
@@ -126,8 +126,8 @@ func insertLoginBinding(ctx context.Context, tx pgx.Tx, organizationID, memberID
 
 func rotateMemberPassword(ctx context.Context, tx pgx.Tx, organizationID, memberID, username string, hash passwordHash) error {
 	var factorID string
-	err := tx.QueryRow(ctx, `SELECT resource_id(f.id,'af')`+eligibleBindings+` AND m.id=resource_uuid($1,'mbr') AND m.organization_id=resource_uuid($2,'org')
-		AND f.type='password' AND f.subject=$3`, memberID, organizationID, username).Scan(&factorID)
+	err := tx.QueryRow(ctx, `SELECT f.id`+eligibleBindings+` AND m.id=$1 AND m.organization_id=$2
+		AND f.type='password' AND f.subject=$3`, ParseKey[Member](memberID), ParseKey[Organization](organizationID), username).Scan(ScanKey[Factor](&factorID))
 	if err != nil {
 		return storageError(err)
 	}
@@ -178,9 +178,9 @@ func (store *Store) VerifyPasswordAndApply(ctx context.Context, organizationID, 
 	}
 	hash := passwordHash{salt: make([]byte, 16), digest: make([]byte, 32), iterations: passwordIterations}
 	var factorID string
-	err = store.pool.QueryRow(ctx, `SELECT resource_id(f.id,'af'),c.salt,c.digest,c.iterations FROM password_credentials c
+	err = store.pool.QueryRow(ctx, `SELECT f.id,c.salt,c.digest,c.iterations FROM password_credentials c
 		JOIN authentication_factors f ON f.id=c.authentication_factor_id
-		WHERE f.type='password' AND f.organization_id=$1 AND f.subject=$2`, keyOf[Organization](organizationID), username).Scan(&factorID, &hash.salt, &hash.digest, &hash.iterations)
+		WHERE f.type='password' AND f.organization_id=$1 AND f.subject=$2`, keyOf[Organization](organizationID), username).Scan(ScanKey[Factor](&factorID), &hash.salt, &hash.digest, &hash.iterations)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
@@ -201,7 +201,7 @@ func (store *Store) VerifyPasswordAndApply(ctx context.Context, organizationID, 
 		}
 		var admission MemberAdmission
 		admission.OrganizationID = organizationID
-		err := tx.QueryRow(ctx, "SELECT resource_id(m.id,'mbr'),b.id::text"+eligibleBindings+" AND o.id=resource_uuid($1,'org') AND f.id=resource_uuid($2,'af') AND f.subject=$3", organizationID, factorID, username).Scan(&admission.MemberID, &admission.BindingID)
+		err := tx.QueryRow(ctx, "SELECT m.id,b.id::text"+eligibleBindings+" AND o.id=$1 AND f.id=$2 AND f.subject=$3", ParseKey[Organization](organizationID), ParseKey[Factor](factorID), username).Scan(ScanKey[Member](&admission.MemberID), &admission.BindingID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrPasswordCredential
 		}

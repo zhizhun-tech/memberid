@@ -46,20 +46,21 @@ func (directory *DingTalkDirectory) ReconcileSource(ctx context.Context, organiz
 	}
 	after := ""
 	for {
-		rows, err := directory.applications.store.pool.Query(ctx, `SELECT resource_id(i.member_id,'mbr') FROM dingtalk_identities i
+		rows, err := directory.applications.store.pool.Query(ctx, `SELECT i.member_id FROM dingtalk_identities i
  JOIN member_auth_factor_bindings b ON b.member_id=i.member_id AND b.factor_type='dingtalk' AND b.status='active'
- WHERE i.provider_id=$1 AND i.member_id>COALESCE(resource_uuid($2,'mbr'),'00000000-0000-0000-0000-000000000000'::uuid) ORDER BY i.member_id LIMIT 100`, app.ProviderID, after)
+ WHERE i.provider_id=$1 AND i.member_id>COALESCE($2,'00000000-0000-0000-0000-000000000000'::uuid) ORDER BY i.member_id LIMIT 100`, app.ProviderID, OptionalKey[Member](after))
 		if err != nil {
 			return result, err
 		}
-		ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[MemberID])
 		if err != nil {
 			return result, err
 		}
 		if len(ids) == 0 {
 			break
 		}
-		for _, id := range ids {
+		for _, key := range ids {
+			id := key.String()
 			result.Checked++
 			departed, err := directory.reconcileMember(ctx, credentials, id)
 			switch {
@@ -125,13 +126,16 @@ func (directory *DingTalkDirectory) reconcileMember(ctx context.Context, app Din
 	observedAt := directory.now()
 	err = pgx.BeginFunc(ctx, directory.applications.store.pool, func(tx pgx.Tx) error {
 		// Keep the admission lock order. Provider I/O has already completed.
-		for _, lock := range []struct{ query, id string }{
-			{"SELECT resource_id(id,'org') FROM organizations WHERE id=resource_uuid($1,'org') FOR UPDATE", app.OrganizationID},
+		for _, lock := range []struct {
+			query string
+			id    any
+		}{
+			{"SELECT id FROM organizations WHERE id=$1 FOR UPDATE", ParseKey[Organization](app.OrganizationID)},
 			{"SELECT provider_id FROM dingtalk_applications WHERE provider_id=$1 FOR UPDATE", app.ProviderID},
-			{"SELECT resource_id(member_id,'mbr') FROM dingtalk_identities WHERE member_id=resource_uuid($1,'mbr') FOR UPDATE", memberID},
-			{"SELECT resource_id(id,'af') FROM authentication_factors WHERE id=resource_uuid($1,'af') FOR UPDATE", snapshot.factorID},
+			{"SELECT member_id FROM dingtalk_identities WHERE member_id=$1 FOR UPDATE", ParseKey[Member](memberID)},
+			{"SELECT id FROM authentication_factors WHERE id=$1 FOR UPDATE", ParseKey[Factor](snapshot.factorID)},
 			{"SELECT id::text FROM member_auth_factor_bindings WHERE id=$1 FOR UPDATE", snapshot.bindingID},
-			{"SELECT resource_id(id,'mbr') FROM members WHERE id=resource_uuid($1,'mbr') FOR UPDATE", memberID},
+			{"SELECT id FROM members WHERE id=$1 FOR UPDATE", ParseKey[Member](memberID)},
 		} {
 			var id string
 			if err := tx.QueryRow(ctx, lock.query, lock.id).Scan(&id); err != nil {

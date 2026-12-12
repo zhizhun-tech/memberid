@@ -27,16 +27,16 @@ func LinkPhone(ctx context.Context, tx pgx.Tx, principal Principal, verified Ver
 		return err
 	}
 	var id string
-	if err := tx.QueryRow(ctx, "SELECT resource_id(id,'org') FROM organizations WHERE id=$1 AND status='enabled' FOR SHARE", keyOf[Organization](target.OrganizationID)).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT id FROM organizations WHERE id=$1 AND status='enabled' FOR SHARE", keyOf[Organization](target.OrganizationID)).Scan(ScanKey[Organization](&id)); err != nil {
 		return linkEligibilityError(err)
 	}
-	if err := tx.QueryRow(ctx, "SELECT resource_id(id,'af') FROM authentication_factors WHERE id=$1 AND status='active' FOR SHARE", keyOf[Factor](target.SourceFactorID)).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT id FROM authentication_factors WHERE id=$1 AND status='active' FOR SHARE", keyOf[Factor](target.SourceFactorID)).Scan(ScanKey[Factor](&id)); err != nil {
 		return linkEligibilityError(err)
 	}
-	if err := tx.QueryRow(ctx, "SELECT id::text FROM member_auth_factor_bindings WHERE id=$1 AND member_id=resource_uuid($2,'mbr') AND organization_id=resource_uuid($3,'org') AND authentication_factor_id=resource_uuid($4,'af') AND status='active' FOR SHARE", target.SourceBindingID, target.MemberID, target.OrganizationID, target.SourceFactorID).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT id::text FROM member_auth_factor_bindings WHERE id=$1 AND member_id=$2 AND organization_id=$3 AND authentication_factor_id=$4 AND status='active' FOR SHARE", target.SourceBindingID, ParseKey[Member](target.MemberID), ParseKey[Organization](target.OrganizationID), ParseKey[Factor](target.SourceFactorID)).Scan(&id); err != nil {
 		return linkEligibilityError(err)
 	}
-	if err := tx.QueryRow(ctx, "SELECT resource_id(id,'mbr') FROM members WHERE id=$1 AND organization_id=$2 AND NOT manual_block AND NOT external_departure FOR UPDATE", keyOf[Member](target.MemberID), keyOf[Organization](target.OrganizationID)).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT id FROM members WHERE id=$1 AND organization_id=$2 AND NOT manual_block AND NOT external_departure FOR UPDATE", keyOf[Member](target.MemberID), keyOf[Organization](target.OrganizationID)).Scan(ScanKey[Member](&id)); err != nil {
 		return linkEligibilityError(err)
 	}
 	binding, err := MemberEvidence(ctx, tx, target.SourceFactorID, target.MemberID, target.OrganizationID)
