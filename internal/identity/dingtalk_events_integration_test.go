@@ -38,7 +38,7 @@ func TestDirectoryEventsPersistBeforeSuccessAndPreserveBlocks(t *testing.T) {
 	if err := store.pool.QueryRow(t.Context(), "SELECT count(*) FROM dingtalk_events").Scan(&receipts); err != nil || receipts != 1 {
 		t.Fatal("event receipt not idempotent", err)
 	}
-	if err := store.pool.QueryRow(t.Context(), "SELECT external_departure,eligibility_revision FROM members WHERE id=$1", member.ID).Scan(&blocked, &revision); err != nil || !blocked || revision != 2 {
+	if err := store.pool.QueryRow(t.Context(), "SELECT external_departure,eligibility_revision FROM members WHERE id=resource_uuid($1,'mbr')", member.ID).Scan(&blocked, &revision); err != nil || !blocked || revision != 2 {
 		t.Fatal("departure was not atomic or was repeated", revision, err)
 	}
 	current, err := store.Member(t.Context(), app.OrganizationID, member.ID)
@@ -75,7 +75,7 @@ func TestDirectoryEventOrderingAndVerifiedReturn(t *testing.T) {
 	departed := func(want bool) {
 		t.Helper()
 		var got bool
-		if err := store.pool.QueryRow(t.Context(), "SELECT external_departure FROM members WHERE id=$1", member.ID).Scan(&got); err != nil || got != want {
+		if err := store.pool.QueryRow(t.Context(), "SELECT external_departure FROM members WHERE id=resource_uuid($1,'mbr')", member.ID).Scan(&got); err != nil || got != want {
 			t.Fatal("incorrect departure evidence", got, want, err)
 		}
 	}
@@ -150,7 +150,7 @@ func TestDirectoryEventInvalidInputAndStaleConnectionRollback(t *testing.T) {
 			if err := store.pool.QueryRow(t.Context(), "SELECT count(*) FROM dingtalk_events").Scan(&count); err != nil || count != 0 {
 				t.Fatal("failed event left receipt", err)
 			}
-			if err := store.pool.QueryRow(t.Context(), "SELECT external_departure FROM members WHERE id=$1", member.ID).Scan(&departed); err != nil || departed {
+			if err := store.pool.QueryRow(t.Context(), "SELECT external_departure FROM members WHERE id=resource_uuid($1,'mbr')", member.ID).Scan(&departed); err != nil || departed {
 				t.Fatal("failed event changed member", err)
 			}
 		})
@@ -243,7 +243,7 @@ func TestDirectoryEventsDoNotProvisionOrCrossBindings(t *testing.T) {
 	if err := store.pool.QueryRow(t.Context(), "SELECT count(*) FROM members").Scan(&count); err != nil || count != 2 {
 		t.Fatal("event provisioned a member", err)
 	}
-	if err := store.pool.QueryRow(t.Context(), "SELECT external_departure FROM members WHERE id=$1", member.ID).Scan(&departed); err != nil || departed {
+	if err := store.pool.QueryRow(t.Context(), "SELECT external_departure FROM members WHERE id=resource_uuid($1,'mbr')", member.ID).Scan(&departed); err != nil || departed {
 		t.Fatal("event crossed identity boundary", err)
 	}
 }

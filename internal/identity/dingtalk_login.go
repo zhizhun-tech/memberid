@@ -17,14 +17,14 @@ type DingTalkLoginProvider interface {
 // DingTalkLoginContext binds an attempt to current policy revisions; it is not authentication evidence.
 type DingTalkLoginContext struct {
 	OrganizationID        string `json:"organizationId"`
-	Namespace             string `json:"namespace"`
+	ProviderID            string `json:"providerId"`
 	ApplicationRevision   int64  `json:"applicationRevision"`
 	AuthorizationRevision int64  `json:"authorizationRevision"`
 	OrganizationRevision  int64  `json:"organizationRevision"`
 }
 
 func (app DingTalkApplication) LoginContext() DingTalkLoginContext {
-	return DingTalkLoginContext{app.OrganizationID, app.Namespace, app.Revision, app.AuthorizationRevision, app.organizationRevision}
+	return DingTalkLoginContext{app.OrganizationID, app.ProviderID, app.Revision, app.AuthorizationRevision, app.organizationRevision}
 }
 
 type DingTalkVerifier struct {
@@ -53,7 +53,7 @@ func (verifier *DingTalkVerifier) Application(ctx context.Context, organizationI
 	return verifier.ApplicationSource(ctx, organizationID, "")
 }
 
-func (verifier *DingTalkVerifier) ApplicationSource(ctx context.Context, organizationID, namespace string) (DingTalkApplication, error) {
+func (verifier *DingTalkVerifier) ApplicationSource(ctx context.Context, organizationID, providerID string) (DingTalkApplication, error) {
 	organization, err := verifier.applications.store.Organization(ctx, organizationID)
 	if err != nil {
 		return DingTalkApplication{}, err
@@ -61,7 +61,7 @@ func (verifier *DingTalkVerifier) ApplicationSource(ctx context.Context, organiz
 	if organization.Status != "enabled" {
 		return DingTalkApplication{}, ErrIneligible
 	}
-	app, err := verifier.applications.InspectSource(ctx, organizationID, namespace)
+	app, err := verifier.applications.InspectSource(ctx, organizationID, providerID)
 	if err != nil {
 		return DingTalkApplication{}, err
 	}
@@ -73,7 +73,10 @@ func (verifier *DingTalkVerifier) ApplicationSource(ctx context.Context, organiz
 }
 
 func (verifier *DingTalkVerifier) Verify(ctx context.Context, login DingTalkLoginContext, code string) (DingTalkLoginProof, error) {
-	app, err := verifier.applications.loadSource(ctx, login.OrganizationID, login.Namespace)
+	if !validProviderID(login.ProviderID) {
+		return DingTalkLoginProof{}, ErrInvalid
+	}
+	app, err := verifier.applications.loadSource(ctx, login.OrganizationID, login.ProviderID)
 	if err != nil {
 		return DingTalkLoginProof{}, err
 	}
@@ -151,31 +154,31 @@ type resolvedEmployee struct {
 // Directory evidence never yields a Verification or consumes a system admission approval.
 func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, tx pgx.Tx, app DingTalkApplication, employee dingtalk.Member, observedAt time.Time, target *dingTalkLinkTarget, check *provisioningCheck) (resolvedEmployee, error) {
 	directoryOnly := check != nil
-	organization, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1 FOR UPDATE", app.OrganizationID))
+	organization, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](app.OrganizationID)))
 	if err != nil {
 		return resolvedEmployee{}, err
 	}
 	if organization.Status != "enabled" || organization.lifecycleRevision != app.organizationRevision {
 		return resolvedEmployee{}, ErrIneligible
 	}
-	current, _, err := readApplication(tx.QueryRow(ctx, "SELECT "+applicationColumns+" FROM dingtalk_applications WHERE organization_id=$1 AND namespace=$2 FOR UPDATE", app.OrganizationID, app.Namespace))
+	current, _, err := readApplication(tx.QueryRow(ctx, "SELECT "+applicationColumns+" FROM dingtalk_applications WHERE organization_id=$1 AND provider_id=$2 FOR UPDATE", keyOf[Organization](app.OrganizationID), app.ProviderID))
 	if err != nil {
 		return resolvedEmployee{}, err
 	}
 	if current.Revision != app.Revision || current.lastRevocationRevision != app.lastRevocationRevision ||
-		!current.Enabled || current.AuthorizationStatus != "active" || current.Namespace != app.Namespace ||
+		!current.Enabled || current.AuthorizationStatus != "active" || current.ProviderID != app.ProviderID ||
 		current.CorpID != app.CorpID || current.ClientID != app.ClientID {
 		return resolvedEmployee{}, ErrConflict
 	}
 	if directoryOnly {
-		if err := check.validate(ctx, tx, app.Namespace); err != nil {
+		if err := check.validate(ctx, tx, app.ProviderID); err != nil {
 			return resolvedEmployee{}, err
 		}
 	} else if current.AuthorizationRevision != app.AuthorizationRevision || current.directoryRevision != app.directoryRevision {
 		// Login proofs still require both exact observations.
 		return resolvedEmployee{}, ErrConflict
 	}
-	rows, err := tx.Query(ctx, "SELECT member_id,union_id,external_member_id FROM dingtalk_identities WHERE namespace=$1 AND (union_id=$2 OR external_member_id=$3) FOR UPDATE", app.Namespace, employee.UnionID, employee.UserID)
+	rows, err := tx.Query(ctx, "SELECT resource_id(member_id,'mbr'),union_id,external_member_id FROM dingtalk_identities WHERE provider_id=$1 AND (union_id=$2 OR external_member_id=$3) FOR UPDATE", app.ProviderID, employee.UnionID, employee.UserID)
 	if err != nil {
 		return resolvedEmployee{}, err
 	}
@@ -204,18 +207,18 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 		// Lock the source factor before target factor/binding/member locks. Operator
 		// factor updates and binding revocation cannot race a successful link.
 		var id string
-		if err := tx.QueryRow(ctx, "SELECT id FROM authentication_factors WHERE id=$1 AND status='active' FOR SHARE", target.factorID).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT resource_id(id,'af') FROM authentication_factors WHERE id=$1 AND status='active' FOR SHARE", keyOf[Factor](target.factorID)).Scan(&id); err != nil {
 			return resolvedEmployee{}, linkEligibilityError(err)
 		}
-		if err := tx.QueryRow(ctx, "SELECT id::text FROM member_auth_factor_bindings WHERE id=$1 AND member_id=$2 AND organization_id=$3 AND authentication_factor_id=$4 AND status='active' FOR SHARE", target.bindingID, target.memberID, app.OrganizationID, target.factorID).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id::text FROM member_auth_factor_bindings WHERE id=$1 AND member_id=resource_uuid($2,'mbr') AND organization_id=resource_uuid($3,'org') AND authentication_factor_id=resource_uuid($4,'af') AND status='active' FOR SHARE", target.bindingID, target.memberID, app.OrganizationID, target.factorID).Scan(&id); err != nil {
 			return resolvedEmployee{}, linkEligibilityError(err)
 		}
 	}
-	factor, err := ensureFactor(ctx, tx, "dingtalk", app.Namespace, employee.UnionID)
+	factor, err := ensureFactor(ctx, tx, "dingtalk", app.ProviderID, employee.UnionID)
 	if err != nil {
 		return resolvedEmployee{}, err
 	}
-	bound, err := readBinding(tx.QueryRow(ctx, "SELECT "+bindingColumns+" FROM member_auth_factor_bindings WHERE organization_id=$1 AND authentication_factor_id=$2 FOR UPDATE", app.OrganizationID, factor.ID))
+	bound, err := readBinding(tx.QueryRow(ctx, "SELECT "+bindingColumns+" FROM member_auth_factor_bindings WHERE organization_id=$1 AND authentication_factor_id=$2 FOR UPDATE", keyOf[Organization](app.OrganizationID), keyOf[Factor](factor.ID)))
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return resolvedEmployee{}, err
 	}
@@ -237,7 +240,7 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 		}
 		// Only an operator-selected existing Member can enter the system organization.
 		// Consume approval atomically with verified binding and session creation.
-		if err := tx.QueryRow(ctx, "DELETE FROM system_dingtalk_admissions WHERE namespace=$1 AND union_id=$2 AND expires_at>clock_timestamp() RETURNING member_id", app.Namespace, employee.UnionID).Scan(&memberID); err != nil {
+		if err := tx.QueryRow(ctx, "DELETE FROM system_dingtalk_admissions WHERE provider_id=$1 AND union_id=$2 AND expires_at>clock_timestamp() RETURNING resource_id(member_id,'mbr')", app.ProviderID, employee.UnionID).Scan(&memberID); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return resolvedEmployee{}, ErrIneligible
 			}
@@ -260,11 +263,11 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 		if !validText(name, 128) {
 			name = "Member"
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,$3)", memberID, app.OrganizationID, name); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,$3)", keyOf[Member](memberID), keyOf[Organization](app.OrganizationID), name); err != nil {
 			return resolvedEmployee{}, storageError(err)
 		}
 	} else {
-		member, err := readMember(tx.QueryRow(ctx, "SELECT "+memberColumns+" FROM members WHERE id=$1 AND organization_id=$2 FOR UPDATE", memberID, app.OrganizationID))
+		member, err := readMember(tx.QueryRow(ctx, "SELECT "+memberColumns+" FROM members WHERE id=$1 AND organization_id=$2 FOR UPDATE", keyOf[Member](memberID), keyOf[Organization](app.OrganizationID)))
 		if err != nil {
 			return resolvedEmployee{}, err
 		}
@@ -283,15 +286,15 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 			}
 		}
 		if !directoryOnly {
-			if _, err := tx.Exec(ctx, "UPDATE members SET external_departure=false,eligibility_revision=eligibility_revision+1,updated_at=CASE WHEN external_departure THEN clock_timestamp() ELSE updated_at END WHERE id=$1", memberID); err != nil {
+			if _, err := tx.Exec(ctx, "UPDATE members SET external_departure=false,eligibility_revision=eligibility_revision+1,updated_at=CASE WHEN external_departure THEN clock_timestamp() ELSE updated_at END WHERE id=$1", keyOf[Member](memberID)); err != nil {
 				return resolvedEmployee{}, err
 			}
 		}
 	}
-	if _, err := tx.Exec(ctx, "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type) VALUES($1,$2,$3,'dingtalk') ON CONFLICT DO NOTHING", memberID, app.OrganizationID, factor.ID); err != nil {
+	if _, err := tx.Exec(ctx, "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type,provider_id) VALUES($1,$2,$3,'dingtalk',$4) ON CONFLICT DO NOTHING", keyOf[Member](memberID), keyOf[Organization](app.OrganizationID), keyOf[Factor](factor.ID), app.ProviderID); err != nil {
 		return resolvedEmployee{}, storageError(err)
 	}
-	bound, err = readBinding(tx.QueryRow(ctx, "SELECT "+bindingColumns+" FROM member_auth_factor_bindings WHERE member_id=$1 AND factor_type='dingtalk' AND NOT source_deleted", memberID))
+	bound, err = readBinding(tx.QueryRow(ctx, "SELECT "+bindingColumns+" FROM member_auth_factor_bindings WHERE member_id=$1 AND factor_type='dingtalk' AND NOT source_deleted", keyOf[Member](memberID)))
 	if err != nil {
 		return resolvedEmployee{}, err
 	}
@@ -306,9 +309,9 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 		}
 	}
 	if count == 0 {
-		_, err = tx.Exec(ctx, "INSERT INTO dingtalk_identities(member_id,organization_id,namespace,union_id,external_member_id,department_ids,verified_at) VALUES($1,$2,$3,$4,$5,$6,$7)", memberID, app.OrganizationID, app.Namespace, employee.UnionID, employee.UserID, departments, observedAt)
+		_, err = tx.Exec(ctx, "INSERT INTO dingtalk_identities(member_id,organization_id,provider_id,union_id,external_member_id,department_ids,verified_at) VALUES($1,$2,$3,$4,$5,$6,$7)", keyOf[Member](memberID), keyOf[Organization](app.OrganizationID), app.ProviderID, employee.UnionID, employee.UserID, departments, observedAt)
 	} else if !directoryOnly {
-		_, err = tx.Exec(ctx, "UPDATE dingtalk_identities SET external_member_id=$2,department_ids=COALESCE($3::jsonb,department_ids),verified_at=$4 WHERE member_id=$1", memberID, employee.UserID, departments, observedAt)
+		_, err = tx.Exec(ctx, "UPDATE dingtalk_identities SET external_member_id=$2,department_ids=COALESCE($3::jsonb,department_ids),verified_at=$4 WHERE member_id=$1", keyOf[Member](memberID), employee.UserID, departments, observedAt)
 	}
 	if err != nil {
 		return resolvedEmployee{}, storageError(err)

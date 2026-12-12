@@ -136,13 +136,13 @@ func organizationUpdateRequirements(organizationID string, change OrganizationCh
 	return requirements, nil
 }
 
-func providerWriteRequirements(organizationID, kind, namespace string, statusSubmitted bool) []authorization.Requirement {
-	if namespace == "" {
+func providerWriteRequirements(organizationID, kind, providerID string, statusSubmitted bool) []authorization.Requirement {
+	if providerID == "" {
 		return []authorization.Requirement{providerTypeResource.require(actionCreate, organizationID, kind)}
 	}
-	requirements := []authorization.Requirement{providerResource.require(actionUpdate, organizationID, kind, namespace)}
+	requirements := []authorization.Requirement{providerResource.require(actionUpdate, organizationID, kind, providerID)}
 	if statusSubmitted {
-		requirements = append(requirements, providerResource.require(actionStatusUpdate, organizationID, kind, namespace))
+		requirements = append(requirements, providerResource.require(actionStatusUpdate, organizationID, kind, providerID))
 	}
 	return requirements
 }

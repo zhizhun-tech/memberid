@@ -16,20 +16,20 @@ import (
 func TestGrantInspectionAndTargetedRevocation(t *testing.T) {
 	f := newConfiguredFixture(t, true)
 	tokens := f.refreshTokens()
-	page, verifier := f.loginPage("example-web", "openid profile phone offline_access")
+	page, verifier := f.loginPage(exampleClientID, "openid profile phone offline_access")
 	code := f.complete(page, f.member.ID)
-	response := f.exchange("example-web", code, verifier)
+	response := f.exchange(exampleClientID, code, verifier)
 	f.status(response, 200)
 	second := jsonObject(t, response)
-	list, err := ListGrants(t.Context(), f.store, GrantFilter{ClientID: "example-web", Subject: f.member.ID, Limit: 1})
+	list, err := ListGrants(t.Context(), f.store, GrantFilter{ClientID: exampleClientID, Subject: f.member.ID, Limit: 1})
 	if err != nil || len(list.Items) != 1 || list.NextAfter == "" {
 		t.Fatalf("first grant page: %+v %v", list, err)
 	}
-	last, err := ListGrants(t.Context(), f.store, GrantFilter{ClientID: "example-web", Subject: f.member.ID, After: list.NextAfter, Limit: 1})
+	last, err := ListGrants(t.Context(), f.store, GrantFilter{ClientID: exampleClientID, Subject: f.member.ID, After: list.NextAfter, Limit: 1})
 	if err != nil || len(last.Items) != 1 || last.NextAfter != "" || last.Items[0].ID == list.Items[0].ID {
 		t.Fatalf("last grant page: %+v %v", last, err)
 	}
-	empty, err := ListGrants(t.Context(), f.store, GrantFilter{ClientID: "second-web", Limit: 100})
+	empty, err := ListGrants(t.Context(), f.store, GrantFilter{ClientID: secondClientID, Limit: 100})
 	if err != nil || len(empty.Items) != 0 {
 		t.Fatal("client filter leaked grants", err)
 	}
@@ -69,10 +69,10 @@ func TestGrantInspectionAndTargetedRevocation(t *testing.T) {
 	if err != nil || repeated.RevokedAt == nil || !repeated.RevokedAt.Equal(*revoked.RevokedAt) {
 		t.Fatal("repeated revocation changed its first timestamp", err)
 	}
-	f.invalidRefresh("example-web", tokens["refresh_token"].(string))
+	f.invalidRefresh(exampleClientID, tokens["refresh_token"].(string))
 	f.status(f.userinfo(tokens["access_token"].(string)), 401)
 	f.status(f.userinfo(second["access_token"].(string)), 200)
-	f.status(f.refresh("example-web", second["refresh_token"].(string), ""), 200)
+	f.status(f.refresh(exampleClientID, second["refresh_token"].(string), ""), 200)
 	if _, err := InspectGrant(t.Context(), f.store, newID()); !errors.Is(err, identity.ErrNotFound) {
 		t.Fatal("missing grant not reported", err)
 	}
@@ -91,7 +91,7 @@ func TestOperatorRevocationSerializesWithRefresh(t *testing.T) {
 	start := make(chan struct{})
 	rotated := make(chan reply, 1)
 	revoked := make(chan error, 1)
-	go func() { <-start; rotated <- f.refresh("example-web", tokens["refresh_token"].(string), "") }()
+	go func() { <-start; rotated <- f.refresh(exampleClientID, tokens["refresh_token"].(string), "") }()
 	go func() { <-start; _, err := RevokeGrant(t.Context(), f.store, grants.Items[0].ID, nil); revoked <- err }()
 	close(start)
 	response := <-rotated
@@ -99,11 +99,11 @@ func TestOperatorRevocationSerializesWithRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	if response.status == 200 {
-		f.invalidRefresh("example-web", jsonObject(t, response)["refresh_token"].(string))
+		f.invalidRefresh(exampleClientID, jsonObject(t, response)["refresh_token"].(string))
 	} else {
 		f.status(response, 400)
 	}
-	f.invalidRefresh("example-web", tokens["refresh_token"].(string))
+	f.invalidRefresh(exampleClientID, tokens["refresh_token"].(string))
 	f.status(f.userinfo(tokens["access_token"].(string)), 401)
 	info, err := InspectGrant(t.Context(), f.store, grants.Items[0].ID)
 	if err != nil || info.State != "revoked" {

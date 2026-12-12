@@ -124,7 +124,7 @@ func TestMemberEmailConcurrentChangesAndIssuanceLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(t.Context())
-	if _, err := tx.Exec(t.Context(), "SELECT id FROM members WHERE id=$1 FOR SHARE", member.ID); err != nil {
+	if _, err := tx.Exec(t.Context(), "SELECT resource_id(id,'mbr') FROM members WHERE id=resource_uuid($1,'mbr') FOR SHARE", member.ID); err != nil {
 		t.Fatal(err)
 	}
 	before, err := SAMLMemberEmail(t.Context(), tx, org.ID, member.ID)
@@ -140,7 +140,7 @@ func TestMemberEmailConcurrentChangesAndIssuanceLock(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		var waiting bool
-		if err := store.pool.QueryRow(t.Context(), "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE 'SELECT id FROM members%')").Scan(&waiting); err != nil {
+		if err := store.pool.QueryRow(t.Context(), "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE 'SELECT % FROM members WHERE organization_id=% FOR UPDATE')").Scan(&waiting); err != nil {
 			t.Fatal(err)
 		}
 		if waiting {

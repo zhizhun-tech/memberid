@@ -14,7 +14,7 @@ import (
 func TestConsoleMemberGrantsAreScopedMetadata(t *testing.T) {
 	f := newConfiguredFixture(t, true)
 	tokens := f.refreshTokens()
-	for _, tc := range []struct{ client, scopes, member string }{{"example-web", "openid profile", f.member.ID}, {"second-web", "openid", f.otherMember.ID}, {"registration", "openid registration_identity", ""}} {
+	for _, tc := range []struct{ client, scopes, member string }{{exampleClientID, "openid profile", f.member.ID}, {secondClientID, "openid", f.otherMember.ID}, {registrationClientID, "openid registration_identity", ""}} {
 		page, verifier := f.loginPage(tc.client, tc.scopes)
 		code := f.complete(page, tc.member)
 		f.status(f.exchange(tc.client, code, verifier), 200)
@@ -36,7 +36,7 @@ func TestConsoleMemberGrantsAreScopedMetadata(t *testing.T) {
 		if len(item) != 7 || item["state"] != "active" || item["authenticatedAt"] == nil || item["expiresAt"] == nil {
 			t.Fatal(item)
 		}
-		if item["clientId"] == "example-web" {
+		if item["clientId"] == exampleClientID {
 			appIDs = append(appIDs, item["id"].(string))
 		} else if item["clientId"] != f.consoleID {
 			t.Fatal(item)

@@ -11,11 +11,11 @@ import (
 //go:embed migrations/0038_installation_guards.sql
 var installationIdentitySchema string
 
-func reserveInstallationIdentities(ctx context.Context, tx pgx.Tx, org, member string) error {
-	if _, err := tx.Exec(ctx, "INSERT INTO organization_login_slugs(slug,organization_id) VALUES('system',$1)", org); err != nil {
+func reserveInstallationIdentities(ctx context.Context, tx pgx.Tx, orgValue, memberValue any) error {
+	if _, err := tx.Exec(ctx, "INSERT INTO organization_login_slugs(slug,organization_id) VALUES('system',$1)", orgValue); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, "INSERT INTO installation_identities(slug,root_member_id) VALUES('system',$1)", member)
+	_, err := tx.Exec(ctx, "INSERT INTO installation_identities(slug,root_member_id) VALUES('system',$1)", memberValue)
 	return err
 }
 
@@ -60,7 +60,7 @@ func stageInstallationIDs(ctx context.Context, tx pgx.Tx, key []byte) (string, s
 		var app DingTalkApplication
 		var encrypted []byte
 		err := tx.QueryRow(ctx, `SELECT organization_id,namespace,corp_id,client_id,revision,secret_ciphertext
- FROM dingtalk_applications WHERE namespace=$1`, namespace).Scan(&app.OrganizationID, &app.Namespace, &app.CorpID, &app.ClientID, &app.Revision, &encrypted)
+ FROM dingtalk_applications WHERE namespace=$1`, namespace).Scan(&app.OrganizationID, &app.ProviderID, &app.CorpID, &app.ClientID, &app.Revision, &encrypted)
 		if err != nil {
 			return "", "", err
 		}

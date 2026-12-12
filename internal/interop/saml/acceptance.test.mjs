@@ -377,7 +377,7 @@ test(
         path.join(installation, configuration.clientsFile),
         JSON.stringify([
           {
-            client_id: "upgrade-client",
+            client_id: "app_00jsckx0jw4bb31md670kvqht67",
             secret_sha256: createHash("sha256")
               .update(oidcSecret)
               .digest("hex"),
@@ -423,7 +423,7 @@ test(
       spFile,
       JSON.stringify({
         ...(upgradeBaseline
-          ? { id: "independent-sp" }
+          ? { id: "app_00jsckx0jw4bb31md670kvqht68" }
           : { usernameTemplates: { [organization.id]: "{username}" } }),
         organizationId: organization.id,
         entityId: `${spOrigin}/metadata`,
@@ -676,7 +676,7 @@ test(
         writeFileSync(
           file,
           JSON.stringify({
-            ...(upgradeBaseline ? { id: "legacy-sp" } : { allowMissingUsername: true }),
+            ...(upgradeBaseline ? { id: "app_00jsckx0jw4bb31md670kvqht69" } : { allowMissingUsername: true }),
             organizationId: organization.id,
             entityId: `${spOrigin}/legacy-metadata`,
             acsUrl: acs,
@@ -972,13 +972,13 @@ test(
         const snapshot = (systemID) =>
           Object.fromEntries(
             pg(
-              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','application_ids','oidc_application_enablements','saml_application_enablements','saml_organization_approvals','management_application_identities','management_application_tokens','dingtalk_provisioning_guards') ORDER BY tablename",
+              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','application_ids','oidc_application_enablements','saml_application_enablements','saml_organization_approvals','management_application_identities','management_application_tokens','dingtalk_provisioning_guards','authentication_providers','oauth_api_resources','oauth_evidence_audiences','oidc_logout_sessions','oauth_api_decisions') ORDER BY tablename",
             )
               .split(/\r?\n/)
               .map((name) => {
                 assert.match(name, /^[a-z_]+$/);
                 // Compare every field except the columns intentionally changed by cutover.
-                const row =
+                let row =
                   {
                     organizations: `CASE WHEN t.id='${systemID}' THEN to_jsonb(t) - 'id' ELSE to_jsonb(t) END - 'oidc_external_allowed' - 'allow_self_service_username'`,
                     dingtalk_applications:
@@ -998,6 +998,37 @@ test(
                       "(to_jsonb(t) - 'id' - 'login_revision') #- '{data,id}'",
                     saml_name_ids: "to_jsonb(t) - 'service_provider_id'",
                   }[name] ?? "to_jsonb(t)";
+                // Project native keys back into the original documents before comparing
+                // every retained field. This fixture has password and phone factors.
+                if (systemID !== "org_system") {
+                  const keys = {
+                    organizations: { id: "org" },
+                    members: { id: "mbr", organization_id: "org" },
+                    member_emails: { member_id: "mbr", organization_id: "org" },
+                    authentication_factors: { id: "af" },
+                    password_credentials: { authentication_factor_id: "af" },
+                    saml_service_providers: { organization_id: "org" },
+                    saml_name_ids: { member_id: "mbr" },
+                    administrators: { organization_id: "org", member_id: "mbr" },
+                    organization_enrollments: { organization_id: "org", member_id: "mbr", authentication_factor_id: "af" },
+                    member_auth_factor_bindings: { organization_id: "org", member_id: "mbr", authentication_factor_id: "af" },
+                  }[name];
+                  if (keys) {
+                    const pairs = Object.entries(keys).map(([field, kind]) =>
+                      "'"+field+"',resource_id(t."+field+",'"+kind+"')"
+                    );
+                    const projected = "(to_jsonb(t) || jsonb_build_object(" + pairs.join(",") + "))";
+                    row = row.replaceAll("to_jsonb(t)", projected).replace("t.id=", "resource_id(t.id,'org')=");
+                  }
+                  if (name === "authentication_requests" || name === "oidc_grants")
+                    row = "("+row+") || jsonb_build_object('client_id',coalesce(resource_id(t.client_id,'app'),''))";
+                  if (name === "authentication_factors")
+                    row = "("+row+" - 'organization_id' - 'provider_id') || jsonb_build_object('namespace',coalesce(resource_id(t.organization_id,'org'),'phone:e164'))";
+                  if (name === "member_auth_factor_bindings")
+                    row = "("+row+" - 'provider_id' - 'password_organization_id') || jsonb_build_object('provider_namespace',NULL)";
+                  if (name === "authentication_sessions")
+                    row = "jsonb_set(("+row+"),'{verification,factor}', ((t.verification->'factor') - 'organizationId') || jsonb_build_object('namespace',t.verification#>>'{factor,organizationId}'))";
+                }
                 return [
                   name,
                   pg(
@@ -1024,7 +1055,7 @@ test(
         );
         const authorization = new URL(discovery.authorization_endpoint);
         authorization.search = new URLSearchParams({
-          client_id: "upgrade-client",
+          client_id: "app_00jsckx0jw4bb31md670kvqht67",
           redirect_uri: `${spOrigin}/oidc-callback`,
           response_type: "code",
           scope: "openid profile offline_access",
@@ -1063,10 +1094,10 @@ test(
           assert.equal(callback.searchParams.get("state"), "upgrade-state");
           return callback.searchParams.get("code");
         }
-        const code = await authorizeClient("upgrade-client");
-        const pendingCode = await authorizeClient("upgrade-client");
+        const code = await authorizeClient("app_00jsckx0jw4bb31md670kvqht67");
+        const pendingCode = await authorizeClient("app_00jsckx0jw4bb31md670kvqht67");
         const authHeader = {
-          Authorization: `Basic ${Buffer.from(`upgrade-client:${oidcSecret}`).toString("base64")}`,
+          Authorization: `Basic ${Buffer.from(`app_00jsckx0jw4bb31md670kvqht67:${oidcSecret}`).toString("base64")}`,
         };
         const exchanged = await browser(
           discovery.token_endpoint,
@@ -1100,7 +1131,7 @@ test(
         );
         const manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
         const clientID = manifest.find(
-          (row) => row.protocol === "oidc" && row.oldId === "upgrade-client",
+          (row) => row.protocol === "oidc" && row.oldId === "app_00jsckx0jw4bb31md670kvqht67",
         ).newId;
         assert.match(clientID, /^app_[0-9bcdfghjkmnpqrstvwxz]{27}$/);
         const upgradeArgs = [
@@ -1151,7 +1182,7 @@ test(
         assert.deepEqual(snapshot(systemID), before);
         assert.equal(
           pg(
-            "SELECT owner_organization_id FROM oidc_clients WHERE display_name='upgrade-client'",
+            "SELECT resource_id(owner_organization_id,'org') FROM oidc_clients WHERE display_name='app_00jsckx0jw4bb31md670kvqht67'",
           ),
           systemID,
         );
@@ -1169,7 +1200,7 @@ test(
         );
         assert.equal(
           pg(
-            "SELECT owner_organization_id = registration->>'organizationId' FROM oidc_clients WHERE display_name='owner-fixture'",
+            "SELECT resource_id(owner_organization_id,'org') = registration->>'organizationId' FROM oidc_clients WHERE display_name='owner-fixture'",
           ),
           "t",
         );
@@ -1185,7 +1216,7 @@ test(
         cli("database", "backup-check", "--backup-directory", recovery);
         assert.throws(() => command(oldExecutable, ["database", "check"], env));
         pg(
-          `INSERT INTO organization_login_slugs(organization_id,slug) VALUES ('${organization.id}','example-team')`,
+          `INSERT INTO organization_login_slugs(organization_id,slug) VALUES (resource_uuid('${organization.id}','org'),'example-team')`,
         );
         await startProvider();
         const manager = JSON.parse(
@@ -1243,7 +1274,6 @@ test(
         const newBody = {
           idempotencyKey: randomUUID(),
           name: "Keyed enrollment",
-          bindingId: randomUUID(),
           authenticationFactorId: factorID,
         };
         const accepted = await management(enrollmentRoute, newBody);
@@ -1431,7 +1461,7 @@ test(
           );
           if (loginName)
             pg(
-              `INSERT INTO organization_login_slugs(organization_id,slug) VALUES ('${org.id}','${loginName}')`,
+              `INSERT INTO organization_login_slugs(organization_id,slug) VALUES (resource_uuid('${org.id}','org'),'${loginName}')`,
             );
           const actor = JSON.parse(
             cli("member", "create", "--organization", org.id, "--name", label),

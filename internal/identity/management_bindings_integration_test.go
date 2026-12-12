@@ -34,7 +34,7 @@ func TestManagementBindingDetailsStayScoped(t *testing.T) {
 			t.Fatal(err)
 		}
 		if kind == "dingtalk" {
-			if _, err = s.pool.Exec(t.Context(), `INSERT INTO dingtalk_identities(member_id,organization_id,namespace,union_id,external_member_id,verified_at) VALUES($1,$2,$3,$4,'example-employee',clock_timestamp())`, local.ID, org.ID, app.ID, factor.Subject); err != nil {
+			if _, err = s.pool.Exec(t.Context(), `INSERT INTO dingtalk_identities(member_id,organization_id,provider_id,union_id,external_member_id,verified_at) VALUES(resource_uuid($1,'mbr'),resource_uuid($2,'org'),$3,$4,'example-employee',clock_timestamp())`, local.ID, org.ID, app.ID, factor.Subject); err != nil {
 				t.Fatal(err)
 			}
 		}

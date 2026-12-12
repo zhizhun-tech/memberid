@@ -23,6 +23,21 @@ import (
 //go:embed testdata/recovery.sql
 var recoveryFixture string
 
+func recoveryData(version int) string {
+	if version < 52 {
+		return recoveryFixture
+	}
+	return strings.NewReplacer(
+		"'mbr_00jsckx0jw4bb31md670kvqht67'", "resource_uuid('mbr_00jsckx0jw4bb31md670kvqht67','mbr')",
+		"'af_00jsckx0jw4bb31md670kvqht68'", "resource_uuid('af_00jsckx0jw4bb31md670kvqht68','af')",
+		"'app_00jsckx0jw4bb31md670kvqht69'", "resource_uuid('app_00jsckx0jw4bb31md670kvqht69','app')",
+		"'app_00jsckx0jw4bb31md670kvqht67'", "resource_uuid('app_00jsckx0jw4bb31md670kvqht67','app')",
+		"-id','',", "-id',NULL,",
+		"type,namespace", "type,organization_id",
+		"'fixture',organization_id,id,", "'fixture',resource_id(organization_id,'org'),resource_id(id,'mbr'),",
+	).Replace(recoveryFixture)
+}
+
 func recoveryConnection(t *testing.T, dsn string) *pgx.Conn {
 	t.Helper()
 	conn, err := pgx.Connect(t.Context(), dsn)
@@ -82,7 +97,7 @@ func recoveryTool(t *testing.T, conn *pgx.Conn, input []byte, tool string, args 
 
 func checkRecoveredState(t *testing.T, conn *pgx.Conn, cleaned bool) string {
 	t.Helper()
-	const state = `SELECT ARRAY[
+	state := `SELECT ARRAY[
 		(SELECT count(*) FROM authentication_sessions), (SELECT count(*) FROM oidc_grants),
 		(SELECT count(*) FROM oidc_access_tokens), (SELECT count(*) FROM oidc_refresh_tokens),
 		(SELECT count(*) FROM console_sessions), (SELECT count(*) FROM console_logins),
@@ -94,6 +109,18 @@ func checkRecoveredState(t *testing.T, conn *pgx.Conn, cleaned bool) string {
 		FROM members m JOIN member_auth_factor_bindings b ON b.member_id=m.id
 		JOIN authentication_factors f ON f.id=b.authentication_factor_id
 		JOIN management_events e ON e.member_id=m.id WHERE m.display_name='Recovery fixture'`
+	var native bool
+	if err := conn.QueryRow(t.Context(), "SELECT pg_typeof(id)='uuid'::regtype FROM members LIMIT 1").Scan(&native); err != nil {
+		t.Fatal(err)
+	}
+	if native {
+		state = strings.NewReplacer("e.member_id=m.id", "e.member_id=resource_id(m.id,'mbr')",
+			"to_jsonb(m)", "(to_jsonb(m)||jsonb_build_object('id',resource_id(m.id,'mbr'),'organization_id',resource_id(m.organization_id,'org')))",
+			"to_jsonb(b)", "((to_jsonb(b)-'provider_id'-'password_organization_id')||jsonb_build_object('member_id',resource_id(b.member_id,'mbr'),'organization_id',resource_id(b.organization_id,'org'),'authentication_factor_id',resource_id(b.authentication_factor_id,'af'),'provider_namespace',NULL))",
+			"to_jsonb(f)", "((to_jsonb(f)-'provider_id'-'organization_id')||jsonb_build_object('id',resource_id(f.id,'af'),'namespace',resource_id(f.organization_id,'org')))",
+			"to_jsonb(r)", "(to_jsonb(r)||jsonb_build_object('saml_service_provider_id',resource_id(r.saml_service_provider_id,'app'),'client_id',coalesce(resource_id(r.client_id,'app'),'')))",
+		).Replace(state)
+	}
 	var live []int64
 	var used int
 	var retained string
@@ -128,7 +155,7 @@ func TestDatabaseUpgradeRecovery(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := source.Exec(ctx, recoveryFixture); err != nil {
+			if _, err := source.Exec(ctx, recoveryData(version)); err != nil {
 				t.Fatal(err)
 			}
 			before := checkRecoveredState(t, source, false)

@@ -61,7 +61,7 @@ func finishConsoleLogin(t *testing.T, f *fixture, r reply, member string) reply 
 	r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
 	f.status(r, 200)
 	var organizationID string
-	if err := f.store.Database().QueryRow(t.Context(), "SELECT organization_id FROM members WHERE id=$1", member).Scan(&organizationID); err != nil {
+	if err := f.store.Database().QueryRow(t.Context(), "SELECT resource_id(organization_id,'org') FROM members WHERE id=resource_uuid($1,'mbr')", member).Scan(&organizationID); err != nil {
 		t.Fatal(err)
 	}
 	r = f.selectOrganization(r, organizationID)
@@ -338,7 +338,7 @@ func TestConsoleOIDCOrganizationScopeAndRevocation(t *testing.T) {
 	consoleJSON(t, f, server, "PUT", base+"/members/"+created["id"].(string)+"/administrator", csrf, `{"enabled":true}`, 403)
 	consoleJSON(t, f, server, "PUT", base+"/members/"+f.member.ID+"/administrator", csrf, `{"enabled":false}`, 409)
 	// Organization administrators can delegate only to an eligible local Member.
-	factor, err := f.store.EnsureFactor(t.Context(), "phone", "phone:e164", "+8619900000002")
+	factor, err := f.store.EnsureFactor(t.Context(), "phone", "", "+8619900000002")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +417,7 @@ func TestConsoleAllOrganizationMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	factor, err := f.store.EnsureFactor(t.Context(), "phone", "phone:e164", "+8619900000001")
+	factor, err := f.store.EnsureFactor(t.Context(), "phone", "", "+8619900000001")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -501,7 +501,7 @@ func TestConsolePlatformLoginAndPersonalAudit(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	factor, e := f.store.EnsureFactor(t.Context(), "phone", "phone:e164", "+8619900000001")
+	factor, e := f.store.EnsureFactor(t.Context(), "phone", "", "+8619900000001")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -573,7 +573,7 @@ func TestConsoleSessionDeadlines(t *testing.T) {
 		err := db.QueryRow(ctx, `SELECT
  c.expires_at BETWEEN now() + interval '3 hours 59 minutes' AND now() + interval '4 hours',
  c.absolute_expires_at = date_trunc('second', (g.data->>'authTime')::timestamptz) + interval '24 hours'
- FROM console_sessions c JOIN oidc_grants g ON g.id=c.grant_id WHERE c.member_id=$1`, memberID).Scan(&idle, &absolute)
+ FROM console_sessions c JOIN oidc_grants g ON g.id=c.grant_id WHERE c.member_id=resource_uuid($1,'mbr')`, memberID).Scan(&idle, &absolute)
 		if err != nil || !idle || !absolute {
 			t.Fatalf("%s: four-hour idle deadline = %t, original 24-hour deadline = %t, error = %v", stage, idle, absolute, err)
 		}
@@ -691,7 +691,7 @@ func TestConsoleChecksAuthorityAfterSessionResolution(t *testing.T) {
 		if !revoked {
 			// Body decoding follows cookie resolution and precedes the service
 			// transaction. Simulate a concurrent authoritative revocation here.
-			if _, err := f.store.Database().Exec(t.Context(), "DELETE FROM administrators WHERE member_id=$1", f.member.ID); err != nil {
+			if _, err := f.store.Database().Exec(t.Context(), "DELETE FROM administrators WHERE member_id=resource_uuid($1,'mbr')", f.member.ID); err != nil {
 				t.Fatal(err)
 			}
 			revoked = true

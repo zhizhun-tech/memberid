@@ -34,28 +34,28 @@ func (directory *DingTalkDirectory) acceptDirectoryEvent(ctx context.Context, st
 	canonical, _ := json.Marshal(event)
 	digest := sha256.Sum256(canonical)
 	return pgx.BeginFunc(ctx, directory.applications.store.pool, func(tx pgx.Tx) error {
-		organization, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1 FOR UPDATE", stream.OrganizationID))
+		organization, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](stream.OrganizationID)))
 		if err != nil {
 			return err
 		}
 		if organization.Status != "enabled" || organization.lifecycleRevision != stream.organizationRevision {
 			return ErrConflict
 		}
-		app, _, err := readApplication(tx.QueryRow(ctx, "SELECT "+applicationColumns+" FROM dingtalk_applications WHERE organization_id=$1 AND namespace=$2 FOR UPDATE", stream.OrganizationID, stream.Namespace))
+		app, _, err := readApplication(tx.QueryRow(ctx, "SELECT "+applicationColumns+" FROM dingtalk_applications WHERE organization_id=$1 AND provider_id=$2 FOR UPDATE", keyOf[Organization](stream.OrganizationID), stream.ProviderID))
 		if err != nil {
 			return err
 		}
 		// Routine authorization observations do not replace an active connection.
-		if !app.Enabled || app.AuthorizationStatus != "active" || app.Revision != stream.Revision || app.Namespace != stream.Namespace || app.CorpID != stream.CorpID || app.ClientID != stream.ClientID {
+		if !app.Enabled || app.AuthorizationStatus != "active" || app.Revision != stream.Revision || app.ProviderID != stream.ProviderID || app.CorpID != stream.CorpID || app.ClientID != stream.ClientID {
 			return ErrConflict
 		}
-		inserted, err := tx.Exec(ctx, `INSERT INTO dingtalk_events(namespace,event_id,event_hash) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, app.Namespace, event.ID, digest[:])
+		inserted, err := tx.Exec(ctx, `INSERT INTO dingtalk_events(provider_id,event_id,event_hash) VALUES($1,$2,$3) ON CONFLICT DO NOTHING`, app.ProviderID, event.ID, digest[:])
 		if err != nil {
 			return err
 		}
 		if inserted.RowsAffected() == 0 {
 			var previous []byte
-			if err := tx.QueryRow(ctx, "SELECT event_hash FROM dingtalk_events WHERE namespace=$1 AND event_id=$2", app.Namespace, event.ID).Scan(&previous); err != nil {
+			if err := tx.QueryRow(ctx, "SELECT event_hash FROM dingtalk_events WHERE provider_id=$1 AND event_id=$2", app.ProviderID, event.ID).Scan(&previous); err != nil {
 				return err
 			}
 			if !bytes.Equal(previous, digest[:]) {
@@ -64,20 +64,20 @@ func (directory *DingTalkDirectory) acceptDirectoryEvent(ctx context.Context, st
 			return nil
 		}
 		// Also fence first-time admissions: their subject is not known until provider I/O completes.
-		if _, err := tx.Exec(ctx, "UPDATE dingtalk_applications SET directory_revision=directory_revision+1 WHERE namespace=$1", app.Namespace); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE dingtalk_applications SET directory_revision=directory_revision+1 WHERE provider_id=$1", app.ProviderID); err != nil {
 			return err
 		}
 		departed := event.Type == "user_leave_org"
 		// Only a departure needs a record before an employee is known locally.
 		// Rotate the shared verification ID without removing concurrent callers' protection.
 		if departed {
-			_, err = tx.Exec(ctx, `INSERT INTO dingtalk_provisioning_guards(namespace,external_member_id,departure_revision,expires_at)
+			_, err = tx.Exec(ctx, `INSERT INTO dingtalk_provisioning_guards(provider_id,external_member_id,departure_revision,expires_at)
  SELECT $1,id,$3,clock_timestamp()+interval '6 minutes' FROM unnest($2::text[]) AS id
- ON CONFLICT (namespace,external_member_id) DO UPDATE SET departure_revision=excluded.departure_revision,
- verification_id=excluded.verification_id,expires_at=excluded.expires_at`, app.Namespace, event.UserIDs, app.directoryRevision+1)
+ ON CONFLICT (provider_id,external_member_id) DO UPDATE SET departure_revision=excluded.departure_revision,
+ verification_id=excluded.verification_id,expires_at=excluded.expires_at`, app.ProviderID, event.UserIDs, app.directoryRevision+1)
 		} else {
 			_, err = tx.Exec(ctx, `UPDATE dingtalk_provisioning_guards SET verification_id=gen_random_uuid()
- WHERE namespace=$1 AND external_member_id=ANY($2)`, app.Namespace, event.UserIDs)
+ WHERE provider_id=$1 AND external_member_id=ANY($2)`, app.ProviderID, event.UserIDs)
 		}
 		if err != nil {
 			return err
@@ -86,21 +86,21 @@ func (directory *DingTalkDirectory) acceptDirectoryEvent(ctx context.Context, st
 		// a later positive event still needs an independent fresh directory check.
 		rows, err := tx.Query(ctx, `UPDATE dingtalk_identities i SET last_event_time=$3,last_event_departure=$4
    FROM member_auth_factor_bindings b,authentication_factors f
-   WHERE i.namespace=$1 AND i.external_member_id=ANY($2) AND b.member_id=i.member_id
+   WHERE i.provider_id=$1 AND i.external_member_id=ANY($2) AND b.member_id=i.member_id
    AND b.factor_type='dingtalk' AND b.status='active' AND f.id=b.authentication_factor_id
-   AND f.namespace=$5 AND f.subject=i.union_id
+   AND f.provider_id=$5 AND f.subject=i.union_id
    AND (i.last_event_time<$3 OR (i.last_event_time=$3 AND $4 AND NOT i.last_event_departure))
-   RETURNING i.member_id`, app.Namespace, event.UserIDs, event.BornTime, departed, app.Namespace)
+   RETURNING i.member_id`, app.ProviderID, event.UserIDs, event.BornTime, departed, app.ProviderID)
 		if err != nil {
 			return err
 		}
-		members, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		members, err := pgx.CollectRows(rows, pgx.RowTo[[16]byte])
 		if err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE members SET external_departure=external_departure OR $2,
    eligibility_revision=eligibility_revision+1,updated_at=CASE WHEN $2 AND NOT external_departure THEN clock_timestamp() ELSE updated_at END
-   WHERE id=ANY($1)`, members, departed)
+   WHERE id=ANY($1::uuid[])`, members, departed)
 		return err
 	})
 }

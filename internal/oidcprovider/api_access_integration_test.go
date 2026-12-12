@@ -29,7 +29,7 @@ func newAccessFixture(t *testing.T) *accessFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	factor, err := f.store.EnsureFactor(ctx, "phone", "phone:e164", "+8619900000001")
+	factor, err := f.store.EnsureFactor(ctx, "phone", "", "+8619900000001")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func newAccessFixture(t *testing.T) *accessFixture {
 	manager := *f
 	consoleLogin(t, &manager, server, root.ID)
 	csrf := consoleJSON(t, &manager, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
-	a := &accessFixture{fixture: f, clientID: "example-web"}
+	a := &accessFixture{fixture: f, clientID: exampleClientID}
 	path := func(org, id string) string {
 		return "/api/organizations/" + org + "/api-access/" + a.clientID + "/" + id
 	}
@@ -87,7 +87,7 @@ func (a *accessFixture) register(owner, uri string) identity.APIResource {
 
 func (a *accessFixture) apiCode(m identity.Member, scopes string, targets ...string) (string, string) {
 	a.t.Helper()
-	r, verifier := a.authorization("example-web", "openid offline_access "+scopes, url.Values{"resource": targets, "memberid_organization": {m.OrganizationID}})
+	r, verifier := a.authorization(exampleClientID, "openid offline_access "+scopes, url.Values{"resource": targets, "memberid_organization": {m.OrganizationID}})
 	a.status(r, 302)
 	page := a.call(a.browser, "GET", r.header.Get("Location"), nil, nil)
 	if page.status == 303 {
@@ -98,7 +98,7 @@ func (a *accessFixture) apiCode(m identity.Member, scopes string, targets ...str
 	if !strings.Contains(page.body, `name="member"`) {
 		page = a.verifyPhone(page)
 	}
-	for _, item := range append(append([]string{"example-web", "Read totals", "offline access", `value="yes" required`}, targets...), strings.Fields(scopes)...) {
+	for _, item := range append(append([]string{exampleClientID, "Read totals", "offline access", `value="yes" required`}, targets...), strings.Fields(scopes)...) {
 		if !strings.Contains(page.body, item) {
 			a.t.Fatalf("consent missing %q", item)
 		}
@@ -131,7 +131,7 @@ func TestAPIApprovalsAcrossOrganizations(t *testing.T) {
 	read, write := r.ScopeToken("read"), r.ScopeToken("write")
 	deny := func(org, scope, kind string) {
 		t.Helper()
-		result, _ := a.authorization("example-web", "openid "+scope, url.Values{"resource": {r.ResourceURI}, "memberid_organization": {org}})
+		result, _ := a.authorization(exampleClientID, "openid "+scope, url.Values{"resource": {r.ResourceURI}, "memberid_organization": {org}})
 		requireAuthorizationError(t, result, kind)
 	}
 	deny(first, read, "invalid_target")
@@ -155,7 +155,7 @@ func TestAPIApprovalsAcrossOrganizations(t *testing.T) {
 	deny(second, write, "invalid_scope")
 	deny(second, read+" unknown", "invalid_scope")
 	// A generic launch must also check the selected organization's narrower set.
-	response, _ := a.authorization("example-web", "openid "+write, url.Values{"resource": {r.ResourceURI}})
+	response, _ := a.authorization(exampleClientID, "openid "+write, url.Values{"resource": {r.ResourceURI}})
 	page := a.call(a.browser, "GET", response.header.Get("Location"), nil, nil)
 	a.status(page, 200)
 	next := a.submit(page.body, "choose-organization", url.Values{"organization": {second}})
@@ -164,12 +164,12 @@ func TestAPIApprovalsAcrossOrganizations(t *testing.T) {
 	}
 
 	code, verifier := a.apiCode(a.otherMember, read, r.ResourceURI)
-	expanded := a.call(browserClient(), "POST", "/oauth/token", url.Values{"grant_type": {"authorization_code"}, "code": {code}, "code_verifier": {verifier}, "redirect_uri": {callback}, "scope": {write}}, map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte("example-web:"+a.secret))})
+	expanded := a.call(browserClient(), "POST", "/oauth/token", url.Values{"grant_type": {"authorization_code"}, "code": {code}, "code_verifier": {verifier}, "redirect_uri": {callback}, "scope": {write}}, map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte(exampleClientID+":"+a.secret))})
 	a.status(expanded, 400)
 	if jsonObject(t, expanded)["error"] != "invalid_scope" {
 		t.Fatal("expected invalid_scope for code expansion")
 	}
-	token := a.exchange("example-web", code, verifier)
+	token := a.exchange(exampleClientID, code, verifier)
 	a.status(token, 200)
 	tokens := jsonObject(t, token)
 	claims := a.signedClaims(tokens["access_token"].(string))
@@ -177,7 +177,7 @@ func TestAPIApprovalsAcrossOrganizations(t *testing.T) {
 		t.Fatal("wrong API identity, permission or audience")
 	}
 	active := func() bool {
-		res := a.call(browserClient(), "POST", "/oauth/introspect", url.Values{"token": {tokens["access_token"].(string)}}, map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte("example-web:"+a.secret))})
+		res := a.call(browserClient(), "POST", "/oauth/introspect", url.Values{"token": {tokens["access_token"].(string)}}, map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte(exampleClientID+":"+a.secret))})
 		a.status(res, 200)
 		return jsonObject(t, res)["active"] == true
 	}
@@ -185,7 +185,7 @@ func TestAPIApprovalsAcrossOrganizations(t *testing.T) {
 		t.Fatal("approved token inactive")
 	}
 	secret := tokens["refresh_token"].(string)
-	a.status(a.refresh("example-web", secret, write), 400)
+	a.status(a.refresh(exampleClientID, secret, write), 400)
 	inFlight, err := a.service.storage.TokenRequestByRefreshToken(ctx, secret)
 	if err != nil {
 		t.Fatal(err)
@@ -198,20 +198,20 @@ func TestAPIApprovalsAcrossOrganizations(t *testing.T) {
 	if _, _, _, err = a.service.storage.CreateAccessAndRefreshTokens(ctx, inFlight, secret); err == nil {
 		t.Fatal("renewal succeeded after withdrawal")
 	}
-	a.invalidRefresh("example-web", secret)
+	a.invalidRefresh(exampleClientID, secret)
 	a.decide(second, r.ID, `[{"authority":"consumer","scopes":["read"]}]`, 200)
-	a.status(a.exchange("example-web", code, verifier), 400)
-	a.invalidRefresh("example-web", secret)
+	a.status(a.exchange(exampleClientID, code, verifier), 400)
+	a.invalidRefresh(exampleClientID, secret)
 
 	code, verifier = a.apiCode(a.member, read+" "+write, r.ResourceURI)
-	token = a.exchange("example-web", code, verifier)
+	token = a.exchange(exampleClientID, code, verifier)
 	a.status(token, 200)
 	secret = jsonObject(t, token)["refresh_token"].(string)
-	renewed := a.refresh("example-web", secret, read)
+	renewed := a.refresh(exampleClientID, secret, read)
 	a.status(renewed, 200)
 	secret = jsonObject(t, renewed)["refresh_token"].(string)
 	a.decide(first, r.ID, `[{"authority":"consumer","scopes":["read"]}]`, 200)
-	a.invalidRefresh("example-web", secret)
+	a.invalidRefresh(exampleClientID, secret)
 	deny(first, write, "invalid_scope")
 }
 
@@ -219,11 +219,11 @@ func TestAPIApprovalConsentAndDisable(t *testing.T) {
 	a := newAccessFixture(t)
 	org := a.member.OrganizationID
 	r := a.register(org, "https://reports.example.test")
-	a.updateClient("example-web", func(c *config.Client) { c.Preauthorized = true })
+	a.updateClient(exampleClientID, func(c *config.Client) { c.Preauthorized = true })
 	a.decide(org, r.ID, `[{"authority":"resource","scopes":["read"]},{"authority":"client","scopes":["read"]},{"authority":"consumer","scopes":["read"]}]`, 200)
 	read := r.ScopeToken("read")
 	code, verifier := a.apiCode(a.member, read, r.ResourceURI)
-	initial := a.exchange("example-web", code, verifier)
+	initial := a.exchange(exampleClientID, code, verifier)
 	a.status(initial, 200)
 	refresh := jsonObject(t, initial)["refresh_token"].(string)
 	session, id := a.grantTarget(refresh)
@@ -233,9 +233,9 @@ func TestAPIApprovalConsentAndDisable(t *testing.T) {
 		t.Fatal("grant does not identify recipient and permission")
 	}
 	a.status(a.revokeFromPage(page, session, id), 200)
-	a.invalidRefresh("example-web", refresh)
+	a.invalidRefresh(exampleClientID, refresh)
 	silent := func(scope string) reply {
-		r, _ := a.authorization("example-web", scope, url.Values{"resource": {r.ResourceURI}, "memberid_organization": {org}, "prompt": {"none"}})
+		r, _ := a.authorization(exampleClientID, scope, url.Values{"resource": {r.ResourceURI}, "memberid_organization": {org}, "prompt": {"none"}})
 		for i := 0; i < 4 && (r.status == 302 || r.status == 303) && !strings.HasPrefix(r.header.Get("Location"), callback); i++ {
 			r = a.call(a.browser, "GET", r.header.Get("Location"), nil, nil)
 		}
@@ -249,7 +249,7 @@ func TestAPIApprovalConsentAndDisable(t *testing.T) {
 		t.Fatalf("expected preauthorized login, got %d %v", ok.status, ok.header.Get("Location"))
 	}
 	code, verifier = a.apiCode(a.member, read, r.ResourceURI)
-	issued := a.exchange("example-web", code, verifier)
+	issued := a.exchange(exampleClientID, code, verifier)
 	a.status(issued, 200)
 	secret := jsonObject(t, issued)["refresh_token"].(string)
 	disabled := false
@@ -257,5 +257,5 @@ func TestAPIApprovalConsentAndDisable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.invalidRefresh("example-web", secret)
+	a.invalidRefresh(exampleClientID, secret)
 }

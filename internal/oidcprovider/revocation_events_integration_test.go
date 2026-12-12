@@ -22,15 +22,15 @@ func TestClientRevocationEvents(t *testing.T) {
 				revoke := func(client, token string) reply {
 					return f.call(browserClient(), "POST", "/oauth/revoke", url.Values{"token": {token}}, map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte(client+":"+f.secret))})
 				}
-				f.status(revoke("second-web", token), 200)
-				f.status(revoke("example-web", "unknown-token"), 200)
+				f.status(revoke(secondClientID, token), 200)
+				f.status(revoke(exampleClientID, "unknown-token"), 200)
 				if mode == "business failed" {
 					eventSQL(t, f, "ALTER TABLE oidc_grants ADD CONSTRAINT event_revoke_failure CHECK(revoked_at IS NULL) NOT VALID")
 				}
 				if mode == "audit failed" {
 					eventSQL(t, f, "ALTER TABLE authentication_events ADD CONSTRAINT event_audit_failure CHECK(false) NOT VALID")
 				}
-				response := revoke("example-web", token)
+				response := revoke(exampleClientID, token)
 				if mode == "business failed" {
 					if response.status < 400 {
 						t.Fatal("failed revocation reported success")
@@ -38,7 +38,7 @@ func TestClientRevocationEvents(t *testing.T) {
 					f.status(f.userinfo(tokens["access_token"].(string)), 200)
 				} else {
 					f.status(response, 200)
-					f.status(revoke("example-web", token), 200)
+					f.status(revoke(exampleClientID, token), 200)
 					f.status(f.userinfo(tokens["access_token"].(string)), 401)
 				}
 				recorder.Close(time.Second)
@@ -53,7 +53,7 @@ func TestClientRevocationEvents(t *testing.T) {
 					t.Fatal("no-op revocation produced evidence", events)
 				}
 				event := events[0]
-				if event.Type != "grant.revoke" || event.Trigger != "clientRevocation" || event.Actor.Kind != "client" || event.Actor.ID != "example-web" || event.RequestID == "" {
+				if event.Type != "grant.revoke" || event.Trigger != "clientRevocation" || event.Actor.Kind != "client" || event.Actor.ID != exampleClientID || event.RequestID == "" {
 					t.Fatal(event)
 				}
 				if mode == "business failed" {
@@ -77,9 +77,9 @@ func TestSharedSessionRevocationEvents(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			f := newFixture(t)
 			first := f.tokens()
-			page, verifier := f.loginPage("second-web", "openid")
+			page, verifier := f.loginPage(secondClientID, "openid")
 			code := f.complete(page, f.otherMember.ID)
-			response := f.exchange("second-web", code, verifier)
+			response := f.exchange(secondClientID, code, verifier)
 			f.status(response, 200)
 			second := jsonObject(t, response)
 			if f.signedClaims(first["id_token"].(string))["sid"] != f.signedClaims(second["id_token"].(string))["sid"] {

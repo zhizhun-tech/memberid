@@ -90,7 +90,7 @@ func TestLegacyRootConflictAndProviderRekey(t *testing.T) {
 	exec(`INSERT INTO member_updates(id,organization_id,member_id,request_hash,response,created_at)
 		VALUES($1,'org_system','mbr_root',$2,'{"memberId":"mbr_root","organizationId":"org_system","member":{"id":"mbr_root","organizationId":"org_system","displayName":"mbr_root"}}',clock_timestamp())`, updateID, fingerprint[:])
 	key := bytes.Repeat([]byte{17}, 32)
-	app := DingTalkApplication{OrganizationID: "org_system", Namespace: "source", CorpID: "corp", ClientID: "client", Revision: 4}
+	app := DingTalkApplication{OrganizationID: "org_system", ProviderID: "source", CorpID: "corp", ClientID: "client", Revision: 4}
 	cipher, err := providerCipher(key)
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +114,7 @@ func TestLegacyRootConflictAndProviderRekey(t *testing.T) {
 	}
 	defer store.Close()
 	loaded, err := (&DingTalkApplications{store: store, cipher: cipher}).Load(ctx, store.SystemOrganizationID())
-	if err != nil || loaded.Secret != "synthetic provider credential" || loaded.Revision != 4 || loaded.Namespace != "source" {
+	if err != nil || loaded.Secret != "synthetic provider credential" || loaded.Revision != 4 || !ValidUUID(loaded.ProviderID) {
 		t.Fatal("upgraded credentials no longer decrypt under their owner", err)
 	}
 	name := "mbr_root"
@@ -126,10 +126,10 @@ func TestLegacyRootConflictAndProviderRekey(t *testing.T) {
 		t.Fatal("replayed receipt for another member", err)
 	}
 	var actual string
-	if err := store.pool.QueryRow(ctx, "SELECT f.subject FROM member_auth_factor_bindings b JOIN authentication_factors f ON f.id=b.authentication_factor_id WHERE b.member_id=$1 AND f.namespace=$2", store.RootMemberID(), store.SystemOrganizationID()).Scan(&actual); err != nil || actual != "root" {
+	if err := store.pool.QueryRow(ctx, "SELECT f.subject FROM member_auth_factor_bindings b JOIN authentication_factors f ON f.id=b.authentication_factor_id WHERE b.member_id=resource_uuid($1,'mbr') AND f.organization_id=resource_uuid($2,'org')", store.RootMemberID(), store.SystemOrganizationID()).Scan(&actual); err != nil || actual != "root" {
 		t.Fatal("renamed root binding not recovered", err)
 	}
-	for _, q := range []string{"DELETE FROM member_auth_factor_bindings WHERE member_id=$1", "UPDATE member_auth_factor_bindings SET member_id=$2 WHERE member_id=$1", "UPDATE authentication_factors SET subject='elsewhere' WHERE id IN (SELECT authentication_factor_id FROM member_auth_factor_bindings WHERE member_id=$1)"} {
+	for _, q := range []string{"DELETE FROM member_auth_factor_bindings WHERE member_id=resource_uuid($1,'mbr')", "UPDATE member_auth_factor_bindings SET member_id=resource_uuid($2,'mbr') WHERE member_id=resource_uuid($1,'mbr')", "UPDATE authentication_factors SET subject='elsewhere' WHERE id IN (SELECT authentication_factor_id FROM member_auth_factor_bindings WHERE member_id=resource_uuid($1,'mbr'))"} {
 		args := []any{store.RootMemberID()}
 		if strings.Contains(q, "$2") {
 			args = append(args, other)

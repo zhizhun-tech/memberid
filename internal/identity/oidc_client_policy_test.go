@@ -6,7 +6,7 @@ import (
 )
 
 func TestBackchannelLogoutRegistration(t *testing.T) {
-	client := OIDCClient{ID: "example", SubjectKind: "member", SecretSHA256: strings.Repeat("a", 64),
+	client := OIDCClient{ID: "app_00jsckx0jw4bb31md670kvqht67", SubjectKind: "member", SecretSHA256: strings.Repeat("a", 64),
 		RedirectURIs: []string{"https://app.example.test/callback"}, BackchannelLogoutSessionRequired: true}
 	validate := func() error {
 		return ValidateOIDCClients([]OIDCClient{client}, OIDCURLPolicy{AllowLoopbackHTTPForOtherURLs: true, AllowLoopbackHTTPRegistration: true})
@@ -31,7 +31,7 @@ func TestBackchannelLogoutRegistration(t *testing.T) {
 }
 
 func TestLoopbackLoginRegistration(t *testing.T) {
-	client := OIDCClient{ID: "example", SubjectKind: "member", SecretSHA256: strings.Repeat("a", 64)}
+	client := OIDCClient{ID: "app_00jsckx0jw4bb31md670kvqht67", SubjectKind: "member", SecretSHA256: strings.Repeat("a", 64)}
 	loginOnly := OIDCURLPolicy{AllowLoopbackHTTPRegistration: true}
 	otherOnly := OIDCURLPolicy{AllowLoopbackHTTPForOtherURLs: true}
 	for _, host := range []string{"127.0.0.1", "127.0.0.2", "127.255.255.255", "[::1]", "localhost", "app.localhost", "A.b.LOCALHOST"} {

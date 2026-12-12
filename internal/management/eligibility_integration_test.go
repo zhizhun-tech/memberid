@@ -16,7 +16,7 @@ func TestMemberEligibilityManagementContract(t *testing.T) {
 	f := newFixture(t)
 	organization, member := f.provision(t)
 	other, outside := f.provision(t)
-	factor, err := f.store.EnsureFactor(t.Context(), "phone", "phone:e164", "+12025550101")
+	factor, err := f.store.EnsureFactor(t.Context(), "phone", "", "+12025550101")
 	if err != nil {
 		t.Fatal(err)
 	}

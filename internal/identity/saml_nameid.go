@@ -27,10 +27,10 @@ func validLegacyNameID(value string) bool {
 
 func readSAMLNameIDMapping(ctx context.Context, db queryer, organizationID, serviceProviderID, memberID string) (SAMLNameIDMapping, error) {
 	result := SAMLNameIDMapping{OrganizationID: organizationID, ServiceProviderID: serviceProviderID, MemberID: memberID}
-	err := db.QueryRow(ctx, `SELECT s.organization_id,n.value,s.data->>'nameIdFormat',n.source,n.created_by,n.created_at
+	err := db.QueryRow(ctx, `SELECT resource_id(s.organization_id,'org'),n.value,s.data->>'nameIdFormat',n.source,n.created_by,n.created_at
  FROM saml_name_ids n JOIN saml_service_providers s ON s.id=n.service_provider_id
  JOIN members m ON m.id=n.member_id
- WHERE m.organization_id=$1 AND s.id=$2 AND n.member_id=$3`, organizationID, serviceProviderID, memberID).
+ WHERE m.organization_id=$1 AND s.id=$2 AND n.member_id=$3`, keyOf[Organization](organizationID), keyOf[SAMLServiceProvider](serviceProviderID), keyOf[Member](memberID)).
 		Scan(&result.OwnerOrganizationID, &result.Value, &result.NameIDFormat, &result.Source, &result.CreatedBy, &result.CreatedAt)
 	return result, storageError(err)
 }
@@ -68,7 +68,7 @@ func (store *Store) allocateSAMLNameID(ctx context.Context, principal Principal,
 			return err
 		}
 		// Serialize the absent mapping with issuance, legacy import and withdrawal.
-		sp, err := readSAMLProvider(tx.QueryRow(ctx, selectSAMLProvider+" WHERE id=$1 FOR UPDATE", serviceProviderID))
+		sp, err := readSAMLProvider(tx.QueryRow(ctx, selectSAMLProvider+" WHERE id=resource_uuid($1,'app') FOR UPDATE", serviceProviderID))
 		if err != nil {
 			return err
 		}
@@ -82,7 +82,7 @@ func (store *Store) allocateSAMLNameID(ctx context.Context, principal Principal,
 			return err
 		}
 		var factorID string
-		err = tx.QueryRow(ctx, "SELECT f.id"+eligibleBindings+" AND m.organization_id=$1 AND m.id=$2 LIMIT 1", organizationID, memberID).Scan(&factorID)
+		err = tx.QueryRow(ctx, "SELECT resource_id(f.id,'af')"+eligibleBindings+" AND m.organization_id=resource_uuid($1,'org') AND m.id=resource_uuid($2,'mbr') LIMIT 1", organizationID, memberID).Scan(&factorID)
 		if err != nil {
 			return storageError(err)
 		}
@@ -142,7 +142,7 @@ func (service *ManagementService) InspectSAMLNameID(ctx context.Context, princip
  JOIN saml_service_providers s ON s.id=e.service_provider_id
  JOIN members m ON m.organization_id=e.organization_id
  LEFT JOIN saml_name_ids n ON n.service_provider_id=s.id AND n.member_id=m.id
- WHERE e.organization_id=$1 AND s.id=$2 AND m.id=$3 AND s.organization_id<>$1
+ WHERE e.organization_id=resource_uuid($1,'org') AND s.id=resource_uuid($2,'app') AND m.id=resource_uuid($3,'mbr') AND s.organization_id<>resource_uuid($1,'org')
  AND s.retired_at IS NULL AND s.data @> '{"enabled":true}'`, organizationID, serviceProviderID, memberID).Scan(&result.DisplayName, &result.NameIDFormat, &result.Value)
 	return result, storageError(err)
 }
@@ -170,7 +170,7 @@ func (store *Store) ProvisionSAMLNameID(ctx context.Context, principal Principal
 			return err
 		}
 		// Same lock order as SP configuration and issuance: SP before Member.
-		sp, err := readSAMLProvider(tx.QueryRow(ctx, selectSAMLProvider+" WHERE organization_id=$1 AND id=$2 FOR UPDATE", organizationID, serviceProviderID))
+		sp, err := readSAMLProvider(tx.QueryRow(ctx, selectSAMLProvider+" WHERE organization_id=resource_uuid($1,'org') AND id=resource_uuid($2,'app') FOR UPDATE", organizationID, serviceProviderID))
 		if err != nil {
 			return err
 		}
@@ -181,7 +181,7 @@ func (store *Store) ProvisionSAMLNameID(ctx context.Context, principal Principal
 			return ErrInvalid
 		}
 		var id string
-		if err := tx.QueryRow(ctx, "SELECT id FROM members WHERE organization_id=$1 AND id=$2 FOR SHARE", organizationID, memberID).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT resource_id(id,'mbr') FROM members WHERE organization_id=$1 AND id=$2 FOR SHARE", keyOf[Organization](organizationID), keyOf[Member](memberID)).Scan(&id); err != nil {
 			return storageError(err)
 		}
 		current, err := readSAMLNameIDMapping(ctx, tx, organizationID, serviceProviderID, memberID)
@@ -199,7 +199,7 @@ func (store *Store) ProvisionSAMLNameID(ctx context.Context, principal Principal
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO saml_name_ids(service_provider_id,member_id,value,source,created_by) VALUES($1,$2,$3,'legacy',$4)", serviceProviderID, memberID, value, actor); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO saml_name_ids(service_provider_id,member_id,value,source,created_by) VALUES($1,$2,$3,'legacy',$4)", keyOf[SAMLServiceProvider](serviceProviderID), keyOf[Member](memberID), value, actor); err != nil {
 			return storageError(err)
 		}
 		result, err = readSAMLNameIDMapping(ctx, tx, organizationID, serviceProviderID, memberID)

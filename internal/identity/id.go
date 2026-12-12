@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"math/big"
 	"strings"
 	"time"
@@ -26,13 +27,35 @@ const (
 
 var ErrInvalid = errors.New("invalid identity input")
 
+type ResourceUUID [16]byte
+
 func NewID(kind Kind) (string, error) {
 	if !knownKind(kind) {
 		return "", ErrInvalid
 	}
-	var value [16]byte
-	if _, err := rand.Read(value[:]); err != nil {
+	value, err := newResourceUUID()
+	if err != nil {
 		return "", err
+	}
+	return value.Encode(kind), nil
+}
+
+func validProviderID(id string) bool {
+	return ValidUUID(id) && id[14] == '7' && strings.ContainsRune("89ab", rune(id[19])) && id == strings.ToLower(id)
+}
+
+func newProviderID() (string, error) {
+	v, err := newResourceUUID()
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x-%x-%x-%x-%x", v[:4], v[4:6], v[6:8], v[8:10], v[10:]), nil
+}
+
+func newResourceUUID() (ResourceUUID, error) {
+	var value ResourceUUID
+	if _, err := rand.Read(value[:]); err != nil {
+		return value, err
 	}
 	stamp := uint64(time.Now().UnixMilli())
 	for index := 5; index >= 0; index-- {
@@ -41,34 +64,49 @@ func NewID(kind Kind) (string, error) {
 	}
 	value[6] = value[6]&0x0f | 0x70
 	value[8] = value[8]&0x3f | 0x80
+	return value, nil
+}
+
+// Encode preserves the public spelling, including leading zero digits.
+func (value ResourceUUID) Encode(kind Kind) string {
+	if !knownKind(kind) || !value.valid() {
+		return ""
+	}
 	number, base, remainder := new(big.Int).SetBytes(value[:]), big.NewInt(int64(len(idAlphabet))), new(big.Int)
 	var suffix [idWidth]byte
 	for index := len(suffix) - 1; index >= 0; index-- {
 		number.QuoRem(number, base, remainder)
 		suffix[index] = idAlphabet[remainder.Int64()]
 	}
-	return string(kind) + "_" + string(suffix[:]), nil
+	return string(kind) + "_" + string(suffix[:])
 }
 
 func ValidID(id string, kind Kind) bool {
+	_, ok := DecodeID(id, kind)
+	return ok
+}
+
+func (value ResourceUUID) valid() bool { return value[6]>>4 == 7 && value[8]>>6 == 2 }
+
+func DecodeID(id string, kind Kind) (ResourceUUID, bool) {
+	var value ResourceUUID
 	prefix, suffix, ok := strings.Cut(id, "_")
 	if !ok || !knownKind(kind) || prefix != string(kind) || len(suffix) != idWidth {
-		return false
+		return ResourceUUID{}, false
 	}
 	number, base := new(big.Int), big.NewInt(int64(len(idAlphabet)))
 	for index := range len(suffix) {
 		digit := strings.IndexByte(idAlphabet, suffix[index])
 		if digit < 0 {
-			return false
+			return ResourceUUID{}, false
 		}
 		number.Mul(number, base).Add(number, big.NewInt(int64(digit)))
 	}
 	if number.BitLen() > 128 {
-		return false
+		return ResourceUUID{}, false
 	}
-	var value [16]byte
 	number.FillBytes(value[:])
-	return value[6]>>4 == 7 && value[8]>>6 == 2
+	return value, value.valid()
 }
 
 func knownKind(kind Kind) bool {

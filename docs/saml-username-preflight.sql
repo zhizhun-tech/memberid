@@ -1,4 +1,4 @@
--- Read-only inventory for schemas 50 through 52. A missing rule affects the
+-- Read-only inventory for schema 52. A missing rule affects the
 -- entire organization, so report it once even when it has no Members.
 WITH participants AS (
     SELECT id AS app_id, organization_id FROM saml_service_providers
@@ -6,7 +6,7 @@ WITH participants AS (
     SELECT service_provider_id, organization_id FROM saml_application_enablements
 ), rules AS (
     SELECT p.app_id, p.organization_id,
-           s.data->'usernameTemplates'->>p.organization_id AS template
+           s.data->'usernameTemplates'->>resource_id(p.organization_id,'org') AS template
     FROM participants p JOIN saml_service_providers s ON s.id = p.app_id
     WHERE s.retired_at IS NULL AND NOT s.data @> '{"allowMissingUsername": true}'
 ), checked AS (
@@ -15,7 +15,7 @@ WITH participants AS (
                    THEN 'invalid template' END AS problem
     FROM rules
 ), issues AS (
-    SELECT app_id, organization_id, NULL::text AS member_id, problem AS reason
+    SELECT app_id, organization_id, NULL::uuid AS member_id, problem AS reason
     FROM checked WHERE problem IS NOT NULL
     UNION ALL
     SELECT r.app_id, r.organization_id, m.id,
@@ -27,8 +27,9 @@ WITH participants AS (
     LEFT JOIN member_auth_factor_bindings b ON b.member_id = m.id
         AND b.organization_id = r.organization_id AND b.factor_type = 'password'
     LEFT JOIN authentication_factors f ON f.id = b.authentication_factor_id
-        AND f.namespace = r.organization_id
+        AND f.organization_id = r.organization_id
     WHERE r.problem IS NULL
 )
-SELECT app_id, organization_id, member_id, reason FROM issues
+SELECT resource_id(app_id,'app') AS app_id, resource_id(organization_id,'org') AS organization_id,
+       resource_id(member_id,'mbr') AS member_id, reason FROM issues
 WHERE reason IS NOT NULL ORDER BY app_id, organization_id, member_id;

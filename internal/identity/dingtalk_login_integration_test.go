@@ -34,7 +34,7 @@ func admissionFixture(t *testing.T, autoCreate bool) (*Store, *DingTalkApplicati
 		t.Fatal(err)
 	}
 	if autoCreate {
-		if _, err := store.pool.Exec(t.Context(), "UPDATE dingtalk_applications SET auto_create_members=true WHERE namespace=$1", app.Namespace); err != nil {
+		if _, err := store.pool.Exec(t.Context(), "UPDATE dingtalk_applications SET auto_create_members=true WHERE provider_id=$1", app.ProviderID); err != nil {
 			t.Fatal(err)
 		}
 		app.AutoCreateMembers = true
@@ -122,7 +122,7 @@ func TestDingTalkAdmissionCollisionAndAttributeEvidence(t *testing.T) {
 	}
 	var memberID, name, external string
 	var departments []byte
-	if err := store.pool.QueryRow(t.Context(), "SELECT m.id,m.display_name,i.external_member_id,i.department_ids FROM members m JOIN dingtalk_identities i ON i.member_id=m.id WHERE i.organization_id=$1 AND i.union_id=$2", app.OrganizationID, proof.member.UnionID).Scan(&memberID, &name, &external, &departments); err != nil {
+	if err := store.pool.QueryRow(t.Context(), "SELECT resource_id(m.id,'mbr'),m.display_name,i.external_member_id,i.department_ids FROM members m JOIN dingtalk_identities i ON i.member_id=m.id WHERE i.organization_id=resource_uuid($1,'org') AND i.union_id=$2", app.OrganizationID, proof.member.UnionID).Scan(&memberID, &name, &external, &departments); err != nil {
 		t.Fatal(err)
 	}
 	if external != "new-employee-id" || name != "Example person" || string(departments) != `["17"]` {
@@ -149,7 +149,7 @@ func TestDingTalkAdmissionCollisionAndAttributeEvidence(t *testing.T) {
 	if _, err := admitLogin(t.Context(), verifier, proof); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.pool.QueryRow(t.Context(), "SELECT department_ids FROM dingtalk_identities WHERE member_id=$1", memberID).Scan(&departments); err != nil || string(departments) != "[]" {
+	if err := store.pool.QueryRow(t.Context(), "SELECT department_ids FROM dingtalk_identities WHERE member_id=resource_uuid($1,'mbr')", memberID).Scan(&departments); err != nil || string(departments) != "[]" {
 		t.Fatal("verified empty evidence was not retained", err)
 	}
 }
@@ -172,7 +172,7 @@ func TestDingTalkAdmissionOrganizationIsolationAndExplicitProvisioning(t *testin
 		return dingtalk.Member{UnionID: "example-union", UserID: "example-employee", DisplayName: "Example person"}, nil
 	})
 	// An explicit operator binding can choose an existing local Member; contact matching cannot.
-	factor, err := store.EnsureFactor(t.Context(), "dingtalk", secondApp.Namespace, "example-union")
+	factor, err := store.EnsureFactor(t.Context(), "dingtalk", secondApp.ProviderID, "example-union")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,10 +207,10 @@ func TestDingTalkAdmissionRollsBackWithAuthenticationTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int
-	if err := store.pool.QueryRow(t.Context(), "SELECT count(*) FROM dingtalk_identities WHERE organization_id=$1", app.OrganizationID).Scan(&count); err != nil || count != 0 {
+	if err := store.pool.QueryRow(t.Context(), "SELECT count(*) FROM dingtalk_identities WHERE organization_id=resource_uuid($1,'org')", app.OrganizationID).Scan(&count); err != nil || count != 0 {
 		t.Fatal("aborted login retained external identity", err)
 	}
-	if err := store.pool.QueryRow(t.Context(), "SELECT count(*) FROM authentication_factors WHERE namespace=$1", app.Namespace).Scan(&count); err != nil || count != 0 {
+	if err := store.pool.QueryRow(t.Context(), "SELECT count(*) FROM authentication_factors WHERE provider_id=$1", app.ProviderID).Scan(&count); err != nil || count != 0 {
 		t.Fatal("aborted login retained factor", err)
 	}
 	if _, err := admitLogin(t.Context(), verifier, DingTalkLoginProof{}); !errors.Is(err, ErrIneligible) {

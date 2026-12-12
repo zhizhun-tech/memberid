@@ -132,7 +132,7 @@ func (request *authorizationRequest) prompts() []string {
 func (service *Service) validateLoginPolicy(ctx context.Context, tx pgx.Tx, request *authorizationRequest) error {
 	if request.ClientID == "" {
 		var status string
-		if err := tx.QueryRow(ctx, "SELECT status FROM organizations WHERE id=$1", request.ProviderOrganizationID).Scan(&status); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT status FROM organizations WHERE id=resource_uuid($1,'org')", request.ProviderOrganizationID).Scan(&status); err != nil {
 			return err
 		}
 		if status != "enabled" {
@@ -183,8 +183,8 @@ func (service *Service) persistVerifiedSession(ctx context.Context, tx pgx.Tx, c
 	}
 	expires := minimum(now.Add(service.browserSSOLifetime), completed.AbsoluteExpiry)
 	_, err = tx.Exec(ctx, `INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at,account_member_id)
-		VALUES($1,$2,$3,$4,$5,coalesce(nullif($6,''),(SELECT member_id FROM member_auth_factor_bindings
-			WHERE organization_id=$7 AND authentication_factor_id=$8 AND status='active')))`,
+		VALUES($1,$2,$3,$4,$5,coalesce(resource_uuid($6,'mbr'),(SELECT member_id FROM member_auth_factor_bindings
+			WHERE organization_id=resource_uuid($7,'org') AND authentication_factor_id=resource_uuid($8,'af') AND status='active')))`,
 		completed.SessionID, config.SecretHash(secret), session, expires, completed.AbsoluteExpiry, memberID, completed.ProviderOrganizationID, verified.Factor.ID)
 	return expires, err
 }

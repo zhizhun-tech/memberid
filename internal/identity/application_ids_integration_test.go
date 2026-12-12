@@ -54,7 +54,7 @@ func TestConcurrentApplicationRegistrationIDs(t *testing.T) {
 	// Force a cross-protocol collision that concurrent random allocations are
 	// unlikely to encounter. The database must reject the entire registration.
 	_, err := store.pool.Exec(ctx, `INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,data)
-		VALUES ($1,'urn:test:collision',system_organization_id(),1,jsonb_build_object('id',$1::text))`, ids[0])
+		VALUES (resource_uuid($1,'app'),'urn:test:collision',system_organization_id(),1,jsonb_build_object('id',$1::text))`, ids[0])
 	var conflict *pgconn.PgError
 	if !errors.As(err, &conflict) || conflict.Code != "23505" || conflict.ConstraintName != "application_ids_pkey" {
 		t.Fatalf("shared application ID reservation did not reject collision: %v", err)
@@ -69,11 +69,11 @@ func TestDatabaseUpgradeChecksApplicationInventoryBeforeCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err = conn.Exec(ctx, `INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,data,retired_at)
-	VALUES('same','urn:example:sp','org_system',1,'{"id":"same"}',now())`); err != nil {
+	VALUES('app_00jsckx0jw4bb31md670kvqht65','urn:example:sp','org_system',1,'{"id":"app_00jsckx0jw4bb31md670kvqht65"}',now())`); err != nil {
 		t.Fatal(err)
 	}
 	conn.Close(ctx)
-	legacy := []OIDCClientRegistration{{Client: OIDCClient{ID: "same", SecretSHA256: strings.Repeat("a", 64)}, DisplayName: "Protected console", System: true}}
+	legacy := []OIDCClientRegistration{{Client: OIDCClient{ID: "app_00jsckx0jw4bb31md670kvqht65", SecretSHA256: strings.Repeat("a", 64)}, DisplayName: "Protected console", System: true}}
 	plan, err := PlanApplicationIDs(ctx, dsn, func() ([]OIDCClientRegistration, error) { return legacy, nil }, nil)
 	if err != nil {
 		t.Fatal(err)

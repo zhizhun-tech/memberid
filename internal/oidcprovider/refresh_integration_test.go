@@ -17,9 +17,9 @@ import (
 
 func (f *fixture) refreshTokens() map[string]any {
 	f.t.Helper()
-	page, verifier := f.loginPage("example-web", "openid profile phone offline_access")
+	page, verifier := f.loginPage(exampleClientID, "openid profile phone offline_access")
 	code := f.complete(f.verifyPhone(page), f.member.ID)
-	response := f.exchange("example-web", code, verifier)
+	response := f.exchange(exampleClientID, code, verifier)
 	f.status(response, 200)
 	tokens := jsonObject(f.t, response)
 	secret, ok := tokens["refresh_token"].(string)
@@ -50,14 +50,14 @@ func TestRefreshRotationAndScopeNarrowing(t *testing.T) {
 	tokens := f.refreshTokens()
 	originalSecret := tokens["refresh_token"].(string)
 	originalClaims := f.signedClaims(tokens["id_token"].(string))
-	response := f.refresh("second-web", originalSecret, "")
+	response := f.refresh(secondClientID, originalSecret, "")
 	f.status(response, 400)
-	response = f.refresh("example-web", originalSecret, "openid unknown_scope")
+	response = f.refresh(exampleClientID, originalSecret, "openid unknown_scope")
 	f.status(response, 400)
 	if jsonObject(t, response)["error"] != "invalid_scope" {
 		t.Fatal("scope escalation not rejected")
 	}
-	response = f.refresh("example-web", originalSecret, "openid")
+	response = f.refresh(exampleClientID, originalSecret, "openid")
 	f.status(response, 200)
 	next := jsonObject(t, response)
 	nextSecret := next["refresh_token"].(string)
@@ -76,7 +76,7 @@ func TestRefreshRotationAndScopeNarrowing(t *testing.T) {
 	if jsonObject(t, info)["phone_number"] != nil || jsonObject(t, info)["name"] != nil {
 		t.Fatal("narrowed scope disclosed profile claims")
 	}
-	response = f.refresh("example-web", nextSecret, "openid profile")
+	response = f.refresh(exampleClientID, nextSecret, "openid profile")
 	f.status(response, 400)
 	if jsonObject(t, response)["error"] != "invalid_scope" {
 		t.Fatal("narrowed refresh regained removed scope")
@@ -85,11 +85,11 @@ func TestRefreshRotationAndScopeNarrowing(t *testing.T) {
 	if err := f.store.Database().QueryRow(t.Context(), "SELECT secret_hash,data::text FROM oidc_refresh_tokens WHERE secret_hash=$1", config.SecretHash(nextSecret)).Scan(&persistedHash, &data); err != nil || persistedHash == nextSecret || strings.Contains(data, nextSecret) {
 		t.Fatal("refresh credential persisted in plaintext", err)
 	}
-	response = f.refresh("example-web", nextSecret, "")
+	response = f.refresh(exampleClientID, nextSecret, "")
 	f.status(response, 200)
 	newest := jsonObject(t, response)
-	f.invalidRefresh("example-web", originalSecret)
-	f.invalidRefresh("example-web", newest["refresh_token"].(string))
+	f.invalidRefresh(exampleClientID, originalSecret)
+	f.invalidRefresh(exampleClientID, newest["refresh_token"].(string))
 	f.status(f.userinfo(newest["access_token"].(string)), 401)
 }
 
@@ -98,7 +98,7 @@ func TestConcurrentRefreshRevokesFamily(t *testing.T) {
 	tokens := f.refreshTokens()
 	results := make(chan reply, 10)
 	for range 10 {
-		go func() { results <- f.refresh("example-web", tokens["refresh_token"].(string), "") }()
+		go func() { results <- f.refresh(exampleClientID, tokens["refresh_token"].(string), "") }()
 	}
 	successes := 0
 	var issued map[string]any
@@ -114,19 +114,19 @@ func TestConcurrentRefreshRevokesFamily(t *testing.T) {
 	if successes != 1 {
 		t.Fatalf("successful concurrent refreshes: %d", successes)
 	}
-	f.invalidRefresh("example-web", issued["refresh_token"].(string))
+	f.invalidRefresh(exampleClientID, issued["refresh_token"].(string))
 	f.status(f.userinfo(issued["access_token"].(string)), 401)
 }
 
 func TestRefreshReuseAcrossAppsAndSessions(t *testing.T) {
 	f := newConfiguredFixture(t, true)
 	expense, attendance, phone := f.officeAndPhoneGrants()
-	rotated := f.refresh("example-web", expense, "")
+	rotated := f.refresh(exampleClientID, expense, "")
 	f.status(rotated, 200)
 	replacement := jsonObject(t, rotated)["refresh_token"].(string)
-	f.invalidRefresh("example-web", expense)
-	f.invalidRefresh("example-web", replacement)
-	for client, credential := range map[string]string{"attendance": attendance, "example-web": phone} {
+	f.invalidRefresh(exampleClientID, expense)
+	f.invalidRefresh(exampleClientID, replacement)
+	for client, credential := range map[string]string{attendanceClientID: attendance, exampleClientID: phone} {
 		response := f.refresh(client, credential, "")
 		f.status(response, 200)
 		info := f.userinfo(jsonObject(t, response)["access_token"].(string))
@@ -142,7 +142,7 @@ func TestRefreshReuseAcrossAppsAndSessions(t *testing.T) {
 func (f *fixture) officeAndPhoneGrants() (officeExpense, officeAttendance, phoneExpense string) {
 	f.t.Helper()
 	member := f.member
-	seedOIDCClient(f.t, f.store, config.Client{ID: "attendance", SecretSHA256: config.SecretHash(f.secret),
+	seedOIDCClient(f.t, f.store, config.Client{ID: attendanceClientID, SecretSHA256: config.SecretHash(f.secret),
 		RedirectURIs: []string{callback}, SubjectKind: "member", OrganizationID: member.OrganizationID, Refresh: true}, false)
 	password, err := f.store.SetMemberPassword(f.t.Context(), identity.OperatorPrincipal(), member.OrganizationID, member.ID, "expense-user")
 	if err != nil {
@@ -165,10 +165,10 @@ func (f *fixture) officeAndPhoneGrants() (officeExpense, officeAttendance, phone
 		}
 		return tokens["refresh_token"].(string), sid
 	}
-	officeExpense, office := authorize("example-web", true)
-	officeAttendance, sameOffice := authorize("attendance", false)
+	officeExpense, office := authorize(exampleClientID, true)
+	officeAttendance, sameOffice := authorize(attendanceClientID, false)
 	f.browser = browserClient()
-	phoneExpense, phone := authorize("example-web", true)
+	phoneExpense, phone := authorize(exampleClientID, true)
 	if sameOffice != office || phone == office {
 		f.t.Fatal("expected two office grants sharing a session and an independent phone session")
 	}
@@ -193,13 +193,13 @@ func TestRefreshSurvivesBrowserExpiryAndPreservesDeadline(t *testing.T) {
 		t.Fatalf("unexpected initial windows: browser %v, grant %v", browserExpiry.Sub(start), grantExpiry.Sub(start))
 	}
 	elapsed.Store(int64(48 * time.Hour))
-	silent, _ := f.authorization("example-web", "openid", url.Values{"prompt": {"none"}})
+	silent, _ := f.authorization(exampleClientID, "openid", url.Values{"prompt": {"none"}})
 	f.status(silent, 302)
 	requireAuthorizationError(t, f.call(f.browser, "GET", silent.header.Get("Location"), nil, nil), "login_required")
 	if err := f.service.Cleanup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	response := f.refresh("example-web", tokens["refresh_token"].(string), "")
+	response := f.refresh(exampleClientID, tokens["refresh_token"].(string), "")
 	f.status(response, 200)
 	var afterAuth, afterAbsolute, afterIdle time.Time
 	if err := f.store.Database().QueryRow(t.Context(), "SELECT (data->>'authTime')::timestamptz,absolute_expires_at,expires_at FROM oidc_grants").Scan(&afterAuth, &afterAbsolute, &afterIdle); err != nil {
@@ -235,18 +235,18 @@ func TestRefreshExpiryEligibilityAndRevocation(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "revoked":
-				basic := map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte("second-web:"+f.secret))}
+				basic := map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte(secondClientID+":"+f.secret))}
 				f.status(f.call(browserClient(), "POST", "/oauth/revoke", url.Values{"token": {secret}, "token_type_hint": {"refresh_token"}}, basic), 200)
-				response := f.refresh("example-web", secret, "")
+				response := f.refresh(exampleClientID, secret, "")
 				f.status(response, 200)
 				secret = jsonObject(t, response)["refresh_token"].(string)
-				basic["Authorization"] = "Basic " + base64.StdEncoding.EncodeToString([]byte("example-web:"+f.secret))
+				basic["Authorization"] = "Basic " + base64.StdEncoding.EncodeToString([]byte(exampleClientID+":"+f.secret))
 				f.status(f.call(browserClient(), "POST", "/oauth/revoke", url.Values{"token": {secret}, "token_type_hint": {"refresh_token"}}, basic), 200)
 			case "logout":
 				response := f.call(f.browser, "GET", "/oauth/logout?"+url.Values{"id_token_hint": {tokens["id_token"].(string)}}.Encode(), nil, nil)
 				f.status(response, 302)
 			}
-			f.invalidRefresh("example-web", secret)
+			f.invalidRefresh(exampleClientID, secret)
 		})
 	}
 }
@@ -260,11 +260,11 @@ func TestRefreshDiscoveryAndClientPolicy(t *testing.T) {
 	if len(grants) != 2 || grants[1] != "refresh_token" {
 		t.Fatal("missing refresh discovery")
 	}
-	response, _ = f.authorization("registration", "openid registration_identity offline_access", nil)
+	response, _ = f.authorization(registrationClientID, "openid registration_identity offline_access", nil)
 	if strings.Contains(response.header.Get("Location"), "/login?") {
 		t.Fatal("client without refresh permission received offline access")
 	}
-	response = f.refresh("registration", config.RandomSecret(), "")
+	response = f.refresh(registrationClientID, config.RandomSecret(), "")
 	f.status(response, 400)
 	if jsonObject(t, response)["error"] != "unauthorized_client" {
 		t.Fatal("client refresh policy bypassed", response.body)
@@ -284,7 +284,7 @@ func TestRefreshAbsoluteCapAndCoreClaimsAfterNarrowing(t *testing.T) {
 	if _, err := f.store.Database().Exec(t.Context(), "UPDATE authentication_sessions SET absolute_expires_at=$1", deadline); err != nil {
 		t.Fatal(err)
 	}
-	response := f.refresh("example-web", tokens["refresh_token"].(string), "profile")
+	response := f.refresh(exampleClientID, tokens["refresh_token"].(string), "profile")
 	f.status(response, 200)
 	next := jsonObject(t, response)
 	access := f.signedClaims(next["access_token"].(string))
@@ -314,13 +314,13 @@ func TestRefreshAcrossProviderInstances(t *testing.T) {
 	defer replica.Close()
 	originalServer := f.server
 	f.server = replica
-	response := f.refresh("example-web", tokens["refresh_token"].(string), "")
+	response := f.refresh(exampleClientID, tokens["refresh_token"].(string), "")
 	f.status(response, 200)
 	next := jsonObject(t, response)
 	f.server = originalServer
-	f.invalidRefresh("example-web", tokens["refresh_token"].(string))
+	f.invalidRefresh(exampleClientID, tokens["refresh_token"].(string))
 	f.server = replica
-	f.invalidRefresh("example-web", next["refresh_token"].(string))
+	f.invalidRefresh(exampleClientID, next["refresh_token"].(string))
 }
 
 func TestRefreshIssuanceFailureRollsBackConsumption(t *testing.T) {
@@ -329,7 +329,7 @@ func TestRefreshIssuanceFailureRollsBackConsumption(t *testing.T) {
 	if _, err := f.store.Database().Exec(t.Context(), "ALTER TABLE oidc_refresh_tokens ADD CONSTRAINT simulated_storage_failure CHECK (false) NOT VALID"); err != nil {
 		t.Fatal(err)
 	}
-	response := f.refresh("example-web", tokens["refresh_token"].(string), "")
+	response := f.refresh(exampleClientID, tokens["refresh_token"].(string), "")
 	f.status(response, 500)
 	var consumed, accessCount, refreshCount int
 	if err := f.store.Database().QueryRow(t.Context(), "SELECT (SELECT count(*) FROM oidc_refresh_tokens WHERE consumed_at IS NOT NULL),(SELECT count(*) FROM oidc_access_tokens),(SELECT count(*) FROM oidc_refresh_tokens)").Scan(&consumed, &accessCount, &refreshCount); err != nil {
@@ -341,5 +341,5 @@ func TestRefreshIssuanceFailureRollsBackConsumption(t *testing.T) {
 	if _, err := f.store.Database().Exec(t.Context(), "ALTER TABLE oidc_refresh_tokens DROP CONSTRAINT simulated_storage_failure"); err != nil {
 		t.Fatal(err)
 	}
-	f.status(f.refresh("example-web", tokens["refresh_token"].(string), ""), 200)
+	f.status(f.refresh(exampleClientID, tokens["refresh_token"].(string), ""), 200)
 }

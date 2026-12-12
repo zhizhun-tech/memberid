@@ -49,12 +49,12 @@ func (service *ManagementService) ChangeOrganizationSlug(ctx context.Context, pr
 			return err
 		}
 		if expected == "" {
-			_, err := tx.Exec(ctx, "INSERT INTO organization_login_slugs(organization_id,slug) VALUES($1,$2)", id, slug)
+			_, err := tx.Exec(ctx, "INSERT INTO organization_login_slugs(organization_id,slug) VALUES($1,$2)", keyOf[Organization](id), slug)
 			if err != nil {
 				return storageError(err)
 			}
 		} else {
-			result, err := tx.Exec(ctx, "UPDATE organization_login_slugs SET slug=$3 WHERE organization_id=$1 AND slug=$2", id, expected, slug)
+			result, err := tx.Exec(ctx, "UPDATE organization_login_slugs SET slug=$3 WHERE organization_id=$1 AND slug=$2", keyOf[Organization](id), expected, slug)
 			if err != nil {
 				return storageError(err)
 			}
@@ -72,8 +72,8 @@ func (service *ManagementService) ChangeOrganizationSlug(ctx context.Context, pr
 // OrganizationLoginSuffix returns the current slug or the permanent ID for a password login.
 func (store *Store) OrganizationLoginSuffix(ctx context.Context, id string) (string, error) {
 	var suffix string
-	err := store.pool.QueryRow(ctx, `SELECT COALESCE(s.slug,o.id) FROM organizations o
-		LEFT JOIN organization_login_slugs s ON s.organization_id=o.id WHERE o.id=$1`, id).Scan(&suffix)
+	err := store.pool.QueryRow(ctx, `SELECT COALESCE(s.slug,resource_id(o.id,'org')) FROM organizations o
+		LEFT JOIN organization_login_slugs s ON s.organization_id=o.id WHERE o.id=$1`, keyOf[Organization](id)).Scan(&suffix)
 	return suffix, storageError(err)
 }
 
@@ -82,7 +82,7 @@ func (store *Store) LoginOrganizationIDBySlug(ctx context.Context, slug string) 
 		return "", ErrInvalid
 	}
 	var id string
-	err := store.pool.QueryRow(ctx, `SELECT o.id FROM organization_login_slugs s
+	err := store.pool.QueryRow(ctx, `SELECT resource_id(o.id,'org') FROM organization_login_slugs s
 		JOIN organizations o ON o.id=s.organization_id WHERE s.slug=$1 AND o.status='enabled'`, CanonicalLoginName(slug)).Scan(&id)
 	return id, storageError(err)
 }

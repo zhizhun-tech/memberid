@@ -24,16 +24,16 @@ func TestMemberLoginHintRequiresCurrentBindingAndClientPolicy(t *testing.T) {
 	f := newFixture(t)
 	original := f.tokens()
 	f.shareExampleApplication(true)
-	f.updateClient("example-web", func(c *config.Client) { c.Preauthorized = true })
+	f.updateClient(exampleClientID, func(c *config.Client) { c.Preauthorized = true })
 	extra := url.Values{"prompt": {"none"}, "login_hint": {f.otherMember.ID}}
-	r, verifier := f.authorization("example-web", "openid", extra)
+	r, verifier := f.authorization(exampleClientID, "openid", extra)
 	f.status(r, 302)
 	r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
 	f.status(r, 303)
 	r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
 	f.status(r, 302)
 	u, _ := url.Parse(r.header.Get("Location"))
-	r = f.exchange("example-web", u.Query().Get("code"), verifier)
+	r = f.exchange(exampleClientID, u.Query().Get("code"), verifier)
 	f.status(r, 200)
 	claims := f.signedClaims(jsonObject(t, r)["id_token"].(string))
 	if claims["sub"] != f.otherMember.ID || claims["auth_time"] != f.signedClaims(original["id_token"].(string))["auth_time"] {
@@ -58,7 +58,7 @@ func TestMemberLoginHintRequiresCurrentBindingAndClientPolicy(t *testing.T) {
 				f.browser = browserClient()
 				want = "login_required"
 			}
-			r, _ := f.authorization("example-web", "openid", extra)
+			r, _ := f.authorization(exampleClientID, "openid", extra)
 			f.status(r, 302)
 			r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
 			requireAuthorizationError(t, r, want)
@@ -70,12 +70,12 @@ func TestAuthorizationHintBindsSubject(t *testing.T) {
 	f := newFixture(t)
 	original := f.tokens()
 	extra := url.Values{"id_token_hint": {original["id_token"].(string)}}
-	r, verifier := f.authorization("example-web", "openid", extra)
+	r, verifier := f.authorization(exampleClientID, "openid", extra)
 	f.status(r, 302)
 	page := f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
 	f.status(page, 200)
 	code := f.complete(page, f.member.ID)
-	r = f.exchange("example-web", code, verifier)
+	r = f.exchange(exampleClientID, code, verifier)
 	f.status(r, 200)
 	if f.signedClaims(jsonObject(t, r)["id_token"].(string))["sub"] != f.member.ID {
 		t.Fatal("matching hint changed the subject")
@@ -85,7 +85,7 @@ func TestAuthorizationHintBindsSubject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	factor, err := f.store.EnsureFactor(t.Context(), "phone", "phone:e164", "+8619900000002")
+	factor, err := f.store.EnsureFactor(t.Context(), "phone", "", "+8619900000002")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestAuthorizationHintBindsSubject(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.browser = browserClient()
-	r, _ = f.authorization("example-web", "openid", extra)
+	r, _ = f.authorization(exampleClientID, "openid", extra)
 	f.status(r, 302)
 	page = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
 	f.status(page, 200)
@@ -104,9 +104,9 @@ func TestAuthorizationHintBindsSubject(t *testing.T) {
 	r = f.submit(page.body, "continue", url.Values{"member": {member.ID}, "consent": {"yes"}})
 	requireAuthorizationError(t, r, "login_required")
 
-	f.updateClient("example-web", func(c *config.Client) { c.Preauthorized = true })
+	f.updateClient(exampleClientID, func(c *config.Client) { c.Preauthorized = true })
 	extra.Set("prompt", "none")
-	r, _ = f.authorization("example-web", "openid", extra)
+	r, _ = f.authorization(exampleClientID, "openid", extra)
 	f.status(r, 302)
 	r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
 	requireAuthorizationError(t, r, "login_required")

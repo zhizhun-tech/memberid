@@ -28,7 +28,7 @@ func TestAccountFirstLoginNameJourney(t *testing.T) {
 	if err := f.store.SetAdministrator(ctx, op, m.OrganizationID, m.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	page, _ := f.loginPage("example-web", "openid")
+	page, _ := f.loginPage(exampleClientID, "openid")
 	f.verifyPhone(page)
 	home := func(member string) reply { return f.call(f.browser, "GET", "/account?memberId="+member, nil, nil) }
 	if page := home(m.ID); page.status != 200 || strings.Contains(page.body, `name="username"`) || strings.Contains(page.body, `name="csrf"`) {
@@ -98,10 +98,10 @@ func TestAccountFirstLoginNameJourney(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.browser = browserClient()
-	page, verifier := f.loginPage("example-web", "openid")
+	page, verifier := f.loginPage(exampleClientID, "openid")
 	verified := f.submit(page.body, "password", url.Values{"username": {"Casey"}, "password": {password}})
 	f.status(verified, http.StatusOK)
-	tokens := f.exchange("example-web", f.complete(verified, m.ID), verifier)
+	tokens := f.exchange(exampleClientID, f.complete(verified, m.ID), verifier)
 	f.status(tokens, 200)
 	if f.signedClaims(jsonObject(t, tokens)["id_token"].(string))["sub"] != m.ID {
 		t.Fatal("first password changed OIDC subject")
@@ -112,13 +112,13 @@ func TestDingTalkFirstLoginNameKeepsOIDCSubject(t *testing.T) {
 	f := newFixture(t)
 	enableDingTalk(t, f, false)
 	org := f.member.OrganizationID
-	_, verifier, callbackPath := beginDingTalk(t, f, "example-web", "openid", org)
+	_, verifier, callbackPath := beginDingTalk(t, f, exampleClientID, "openid", org)
 	callback := f.call(f.browser, "GET", callbackPath, nil, nil)
 	f.status(callback, 303)
 	consent := f.call(f.browser, "GET", callback.header.Get("Location"), nil, nil)
 	member := admittedMember(t, f, org)
 	subject := func(page reply, v string) string {
-		tokens := f.exchange("example-web", f.complete(page, member), v)
+		tokens := f.exchange(exampleClientID, f.complete(page, member), v)
 		f.status(tokens, 200)
 		return f.signedClaims(jsonObject(t, tokens)["id_token"].(string))["sub"].(string)
 	}
@@ -136,7 +136,7 @@ func TestDingTalkFirstLoginNameKeepsOIDCSubject(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.browser = browserClient()
-	page, verifier := f.loginPage("example-web", "openid")
+	page, verifier := f.loginPage(exampleClientID, "openid")
 	confirmed := f.submit(page.body, "password", url.Values{"username": {"casey"}, "password": {password}})
 	if after := subject(confirmed, verifier); before != member || after != before {
 		t.Fatal("different OIDC subject after password provisioning")

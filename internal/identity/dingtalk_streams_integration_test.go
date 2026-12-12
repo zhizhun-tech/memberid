@@ -155,7 +155,7 @@ func TestStreamReconnectAndPositiveEventsRequestFreshDirectoryChecks(t *testing.
 	revision := func() int64 {
 		t.Helper()
 		var value int64
-		if err := store.pool.QueryRow(t.Context(), "SELECT eligibility_revision FROM members WHERE id=$1", member.ID).Scan(&value); err != nil {
+		if err := store.pool.QueryRow(t.Context(), "SELECT eligibility_revision FROM members WHERE id=resource_uuid($1,'mbr')", member.ID).Scan(&value); err != nil {
 			t.Fatal(err)
 		}
 		return value
@@ -167,7 +167,7 @@ func TestStreamReconnectAndPositiveEventsRequestFreshDirectoryChecks(t *testing.
 		t.Fatal(err)
 	}
 	var departed bool
-	if err := store.pool.QueryRow(t.Context(), "SELECT external_departure FROM members WHERE id=$1", member.ID).Scan(&departed); err != nil || !departed {
+	if err := store.pool.QueryRow(t.Context(), "SELECT external_departure FROM members WHERE id=resource_uuid($1,'mbr')", member.ID).Scan(&departed); err != nil || !departed {
 		t.Fatal("success preceded committed departure", err)
 	}
 	baseline := revision()
@@ -182,7 +182,7 @@ func TestStreamReconnectAndPositiveEventsRequestFreshDirectoryChecks(t *testing.
 		t.Fatal(err)
 	}
 	eventuallyStream(t, func() bool { return revision() >= baseline+2 })
-	if err := store.pool.QueryRow(t.Context(), "SELECT external_departure FROM members WHERE id=$1", member.ID).Scan(&departed); err != nil || departed {
+	if err := store.pool.QueryRow(t.Context(), "SELECT external_departure FROM members WHERE id=resource_uuid($1,'mbr')", member.ID).Scan(&departed); err != nil || departed {
 		t.Fatal("fresh return not applied", err)
 	}
 	baseline = revision()
@@ -193,7 +193,7 @@ func TestStreamReconnectAndPositiveEventsRequestFreshDirectoryChecks(t *testing.
 	if err := second.consume(t.Context(), leave); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.pool.QueryRow(t.Context(), "SELECT external_departure FROM members WHERE id=$1", member.ID).Scan(&departed); err != nil || departed {
+	if err := store.pool.QueryRow(t.Context(), "SELECT external_departure FROM members WHERE id=resource_uuid($1,'mbr')", member.ID).Scan(&departed); err != nil || departed {
 		t.Fatal("reconnected replay restored obsolete departure", err)
 	}
 	cancel()

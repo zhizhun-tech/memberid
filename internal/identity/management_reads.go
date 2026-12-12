@@ -59,7 +59,7 @@ func (service *ManagementService) Organization(ctx context.Context, principal Pr
 		return ManagementOrganization{}, err
 	}
 	var slug string
-	org, err := readOrganization(store.pool.QueryRow(ctx, "SELECT "+organizationColumns+",COALESCE((SELECT slug FROM organization_login_slugs WHERE organization_id=organizations.id),'') FROM organizations WHERE id=$1", organizationID), &slug)
+	org, err := readOrganization(store.pool.QueryRow(ctx, "SELECT "+organizationColumns+",COALESCE((SELECT slug FROM organization_login_slugs WHERE organization_id=organizations.id),'') FROM organizations WHERE id=$1", keyOf[Organization](organizationID)), &slug)
 	return ManagementOrganization{Organization: org, Slug: slug}, err
 }
 
@@ -120,7 +120,7 @@ func (service *ManagementService) Member(ctx context.Context, principal Principa
 	var member Member
 	var username, passwordUsername string
 	row := store.pool.QueryRow(ctx, "SELECT "+memberColumns+
-		",COALESCE((SELECT f.subject"+memberLoginBinding+"),''),COALESCE((SELECT f.subject"+memberPasswordBinding+"),'') FROM members WHERE organization_id=$1 AND id=$2",
+		",COALESCE((SELECT f.subject"+memberLoginBinding+"),''),COALESCE((SELECT f.subject"+memberPasswordBinding+"),'') FROM members WHERE organization_id=resource_uuid($1,'org') AND id=resource_uuid($2,'mbr')",
 		organizationID, memberID)
 	err := scanMember(row, &member, &username, &passwordUsername)
 	if err != nil {

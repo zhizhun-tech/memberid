@@ -37,7 +37,7 @@ func TestDingTalkConfigurationEncryptionAndRotation(t *testing.T) {
 	store, apps, organization, key := applicationFixture(t)
 	input := DingTalkApplicationInput{CorpID: "example-corp", ClientID: "example-client", ClientSecret: rand.Text()}
 	first, err := apps.Configure(t.Context(), OperatorPrincipal(), organization.ID, input)
-	if err != nil || first.Revision != 1 || first.Namespace == "" {
+	if err != nil || first.Revision != 1 || first.ProviderID == "" {
 		t.Fatal("initial configuration failed", err)
 	}
 	loaded, err := apps.Load(t.Context(), organization.ID)
@@ -49,7 +49,7 @@ func TestDingTalkConfigurationEncryptionAndRotation(t *testing.T) {
 		t.Fatal("credential leaked to JSON")
 	}
 	var encrypted []byte
-	if err := store.pool.QueryRow(t.Context(), "SELECT secret_ciphertext FROM dingtalk_applications WHERE organization_id=$1", organization.ID).Scan(&encrypted); err != nil {
+	if err := store.pool.QueryRow(t.Context(), "SELECT secret_ciphertext FROM dingtalk_applications WHERE organization_id=resource_uuid($1,'org')", organization.ID).Scan(&encrypted); err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Contains(encrypted, []byte(input.ClientSecret)) {
@@ -81,7 +81,7 @@ func TestDingTalkConfigurationEncryptionAndRotation(t *testing.T) {
 	}
 	input.ClientSecret = rand.Text()
 	second, err := apps.Configure(t.Context(), OperatorPrincipal(), organization.ID, input)
-	if err != nil || second.Revision != 2 || second.Namespace != first.Namespace || second.CreatedAt != first.CreatedAt {
+	if err != nil || second.Revision != 2 || second.ProviderID != first.ProviderID || second.CreatedAt != first.CreatedAt {
 		t.Fatal("rotation changed identity", err)
 	}
 	restart, err := NewDingTalkApplications(store, key, apps.checker)
@@ -93,7 +93,7 @@ func TestDingTalkConfigurationEncryptionAndRotation(t *testing.T) {
 		t.Fatal("rotated credential lost across restart", err)
 	}
 	// Old ciphertext cannot be substituted at a new configuration revision.
-	if _, err := store.pool.Exec(t.Context(), "UPDATE dingtalk_applications SET secret_ciphertext=$2 WHERE organization_id=$1", organization.ID, encrypted); err != nil {
+	if _, err := store.pool.Exec(t.Context(), "UPDATE dingtalk_applications SET secret_ciphertext=$2 WHERE organization_id=resource_uuid($1,'org')", organization.ID, encrypted); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := apps.Load(t.Context(), organization.ID); !errors.Is(err, ErrProviderConfiguration) {
@@ -155,10 +155,10 @@ func TestDingTalkCiphertextCannotCrossOrganizations(t *testing.T) {
 	}
 	input.ClientID = "second-client"
 	second, err := apps.Configure(t.Context(), OperatorPrincipal(), secondOrganization.ID, input)
-	if err != nil || second.Namespace == first.Namespace {
+	if err != nil || second.ProviderID == first.ProviderID {
 		t.Fatal("organizations share a provider namespace", err)
 	}
-	if _, err := store.pool.Exec(t.Context(), "UPDATE dingtalk_applications SET secret_ciphertext=(SELECT secret_ciphertext FROM dingtalk_applications WHERE organization_id=$1) WHERE organization_id=$2", firstOrganization.ID, secondOrganization.ID); err != nil {
+	if _, err := store.pool.Exec(t.Context(), "UPDATE dingtalk_applications SET secret_ciphertext=(SELECT secret_ciphertext FROM dingtalk_applications WHERE organization_id=resource_uuid($1,'org')) WHERE organization_id=resource_uuid($2,'org')", firstOrganization.ID, secondOrganization.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := apps.Load(t.Context(), secondOrganization.ID); !errors.Is(err, ErrProviderConfiguration) {

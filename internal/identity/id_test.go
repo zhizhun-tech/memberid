@@ -10,11 +10,15 @@ func TestIdentifiers(t *testing.T) {
 		t.Fatal("accepted legacy identity")
 	}
 	seen := map[string]bool{}
-	for _, kind := range []Kind{OrganizationKind, MemberKind, FactorKind} {
+	for _, kind := range []Kind{OrganizationKind, MemberKind, FactorKind, ApplicationKind, ApplicationIdentityKind, APIResourceKind} {
 		for range 100 {
 			id, err := NewID(kind)
 			if err != nil || !ValidID(id, kind) || seen[id] {
 				t.Fatalf("invalid or duplicate generated identifier: %q, %v", id, err)
+			}
+			decoded, ok := DecodeID(id, kind)
+			if !ok || decoded.Encode(kind) != id {
+				t.Fatal("resource ID did not round trip")
 			}
 			seen[id] = true
 			if ValidID(id, Kind("unknown")) {

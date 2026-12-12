@@ -77,7 +77,7 @@ func TestExplicitPhoneBindingCommands(t *testing.T) {
 	if err := run(t.Context(), []string{"factor", "inspect", "--phone", "19900000001"}, &output, &diagnostic); err != identity.ErrNotFound {
 		t.Fatal("lookup created unverified evidence", err)
 	}
-	factor, err := store.EnsureFactor(t.Context(), "phone", "phone:e164", "+8619900000001")
+	factor, err := store.EnsureFactor(t.Context(), "phone", "", "+8619900000001")
 	if err != nil {
 		t.Fatal(err)
 	}

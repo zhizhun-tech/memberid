@@ -65,7 +65,7 @@ func TestMemberAuditDoesNotInvertProviderLockOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer provider.Rollback(t.Context())
-	if _, err = provider.Exec(t.Context(), "SELECT id FROM organizations WHERE id=$1 FOR UPDATE", s.SystemOrganizationID()); err != nil {
+	if _, err = provider.Exec(t.Context(), "SELECT resource_id(id,'org') FROM organizations WHERE id=resource_uuid($1,'org') FOR UPDATE", s.SystemOrganizationID()); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -131,7 +131,7 @@ func administratorMember(t *testing.T, s *Store, org string, n int) (Member, Fac
 	if e != nil {
 		t.Fatal(e)
 	}
-	f, e := s.EnsureFactor(t.Context(), "phone", "phone:e164", fmt.Sprintf("+861990000%04d", n))
+	f, e := s.EnsureFactor(t.Context(), "phone", "", fmt.Sprintf("+861990000%04d", n))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -332,7 +332,7 @@ func administratorActor(t *testing.T, s *Store, member Member, factor Factor) Ma
 	if _, err = s.pool.Exec(t.Context(), "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES($1,$1,'{}',clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')", member.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.pool.Exec(t.Context(), "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES($1,'synthetic-management',$1,$2,clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')", member.ID, data); err != nil {
+	if _, err = s.pool.Exec(t.Context(), "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES($1,uuidv7(),$1,$2,clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')", member.ID, data); err != nil {
 		t.Fatal(err)
 	}
 	actor, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Actor(t.Context(), member.ID, member.ID)

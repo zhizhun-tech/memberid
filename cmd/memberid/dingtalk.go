@@ -26,7 +26,7 @@ func manageDingTalk(ctx context.Context, args []string, stdout, stderr io.Writer
 	flags.SetOutput(stderr)
 	directory := flags.String("directory", "", "protected installation directory")
 	organizationID := flags.String("organization", "", "MemberID organization identifier")
-	namespace := flags.String("provider", "", "application provider ID when the organization has multiple applications")
+	providerID := flags.String("provider", "", "application provider ID when the organization has multiple applications")
 	var input identity.DingTalkApplicationInput
 	var secretFile string
 	if args[0] == "configure" {
@@ -85,7 +85,7 @@ func manageDingTalk(ctx context.Context, args []string, stdout, stderr io.Writer
 		if err != nil {
 			return err
 		}
-		result, err := directory.ReconcileSource(ctx, *organizationID, *namespace)
+		result, err := directory.ReconcileSource(ctx, *organizationID, *providerID)
 		if result.Application.OrganizationID != "" {
 			if encodeErr := json.NewEncoder(stdout).Encode(result); encodeErr != nil {
 				return encodeErr
@@ -95,11 +95,11 @@ func manageDingTalk(ctx context.Context, args []string, stdout, stderr io.Writer
 	}
 	var result identity.DingTalkApplication
 	if args[0] == "inspect" {
-		result, err = applications.InspectSource(ctx, *organizationID, *namespace)
+		result, err = applications.InspectSource(ctx, *organizationID, *providerID)
 	} else if args[0] == "sync" {
-		result, err = applications.SynchronizeSource(ctx, *organizationID, *namespace)
+		result, err = applications.SynchronizeSource(ctx, *organizationID, *providerID)
 	} else {
-		result, err = applications.ConfigureSource(ctx, identity.OperatorPrincipal(), *organizationID, *namespace, input)
+		result, err = applications.ConfigureSource(ctx, identity.OperatorPrincipal(), *organizationID, *providerID, input)
 	}
 	if err != nil {
 		return err

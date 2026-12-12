@@ -21,7 +21,7 @@ func eventSQL(t *testing.T, f *fixture, sql string) {
 
 func assertGrantEvent(t *testing.T, f *fixture, event authevent.Event) {
 	t.Helper()
-	if event.Actor.Kind != "client" || event.Actor.ID != "example-web" || event.ClientID != "example-web" || event.MemberID != f.member.ID || event.OrganizationID != f.member.OrganizationID || event.SessionID == "" || event.FactorID == "" || event.BindingID == "" || event.RequestID == "" || event.InteractionID == "" {
+	if event.Actor.Kind != "client" || event.Actor.ID != exampleClientID || event.ClientID != exampleClientID || event.MemberID != f.member.ID || event.OrganizationID != f.member.OrganizationID || event.SessionID == "" || event.FactorID == "" || event.BindingID == "" || event.RequestID == "" || event.InteractionID == "" {
 		t.Fatal("incorrect actor or established context", event)
 	}
 }
@@ -40,9 +40,9 @@ func TestGrantIssuanceEvents(t *testing.T) {
 	for _, mode := range []string{"success", "factor subject", "ineligible", "eligibility read failed", "rollback", "commit failed", "audit failed"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newFixture(t)
-			clientID, subject := "example-web", f.member.ID
+			clientID, subject := exampleClientID, f.member.ID
 			if mode == "factor subject" {
-				clientID, subject = "registration", ""
+				clientID, subject = registrationClientID, ""
 			}
 			page, verifier := f.loginPage(clientID, "openid")
 			code := f.complete(f.verifyPhone(page), subject)
@@ -109,15 +109,15 @@ func TestGrantIssuanceEvents(t *testing.T) {
 
 func TestCodeEventValidationBoundary(t *testing.T) {
 	f := newFixture(t)
-	page, verifier := f.loginPage("example-web", "openid")
+	page, verifier := f.loginPage(exampleClientID, "openid")
 	code := f.complete(f.verifyPhone(page), f.member.ID)
 	recorder := enableAuthenticationEvents(t, f)
-	f.status(f.exchange("second-web", code, verifier), 400)
-	f.status(f.exchange("example-web", code, config.RandomSecret()), 400)
-	f.status(f.exchange("example-web", config.RandomSecret(), verifier), 400)
-	f.status(f.exchange("example-web", code, verifier), 200)
-	f.status(f.exchange("second-web", code, verifier), 400)
-	f.status(f.exchange("example-web", code, config.RandomSecret()), 400)
+	f.status(f.exchange(secondClientID, code, verifier), 400)
+	f.status(f.exchange(exampleClientID, code, config.RandomSecret()), 400)
+	f.status(f.exchange(exampleClientID, config.RandomSecret(), verifier), 400)
+	f.status(f.exchange(exampleClientID, code, verifier), 200)
+	f.status(f.exchange(secondClientID, code, verifier), 400)
+	f.status(f.exchange(exampleClientID, code, config.RandomSecret()), 400)
 	recorder.Close(time.Second)
 	events := authenticationEvents(t, f)
 	if len(events) != 1 || events[0].Type != "oidc.grant.issue" || events[0].Outcome != "succeeded" {
@@ -131,7 +131,7 @@ func TestCodeEventValidationBoundary(t *testing.T) {
 
 func TestCodeExpiryBetweenLookupAndConsumptionIsNotReuse(t *testing.T) {
 	f := newFixture(t)
-	page, verifier := f.loginPage("example-web", "openid")
+	page, verifier := f.loginPage(exampleClientID, "openid")
 	code := f.complete(f.verifyPhone(page), f.member.ID)
 	request, err := f.service.storage.AuthRequestByCode(t.Context(), code)
 	if err != nil {
@@ -156,21 +156,21 @@ func TestCredentialReuseEvents(t *testing.T) {
 		for _, mode := range []string{"success", "revocation failed", "commit failed", "already revoked", "audit failed"} {
 			t.Run(kind+"/"+mode, func(t *testing.T) {
 				f := newConfiguredFixture(t, true)
-				page, verifier := f.loginPage("example-web", "openid offline_access")
+				page, verifier := f.loginPage(exampleClientID, "openid offline_access")
 				code := f.complete(f.verifyPhone(page), f.member.ID)
-				initial := f.exchange("example-web", code, verifier)
+				initial := f.exchange(exampleClientID, code, verifier)
 				f.status(initial, 200)
 				tokens := jsonObject(t, initial)
 				secret := tokens["refresh_token"].(string)
-				reuse := func() reply { return f.exchange("example-web", code, verifier) }
+				reuse := func() reply { return f.exchange(exampleClientID, code, verifier) }
 				if kind == "refreshToken" {
-					f.status(f.refresh("example-web", secret, ""), 200)
-					reuse = func() reply { return f.refresh("example-web", secret, "") }
+					f.status(f.refresh(exampleClientID, secret, ""), 200)
+					reuse = func() reply { return f.refresh(exampleClientID, secret, "") }
 				}
 				recorder := enableAuthenticationEvents(t, f)
 				if kind == "refreshToken" {
-					f.status(f.refresh("second-web", secret, ""), 400)
-					f.status(f.refresh("example-web", config.RandomSecret(), ""), 400)
+					f.status(f.refresh(secondClientID, secret, ""), 400)
+					f.status(f.refresh(exampleClientID, config.RandomSecret(), ""), 400)
 				}
 				switch mode {
 				case "revocation failed":
@@ -237,12 +237,12 @@ func TestCredentialReuseEvents(t *testing.T) {
 
 func TestConcurrentCodeEventsRevokeOnlyOnce(t *testing.T) {
 	f := newFixture(t)
-	page, verifier := f.loginPage("example-web", "openid")
+	page, verifier := f.loginPage(exampleClientID, "openid")
 	code := f.complete(f.verifyPhone(page), f.member.ID)
 	recorder := enableAuthenticationEvents(t, f)
 	results := make(chan reply, 8)
 	for range 8 {
-		go func() { results <- f.exchange("example-web", code, verifier) }()
+		go func() { results <- f.exchange(exampleClientID, code, verifier) }()
 	}
 	successes := 0
 	for range 8 {
@@ -266,7 +266,7 @@ func TestConcurrentRefreshEventsRevokeOnlyOnce(t *testing.T) {
 	recorder := enableAuthenticationEvents(t, f)
 	results := make(chan reply, 8)
 	for range 8 {
-		go func() { results <- f.refresh("example-web", tokens["refresh_token"].(string), "") }()
+		go func() { results <- f.refresh(exampleClientID, tokens["refresh_token"].(string), "") }()
 	}
 	successes := 0
 	for range 8 {

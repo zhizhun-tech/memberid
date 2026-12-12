@@ -84,7 +84,7 @@ func TestSAMLUsernameRequiredByDefault(t *testing.T) {
 	deny(consent)
 	var allocated bool
 	ctx, operator := t.Context(), identity.OperatorPrincipal()
-	if err := f.store.Database().QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM saml_name_ids WHERE service_provider_id=$1)", sp.ID).Scan(&allocated); err != nil || allocated {
+	if err := f.store.Database().QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM saml_name_ids WHERE service_provider_id=resource_uuid($1,'app'))", sp.ID).Scan(&allocated); err != nil || allocated {
 		t.Fatal("denial allocated a NameID", err)
 	}
 	configure := func(template string, optional bool) {
@@ -130,7 +130,7 @@ func TestSAMLUsernameRequiredByDefault(t *testing.T) {
 	// Exercise malformed stored data that cannot be entered through management.
 	setName := func(previous, name string) {
 		t.Helper()
-		if result, err := f.store.Database().Exec(ctx, "UPDATE authentication_factors SET subject=$1 WHERE namespace=$2 AND type='password' AND subject=$3", name, sp.OrganizationID, previous); err != nil || result.RowsAffected() != 1 {
+		if result, err := f.store.Database().Exec(ctx, "UPDATE authentication_factors SET subject=$1 WHERE organization_id=resource_uuid($2,'org') AND type='password' AND subject=$3", name, sp.OrganizationID, previous); err != nil || result.RowsAffected() != 1 {
 			t.Fatal("could not update the test login name", err)
 		}
 	}
@@ -157,8 +157,8 @@ func TestSAMLUsernameAfterPhoneSignIn(t *testing.T) {
 	if err := f.store.SetAdministrator(ctx, operator, m.OrganizationID, m.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	page, verifier := f.loginPage("example-web", "openid")
-	f.status(f.exchange("example-web", f.complete(f.verifyPhone(page), m.ID), verifier), 200)
+	page, verifier := f.loginPage(exampleClientID, "openid")
+	f.status(f.exchange(exampleClientID, f.complete(f.verifyPhone(page), m.ID), verifier), 200)
 	var grant string
 	if err := f.store.Database().QueryRow(ctx, "SELECT id FROM oidc_grants WHERE data->>'memberId'=$1", m.ID).Scan(&grant); err != nil {
 		t.Fatal(err)
@@ -423,8 +423,8 @@ func TestSAMLPasswordSessionCanContinueIntoOIDC(t *testing.T) {
 	if response.Assertion == nil {
 		t.Fatal("password-authenticated SAML request did not issue an assertion")
 	}
-	page, verifier := f.loginPage("example-web", "openid")
-	tokens := f.exchange("example-web", f.complete(page, f.member.ID), verifier)
+	page, verifier := f.loginPage(exampleClientID, "openid")
+	tokens := f.exchange(exampleClientID, f.complete(page, f.member.ID), verifier)
 	f.status(tokens, 200)
 	claims := f.signedClaims(jsonObject(t, tokens)["id_token"].(string))
 	methods, ok := claims["amr"].([]any)
@@ -446,9 +446,9 @@ func TestSAMLSharedPhoneSessionAndIndependentSubjects(t *testing.T) {
 	}
 	f.status(f.submit(page.body, "continue", url.Values{"member": {f.member.ID}, "consent": {"yes"}}), 400)
 	// The existing OIDC flow consumes the same browser SSO without another SMS.
-	oidcPage, verifier := f.loginPage("example-web", "openid offline_access")
+	oidcPage, verifier := f.loginPage(exampleClientID, "openid offline_access")
 	code := f.complete(oidcPage, f.member.ID)
-	f.status(f.exchange("example-web", code, verifier), 200)
+	f.status(f.exchange(exampleClientID, code, verifier), 200)
 	page = samlPage(t, f, sp)
 	second := verifySAMLResponse(t, f, sp, f.submit(page.body, "continue", url.Values{"member": {f.member.ID}, "consent": {"yes"}}))
 	if name != second.Assertion.Subject.NameID.Value || !first.Assertion.AuthnStatements[0].AuthnInstant.Equal(second.Assertion.AuthnStatements[0].AuthnInstant) {
@@ -578,7 +578,7 @@ func TestSAMLConcurrentAdmissionAndPassiveError(t *testing.T) {
 	}
 	var markers int
 	if err := f.store.Database().QueryRow(t.Context(), `SELECT count(*) FROM authentication_requests
-		WHERE saml_service_provider_id=$1 AND saml_request_id=$2 AND data='{}' AND consumed_at IS NOT NULL`, sp.ID, requestID).Scan(&markers); err != nil || markers != 1 {
+		WHERE saml_service_provider_id=resource_uuid($1,'app') AND saml_request_id=$2 AND data='{}' AND consumed_at IS NOT NULL`, sp.ID, requestID).Scan(&markers); err != nil || markers != 1 {
 		t.Fatal("expected one consumed replay marker", markers, err)
 	}
 }
@@ -620,7 +620,7 @@ func TestSAMLStoredRequestCanFinishAfterUpgrade(t *testing.T) {
 	id, requestID := newID(), "_"+rand.Text()
 	_, err := f.store.Database().Exec(t.Context(), `INSERT INTO authentication_requests
 		(id,protocol,client_id,saml_service_provider_id,saml_request_id,data,expires_at)
-		VALUES($1,'saml',$2,$2,$3,jsonb_build_object('id',$1::text,'clientId',$2::text,'browserHash',$4::text,
+		VALUES($1,'saml',NULL,resource_uuid($2,'app'),$3,jsonb_build_object('id',$1::text,'clientId',$2::text,'browserHash',$4::text,
 		'csrf',$5::text,'providerOrganizationId',$6::text,'saml',jsonb_build_object('serviceProviderId',$2::text,
 		'requestId',$3::text,'organizationId',$6::text,'revision',$7::bigint,'passive',true)),now()+interval '10 minutes')`,
 		id, sp.ID, requestID, config.SecretHash(browser), config.RandomSecret(), sp.OrganizationID, sp.Revision)
@@ -741,14 +741,14 @@ func TestSAMLExternalAuthentication(t *testing.T) {
 			page = f.call(f.browser, "GET", result.header.Get("Location"), nil, nil)
 			f.status(page, 200)
 			var memberID string
-			if err := f.store.Database().QueryRow(t.Context(), "SELECT b.member_id FROM member_auth_factor_bindings b JOIN authentication_factors f ON f.id=b.authentication_factor_id WHERE b.organization_id=$1 AND f.type=$2 AND b.status='active'", sp.OrganizationID, method).Scan(&memberID); err != nil {
+			if err := f.store.Database().QueryRow(t.Context(), "SELECT resource_id(b.member_id,'mbr') FROM member_auth_factor_bindings b JOIN authentication_factors f ON f.id=b.authentication_factor_id WHERE b.organization_id=resource_uuid($1,'org') AND f.type=$2 AND b.status='active'", sp.OrganizationID, method).Scan(&memberID); err != nil {
 				t.Fatal(err)
 			}
 			first := verifySAMLResponse(t, f, sp, f.submit(page.body, "continue", url.Values{"member": {memberID}, "consent": {"yes"}}))
 			f.status(f.call(f.browser, "GET", callback, nil, nil), 400)
 			// Only an explicit operator binding connects the verified phone to this
 			// Member. Authentication method changes must retain the same NameID.
-			factor, err := f.store.EnsureFactor(t.Context(), "phone", "phone:e164", "+8619900000002")
+			factor, err := f.store.EnsureFactor(t.Context(), "phone", "", "+8619900000002")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -831,7 +831,7 @@ func TestSAMLCompletionBoundaries(t *testing.T) {
 			case "other organization":
 				member = f.otherMember.ID
 			case "expired interaction":
-				if _, err := f.store.Database().Exec(t.Context(), "UPDATE authentication_requests SET expires_at=now()-interval '1 second' WHERE saml_service_provider_id=$1", sp.ID); err != nil {
+				if _, err := f.store.Database().Exec(t.Context(), "UPDATE authentication_requests SET expires_at=now()-interval '1 second' WHERE saml_service_provider_id=resource_uuid($1,'app')", sp.ID); err != nil {
 					t.Fatal(err)
 				}
 			case "fresh authentication":
@@ -862,7 +862,7 @@ func TestSAMLExpiryDuringCompletion(t *testing.T) {
 				var elapsed atomic.Int64
 				now := time.Now()
 				f.service.now = func() time.Time { return now.Add(time.Duration(elapsed.Load())) }
-				query := "UPDATE authentication_requests SET expires_at=$1 WHERE saml_service_provider_id=$2"
+				query := "UPDATE authentication_requests SET expires_at=$1 WHERE saml_service_provider_id=resource_uuid($2,'app')"
 				args := []any{now.Add(time.Minute), sp.ID}
 				if expiry != "request" {
 					column := "expires_at"
@@ -888,7 +888,7 @@ func TestSAMLExpiryDuringCompletion(t *testing.T) {
 						t.Fatal(err)
 					}
 					defer tx.Rollback(t.Context())
-					if _, err := tx.Exec(t.Context(), "SELECT id FROM saml_service_providers WHERE id=$1 FOR UPDATE", sp.ID); err != nil {
+					if _, err := tx.Exec(t.Context(), "SELECT resource_id(id,'app') FROM saml_service_providers WHERE id=resource_uuid($1,'app') FOR UPDATE", sp.ID); err != nil {
 						t.Fatal(err)
 					}
 					done := make(chan reply, 1)
@@ -917,7 +917,7 @@ func TestSAMLExpiryDuringCompletion(t *testing.T) {
 					t.Fatal("issued after expiry during completion")
 				}
 				var consumed bool
-				if err := f.store.Database().QueryRow(t.Context(), "SELECT consumed_at IS NOT NULL FROM authentication_requests WHERE saml_service_provider_id=$1", sp.ID).Scan(&consumed); err != nil || consumed {
+				if err := f.store.Database().QueryRow(t.Context(), "SELECT consumed_at IS NOT NULL FROM authentication_requests WHERE saml_service_provider_id=resource_uuid($1,'app')", sp.ID).Scan(&consumed); err != nil || consumed {
 					t.Fatal("expired completion was committed", err)
 				}
 			})

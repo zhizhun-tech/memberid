@@ -39,13 +39,14 @@ type Member struct {
 }
 
 type Factor struct {
-	ID        string    `json:"id"`
-	Type      string    `json:"type"`
-	Namespace string    `json:"namespace"`
-	Subject   string    `json:"subject"`
-	Status    string    `json:"status"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	ID             string    `json:"id"`
+	Type           string    `json:"type"`
+	OrganizationID string    `json:"organizationId,omitempty"`
+	ProviderID     string    `json:"providerId,omitempty"`
+	Subject        string    `json:"subject"`
+	Status         string    `json:"status"`
+	CreatedAt      time.Time `json:"createdAt"`
+	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
 type Binding struct {

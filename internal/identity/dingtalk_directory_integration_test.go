@@ -97,7 +97,7 @@ func TestDirectoryPhoneWithoutVerifiedExternalIdentity(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				factor, err := store.EnsureFactor(t.Context(), "dingtalk", app.Namespace, "example-union")
+				factor, err := store.EnsureFactor(t.Context(), "dingtalk", app.ProviderID, "example-union")
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -161,7 +161,7 @@ func TestDirectoryObservationExpiryAndLocalCredentialFailure(t *testing.T) {
 		t.Fatal("future observation accepted", err)
 	}
 	directory.now = time.Now
-	if _, err := store.pool.Exec(t.Context(), "UPDATE dingtalk_applications SET secret_ciphertext=$2 WHERE organization_id=$1", app.OrganizationID, []byte("synthetic-invalid-ciphertext")); err != nil {
+	if _, err := store.pool.Exec(t.Context(), "UPDATE dingtalk_applications SET secret_ciphertext=$2 WHERE organization_id=resource_uuid($1,'org')", app.OrganizationID, []byte("synthetic-invalid-ciphertext")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := directory.Observe(t.Context(), app.OrganizationID, members[0].ID, "phone"); err != nil {

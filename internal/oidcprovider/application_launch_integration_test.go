@@ -42,7 +42,7 @@ func TestOIDCOrganizationLaunch(t *testing.T) {
 		}
 	}
 	denied(app.ClientID, parameter)
-	denied("example-web", parameter)
+	denied(exampleClientID, parameter)
 	denied(app.ClientID, url.Values{"memberid_organization": {""}})
 	enroll := func(enabled bool) {
 		t.Helper()

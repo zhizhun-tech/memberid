@@ -22,8 +22,8 @@ func phoneAccountFixture(t *testing.T) (*fixture, reply) {
 	t.Helper()
 	f := newConfiguredFixture(t, true)
 	enableDingTalk(t, f, true)
-	f.updateClient("example-web", func(c *config.Client) { c.AccountReturnURIs = []string{accountReturn} })
-	_, verifier, callbackPath := beginDingTalk(t, f, "example-web", "openid offline_access", f.member.OrganizationID)
+	f.updateClient(exampleClientID, func(c *config.Client) { c.AccountReturnURIs = []string{accountReturn} })
+	_, verifier, callbackPath := beginDingTalk(t, f, exampleClientID, "openid offline_access", f.member.OrganizationID)
 	response := f.call(f.browser, "GET", callbackPath, nil, nil)
 	f.status(response, 303)
 	login := f.call(f.browser, "GET", response.header.Get("Location"), nil, nil)
@@ -32,8 +32,8 @@ func phoneAccountFixture(t *testing.T) (*fixture, reply) {
 		t.Fatal(err)
 	}
 	f.member = member
-	f.status(f.exchange("example-web", f.complete(login, member.ID), verifier), 200)
-	page := f.call(f.browser, "GET", phoneAccountPath+"?"+url.Values{"memberId": {member.ID}, "client_id": {"example-web"}, "returnUri": {accountReturn}}.Encode(), nil, nil)
+	f.status(f.exchange(exampleClientID, f.complete(login, member.ID), verifier), 200)
+	page := f.call(f.browser, "GET", phoneAccountPath+"?"+url.Values{"memberId": {member.ID}, "client_id": {exampleClientID}, "returnUri": {accountReturn}}.Encode(), nil, nil)
 	f.status(page, 200)
 	return f, page
 }
@@ -58,7 +58,7 @@ func sendAccountPhone(f *fixture, page reply) reply {
 func assertPhoneNotLinked(t *testing.T, f *fixture) {
 	t.Helper()
 	var bindings, factors int
-	if err := f.store.Database().QueryRow(t.Context(), "SELECT (SELECT count(*) FROM member_auth_factor_bindings WHERE member_id=$1 AND factor_type='phone'),(SELECT count(*) FROM authentication_factors WHERE subject=$2)", f.member.ID, "+86"+linkPhoneNumber).Scan(&bindings, &factors); err != nil || bindings != 0 || factors != 0 {
+	if err := f.store.Database().QueryRow(t.Context(), "SELECT (SELECT count(*) FROM member_auth_factor_bindings WHERE member_id=resource_uuid($1,'mbr') AND factor_type='phone'),(SELECT count(*) FROM authentication_factors WHERE subject=$2)", f.member.ID, "+86"+linkPhoneNumber).Scan(&bindings, &factors); err != nil || bindings != 0 || factors != 0 {
 		t.Fatal("failed account request left partial identity", err)
 	}
 }
@@ -104,7 +104,7 @@ func TestPhoneAccountPreservesSessionGrantAndSubject(t *testing.T) {
 	f.status(phoneAccountSubmit(f, sent, "verify", url.Values{"code": {code}}), 400)
 	// A later standard phone login resolves to the same independent Member.
 	f.browser = browserClient()
-	login, verifier := f.loginPage("example-web", "openid phone offline_access")
+	login, verifier := f.loginPage(exampleClientID, "openid phone offline_access")
 	if _, err := f.store.Database().Exec(t.Context(), "UPDATE phone_challenges SET created_at=created_at-interval '61 seconds'"); err != nil {
 		t.Fatal(err)
 	}
@@ -112,13 +112,13 @@ func TestPhoneAccountPreservesSessionGrantAndSubject(t *testing.T) {
 	f.status(login, 200)
 	login = f.submit(login.body, "verify", url.Values{"code": {f.sender.latest()}})
 	f.status(login, 200)
-	tokens := f.exchange("example-web", f.complete(login, f.member.ID), verifier)
+	tokens := f.exchange(exampleClientID, f.complete(login, f.member.ID), verifier)
 	f.status(tokens, 200)
 	values := jsonObject(t, tokens)
 	if claims := f.signedClaims(values["id_token"].(string)); claims["sub"] != f.member.ID {
 		t.Fatal("phone login changed subject")
 	}
-	f.status(f.refresh("example-web", values["refresh_token"].(string), ""), 200)
+	f.status(f.refresh(exampleClientID, values["refresh_token"].(string), ""), 200)
 }
 
 func TestPhoneAccountBrowserClientAndFormBoundaries(t *testing.T) {
@@ -128,9 +128,9 @@ func TestPhoneAccountBrowserClientAndFormBoundaries(t *testing.T) {
 	for _, query := range []url.Values{
 		{"memberId": {f.otherMember.ID}},
 		{"memberId": {f.member.ID}, "returnUri": {accountReturn}},
-		{"memberId": {f.member.ID}, "client_id": {"example-web"}, "returnUri": {accountReturn + "/other"}},
-		{"memberId": {f.member.ID}, "client_id": {"registration"}, "returnUri": {accountReturn}},
-		{"memberId": {f.member.ID}, "client_id": {"second-web"}, "returnUri": {accountReturn}},
+		{"memberId": {f.member.ID}, "client_id": {exampleClientID}, "returnUri": {accountReturn + "/other"}},
+		{"memberId": {f.member.ID}, "client_id": {registrationClientID}, "returnUri": {accountReturn}},
+		{"memberId": {f.member.ID}, "client_id": {secondClientID}, "returnUri": {accountReturn}},
 	} {
 		result := f.call(f.browser, "GET", phoneAccountPath+"?"+query.Encode(), nil, nil)
 		if result.status != 400 && result.status != 403 {
@@ -164,7 +164,7 @@ func TestPhoneAccountBrowserClientAndFormBoundaries(t *testing.T) {
 func TestPhoneAccountCancellationAttemptsAndConcurrentVerification(t *testing.T) {
 	f, page := phoneAccountFixture(t)
 	sent := sendAccountPhone(f, page)
-	reopened := f.call(f.browser, "GET", phoneAccountPath+"?"+url.Values{"memberId": {f.member.ID}, "client_id": {"example-web"}, "returnUri": {accountReturn}}.Encode(), nil, nil)
+	reopened := f.call(f.browser, "GET", phoneAccountPath+"?"+url.Values{"memberId": {f.member.ID}, "client_id": {exampleClientID}, "returnUri": {accountReturn}}.Encode(), nil, nil)
 	f.status(reopened, 200)
 	if hidden(t, reopened.body, "request") != hidden(t, sent.body, "request") {
 		t.Fatal("reopen replaced pending challenge")
@@ -242,7 +242,7 @@ func TestPhoneAccountRejectsEligibilityChanges(t *testing.T) {
 			case "request expired":
 				query = "UPDATE account_link_requests SET expires_at=clock_timestamp()-interval '1 second'"
 			case "return removed":
-				f.updateClient("example-web", func(c *config.Client) { c.AccountReturnURIs = nil })
+				f.updateClient(exampleClientID, func(c *config.Client) { c.AccountReturnURIs = nil })
 			}
 			if query != "" {
 				if _, err := f.store.Database().Exec(t.Context(), query); err != nil {
@@ -267,7 +267,7 @@ func TestPhoneAccountDoesNotTransferOrRestoreBindings(t *testing.T) {
 			if mode == "occupied slot" || mode == "revoked slot" {
 				phone = "19900000004"
 			}
-			factor, err := f.store.EnsureFactor(t.Context(), "phone", "phone:e164", "+86"+phone)
+			factor, err := f.store.EnsureFactor(t.Context(), "phone", "", "+86"+phone)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -279,7 +279,7 @@ func TestPhoneAccountDoesNotTransferOrRestoreBindings(t *testing.T) {
 				}
 			}
 			if mode == "disabled factor" {
-				_, err = f.store.Database().Exec(t.Context(), "UPDATE authentication_factors SET status='disabled' WHERE id=$1", factor.ID)
+				_, err = f.store.Database().Exec(t.Context(), "UPDATE authentication_factors SET status='disabled' WHERE id=resource_uuid($1,'af')", factor.ID)
 			} else {
 				_, err = f.store.BindFactor(t.Context(), identity.OperatorPrincipal(), member.OrganizationID, member.ID, factor.ID)
 			}
@@ -314,7 +314,7 @@ func TestPhoneAccountAllowsIndependentOrganizations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	factor, err := f.store.EnsureFactor(t.Context(), "phone", "phone:e164", "+86"+linkPhoneNumber)
+	factor, err := f.store.EnsureFactor(t.Context(), "phone", "", "+86"+linkPhoneNumber)
 	if err != nil {
 		t.Fatal(err)
 	}

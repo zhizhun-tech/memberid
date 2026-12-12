@@ -43,7 +43,7 @@ func prepareSystemDingTalk(ctx context.Context, args []string, stdout, stderr io
 	union, providerID := "", ""
 	if args[0] == "allow-system-member" {
 		f.StringVar(&providerID, "provider", "", "system organization DingTalk provider ID when multiple are configured")
-		f.StringVar(&union, "union-id", "", "exact union ID from the system organization's provider namespace")
+		f.StringVar(&union, "union-id", "", "exact union ID from the system organization's provider")
 	}
 	if err := f.Parse(args[1:]); err != nil {
 		return err

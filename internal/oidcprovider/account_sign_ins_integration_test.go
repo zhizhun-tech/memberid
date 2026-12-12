@@ -50,7 +50,7 @@ func TestAccountSignInRevocation(t *testing.T) {
 			}
 			page := f.signIns()
 			f.status(page, 200)
-			for _, label := range []string{"Current browser", "example-web", "attendance", expenseID, attendanceID, phoneGrant} {
+			for _, label := range []string{"Current browser", exampleClientID, attendanceClientID, expenseID, attendanceID, phoneGrant} {
 				if !strings.Contains(page.body, label) {
 					t.Fatalf("missing sign-in detail %q", label)
 				}
@@ -77,15 +77,15 @@ func TestAccountSignInRevocation(t *testing.T) {
 						t.Fatal("incorrect Member revocation evidence", event)
 					}
 				}
-				f.invalidRefresh("example-web", expense)
-				f.invalidRefresh("attendance", attendance)
-				f.status(f.refresh("example-web", phone, ""), 200)
+				f.invalidRefresh(exampleClientID, expense)
+				f.invalidRefresh(attendanceClientID, attendance)
+				f.status(f.refresh(exampleClientID, phone, ""), 200)
 				f.status(f.signIns(), 200)
 			case "single-app":
 				f.status(f.revokeFromPage(page, officeID, expenseID), 200)
-				f.invalidRefresh("example-web", expense)
-				f.status(f.refresh("attendance", attendance, ""), 200)
-				f.status(f.refresh("example-web", phone, ""), 200)
+				f.invalidRefresh(exampleClientID, expense)
+				f.status(f.refresh(attendanceClientID, attendance, ""), 200)
+				f.status(f.refresh(exampleClientID, phone, ""), 200)
 				after := f.signIns()
 				f.status(after, 200)
 				if strings.Contains(after.body, expenseID) || !strings.Contains(after.body, attendanceID) {
@@ -98,8 +98,8 @@ func TestAccountSignInRevocation(t *testing.T) {
 					t.Fatal("missing identity on current-browser sign-out receipt")
 				}
 				f.status(f.signIns(), 401)
-				f.invalidRefresh("example-web", phone)
-				f.status(f.refresh("example-web", expense, ""), 200)
+				f.invalidRefresh(exampleClientID, phone)
+				f.status(f.refresh(exampleClientID, expense, ""), 200)
 			}
 		})
 	}
@@ -114,11 +114,11 @@ func TestAccountSignInsSharedFactorOwnership(t *testing.T) {
 		t.Fatal("a shared phone binding alone disclosed another Member")
 	}
 	ownerID, ownGrant := f.grantTarget(first["refresh_token"].(string))
-	page, verifier := f.loginPage("second-web", "openid offline_access")
+	page, verifier := f.loginPage(secondClientID, "openid offline_access")
 	// Both organizations explicitly bind the same phone, and both clients
 	// use the same SSO here. Only the selected Member's grants are visible.
 	code := f.complete(page, f.otherMember.ID)
-	response := f.exchange("second-web", code, verifier)
+	response := f.exchange(secondClientID, code, verifier)
 	f.status(response, 200)
 	otherRefresh := jsonObject(t, response)["refresh_token"].(string)
 	mixedID, otherGrant := f.grantTarget(otherRefresh)
@@ -128,7 +128,7 @@ func TestAccountSignInsSharedFactorOwnership(t *testing.T) {
 	inventory := f.signIns()
 	f.status(inventory, 200)
 	if !strings.Contains(inventory.body, ownGrant) || strings.Contains(inventory.body, otherGrant) ||
-		strings.Contains(inventory.body, "second-web") || strings.Contains(inventory.body, "End this sign-in") {
+		strings.Contains(inventory.body, secondClientID) || strings.Contains(inventory.body, "End this sign-in") {
 		t.Fatal("mixed session exposed another Member or offered whole-session revocation")
 	}
 	wrong := f.call(f.browser, "GET", signInsPath+"?memberId="+f.otherMember.ID, nil, nil)
@@ -147,10 +147,10 @@ func TestAccountSignInsSharedFactorOwnership(t *testing.T) {
 			t.Fatalf("revocation receipt missing %q", label)
 		}
 	}
-	if strings.Contains(result.body, otherGrant) || strings.Contains(result.body, "second-web") {
+	if strings.Contains(result.body, otherGrant) || strings.Contains(result.body, secondClientID) {
 		t.Fatal("receipt disclosed another Member's app grant")
 	}
-	f.status(f.refresh("second-web", otherRefresh, ""), 200)
+	f.status(f.refresh(secondClientID, otherRefresh, ""), 200)
 }
 
 func TestAccountSignInsFreshnessAndLegacyGrants(t *testing.T) {
@@ -183,6 +183,6 @@ func TestAccountSignInsFreshnessAndLegacyGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.status(f.revokeFromPage(page, old, ""), 200)
-	f.invalidRefresh("example-web", expense)
-	f.invalidRefresh("attendance", attendance)
+	f.invalidRefresh(exampleClientID, expense)
+	f.invalidRefresh(attendanceClientID, attendance)
 }

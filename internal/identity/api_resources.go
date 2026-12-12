@@ -103,7 +103,7 @@ func reserveEvidenceAudience(ctx context.Context, tx pgx.Tx, uri string) error {
 	return err
 }
 
-const apiResourceColumns = "id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision"
+const apiResourceColumns = "resource_id(id,'api'),resource_id(owner_organization_id,'org'),resource_uri,display_name,scopes,enabled,revision"
 
 func scanAPIResource(row pgx.Row) (APIResource, error) {
 	var r APIResource
@@ -116,7 +116,7 @@ func (service *ManagementService) APIResources(ctx context.Context, principal Pr
 	if err := store.authorizeManagementRead(ctx, principal, apiResourceCollection.require(actionList, owner)); err != nil {
 		return nil, err
 	}
-	rows, err := store.pool.Query(ctx, "SELECT "+apiResourceColumns+" FROM oauth_api_resources WHERE owner_organization_id=$1 ORDER BY id", owner)
+	rows, err := store.pool.Query(ctx, "SELECT "+apiResourceColumns+" FROM oauth_api_resources WHERE owner_organization_id=$1 ORDER BY id", keyOf[Organization](owner))
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +128,7 @@ func (service *ManagementService) APIResource(ctx context.Context, principal Pri
 	if err := store.authorizeManagementRead(ctx, principal, apiResource.require(actionGet, owner, id)); err != nil {
 		return APIResource{}, err
 	}
-	return scanAPIResource(store.pool.QueryRow(ctx, "SELECT "+apiResourceColumns+" FROM oauth_api_resources WHERE owner_organization_id=$1 AND id=$2", owner, id))
+	return scanAPIResource(store.pool.QueryRow(ctx, "SELECT "+apiResourceColumns+" FROM oauth_api_resources WHERE owner_organization_id=$1 AND id=$2", keyOf[Organization](owner), keyOf[APIResource](id)))
 }
 
 func (service *ManagementService) CreateAPIResource(ctx context.Context, principal Principal, owner, issuer string, input APIResourceInput) (APIResource, error) {
@@ -147,9 +147,9 @@ func (service *ManagementService) CreateAPIResource(ctx context.Context, princip
 		if err := authorizeAll(ctx, tx, principal, apiResourceCollection.require(actionCreate, owner)); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO oauth_api_resources(`+apiResourceColumns+`)
+		tag, err := tx.Exec(ctx, `INSERT INTO oauth_api_resources(id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision)
  SELECT $1,$2,$3,$4,$5::jsonb,true,1 WHERE NOT EXISTS (SELECT 1 FROM oauth_evidence_audiences WHERE uri=$3)`,
-			id, owner, input.ResourceURI, input.DisplayName, input.Scopes)
+			keyOf[APIResource](id), keyOf[Organization](owner), input.ResourceURI, input.DisplayName, input.Scopes)
 		if err != nil {
 			return storageError(err)
 		}
@@ -185,7 +185,7 @@ func (service *ManagementService) UpdateAPIResource(ctx context.Context, princip
 		if err := authorizeAll(ctx, tx, principal, apiResource.require(action, owner, id)); err != nil {
 			return err
 		}
-		resource, err := scanAPIResource(tx.QueryRow(ctx, "SELECT "+apiResourceColumns+" FROM oauth_api_resources WHERE owner_organization_id=$1 AND id=$2 FOR UPDATE", owner, id))
+		resource, err := scanAPIResource(tx.QueryRow(ctx, "SELECT "+apiResourceColumns+" FROM oauth_api_resources WHERE owner_organization_id=$1 AND id=$2 FOR UPDATE", keyOf[Organization](owner), keyOf[APIResource](id)))
 		if err != nil {
 			return err
 		}
@@ -199,7 +199,7 @@ func (service *ManagementService) UpdateAPIResource(ctx context.Context, princip
 			resource.DisplayName, resource.Scopes = change.DisplayName, change.Scopes
 		}
 		resource.Revision++
-		if _, err := tx.Exec(ctx, "UPDATE oauth_api_resources SET display_name=$2,scopes=$3,enabled=$4,revision=$5 WHERE id=$1", id, resource.DisplayName, resource.Scopes, resource.Enabled, resource.Revision); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE oauth_api_resources SET display_name=$2,scopes=$3,enabled=$4,revision=$5 WHERE id=$1", keyOf[APIResource](id), resource.DisplayName, resource.Scopes, resource.Enabled, resource.Revision); err != nil {
 			return storageError(err)
 		}
 		if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE revoked_at IS NULL AND (data->'apiAccess') ? $1", id); err != nil {

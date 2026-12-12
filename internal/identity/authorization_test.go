@@ -69,8 +69,8 @@ func TestBuiltInWildcardDepthBoundaries(t *testing.T) {
 		{base + "/roleAssignments/" + member + "/details", "delete", false},
 		{base + "/providers/feishu", "create", true},
 		{base + "/providers", "create", false},
-		{base + "/providers/feishu/example", "create", false},
-		{base + "/providers/feishu/example", "status.update", true},
+		{base + "/providers/feishu/018e9d2c-5431-77b0-8787-672da18bc650", "create", false},
+		{base + "/providers/feishu/018e9d2c-5431-77b0-8787-672da18bc650", "status.update", true},
 		{base + "/providers/feishu", "status.update", false},
 		{base + "/providers/feishu/example/credentials", "update", false},
 	} {
@@ -82,7 +82,7 @@ func TestBuiltInWildcardDepthBoundaries(t *testing.T) {
 	}
 	if err := checkManagementPermissions(managementPermissions(ManagementActor{Platform: true}),
 		authorization.Requirement{Target: "organizations", Action: "create"},
-		authorization.Requirement{Target: base + "/providers/feishu/example", Action: "status.update"},
+		authorization.Requirement{Target: base + "/providers/feishu/018e9d2c-5431-77b0-8787-672da18bc650", Action: "status.update"},
 	); err != nil {
 		t.Fatal("platform wildcard lost multi-segment authority", err)
 	}
@@ -124,18 +124,18 @@ func TestProviderActionsSeparateCreationConfigurationAndStatus(t *testing.T) {
 	if err := checkManagementPermissions([]authorization.Permission{permission(base, "create")}, create...); err != nil {
 		t.Fatal("initial enabled is part of creation", err)
 	}
-	update := providerWriteRequirements(org, "dingtalk", "example-provider", true)
+	update := providerWriteRequirements(org, "dingtalk", "018e9d2c-5431-77b0-8787-672da18bc650", true)
 	if err := checkManagementPermissions([]authorization.Permission{permission(base+"/?", "update")}, update...); !errors.Is(err, ErrForbidden) {
 		t.Fatal("submitted enabled did not require status authority", err)
 	}
 	if err := checkManagementPermissions(managementPermissions(ManagementActor{OrganizationID: org}), update...); err != nil {
 		t.Fatal(err)
 	}
-	credentials := providerWriteRequirements(org, "dingtalk", "example-provider", false)
+	credentials := providerWriteRequirements(org, "dingtalk", "018e9d2c-5431-77b0-8787-672da18bc650", false)
 	if err := checkManagementPermissions([]authorization.Permission{permission(base+"/?", "update")}, credentials...); err != nil {
 		t.Fatal("credential-only update required status authority", err)
 	}
-	deleteSource := providerResource.require(actionDelete, org, "dingtalk", "example-provider")
+	deleteSource := providerResource.require(actionDelete, org, "dingtalk", "018e9d2c-5431-77b0-8787-672da18bc650")
 	if err := checkManagementPermissions([]authorization.Permission{permission(base+"/?", "update", "status.update")}, deleteSource); !errors.Is(err, ErrForbidden) {
 		t.Fatal("configuration permissions allowed permanent deletion", err)
 	}

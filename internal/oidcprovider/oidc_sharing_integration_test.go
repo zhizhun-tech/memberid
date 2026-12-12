@@ -103,7 +103,7 @@ func TestOIDCSharingWithdrawal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	factor, err := f.store.EnsureFactor(ctx, "phone", "phone:e164", "+8619900000001")
+	factor, err := f.store.EnsureFactor(ctx, "phone", "", "+8619900000001")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -109,7 +109,7 @@ func (service *Service) renderAccountHome(w http.ResponseWriter, r *http.Request
 			http.Error(w, "Account management temporarily unavailable", 503)
 			return
 		}
-		occupiedProviders[factor.Namespace] = true
+		occupiedProviders[factor.ProviderID] = true
 	}
 	type link struct{ Label, URL string }
 	links := []link{}

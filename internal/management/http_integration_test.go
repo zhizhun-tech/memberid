@@ -40,7 +40,7 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	factor, err := store.EnsureFactor(ctx, "phone", "phone:e164", "+12025550183")
+	factor, err := store.EnsureFactor(ctx, "phone", "", "+12025550183")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func newFixture(t *testing.T) *fixture {
 	if _, err = store.Database().Exec(ctx, "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES($1,$1,'{}',now()+interval '1 hour',now()+interval '2 hours')", member.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = store.Database().Exec(ctx, "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES($1,'synthetic-management',$1,$2,now()+interval '1 hour',now()+interval '2 hours')", member.ID, data); err != nil {
+	if _, err = store.Database().Exec(ctx, "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES($1,uuidv7(),$1,$2,now()+interval '1 hour',now()+interval '2 hours')", member.ID, data); err != nil {
 		t.Fatal(err)
 	}
 	f := &fixture{store: store, secret: config.RandomSecret(), memberID: member.ID}
@@ -195,7 +195,7 @@ func TestManagementOrganizationIsolationAndEligibility(t *testing.T) {
 	f := newFixture(t)
 	first, member := f.provision(t)
 	second, other := f.provision(t)
-	factor, err := f.store.EnsureFactor(t.Context(), "phone", "phone:e164", "+8613800000000")
+	factor, err := f.store.EnsureFactor(t.Context(), "phone", "", "+8613800000000")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestManagementOrganizationIsolationAndEligibility(t *testing.T) {
 		t.Fatal("revoked relationship was lost")
 	}
 	f.call(t, "GET", "/v1/factors/"+factor.ID, "", 200, nil)
-	if _, err := f.store.Database().Exec(t.Context(), "UPDATE authentication_factors SET status='disabled' WHERE id=$1", factor.ID); err != nil {
+	if _, err := f.store.Database().Exec(t.Context(), "UPDATE authentication_factors SET status='disabled' WHERE id=resource_uuid($1,'af')", factor.ID); err != nil {
 		t.Fatal(err)
 	}
 	f.call(t, "POST", "/v1/organizations/"+second.ID+"/members/"+other.ID+"/bindings", bind, 403, nil)

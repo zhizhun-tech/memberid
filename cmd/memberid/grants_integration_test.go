@@ -33,14 +33,14 @@ func TestGrantOperatorCommands(t *testing.T) {
 	const id = "00000000-0000-4000-8000-000000000001"
 	const session = "00000000-0000-4000-8000-000000000002"
 	now := time.Now().UTC()
-	data, err := json.Marshal(map[string]any{"id": id, "clientId": "example-web", "sessionId": session, "factorId": subject, "factorType": "phone", "authTime": now, "absoluteExpiry": now.Add(365 * 24 * time.Hour), "scopes": []string{"openid"}, "audience": []string{"https://login.example.invalid/oauth/userinfo"}})
+	data, err := json.Marshal(map[string]any{"id": id, "clientId": "app_00jsckx0jw4bb31md670kvqht67", "sessionId": session, "factorId": subject, "factorType": "phone", "authTime": now, "absoluteExpiry": now.Add(365 * 24 * time.Hour), "scopes": []string{"openid"}, "audience": []string{"https://login.example.invalid/oauth/userinfo"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Database().Exec(t.Context(), "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES($1,$2,'{}',$3,$4)", session, config.SecretHash(config.RandomSecret()), now.Add(24*time.Hour), now.Add(365*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Database().Exec(t.Context(), "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES($1,'example-web',$2,$3,$4,$5)", id, session, data, now.Add(24*time.Hour), now.Add(365*24*time.Hour)); err != nil {
+	if _, err := store.Database().Exec(t.Context(), "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES($1,resource_uuid('app_00jsckx0jw4bb31md670kvqht67','app'),$2,$3,$4,$5)", id, session, data, now.Add(24*time.Hour), now.Add(365*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	var output, diagnostic bytes.Buffer
@@ -51,7 +51,7 @@ func TestGrantOperatorCommands(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	execute("grant", "list", "--client", "example-web", "--subject", subject, "--limit", "1")
+	execute("grant", "list", "--client", "app_00jsckx0jw4bb31md670kvqht67", "--subject", subject, "--limit", "1")
 	var page identity.Page[oidcprovider.GrantInfo]
 	if err := json.Unmarshal(output.Bytes(), &page); err != nil || len(page.Items) != 1 || page.Items[0].ID != id {
 		t.Fatalf("list result: %+v %v", page, err)
@@ -91,7 +91,7 @@ func TestGrantOperatorCommands(t *testing.T) {
 	if err := json.Unmarshal(output.Bytes(), &info); err != nil || info.State != "revoked" || info.ID != second {
 		t.Fatal("audit outage changed CLI result", err)
 	}
-	for _, args := range [][]string{{"grant"}, {"grant", "unknown"}, {"grant", "inspect"}, {"grant", "revoke", "--client", "example-web"}, {"grant", "list", "--limit", "101"}} {
+	for _, args := range [][]string{{"grant"}, {"grant", "unknown"}, {"grant", "inspect"}, {"grant", "revoke", "--client", "app_00jsckx0jw4bb31md670kvqht67"}, {"grant", "list", "--limit", "101"}} {
 		if err := run(t.Context(), args, &output, &diagnostic); err == nil {
 			t.Fatalf("invalid command accepted: %v", args)
 		}

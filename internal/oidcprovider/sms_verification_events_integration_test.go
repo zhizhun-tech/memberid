@@ -13,7 +13,7 @@ func TestSMSVerificationEventBoundaries(t *testing.T) {
 	for _, mode := range []string{"success", "wrong code", "expired code", "rollback", "attempt write failed", "commit failed", "audit failed"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newFixture(t)
-			page, _ := f.loginPage("registration", "openid registration_identity")
+			page, _ := f.loginPage(registrationClientID, "openid registration_identity")
 			sent := f.submit(page.body, "send", url.Values{"phone": {"19900000003"}})
 			f.status(sent, 200)
 			code := f.sender.latest()
@@ -151,7 +151,7 @@ func TestSMSAccountVerificationEvents(t *testing.T) {
 				}
 				if success {
 					var bound bool
-					if err := f.store.Database().QueryRow(t.Context(), "SELECT EXISTS(SELECT 1 FROM member_auth_factor_bindings WHERE member_id=$1 AND authentication_factor_id=$2 AND factor_type='phone')", event.MemberID, event.FactorID).Scan(&bound); err != nil || !bound {
+					if err := f.store.Database().QueryRow(t.Context(), "SELECT EXISTS(SELECT 1 FROM member_auth_factor_bindings WHERE member_id=resource_uuid($1,'mbr') AND authentication_factor_id=resource_uuid($2,'af') AND factor_type='phone')", event.MemberID, event.FactorID).Scan(&bound); err != nil || !bound {
 						t.Fatal("factor not committed", err)
 					}
 				} else if event.FactorID != "" {
