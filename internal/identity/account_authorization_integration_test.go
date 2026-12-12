@@ -19,7 +19,7 @@ func TestAccountAuthorityResolvesSessionAndSelectedBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	factor, err := s.EnsureFactor(t.Context(), "phone", "phone:e164", "+8619900010101")
+	factor, err := s.EnsureFactor(t.Context(), "phone", "", "+8619900010101")
 	if err != nil {
 		t.Fatal(err)
 	}

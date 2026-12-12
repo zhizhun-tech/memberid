@@ -180,7 +180,7 @@ func validManagementPart(template, value string) bool {
 	case "{providerType}":
 		return value == "dingtalk" || value == "feishu"
 	case "{providerId}":
-		return validText(value, 128)
+		return validProviderID(value)
 	case "{serviceProviderId}":
 		return validSAMLServiceProviderID(value)
 	case "{resourceId}":

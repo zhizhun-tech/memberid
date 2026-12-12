@@ -29,10 +29,10 @@ func feishuAccountFixture(t *testing.T) (*fixture, *testFeishu, string, reply) {
 	if err := f.store.SetAdministrator(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	f.updateClient("example-web", func(c *config.Client) { c.AccountReturnURIs = []string{accountReturn} })
-	login, verifier := f.loginPage("example-web", "openid offline_access")
+	f.updateClient(exampleClientID, func(c *config.Client) { c.AccountReturnURIs = []string{accountReturn} })
+	login, verifier := f.loginPage(exampleClientID, "openid offline_access")
 	login = f.verifyPhone(login)
-	f.status(f.exchange("example-web", f.complete(login, f.member.ID), verifier), 200)
+	f.status(f.exchange(exampleClientID, f.complete(login, f.member.ID), verifier), 200)
 	var grantID string
 	if err := f.store.Database().QueryRow(t.Context(), "SELECT id FROM oidc_grants WHERE data->>'memberId'=$1", f.member.ID).Scan(&grantID); err != nil {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ func feishuAccountFixture(t *testing.T) (*fixture, *testFeishu, string, reply) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page := f.call(f.browser, "GET", feishuAccountPath+"?"+url.Values{"memberId": {f.member.ID}, "client_id": {"example-web"}, "returnUri": {accountReturn}}.Encode(), nil, nil)
+	page := f.call(f.browser, "GET", feishuAccountPath+"?"+url.Values{"memberId": {f.member.ID}, "client_id": {exampleClientID}, "returnUri": {accountReturn}}.Encode(), nil, nil)
 	f.status(page, 200)
 	return f, provider, app.ID, page
 }
@@ -112,13 +112,13 @@ func TestFeishuAccountPreservesIdentityAndAuthentication(t *testing.T) {
 	}
 	// A fresh Feishu OIDC login must resolve to the existing Member.
 	f.browser = browserClient()
-	login, verifier := f.loginPage("example-web", "openid offline_access")
+	login, verifier := f.loginPage(exampleClientID, "openid offline_access")
 	response := f.submit(login.body, "feishu", url.Values{"organization": {f.member.OrganizationID}, "provider": {id}})
 	location, _ := url.Parse(f.externalDestination(response, "feishu"))
 	response = f.call(f.browser, "GET", feishuCallbackPath+"?"+url.Values{"state": {location.Query().Get("state")}, "code": {"synthetic-code"}}.Encode(), nil, nil)
 	f.status(response, 303)
 	login = f.call(f.browser, "GET", response.header.Get("Location"), nil, nil)
-	tokens := f.exchange("example-web", f.complete(login, f.member.ID), verifier)
+	tokens := f.exchange(exampleClientID, f.complete(login, f.member.ID), verifier)
 	f.status(tokens, 200)
 	if claims := f.signedClaims(jsonObject(t, tokens)["id_token"].(string)); claims["sub"] != f.member.ID {
 		t.Fatal("linked OIDC subject changed")
@@ -240,17 +240,17 @@ func TestFeishuAccountRejectsPolicyChangesDuringVerification(t *testing.T) {
 				case "source factor":
 					query = "UPDATE authentication_factors SET status='disabled' WHERE type='phone'"
 				case "source deleted":
-					query, args = "DELETE FROM feishu_applications WHERE namespace=$1", []any{id}
+					query, args = "DELETE FROM feishu_applications WHERE provider_id=$1", []any{id}
 				case "provider revision":
-					query, args = "UPDATE feishu_applications SET revision=revision+1 WHERE namespace=$1", []any{id}
+					query, args = "UPDATE feishu_applications SET revision=revision+1 WHERE provider_id=$1", []any{id}
 				case "authorization revision":
-					query, args = "UPDATE feishu_applications SET authorization_revision=authorization_revision+1 WHERE namespace=$1", []any{id}
+					query, args = "UPDATE feishu_applications SET authorization_revision=authorization_revision+1 WHERE provider_id=$1", []any{id}
 				case "organization":
-					query, args = "UPDATE organizations SET status='disabled',lifecycle_revision=lifecycle_revision+1 WHERE id=$1", []any{f.member.OrganizationID}
+					query, args = "UPDATE organizations SET status='disabled',lifecycle_revision=lifecycle_revision+1 WHERE id=resource_uuid($1,'org')", []any{f.member.OrganizationID}
 				case "cancel":
 					query = "UPDATE account_link_requests SET state='canceled'"
 				case "return":
-					f.updateClient("example-web", func(c *config.Client) { c.AccountReturnURIs = nil })
+					f.updateClient(exampleClientID, func(c *config.Client) { c.AccountReturnURIs = nil })
 					return
 				case "expiry":
 					query = "UPDATE account_link_requests SET expires_at=clock_timestamp()-interval '1 second'"
@@ -308,7 +308,7 @@ func TestFeishuAccountConflictsNeverTransferOrRestore(t *testing.T) {
 			}
 			var stored, status string
 			var factors int
-			if err := f.store.Database().QueryRow(t.Context(), "SELECT authentication_factor_id,status FROM member_auth_factor_bindings WHERE id=$1", binding.ID).Scan(&stored, &status); err != nil || stored != factor.ID {
+			if err := f.store.Database().QueryRow(t.Context(), "SELECT resource_id(authentication_factor_id,'af'),status FROM member_auth_factor_bindings WHERE id=$1", binding.ID).Scan(&stored, &status); err != nil || stored != factor.ID {
 				t.Fatal("binding transferred", err)
 			}
 			if strings.HasPrefix(kind, "revoked") && status != "revoked" {

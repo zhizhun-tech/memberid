@@ -591,6 +591,8 @@ test(
     const before = counts();
     await stop();
     binary = currentManagement;
+    cli("database", "upgrade", "--directory", installation, "--backup-directory", path.join(temp, "management-backup"), "--maintenance-confirmed");
+    delete body.bindingId;
     await start();
     for (const path of [
       "/healthz",

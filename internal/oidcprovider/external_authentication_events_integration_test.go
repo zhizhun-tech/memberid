@@ -32,7 +32,7 @@ func beginFeishuEvent(t *testing.T, f *fixture) string {
 	body := `{"displayName":"Feishu","clientId":"cli_first","tenantId":"example-tenant","clientSecret":"` + config.RandomSecret() + `","expectedRevision":0,"enabled":true,"autoCreateMembers":true}`
 	app := consoleJSON(t, f, server, "POST", "/api/organizations/"+f.member.OrganizationID+"/providers/feishu", csrf, body, 200)["id"].(string)
 	f.browser = browserClient()
-	page, _ := f.loginPage("example-web", "openid")
+	page, _ := f.loginPage(exampleClientID, "openid")
 	started := f.submit(page.body, "feishu", url.Values{"organization": {f.member.OrganizationID}, "provider": {app}})
 	upstream, err := url.Parse(f.externalDestination(started, "feishu"))
 	if err != nil {
@@ -49,7 +49,7 @@ func TestExternalVerificationEvents(t *testing.T) {
 				path := ""
 				if method == "dingtalk" {
 					enableDingTalk(t, f, true)
-					_, _, path = beginDingTalk(t, f, "example-web", "openid", f.member.OrganizationID)
+					_, _, path = beginDingTalk(t, f, exampleClientID, "openid", f.member.OrganizationID)
 				} else {
 					path = beginFeishuEvent(t, f)
 				}
@@ -80,7 +80,7 @@ func TestExternalVerificationEvents(t *testing.T) {
 					}
 				}
 				if mode == "organization disabled" {
-					if _, err := f.store.Database().Exec(t.Context(), "UPDATE organizations SET status='disabled' WHERE id=$1", f.member.OrganizationID); err != nil {
+					if _, err := f.store.Database().Exec(t.Context(), "UPDATE organizations SET status='disabled' WHERE id=resource_uuid($1,'org')", f.member.OrganizationID); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -161,7 +161,7 @@ func TestExternalVerificationEvents(t *testing.T) {
 				}
 				if success {
 					var bound, sessionSafe bool
-					if err := f.store.Database().QueryRow(t.Context(), `SELECT EXISTS(SELECT 1 FROM member_auth_factor_bindings WHERE id::text=$1 AND member_id=$2 AND authentication_factor_id=$3 AND organization_id=$4),
+					if err := f.store.Database().QueryRow(t.Context(), `SELECT EXISTS(SELECT 1 FROM member_auth_factor_bindings WHERE id::text=$1 AND member_id=resource_uuid($2,'mbr') AND authentication_factor_id=resource_uuid($3,'af') AND organization_id=resource_uuid($4,'org')),
       EXISTS(SELECT 1 FROM authentication_sessions WHERE id=$5 AND verification->'factor'->>'id'=$3 AND NOT (verification?'memberId' OR verification?'MemberID'))`, event.BindingID, event.MemberID, event.FactorID, event.OrganizationID, event.SessionID).Scan(&bound, &sessionSafe); err != nil || !bound || !sessionSafe || event.Actor.Kind != "member" || event.Actor.ID != event.MemberID {
 						t.Fatal("uncommitted or shared Member authority", err, event)
 					}
@@ -238,7 +238,7 @@ func TestDingTalkLinkVerificationEvents(t *testing.T) {
 			}
 			if success {
 				var bound bool
-				if err := f.store.Database().QueryRow(t.Context(), "SELECT EXISTS(SELECT 1 FROM member_auth_factor_bindings WHERE id::text=$1 AND member_id=$2 AND authentication_factor_id=$3 AND factor_type='dingtalk')", event.BindingID, event.MemberID, event.FactorID).Scan(&bound); err != nil || !bound {
+				if err := f.store.Database().QueryRow(t.Context(), "SELECT EXISTS(SELECT 1 FROM member_auth_factor_bindings WHERE id::text=$1 AND member_id=resource_uuid($2,'mbr') AND authentication_factor_id=resource_uuid($3,'af') AND factor_type='dingtalk')", event.BindingID, event.MemberID, event.FactorID).Scan(&bound); err != nil || !bound {
 					t.Fatal("missing committed target", err)
 				}
 			} else {
@@ -263,7 +263,7 @@ func TestRetryFailedExternalLogin(t *testing.T) {
 				case "direct":
 					page = s.openDirectLogin(path)
 				case "oidc":
-					page, verifier = s.loginPage("example-web", "openid")
+					page, verifier = s.loginPage(exampleClientID, "openid")
 				case "saml":
 					page = samlPage(t, s.fixture, s.sp)
 				}
@@ -309,7 +309,7 @@ func TestRetryFailedExternalLogin(t *testing.T) {
 						t.Fatal("retry did not open the Member account")
 					}
 				case "oidc":
-					s.status(s.exchange("example-web", s.complete(page, s.member.ID), verifier), 200)
+					s.status(s.exchange(exampleClientID, s.complete(page, s.member.ID), verifier), 200)
 				case "saml":
 					if !strings.Contains(s.completeSAML(page).body, "SAMLResponse") {
 						t.Fatal("retry did not complete SAML sign-in")

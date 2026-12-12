@@ -15,7 +15,7 @@ import (
 
 func boundPhone(t *testing.T, store *Store, organizationID, memberID, number string) Factor {
 	t.Helper()
-	factor, err := store.EnsureFactor(t.Context(), "phone", "phone:e164", number)
+	factor, err := store.EnsureFactor(t.Context(), "phone", "", number)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestEligibilityQueriesShareCurrentBindingGates(t *testing.T) {
 			case "external departure":
 				_, err = store.SetExternalDeparture(t.Context(), organization.ID, member.ID, true)
 			case "disabled factor":
-				_, err = store.pool.Exec(t.Context(), "UPDATE authentication_factors SET status='disabled' WHERE id=$1", factor.ID)
+				_, err = store.pool.Exec(t.Context(), "UPDATE authentication_factors SET status='disabled' WHERE id=resource_uuid($1,'af')", factor.ID)
 			case "revoked binding":
 				err = store.RevokeBinding(t.Context(), OperatorPrincipal(), organization.ID, member.ID, factor.ID)
 			case "disabled organization":
@@ -125,7 +125,7 @@ func TestEligibilityQueriesShareCurrentBindingGates(t *testing.T) {
 }
 
 func TestMemberEligibilityUsesAnyBindingWithoutAuthenticatingOne(t *testing.T) {
-	for _, change := range []string{"factor unavailable", "wrong namespace", "missing application", "revoked application"} {
+	for _, change := range []string{"factor unavailable", "wrong provider", "missing application", "revoked application"} {
 		t.Run(change, func(t *testing.T) {
 			store, apps, organization, _ := applicationFixture(t)
 			app, err := apps.Configure(t.Context(), OperatorPrincipal(), organization.ID, DingTalkApplicationInput{CorpID: "example-corp", ClientID: "example-client", ClientSecret: rand.Text()})
@@ -137,7 +137,7 @@ func TestMemberEligibilityUsesAnyBindingWithoutAuthenticatingOne(t *testing.T) {
 				t.Fatal(err)
 			}
 			phone := boundPhone(t, store, organization.ID, member.ID, "+12025550103")
-			external, err := store.EnsureFactor(t.Context(), "dingtalk", app.Namespace, "example-union")
+			external, err := store.EnsureFactor(t.Context(), "dingtalk", app.ProviderID, "example-union")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -161,11 +161,16 @@ func TestMemberEligibilityUsesAnyBindingWithoutAuthenticatingOne(t *testing.T) {
 			}
 			switch change {
 			case "factor unavailable":
-				_, err = store.pool.Exec(t.Context(), "UPDATE authentication_factors SET status='disabled' WHERE id=$1", external.ID)
-			case "wrong namespace":
-				_, err = store.pool.Exec(t.Context(), "UPDATE authentication_factors SET namespace='other-namespace' WHERE id=$1", external.ID)
+				_, err = store.pool.Exec(t.Context(), "UPDATE authentication_factors SET status='disabled' WHERE id=resource_uuid($1,'af')", external.ID)
+			case "wrong provider":
+				_, err = store.pool.Exec(t.Context(), "UPDATE authentication_factors SET provider_id=uuidv7() WHERE id=resource_uuid($1,'af')", external.ID)
+				if err == nil {
+					t.Fatal("database allowed a dangling provider")
+				}
+				check(true)
+				return
 			case "missing application":
-				_, err = store.pool.Exec(t.Context(), "DELETE FROM dingtalk_applications WHERE organization_id=$1", organization.ID)
+				_, err = store.pool.Exec(t.Context(), "DELETE FROM dingtalk_applications WHERE organization_id=resource_uuid($1,'org')", organization.ID)
 			case "revoked application":
 				apps.checker = checkDingTalkFunc(func(context.Context, string, string, string) error { return dingtalk.ErrAuthorizationDenied })
 				_, err = apps.SynchronizeAuthorization(t.Context(), organization.ID)
@@ -196,7 +201,7 @@ func TestMemberEligibilityObservesOneStatementSnapshot(t *testing.T) {
 	go func() {
 		for i := range 100 {
 			// Each committed state has exactly one usable Member.
-			if _, err := store.pool.Exec(t.Context(), "UPDATE members SET manual_block=(id=$1) WHERE organization_id=$2", members[i%2], organization.ID); err != nil {
+			if _, err := store.pool.Exec(t.Context(), "UPDATE members SET manual_block=(id=resource_uuid($1,'mbr')) WHERE organization_id=resource_uuid($2,'org')", members[i%2], organization.ID); err != nil {
 				done <- err
 				return
 			}

@@ -119,7 +119,7 @@ func TestProviderDeletionImpactAndIsolation(t *testing.T) {
 			}
 			table, _ := providerDeletionTable(org.ID, kind, app.ID)
 			var hasSecret bool
-			if err := store.pool.QueryRow(ctx, "SELECT octet_length(secret_ciphertext)>0 FROM "+table+" WHERE namespace=$1", app.ID).Scan(&hasSecret); err != nil || !hasSecret {
+			if err := store.pool.QueryRow(ctx, "SELECT octet_length(secret_ciphertext)>0 FROM "+table+" WHERE provider_id=$1", app.ID).Scan(&hasSecret); err != nil || !hasSecret {
 				t.Fatal("disabled source lost credential", err)
 			}
 			enabled = true
@@ -143,7 +143,7 @@ func TestProviderDeletionImpactAndIsolation(t *testing.T) {
 			if err := service.DeleteProvider(ctx, caller, org.ID, kind, app.ID, current.Revision, 2, 1); err != nil {
 				t.Fatal("retry deletion", err)
 			}
-			if err := store.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM "+table+" WHERE namespace=$1)", app.ID).Scan(&hasSecret); err != nil || hasSecret {
+			if err := store.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM "+table+" WHERE provider_id=$1)", app.ID).Scan(&hasSecret); err != nil || hasSecret {
 				t.Fatal("deleted credential row", err)
 			}
 			if _, err := service.PreviewProviderDeletion(ctx, caller, org.ID, kind, app.ID); !errors.Is(err, ErrNotFound) {

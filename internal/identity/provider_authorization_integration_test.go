@@ -123,7 +123,7 @@ func TestProviderStatusPreservesLastAdministrator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	factor, err := s.EnsureFactor(t.Context(), "dingtalk", app.Namespace, "example-union")
+	factor, err := s.EnsureFactor(t.Context(), "dingtalk", app.ProviderID, "example-union")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,11 +136,11 @@ func TestProviderStatusPreservesLastAdministrator(t *testing.T) {
 	principal := administratorActor(t, s, member, factor).Principal()
 	enabled := false
 	input := ProviderInput{DisplayName: "Must remain enabled", TenantID: app.CorpID, ClientID: app.ClientID, Enabled: &enabled, ExpectedRevision: app.Revision}
-	if _, err := NewManagementService(s, apps, nil, 90*24*time.Hour).ConfigureProvider(t.Context(), principal, org.ID, "dingtalk", app.Namespace, input); !errors.Is(err, ErrLastAdministrator) {
+	if _, err := NewManagementService(s, apps, nil, 90*24*time.Hour).ConfigureProvider(t.Context(), principal, org.ID, "dingtalk", app.ProviderID, input); !errors.Is(err, ErrLastAdministrator) {
 		t.Fatal(err)
 	}
 	service := NewManagementService(s, apps, nil, 0)
-	if err := service.DeleteProvider(t.Context(), principal, org.ID, "dingtalk", app.Namespace, app.Revision, 1, 1); !errors.Is(err, ErrLastAdministrator) {
+	if err := service.DeleteProvider(t.Context(), principal, org.ID, "dingtalk", app.ProviderID, app.Revision, 1, 1); !errors.Is(err, ErrLastAdministrator) {
 		t.Fatal("delete allowed last administrator loss", err)
 	}
 	current, err := apps.Inspect(t.Context(), org.ID)

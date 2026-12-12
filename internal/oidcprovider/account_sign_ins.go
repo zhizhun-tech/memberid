@@ -32,7 +32,7 @@ type signInsView struct {
 // A factor-level or another Member's grant prevents account-wide revocation
 // of the underlying SSO session. Older sessions have no recorded origin. Once
 // their browser cookie expires, exclusively owned grants prove what remains.
-const memberCanEndSession = `(s.account_member_id=$1 OR
+const memberCanEndSession = `(s.account_member_id=resource_uuid($1,'mbr') OR
 	(s.account_member_id IS NULL AND s.expires_at<=$3 AND EXISTS
 	(SELECT 1 FROM oidc_grants g WHERE g.session_id=s.id AND g.data->>'memberId'=$1 AND g.data->>'organizationId'=$2)))
 	AND NOT EXISTS (SELECT 1 FROM oidc_grants g WHERE g.session_id=s.id
@@ -40,12 +40,12 @@ const memberCanEndSession = `(s.account_member_id=$1 OR
 
 func (service *Service) memberSignIns(r *http.Request, member identity.Member, current string) ([]memberSignIn, error) {
 	const query = `WITH owned AS (
-		SELECT id FROM authentication_sessions WHERE account_member_id=$1
+		SELECT id FROM authentication_sessions WHERE account_member_id=resource_uuid($1,'mbr')
 		UNION SELECT session_id FROM oidc_grants WHERE data->>'memberId'=$1 AND data->>'organizationId'=$2
 	)
 	SELECT s.id,(s.verification->>'authenticatedAt')::timestamptz,s.expires_at<=$3,
-		coalesce((` + memberCanEndSession + `),false),g.id,coalesce(c.display_name,nullif(g.data->>'clientName',''),g.client_id),
-        CASE WHEN g.data ? 'apiAccess' THEN concat(g.client_id, ' | ',
+		coalesce((` + memberCanEndSession + `),false),g.id,coalesce(c.display_name,nullif(g.data->>'clientName',''),resource_id(g.client_id,'app')),
+        CASE WHEN g.data ? 'apiAccess' THEN concat(resource_id(g.client_id,'app'), ' | ',
            array_to_string(ARRAY(SELECT jsonb_array_elements_text(g.data->'audience')), ', '), ' | ',
            array_to_string(ARRAY(SELECT jsonb_array_elements_text(g.data->'scopes')), ' ')) ELSE '' END
 	FROM owned JOIN authentication_sessions s ON s.id=owned.id
@@ -53,7 +53,7 @@ func (service *Service) memberSignIns(r *http.Request, member identity.Member, c
 		AND g.revoked_at IS NULL AND least(g.expires_at,g.absolute_expires_at)>$3
 		AND (s.expires_at>$3 OR EXISTS (SELECT 1 FROM oidc_refresh_tokens t WHERE t.grant_id=g.id AND t.consumed_at IS NULL))
 	LEFT JOIN oidc_clients c ON c.client_id=g.client_id
-	WHERE s.revoked_at IS NULL AND s.absolute_expires_at>$3 AND ((s.account_member_id=$1 AND s.expires_at>$3) OR g.id IS NOT NULL)
+	WHERE s.revoked_at IS NULL AND s.absolute_expires_at>$3 AND ((s.account_member_id=resource_uuid($1,'mbr') AND s.expires_at>$3) OR g.id IS NOT NULL)
 	ORDER BY (s.id=$4) DESC,2 DESC,s.id,6,g.id`
 	rows, err := service.store.Database().Query(r.Context(), query, member.ID, member.OrganizationID, service.now(), current)
 	if err != nil {
@@ -190,7 +190,7 @@ func (service *Service) revokeAccountSignIn(r *http.Request, member identity.Mem
 		if current.id != actor.id || current.memberID != member.ID || !service.freshAccountSession(current) {
 			return identity.ErrForbidden
 		}
-		if _, err := tx.Exec(ctx, "SELECT id FROM organizations WHERE id=$1 FOR SHARE", member.OrganizationID); err != nil {
+		if _, err := tx.Exec(ctx, "SELECT resource_id(id,'org') FROM organizations WHERE id=resource_uuid($1,'org') FOR SHARE", member.OrganizationID); err != nil {
 			return err
 		}
 		evidence, err := identity.MemberEvidence(ctx, tx, current.verified.Factor.ID, member.ID, member.OrganizationID)

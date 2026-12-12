@@ -215,12 +215,12 @@ func TestSchema30UpgradePreservesOIDCRegistrations(t *testing.T) {
 	if _, err := conn.Exec(ctx, "INSERT INTO organization_login_slugs(slug, organization_id) VALUES ('existing-team', $1)", org); err != nil {
 		t.Fatal(err)
 	}
-	restricted := OIDCClient{ID: "restricted", SubjectKind: "member", OrganizationID: org, Refresh: true,
+	restricted := OIDCClient{ID: "app_00jsckx0jw4bb31md670kvqht64", SubjectKind: "member", OrganizationID: org, Refresh: true,
 		SecretSHA256: strings.Repeat("a", 64), RedirectURIs: []string{"https://app.example.test/callback"}}
 	protected := restricted
-	protected.ID, protected.OrganizationID = "console", ""
+	protected.ID, protected.OrganizationID = "app_00jsckx0jw4bb31md670kvqht65", ""
 	unrestricted := protected
-	unrestricted.ID = "open"
+	unrestricted.ID = "app_00jsckx0jw4bb31md670kvqht66"
 	for _, client := range []OIDCClient{restricted, protected, unrestricted} {
 		if _, err := conn.Exec(ctx, "INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration) VALUES($1,$1,true,$2,7,$3)",
 			client.ID, client.ID == protected.ID, client); err != nil {
@@ -319,7 +319,7 @@ func TestSchema43UpgradePreservesApplicationTokenValidity(t *testing.T) {
 		t.Fatal("previously valid token rejected after upgrade", err)
 	}
 	var granted bool
-	if err := store.pool.QueryRow(ctx, "SELECT directory_provisioning FROM management_application_identities WHERE id=$1", identityID).Scan(&granted); err != nil || granted {
+	if err := store.pool.QueryRow(ctx, "SELECT directory_provisioning FROM management_application_identities WHERE id=resource_uuid($1,'aid')", identityID).Scan(&granted); err != nil || granted {
 		t.Fatal("upgrade granted directory provisioning", err)
 	}
 	for _, token := range []string{staleClient, staleRole} {
@@ -419,7 +419,14 @@ func TestSchema27UpgradeRetainsAdmittedFeishuBindings(t *testing.T) {
 	if _, err := c.Exec(t.Context(), "INSERT INTO members(id,organization_id,display_name,manual_block) VALUES($1,$2,'Retained Member',true)", member, org); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Exec(t.Context(), "INSERT INTO feishu_applications(organization_id,namespace,display_name,enabled,tenant_key,client_id,revision,secret_ciphertext) VALUES($1,'synthetic-feishu','Synthetic Feishu',true,'synthetic-tenant','cli_synthetic',1,$2)", org, []byte("synthetic encrypted fixture")); err != nil {
+	key := make([]byte, 32)
+	cipher, err := providerCipher(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := feishuApplication{organizationID: org, Provider: Provider{ID: "synthetic-feishu", TenantID: "synthetic-tenant", ClientID: "cli_synthetic", Revision: 1}}
+	sealed := cipher.Seal(nil, nil, []byte("synthetic credential"), feishuAAD(old))
+	if _, err := c.Exec(t.Context(), "INSERT INTO feishu_applications(organization_id,namespace,display_name,enabled,tenant_key,client_id,revision,secret_ciphertext) VALUES($1,'synthetic-feishu','Synthetic Feishu',true,'synthetic-tenant','cli_synthetic',1,$2)", org, sealed); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := c.Exec(t.Context(), "INSERT INTO authentication_factors(id,type,namespace,subject) VALUES($1,'feishu','synthetic-feishu','ou_synthetic')", factor); err != nil {
@@ -428,9 +435,8 @@ func TestSchema27UpgradeRetainsAdmittedFeishuBindings(t *testing.T) {
 	if _, err := c.Exec(t.Context(), "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type,provider_namespace) VALUES($1,$2,$3,'feishu','synthetic-feishu')", member, org, factor); err != nil {
 		t.Fatal(err)
 	}
-	const snapshot = `SELECT jsonb_build_object('member',(SELECT to_jsonb(m) FROM members m WHERE id=$1),'factor',(SELECT to_jsonb(f) FROM authentication_factors f WHERE id=$2),'binding',(SELECT jsonb_build_object('source_deleted',false) || to_jsonb(b) FROM member_auth_factor_bindings b WHERE authentication_factor_id=$2),'app',(SELECT jsonb_build_object('auto_create_members',false) || to_jsonb(a) FROM feishu_applications a WHERE namespace='synthetic-feishu'))::text`
-	var before, after string
-	if err := c.QueryRow(t.Context(), snapshot, member, factor).Scan(&before); err != nil {
+	var binding string
+	if err := c.QueryRow(t.Context(), "SELECT id::text FROM member_auth_factor_bindings WHERE authentication_factor_id=$1", factor).Scan(&binding); err != nil {
 		t.Fatal(err)
 	}
 	c.Close(context.Background())
@@ -438,7 +444,9 @@ func TestSchema27UpgradeRetainsAdmittedFeishuBindings(t *testing.T) {
 		if version != 27 || snapshot == "" {
 			t.Fatal("incorrect backup source", version)
 		}
-		return syntheticBackup(ctx, snapshot, version)
+		prep, err := syntheticBackup(ctx, snapshot, version)
+		prep.ProviderKey = key
+		return prep, err
 	})
 	if err != nil || result.CurrentVersion != SchemaVersion || !result.Upgraded {
 		t.Fatal(result, err)
@@ -448,8 +456,17 @@ func TestSchema27UpgradeRetainsAdmittedFeishuBindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if err := store.pool.QueryRow(t.Context(), snapshot, member, factor).Scan(&after); err != nil || after != before {
-		t.Fatal("upgrade changed existing admitted identity", err)
+	var providerID string
+	if err := store.pool.QueryRow(t.Context(), "SELECT f.provider_id::text FROM authentication_factors f JOIN member_auth_factor_bindings b ON b.authentication_factor_id=f.id JOIN members m ON m.id=b.member_id WHERE b.id=$1 AND m.id=resource_uuid($2,'mbr') AND m.manual_block AND f.id=resource_uuid($3,'af') AND f.subject='ou_synthetic' AND NOT b.source_deleted", binding, member, factor).Scan(&providerID); err != nil {
+		t.Fatal(err)
+	}
+	apps := &FeishuApplications{store: store, cipher: cipher}
+	app, err := apps.lookup(t.Context(), store.pool, org, providerID)
+	if err != nil || app.AutoCreateMembers || app.DisplayName != "Synthetic Feishu" {
+		t.Fatal("missing provider after upgrade", err)
+	}
+	if secret, err := apps.secret(app); err != nil || secret != "synthetic credential" {
+		t.Fatal("upgraded credential failed", err)
 	}
 	var count int
 	if err := store.pool.QueryRow(t.Context(), "SELECT count(*) FROM feishu_memberships WHERE NOT departed AND checked_at IS NULL").Scan(&count); err != nil || count != 1 {
@@ -468,13 +485,28 @@ func TestSchema45UpgradePreservesDingTalkSource(t *testing.T) {
 	if err := pgx.BeginFunc(ctx, source, func(tx pgx.Tx) error { return applyDatabaseMigrations(ctx, tx, 26, 45, prepared) }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := source.Exec(ctx, `INSERT INTO dingtalk_applications(organization_id,namespace,corp_id,client_id,revision,secret_ciphertext,directory_revision,authorization_status)
- VALUES(system_organization_id(),'fixture','example-corp','example-client',3,'synthetic',12,'revoked');
- INSERT INTO dingtalk_events(namespace,event_id,event_hash) VALUES('fixture','existing',decode(repeat('00',32),'hex'))`); err != nil {
+	var owner string
+	if err := source.QueryRow(ctx, "SELECT system_organization_id()").Scan(&owner); err != nil {
+		t.Fatal(err)
+	}
+	key := make([]byte, 32)
+	cipher, err := providerCipher(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed := cipher.Seal(nil, nil, []byte("example credential"), applicationAAD(DingTalkApplication{OrganizationID: owner, ProviderID: "fixture", CorpID: "example-corp", ClientID: "example-client", Revision: 3}))
+	if _, err := source.Exec(ctx, "INSERT INTO dingtalk_applications(organization_id,namespace,corp_id,client_id,revision,secret_ciphertext,directory_revision,authorization_status) VALUES(system_organization_id(),'fixture','example-corp','example-client',3,$1,12,'revoked')", sealed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.Exec(ctx, "INSERT INTO dingtalk_events(namespace,event_id,event_hash) VALUES('fixture','existing',decode(repeat('00',32),'hex'))"); err != nil {
 		t.Fatal(err)
 	}
 	closeUpgradeFixture(t, source)
-	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); !errors.Is(err, ErrProviderConfiguration) {
+		t.Fatal("upgrade without matching credentials", err)
+	}
+	prepared.ProviderKey = key
+	if _, err := UpgradeDatabase(ctx, dsn, func(context.Context, string, int) (UpgradePreparation, error) { return prepared, nil }); err != nil {
 		t.Fatal(err)
 	}
 	store, err := Open(ctx, dsn)
@@ -485,7 +517,7 @@ func TestSchema45UpgradePreservesDingTalkSource(t *testing.T) {
 	var preserved bool
 	if err := store.pool.QueryRow(ctx, `SELECT a.authorization_status='revoked' AND a.revision=3 AND a.directory_revision=12
  AND NOT a.auto_create_members AND a.last_revocation_revision=0 AND NOT EXISTS(SELECT 1 FROM dingtalk_provisioning_guards)
- FROM dingtalk_applications a JOIN dingtalk_events e USING(namespace) WHERE a.namespace='fixture' AND e.event_id='existing'`).Scan(&preserved); err != nil || !preserved {
+ FROM dingtalk_applications a JOIN dingtalk_events e USING(provider_id) WHERE uuid_extract_version(a.provider_id)=7 AND e.event_id='existing'`).Scan(&preserved); err != nil || !preserved {
 		t.Fatal("upgrade changed source or receipt", err)
 	}
 }
@@ -504,8 +536,8 @@ func TestSchema50UpgradeRequiresSAMLUsername(t *testing.T) {
 		_, err := tx.Exec(ctx, `INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,login_revision,data)
 			SELECT id,'urn:example:'||id,system_organization_id(),7,5,
 				jsonb_build_object('id',id,'organizationId',system_organization_id(),'enabled',true,'preauthorized',true)
-				|| CASE WHEN id='mapped' THEN jsonb_build_object('usernameTemplates',jsonb_build_object(system_organization_id(),'team-{username}')) ELSE '{}'::jsonb END
-			FROM (VALUES ('mapped'),('unmapped')) AS registrations(id)`)
+				|| CASE WHEN id='app_00jsckx0jw4bb31md670kvqht60' THEN jsonb_build_object('usernameTemplates',jsonb_build_object(system_organization_id(),'team-{username}')) ELSE '{}'::jsonb END
+			FROM (VALUES ('app_00jsckx0jw4bb31md670kvqht60'),('app_00jsckx0jw4bb31md670kvqht61')) AS registrations(id)`)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -519,7 +551,7 @@ func TestSchema50UpgradeRequiresSAMLUsername(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	for id, rule := range map[string]string{"mapped": "team-{username}", "unmapped": ""} {
+	for id, rule := range map[string]string{"app_00jsckx0jw4bb31md670kvqht60": "team-{username}", "app_00jsckx0jw4bb31md670kvqht61": ""} {
 		sp, err := store.SAMLServiceProvider(ctx, id)
 		if err != nil || sp.AllowMissingUsername || !sp.Enabled || !sp.Preauthorized || sp.LoginRevision != 5 || sp.Revision != 7 || sp.UsernameTemplates[store.SystemOrganizationID()] != rule {
 			t.Fatal("unexpected upgraded username policy or registration", sp, err)
@@ -555,14 +587,14 @@ func TestSchema48UpgradePreservesSAMLSharing(t *testing.T) {
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,data)
 			SELECT id,'urn:example:'||id,system_organization_id(),7,
-			  jsonb_build_object('id',id,'organizationId',system_organization_id(),'enabled',true,'published',id='shared')
-			FROM (VALUES ('single'),('shared')) AS registrations(id)`); err != nil {
+			  jsonb_build_object('id',id,'organizationId',system_organization_id(),'enabled',true,'published',id='app_00jsckx0jw4bb31md670kvqht63')
+			FROM (VALUES ('app_00jsckx0jw4bb31md670kvqht62'),('app_00jsckx0jw4bb31md670kvqht63')) AS registrations(id)`); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO saml_name_ids(service_provider_id,member_id,value) VALUES('shared',$1,'stable-subject')", member); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO saml_name_ids(service_provider_id,member_id,value) VALUES('app_00jsckx0jw4bb31md670kvqht63',$1,'stable-subject')", member); err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, "INSERT INTO saml_application_enablements(service_provider_id,organization_id) VALUES('shared',$1) RETURNING activation_id::text", consumer).Scan(&activation)
+		return tx.QueryRow(ctx, "INSERT INTO saml_application_enablements(service_provider_id,organization_id) VALUES('app_00jsckx0jw4bb31md670kvqht63',$1) RETURNING activation_id::text", consumer).Scan(&activation)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -575,7 +607,7 @@ func TestSchema48UpgradePreservesSAMLSharing(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	for id, mode := range map[string]string{"single": SAMLOwnerOnly, "shared": SAMLOpen} {
+	for id, mode := range map[string]string{"app_00jsckx0jw4bb31md670kvqht62": SAMLOwnerOnly, "app_00jsckx0jw4bb31md670kvqht63": SAMLOpen} {
 		sp, err := store.SAMLServiceProvider(ctx, id)
 		if err != nil || sp.EnrollmentMode != mode || sp.LoginRevision != 7 || sp.Revision != 7 || len(sp.UsernameTemplates) != 0 || len(sp.ApprovedOrganizationIDs) != 0 {
 			t.Fatal(sp, err)
@@ -589,7 +621,7 @@ func TestSchema48UpgradePreservesSAMLSharing(t *testing.T) {
 		}
 	}
 	var value string
-	if err := store.pool.QueryRow(ctx, "SELECT value FROM saml_name_ids WHERE service_provider_id='shared' AND member_id=$1", member).Scan(&value); err != nil || value != "stable-subject" {
+	if err := store.pool.QueryRow(ctx, "SELECT value FROM saml_name_ids WHERE service_provider_id=resource_uuid('app_00jsckx0jw4bb31md670kvqht63','app') AND member_id=resource_uuid($1,'mbr')", member).Scan(&value); err != nil || value != "stable-subject" {
 		t.Fatal(value, err)
 	}
 }
@@ -625,10 +657,17 @@ func TestSchema47UpgradePreservesMemberLogin(t *testing.T) {
 		if _, err := tx.Exec(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,'Existing Member')", member, org); err != nil {
 			return err
 		}
-		if err := insertMemberPassword(ctx, tx, OperatorPrincipal(), org, member, "existing", hash); err != nil {
+		factor, err = NewID(FactorKind)
+		if err != nil {
 			return err
 		}
-		return tx.QueryRow(ctx, "SELECT b.id::text,f.id"+memberLoginBinding, org, member).Scan(&binding, &factor)
+		if _, err := tx.Exec(ctx, "INSERT INTO authentication_factors(id,type,namespace,subject) VALUES($1,'password',$2,'existing')", factor, org); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO password_credentials(authentication_factor_id,salt,digest,iterations) VALUES($1,$2,$3,$4)", factor, hash.salt, hash.digest, hash.iterations); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type) VALUES($1,$2,$3,'password') RETURNING id::text", member, org, factor).Scan(&binding)
 	}); err != nil {
 		t.Fatal(err)
 	}

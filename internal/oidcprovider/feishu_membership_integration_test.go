@@ -41,7 +41,7 @@ func admittedFeishuFixture(t *testing.T) (*fixture, *testFeishu, string) {
 func feishuLoginCallback(t *testing.T, f *fixture, id string) (string, string) {
 	t.Helper()
 	f.browser = browserClient()
-	page, verifier := f.loginPage("example-web", "openid offline_access")
+	page, verifier := f.loginPage(exampleClientID, "openid offline_access")
 	response := f.submit(page.body, "feishu", url.Values{"organization": {f.member.OrganizationID}, "provider": {id}})
 	location, err := url.Parse(f.externalDestination(response, "feishu"))
 	if err != nil {
@@ -68,11 +68,11 @@ func assertFeishuDeparture(t *testing.T, f *fixture, want bool) {
 func TestFeishuDepartureBlocksSharedOIDCAndSAML(t *testing.T) {
 	f, provider, _ := admittedFeishuFixture(t)
 	sp := enableSAML(t, f)
-	login, verifier := f.loginPage("example-web", "openid offline_access")
-	response := f.exchange("example-web", f.complete(login, f.member.ID), verifier)
+	login, verifier := f.loginPage(exampleClientID, "openid offline_access")
+	response := f.exchange(exampleClientID, f.complete(login, f.member.ID), verifier)
 	f.status(response, 200)
 	tokens := jsonObject(t, response)
-	login, codeVerifier := f.loginPage("example-web", "openid offline_access")
+	login, codeVerifier := f.loginPage(exampleClientID, "openid offline_access")
 	code := f.complete(login, f.member.ID)
 	samlLogin := samlPage(t, f, sp)
 	provider.membershipDeparted.Store(true)
@@ -82,15 +82,15 @@ func TestFeishuDepartureBlocksSharedOIDCAndSAML(t *testing.T) {
 	}
 	assertFeishuDeparture(t, f, true)
 	f.status(f.userinfo(tokens["access_token"].(string)), 401)
-	f.invalidRefresh("example-web", tokens["refresh_token"].(string))
-	basic := map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte("example-web:"+f.secret))}
+	f.invalidRefresh(exampleClientID, tokens["refresh_token"].(string))
+	basic := map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte(exampleClientID+":"+f.secret))}
 	f.status(f.call(browserClient(), "POST", "/oauth/revoke", url.Values{"token": {tokens["refresh_token"].(string)}}, basic), 200)
-	f.status(f.exchange("example-web", code, codeVerifier), 400)
+	f.status(f.exchange(exampleClientID, code, codeVerifier), 400)
 	assertion := f.submit(samlLogin.body, "continue", url.Values{"member": {f.member.ID}, "consent": {"yes"}})
 	if strings.Contains(assertion.body, "SAMLResponse") {
 		t.Fatal("departed Member received a SAML assertion")
 	}
-	reused, _ := f.loginPage("example-web", "openid")
+	reused, _ := f.loginPage(exampleClientID, "openid")
 	if strings.Contains(reused.body, `value="`+f.member.ID+`"`) {
 		t.Fatal("SSO reused departed Member")
 	}
@@ -111,9 +111,9 @@ func TestFeishuDepartureBlocksSharedOIDCAndSAML(t *testing.T) {
 	}
 	assertFeishuDeparture(t, f, false)
 	// Recovery does not revive a grant rejected/revoked while departed.
-	f.invalidRefresh("example-web", tokens["refresh_token"].(string))
+	f.invalidRefresh(exampleClientID, tokens["refresh_token"].(string))
 	var members int
-	if err := f.store.Database().QueryRow(t.Context(), "SELECT count(*) FROM members WHERE organization_id=$1", f.member.OrganizationID).Scan(&members); err != nil || members != 1 {
+	if err := f.store.Database().QueryRow(t.Context(), "SELECT count(*) FROM members WHERE organization_id=resource_uuid($1,'org')", f.member.OrganizationID).Scan(&members); err != nil || members != 1 {
 		t.Fatal("reconciliation provisioned duplicate identities", members, err)
 	}
 }
@@ -141,8 +141,8 @@ func TestFeishuMembershipUnknownAndSourceFailuresAreDistinct(t *testing.T) {
 			}
 			assertFeishuDeparture(t, f, false)
 			// Independent phone authentication retains its own eligibility.
-			page, verifier := f.loginPage("example-web", "openid")
-			f.status(f.exchange("example-web", f.complete(page, f.member.ID), verifier), 200)
+			page, verifier := f.loginPage(exampleClientID, "openid")
+			f.status(f.exchange(exampleClientID, f.complete(page, f.member.ID), verifier), 200)
 			if kind == "application revoked" {
 				providers, err := f.store.Providers(t.Context(), f.member.OrganizationID)
 				if err != nil || providers[0].AuthorizationStatus != "revoked" {
@@ -163,17 +163,17 @@ func TestFeishuMembershipStaleObservationsCannotOverridePolicy(t *testing.T) {
 				args := []any{id}
 				switch kind {
 				case "member":
-					query = "UPDATE members SET manual_block=true,eligibility_revision=eligibility_revision+1 WHERE organization_id=(SELECT organization_id FROM feishu_applications WHERE namespace=$1)"
+					query = "UPDATE members SET manual_block=true,eligibility_revision=eligibility_revision+1 WHERE organization_id=(SELECT organization_id FROM feishu_applications WHERE provider_id=$1)"
 				case "organization":
-					query = "UPDATE organizations SET status='disabled',lifecycle_revision=lifecycle_revision+1 WHERE id=(SELECT organization_id FROM feishu_applications WHERE namespace=$1)"
+					query = "UPDATE organizations SET status='disabled',lifecycle_revision=lifecycle_revision+1 WHERE id=(SELECT organization_id FROM feishu_applications WHERE provider_id=$1)"
 				case "provider":
-					query = "UPDATE feishu_applications SET revision=revision+1 WHERE namespace=$1"
+					query = "UPDATE feishu_applications SET revision=revision+1 WHERE provider_id=$1"
 				case "authorization":
-					query = "UPDATE feishu_applications SET authorization_revision=authorization_revision+1 WHERE namespace=$1"
+					query = "UPDATE feishu_applications SET authorization_revision=authorization_revision+1 WHERE provider_id=$1"
 				case "binding":
-					query = "UPDATE member_auth_factor_bindings SET status='revoked',revoked_at=clock_timestamp() WHERE provider_namespace=$1"
+					query = "UPDATE member_auth_factor_bindings SET status='revoked',revoked_at=clock_timestamp() WHERE provider_id=$1"
 				case "factor":
-					query = "UPDATE authentication_factors SET status='disabled' WHERE namespace=$1"
+					query = "UPDATE authentication_factors SET status='disabled' WHERE provider_id=$1"
 				case "other observation":
 					provider.membershipBefore = nil
 					provider.membershipDeparted.Store(false)
@@ -311,15 +311,15 @@ func TestFeishuDepartureDuringFinalIssuance(t *testing.T) {
 					return f.submit(page.body, "continue", url.Values{"member": {f.member.ID}, "consent": {"yes"}})
 				}
 			} else {
-				page, verifier := f.loginPage("example-web", "openid offline_access")
+				page, verifier := f.loginPage(exampleClientID, "openid offline_access")
 				code := f.complete(page, f.member.ID)
 				if protocol == "code" {
-					issue = func() reply { return f.exchange("example-web", code, verifier) }
+					issue = func() reply { return f.exchange(exampleClientID, code, verifier) }
 				} else {
-					response := f.exchange("example-web", code, verifier)
+					response := f.exchange(exampleClientID, code, verifier)
 					f.status(response, 200)
 					token := jsonObject(t, response)["refresh_token"].(string)
-					issue = func() reply { return f.refresh("example-web", token, "") }
+					issue = func() reply { return f.refresh(exampleClientID, token, "") }
 				}
 			}
 			tx, err := f.store.Database().Begin(t.Context())
@@ -426,14 +426,14 @@ func TestFeishuDepartureEvidenceRemainsIndependentAcrossApplications(t *testing.
 		t.Fatal(err)
 	}
 	assertFeishuDeparture(t, f, true)
-	if _, err := f.store.Database().Exec(t.Context(), "UPDATE feishu_applications SET enabled=false WHERE namespace=$1", first); err != nil {
+	if _, err := f.store.Database().Exec(t.Context(), "UPDATE feishu_applications SET enabled=false WHERE provider_id=$1", first); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.service.feishu.ReconcileMemberships(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	assertFeishuDeparture(t, f, true)
-	if _, err := f.store.Database().Exec(t.Context(), "UPDATE feishu_applications SET enabled=true WHERE namespace=$1", first); err != nil {
+	if _, err := f.store.Database().Exec(t.Context(), "UPDATE feishu_applications SET enabled=true WHERE provider_id=$1", first); err != nil {
 		t.Fatal(err)
 	}
 	departed["cli_first"], departed["cli_second"] = false, true
@@ -471,7 +471,7 @@ func TestFeishuMembershipRollbackKeepsEligibilityAndEvidenceTogether(t *testing.
 
 func TestFeishuDepartureWaitsForIssuanceCommit(t *testing.T) {
 	f, provider, _ := admittedFeishuFixture(t)
-	page, verifier := f.loginPage("example-web", "openid offline_access")
+	page, verifier := f.loginPage(exampleClientID, "openid offline_access")
 	code := f.complete(page, f.member.ID)
 	gate, err := f.store.Database().Acquire(t.Context())
 	if err != nil {
@@ -487,7 +487,7 @@ func TestFeishuDepartureWaitsForIssuanceCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	issuance := make(chan reply, 1)
-	go func() { issuance <- f.exchange("example-web", code, verifier) }()
+	go func() { issuance <- f.exchange(exampleClientID, code, verifier) }()
 	wait := func(query string) {
 		t.Helper()
 		deadline := time.Now().Add(10 * time.Second)
@@ -529,7 +529,7 @@ func TestFeishuDepartureWaitsForIssuanceCommit(t *testing.T) {
 
 func TestFeishuDepartureBeforeAuthorizationCodePersistence(t *testing.T) {
 	f, provider, _ := admittedFeishuFixture(t)
-	page, _ := f.loginPage("example-web", "openid offline_access")
+	page, _ := f.loginPage(exampleClientID, "openid offline_access")
 	confirmed := f.submit(page.body, "continue", url.Values{"member": {f.member.ID}, "consent": {"yes"}})
 	f.status(confirmed, 303)
 	provider.membershipDeparted.Store(true)

@@ -93,7 +93,7 @@ func (service *Service) dingTalkCallback(w http.ResponseWriter, r *http.Request)
 	event = service.loginEvent(r.Context(), request)
 	if attempt != nil {
 		event.OrganizationID = attempt.OrganizationID
-		event.ProviderID = attempt.Namespace
+		event.ProviderID = attempt.ProviderID
 	}
 	registered, err := service.loginPolicy(r.Context(), request)
 	if err != nil || request.Complete || request.Verification != nil || attempt == nil || attempt.Consumed || !attempt.ExpiresAt.After(service.now()) || !sameSecret(attempt.StateHash, config.SecretHash(state)) || registered.registration.SubjectKind != "member" || registered.registration.OrganizationID != "" && registered.registration.OrganizationID != attempt.OrganizationID {
@@ -160,7 +160,7 @@ func (service *Service) completeExternalLogin(w http.ResponseWriter, r *http.Req
 		}
 		absolute := verified.AuthenticatedAt.Add(maximumLifetime)
 		expires = minimum(service.now().Add(service.browserSSOLifetime), absolute)
-		if _, err := tx.Exec(r.Context(), "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at,account_member_id) VALUES($1,$2,$3,$4,$5,$6)", id, config.SecretHash(secret), session, expires, absolute, admitted.MemberID); err != nil {
+		if _, err := tx.Exec(r.Context(), "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at,account_member_id) VALUES($1,$2,$3,$4,$5,resource_uuid($6,'mbr'))", id, config.SecretHash(secret), session, expires, absolute, admitted.MemberID); err != nil {
 			return err
 		}
 		completed.DingTalk, completed.Feishu = nil, nil

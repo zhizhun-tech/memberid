@@ -82,7 +82,7 @@ func (s *storage) insertLoginEntry(ctx context.Context, request *authorizationRe
 		return err
 	}
 	result, err := s.service.store.Database().Exec(ctx, `INSERT INTO authentication_requests(id,client_id,data,expires_at)
-		SELECT $1,$2,$3,$4::timestamptz WHERE $4 > $5::timestamptz ON CONFLICT (id) DO NOTHING`,
+		SELECT $1,resource_uuid($2,'app'),$3,$4::timestamptz WHERE $4 > $5::timestamptz ON CONFLICT (id) DO NOTHING`,
 		request.ID, request.ClientID, data, request.entry.ExpiresAt, s.service.now())
 	if err != nil {
 		return err

@@ -115,7 +115,7 @@ func TestMemberTokenOrganization(t *testing.T) {
 	}
 	check(token(b, "openid"), b, "openid")
 	// A registration saved by the previous release can still contain its opt-in.
-	if _, err := f.store.Database().Exec(ctx, `UPDATE oidc_clients SET registration = registration || '{"allowOrganizationScope":true}' WHERE client_id=$1`, id); err != nil {
+	if _, err := f.store.Database().Exec(ctx, `UPDATE oidc_clients SET registration = registration || '{"allowOrganizationScope":true}' WHERE client_id=resource_uuid($1,'app')`, id); err != nil {
 		t.Fatal(err)
 	}
 	discovery := jsonObject(t, f.call(f.browser, "GET", "/.well-known/openid-configuration", nil, nil))

@@ -189,7 +189,7 @@ func (verifier *PhoneVerifier) VerifyAndApply(ctx context.Context, binding, id, 
 		if _, err := tx.Exec(ctx, "UPDATE phone_challenges SET consumed_at=$2 WHERE id=$1", id, now); err != nil {
 			return err
 		}
-		factor, err := ensureFactor(ctx, tx, "phone", "phone:e164", phone)
+		factor, err := ensureFactor(ctx, tx, "phone", "", phone)
 		if err != nil {
 			return err
 		}

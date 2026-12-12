@@ -94,10 +94,10 @@ func (service *ManagementService) ConfigureDingTalkApplication(ctx context.Conte
 	if !dingtalk.ValidCredentials(input.CorpID, input.ClientID, input.ClientSecret) {
 		return DingTalkApplication{}, ErrInvalid
 	}
-	if err := service.store.authorizeManagementRead(ctx, p, providerWriteRequirements(org, "dingtalk", current.Namespace, false)...); err != nil {
+	if err := service.store.authorizeManagementRead(ctx, p, providerWriteRequirements(org, "dingtalk", current.ProviderID, false)...); err != nil {
 		return DingTalkApplication{}, err
 	}
-	return service.dingTalk.configure(ctx, p, org, current.Namespace, ProviderInput{TenantID: input.CorpID, ClientID: input.ClientID, ClientSecret: input.ClientSecret, ExpectedRevision: input.ExpectedRevision}, false)
+	return service.dingTalk.configure(ctx, p, org, current.ProviderID, ProviderInput{TenantID: input.CorpID, ClientID: input.ClientID, ClientSecret: input.ClientSecret, ExpectedRevision: input.ExpectedRevision}, false)
 }
 
 func (service *ManagementService) BindFactor(ctx context.Context, p Principal, org, member, factor string) (Binding, error) {

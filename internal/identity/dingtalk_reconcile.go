@@ -27,9 +27,9 @@ func (directory *DingTalkDirectory) Reconcile(ctx context.Context, organizationI
 	return directory.ReconcileSource(ctx, organizationID, "")
 }
 
-func (directory *DingTalkDirectory) ReconcileSource(ctx context.Context, organizationID, namespace string) (DingTalkReconciliation, error) {
+func (directory *DingTalkDirectory) ReconcileSource(ctx context.Context, organizationID, providerID string) (DingTalkReconciliation, error) {
 	var result DingTalkReconciliation
-	app, err := directory.applications.SynchronizeSource(ctx, organizationID, namespace)
+	app, err := directory.applications.SynchronizeSource(ctx, organizationID, providerID)
 	if err != nil {
 		return result, err
 	}
@@ -37,7 +37,7 @@ func (directory *DingTalkDirectory) ReconcileSource(ctx context.Context, organiz
 	if !app.Enabled || app.AuthorizationStatus == "revoked" {
 		return result, nil
 	}
-	credentials, err := directory.applications.loadSource(ctx, organizationID, app.Namespace)
+	credentials, err := directory.applications.loadSource(ctx, organizationID, app.ProviderID)
 	if err != nil {
 		return result, err
 	}
@@ -46,9 +46,9 @@ func (directory *DingTalkDirectory) ReconcileSource(ctx context.Context, organiz
 	}
 	after := ""
 	for {
-		rows, err := directory.applications.store.pool.Query(ctx, `SELECT i.member_id FROM dingtalk_identities i
+		rows, err := directory.applications.store.pool.Query(ctx, `SELECT resource_id(i.member_id,'mbr') FROM dingtalk_identities i
  JOIN member_auth_factor_bindings b ON b.member_id=i.member_id AND b.factor_type='dingtalk' AND b.status='active'
- WHERE i.namespace=$1 AND i.member_id>$2 ORDER BY i.member_id LIMIT 100`, app.Namespace, after)
+ WHERE i.provider_id=$1 AND i.member_id>COALESCE(resource_uuid($2,'mbr'),'00000000-0000-0000-0000-000000000000'::uuid) ORDER BY i.member_id LIMIT 100`, app.ProviderID, after)
 		if err != nil {
 			return result, err
 		}
@@ -66,7 +66,7 @@ func (directory *DingTalkDirectory) ReconcileSource(ctx context.Context, organiz
 			case ctx.Err() != nil:
 				return result, ctx.Err()
 			case errors.Is(err, dingtalk.ErrAuthorizationDenied):
-				current, inspectErr := directory.applications.InspectSource(ctx, organizationID, app.Namespace)
+				current, inspectErr := directory.applications.InspectSource(ctx, organizationID, app.ProviderID)
 				if inspectErr != nil {
 					return result, inspectErr
 				}
@@ -100,7 +100,7 @@ func (directory *DingTalkDirectory) reconcileMember(ctx context.Context, app Din
 	if err != nil {
 		return false, err
 	}
-	if snapshot.applicationRevision != app.Revision || snapshot.authorizationRevision != app.AuthorizationRevision || snapshot.namespace != app.Namespace || snapshot.factorNamespace != app.Namespace || snapshot.bindingID == "" || snapshot.factorStatus != "active" || snapshot.unionID == "" || snapshot.employeeID == "" {
+	if snapshot.applicationRevision != app.Revision || snapshot.authorizationRevision != app.AuthorizationRevision || snapshot.providerID != app.ProviderID || snapshot.factorProviderID != app.ProviderID || snapshot.bindingID == "" || snapshot.factorStatus != "active" || snapshot.unionID == "" || snapshot.employeeID == "" {
 		return false, ErrConflict
 	}
 	check, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -126,12 +126,12 @@ func (directory *DingTalkDirectory) reconcileMember(ctx context.Context, app Din
 	err = pgx.BeginFunc(ctx, directory.applications.store.pool, func(tx pgx.Tx) error {
 		// Keep the admission lock order. Provider I/O has already completed.
 		for _, lock := range []struct{ query, id string }{
-			{"SELECT id FROM organizations WHERE id=$1 FOR UPDATE", app.OrganizationID},
-			{"SELECT namespace FROM dingtalk_applications WHERE namespace=$1 FOR UPDATE", app.Namespace},
-			{"SELECT member_id FROM dingtalk_identities WHERE member_id=$1 FOR UPDATE", memberID},
-			{"SELECT id FROM authentication_factors WHERE id=$1 FOR UPDATE", snapshot.factorID},
+			{"SELECT resource_id(id,'org') FROM organizations WHERE id=resource_uuid($1,'org') FOR UPDATE", app.OrganizationID},
+			{"SELECT provider_id FROM dingtalk_applications WHERE provider_id=$1 FOR UPDATE", app.ProviderID},
+			{"SELECT resource_id(member_id,'mbr') FROM dingtalk_identities WHERE member_id=resource_uuid($1,'mbr') FOR UPDATE", memberID},
+			{"SELECT resource_id(id,'af') FROM authentication_factors WHERE id=resource_uuid($1,'af') FOR UPDATE", snapshot.factorID},
 			{"SELECT id::text FROM member_auth_factor_bindings WHERE id=$1 FOR UPDATE", snapshot.bindingID},
-			{"SELECT id FROM members WHERE id=$1 FOR UPDATE", memberID},
+			{"SELECT resource_id(id,'mbr') FROM members WHERE id=resource_uuid($1,'mbr') FOR UPDATE", memberID},
 		} {
 			var id string
 			if err := tx.QueryRow(ctx, lock.query, lock.id).Scan(&id); err != nil {
@@ -146,7 +146,7 @@ func (directory *DingTalkDirectory) reconcileMember(ctx context.Context, app Din
 			return ErrConflict
 		}
 		if _, err := tx.Exec(ctx, `UPDATE members SET external_departure=$2,eligibility_revision=eligibility_revision+1,
- updated_at=CASE WHEN external_departure<>$2 THEN clock_timestamp() ELSE updated_at END WHERE id=$1`, memberID, departed); err != nil {
+ updated_at=CASE WHEN external_departure<>$2 THEN clock_timestamp() ELSE updated_at END WHERE id=$1`, keyOf[Member](memberID), departed); err != nil {
 			return err
 		}
 		if departed {
@@ -159,7 +159,7 @@ func (directory *DingTalkDirectory) reconcileMember(ctx context.Context, app Din
 				return err
 			}
 		}
-		_, err = tx.Exec(ctx, "UPDATE dingtalk_identities SET department_ids=COALESCE($2::jsonb,department_ids),verified_at=$3 WHERE member_id=$1", memberID, departments, observedAt)
+		_, err = tx.Exec(ctx, "UPDATE dingtalk_identities SET department_ids=COALESCE($2::jsonb,department_ids),verified_at=$3 WHERE member_id=$1", keyOf[Member](memberID), departments, observedAt)
 		return err
 	})
 	return departed, err

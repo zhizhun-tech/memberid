@@ -17,7 +17,7 @@ import (
 
 func TestResourceIndicatorsCodeAndRefresh(t *testing.T) {
 	f := newConfiguredFixture(t, true)
-	const clientID = "example-web"
+	const clientID = exampleClientID
 	const evidence = "member.evidence"
 	const business = "https://api.example.test"
 	org := f.server.URL + currentOrganizationPath

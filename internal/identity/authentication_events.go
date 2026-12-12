@@ -82,7 +82,7 @@ func (filter AuthenticationEventFilter) validate() (from, to time.Time, cursor e
 // OIDC and SAML identifiers can overlap. Use the current registration name
 // only when the event's own type or purpose identifies an OIDC client.
 const authenticationEventClientName = `COALESCE(NULLIF(e.data->>'clientName',''),(
- SELECT c.display_name FROM oidc_clients c WHERE c.client_id=e.client_id AND (
+ SELECT c.display_name FROM oidc_clients c WHERE c.client_id=resource_uuid(e.client_id,'app') AND (
    e.event_type LIKE 'oidc.%' OR e.event_type='grant.revoke' OR e.data->>'purpose'='accountLinking'
  )),'')`
 
@@ -193,7 +193,7 @@ func (service *ManagementService) AuthenticationEvents(ctx context.Context, prin
 	}
 	// Resolve current display names only for organizations in the authorized page.
 	// These names are presentation metadata, not historical event snapshots.
-	names, err := service.store.pool.Query(ctx, "SELECT id,name FROM organizations WHERE id=ANY($1)", organizationIDs)
+	names, err := service.store.pool.Query(ctx, "SELECT resource_id(id,'org'),name FROM organizations WHERE id IN (SELECT resource_uuid(x,'org') FROM unnest($1::text[]) x)", organizationIDs)
 	if err != nil {
 		return page, err
 	}

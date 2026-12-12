@@ -116,7 +116,7 @@ func TestManageOIDCApplicationWithoutRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	factor, err := f.store.EnsureFactor(ctx, "phone", "phone:e164", "+8619900000001")
+	factor, err := f.store.EnsureFactor(ctx, "phone", "", "+8619900000001")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +352,7 @@ func TestOIDCApplicationPolicyManagement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	factor, err := f.store.EnsureFactor(ctx, "phone", "phone:e164", "+8619900000001")
+	factor, err := f.store.EnsureFactor(ctx, "phone", "", "+8619900000001")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,7 +476,7 @@ func TestOIDCApplicationPolicyManagement(t *testing.T) {
 	consoleJSON(t, f, server, "PATCH", base+"/"+policy, csrf, `{"expectedRevision":5,"enabled":false,"evidenceScope":"","evidenceAudience":""}`, 400)
 	patch := fmt.Sprintf(`{"expectedRevision":1,"displayName":"Example","redirectUris":[%q],"evidenceScope":%q,"evidenceAudience":%q}`, callback, scope, audience)
 	consoleJSON(t, f, server, "PATCH", base+"/"+f.consoleID, csrf, patch, 403)
-	consoleJSON(t, f, server, "PATCH", base+"/registration", csrf, patch, 403)
+	consoleJSON(t, f, server, "PATCH", base+"/"+registrationClientID, csrf, patch, 403)
 	consoleJSON(t, f, server, "PATCH", base+"/"+policy, csrf, `{"expectedRevision":3,"enabled":false,"preauthorized":true}`, 400)
 	consoleJSON(t, f, server, "PATCH", base+"/"+f.consoleID, csrf, `{"expectedRevision":1,"displayName":"Console","redirectUris":["https://app.example.invalid/callback"],"preauthorized":false}`, 403)
 	// Organization administrators cannot configure installation-wide applications.

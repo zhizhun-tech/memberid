@@ -58,7 +58,7 @@ func (service *Service) accountSession(r *http.Request, database accountQueryer,
 	if len(secret) != 43 {
 		return session, identity.ErrIneligible
 	}
-	query := "SELECT id,verification,coalesce(account_member_id,'') FROM authentication_sessions WHERE secret_hash=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2"
+	query := "SELECT id,verification,coalesce(resource_id(account_member_id,'mbr'),'') FROM authentication_sessions WHERE secret_hash=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2"
 	if lock {
 		query += " FOR UPDATE"
 	}
@@ -326,7 +326,7 @@ func (service *Service) accountExternalCallback(w http.ResponseWriter, r *http.R
 		return
 	}
 	event = accountEvent(request, session)
-	event.ProviderID = request.Login.Namespace
+	event.ProviderID = request.Login.ProviderID
 	label := "DingTalk"
 	if kind == "feishu" {
 		if request.Feishu == nil || request.Feishu.OrganizationID != request.OrganizationID || request.Feishu.Verifier == "" {
@@ -446,7 +446,7 @@ func (service *Service) renderAccount(w http.ResponseWriter, r *http.Request, re
 					http.Error(w, "Account management temporarily unavailable", 503)
 					return
 				}
-				occupiedProviders[factor.Namespace] = true
+				occupiedProviders[factor.ProviderID] = true
 			}
 		}
 	}

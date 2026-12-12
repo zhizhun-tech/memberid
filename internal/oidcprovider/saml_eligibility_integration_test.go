@@ -48,10 +48,10 @@ func newSAMLIdentityFixture(t *testing.T) *samlIdentityFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, verifier := f.loginPage("example-web", "openid")
+	page, verifier := f.loginPage(exampleClientID, "openid")
 	page = f.submit(page.body, "password", url.Values{"username": {"saml-member"}, "password": {s.password}})
 	f.status(page, 200)
-	f.status(f.exchange("example-web", f.complete(page, f.member.ID), verifier), 200)
+	f.status(f.exchange(exampleClientID, f.complete(page, f.member.ID), verifier), 200)
 	var grantID string
 	if err := f.store.Database().QueryRow(t.Context(), "SELECT id FROM oidc_grants WHERE data->>'memberId'=$1", f.member.ID).Scan(&grantID); err != nil {
 		t.Fatal(err)
@@ -136,21 +136,21 @@ func (s *samlIdentityFixture) invalidate(kind, method string) {
 	query, args := "", []any{s.member.OrganizationID}
 	switch kind {
 	case "organization":
-		query = "UPDATE organizations SET status='disabled',lifecycle_revision=lifecycle_revision+1 WHERE id=$1"
+		query = "UPDATE organizations SET status='disabled',lifecycle_revision=lifecycle_revision+1 WHERE id=resource_uuid($1,'org')"
 	case "member":
-		query, args = "UPDATE members SET manual_block=true,eligibility_revision=eligibility_revision+1 WHERE id=$1", []any{s.member.ID}
+		query, args = "UPDATE members SET manual_block=true,eligibility_revision=eligibility_revision+1 WHERE id=resource_uuid($1,'mbr')", []any{s.member.ID}
 	case "departure":
-		query, args = "UPDATE members SET external_departure=true,eligibility_revision=eligibility_revision+1 WHERE id=$1", []any{s.member.ID}
+		query, args = "UPDATE members SET external_departure=true,eligibility_revision=eligibility_revision+1 WHERE id=resource_uuid($1,'mbr')", []any{s.member.ID}
 	case "factor":
-		query, args = "UPDATE authentication_factors SET status='disabled' WHERE id=$1", []any{s.factors[method]}
+		query, args = "UPDATE authentication_factors SET status='disabled' WHERE id=resource_uuid($1,'af')", []any{s.factors[method]}
 	case "binding":
-		query, args = "UPDATE member_auth_factor_bindings SET status='revoked',revoked_at=clock_timestamp() WHERE member_id=$1 AND authentication_factor_id=$2", []any{s.member.ID, s.factors[method]}
+		query, args = "UPDATE member_auth_factor_bindings SET status='revoked',revoked_at=clock_timestamp() WHERE member_id=resource_uuid($1,'mbr') AND authentication_factor_id=resource_uuid($2,'af')", []any{s.member.ID, s.factors[method]}
 	case "provider":
-		query = "UPDATE " + method + "_applications SET enabled=false,revision=revision+1 WHERE organization_id=$1"
+		query = "UPDATE " + method + "_applications SET enabled=false,revision=revision+1 WHERE organization_id=resource_uuid($1,'org')"
 	case "authorization":
-		query = "UPDATE " + method + "_applications SET authorization_status='revoked',authorization_revision=authorization_revision+1 WHERE organization_id=$1"
+		query = "UPDATE " + method + "_applications SET authorization_status='revoked',authorization_revision=authorization_revision+1 WHERE organization_id=resource_uuid($1,'org')"
 	case "credentials":
-		query = "UPDATE " + method + "_applications SET revision=revision+1 WHERE organization_id=$1"
+		query = "UPDATE " + method + "_applications SET revision=revision+1 WHERE organization_id=resource_uuid($1,'org')"
 	default:
 		s.t.Fatal("unknown invalidation")
 	}
@@ -206,8 +206,8 @@ func testSAMLSharedIdentityAndAuthenticationTime(t *testing.T, legacy bool) {
 			// Advance the issuance clock so an accidental authentication-time
 			// reset cannot pass just because requests completed in one second.
 			elapsed.Store(int64(2 * time.Minute))
-			oidcPage, verifier := s.loginPage("example-web", "openid email offline_access")
-			tokens := s.exchange("example-web", s.complete(oidcPage, s.member.ID), verifier)
+			oidcPage, verifier := s.loginPage(exampleClientID, "openid email offline_access")
+			tokens := s.exchange(exampleClientID, s.complete(oidcPage, s.member.ID), verifier)
 			s.status(tokens, 200)
 			claims := s.signedClaims(jsonObject(t, tokens)["id_token"].(string))
 			userinfo := jsonObject(t, s.userinfo(jsonObject(t, tokens)["access_token"].(string)))
@@ -218,7 +218,7 @@ func testSAMLSharedIdentityAndAuthenticationTime(t *testing.T, legacy bool) {
 				t.Fatal("OIDC changed the authenticated Member or original time")
 			}
 			elapsed.Store(int64(4 * time.Minute))
-			refreshed := s.refresh("example-web", jsonObject(t, tokens)["refresh_token"].(string), "")
+			refreshed := s.refresh(exampleClientID, jsonObject(t, tokens)["refresh_token"].(string), "")
 			s.status(refreshed, 200)
 			claims = s.signedClaims(jsonObject(t, refreshed)["id_token"].(string))
 			if int64(claims["auth_time"].(float64)) != auth.AuthnInstant.Unix() {
@@ -296,7 +296,7 @@ func TestSAMLCurrentEligibility(t *testing.T) {
 					t.Fatal("ineligible identity issued an assertion")
 				}
 				var consumed bool
-				if err := s.store.Database().QueryRow(t.Context(), "SELECT bool_or(consumed_at IS NOT NULL) FROM authentication_requests WHERE saml_service_provider_id=$1", s.sp.ID).Scan(&consumed); err != nil || consumed {
+				if err := s.store.Database().QueryRow(t.Context(), "SELECT bool_or(consumed_at IS NOT NULL) FROM authentication_requests WHERE saml_service_provider_id=resource_uuid($1,'app')", s.sp.ID).Scan(&consumed); err != nil || consumed {
 					t.Fatal("ineligible interaction committed", err)
 				}
 			})

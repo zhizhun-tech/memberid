@@ -52,7 +52,7 @@ func newProvisioningFixture(t *testing.T) provisioningFixture {
 
 func (f provisioningFixture) pick(t *testing.T) string {
 	t.Helper()
-	page, err := f.service.SearchDingTalkEmployees(t.Context(), f.actor, f.app.OrganizationID, f.app.Namespace, "Example", 0)
+	page, err := f.service.SearchDingTalkEmployees(t.Context(), f.actor, f.app.OrganizationID, f.app.ProviderID, "Example", 0)
 	if err != nil || len(page.Items) != 1 {
 		t.Fatal("search", err)
 	}
@@ -60,7 +60,7 @@ func (f provisioningFixture) pick(t *testing.T) string {
 }
 
 func (f provisioningFixture) provision(ctx context.Context, pick string) (string, error) {
-	result, err := f.service.ProvisionDingTalkEmployee(ctx, f.actor, f.app.OrganizationID, f.app.Namespace, pick)
+	result, err := f.service.ProvisionDingTalkEmployee(ctx, f.actor, f.app.OrganizationID, f.app.ProviderID, pick)
 	return result.MemberID, err
 }
 
@@ -163,7 +163,7 @@ func TestDirectoryProvisioningDenial(t *testing.T) {
 			switch stage {
 			case "search":
 				f.provider.search = denied
-				_, err = f.service.SearchDingTalkEmployees(ctx, f.actor, f.app.OrganizationID, f.app.Namespace, "Example", 0)
+				_, err = f.service.SearchDingTalkEmployees(ctx, f.actor, f.app.OrganizationID, f.app.ProviderID, "Example", 0)
 			default:
 				f.provider.verify = denied
 				if stage == "outage" {
@@ -173,7 +173,7 @@ func TestDirectoryProvisioningDenial(t *testing.T) {
 				if stage == "stale denial" {
 					want = ErrConflict
 					f.provider.verify = func() error {
-						if _, err := apps.SynchronizeSource(ctx, f.app.OrganizationID, f.app.Namespace); err != nil {
+						if _, err := apps.SynchronizeSource(ctx, f.app.OrganizationID, f.app.ProviderID); err != nil {
 							t.Fatal(err)
 						}
 						return dingtalk.ErrAuthorizationDenied
@@ -181,12 +181,12 @@ func TestDirectoryProvisioningDenial(t *testing.T) {
 				}
 				_, err = f.provision(ctx, pick)
 			}
-			current, readErr := apps.InspectSource(ctx, f.app.OrganizationID, f.app.Namespace)
+			current, readErr := apps.InspectSource(ctx, f.app.OrganizationID, f.app.ProviderID)
 			revoked := want == dingtalk.ErrAuthorizationDenied
 			if !errors.Is(err, want) || readErr != nil || (current.AuthorizationStatus == "revoked") != revoked {
 				t.Fatal("denial handling", err, current.AuthorizationStatus, readErr)
 			}
-			if _, err := apps.SynchronizeSource(ctx, f.app.OrganizationID, f.app.Namespace); err != nil {
+			if _, err := apps.SynchronizeSource(ctx, f.app.OrganizationID, f.app.ProviderID); err != nil {
 				t.Fatal(err)
 			}
 			f.provider.verify = func() error { return nil }
@@ -262,7 +262,7 @@ func TestDirectoryProvisioningGuardScopeAndExpiry(t *testing.T) {
 		t.Fatal("other source invalidated selection", err)
 	}
 	f.provider.verify = func() error {
-		_, err := store.pool.Exec(ctx, "UPDATE dingtalk_provisioning_guards SET expires_at=now()-interval '1 second' WHERE namespace=$1", f.app.Namespace)
+		_, err := store.pool.Exec(ctx, "UPDATE dingtalk_provisioning_guards SET expires_at=now()-interval '1 second' WHERE provider_id=$1", f.app.ProviderID)
 		return err
 	}
 	if _, err := f.provision(ctx, pick); !errors.Is(err, ErrConflict) {

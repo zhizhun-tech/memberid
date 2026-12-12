@@ -85,7 +85,7 @@ func TestSAMLRegistryAuthorityRevisionsAndPermanentSubjects(t *testing.T) {
 		t.Fatal("retired registration resurrected")
 	}
 	var retained string
-	if err := store.pool.QueryRow(t.Context(), "SELECT value FROM saml_name_ids WHERE service_provider_id=$1 AND member_id=$2", sp.ID, member.ID).Scan(&retained); err != nil || retained != name {
+	if err := store.pool.QueryRow(t.Context(), "SELECT value FROM saml_name_ids WHERE service_provider_id=resource_uuid($1,'app') AND member_id=resource_uuid($2,'mbr')", sp.ID, member.ID).Scan(&retained); err != nil || retained != name {
 		t.Fatal("retirement lost subject reservation", err)
 	}
 	events, err := store.ManagementEvents(t.Context(), org.ID, "", 0)

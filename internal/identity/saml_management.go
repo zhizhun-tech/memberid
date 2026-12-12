@@ -36,7 +36,7 @@ func (input SAMLServiceProviderInput) Registration(organizationID string) SAMLSe
 
 // Include current organization names only in the owning management directory.
 const selectManagedSAMLProvider = `SELECT data || jsonb_build_object('usernameOrganizations', (
-    SELECT jsonb_agg(jsonb_build_object('organizationId', o.id, 'name', o.name)
+    SELECT jsonb_agg(jsonb_build_object('organizationId', resource_id(o.id,'org'), 'name', o.name)
         ORDER BY o.id <> s.organization_id, o.name, o.id)
     FROM organizations o WHERE o.id IN (
         SELECT s.organization_id UNION ALL
@@ -50,7 +50,7 @@ func (store *Store) OrganizationSAMLServiceProvider(ctx context.Context, organiz
 	if !ValidID(organizationID, OrganizationKind) || !validSAMLServiceProviderID(id) {
 		return SAMLServiceProvider{}, ErrInvalid
 	}
-	return readSAMLProvider(store.pool.QueryRow(ctx, selectManagedSAMLProvider+" WHERE organization_id=$1 AND id=$2", organizationID, id))
+	return readSAMLProvider(store.pool.QueryRow(ctx, selectManagedSAMLProvider+" WHERE organization_id=resource_uuid($1,'org') AND id=resource_uuid($2,'app')", organizationID, id))
 }
 
 func (store *Store) OrganizationSAMLServiceProviders(ctx context.Context, organizationID, after string, limit int) (Page[SAMLServiceProvider], error) {
@@ -61,7 +61,7 @@ func (store *Store) OrganizationSAMLServiceProviders(ctx context.Context, organi
 	if _, err := store.Organization(ctx, organizationID); err != nil {
 		return page, err
 	}
-	rows, err := store.pool.Query(ctx, selectManagedSAMLProvider+" WHERE organization_id=$1 AND id>$2 ORDER BY id LIMIT $3", organizationID, after, limit+1)
+	rows, err := store.pool.Query(ctx, selectManagedSAMLProvider+" WHERE organization_id=resource_uuid($1,'org') AND id>COALESCE(resource_uuid($2,'app'),'00000000-0000-0000-0000-000000000000'::uuid) ORDER BY id LIMIT $3", organizationID, after, limit+1)
 	if err != nil {
 		return page, err
 	}

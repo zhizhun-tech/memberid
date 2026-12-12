@@ -35,9 +35,9 @@ type OIDCClient struct {
 	Preauthorized                    bool     `json:"preauthorized,omitempty"`
 }
 
-var clientID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+var legacyClientID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
-func validOIDCClientID(id string) bool { return clientID.MatchString(id) }
+func validOIDCClientID(id string) bool { return ValidID(id, ApplicationKind) }
 
 var evidenceScope = regexp.MustCompile(`^[a-z][a-z0-9.:_-]{0,127}$`)
 
@@ -58,7 +58,11 @@ func ValidateLegacyOIDCClients(clients []OIDCClient, allowLoopback bool) error {
 func validateClients(clients []OIDCClient, policy OIDCURLPolicy, registeredRedirects []string, legacy bool) error {
 	seen := map[string]bool{}
 	for _, client := range clients {
-		if !validOIDCClientID(client.ID) || seen[client.ID] || !client.ManagementCLI && !validOIDCSecretHash(client.SecretSHA256) {
+		validID := validOIDCClientID(client.ID)
+		if legacy {
+			validID = legacyClientID.MatchString(client.ID)
+		}
+		if !validID || seen[client.ID] || !client.ManagementCLI && !validOIDCSecretHash(client.SecretSHA256) {
 			return errors.New("invalid or repeated client identifier or credential verifier")
 		}
 		seen[client.ID] = true

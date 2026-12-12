@@ -43,7 +43,7 @@ func TestConsoleQueryProfile(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		backupFactor, err := f.store.EnsureFactor(t.Context(), "phone", "phone:e164", fmt.Sprintf("+861990000%04d", i+31))
+		backupFactor, err := f.store.EnsureFactor(t.Context(), "phone", "", fmt.Sprintf("+861990000%04d", i+31))
 		if err != nil {
 			t.Fatal(err)
 		}

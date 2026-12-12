@@ -80,7 +80,8 @@ func TestConsoleDingTalkDirectoryCheck(t *testing.T) {
 	consoleJSON(t, f, server, "POST", path(first), "", input, 403)
 	consoleJSON(t, f, server, "POST", path(first), csrf, `{"query":" "}`, 400)
 	consoleJSON(t, f, server, "POST", strings.Replace(path(first), org, f.otherMember.OrganizationID, 1), csrf, input, 403)
-	consoleJSON(t, f, server, "POST", path("unknown"), csrf, input, 404)
+	consoleJSON(t, f, server, "POST", path("unknown"), csrf, input, 400)
+	consoleJSON(t, f, server, "POST", path("018e9d2c-5431-77b0-8787-672da18bc650"), csrf, input, 404)
 
 	verified := dingtalk.Observation{Status: "verified", CheckedAt: time.Now().UTC()}
 	denied := dingtalk.Observation{Status: "denied", CheckedAt: time.Now().UTC()}

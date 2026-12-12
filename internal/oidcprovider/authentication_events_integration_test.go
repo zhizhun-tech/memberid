@@ -57,7 +57,7 @@ func TestSMSLoginEventCorrelationAndUnknownIdentity(t *testing.T) {
 			}
 
 			recorder := enableAuthenticationEvents(t, f)
-			page, _ := f.loginPage("example-web", "openid")
+			page, _ := f.loginPage(exampleClientID, "openid")
 			expectedOrganization := ""
 			if restricted {
 				expectedOrganization = f.member.OrganizationID
@@ -73,7 +73,7 @@ func TestSMSLoginEventCorrelationAndUnknownIdentity(t *testing.T) {
 				t.Fatal("invalid correlation", events)
 			}
 			for _, event := range events {
-				if event.MemberID != "" || event.FactorID != "" || event.Actor.Kind != "" || event.OrganizationID != expectedOrganization || event.ClientID != "example-web" || event.Purpose != "login" {
+				if event.MemberID != "" || event.FactorID != "" || event.Actor.Kind != "" || event.OrganizationID != expectedOrganization || event.ClientID != exampleClientID || event.Purpose != "login" {
 					t.Fatal("inferred identity", event)
 				}
 			}
@@ -98,11 +98,11 @@ func TestSMSAccountEventUsesValidatedMember(t *testing.T) {
 func TestOIDCApplicationNameOnLoginConsentAndEvents(t *testing.T) {
 	f := newFixture(t)
 	const name = "Member portal <demo>"
-	if _, err := f.store.Database().Exec(t.Context(), "UPDATE oidc_clients SET display_name=$2 WHERE client_id=$1", "example-web", name); err != nil {
+	if _, err := f.store.Database().Exec(t.Context(), "UPDATE oidc_clients SET display_name=$2 WHERE client_id=resource_uuid($1,'app')", exampleClientID, name); err != nil {
 		t.Fatal(err)
 	}
 	recorder := enableAuthenticationEvents(t, f)
-	page, verifier := f.loginPage("example-web", "openid profile")
+	page, verifier := f.loginPage(exampleClientID, "openid profile")
 	assertName := func(body string) {
 		t.Helper()
 		if !strings.Contains(body, "Sign in to <strong>Member portal &lt;demo&gt;</strong>") {
@@ -113,11 +113,11 @@ func TestOIDCApplicationNameOnLoginConsentAndEvents(t *testing.T) {
 	page = f.verifyPhone(page)
 	assertName(page.body)
 	code := f.complete(page, f.member.ID)
-	f.status(f.exchange("example-web", code, verifier), 200)
+	f.status(f.exchange(exampleClientID, code, verifier), 200)
 	recorder.Close(time.Second)
 	seen := map[string]bool{}
 	for _, event := range authenticationEvents(t, f) {
-		if event.ClientID != "example-web" || event.ClientName != name {
+		if event.ClientID != exampleClientID || event.ClientName != name {
 			t.Fatalf("incorrect application context on %s", event.Type)
 		}
 		seen[event.Type] = true

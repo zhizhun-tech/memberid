@@ -51,17 +51,17 @@ func TestPhoneLoginSendQuotas(t *testing.T) {
 				limits.Installation = 1
 			}
 			setPhoneLimits(t, f, limits)
-			page, _ := f.loginPage("example-web", "openid")
+			page, _ := f.loginPage(exampleClientID, "openid")
 			f.status(f.submit(page.body, "send", url.Values{"phone": {"19900000001"}}), 200)
 			page = f.submit(page.body, "cancel", nil)
 			f.status(page, 200)
 			if dimension != "transaction" {
-				client := "second-web"
+				client := secondClientID
 				if dimension != "browser" {
 					f.browser = browserClient()
 				}
 				if dimension == "client" {
-					client = "example-web"
+					client = exampleClientID
 				}
 				page, _ = f.loginPage(client, "openid")
 			}
@@ -82,7 +82,7 @@ func TestPhoneAccountAndLoginShareSendQuota(t *testing.T) {
 			f, account := phoneAccountFixture(t)
 			setPhoneLimits(t, f, identity.PhoneSendLimits{Browser: 1})
 			// Force an interactive login while retaining the same browser and account session.
-			authorization, _ := f.authorization("example-web", "openid", url.Values{"prompt": {"login"}})
+			authorization, _ := f.authorization(exampleClientID, "openid", url.Values{"prompt": {"login"}})
 			f.status(authorization, 302)
 			login := f.call(f.browser, "GET", authorization.header.Get("Location"), nil, nil)
 			f.status(login, 200)

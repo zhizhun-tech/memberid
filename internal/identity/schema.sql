@@ -15,7 +15,7 @@ CREATE TABLE database_upgrades (
 CREATE TABLE organizations (
     allow_self_service_username boolean NOT NULL DEFAULT false,
     oidc_external_allowed boolean NOT NULL DEFAULT true,
-    id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^org_[0-9bcdfghjkmnpqrstvwxz]{27}$'),
+    id uuid PRIMARY KEY CHECK (uuid_extract_version(id) IS NOT DISTINCT FROM 7),
     name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 128),
     status text NOT NULL DEFAULT 'enabled' CHECK (status IN ('enabled', 'disabled')),
     lifecycle_revision bigint NOT NULL DEFAULT 0 CHECK (lifecycle_revision >= 0),
@@ -27,12 +27,12 @@ CREATE TABLE organization_login_slugs (
     slug text COLLATE "C" PRIMARY KEY CHECK (
         char_length(slug) BETWEEN 1 AND 63 AND slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'
     ),
-    organization_id text COLLATE "C" NOT NULL UNIQUE REFERENCES organizations(id) ON DELETE RESTRICT
+    organization_id uuid NOT NULL UNIQUE REFERENCES organizations(id) ON DELETE RESTRICT
 );
 
 CREATE TABLE members (
-    id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^mbr_[0-9bcdfghjkmnpqrstvwxz]{27}$'),
-    organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
+    id uuid PRIMARY KEY CHECK (uuid_extract_version(id) IS NOT DISTINCT FROM 7),
+    organization_id uuid NOT NULL REFERENCES organizations(id),
     display_name text NOT NULL CHECK (char_length(display_name) BETWEEN 1 AND 128),
     manual_block boolean NOT NULL DEFAULT false,
     external_departure boolean NOT NULL DEFAULT false,
@@ -44,8 +44,8 @@ CREATE TABLE members (
 CREATE INDEX member_directory ON members (organization_id, created_at, id);
 
 CREATE TABLE member_emails (
-    member_id text COLLATE "C" PRIMARY KEY,
-    organization_id text COLLATE "C" NOT NULL,
+    member_id uuid PRIMARY KEY,
+    organization_id uuid NOT NULL,
     address text COLLATE "C" NOT NULL CHECK (octet_length(address) <= 254),
     revision bigint NOT NULL CHECK (revision > 0),
     updated_by text NOT NULL,
@@ -54,39 +54,45 @@ CREATE TABLE member_emails (
 );
 CREATE UNIQUE INDEX member_email_organization_address ON member_emails (organization_id, lower(address)) WHERE address <> '';
 
+-- The registry outlives provider credentials and active configuration.
+CREATE TABLE authentication_providers (
+    id uuid PRIMARY KEY CHECK (uuid_extract_version(id) IS NOT DISTINCT FROM 7),
+    organization_id uuid NOT NULL,
+    type text NOT NULL CHECK (type IN ('dingtalk','feishu')),
+    deleted_at timestamptz,
+    UNIQUE (id,type),
+    UNIQUE (id,type,organization_id)
+);
+
 CREATE TABLE authentication_factors (
-    id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^af_[0-9bcdfghjkmnpqrstvwxz]{27}$'),
+    id uuid PRIMARY KEY,
     type text NOT NULL CHECK (type IN ('phone', 'dingtalk', 'feishu', 'password')),
-    namespace text NOT NULL CHECK (char_length(namespace) BETWEEN 1 AND 512),
+    organization_id uuid,
+    provider_id uuid,
     subject text NOT NULL CHECK (char_length(subject) BETWEEN 1 AND 512),
     status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-    UNIQUE (type, namespace, subject),
-    UNIQUE (id, type),
-    UNIQUE (id, type, namespace)
+    UNIQUE (id, type)
 );
 
 CREATE TABLE member_auth_factor_bindings (
     source_deleted boolean NOT NULL DEFAULT false CONSTRAINT binding_deleted_source_check CHECK (NOT source_deleted OR (factor_type IN ('dingtalk','feishu') AND status='revoked')),
-    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    member_id text COLLATE "C" NOT NULL,
-    organization_id text COLLATE "C" NOT NULL,
-    authentication_factor_id text COLLATE "C" NOT NULL,
+    id uuid PRIMARY KEY DEFAULT uuidv7(),
+    member_id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    authentication_factor_id uuid NOT NULL,
     factor_type text NOT NULL,
-    provider_namespace text,
+    provider_id uuid,
     status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked')),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     revoked_at timestamptz,
     FOREIGN KEY (member_id, organization_id) REFERENCES members(id, organization_id),
     FOREIGN KEY (authentication_factor_id, factor_type) REFERENCES authentication_factors(id, type),
-    FOREIGN KEY (authentication_factor_id, factor_type, provider_namespace) REFERENCES authentication_factors(id, type, namespace) ON UPDATE CASCADE,
     UNIQUE (organization_id, authentication_factor_id),
-    CHECK ((factor_type = 'feishu') = (provider_namespace IS NOT NULL)),
-    CHECK ((status = 'active' AND revoked_at IS NULL) OR (status = 'revoked' AND revoked_at IS NOT NULL))
+    CONSTRAINT binding_revocation_check CHECK ((status = 'active' AND revoked_at IS NULL) OR (status = 'revoked' AND revoked_at IS NOT NULL))
 );
 CREATE UNIQUE INDEX member_single_factor_type ON member_auth_factor_bindings (member_id, factor_type) WHERE factor_type <> 'feishu' AND NOT source_deleted;
-CREATE UNIQUE INDEX member_feishu_source ON member_auth_factor_bindings (member_id, provider_namespace) WHERE factor_type = 'feishu';
 
 CREATE TABLE feishu_memberships (
     binding_id uuid PRIMARY KEY REFERENCES member_auth_factor_bindings(id),
@@ -98,7 +104,7 @@ CREATE TABLE feishu_memberships (
 CREATE INDEX feishu_memberships_due ON feishu_memberships (attempted_at, binding_id);
 
 CREATE TABLE password_credentials (
-    authentication_factor_id text COLLATE "C" PRIMARY KEY REFERENCES authentication_factors(id),
+    authentication_factor_id uuid PRIMARY KEY REFERENCES authentication_factors(id),
     salt bytea NOT NULL CHECK (octet_length(salt) = 16),
     digest bytea NOT NULL CHECK (octet_length(digest) = 32),
     iterations integer NOT NULL CHECK (iterations BETWEEN 600000 AND 2000000)
@@ -129,9 +135,9 @@ CREATE INDEX phone_challenge_send_window ON phone_challenges (created_at);
 CREATE INDEX phone_challenge_rate_limit ON phone_challenges (phone_number, created_at);
 
 CREATE TABLE saml_service_providers (
-    id text COLLATE "C" PRIMARY KEY,
+    id uuid PRIMARY KEY CHECK (uuid_extract_version(id) IS NOT DISTINCT FROM 7),
     entity_id text COLLATE "C" NOT NULL UNIQUE,
-    organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
+    organization_id uuid NOT NULL REFERENCES organizations(id),
     revision bigint NOT NULL CHECK (revision > 0),
     data jsonb NOT NULL,
     retired_at timestamptz,
@@ -144,19 +150,19 @@ CREATE TABLE saml_service_providers (
     )
 );
 CREATE TABLE saml_organization_approvals (
-    service_provider_id text COLLATE "C" NOT NULL REFERENCES saml_service_providers(id),
-    organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
+    service_provider_id uuid NOT NULL REFERENCES saml_service_providers(id),
+    organization_id uuid NOT NULL REFERENCES organizations(id),
     PRIMARY KEY (service_provider_id, organization_id)
 );
 CREATE TABLE saml_application_enablements (
-    service_provider_id text COLLATE "C" NOT NULL REFERENCES saml_service_providers(id),
-    organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
+    service_provider_id uuid NOT NULL REFERENCES saml_service_providers(id),
+    organization_id uuid NOT NULL REFERENCES organizations(id),
     activation_id uuid NOT NULL DEFAULT gen_random_uuid(),
     PRIMARY KEY (service_provider_id, organization_id)
 );
 CREATE TABLE saml_name_ids (
-    service_provider_id text COLLATE "C" NOT NULL REFERENCES saml_service_providers(id) ON UPDATE CASCADE,
-    member_id text COLLATE "C" NOT NULL REFERENCES members(id),
+    service_provider_id uuid NOT NULL REFERENCES saml_service_providers(id) ON UPDATE CASCADE,
+    member_id uuid NOT NULL REFERENCES members(id),
     value text COLLATE "C" NOT NULL CHECK (char_length(value) BETWEEN 1 AND 256),
     source text NOT NULL DEFAULT 'generated' CHECK (source IN ('generated', 'legacy')),
     created_by text NOT NULL DEFAULT 'protocol',
@@ -171,14 +177,14 @@ CREATE TABLE authentication_sessions (
     expires_at timestamptz NOT NULL,
     absolute_expires_at timestamptz NOT NULL,
     revoked_at timestamptz,
-    account_member_id text COLLATE "C" REFERENCES members(id) ON DELETE SET NULL
+    account_member_id uuid REFERENCES members(id) ON DELETE SET NULL
 );
 CREATE TABLE authentication_requests (
     id text COLLATE "C" PRIMARY KEY,
     protocol text NOT NULL DEFAULT 'oidc' CHECK (protocol IN ('oidc','saml')),
-    saml_service_provider_id text COLLATE "C" REFERENCES saml_service_providers(id) ON UPDATE CASCADE,
+    saml_service_provider_id uuid REFERENCES saml_service_providers(id) ON UPDATE CASCADE,
     saml_request_id text COLLATE "C",
-    client_id text NOT NULL,
+    client_id uuid CHECK (client_id IS NULL OR uuid_extract_version(client_id) IS NOT DISTINCT FROM 7),
     data jsonb NOT NULL,
     code_hash text UNIQUE,
     revision bigint NOT NULL DEFAULT 1,
@@ -189,8 +195,8 @@ CREATE TABLE authentication_requests (
     CHECK (protocol='oidc' OR code_hash IS NULL)
 );
 CREATE TABLE oauth_api_resources (
-    id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^api_[0-9bcdfghjkmnpqrstvwxz]{27}$'),
-    owner_organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
+    id uuid PRIMARY KEY CHECK (uuid_extract_version(id) IS NOT DISTINCT FROM 7),
+    owner_organization_id uuid NOT NULL REFERENCES organizations(id),
     resource_uri text COLLATE "C" NOT NULL UNIQUE CHECK (octet_length(resource_uri) BETWEEN 1 AND 2048),
     display_name text NOT NULL CHECK (char_length(display_name) BETWEEN 1 AND 128),
     scopes jsonb NOT NULL CHECK (jsonb_typeof(scopes) = 'array' AND jsonb_array_length(scopes) BETWEEN 1 AND 64),
@@ -206,17 +212,17 @@ CREATE TABLE oauth_evidence_audiences (
 CREATE TABLE oidc_clients (
     owner_blocked boolean NOT NULL DEFAULT false,
     owner_activation_id uuid,
-    client_id text COLLATE "C" PRIMARY KEY CHECK (client_id ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'),
+    client_id uuid PRIMARY KEY CHECK (uuid_extract_version(client_id) IS NOT DISTINCT FROM 7),
     display_name text NOT NULL CHECK (char_length(display_name) BETWEEN 1 AND 128),
     enabled boolean NOT NULL,
     system boolean NOT NULL,
     revision bigint NOT NULL CHECK (revision > 0),
     registration jsonb NOT NULL,
-    owner_organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
+    owner_organization_id uuid NOT NULL REFERENCES organizations(id),
     published boolean NOT NULL DEFAULT false,
     CONSTRAINT oidc_clients_member_owner_check CHECK (
         system OR registration->>'subjectKind' <> 'member'
-        OR (registration->>'organizationId') IS NOT DISTINCT FROM owner_organization_id
+        OR (registration->>'organizationId') IS NOT DISTINCT FROM resource_id(owner_organization_id,'org')
     ),
     CONSTRAINT oidc_clients_organization_scope_check CHECK (
         NOT registration ? 'allowOrganizationScope'
@@ -224,13 +230,13 @@ CREATE TABLE oidc_clients (
         OR registration @> '{"allowOrganizationScope": true, "subjectKind": "member"}'
     ),
     CHECK (NOT system OR enabled),
-    CHECK ((registration->>'client_id') IS NOT DISTINCT FROM client_id)
+    CONSTRAINT oidc_registration_id CHECK ((registration->>'client_id') IS NOT DISTINCT FROM resource_id(client_id,'app'))
 );
 
 CREATE TABLE oauth_api_decisions (
-    resource_id text COLLATE "C" NOT NULL REFERENCES oauth_api_resources(id),
-    client_id text COLLATE "C" NOT NULL REFERENCES oidc_clients(client_id),
-    organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
+    resource_id uuid NOT NULL REFERENCES oauth_api_resources(id),
+    client_id uuid NOT NULL REFERENCES oidc_clients(client_id),
+    organization_id uuid NOT NULL REFERENCES organizations(id),
     authority text NOT NULL CHECK (authority IN ('resource', 'client', 'consumer')),
     revision uuid NOT NULL DEFAULT gen_random_uuid(),
     reviewed text NOT NULL,
@@ -240,9 +246,9 @@ CREATE TABLE oauth_api_decisions (
 );
 
 CREATE TABLE management_application_identities (
-    id text COLLATE "C" PRIMARY KEY CHECK (id ~ '^aid_[0-9bcdfghjkmnpqrstvwxz]{27}$'),
-    organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
-    client_id text COLLATE "C" NOT NULL REFERENCES oidc_clients(client_id),
+    id uuid PRIMARY KEY CHECK (uuid_extract_version(id) IS NOT DISTINCT FROM 7),
+    organization_id uuid NOT NULL REFERENCES organizations(id),
+    client_id uuid NOT NULL REFERENCES oidc_clients(client_id),
     assigned boolean NOT NULL,
     revision bigint NOT NULL CHECK (revision > 0),
     directory_provisioning boolean NOT NULL DEFAULT false,
@@ -251,7 +257,7 @@ CREATE TABLE management_application_identities (
 
 CREATE TABLE management_application_tokens (
     id uuid PRIMARY KEY,
-    identity_id text COLLATE "C" NOT NULL REFERENCES management_application_identities(id),
+    identity_id uuid NOT NULL REFERENCES management_application_identities(id),
     identity_revision bigint NOT NULL,
     expires_at timestamptz NOT NULL
 );
@@ -259,31 +265,18 @@ CREATE INDEX management_application_tokens_expiry ON management_application_toke
 
 CREATE TABLE oidc_application_enablements (
     allow_sign_in boolean,
-    client_id text COLLATE "C" NOT NULL REFERENCES oidc_clients(client_id),
-    organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
+    client_id uuid NOT NULL REFERENCES oidc_clients(client_id),
+    organization_id uuid NOT NULL REFERENCES organizations(id),
     activation_id uuid NOT NULL DEFAULT gen_random_uuid(),
     PRIMARY KEY (client_id, organization_id)
 );
 
-CREATE VIEW oidc_organization_application_policies AS
-SELECT c.client_id, c.owner_organization_id AS organization_id,
-       CASE WHEN c.owner_blocked THEN 'block' ELSE 'inherit' END AS policy,
-       NOT c.owner_blocked AS allowed, c.owner_activation_id AS activation_id
-FROM oidc_clients c WHERE NOT c.system AND c.registration->>'subjectKind' = 'member'
-UNION ALL
-SELECT e.client_id, e.organization_id,
-       CASE e.allow_sign_in WHEN true THEN 'allow' WHEN false THEN 'block' ELSE 'inherit' END,
-       coalesce(e.allow_sign_in, o.oidc_external_allowed), e.activation_id
-FROM oidc_application_enablements e
-JOIN oidc_clients c ON c.client_id=e.client_id AND c.published
-JOIN organizations o ON o.id=e.organization_id;
-
 CREATE TABLE application_ids (
-    id text COLLATE "C" PRIMARY KEY
+    id uuid PRIMARY KEY CHECK (uuid_extract_version(id) IS NOT DISTINCT FROM 7)
 );
 CREATE FUNCTION reserve_application_id() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    INSERT INTO application_ids(id) VALUES (to_jsonb(NEW)->>TG_ARGV[0]);
+    INSERT INTO application_ids(id) VALUES ((to_jsonb(NEW)->>TG_ARGV[0])::uuid);
     RETURN NEW;
 END;
 $$;
@@ -294,7 +287,7 @@ CREATE TRIGGER saml_reserve_application_id AFTER INSERT ON saml_service_provider
 
 CREATE TABLE oidc_logout_sessions (
     session_id text COLLATE "C" NOT NULL REFERENCES authentication_sessions(id) ON DELETE CASCADE,
-    client_id text COLLATE "C" NOT NULL REFERENCES oidc_clients(client_id),
+    client_id uuid NOT NULL REFERENCES oidc_clients(client_id),
     subject text COLLATE "C" NOT NULL,
     destination_hash text NOT NULL,
     sid uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
@@ -308,7 +301,7 @@ CREATE INDEX oidc_logout_due ON oidc_logout_sessions(next_attempt_at) WHERE next
 
 CREATE TABLE oidc_grants (
     id text COLLATE "C" PRIMARY KEY,
-    client_id text NOT NULL,
+    client_id uuid NOT NULL CHECK (uuid_extract_version(client_id) IS NOT DISTINCT FROM 7),
     session_id text COLLATE "C" NOT NULL REFERENCES authentication_sessions(id) ON DELETE CASCADE,
     data jsonb NOT NULL,
     expires_at timestamptz NOT NULL,
@@ -342,10 +335,10 @@ CREATE TABLE oidc_refresh_tokens (
 CREATE INDEX oidc_refresh_family ON oidc_refresh_tokens(grant_id);
 
 CREATE TABLE organization_enrollments (
-    organization_id text COLLATE "C" PRIMARY KEY REFERENCES organizations(id),
-    member_id text COLLATE "C" NOT NULL,
+    organization_id uuid PRIMARY KEY REFERENCES organizations(id),
+    member_id uuid NOT NULL,
     binding_id uuid NOT NULL UNIQUE REFERENCES member_auth_factor_bindings(id),
-    authentication_factor_id text COLLATE "C" NOT NULL REFERENCES authentication_factors(id),
+    authentication_factor_id uuid NOT NULL REFERENCES authentication_factors(id),
     request_hash bytea NOT NULL CHECK (octet_length(request_hash) = 32),
     created_at timestamptz NOT NULL,
     idempotency_key uuid UNIQUE,
@@ -354,8 +347,8 @@ CREATE TABLE organization_enrollments (
 
 CREATE TABLE dingtalk_applications (
     auto_create_members boolean NOT NULL DEFAULT false,
-    organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
-    namespace text COLLATE "C" PRIMARY KEY,
+    organization_id uuid NOT NULL REFERENCES organizations(id),
+    provider_id uuid PRIMARY KEY,
     display_name text NOT NULL DEFAULT 'DingTalk' CHECK (char_length(display_name) BETWEEN 1 AND 128),
     enabled boolean NOT NULL DEFAULT true,
     corp_id text NOT NULL,
@@ -369,24 +362,24 @@ CREATE TABLE dingtalk_applications (
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     last_revocation_revision bigint NOT NULL DEFAULT 0 CHECK (last_revocation_revision >= 0),
-    UNIQUE (organization_id,namespace)
+    UNIQUE (organization_id,provider_id)
 );
-CREATE INDEX dingtalk_applications_organization ON dingtalk_applications (organization_id, namespace);
+CREATE INDEX dingtalk_applications_organization ON dingtalk_applications (organization_id, provider_id);
 
 CREATE TABLE dingtalk_provisioning_guards (
-    namespace text COLLATE "C" NOT NULL REFERENCES dingtalk_applications(namespace) ON DELETE CASCADE,
+    provider_id uuid NOT NULL REFERENCES dingtalk_applications(provider_id) ON DELETE CASCADE,
     external_member_id text COLLATE "C" NOT NULL,
     departure_revision bigint NOT NULL DEFAULT 0 CHECK (departure_revision >= 0),
     verification_id uuid NOT NULL DEFAULT gen_random_uuid(),
     expires_at timestamptz NOT NULL,
-    PRIMARY KEY (namespace,external_member_id)
+    PRIMARY KEY (provider_id,external_member_id)
 );
 CREATE INDEX dingtalk_provisioning_expiry ON dingtalk_provisioning_guards (expires_at);
 
 CREATE TABLE dingtalk_identities (
-    member_id text COLLATE "C" PRIMARY KEY,
-    organization_id text COLLATE "C" NOT NULL,
-    namespace text COLLATE "C" NOT NULL,
+    member_id uuid PRIMARY KEY,
+    organization_id uuid NOT NULL,
+    provider_id uuid NOT NULL,
     union_id text COLLATE "C" NOT NULL,
     external_member_id text COLLATE "C" NOT NULL,
     department_ids jsonb CHECK (department_ids IS NULL OR jsonb_typeof(department_ids)='array'),
@@ -394,24 +387,24 @@ CREATE TABLE dingtalk_identities (
     last_event_time bigint NOT NULL DEFAULT 0 CHECK (last_event_time >= 0),
     last_event_departure boolean NOT NULL DEFAULT false,
     FOREIGN KEY (member_id,organization_id) REFERENCES members(id,organization_id),
-    FOREIGN KEY (organization_id,namespace) REFERENCES dingtalk_applications(organization_id,namespace),
-    UNIQUE (namespace,union_id),
-    UNIQUE (namespace,external_member_id)
+    FOREIGN KEY (organization_id,provider_id) REFERENCES dingtalk_applications(organization_id,provider_id),
+    UNIQUE (provider_id,union_id),
+    UNIQUE (provider_id,external_member_id)
 );
 CREATE UNIQUE INDEX oidc_dingtalk_state ON authentication_requests ((data->'dingtalk'->>'stateHash')) WHERE data->'dingtalk' IS NOT NULL;
 
 CREATE TABLE dingtalk_events (
-    namespace text COLLATE "C" NOT NULL REFERENCES dingtalk_applications(namespace),
+    provider_id uuid NOT NULL REFERENCES dingtalk_applications(provider_id),
     event_id text COLLATE "C" NOT NULL,
     event_hash bytea NOT NULL CHECK (octet_length(event_hash) = 32),
     received_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-    PRIMARY KEY (namespace,event_id)
+    PRIMARY KEY (provider_id,event_id)
 );
 
 CREATE TABLE feishu_applications (
     auto_create_members boolean NOT NULL DEFAULT false,
-    organization_id text COLLATE "C" NOT NULL REFERENCES organizations(id),
-    namespace text COLLATE "C" PRIMARY KEY,
+    organization_id uuid NOT NULL REFERENCES organizations(id),
+    provider_id uuid PRIMARY KEY,
     display_name text NOT NULL CHECK (char_length(display_name) BETWEEN 1 AND 128),
     enabled boolean NOT NULL,
     tenant_key text NOT NULL,
@@ -423,7 +416,7 @@ CREATE TABLE feishu_applications (
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
-CREATE INDEX feishu_applications_organization ON feishu_applications (organization_id, namespace);
+CREATE INDEX feishu_applications_organization ON feishu_applications (organization_id, provider_id);
 CREATE UNIQUE INDEX oidc_feishu_state ON authentication_requests ((data->'feishu'->>'stateHash')) WHERE data->'feishu' IS NOT NULL;
 
 CREATE TABLE account_link_requests (
@@ -441,8 +434,8 @@ CREATE TABLE member_updates (
     original_organization_id text,
     original_member_id text,
     id uuid PRIMARY KEY,
-    organization_id text COLLATE "C" NOT NULL,
-    member_id text COLLATE "C" NOT NULL,
+    organization_id uuid NOT NULL,
+    member_id uuid NOT NULL,
     request_hash bytea NOT NULL CHECK (octet_length(request_hash) = 32),
     response jsonb NOT NULL,
     created_at timestamptz NOT NULL,
@@ -450,19 +443,19 @@ CREATE TABLE member_updates (
 );
 
 CREATE TABLE administrators (
-    organization_id text COLLATE "C" NOT NULL,
-    member_id text COLLATE "C" PRIMARY KEY,
+    organization_id uuid NOT NULL,
+    member_id uuid PRIMARY KEY,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     FOREIGN KEY (member_id, organization_id) REFERENCES members(id, organization_id)
 );
 
 -- Operator-approved targets, not authentication evidence or administrator grants.
 CREATE TABLE system_dingtalk_admissions (
-    member_id text COLLATE "C" PRIMARY KEY REFERENCES members(id),
-    namespace text COLLATE "C" NOT NULL,
+    member_id uuid PRIMARY KEY REFERENCES members(id),
+    provider_id uuid NOT NULL,
     union_id text NOT NULL,
     expires_at timestamptz NOT NULL,
-    UNIQUE(namespace, union_id)
+    UNIQUE(provider_id, union_id)
 );
 
 CREATE TABLE management_events (
@@ -485,14 +478,14 @@ CREATE TABLE console_logins (
     verifier text NOT NULL,
     nonce text NOT NULL,
     return_to text NOT NULL,
-    switch_member_id text NOT NULL DEFAULT '',
+    switch_member_id uuid CHECK (switch_member_id IS NULL OR uuid_extract_version(switch_member_id) IS NOT DISTINCT FROM 7),
     source_session_hash text NOT NULL DEFAULT '',
     expires_at timestamptz NOT NULL
 );
 CREATE TABLE console_sessions (
     secret_hash text PRIMARY KEY,
     grant_id text COLLATE "C" NOT NULL REFERENCES oidc_grants(id) ON DELETE CASCADE,
-    member_id text COLLATE "C" NOT NULL REFERENCES members(id),
+    member_id uuid NOT NULL REFERENCES members(id),
     csrf text NOT NULL,
     expires_at timestamptz NOT NULL,
     absolute_expires_at timestamptz NOT NULL
@@ -516,3 +509,52 @@ CREATE TABLE authentication_events (
 CREATE INDEX authentication_event_time ON authentication_events(occurred_at,event_id);
 CREATE INDEX authentication_event_organization ON authentication_events(organization_id,occurred_at,event_id);
 CREATE INDEX authentication_event_interaction ON authentication_events(interaction_id,occurred_at,event_id);
+
+CREATE TABLE installation_identities (
+    slug text COLLATE "C" PRIMARY KEY CHECK (slug = 'system') REFERENCES organization_login_slugs(slug),
+    root_member_id uuid NOT NULL CHECK (uuid_extract_version(root_member_id) IS NOT DISTINCT FROM 7)
+);
+
+CREATE FUNCTION protected_identity_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'Permanent installation identity binding' USING ERRCODE='23514';
+END;
+$$;
+CREATE TRIGGER keep_installation_identities BEFORE UPDATE OR DELETE ON installation_identities
+    FOR EACH ROW EXECUTE FUNCTION protected_identity_change();
+CREATE TRIGGER keep_system_login_name BEFORE UPDATE OR DELETE ON organization_login_slugs
+    FOR EACH ROW WHEN (OLD.slug='system') EXECUTE FUNCTION protected_identity_change();
+
+CREATE FUNCTION check_system_organization_status() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.id=system_organization_id() AND NEW.status<>'enabled' THEN
+        RAISE EXCEPTION 'System organization must remain enabled' USING ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER keep_system_organization_enabled BEFORE UPDATE OF status ON organizations
+    FOR EACH ROW EXECUTE FUNCTION check_system_organization_status();
+
+CREATE FUNCTION check_system_application_owner() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.system AND NEW.owner_organization_id IS DISTINCT FROM system_organization_id() THEN
+        RAISE EXCEPTION 'Protected client must belong to the system organization' USING ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER keep_system_application_owner BEFORE INSERT OR UPDATE ON oidc_clients
+    FOR EACH ROW WHEN (NEW.system) EXECUTE FUNCTION check_system_application_owner();
+
+CREATE FUNCTION keep_root_binding() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.member_id=(SELECT root_member_id FROM installation_identities) THEN
+        RAISE EXCEPTION 'System root password binding is permanent' USING ERRCODE='23514';
+    END IF;
+    IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER keep_root_password_binding BEFORE UPDATE OR DELETE ON member_auth_factor_bindings
+    FOR EACH ROW WHEN (OLD.factor_type='password') EXECUTE FUNCTION keep_root_binding();

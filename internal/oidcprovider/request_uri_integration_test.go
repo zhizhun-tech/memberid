@@ -25,19 +25,19 @@ func TestAuthorizationRejectsRequestURI(t *testing.T) {
 		t.Fatal("Discovery advertises unsupported request_uri")
 	}
 	extra := url.Values{"request_uri": {"https://request.example.test/object.jwt"}}
-	r, _ := f.authorization("example-web", "openid", extra)
+	r, _ := f.authorization(exampleClientID, "openid", extra)
 	requireRequestURIError(t, r, "request_uri_not_supported")
 
 	for _, override := range []url.Values{{"client_id": {"unknown"}}, {"redirect_uri": {"https://unregistered.example.test/callback"}}} {
 		override.Set("request_uri", extra.Get("request_uri"))
-		r, _ := f.authorization("example-web", "openid", override)
+		r, _ := f.authorization(exampleClientID, "openid", override)
 		if r.status != 400 || r.header.Get("Location") != "" {
 			t.Fatal("unsupported request_uri redirected without a registered client callback")
 		}
 	}
 
 	extra.Set("request_uri", "")
-	r, _ = f.authorization("example-web", "openid", extra)
+	r, _ = f.authorization(exampleClientID, "openid", extra)
 	f.status(r, 302)
 	location, _ := url.Parse(r.header.Get("Location"))
 	if location.Path != "/login/"+f.member.OrganizationID {

@@ -47,7 +47,7 @@ func authorizeConsoleSwitch(t *testing.T, f *fixture, address string) string {
 
 func TestConsolePhoneIdentitySwitchPreservesIndependentAuthority(t *testing.T) {
 	f, server := consoleSwitchFixture(t)
-	factor, err := f.store.EnsureFactor(t.Context(), "phone", "phone:e164", "+8619900000001")
+	factor, err := f.store.EnsureFactor(t.Context(), "phone", "", "+8619900000001")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestConsoleIdentityCandidatesRequireTheVerifiedPhoneAndAdministrator(t *tes
 		if state == "different phone" {
 			number = "+8619900000002"
 		}
-		factor, err := f.store.EnsureFactor(t.Context(), "phone", "phone:e164", number)
+		factor, err := f.store.EnsureFactor(t.Context(), "phone", "", number)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -137,11 +137,11 @@ func TestConsoleIdentityCandidatesRequireTheVerifiedPhoneAndAdministrator(t *tes
 		query := "SELECT 1"
 		switch state {
 		case "blocked":
-			query = "UPDATE members SET manual_block=true WHERE id=$1"
+			query = "UPDATE members SET manual_block=true WHERE id=resource_uuid($1,'mbr')"
 		case "disabled organization":
-			query = "UPDATE organizations SET status='disabled' WHERE id=(SELECT organization_id FROM members WHERE id=$1)"
+			query = "UPDATE organizations SET status='disabled' WHERE id=(SELECT organization_id FROM members WHERE id=resource_uuid($1,'mbr'))"
 		case "revoked binding":
-			query = "UPDATE member_auth_factor_bindings SET status='revoked',revoked_at=clock_timestamp() WHERE member_id=$1"
+			query = "UPDATE member_auth_factor_bindings SET status='revoked',revoked_at=clock_timestamp() WHERE member_id=resource_uuid($1,'mbr')"
 		}
 		if query != "SELECT 1" {
 			if _, err := f.store.Database().Exec(t.Context(), query, member.ID); err != nil {
@@ -189,9 +189,9 @@ func TestConsoleIdentitySwitchRechecksCallbackAndPreservesSource(t *testing.T) {
 			var query string
 			switch change {
 			case "target administrator revoked":
-				query = "DELETE FROM administrators WHERE member_id=$1"
+				query = "DELETE FROM administrators WHERE member_id=resource_uuid($1,'mbr')"
 			case "target binding revoked":
-				query = "UPDATE member_auth_factor_bindings SET status='revoked',revoked_at=clock_timestamp() WHERE member_id=$1"
+				query = "UPDATE member_auth_factor_bindings SET status='revoked',revoked_at=clock_timestamp() WHERE member_id=resource_uuid($1,'mbr')"
 			case "different authentication session":
 				// A new grant must retain the exact source SSO session, even when
 				// another session verified the same phone and target Member.
@@ -200,7 +200,7 @@ func TestConsoleIdentitySwitchRechecksCallbackAndPreservesSource(t *testing.T) {
 			case "logout":
 				consoleJSON(t, f, server, "POST", "/api/logout", before["csrf"].(string), `{}`, 200)
 			case "insert failure":
-				query = "ALTER TABLE console_sessions ADD CONSTRAINT reject_switch CHECK (member_id<>'" + f.otherMember.ID + "')"
+				query = "ALTER TABLE console_sessions ADD CONSTRAINT reject_switch CHECK (member_id<>resource_uuid('" + f.otherMember.ID + "','mbr'))"
 			}
 			if query != "" {
 				var err error

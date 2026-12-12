@@ -77,7 +77,7 @@ func configureDingTalk(t *testing.T, f *fixture, phone, autoCreate bool) (*testD
 			t.Fatal(err)
 		}
 	}
-	if _, err := f.store.Database().Exec(t.Context(), "UPDATE dingtalk_applications SET auto_create_members=$3 WHERE organization_id IN ($1,$2)", f.member.OrganizationID, f.otherMember.OrganizationID, autoCreate); err != nil {
+	if _, err := f.store.Database().Exec(t.Context(), "UPDATE dingtalk_applications SET auto_create_members=$3 WHERE organization_id IN (resource_uuid($1,'org'),resource_uuid($2,'org'))", f.member.OrganizationID, f.otherMember.OrganizationID, autoCreate); err != nil {
 		t.Fatal(err)
 	}
 	verifier, err := identity.NewDingTalkVerifier(apps, provider)
@@ -116,7 +116,7 @@ func beginDingTalk(t *testing.T, f *fixture, client, scopes, organization string
 func admittedMember(t *testing.T, f *fixture, organization string) string {
 	t.Helper()
 	var id string
-	if err := f.store.Database().QueryRow(t.Context(), "SELECT member_id FROM dingtalk_identities WHERE organization_id=$1", organization).Scan(&id); err != nil {
+	if err := f.store.Database().QueryRow(t.Context(), "SELECT resource_id(member_id,'mbr') FROM dingtalk_identities WHERE organization_id=resource_uuid($1,'org')", organization).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	return id
@@ -125,9 +125,9 @@ func admittedMember(t *testing.T, f *fixture, organization string) string {
 func TestDingTalkOnlyOIDCLoginRefreshAndIndependentSubjects(t *testing.T) {
 	f := newConfiguredFixture(t, true)
 	provider, _ := enableDingTalk(t, f, false)
-	f.updateClient("example-web", func(c *config.Client) { c.EvidenceScope = "identity" })
-	f.updateClient("example-web", func(c *config.Client) { c.EvidenceAudience = "https://resource.example.invalid" })
-	page, verifier, callbackPath := beginDingTalk(t, f, "example-web", "openid profile email phone offline_access identity", f.member.OrganizationID)
+	f.updateClient(exampleClientID, func(c *config.Client) { c.EvidenceScope = "identity" })
+	f.updateClient(exampleClientID, func(c *config.Client) { c.EvidenceAudience = "https://resource.example.invalid" })
+	page, verifier, callbackPath := beginDingTalk(t, f, exampleClientID, "openid profile email phone offline_access identity", f.member.OrganizationID)
 	if strings.Contains(page.body, `id="phone"`) || !strings.Contains(page.body, "Sign in with DingTalk") {
 		t.Fatal("disabled phone provider rendered")
 	}
@@ -150,7 +150,7 @@ func TestDingTalkOnlyOIDCLoginRefreshAndIndependentSubjects(t *testing.T) {
 	// A different login hint excludes this Member from the selector. The
 	// verified account must still be recognizable without exposing a binding.
 	withHint := func() reply {
-		start, _ := f.authorization("example-web", "openid", url.Values{"login_hint": {f.member.ID}})
+		start, _ := f.authorization(exampleClientID, "openid", url.Values{"login_hint": {f.member.ID}})
 		f.status(start, 302)
 		result := f.call(f.browser, "GET", start.header.Get("Location"), nil, nil)
 		f.status(result, 200)
@@ -176,7 +176,7 @@ func TestDingTalkOnlyOIDCLoginRefreshAndIndependentSubjects(t *testing.T) {
 		t.Fatal("contact information implicitly linked a Member")
 	}
 	code := f.complete(page, memberID)
-	tokensResponse := f.exchange("example-web", code, verifier)
+	tokensResponse := f.exchange(exampleClientID, code, verifier)
 	f.status(tokensResponse, 200)
 	tokens := jsonObject(t, tokensResponse)
 	claims := f.signedClaims(tokens["access_token"].(string))
@@ -194,14 +194,14 @@ func TestDingTalkOnlyOIDCLoginRefreshAndIndependentSubjects(t *testing.T) {
 	if user := jsonObject(t, info); user["sub"] != memberID || user["email"] != nil || user["phone_number"] != nil {
 		t.Fatal("UserInfo invented contact evidence")
 	}
-	refreshed := f.refresh("example-web", tokens["refresh_token"].(string), "")
+	refreshed := f.refresh(exampleClientID, tokens["refresh_token"].(string), "")
 	f.status(refreshed, 200)
 	next := jsonObject(t, refreshed)
 	nextClaims := f.signedClaims(next["id_token"].(string))
 	if nextClaims["sub"] != memberID || nextClaims["auth_time"] != idClaims["auth_time"] || next["refresh_token"] == tokens["refresh_token"] {
 		t.Fatal("DingTalk refresh changed original authentication")
 	}
-	page, verifier, callbackPath = beginDingTalk(t, f, "second-web", "openid profile", f.otherMember.OrganizationID)
+	page, verifier, callbackPath = beginDingTalk(t, f, secondClientID, "openid profile", f.otherMember.OrganizationID)
 	callbackPath = strings.Replace(callbackPath, "authCode=", "code=", 1)
 	response = f.call(f.browser, "GET", callbackPath, nil, nil)
 	f.status(response, 303)
@@ -212,12 +212,12 @@ func TestDingTalkOnlyOIDCLoginRefreshAndIndependentSubjects(t *testing.T) {
 		t.Fatal("same provider person merged across organizations")
 	}
 	code = f.complete(page, secondID)
-	f.status(f.exchange("second-web", code, verifier), 200)
+	f.status(f.exchange(secondClientID, code, verifier), 200)
 	if provider.calls.Load() != 2 {
 		t.Fatal("unexpected upstream exchanges")
 	}
 	// A DingTalk SSO session cannot serve the phone-only factor registration profile.
-	page, _ = f.loginPage("registration", "openid registration_identity")
+	page, _ = f.loginPage(registrationClientID, "openid registration_identity")
 	if strings.Contains(page.body, "Sign in with DingTalk") || !strings.Contains(page.body, "No sign-in methods have been configured.") {
 		t.Fatal("factor client offered an unavailable login method")
 	}
@@ -227,7 +227,7 @@ func TestDingTalkOnlyOIDCLoginRefreshAndIndependentSubjects(t *testing.T) {
 	if _, err := f.store.SetManualBlock(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, memberID, true); err != nil {
 		t.Fatal(err)
 	}
-	f.invalidRefresh("example-web", next["refresh_token"].(string))
+	f.invalidRefresh(exampleClientID, next["refresh_token"].(string))
 }
 
 func TestDingTalkCallbackBrowserBindingExpiryAndFailures(t *testing.T) {
@@ -236,11 +236,11 @@ func TestDingTalkCallbackBrowserBindingExpiryAndFailures(t *testing.T) {
 			f := newFixture(t)
 			provider, _ := enableDingTalk(t, f, true)
 			if kind == "wrong organization" || kind == "factor client" {
-				client := "example-web"
+				client := exampleClientID
 				organization := f.otherMember.OrganizationID
 				scopes := "openid"
 				if kind == "factor client" {
-					client = "registration"
+					client = registrationClientID
 					scopes = "openid registration_identity"
 					organization = f.member.OrganizationID
 				}
@@ -251,7 +251,7 @@ func TestDingTalkCallbackBrowserBindingExpiryAndFailures(t *testing.T) {
 				}
 				return
 			}
-			_, _, callbackPath := beginDingTalk(t, f, "example-web", "openid", f.member.OrganizationID)
+			_, _, callbackPath := beginDingTalk(t, f, exampleClientID, "openid", f.member.OrganizationID)
 			switch kind {
 			case "browser":
 				f.status(f.call(browserClient(), "GET", callbackPath, nil, nil), 400)
@@ -293,7 +293,7 @@ func TestDingTalkCallbackBrowserBindingExpiryAndFailures(t *testing.T) {
 func TestConcurrentDingTalkCallbackConsumesStateOnce(t *testing.T) {
 	f := newFixture(t)
 	provider, _ := enableDingTalk(t, f, true)
-	_, _, callbackPath := beginDingTalk(t, f, "example-web", "openid", f.member.OrganizationID)
+	_, _, callbackPath := beginDingTalk(t, f, exampleClientID, "openid", f.member.OrganizationID)
 	results := make(chan reply, 8)
 	var group sync.WaitGroup
 	for range 8 {
@@ -319,7 +319,7 @@ func TestDingTalkCallbackRejectsInvalidationDuringProviderIO(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			f := newFixture(t)
 			provider, apps := enableDingTalk(t, f, true)
-			page, _, callbackPath := beginDingTalk(t, f, "example-web", "openid", f.member.OrganizationID)
+			page, _, callbackPath := beginDingTalk(t, f, exampleClientID, "openid", f.member.OrganizationID)
 			started := make(chan struct{})
 			release := make(chan struct{})
 			provider.before = func() { close(started); <-release }
@@ -374,7 +374,7 @@ func TestDingTalkRevocationPreservesPhoneOIDCGrants(t *testing.T) {
 	if _, err := apps.SynchronizeAuthorization(t.Context(), f.member.OrganizationID); !errors.Is(err, identity.ErrProviderUnavailable) {
 		t.Fatal(err)
 	}
-	refreshed := f.refresh("example-web", tokens["refresh_token"].(string), "")
+	refreshed := f.refresh(exampleClientID, tokens["refresh_token"].(string), "")
 	f.status(refreshed, 200)
 	tokens = jsonObject(t, refreshed)
 	provider.authorizationError = dingtalk.ErrAuthorizationDenied
@@ -382,19 +382,19 @@ func TestDingTalkRevocationPreservesPhoneOIDCGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.status(f.userinfo(tokens["access_token"].(string)), 200)
-	f.status(f.refresh("example-web", tokens["refresh_token"].(string), ""), 200)
-	page, verifier := f.loginPage("example-web", "openid")
+	f.status(f.refresh(exampleClientID, tokens["refresh_token"].(string), ""), 200)
+	page, verifier := f.loginPage(exampleClientID, "openid")
 	code := f.complete(page, f.member.ID)
-	f.status(f.exchange("example-web", code, verifier), 200)
+	f.status(f.exchange(exampleClientID, code, verifier), 200)
 	// Independently configured organizations and factor-only registration remain available.
-	page, verifier = f.loginPage("registration", "openid registration_identity")
+	page, verifier = f.loginPage(registrationClientID, "openid registration_identity")
 	code = f.complete(page, "")
-	f.status(f.exchange("registration", code, verifier), 200)
+	f.status(f.exchange(registrationClientID, code, verifier), 200)
 	provider.authorizationError = nil
 	if _, err := apps.SynchronizeAuthorization(t.Context(), f.member.OrganizationID); err != nil {
 		t.Fatal(err)
 	}
-	page, verifier = f.loginPage("example-web", "openid")
+	page, verifier = f.loginPage(exampleClientID, "openid")
 	code = f.complete(page, f.member.ID)
-	f.status(f.exchange("example-web", code, verifier), 200)
+	f.status(f.exchange(exampleClientID, code, verifier), 200)
 }

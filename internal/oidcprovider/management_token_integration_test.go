@@ -22,7 +22,7 @@ func TestMemberManagementAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	factor, err := f.store.EnsureFactor(ctx, "phone", "phone:e164", "+8619900000001")
+	factor, err := f.store.EnsureFactor(ctx, "phone", "", "+8619900000001")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestMemberManagementAPI(t *testing.T) {
 	root, id := authorize(platform)
 	call("GET", orgs, id, "", 401)
 	call("POST", orgs, root, `{"name":"Managed organization"}`, 200)
-	enrollment := `{"idempotencyKey":"` + newID() + `","bindingId":"` + newID() + `","name":"Enrolled organization","authenticationFactorId":"` + factor.ID + `"}`
+	enrollment := `{"idempotencyKey":"` + newID() + `","name":"Enrolled organization","authenticationFactorId":"` + factor.ID + `"}`
 	const enroll = "/api/organization-enrollments"
 	receipt := call("POST", enroll, root, enrollment, 200)
 	org := receipt["organizationId"].(string)

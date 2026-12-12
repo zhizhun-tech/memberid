@@ -131,7 +131,7 @@ func TestOrganizationIsolationAndExplicitBindings(t *testing.T) {
 	store := testStore(t)
 	first, firstMember := organizationAndMember(t, store)
 	second, secondMember := organizationAndMember(t, store)
-	factor, err := store.EnsureFactor(t.Context(), "phone", "example-sms", "synthetic-contact")
+	factor, err := store.EnsureFactor(t.Context(), "phone", "", "synthetic-contact")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestOrganizationIsolationAndExplicitBindings(t *testing.T) {
 	if _, err := store.BindFactor(t.Context(), OperatorPrincipal(), first.ID, other.ID, factor.ID); !errors.Is(err, ErrConflict) {
 		t.Fatalf("same organization shared a factor: %v", err)
 	}
-	if _, err := store.pool.Exec(t.Context(), "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type) VALUES($1,$2,$3,'dingtalk')", firstMember.ID, second.ID, factor.ID); err == nil {
+	if _, err := store.pool.Exec(t.Context(), "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type) VALUES(resource_uuid($1,'mbr'),resource_uuid($2,'org'),resource_uuid($3,'af'),'dingtalk')", firstMember.ID, second.ID, factor.ID); err == nil {
 		t.Fatal("database accepted an inconsistent binding")
 	}
 }
@@ -197,7 +197,7 @@ func TestIndependentBlockSources(t *testing.T) {
 func TestBindingReplayAndRevocation(t *testing.T) {
 	store := testStore(t)
 	organization, member := organizationAndMember(t, store)
-	factor, err := store.EnsureFactor(t.Context(), "phone", "example-sms", "first-contact")
+	factor, err := store.EnsureFactor(t.Context(), "phone", "", "first-contact")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestBindingReplayAndRevocation(t *testing.T) {
 	if _, err := store.BindFactor(t.Context(), OperatorPrincipal(), organization.ID, member.ID, factor.ID); !errors.Is(err, ErrConflict) {
 		t.Fatalf("revoked binding reactivated: %v", err)
 	}
-	other, err := store.EnsureFactor(t.Context(), "phone", "example-sms", "second-contact")
+	other, err := store.EnsureFactor(t.Context(), "phone", "", "second-contact")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestConcurrentFactorAndBindingCreation(t *testing.T) {
 	var group sync.WaitGroup
 	for range workers {
 		group.Go(func() {
-			factor, err := store.EnsureFactor(t.Context(), "phone", "example-sms", "shared-contact")
+			factor, err := store.EnsureFactor(t.Context(), "phone", "", "shared-contact")
 			if err != nil {
 				failures <- err
 				return

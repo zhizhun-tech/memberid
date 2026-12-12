@@ -90,7 +90,7 @@ func TestDirectoryProvisioningAuthorizationRefresh(t *testing.T) {
 			}
 			result := consoleJSON(t, f, console, "POST", base+"provision", csrf, string(body), want)
 			var bindings int
-			if err := f.store.Database().QueryRow(ctx, "SELECT count(*) FROM dingtalk_identities WHERE organization_id=$1", org).Scan(&bindings); err != nil {
+			if err := f.store.Database().QueryRow(ctx, "SELECT count(*) FROM dingtalk_identities WHERE organization_id=resource_uuid($1,'org')", org).Scan(&bindings); err != nil {
 				t.Fatal(err)
 			}
 			if want == http.StatusConflict {
@@ -188,7 +188,7 @@ func TestDirectoryProvisioningAndFirstSignIn(t *testing.T) {
 			}
 			memberCount := func() (n int) {
 				t.Helper()
-				if err := f.store.Database().QueryRow(ctx, "SELECT count(*) FROM members WHERE organization_id=$1", org).Scan(&n); err != nil {
+				if err := f.store.Database().QueryRow(ctx, "SELECT count(*) FROM members WHERE organization_id=resource_uuid($1,'org')", org).Scan(&n); err != nil {
 					t.Fatal(err)
 				}
 				return
@@ -207,7 +207,7 @@ func TestDirectoryProvisioningAndFirstSignIn(t *testing.T) {
 			before := count()
 			adminBrowser := f.browser
 			f.browser = browserClient()
-			_, verifier, callback := beginDingTalk(t, f, "example-web", "openid profile", org)
+			_, verifier, callback := beginDingTalk(t, f, exampleClientID, "openid profile", org)
 			start := make(chan struct{})
 			done := make(chan response, 2)
 			for range 2 {
@@ -270,7 +270,7 @@ func TestDirectoryProvisioningAndFirstSignIn(t *testing.T) {
 			pageReply := f.call(f.browser, "GET", login.header.Get("Location"), nil, nil)
 			f.status(pageReply, 200)
 			code := f.complete(pageReply, id)
-			tokens := f.exchange("example-web", code, verifier)
+			tokens := f.exchange(exampleClientID, code, verifier)
 			f.status(tokens, 200)
 			issued := jsonObject(t, tokens)
 			if f.signedClaims(issued["id_token"].(string))["sub"] != id {
@@ -307,8 +307,8 @@ func TestDirectoryProvisioningCleanup(t *testing.T) {
 		t.Fatal(err)
 	}
 	db := f.store.Database()
-	if _, err := db.Exec(ctx, `INSERT INTO dingtalk_provisioning_guards(namespace,external_member_id,expires_at)
- VALUES($1,'expired',now()-interval '1 minute'),($1,'current',now()+interval '5 minutes')`, app.Namespace); err != nil {
+	if _, err := db.Exec(ctx, `INSERT INTO dingtalk_provisioning_guards(provider_id,external_member_id,expires_at)
+ VALUES($1,'expired',now()-interval '1 minute'),($1,'current',now()+interval '5 minutes')`, app.ProviderID); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.service.Cleanup(ctx); err != nil {

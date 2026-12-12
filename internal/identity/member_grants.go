@@ -30,7 +30,7 @@ func (service *ManagementService) MemberGrants(ctx context.Context, principal Pr
 	if _, err := service.store.Member(ctx, organizationID, memberID); err != nil {
 		return page, err
 	}
-	rows, err := service.store.pool.Query(ctx, `SELECT g.id,g.client_id,COALESCE(c.display_name,NULLIF(g.data->>'clientName',''),g.client_id),
+	rows, err := service.store.pool.Query(ctx, `SELECT g.id,resource_id(g.client_id,'app'),COALESCE(c.display_name,NULLIF(g.data->>'clientName',''),resource_id(g.client_id,'app')),
  COALESCE(g.data->'scopes','[]'::jsonb),(g.data->>'authTime')::timestamptz,
  LEAST(g.expires_at,g.absolute_expires_at,s.absolute_expires_at),
  CASE WHEN g.revoked_at IS NOT NULL OR s.revoked_at IS NOT NULL THEN 'revoked'

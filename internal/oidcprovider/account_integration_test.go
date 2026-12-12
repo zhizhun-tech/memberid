@@ -29,10 +29,10 @@ func accountFixture(t *testing.T) (*fixture, *testDingTalk, *identity.DingTalkAp
 	t.Helper()
 	f := newConfiguredFixture(t, true)
 	provider, apps := configureDingTalk(t, f, true, false)
-	f.updateClient("example-web", func(c *config.Client) { c.AccountReturnURIs = []string{accountReturn} })
-	page, _ := f.loginPage("example-web", "openid offline_access")
+	f.updateClient(exampleClientID, func(c *config.Client) { c.AccountReturnURIs = []string{accountReturn} })
+	page, _ := f.loginPage(exampleClientID, "openid offline_access")
 	f.verifyPhone(page)
-	query := url.Values{"memberId": {f.member.ID}, "client_id": {"example-web"}, "returnUri": {accountReturn}}
+	query := url.Values{"memberId": {f.member.ID}, "client_id": {exampleClientID}, "returnUri": {accountReturn}}
 	account := f.call(f.browser, "GET", accountPath+"?"+query.Encode(), nil, nil)
 	f.status(account, 200)
 	return f, provider, apps, account
@@ -71,8 +71,8 @@ func assertUnlinked(t *testing.T, f *fixture) {
 func TestAccountLinkPreservesMemberSessionAndOIDCSubject(t *testing.T) {
 	f, provider, _, page := accountFixture(t)
 	assertAccountFormAction(t, page, "https://login.dingtalk.com")
-	login, verifier := f.loginPage("example-web", "openid offline_access")
-	tokens := f.exchange("example-web", f.complete(login, f.member.ID), verifier)
+	login, verifier := f.loginPage(exampleClientID, "openid offline_access")
+	tokens := f.exchange(exampleClientID, f.complete(login, f.member.ID), verifier)
 	f.status(tokens, 200)
 	original := jsonObject(t, tokens)
 	var grantBefore string
@@ -109,21 +109,21 @@ func TestAccountLinkPreservesMemberSessionAndOIDCSubject(t *testing.T) {
 	if err := f.store.Database().QueryRow(t.Context(), "SELECT row_to_json(g)::text FROM oidc_grants g").Scan(&grantAfter); err != nil || grantAfter != grantBefore {
 		t.Fatal("link changed an existing grant", err)
 	}
-	f.status(f.refresh("example-web", original["refresh_token"].(string), ""), 200)
+	f.status(f.refresh(exampleClientID, original["refresh_token"].(string), ""), 200)
 	// A fresh standard DingTalk login resolves to the same independently selected Member.
 	f.browser = browserClient()
-	_, verifier, loginCallback := beginDingTalk(t, f, "example-web", "openid offline_access", f.member.OrganizationID)
+	_, verifier, loginCallback := beginDingTalk(t, f, exampleClientID, "openid offline_access", f.member.OrganizationID)
 	response := f.call(f.browser, "GET", loginCallback, nil, nil)
 	f.status(response, 303)
 	login = f.call(f.browser, "GET", response.header.Get("Location"), nil, nil)
 	code := f.complete(login, f.member.ID)
-	tokens = f.exchange("example-web", code, verifier)
+	tokens = f.exchange(exampleClientID, code, verifier)
 	f.status(tokens, 200)
 	values := jsonObject(t, tokens)
 	if claims := f.signedClaims(values["id_token"].(string)); claims["sub"] != f.member.ID {
 		t.Fatal("linked login changed OIDC subject")
 	}
-	f.status(f.refresh("example-web", values["refresh_token"].(string), ""), 200)
+	f.status(f.refresh(exampleClientID, values["refresh_token"].(string), ""), 200)
 }
 
 func TestAccountReturnAndSessionBoundaries(t *testing.T) {
@@ -136,11 +136,11 @@ func TestAccountReturnAndSessionBoundaries(t *testing.T) {
 	}{
 		{"local", url.Values{"memberId": {f.member.ID}}, 200},
 		{"no client", url.Values{"memberId": {f.member.ID}, "returnUri": {accountReturn}}, 400},
-		{"logout destination", url.Values{"memberId": {f.member.ID}, "client_id": {"example-web"}, "returnUri": {"http://127.0.0.1:8484/signed-out"}}, 400},
-		{"oauth callback", url.Values{"memberId": {f.member.ID}, "client_id": {"example-web"}, "returnUri": {callback}}, 400},
-		{"prefix match", url.Values{"memberId": {f.member.ID}, "client_id": {"example-web"}, "returnUri": {accountReturn + "/extra"}}, 400},
-		{"wrong client organization", url.Values{"memberId": {f.otherMember.ID}, "client_id": {"example-web"}, "returnUri": {accountReturn}}, 400},
-		{"factor client", url.Values{"memberId": {f.member.ID}, "client_id": {"registration"}, "returnUri": {accountReturn}}, 400},
+		{"logout destination", url.Values{"memberId": {f.member.ID}, "client_id": {exampleClientID}, "returnUri": {"http://127.0.0.1:8484/signed-out"}}, 400},
+		{"oauth callback", url.Values{"memberId": {f.member.ID}, "client_id": {exampleClientID}, "returnUri": {callback}}, 400},
+		{"prefix match", url.Values{"memberId": {f.member.ID}, "client_id": {exampleClientID}, "returnUri": {accountReturn + "/extra"}}, 400},
+		{"wrong client organization", url.Values{"memberId": {f.otherMember.ID}, "client_id": {exampleClientID}, "returnUri": {accountReturn}}, 400},
+		{"factor client", url.Values{"memberId": {f.member.ID}, "client_id": {registrationClientID}, "returnUri": {accountReturn}}, 400},
 		{"unknown member", url.Values{"memberId": {unknownMember}}, 403},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -173,7 +173,7 @@ func TestAccountCallbackBrowserBindingCancellationAndConcurrency(t *testing.T) {
 		}
 	}
 	f.status(f.call(copied, "GET", callbackPath, nil, nil), 400)
-	reopened := f.call(f.browser, "GET", accountPath+"?"+url.Values{"memberId": {f.member.ID}, "client_id": {"example-web"}, "returnUri": {accountReturn}}.Encode(), nil, nil)
+	reopened := f.call(f.browser, "GET", accountPath+"?"+url.Values{"memberId": {f.member.ID}, "client_id": {exampleClientID}, "returnUri": {accountReturn}}.Encode(), nil, nil)
 	f.status(reopened, 200)
 	if hidden(t, reopened.body, "request") != hidden(t, page.body, "request") {
 		t.Fatal("reopen abandoned pending verification")
@@ -231,7 +231,7 @@ func TestAccountRejectsChangesDuringProviderVerification(t *testing.T) {
 				case "source factor disabled":
 					_, err = f.store.Database().Exec(t.Context(), "UPDATE authentication_factors SET status='disabled' WHERE type='phone'")
 				case "source deleted":
-					_, err = f.store.Database().Exec(t.Context(), "DELETE FROM dingtalk_applications WHERE organization_id=$1", f.member.OrganizationID)
+					_, err = f.store.Database().Exec(t.Context(), "DELETE FROM dingtalk_applications WHERE organization_id=resource_uuid($1,'org')", f.member.OrganizationID)
 				case "rotation":
 					app, e := apps.Inspect(t.Context(), f.member.OrganizationID)
 					if e != nil {
@@ -244,7 +244,7 @@ func TestAccountRejectsChangesDuringProviderVerification(t *testing.T) {
 				case "request canceled":
 					_, err = f.store.Database().Exec(t.Context(), "UPDATE account_link_requests SET state='canceled'")
 				case "return removed":
-					f.updateClient("example-web", func(c *config.Client) { c.AccountReturnURIs = nil })
+					f.updateClient(exampleClientID, func(c *config.Client) { c.AccountReturnURIs = nil })
 				case "expired":
 					_, err = f.store.Database().Exec(t.Context(), "UPDATE account_link_requests SET expires_at=clock_timestamp()-interval '1 second'")
 				}
@@ -279,7 +279,7 @@ func TestAccountRequiresFreshSourceAndFreshTarget(t *testing.T) {
 	}
 	assertUnlinked(t, f)
 	f.service.now = time.Now
-	page = f.call(f.browser, "GET", accountPath+"?"+url.Values{"memberId": {f.member.ID}, "client_id": {"example-web"}, "returnUri": {accountReturn}}.Encode(), nil, nil)
+	page = f.call(f.browser, "GET", accountPath+"?"+url.Values{"memberId": {f.member.ID}, "client_id": {exampleClientID}, "returnUri": {accountReturn}}.Encode(), nil, nil)
 	callbackPath := startAccount(f, page)
 	provider.fail = true
 	response = f.call(f.browser, "GET", callbackPath, nil, nil)
@@ -322,7 +322,7 @@ func TestAccountLinkDoesNotTransferOrReplaceBindings(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			factor, err := f.store.EnsureFactor(t.Context(), "dingtalk", app.Namespace, union)
+			factor, err := f.store.EnsureFactor(t.Context(), "dingtalk", app.ProviderID, union)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -342,7 +342,7 @@ func TestAccountLinkDoesNotTransferOrReplaceBindings(t *testing.T) {
 			}
 			var storedFactor, storedStatus string
 			var factors, identities int
-			if err := f.store.Database().QueryRow(t.Context(), "SELECT authentication_factor_id,status FROM member_auth_factor_bindings WHERE id=$1", binding.ID).Scan(&storedFactor, &storedStatus); err != nil || storedFactor != factor.ID {
+			if err := f.store.Database().QueryRow(t.Context(), "SELECT resource_id(authentication_factor_id,'af'),status FROM member_auth_factor_bindings WHERE id=$1", binding.ID).Scan(&storedFactor, &storedStatus); err != nil || storedFactor != factor.ID {
 				t.Fatal("binding transferred", err)
 			}
 			if kind == "target revoked" && storedStatus != "revoked" {

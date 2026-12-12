@@ -41,8 +41,8 @@ func (service *ManagementService) ConsoleIdentities(ctx context.Context, princip
 	if err != nil || factorID == "" {
 		return page, err
 	}
-	rows, err := service.store.pool.Query(ctx, `SELECT m.id,m.organization_id,o.name,m.display_name`+eligibleBindings+`
- AND f.id=$1 AND m.id>$2 AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)
+	rows, err := service.store.pool.Query(ctx, `SELECT resource_id(m.id,'mbr'),resource_id(m.organization_id,'org'),o.name,m.display_name`+eligibleBindings+`
+ AND f.id=resource_uuid($1,'af') AND m.id>COALESCE(resource_uuid($2,'mbr'),'00000000-0000-0000-0000-000000000000'::uuid) AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)
  ORDER BY m.id LIMIT $3`, factorID, after, limit+1)
 	if err != nil {
 		return page, err
@@ -79,7 +79,7 @@ func (service *ManagementService) CheckConsoleIdentity(ctx context.Context, prin
 	}
 	var allowed bool
 	err = service.store.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1"+eligibleBindings+`
- AND f.id=$1 AND m.id=$2 AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id))`, factorID, memberID).Scan(&allowed)
+ AND f.id=resource_uuid($1,'af') AND m.id=resource_uuid($2,'mbr') AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id))`, factorID, memberID).Scan(&allowed)
 	if err != nil {
 		return err
 	}

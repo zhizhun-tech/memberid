@@ -117,7 +117,7 @@ The response identifies the selected `sourceId` and configuration `revision`. Th
 
 For a dispatch or assignment application, a signed-in Member administrator can grant only directory lookup and provisioning in an ordinary organization. Send `PUT /api/organizations/{organizationId}/application-identities/{clientId}/directory-provisioning` with `{"enabled":true}` for a confidential client enabled for Client Credentials and available in that organization. Do not assign the administrator role to a directory-only caller. Use the same organization, management resource and token request described above. Changing either assignment invalidates outstanding tokens for that application identity. Send `{"enabled":false}` to revoke directory access. An application that still holds a separate management role retains the permissions of that role on a fresh token.
 
-1. List visible source IDs, display names and public DingTalk application client IDs (`clientId`) with `GET /api/organizations/{organizationId}/dingtalk-directory/sources`. POST `{"query":"Example","offset":0}` to `/api/organizations/{organizationId}/dingtalk-directory/search`. Set `providerId` to the organization's chosen DingTalk namespace when multiple sources exist. Use the same source when provisioning. The result contains `items` and, when available, `nextOffset`. Each item has a display name, an employee identifier, optional job number and title, and an opaque `selection` valid for five minutes from search start. Search does not import or create Members.
+1. List visible source IDs, display names and public DingTalk application client IDs (`clientId`) with `GET /api/organizations/{organizationId}/dingtalk-directory/sources`. POST `{"query":"Example","offset":0}` to `/api/organizations/{organizationId}/dingtalk-directory/search`. Set `providerId` to the organization's chosen DingTalk provider UUID when multiple sources exist. Use the same source when provisioning. The result contains `items` and, when available, `nextOffset`. Each item has a display name, an employee identifier, optional job number and title, and an opaque `selection` valid for five minutes from search start. Search does not import or create Members.
 2. Let the caller select the intended employee. POST `{"selection":"SELECTION"}` to `/api/organizations/{organizationId}/dingtalk-directory/provision`. MemberID rechecks the internal employee and both provider identifiers using the organization's credentials. A successful response contains `{"memberId":"MEMBER_ID","created":true}`. `created` is true only for the transaction that created the Member. A verified existing binding returns `created: false`. Keep the Member ID for the assignment. Repeated and concurrent requests for the same verified employee return that same ID.
 3. When the employee signs in, an ordinary Member client receives that Member ID as its OIDC subject. Provisioning does not authenticate the employee or issue tokens, sessions or business roles.
 
@@ -297,7 +297,7 @@ Eligibility is not proof of a new authentication event and grants no business pe
 
 Trusted integrations can query `POST /v1/organizations/{organizationId}/member-eligibility` with `{"memberIds":["MEMBER_ID"]}`. Supply 1 through 100 distinct, valid Member IDs. Empty lists, duplicate IDs, malformed IDs, unknown fields, and query parameters are rejected with 400. The response is `{"eligibleMemberIds":["MEMBER_ID"]}` with unique identifiers in ascending order; it is an empty array when none qualify. A missing organization, missing Member, or Member belonging to another organization contributes no result. This is a bounded candidate query, not an unrestricted directory or contact-attribute lookup.
 
-A Member qualifies when at least one of its explicit bindings passes the same stored eligibility rules used by login selection and the specific-binding query: an active binding and factor, an enabled organization, no manual or external-departure block, and an active application in the matching namespace for a DingTalk or Feishu factor. Multiple usable factors produce one Member ID. A revoked factor binding does not make another independent binding unusable.
+A Member qualifies when at least one of its explicit bindings passes the same stored eligibility rules used by login selection and the specific-binding query: an active binding and factor, an enabled organization, no manual or external-departure block, and an active application with the matching provider ID for a DingTalk or Feishu factor. Multiple usable factors produce one Member ID. A revoked factor binding does not make another independent binding unusable.
 
 The candidates and eligibility gates are evaluated in one SQL statement and therefore share one database snapshot. Separate requests or batches do not share a snapshot or reserve future eligibility. This query performs no fresh upstream provider verification and does not establish an authentication time, authenticate a token's specific factor, or grant application permissions. Resource servers must still verify the presented token and check its explicit binding through `POST /v1/eligibility`. Applications retain their own permission rules and coordination for subsequent changes.
 
@@ -311,22 +311,23 @@ Grant inspection and revocation are available through the [operator CLI](operati
 
 ## Atomic organization enrollment
 
-A platform administrator can create an organization, its first Member and an explicit binding to an active verified phone factor with one `POST /v1/organization-enrollments`. Persist a fresh UUID for each logical enrollment before sending it. Supply it as `idempotencyKey` in the JSON body. Keys are unique across the installation. Supply the existing verified phone factor ID, a new UUID for its binding, and the organization name. MemberID allocates both identity IDs. The initial Member's display name is `Member`. Supplying `organizationId` or `memberId` returns 400.
+A platform administrator can create an organization, its first Member and an explicit binding to an active verified phone factor with one `POST /v1/organization-enrollments`. Persist a fresh UUID for each logical enrollment before sending it. Supply it as `idempotencyKey` in the JSON body. Keys are unique across the installation. Supply the existing verified phone factor ID and the organization name. MemberID allocates the organization, Member and binding IDs. The server rejects a caller-supplied `bindingId`. The initial Member's display name is `Member`. Supplying `organizationId` or `memberId` returns 400.
 
 ```json
 {
   "idempotencyKey": "00000000-0000-4000-8000-000000000001",
   "name": "Example organization",
-  "bindingId": "c65fb983-fa18-4e69-a6b2-da51897db959",
   "authenticationFactorId": "VERIFIED_PHONE_FACTOR_ID"
 }
 ```
 
-First acceptance commits both identities, the binding, the key and the receipt together. The 200 receipt contains `organizationId`, `memberId`, `bindingId`, `authenticationFactorId`, and `createdAt`. If the response is lost, send the same body again, including after a restart. Concurrent submissions return the same original receipt. UUID case is normalized. Reusing an accepted key with a different name, factor or binding returns 409. A failed transaction leaves the key available.
+First acceptance commits both identities, the binding, the key and the receipt together. The 200 receipt contains `organizationId`, `memberId`, `bindingId`, `authenticationFactorId`, and `createdAt`. If the response is lost, send the same body again, including after a restart. Concurrent submissions return the same original receipt. UUID case is normalized. Reusing an accepted key with a different name or factor returns 409. A failed transaction leaves the key available.
 
 `GET /v1/organizations/{organizationId}/enrollment` retrieves a historical receipt, including one created before the upgrade. Replaying a receipt preserves subsequent renames, blocks and binding revocations. Check current eligibility separately. Enrollment grants no downstream application roles.
 
 ### Cut over callers with pending enrollments
+
+For the schema 52 transition, remove `bindingId` from enrollment requests. When retrying a previously accepted keyed enrollment, reuse its original key, name and factor ID. MemberID checks its stored binding against the original receipt. The following procedure applies to earlier, unkeyed enrollments.
 
 1. Pause legacy writers, drain their in-flight submissions and retain each outstanding request and its caller-selected organization ID.
 2. Fetch each receipt by its known organization ID. Match the original organization, Member, binding and factor IDs before recording success. Resolve any mismatched or ambiguous result with the operator before issuing a new request.

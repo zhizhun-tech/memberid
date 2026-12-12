@@ -150,7 +150,7 @@ func (g *grant) lockAPIs(ctx context.Context, tx pgx.Tx) error {
 	for id := range g.APIAccess {
 		ids = append(ids, id)
 	}
-	_, err := tx.Exec(ctx, "SELECT id FROM oauth_api_resources WHERE id=ANY($1) ORDER BY id FOR SHARE", ids)
+	_, err := tx.Exec(ctx, "SELECT id FROM oauth_api_resources WHERE id IN (SELECT resource_uuid(value,'api') FROM unnest($1::text[]) AS value) ORDER BY id FOR SHARE", ids)
 	return err
 }
 

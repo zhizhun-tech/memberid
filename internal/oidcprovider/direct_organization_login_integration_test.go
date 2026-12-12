@@ -35,7 +35,7 @@ func (f *fixture) submitDirect(page reply, path, action string, fields url.Value
 func (f *fixture) checkDirectCount(want int) {
 	f.t.Helper()
 	var count int
-	if err := f.store.Database().QueryRow(f.t.Context(), "SELECT count(*) FROM authentication_requests WHERE client_id=''").Scan(&count); err != nil || count != want {
+	if err := f.store.Database().QueryRow(f.t.Context(), "SELECT count(*) FROM authentication_requests WHERE client_id IS NULL").Scan(&count); err != nil || count != want {
 		f.t.Fatalf("direct transaction count = %d, want %d, err = %v", count, want, err)
 	}
 }
@@ -45,7 +45,7 @@ func TestOrganizationLoginLookupErrors(t *testing.T) {
 	page := f.openDirectLogin("/login")
 	// An application request also exercises the stored transaction path.
 	f.shareExampleApplication(true)
-	started, _ := f.authorization("example-web", "openid", nil)
+	started, _ := f.authorization(exampleClientID, "openid", nil)
 	f.status(started, http.StatusFound)
 	location, err := url.Parse(started.header.Get("Location"))
 	if err != nil {
@@ -272,7 +272,7 @@ func TestDirectAuthenticationLocksOrganization(t *testing.T) {
 		t.Fatal("expected the configured upstream authorization endpoint")
 	}
 	var id string
-	if err := f.store.Database().QueryRow(t.Context(), "SELECT id FROM authentication_requests WHERE client_id='' AND data->>'providerOrganizationId'=$1", f.member.OrganizationID).Scan(&id); err != nil {
+	if err := f.store.Database().QueryRow(t.Context(), "SELECT id FROM authentication_requests WHERE client_id IS NULL AND data->>'providerOrganizationId'=$1", f.member.OrganizationID).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	f.status(f.call(f.browser, "GET", otherPath+"?request="+url.QueryEscape(id), nil, nil), http.StatusBadRequest)
