@@ -198,7 +198,7 @@ Revocation affects the authenticated client's grant. The endpoint requires a non
 
 Access-token introspection is restricted to that client; Refresh Token introspection is not provided. Refresh Token revocation invalidates its entire grant, including its access tokens at online verifiers. RP-initiated logout accepts GET and form-encoded POST requests. A valid `id_token_hint` identifying the current browser session permits direct logout. Without that hint, or when it identifies a different session, MemberID asks whether to end the current browser session; cancellation preserves it. A `client_id` can identify the registration for an exact `post_logout_redirect_uri` when no hint is supplied. Invalid hints and unregistered destinations are rejected. POST requests first redirect to a local GET so SameSite cookies can identify the session after a cross-site RP submission.
 
-Logout confirmation is protected by an expiring, encrypted request bound to the browser and current session, plus an exact Origin check. A confirmation opened before a new login cannot log out that new session. Successful logout revokes the selected current session and its grants and clears its cookie; it never revokes another browser's session merely because a hint refers to it. Repeating logout without an active session is harmless. Logout does not erase another application's local session. Back-channel logout is not implemented. Already issued JWTs accepted only through offline signature validation remain usable until expiry; use online introspection where immediate revocation is required.
+Logout confirmation is protected by an expiring, encrypted request bound to the browser and current session, plus an exact Origin check. A confirmation opened before a new login cannot log out that new session. Successful logout revokes the selected current session and its grants and clears its cookie; it never revokes another browser's session merely because a hint refers to it. Repeating logout without an active session is harmless. An application can receive a [back-channel logout notification](#back-channel-logout) and remains responsible for ending its own local session. Already issued JWTs accepted only through offline signature validation remain usable until expiry; use online introspection where immediate revocation is required.
 
 Production cookies use `Secure`, `HttpOnly`, `SameSite=Lax`, and the `__Host-` prefix. Production requires an HTTPS issuer. The explicit `127.0.0.1` development exception uses non-Secure local cookies. Serve authentication through a trusted TLS endpoint, preserve the configured issuer origin, and avoid logging authorization headers, token responses, cookies, codes, or login form bodies.
 
@@ -212,6 +212,58 @@ records, not confirmation that the client received the response. Explicit client
 revocation, browser logout, and operator grant revocation use the same independent
 event writer. A shared-session logout records platform session context and each
 actually revoked organization grant; an idempotent no-op adds no state-change event.
+
+## Back-channel logout
+
+[OpenID Connect Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html) lets an issuer ask a web relying party (RP) to end a local session over HTTPS. Discovery publishes `backchannel_logout_supported: true` and `backchannel_logout_session_supported: true`. Registration is optional. A local sign-out at an RP clears that application's session. To end the issuer session as well, use the RP-initiated logout flow above.
+
+### Register a destination
+
+An installation operator can add `--backchannel-logout-uri https://rp.example.org/logout` and optionally `--backchannel-logout-session-required` to `memberid client add`. These correspond to `backchannel_logout_uri` and `backchannel_logout_session_required` (default false). For an existing editable client, use its current revision from the client registry.
+
+```sh
+memberid client set-backchannel-logout --directory ./installation \
+  --id "$CLIENT_ID" --expected-revision 3 \
+  --backchannel-logout-uri https://rp.example.org/logout \
+  --backchannel-logout-session-required
+```
+
+Replace both logout flags with `--disable` to opt out. The command returns the revised registration, including `backchannelLogoutUri` and `backchannelLogoutSessionRequired` when set. Protected system registrations cannot be edited. The public management CLI client and clients without a login callback cannot participate. Only register an endpoint controlled by the RP. Browser redirects and post-logout redirects do not authorize a server request.
+
+Use a public HTTPS DNS name with a trusted certificate. A port, path and non-secret form-encoded query are allowed. Keep credentials and personal information out of the URI, which appears in the registration and its audit history. IP literals, localhost names, user information, wildcards, fragments and a query parameter named `logout_token` are rejected. The sender checks each resolved socket address before connecting, blocks private and special-use ranges, and uses no proxy or redirects. Restrict outbound access at the network boundary as well. Browser loopback exceptions do not apply.
+
+### Match and invalidate a session
+
+On a successful authorization code grant for a participating RP, MemberID assigns an opaque `sid` for the issuer session, client, subject and registered destination. Reauthorization and refresh preserve the association. Record the validated ID Token's issuer, client ID, subject and `sid` with every local session. An existing grant issued before opt-in keeps its original identifier. Begin a new authorization to participate.
+
+Confirmed browser logout (including a matching ID Token hint) and **End this sign-in** enqueue notifications for the selected issuer session together with local revocation. A shared sign-in can cover several Members. Each RP receives only the exact subjects and sessions it authenticated. Other sign-ins, including a different device for the same Member, remain active. Cancelling, revoking one grant, passive expiry and eligibility changes do not enqueue logout. An RP association survives individual grant revocation or expiry until the issuer session is removed.
+
+MemberID sends a form-encoded HTTPS POST with one `logout_token`. The signed JWT has protected type `logout+jwt`, algorithm `RS256`, the current signing `kid`, and a single client audience. Both `sub` and `sid` are present even when the RP leaves the session requirement false. A subject-only notification would request logout of all sessions for that subject at the recipient. MemberID never sends one.
+
+Example receiver logic for this profile follows. Use a maintained JOSE verifier and keys from the configured issuer's discovered JWKS URI. Refresh the trusted key set on an unknown key ID with rate limiting. Never follow key locations from the token.
+
+```text
+require exactly one logout_token in the POST form body
+verify signature with an issuer signing key matching kid, requiring RS256 and typ logout+jwt
+require iss == configured issuer and aud contains only this client ID
+require numeric iat <= now < exp <= iat + 120 seconds
+require nonempty strings jti, sub and sid
+require events["http://schemas.openid.net/event/backchannel-logout"] is an object
+require nonce is absent, including a null nonce
+begin transaction
+  if insert_unique_receipt(iss, client_id, jti, expires_at=exp):
+    invalidate_local_sessions(issuer=iss, client=client_id, subject=sub, session=sid)
+commit
+return 200 with Cache-Control: no-store
+```
+
+Return 400 on validation failure before touching local state. A duplicate or an already ended session succeeds. Keep the receipt at least through expiry including any accepted clock skew. Coordinate creation and invalidation of local sessions so a delayed login response cannot recreate a terminated session. A delayed notice must never invalidate a newer `sid`. See the [executable verifier example](../internal/oidcprovider/backchannel_test.go) and [isolated RP tests](../internal/oidcprovider/backchannel_integration_test.go).
+
+### Delivery and recovery
+
+The authentication service polls committed work every second with up to four concurrent deliveries per process. Each attempt has a five-second timeout. HTTP 200 and 204 acknowledge delivery. Transport failures, 408, 429 and server errors allow up to three retries after 5, 15 and 45 seconds. A worker interruption leaves a 15-second lease. Retries reuse `jti` and the original two-minute validity window across restarts and key rotation. Work with insufficient time for another attempt expires. A disabled registration or a changed destination at claim time suppresses delivery to that endpoint. Changing a registration cannot recall an in-flight request.
+
+Monitor `Back-channel logout delivery failed` warnings by client ID, reason, HTTP status, attempt and retry decision. Queue and acknowledgement failures have separate warnings. MemberID stores association and retry metadata and signs each request in memory. It does not persist signed Logout Tokens or log recipient bodies. Exclude request bodies from RP and proxy logs. After final failure, check reachability, certificate trust, clock alignment and RP key refresh. Reconcile local session state at the RP and require sign-in again if necessary. Delivery is best effort. Already issued access tokens can still be accepted by offline APIs until expiry.
 
 ## Standard refresh
 

@@ -44,6 +44,8 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 
 The source target is 52. The pending 51 → 52 step adds an empty [API resource registry](management-api.md#oauth-api-resources) and reserves evidence audiences from current client registrations and their recorded history. It preserves existing clients, grants, consent and sessions. No client receives API access. Before reopening traffic, check the resource list and an existing resource-indicator client. For recovery, restore the matching pre-upgrade set as described below.
 
+The same step adds an empty table for [back-channel logout](oidc.md#back-channel-logout). Existing clients remain opted out. Recovery cleanup removes pending notifications with their restored sessions.
+
 | Source | Target | Result |
 | --- | --- | --- |
 | Empty database | 52 | Explicit initialization and generated IDs for all new registrations. |
@@ -67,7 +69,7 @@ The source target is 52. The pending 51 → 52 step adds an empty [API resource 
 | 48 | 52 | Preserve SAML owner-only and open registrations, enrollment activations and NameIDs. Initialize login revisions from registration revisions with no approvals. |
 | 49 | 52 | Preserve existing SAML registrations with username release disabled. Validate the optional template map without rewriting registrations. |
 | 50 | 52 | Require a valid SAML Username on every registration. Preserve templates, NameIDs and other settings. |
-| 51 | 52 | Add the resource registry and reserve known evidence audiences. |
+| 51 | 52 | Add the resource registry, reserve known evidence audiences and start with no back-channel logout associations. |
 | 52 | 52 | Return `upgraded: false` without creating a recovery set or generating IDs. |
 | Earlier than 26, later than 52, missing/ambiguous version | 52 | Refuse the upgrade. |
 | 52 | Earlier version | Restore the matching source database, installation, consumer configurations and executable to new destinations. |

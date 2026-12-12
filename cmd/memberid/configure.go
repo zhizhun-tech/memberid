@@ -20,7 +20,7 @@ func (values *repeatedFlag) Set(value string) error { *values = append(*values, 
 
 func configure(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) < 2 {
-		return errors.New("usage: memberid config <init|check|export-jwks> | client <add|rotate-secret>")
+		return errors.New("usage: memberid config <init|check|export-jwks> | client <add|rotate-secret|set-audience|set-backchannel-logout>")
 	}
 	flags := flag.NewFlagSet(args[0]+" "+args[1], flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -77,23 +77,31 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		}
 		return json.NewEncoder(stdout).Encode(map[string]any{"valid": true, "issuer": loaded.Issuer, "keyId": loaded.KeyID, "phoneEnabled": phone != nil})
 	case "client":
-		if args[1] != "add" && args[1] != "rotate-secret" && args[1] != "set-audience" {
+		if args[1] != "add" && args[1] != "rotate-secret" && args[1] != "set-audience" && args[1] != "set-backchannel-logout" {
 			return errors.New("unknown client operation")
 		}
 		var client identity.OIDCClient
 		var system bool
 		var displayName, ownerOrganizationID, audience string
 		var expectedRevision int64
-		if args[1] != "rotate-secret" {
+		if args[1] == "add" || args[1] == "set-audience" {
 			flags.StringVar(&audience, "audience", "", "ordinary Member application audience: ownerOnly or enrollable")
 		}
-		if args[1] == "set-audience" {
+		if args[1] == "set-audience" || args[1] == "set-backchannel-logout" {
 			flags.Int64Var(&expectedRevision, "expected-revision", 0, "current registration revision")
 		}
 		if args[1] != "add" {
 			flags.StringVar(&client.ID, "id", "", "assigned client identifier")
 		}
 		var redirects, logouts, accountReturns repeatedFlag
+		var disableLogout bool
+		if args[1] == "set-backchannel-logout" {
+			flags.BoolVar(&disableLogout, "disable", false, "remove the back-channel logout registration")
+		}
+		if args[1] == "add" || args[1] == "set-backchannel-logout" {
+			flags.StringVar(&client.BackchannelLogoutURI, "backchannel-logout-uri", "", "public HTTPS endpoint for signed Logout Tokens")
+			flags.BoolVar(&client.BackchannelLogoutSessionRequired, "backchannel-logout-session-required", false, "require a session identifier in Logout Tokens")
+		}
 		if args[1] == "add" {
 			flags.BoolVar(&client.ClientCredentials, "client-credentials", false, "allow organization-specific application identities to request management access tokens")
 			flags.BoolVar(&client.ManagementCLI, "management-cli", false, "register a protected public client for MemberID CLI sign-in")
@@ -140,6 +148,16 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		}
 		defer store.Close()
 		principal := identity.OperatorPrincipal()
+		if args[1] == "set-backchannel-logout" {
+			if disableLogout == (client.BackchannelLogoutURI != "") || expectedRevision < 1 {
+				return errors.New("provide --expected-revision and either --backchannel-logout-uri or --disable")
+			}
+			app, err := store.SetBackchannelLogout(ctx, principal, client.ID, expectedRevision, client.BackchannelLogoutURI, client.BackchannelLogoutSessionRequired, installation.OIDCURLPolicy())
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(stdout).Encode(app)
+		}
 		if args[1] == "set-audience" {
 			reg, err := store.OIDCClient(ctx, client.ID)
 			if err != nil {

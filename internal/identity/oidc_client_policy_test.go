@@ -5,6 +5,31 @@ import (
 	"testing"
 )
 
+func TestBackchannelLogoutRegistration(t *testing.T) {
+	client := OIDCClient{ID: "example", SubjectKind: "member", SecretSHA256: strings.Repeat("a", 64),
+		RedirectURIs: []string{"https://app.example.test/callback"}, BackchannelLogoutSessionRequired: true}
+	validate := func() error {
+		return ValidateOIDCClients([]OIDCClient{client}, OIDCURLPolicy{AllowLoopbackHTTPForOtherURLs: true, AllowLoopbackHTTPRegistration: true})
+	}
+	for _, uri := range []string{"", "/logout", "http://app.example.test/logout", "http://127.0.0.1/logout",
+		"https://[::1]/logout", "https://[rp.example.test]/logout", "https://127.0.0.1/logout", "https://app.localhost/logout", "https://intranet/logout",
+		"https://a@rp.example.test/logout", "https://rp.example.test:0/logout", "https://rp.example.test/logout#",
+		"https://*.example.test/logout", "https://rp.example.test/logout?logout_token=x"} {
+		client.BackchannelLogoutURI = uri
+		if validate() == nil {
+			t.Errorf("accepted destination %q", uri)
+		}
+	}
+	client.BackchannelLogoutURI = "https://rp.example.test:8443/logout?tenant=test"
+	if err := validate(); err != nil {
+		t.Fatal(err)
+	}
+	client.ClientCredentials, client.RedirectURIs = true, nil
+	if validate() == nil {
+		t.Fatal("machine-only client registered a logout endpoint")
+	}
+}
+
 func TestLoopbackLoginRegistration(t *testing.T) {
 	client := OIDCClient{ID: "example", SubjectKind: "member", SecretSHA256: strings.Repeat("a", 64)}
 	loginOnly := OIDCURLPolicy{AllowLoopbackHTTPRegistration: true}

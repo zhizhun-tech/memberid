@@ -17,20 +17,22 @@ const ManagementCLIRedirect = "http://127.0.0.1/memberid/callback"
 
 // OIDCClient is the protocol policy and credential verifier for one registered client.
 type OIDCClient struct {
-	ClientCredentials      bool     `json:"clientCredentials,omitempty"`
-	ManagementCLI          bool     `json:"managementCli,omitempty"`
-	ManagementAccess       bool     `json:"managementAccess,omitempty"`
-	ID                     string   `json:"client_id"`
-	SecretSHA256           string   `json:"secret_sha256"`
-	RedirectURIs           []string `json:"redirect_uris"`
-	PostLogoutRedirectURIs []string `json:"post_logout_redirect_uris,omitempty"`
-	AccountReturnURIs      []string `json:"accountReturnUris,omitempty"`
-	OrganizationID         string   `json:"organizationId,omitempty"`
-	SubjectKind            string   `json:"subjectKind"`
-	EvidenceScope          string   `json:"evidenceScope,omitempty"`
-	EvidenceAudience       string   `json:"evidenceAudience,omitempty"`
-	Refresh                bool     `json:"refresh,omitempty"`
-	Preauthorized          bool     `json:"preauthorized,omitempty"`
+	ClientCredentials                bool     `json:"clientCredentials,omitempty"`
+	ManagementCLI                    bool     `json:"managementCli,omitempty"`
+	ManagementAccess                 bool     `json:"managementAccess,omitempty"`
+	ID                               string   `json:"client_id"`
+	SecretSHA256                     string   `json:"secret_sha256"`
+	RedirectURIs                     []string `json:"redirect_uris"`
+	PostLogoutRedirectURIs           []string `json:"post_logout_redirect_uris,omitempty"`
+	BackchannelLogoutURI             string   `json:"backchannel_logout_uri,omitempty"`
+	BackchannelLogoutSessionRequired bool     `json:"backchannel_logout_session_required,omitempty"`
+	AccountReturnURIs                []string `json:"accountReturnUris,omitempty"`
+	OrganizationID                   string   `json:"organizationId,omitempty"`
+	SubjectKind                      string   `json:"subjectKind"`
+	EvidenceScope                    string   `json:"evidenceScope,omitempty"`
+	EvidenceAudience                 string   `json:"evidenceAudience,omitempty"`
+	Refresh                          bool     `json:"refresh,omitempty"`
+	Preauthorized                    bool     `json:"preauthorized,omitempty"`
 }
 
 var clientID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
@@ -60,6 +62,13 @@ func validateClients(clients []OIDCClient, policy OIDCURLPolicy, registeredRedir
 			return errors.New("invalid or repeated client identifier or credential verifier")
 		}
 		seen[client.ID] = true
+		if client.BackchannelLogoutURI != "" {
+			if legacy || client.ManagementCLI || len(client.RedirectURIs) == 0 || !ValidBackchannelLogoutURI(client.BackchannelLogoutURI) {
+				return errors.New("back-channel logout requires an interactive client and a public HTTPS destination")
+			}
+		} else if client.BackchannelLogoutSessionRequired {
+			return errors.New("back-channel logout session requirement needs a destination")
+		}
 		if client.ManagementCLI && (legacy || !client.ManagementAccess || client.SubjectKind != "member" || client.SecretSHA256 != "" ||
 			len(client.RedirectURIs) != 1 || client.RedirectURIs[0] != ManagementCLIRedirect || client.Refresh || client.Preauthorized ||
 			client.EvidenceScope != "" || len(client.PostLogoutRedirectURIs)+len(client.AccountReturnURIs) != 0) {
@@ -161,6 +170,20 @@ func parseHTTPURL(raw string) (*url.URL, error) {
 		}
 	}
 	return parsed, nil
+}
+
+// Destination registration is deliberately stricter than browser redirects.
+// The transport also checks the actual address on every connection.
+var logoutHostname = regexp.MustCompile(`^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$`)
+
+func ValidBackchannelLogoutURI(raw string) bool {
+	u, err := ParseExactURL(raw, false)
+	if err != nil || len(raw) > 2048 || strings.HasSuffix(u.Host, ":") || strings.ContainsAny(u.Host, "[]") ||
+		len(u.Hostname()) > 253 || !logoutHostname.MatchString(u.Hostname()) || localhostName.MatchString(u.Hostname()) {
+		return false
+	}
+	query, err := url.ParseQuery(u.RawQuery)
+	return err == nil && !query.Has("logout_token")
 }
 
 func validOIDCSecretHash(value string) bool {

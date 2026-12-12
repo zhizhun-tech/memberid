@@ -24,22 +24,24 @@ type OIDCClientRegistration struct {
 // OIDCApplication contains only registration information safe to show to an
 // administrator. Credential verifiers are never part of this projection.
 type OIDCApplication struct {
-	ClientCredentials      bool     `json:"clientCredentials,omitempty"`
-	ClientID               string   `json:"clientId"`
-	DisplayName            string   `json:"displayName"`
-	OwnerOrganizationID    string   `json:"ownerOrganizationId"`
-	Audience               string   `json:"audience,omitempty"`
-	RedirectURIs           []string `json:"redirectUris"`
-	PostLogoutRedirectURIs []string `json:"postLogoutRedirectUris,omitempty"`
-	AccountReturnURIs      []string `json:"accountReturnUris"`
-	Preauthorized          bool     `json:"preauthorized"`
-	SubjectKind            string   `json:"subjectKind"`
-	EvidenceScope          string   `json:"evidenceScope,omitempty"`
-	EvidenceAudience       string   `json:"evidenceAudience,omitempty"`
-	Refresh                bool     `json:"refresh"`
-	Enabled                bool     `json:"enabled"`
-	System                 bool     `json:"system"`
-	Revision               int64    `json:"revision"`
+	ClientCredentials                bool     `json:"clientCredentials,omitempty"`
+	ClientID                         string   `json:"clientId"`
+	DisplayName                      string   `json:"displayName"`
+	OwnerOrganizationID              string   `json:"ownerOrganizationId"`
+	Audience                         string   `json:"audience,omitempty"`
+	RedirectURIs                     []string `json:"redirectUris"`
+	PostLogoutRedirectURIs           []string `json:"postLogoutRedirectUris,omitempty"`
+	BackchannelLogoutURI             string   `json:"backchannelLogoutUri,omitempty"`
+	BackchannelLogoutSessionRequired bool     `json:"backchannelLogoutSessionRequired,omitempty"`
+	AccountReturnURIs                []string `json:"accountReturnUris"`
+	Preauthorized                    bool     `json:"preauthorized"`
+	SubjectKind                      string   `json:"subjectKind"`
+	EvidenceScope                    string   `json:"evidenceScope,omitempty"`
+	EvidenceAudience                 string   `json:"evidenceAudience,omitempty"`
+	Refresh                          bool     `json:"refresh"`
+	Enabled                          bool     `json:"enabled"`
+	System                           bool     `json:"system"`
+	Revision                         int64    `json:"revision"`
 }
 
 const OIDCOwnerOnly = "ownerOnly"
@@ -74,8 +76,9 @@ func (registration OIDCClientRegistration) Application() OIDCApplication {
 	client := registration.Client
 	return OIDCApplication{
 		ClientCredentials: client.ClientCredentials, ClientID: client.ID, DisplayName: registration.DisplayName, Audience: registration.audience(),
-		OwnerOrganizationID: registration.OwnerOrganizationID,
-		RedirectURIs:        append([]string{}, client.RedirectURIs...), PostLogoutRedirectURIs: client.PostLogoutRedirectURIs, Refresh: client.Refresh,
+		OwnerOrganizationID:  registration.OwnerOrganizationID,
+		BackchannelLogoutURI: client.BackchannelLogoutURI, BackchannelLogoutSessionRequired: client.BackchannelLogoutSessionRequired,
+		RedirectURIs: append([]string{}, client.RedirectURIs...), PostLogoutRedirectURIs: client.PostLogoutRedirectURIs, Refresh: client.Refresh,
 		AccountReturnURIs: client.AccountReturnURIs, Preauthorized: client.Preauthorized,
 		SubjectKind: client.SubjectKind, EvidenceScope: client.EvidenceScope, EvidenceAudience: client.EvidenceAudience,
 		Enabled: registration.Enabled, System: registration.System, Revision: registration.Revision,
@@ -203,6 +206,9 @@ func (store *Store) CreateOIDCClient(ctx context.Context, principal Principal, r
 }
 
 func (store *Store) createOIDCClient(ctx context.Context, principal Principal, registration OIDCClientRegistration, policy OIDCURLPolicy, requirements ...authorization.Requirement) (OIDCApplication, error) {
+	if registration.Client.BackchannelLogoutURI != "" && principal.kind != operatorPrincipal {
+		return OIDCApplication{}, ErrForbidden
+	}
 	if registration.Client.ManagementAccess && (!registration.System || registration.Client.SubjectKind != "member" || principal.kind != operatorPrincipal) {
 		return OIDCApplication{}, ErrInvalid
 	}
@@ -260,6 +266,24 @@ func (store *Store) createOIDCClient(ctx context.Context, principal Principal, r
 		return OIDCApplication{}, err
 	}
 	return application, nil
+}
+
+// Only an installation operator can authorize server-side outbound requests.
+func (store *Store) SetBackchannelLogout(ctx context.Context, principal Principal, id string, revision int64, uri string, required bool, policy OIDCURLPolicy) (OIDCApplication, error) {
+	if principal.kind != operatorPrincipal {
+		return OIDCApplication{}, ErrForbidden
+	}
+	if revision < 1 {
+		return OIDCApplication{}, ErrInvalid
+	}
+	return store.changeOIDCClient(ctx, principal, "", id, revision, actionUpdate, func(registration *OIDCClientRegistration) (bool, error) {
+		client := &registration.Client
+		client.BackchannelLogoutURI, client.BackchannelLogoutSessionRequired = uri, required
+		if validateClients([]OIDCClient{*client}, policy, client.RedirectURIs, false) != nil {
+			return false, ErrInvalid
+		}
+		return false, nil
+	})
 }
 
 type OIDCApplicationChange struct {
