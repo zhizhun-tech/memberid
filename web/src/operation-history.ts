@@ -198,6 +198,13 @@ export function describeEvent(event: ManagementEvent) {
       if (decision.preauthorized) differences.push("在线访问免个人确认")
       break
     }
+    case "oauth.resource.verifier.issue":
+    case "oauth.resource.verifier.revoke":
+      label = action.endsWith(".issue")
+        ? "签发令牌查询凭据"
+        : "撤销令牌查询凭据"
+      differences.push(String(changes.consumerId))
+      break
     case "oauth.resource.create":
     case "oauth.resource.update":
     case "oauth.resource.status.update":

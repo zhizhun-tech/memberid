@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/table"
 import { RequestError } from "@/request-error"
 import { APIAccess } from "@/APIAccess"
+import { APIVerifiers } from "@/APIVerifiers"
 
 type Scope = { name: string; description: string }
 export type APIResource = {
@@ -40,7 +41,7 @@ export type APIResource = {
 
 type Panel =
   | { kind: "create"; resource?: undefined }
-  | { kind: "edit" | "detail" | "status"; resource: APIResource }
+  | { kind: "edit" | "detail" | "status" | "verifiers"; resource: APIResource }
 
 export function APIResources({
   items,
@@ -172,6 +173,16 @@ export function APIResources({
                     : resource?.displayName}
             </DialogTitle>
           </DialogHeader>
+          {panel?.kind === "verifiers" && (
+            <APIVerifiers
+              resource={panel.resource}
+              request={request}
+              csrf={csrf}
+              pending={pending}
+              setPending={setPending}
+              back={() => open({ ...panel, kind: "detail" })}
+            />
+          )}
           {panel?.kind === "detail" && (
             <>
               <FieldGroup>
@@ -205,6 +216,12 @@ export function APIResources({
               <DialogFooter>
                 <Button
                   variant="outline"
+                  onClick={() => open({ ...panel, kind: "verifiers" })}
+                >
+                  令牌查询凭据
+                </Button>
+                <Button
+                  variant="outline"
                   onClick={() => open({ ...panel, kind: "status" })}
                 >
                   {toggle}
@@ -220,7 +237,7 @@ export function APIResources({
               <p className="break-all">
                 确认{toggle}“{panel.resource.displayName}”？
                 {panel.resource.enabled &&
-                  "停用后，资源 URI 仍归本组织所有，已有批准和续期将失效。"}
+                  "停用后，资源 URI 仍归本组织所有，已有批准、查询凭据和续期将失效。"}
               </p>
               <p role="alert" className="min-h-6 text-destructive">
                 {error}
@@ -327,7 +344,7 @@ function ResourceEditor({
           />
           {resource ? (
             <p className="text-sm text-muted-foreground">
-              保存变更将使已有批准和续期失效，离线验证的令牌可能继续有效至到期。
+              保存变更将使已有批准、查询凭据和续期失效，离线验证的令牌可能继续有效至到期。
             </p>
           ) : (
             <p className="text-sm text-muted-foreground">

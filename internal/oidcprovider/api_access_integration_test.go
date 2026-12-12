@@ -16,6 +16,7 @@ import (
 type accessFixture struct {
 	*fixture
 	clientID string
+	manage   func(string, string, string, int) map[string]any
 	review   func(string, string, int) string
 	decide   func(string, string, string, int)
 }
@@ -48,6 +49,10 @@ func newAccessFixture(t *testing.T) *accessFixture {
 	consoleLogin(t, &manager, server, root.ID)
 	csrf := consoleJSON(t, &manager, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
 	a := &accessFixture{fixture: f, clientID: exampleClientID}
+	a.manage = func(method, path, body string, status int) map[string]any {
+		t.Helper()
+		return consoleJSON(t, &manager, server, method, path, csrf, body, status)
+	}
 	path := func(org, id string) string {
 		return "/api/organizations/" + org + "/api-access/" + a.clientID + "/" + id
 	}

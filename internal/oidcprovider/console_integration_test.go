@@ -281,7 +281,7 @@ func consoleJSON(t *testing.T, f *fixture, server *httptest.Server, method, path
 	defer response.Body.Close()
 	data, _ := io.ReadAll(response.Body)
 	if response.StatusCode != want {
-		t.Fatalf("%s %s: %d want %d: %s", method, path, response.StatusCode, want, data)
+		t.Fatalf("%s %s: %d want %d", method, path, response.StatusCode, want)
 	}
 	var value map[string]any
 	if e = json.Unmarshal(data, &value); e != nil {

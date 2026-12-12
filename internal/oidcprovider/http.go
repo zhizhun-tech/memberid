@@ -206,6 +206,9 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if r.URL.Path == "/oauth/introspect" && service.introspectAPI(w, r) {
+		return
+	}
 	if r.URL.Path == "/oauth/revoke" {
 		if r.Form.Get("token") == "" {
 			op.RequestError(w, r, oidc.ErrInvalidRequest().WithDescription("token is required"), nil)

@@ -196,6 +196,19 @@ ALTER TABLE console_sessions
 ALTER TABLE installation_identities
     ALTER COLUMN root_member_id TYPE uuid USING pg_temp.require_key(root_member_id,'mbr');
 
+CREATE TABLE oauth_api_verifiers (
+    resource_id uuid NOT NULL REFERENCES oauth_api_resources(id),
+    organization_id uuid NOT NULL REFERENCES organizations(id),
+    verifier_id text COLLATE "C" UNIQUE,
+    secret_sha256 text,
+    revision bigint NOT NULL CHECK (revision > 0),
+    resource_revision bigint NOT NULL,
+    owner_lifecycle bigint NOT NULL,
+    consumer_lifecycle bigint NOT NULL,
+    CHECK ((verifier_id IS NULL) = (secret_sha256 IS NULL)),
+    PRIMARY KEY (resource_id, organization_id)
+);
+
 ALTER TABLE organizations ADD CHECK (uuid_extract_version(id) IS NOT DISTINCT FROM 7);
 ALTER TABLE members ADD CHECK (uuid_extract_version(id) IS NOT DISTINCT FROM 7);
 ALTER TABLE installation_identities ADD CHECK (uuid_extract_version(root_member_id) IS NOT DISTINCT FROM 7);
