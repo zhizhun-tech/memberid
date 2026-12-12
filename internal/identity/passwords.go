@@ -138,10 +138,10 @@ func rotatePassword(ctx context.Context, tx pgx.Tx, principal Principal, organiz
 	if _, err := tx.Exec(ctx, "UPDATE password_credentials SET salt=$2,digest=$3,iterations=$4 WHERE authentication_factor_id=$1", keyOf[Factor](factorID), hash.salt, hash.digest, hash.iterations); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "UPDATE authentication_sessions SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL AND verification->'factor'->>'id'=$1", factorID); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE authentication_sessions SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL AND authentication_factor_id=$1", ParseKey[Factor](factorID)); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL AND data->>'memberId'=$1", memberID); err != nil {
+	if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL AND member_id=$1", ParseKey[Member](memberID)); err != nil {
 		return err
 	}
 	attemptKey := passwordAttemptKey(organizationID, username)

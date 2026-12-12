@@ -94,7 +94,7 @@ func ListGrants(ctx context.Context, store *identity.Store, filter GrantFilter) 
 		return result, identity.ErrInvalid
 	}
 	rows, err := store.Database().Query(ctx, "SELECT "+grantInfoColumns+` FROM oidc_grants g JOIN authentication_sessions s ON s.id=g.session_id
-        WHERE ($1::uuid IS NULL OR g.client_id=$1) AND ($2='' OR COALESCE(NULLIF(g.data->>'memberId',''),g.data->>'factorId')=$2)
+        WHERE ($1::uuid IS NULL OR g.client_id=$1) AND ($2='' OR CASE WHEN g.member_id IS NULL THEN resource_id(g.authentication_factor_id,'af') ELSE resource_id(g.member_id,'mbr') END=$2)
         AND g.id>$3 ORDER BY g.id LIMIT $4`, identity.OptionalKey[identity.OIDCApplication](filter.ClientID), filter.Subject, filter.After, filter.Limit+1)
 	if err != nil {
 		return result, err

@@ -52,7 +52,7 @@ func (service *ManagementService) SetOIDCSignInDefault(ctx context.Context, prin
 				UPDATE oidc_application_enablements SET activation_id=gen_random_uuid()
 				WHERE organization_id=$1 AND allow_sign_in IS NULL RETURNING client_id
 			) UPDATE oidc_grants g SET revoked_at=now() FROM blocked
-			WHERE g.client_id=blocked.client_id AND g.data->>'organizationId'=$2 AND g.revoked_at IS NULL`, ParseKey[Organization](org), org); err != nil {
+			WHERE g.client_id=blocked.client_id AND g.organization_id=$1 AND g.revoked_at IS NULL`, ParseKey[Organization](org)); err != nil {
 				return err
 			}
 		}
@@ -126,7 +126,7 @@ func (service *ManagementService) SetOIDCSignInPolicy(ctx context.Context, princ
 			}
 		}
 		if wasAllowed && !allowed {
-			if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND data->>'organizationId'=$2 AND revoked_at IS NULL", ParseKey[OIDCApplication](clientID), org); err != nil {
+			if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND organization_id=$2 AND revoked_at IS NULL", ParseKey[OIDCApplication](clientID), ParseKey[Organization](org)); err != nil {
 				return err
 			}
 		}

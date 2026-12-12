@@ -39,7 +39,7 @@ func withdrawExternalOrganizations(ctx context.Context, tx pgx.Tx, clientID, own
 	if _, err := tx.Exec(ctx, "DELETE FROM oidc_application_enablements WHERE client_id=$1", keyOf[OIDCApplication](clientID)); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND data->>'organizationId' <> $2 AND revoked_at IS NULL", ParseKey[OIDCApplication](clientID), ownerID)
+	_, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND organization_id <> $2 AND revoked_at IS NULL", ParseKey[OIDCApplication](clientID), ParseKey[Organization](ownerID))
 	return err
 }
 
@@ -68,7 +68,7 @@ func (service *ManagementService) SetOIDCEnablement(ctx context.Context, princip
 		if err != nil || tag.RowsAffected() == 0 {
 			return false, err
 		}
-		_, err = tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND data->>'organizationId'=$2 AND revoked_at IS NULL", ParseKey[OIDCApplication](clientID), organizationID)
+		_, err = tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND organization_id=$2 AND revoked_at IS NULL", ParseKey[OIDCApplication](clientID), ParseKey[Organization](organizationID))
 		return true, err
 	})
 }

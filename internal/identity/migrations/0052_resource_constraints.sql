@@ -88,3 +88,38 @@ ALTER TABLE oidc_clients ADD COLUMN authentication_policy jsonb;
 ALTER TABLE oidc_application_enablements ADD COLUMN authentication_policy jsonb;
 ALTER TABLE saml_service_providers ADD COLUMN authentication_policy jsonb;
 ALTER TABLE saml_application_enablements ADD COLUMN authentication_policy jsonb;
+
+-- The protocol documents remain immutable evidence of the original identity.
+-- Stored projections keep lookups indexed without a second writable identity.
+ALTER TABLE authentication_sessions
+    ADD COLUMN authentication_factor_id uuid GENERATED ALWAYS AS
+        (resource_uuid(verification#>>'{factor,id}','af')) STORED REFERENCES authentication_factors(id),
+    ADD CHECK (verification#>>'{factor,id}' IS NULL OR authentication_factor_id IS NOT NULL);
+CREATE INDEX authentication_sessions_factor ON authentication_sessions(authentication_factor_id)
+    WHERE revoked_at IS NULL;
+
+-- A binding belongs to exactly one Member and one factor. A factor-only
+-- grant has neither a Member nor a binding. Older records can omit the binding.
+ALTER TABLE member_auth_factor_bindings ADD UNIQUE (id,member_id,authentication_factor_id);
+ALTER TABLE oidc_grants
+    ADD COLUMN member_id uuid GENERATED ALWAYS AS (resource_uuid(data->>'memberId','mbr')) STORED REFERENCES members(id),
+    ADD COLUMN organization_id uuid GENERATED ALWAYS AS (resource_uuid(data->>'organizationId','org')) STORED REFERENCES organizations(id),
+    ADD COLUMN authentication_factor_id uuid GENERATED ALWAYS AS (resource_uuid(data->>'factorId','af')) STORED REFERENCES authentication_factors(id),
+    ADD COLUMN binding_id uuid GENERATED ALWAYS AS (NULLIF(data->>'bindingId','')::uuid) STORED,
+    ADD CHECK (NULLIF(data->>'memberId','') IS NULL OR member_id IS NOT NULL),
+    ADD CHECK (NULLIF(data->>'organizationId','') IS NULL OR organization_id IS NOT NULL),
+    ADD CHECK (NULLIF(data->>'factorId','') IS NULL OR authentication_factor_id IS NOT NULL),
+    ADD CHECK (binding_id IS NULL OR (member_id IS NOT NULL AND authentication_factor_id IS NOT NULL)),
+    ADD FOREIGN KEY (member_id,organization_id) REFERENCES members(id,organization_id),
+    ADD FOREIGN KEY (binding_id,member_id,authentication_factor_id)
+        REFERENCES member_auth_factor_bindings(id,member_id,authentication_factor_id);
+DROP INDEX oidc_grants_member_sessions;
+CREATE INDEX oidc_grants_member_sessions ON oidc_grants(member_id,session_id);
+CREATE INDEX oidc_grants_organization_client ON oidc_grants(organization_id,client_id) WHERE revoked_at IS NULL;
+CREATE INDEX oidc_grants_factor ON oidc_grants(authentication_factor_id) WHERE revoked_at IS NULL;
+
+ALTER TABLE account_link_requests
+    ADD COLUMN member_id uuid GENERATED ALWAYS AS (resource_uuid(data->>'memberId','mbr')) STORED REFERENCES members(id),
+    ADD COLUMN client_id uuid GENERATED ALWAYS AS (resource_uuid(data->>'clientId','app')) STORED,
+    ADD CHECK (NULLIF(data->>'memberId','') IS NULL OR member_id IS NOT NULL),
+    ADD CHECK (NULLIF(data->>'clientId','') IS NULL OR client_id IS NOT NULL);
