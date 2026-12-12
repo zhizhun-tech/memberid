@@ -131,7 +131,7 @@ func TestSchema51UpgradeReservesEvidenceAudiences(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	source.Close(ctx)
+	closeUpgradeFixture(t, source)
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
 		t.Fatal(err)
 	}
