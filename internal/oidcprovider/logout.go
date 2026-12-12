@@ -1,10 +1,8 @@
 package oidcprovider
 
 import (
-	_ "embed"
 	"encoding/json"
 	"errors"
-	"html/template"
 	"mime"
 	"net/http"
 	"net/url"
@@ -17,9 +15,10 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/op"
 )
 
-//go:embed logout.html
-var logoutHTML string
-var logoutPage = template.Must(template.New("logout").Parse(logoutHTML))
+type logoutPageData struct {
+	Request, Nonce, Result string
+	Footer                 []config.FooterItem
+}
 
 type logoutConfirmation struct {
 	SessionID   string    `json:"sessionId"`
@@ -80,7 +79,18 @@ func (service *Service) logout(w http.ResponseWriter, r *http.Request) {
 	nonce := config.RandomSecret()
 	target, _ := url.Parse(validated.RedirectURI)
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+nonce+"'; form-action 'self' "+target.Scheme+"://"+target.Host+"; base-uri 'none'; frame-ancestors 'none'")
-	writeHTMLPage(w, logoutPage, struct{ Request, Nonce string }{sealed, nonce})
+	writeHTMLPage(w, logoutPage, logoutPageData{Request: sealed, Nonce: nonce, Footer: service.configuration.Footer.Items})
+}
+
+func (service *Service) logoutResult(w http.ResponseWriter, message string) {
+	if len(service.configuration.Footer.Items) == 0 {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte(message + " You may close this page.\n"))
+		return
+	}
+	nonce := config.RandomSecret()
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+nonce+"'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
+	writeHTMLPage(w, logoutPage, logoutPageData{Nonce: nonce, Result: message, Footer: service.configuration.Footer.Items})
 }
 
 func (service *Service) confirmLogout(w http.ResponseWriter, r *http.Request) {
@@ -105,8 +115,7 @@ func (service *Service) confirmLogout(w http.ResponseWriter, r *http.Request) {
 	case "confirm":
 		service.completeLogout(w, r, confirmation.SessionID, secret, confirmation.RedirectURI)
 	case "cancel":
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = w.Write([]byte("Sign-out cancelled. You may close this page.\n"))
+		service.logoutResult(w, "Sign-out cancelled.")
 	default:
 		http.Error(w, "Invalid logout action", http.StatusBadRequest)
 	}

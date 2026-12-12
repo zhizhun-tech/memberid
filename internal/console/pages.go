@@ -1,9 +1,10 @@
 package console
 
 import (
-	_ "embed"
+	"bytes"
+	"embed"
+	"encoding/json"
 	"errors"
-	"html/template"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -11,21 +12,23 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/consolestate"
+	"github.com/zhizhun-tech/memberid/internal/pagefooter"
 )
 
 var pagePath = regexp.MustCompile(`^/(organizations(/[A-Za-z0-9_-]+(/(members(/[A-Za-z0-9_-]+)?|providers|oidc-applications|saml-service-providers|events|authentication-events))?)?|members|providers|oidc-applications|saml-service-providers|events|authentication-events)?$`)
 
 // Only page routes receive the application entry point. API, authentication,
 // missing assets, and unknown paths retain their own HTTP responses.
-func registerPages(routes *http.ServeMux, static fs.FS) {
+func registerPages(routes *http.ServeMux, static fs.FS, footer []config.FooterItem) {
+	index, err := consoleIndex(static, footer)
 	routes.Handle("GET /assets/", http.FileServer(http.FS(static)))
 	routes.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.RawPath != "" || !pagePath.MatchString(r.URL.Path) {
 			http.NotFound(w, r)
 			return
 		}
-		index, err := fs.ReadFile(static, "index.html")
 		if err != nil {
 			http.Error(w, "console assets unavailable", http.StatusServiceUnavailable)
 			return
@@ -36,6 +39,26 @@ func registerPages(routes *http.ServeMux, static fs.FS) {
 			_, _ = w.Write(index)
 		}
 	})
+}
+
+func consoleIndex(static fs.FS, footer []config.FooterItem) ([]byte, error) {
+	index, err := fs.ReadFile(static, "index.html")
+	if err != nil || len(footer) == 0 {
+		return index, err
+	}
+	head, rest, ok := bytes.Cut(index, []byte("</head>"))
+	if !ok {
+		return nil, errors.New("missing console document head")
+	}
+	// Marshal escapes HTML delimiters, including a closing script tag in a label.
+	items, err := json.Marshal(footer)
+	if err != nil {
+		return nil, err
+	}
+	return bytes.Join([][]byte{
+		head, []byte(`<script type="application/json" id="site-footer">`),
+		items, []byte("</script></head>"), rest,
+	}, nil), nil
 }
 
 // A return target is a local, canonical console page, never an arbitrary URL
@@ -61,11 +84,11 @@ func loginFailure(w http.ResponseWriter, r *http.Request, returnTo, code string)
 }
 
 //go:embed login_recovery.html
-var loginRecoveryHTML string
+var pageFiles embed.FS
 
-var loginRecoveryPage = template.Must(template.New("login-recovery").Parse(loginRecoveryHTML))
+var loginRecoveryPage = pagefooter.Parse(pageFiles, "login_recovery.html")
 
-func loginRecovery(w http.ResponseWriter, err error, returnTo string) {
+func (s *Service) loginRecovery(w http.ResponseWriter, err error, returnTo string) {
 	status, reason, message := http.StatusBadRequest, "invalid", "本次登录已失效"
 	switch {
 	case errors.Is(err, consolestate.ErrExpiredLogin):
@@ -82,7 +105,10 @@ func loginRecovery(w http.ResponseWriter, err error, returnTo string) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	_ = loginRecoveryPage.Execute(w, struct{ Message, Retry string }{
-		message, "/auth/login?returnTo=" + url.QueryEscape(returnTo),
+	_ = loginRecoveryPage.Execute(w, struct {
+		Message, Retry string
+		Footer         []config.FooterItem
+	}{
+		message, "/auth/login?returnTo=" + url.QueryEscape(returnTo), s.footer,
 	})
 }

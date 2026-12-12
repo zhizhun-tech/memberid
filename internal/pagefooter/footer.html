@@ -1,0 +1,20 @@
+{{define "footer-style"}}
+body { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr auto; }
+.site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .5rem 1rem;
+  padding: 1.25rem 1rem 0;
+  color: #526170;
+  font-size: .8125rem;
+  line-height: 1.6;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.site-footer a { color: #235590; text-decoration: underline; text-underline-offset: .2em; }
+.site-footer a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+{{end}}
+{{define "footer"}}{{if .}}<footer class="site-footer">
+{{range .}}{{if .URL}}<a href="{{.URL}}" rel="noreferrer">{{.Text}}</a>{{else}}<span>{{.Text}}</span>{{end}}
+{{end}}</footer>{{end}}{{end}}

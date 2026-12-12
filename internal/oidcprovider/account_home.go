@@ -3,21 +3,15 @@ package oidcprovider
 import (
 	"crypto/hmac"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"html/template"
 	"net/http"
 	"net/url"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
-
-//go:embed account_home.html
-var accountHomeHTML string
-var accountHomePage = template.Must(template.New("account-home").Parse(accountHomeHTML))
 
 func (service *Service) accountHome(w http.ResponseWriter, r *http.Request) {
 	fields := []string{"memberId"}
@@ -141,9 +135,10 @@ func (service *Service) renderAccountHome(w http.ResponseWriter, r *http.Request
 	nonce := config.RandomSecret()
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+nonce+"'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 	writeHTMLPageStatus(w, accountHomePage, struct {
+		Footer []config.FooterItem
 		Member identity.Member
 		Links  []link
 		identity.AccountLoginNameState
 		Nonce, CSRF, Message string
-	}{member, links, loginName, nonce, csrf, message}, status)
+	}{service.configuration.Footer.Items, member, links, loginName, nonce, csrf, message}, status)
 }

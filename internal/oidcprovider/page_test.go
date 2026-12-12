@@ -38,6 +38,9 @@ func TestWriteHTMLPage(t *testing.T) {
 			success := httptest.NewRecorder()
 			success.Header().Set("Content-Security-Policy", "default-src 'none'")
 			writeHTMLPage(success, tc.page, tc.valid)
+			if strings.Contains(success.Body.String(), "site-footer") {
+				t.Fatal("unconfigured page reserved a footer")
+			}
 			if success.Code != http.StatusOK || !bytes.Equal(success.Body.Bytes(), want.Bytes()) ||
 				success.Header().Get("Content-Type") != "text/html; charset=utf-8" || success.Header().Get("Content-Security-Policy") != "default-src 'none'" {
 				t.Fatal("successful render changed the response")

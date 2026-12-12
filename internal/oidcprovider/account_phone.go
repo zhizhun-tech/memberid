@@ -1,10 +1,8 @@
 package oidcprovider
 
 import (
-	_ "embed"
 	"encoding/json"
 	"errors"
-	"html/template"
 	"mime"
 	"net/http"
 
@@ -14,10 +12,6 @@ import (
 )
 
 const phoneAccountPath = "/account/link/phone"
-
-//go:embed account_phone.html
-var phoneAccountHTML string
-var phoneAccountPage = template.Must(template.New("phone-account").Parse(phoneAccountHTML))
 
 func (service *Service) accountPhone(w http.ResponseWriter, r *http.Request) {
 	if service.phone == nil {
@@ -202,6 +196,7 @@ func (service *Service) accountPhonePost(w http.ResponseWriter, r *http.Request,
 }
 
 type phoneAccountPageData struct {
+	Footer                                          []config.FooterItem
 	Request                                         accountRequest
 	Member, Organization, Message, Nonce, ReopenURI string
 	CanSend, CanVerify, CanCancel, NumberLocked     bool
@@ -243,5 +238,6 @@ func (service *Service) renderPhoneAccount(w http.ResponseWriter, r *http.Reques
 	}
 	data := phoneAccountPageData{Request: request, Member: member.DisplayName, Organization: organization.Name, Message: message, Nonce: config.RandomSecret(), ReopenURI: accountAddress(request.accountDetails), CanSend: available && fresh && !occupied && request.State == "ready", CanVerify: available && fresh && !occupied && request.State == "pending" && request.ChallengeID != "", CanCancel: available && (request.State == "pending" || request.State == "consumed"), NumberLocked: request.State != "ready" || occupied || !fresh}
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+data.Nonce+"'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	data.Footer = service.configuration.Footer.Items
 	writeHTMLPage(w, phoneAccountPage, data)
 }

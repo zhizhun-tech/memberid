@@ -1,13 +1,58 @@
 package console
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/zhizhun-tech/memberid/internal/config"
 )
+
+func TestConsoleFooter(t *testing.T) {
+	const index = "<html><head></head><body>Console</body></html>"
+	static := fstest.MapFS{"index.html": {Data: []byte(index)}}
+	target := "https://example.invalid/privacy?a=1&b=2"
+	items := []config.FooterItem{{Text: "</script><b>Example</b>"}, {Text: "Privacy", URL: &target}}
+	for _, footer := range [][]config.FooterItem{nil, {}, items} {
+		s := &Service{routes: http.NewServeMux(), footer: footer}
+		registerPages(s.routes, static, footer)
+		s.routes.HandleFunc("GET /auth/callback", s.callback)
+		get := func(path string, status int) string {
+			t.Helper()
+			w := httptest.NewRecorder()
+			s.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+			if w.Code != status {
+				t.Fatalf("%s: status %d, want %d", path, w.Code, status)
+			}
+			return w.Body.String()
+		}
+		page := get("/members", 200)
+		recovery := get("/auth/callback", 400)
+		if len(footer) == 0 {
+			if page != index || strings.Contains(recovery, "site-footer") {
+				t.Fatal("empty footer changed console pages")
+			}
+			continue
+		}
+		if !strings.Contains(recovery, "<span>&lt;/script&gt;&lt;b&gt;Example&lt;/b&gt;</span>") ||
+			!strings.Contains(recovery, `href="https://example.invalid/privacy?a=1&amp;b=2"`) {
+			t.Fatal("recovery page lost footer text or link")
+		}
+		_, after, ok := strings.Cut(page, `<script type="application/json" id="site-footer">`)
+		raw, _, closed := strings.Cut(after, "</script>")
+		var data []map[string]string
+		want := []map[string]string{{"text": items[0].Text}, {"text": "Privacy", "url": target}}
+		if !ok || !closed || json.Unmarshal([]byte(raw), &data) != nil ||
+			!reflect.DeepEqual(data, want) || strings.Contains(page, "<b>") {
+			t.Fatal("console did not receive just the ordered public items as inert JSON")
+		}
+	}
+}
 
 func TestConsolePageRequests(t *testing.T) {
 	routes := http.NewServeMux()
@@ -19,7 +64,7 @@ func TestConsolePageRequests(t *testing.T) {
 	registerPages(routes, fstest.MapFS{
 		"index.html":    {Data: []byte("<html>Console</html>")},
 		"assets/app.js": {Data: []byte("console.log('asset')")},
-	})
+	}, nil)
 	for _, path := range []string{
 		"/", "/organizations", "/members?q=Alice&status=active", "/providers", "/events?before=42",
 		"/oidc-applications", "/organizations/org_example/oidc-applications",

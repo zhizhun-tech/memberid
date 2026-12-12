@@ -150,7 +150,7 @@ dt { color: var(--muted-foreground); }
 .authentication-event-detail { display: block; }
 .authentication-event-detail dt { margin-bottom: 4px; }
 .form-feedback { min-height: 64px; padding-block: 12px; color: var(--destructive); font-size: 13px; line-height: 1.5; }
-.login-page { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 32px 20px; text-align: center; }
+.login-page { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 32px 20px; text-align: center; }
 .feedback { min-height: 72px; padding-block: 12px; }
 .login-page .feedback { width: 100%; max-width: 480px; }
 .identity-mark { background: var(--muted); padding: 20px; border-radius: 18px; }
