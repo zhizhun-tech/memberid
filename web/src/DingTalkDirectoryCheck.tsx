@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react"
-import { RecordTime } from "@/components/directory"
+import { RecordTime, RequestReference } from "@/components/directory"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
@@ -18,6 +18,7 @@ type Observation = {
 }
 type Report = {
   revision: number
+  requestReference?: string
   applicationToken: Observation
   employeeSearch: Observation
   employeeDetail: Observation
@@ -130,6 +131,9 @@ export function DingTalkDirectoryCheck({
               )}
               {report.applicationToken.status === "denied" && (
                 <span>当前身份源的应用授权已撤销。</span>
+              )}
+              {report.requestReference && (
+                <RequestReference value={report.requestReference} />
               )}
             </AlertDescription>
           </Alert>

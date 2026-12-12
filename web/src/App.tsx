@@ -220,7 +220,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       response.status,
       messages[body?.error] ?? "请求未完成，请稍后重试。",
       body?.error,
-      body?.operation
+      body?.operation,
+      body?.requestReference
     )
   }
   return response.json() as Promise<T>

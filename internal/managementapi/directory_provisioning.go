@@ -26,7 +26,11 @@ func respondDirectory(w http.ResponseWriter, value any, err error) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": code, "operation": string(failure.Operation)})
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"error":            code,
+		"operation":        string(failure.Operation),
+		"requestReference": failure.LogFailure(),
+	})
 }
 
 func (s *operations) registerDirectoryProvisioning() {

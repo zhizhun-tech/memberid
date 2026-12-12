@@ -98,6 +98,9 @@ func TestConsoleDingTalkDirectoryCheck(t *testing.T) {
 	}
 	check := func(id string) map[string]any {
 		report := consoleJSON(t, f, server, "POST", path(id), csrf, input, 200)
+		if ref, ok := report["requestReference"].(string); !ok || ref == "" {
+			t.Fatal("missing request reference")
+		}
 		if report["sourceId"] != id || report["revision"] != float64(1) || report["applicationToken"].(map[string]any)["checkedAt"] == nil {
 			t.Fatal(report)
 		}

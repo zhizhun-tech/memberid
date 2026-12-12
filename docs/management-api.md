@@ -58,6 +58,8 @@ For a dispatch or assignment application, a signed-in Member administrator can g
 
 Search and provisioning report upstream failures with an `error` code and an `operation` identifying the failed call: `applicationToken`, `employeeSearch`, `employeeDetail` or `membershipLookup`. Employee details are read during search and checked again during provisioning. No partial page is returned if a detail lookup fails.
 
+A failed upstream directory call also includes an opaque `requestReference`. This field appears on a directory check report when an attempted step fails, even when the HTTP request for the report succeeds. Keep the reference with the failed attempt and share it with the operator for [log correlation](dingtalk.md#investigate-a-directory-failure). Upstream HTTP status, codes, request IDs and error messages are excluded from the public response.
+
 | HTTP | Error | Meaning and next action |
 | --- | --- | --- |
 | 403 | `forbidden` | MemberID denied the operation locally. Check management authority and eligibility in the target organization. |

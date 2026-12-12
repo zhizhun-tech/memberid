@@ -24,7 +24,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { RecordIdentifier } from "@/components/directory"
+import { RecordIdentifier, RequestReference } from "@/components/directory"
 import { directoryErrorMessage } from "@/dingtalk-directory-error"
 import { RequestError } from "@/request-error"
 import { Link } from "@/navigation"
@@ -79,7 +79,11 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
   const [picked, setPicked] = useState<Candidate>()
   const [result, setResult] = useState<ProvisioningResult>()
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | { searchPermission: Source }>("")
+  const [error, setError] = useState<{
+    message?: string
+    searchPermission?: Source
+    requestReference?: string
+  }>()
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
@@ -92,9 +96,12 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
       .catch((error: unknown) => {
         if (signal.aborted) return
         setSources([])
-        setError(
-          directoryErrorMessage(error, "无法加载钉钉身份源，请关闭后重试。")
-        )
+        setError({
+          message: directoryErrorMessage(
+            error,
+            "无法加载钉钉身份源，请关闭后重试。"
+          ),
+        })
       })
     return () => controller.abort()
   }, [base, request])
@@ -107,7 +114,7 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
   async function search(offset = 0) {
     if (!source || !query.trim() || busy) return
     setBusy(true)
-    setError("")
+    setError(undefined)
     setPicked(undefined)
     if (!offset) setPage(undefined)
     try {
@@ -128,9 +135,16 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
         error.code === "directory_permission_denied" &&
         error.operation === "employeeSearch"
       ) {
-        setError({ searchPermission: source })
+        setError({
+          searchPermission: source,
+          requestReference: error.requestReference,
+        })
       } else {
-        setError(directoryErrorMessage(error, "查询失败，请稍后重试。"))
+        setError({
+          message: directoryErrorMessage(error, "查询失败，请稍后重试。"),
+          requestReference:
+            error instanceof RequestError ? error.requestReference : undefined,
+        })
       }
     } finally {
       setBusy(false)
@@ -139,7 +153,7 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
   async function provision() {
     if (!picked || !source || busy) return
     setBusy(true)
-    setError("")
+    setError(undefined)
     try {
       const item = await post<ProvisioningResult>("provision", {
         providerId: source.id,
@@ -148,7 +162,11 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
       setResult(item)
       onProvisioned()
     } catch (error) {
-      setError(directoryErrorMessage(error, "未能确认该员工，请重新查询。"))
+      setError({
+        message: directoryErrorMessage(error, "未能确认该员工，请重新查询。"),
+        requestReference:
+          error instanceof RequestError ? error.requestReference : undefined,
+      })
     } finally {
       setBusy(false)
     }
@@ -199,7 +217,7 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
                     setChosenSource(v)
                     setPage(undefined)
                     setPicked(undefined)
-                    setError("")
+                    setError(undefined)
                   }}
                 >
                   <SelectTrigger id="dt-source">
@@ -237,14 +255,14 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
                       setQuery(e.target.value)
                       setPage(undefined)
                       setPicked(undefined)
-                      setError("")
+                      setError(undefined)
                     }}
                   />
                   <Button
                     type="submit"
                     disabled={!source || busy || !query.trim()}
                   >
-                    {typeof error === "object" ? "重新查询" : "查询"}
+                    {error?.searchPermission ? "重新查询" : "查询"}
                   </Button>
                 </div>
               </Field>
@@ -300,7 +318,7 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
               )}
             </div>
           )}
-          {typeof error === "object" ? (
+          {error?.searchPermission ? (
             <FieldGroup className="gap-2">
               <p role="status">
                 身份源「{error.searchPermission.displayName}」（Client ID：
@@ -326,7 +344,7 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
             </FieldGroup>
           ) : (
             <p role="status" className="min-h-6">
-              {error ||
+              {error?.message ||
                 (sources?.length === 0
                   ? "本组织没有已启用并获授权的钉钉身份源。"
                   : busy
@@ -335,6 +353,9 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
                       ? `已选择 ${[picked.displayName, picked.title, picked.jobNumber, picked.employeeId].filter(Boolean).join(" · ")}`
                       : "")}
             </p>
+          )}
+          {error?.requestReference && (
+            <RequestReference value={error.requestReference} />
           )}
           <Button disabled={!picked || busy} onClick={() => void provision()}>
             确认添加

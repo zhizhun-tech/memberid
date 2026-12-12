@@ -41,18 +41,19 @@ func New() *Client {
 func zero(code json.RawMessage) bool { return string(code) == "0" || string(code) == `"0"` }
 
 // All callers construct fixed provider URLs. Transport failures and provider descriptions stay private.
-func (client *Client) request(ctx context.Context, method, address string, body any, token string, applicationToken bool, target any) error {
+func (client *Client) request(ctx context.Context, method, address string, body any, token string, applicationToken bool, target any) (responseInfo, error) {
+	var info responseInfo
 	var data []byte
 	var err error
 	if body != nil {
 		data, err = json.Marshal(body)
 		if err != nil {
-			return ErrUnavailable
+			return info, ErrUnavailable
 		}
 	}
 	request, err := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(data))
 	if err != nil {
-		return ErrUnavailable
+		return info, ErrUnavailable
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
@@ -61,77 +62,86 @@ func (client *Client) request(ctx context.Context, method, address string, body 
 	}
 	response, err := client.http.Do(request)
 	if err != nil {
-		return ErrUnavailable
+		info.timeout = errors.Is(err, context.DeadlineExceeded)
+		return info, ErrUnavailable
 	}
 	defer response.Body.Close()
-	if response.StatusCode == http.StatusTooManyRequests {
-		return ErrRateLimited
-	}
+	info.status = response.StatusCode
+	requestData := string(data)
 	data, err = io.ReadAll(io.LimitReader(response.Body, (64<<10)+1))
-	if err != nil || len(data) > 64<<10 {
-		return ErrUnavailable
-	}
 	var envelope struct {
-		Code    json.RawMessage `json:"code"`
-		ErrCode json.RawMessage `json:"errcode"`
-	}
-	if json.Unmarshal(data, &envelope) != nil {
-		return ErrUnavailable
-	}
-	if applicationToken && response.StatusCode == http.StatusBadRequest && string(envelope.Code) == `"unauthorized.client"` {
-		return ErrAuthorizationDenied
-	}
-	if !applicationToken && response.StatusCode == http.StatusForbidden && string(envelope.Code) == `"Forbidden.AccessDenied.AccessTokenPermissionDenied"` {
-		return ErrDirectoryPermission
-	}
-	if response.StatusCode != http.StatusOK {
-		return ErrUnavailable
+		Code            json.RawMessage `json:"code"`
+		ErrCode         json.RawMessage `json:"errcode"`
+		RequestID       json.RawMessage `json:"requestId"`
+		LegacyRequestID json.RawMessage `json:"request_id"`
 	}
 	legacy := strings.HasPrefix(address, "https://oapi.dingtalk.com/")
-	var legacyCode json.Number
-	if legacy && json.Unmarshal(envelope.ErrCode, &legacyCode) == nil {
-		switch legacyCode.String() {
-		case "60011":
-			return ErrDirectoryPermission
-		case "90002", "90005", "90006", "90008", "90010", "90014", "90018", "90019":
-			return ErrRateLimited
+	var legacyFailure error
+	valid := err == nil && len(data) <= 64<<10 && json.Unmarshal(data, &envelope) == nil
+	if valid {
+		if legacy {
+			info.code, legacyFailure = legacyProviderError(envelope.ErrCode)
+		} else {
+			info.code = providerCode(envelope.Code)
 		}
+	}
+	if valid || err == nil && len(data) == 0 {
+		info.requestID = safeRequestID(response.Header.Get("x-acs-request-id"), envelope.RequestID, envelope.LegacyRequestID, data, requestData, token, address)
+	}
+	if response.StatusCode == http.StatusTooManyRequests {
+		return info, ErrRateLimited
+	}
+	if !valid {
+		info.timeout = errors.Is(err, context.DeadlineExceeded)
+		return info, ErrUnavailable
+	}
+	if applicationToken && response.StatusCode == http.StatusBadRequest && string(envelope.Code) == `"unauthorized.client"` {
+		return info, ErrAuthorizationDenied
+	}
+	if !applicationToken && response.StatusCode == http.StatusForbidden && string(envelope.Code) == `"Forbidden.AccessDenied.AccessTokenPermissionDenied"` {
+		return info, ErrDirectoryPermission
+	}
+	if response.StatusCode != http.StatusOK {
+		return info, ErrUnavailable
+	}
+	if legacyFailure != nil {
+		return info, legacyFailure
 	}
 	for _, code := range []json.RawMessage{envelope.Code, envelope.ErrCode} {
 		if len(code) != 0 && string(code) != "null" && !zero(code) {
-			return ErrUnavailable
+			return info, ErrUnavailable
 		}
 	}
 	if legacy && !zero(envelope.ErrCode) {
-		return ErrUnavailable
+		return info, ErrUnavailable
 	}
 	if json.Unmarshal(data, target) != nil {
-		return ErrUnavailable
+		return info, ErrUnavailable
 	}
-	return nil
+	return info, nil
 }
 
-func (client *Client) applicationToken(ctx context.Context, corpID, clientID, secret string) (string, error) {
+func (client *Client) applicationToken(ctx context.Context, corpID, clientID, secret string) (string, responseInfo, error) {
 	if !ValidCredentials(corpID, clientID, secret) {
-		return "", ErrUnavailable
+		return "", responseInfo{}, ErrUnavailable
 	}
 	var result struct {
 		AccessToken string `json:"access_token"`
 		ExpiresIn   int64  `json:"expires_in"`
 	}
-	err := client.request(ctx, http.MethodPost, "https://api.dingtalk.com/v1.0/oauth2/"+corpID+"/token", map[string]string{"client_id": clientID, "client_secret": secret, "grant_type": "client_credentials"}, "", true, &result)
+	info, err := client.request(ctx, http.MethodPost, "https://api.dingtalk.com/v1.0/oauth2/"+corpID+"/token", map[string]string{"client_id": clientID, "client_secret": secret, "grant_type": "client_credentials"}, "", true, &result)
 	if err != nil {
-		return "", err
+		return "", info, err
 	}
 	if !validValue(result.AccessToken, 16384) || strings.IndexFunc(result.AccessToken, unicode.IsSpace) != -1 || result.ExpiresIn <= 0 || result.ExpiresIn > 86400 {
-		return "", ErrUnavailable
+		return "", info, ErrUnavailable
 	}
-	return result.AccessToken, nil
+	return result.AccessToken, info, nil
 }
 
 // CheckAuthorization obtains a fresh application token without retaining or exposing it.
 // Unknown failures do not establish that an existing application's authorization was revoked.
 func (client *Client) CheckAuthorization(ctx context.Context, corpID, clientID, secret string) error {
-	_, err := client.applicationToken(ctx, corpID, clientID, secret)
+	_, _, err := client.applicationToken(ctx, corpID, clientID, secret)
 	return err
 }
