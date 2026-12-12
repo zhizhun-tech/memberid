@@ -84,7 +84,7 @@ func (s *ManagementService) directorySource(ctx context.Context, p Principal, or
 	if !ok {
 		return DingTalkCredentials{}, nil, ErrProviderUnavailable
 	}
-	o, err := s.store.Organization(ctx, org)
+	o, err := s.store.Organization(ctx, ParseKey[Organization](org))
 	if err != nil {
 		return DingTalkCredentials{}, nil, err
 	}

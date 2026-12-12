@@ -41,7 +41,7 @@ func (service *Service) loadSession(r *http.Request, request *authorizationReque
 	if request.ClientID == "" && !service.freshAccountSession(accountSession{verified: verified}) {
 		return false
 	}
-	factor, err := service.store.Factor(r.Context(), verified.Factor.ID)
+	factor, err := service.store.Factor(r.Context(), identity.ParseKey[identity.Factor](verified.Factor.ID))
 	if err != nil || factor.Status != "active" {
 		return false
 	}
@@ -173,7 +173,7 @@ func organizationFromLoginPath(path string) (string, bool) {
 }
 
 func (service *Service) requireLoginOrganization(ctx context.Context, organizationID string) error {
-	organization, err := service.store.Organization(ctx, organizationID)
+	organization, err := service.store.Organization(ctx, identity.ParseKey[identity.Organization](organizationID))
 	if errors.Is(err, identity.ErrNotFound) {
 		return identity.ErrIneligible
 	}

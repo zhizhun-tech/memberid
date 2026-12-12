@@ -41,7 +41,7 @@ func TestDirectoryEventsPersistBeforeSuccessAndPreserveBlocks(t *testing.T) {
 	if err := store.pool.QueryRow(t.Context(), "SELECT external_departure,eligibility_revision FROM members WHERE id=resource_uuid($1,'mbr')", member.ID).Scan(&blocked, &revision); err != nil || !blocked || revision != 2 {
 		t.Fatal("departure was not atomic or was repeated", revision, err)
 	}
-	current, err := store.Member(t.Context(), app.OrganizationID, member.ID)
+	current, err := store.Member(t.Context(), ParseKey[Organization](app.OrganizationID), ParseKey[Member](member.ID))
 	if err != nil || len(current.BlockSources) != 2 {
 		t.Fatal("event erased manual policy", err)
 	}

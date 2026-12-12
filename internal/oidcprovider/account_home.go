@@ -104,7 +104,7 @@ func (service *Service) renderAccountHome(w http.ResponseWriter, r *http.Request
 			occupiedKinds[binding.FactorType] = true
 			continue
 		}
-		factor, err := service.store.Factor(r.Context(), binding.FactorID)
+		factor, err := service.store.Factor(r.Context(), identity.ParseKey[identity.Factor](binding.FactorID))
 		if err != nil {
 			http.Error(w, "Account management temporarily unavailable", 503)
 			return

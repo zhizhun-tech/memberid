@@ -67,7 +67,7 @@ func (service *Service) renderLogin(w http.ResponseWriter, r *http.Request, requ
 	}
 	choices := []memberChoice{}
 	for _, member := range members {
-		organization, err := service.store.Organization(r.Context(), member.OrganizationID)
+		organization, err := service.store.Organization(r.Context(), identity.ParseKey[identity.Organization](member.OrganizationID))
 		if err != nil {
 			http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
 			return
@@ -154,7 +154,7 @@ func (service *Service) renderLogin(w http.ResponseWriter, r *http.Request, requ
 	}
 	if data.ProviderOrganizationID != "" {
 		ctx := r.Context()
-		organization, err := service.store.Organization(ctx, data.ProviderOrganizationID)
+		organization, err := service.store.Organization(ctx, identity.ParseKey[identity.Organization](data.ProviderOrganizationID))
 		if err != nil {
 			http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
 			return

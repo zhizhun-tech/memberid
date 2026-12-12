@@ -227,7 +227,7 @@ func (service *Service) renderPhoneAccount(w http.ResponseWriter, r *http.Reques
 			message = "Confirm the Member below, then verify the phone to link. Each organization keeps an independent Member identity."
 		}
 	}
-	organization, err := service.store.Organization(r.Context(), member.OrganizationID)
+	organization, err := service.store.Organization(r.Context(), identity.ParseKey[identity.Organization](member.OrganizationID))
 	if err != nil {
 		http.Error(w, "Account management temporarily unavailable", 503)
 		return

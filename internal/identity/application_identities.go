@@ -135,14 +135,14 @@ func (store *Store) IssueApplicationToken(ctx context.Context, id, clientID, ver
 
 func (p Principal) currentManagementActor(ctx context.Context, db queryer) (ManagementActor, error) {
 	if p.kind == memberPrincipal {
-		return managementActor(ctx, db, p.memberID, p.grantID)
+		return managementActor(ctx, db, p.memberID.String(), p.grantID)
 	}
 	var actor ManagementActor
 	if p.kind != applicationPrincipal {
 		return actor, ErrForbidden
 	}
 	err := db.QueryRow(ctx, "SELECT resource_id(i.organization_id,'org'),c.display_name,i.organization_id=system_organization_id()"+activeApplicationIdentity+`
- AND i.assigned AND i.id=resource_uuid($1,'aid') AND i.client_id=resource_uuid($3,'app') AND EXISTS(SELECT 1 FROM management_application_tokens t WHERE t.id=$2 AND t.identity_id=i.id
+ AND i.assigned AND i.id=$1 AND i.client_id=$3 AND EXISTS(SELECT 1 FROM management_application_tokens t WHERE t.id=$2 AND t.identity_id=i.id
  AND t.identity_revision=i.revision AND t.expires_at>clock_timestamp())`, p.applicationID, p.tokenID, p.clientID).Scan(&actor.OrganizationID, &actor.DisplayName, &actor.Platform)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return actor, ErrManagementSession
@@ -167,7 +167,7 @@ func (store *Store) VerifyApplicationToken(ctx context.Context, subject, tokenID
 
 func applicationTokenAuthority(ctx context.Context, db queryer, p Principal) (org string, admin bool, err error) {
 	err = db.QueryRow(ctx, "SELECT resource_id(i.organization_id,'org'),i.assigned"+activeApplicationIdentity+`
- AND i.id=resource_uuid($1,'aid') AND i.client_id=resource_uuid($2,'app') AND EXISTS(SELECT 1 FROM management_application_tokens t WHERE t.id=$3 AND t.identity_id=i.id AND t.identity_revision=i.revision AND t.expires_at>clock_timestamp())`, p.applicationID, p.clientID, p.tokenID).Scan(&org, &admin)
+ AND i.id=$1 AND i.client_id=$2 AND EXISTS(SELECT 1 FROM management_application_tokens t WHERE t.id=$3 AND t.identity_id=i.id AND t.identity_revision=i.revision AND t.expires_at>clock_timestamp())`, p.applicationID, p.clientID, p.tokenID).Scan(&org, &admin)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = ErrManagementSession
 	}

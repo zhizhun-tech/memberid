@@ -500,7 +500,7 @@ func (s *storage) SetUserinfoFromRequest(ctx context.Context, info *oidc.UserInf
 func (s *storage) userinfo(ctx context.Context, info *oidc.UserInfo, g *grant, scopes []string) error {
 	info.Subject = g.GetSubject()
 	if g.MemberID != "" && slices.Contains(scopes, "profile") {
-		member, err := s.service.store.Member(ctx, g.OrganizationID, g.MemberID)
+		member, err := s.service.store.Member(ctx, identity.ParseKey[identity.Organization](g.OrganizationID), identity.ParseKey[identity.Member](g.MemberID))
 		if err != nil {
 			return err
 		}
@@ -508,7 +508,7 @@ func (s *storage) userinfo(ctx context.Context, info *oidc.UserInfo, g *grant, s
 		info.PreferredUsername = g.MemberID
 	}
 	if g.FactorType == "phone" && slices.Contains(scopes, "phone") {
-		factor, err := s.service.store.Factor(ctx, g.FactorID)
+		factor, err := s.service.store.Factor(ctx, identity.ParseKey[identity.Factor](g.FactorID))
 		if err != nil {
 			return err
 		}

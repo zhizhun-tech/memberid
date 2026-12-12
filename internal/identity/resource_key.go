@@ -1,18 +1,34 @@
 package identity
 
-import "github.com/jackc/pgx/v5/pgtype"
+import (
+	"strings"
+
+	"github.com/jackc/pgx/v5/pgtype"
+)
 
 // Resource keys carry the resource type in Go and only the UUID on the wire to
 // PostgreSQL. OIDC and SAML registrations share the application ID space.
 type resource interface {
-	Organization | Member | Factor | OIDCApplication | SAMLServiceProvider | ApplicationIdentity | APIResource
+	Organization | Member | Factor | OIDCApplication | SAMLServiceProvider | ApplicationIdentity | APIResource | Provider | Binding
 }
 
-type resourceKey[T resource] ResourceUUID
+// An invalid key is distinct from a historical all-zero binding UUID.
+type resourceKey[T resource] struct{ value pgtype.UUID }
+
+type OrganizationID = resourceKey[Organization]
+type MemberID = resourceKey[Member]
+type FactorID = resourceKey[Factor]
+type ApplicationID = resourceKey[OIDCApplication]
+type ApplicationIdentityID = resourceKey[ApplicationIdentity]
+type APIResourceID = resourceKey[APIResource]
+type ProviderID = resourceKey[Provider]
+type BindingID = resourceKey[Binding]
 
 func (key resourceKey[T]) kind() Kind {
 	var record T
 	switch any(record).(type) {
+	case Provider, Binding:
+		return ""
 	case Organization:
 		return OrganizationKind
 	case Member:
@@ -29,30 +45,57 @@ func (key resourceKey[T]) kind() Kind {
 	panic("unknown resource type")
 }
 
-func keyOf[T resource](public string) resourceKey[T] {
+// ParseKey returns an invalid key on malformed input. Both store operations
+// and the pgx encoder reject invalid keys before executing a query.
+func ParseKey[T resource](public string) resourceKey[T] {
 	var key resourceKey[T]
-	value, ok := DecodeID(public, key.kind())
-	if !ok {
+	if kind := key.kind(); kind != "" {
+		value, ok := DecodeID(public, kind)
+		key.value = pgtype.UUID{Bytes: value, Valid: ok}
 		return key
 	}
-	return resourceKey[T](value)
+	var raw pgtype.UUID
+	if !ValidUUID(public) || raw.Scan(public) != nil {
+		return key
+	}
+	if _, provider := any(*new(T)).(Provider); provider && public != strings.ToLower(public) {
+		return key
+	}
+	if err := key.ScanUUID(raw); err != nil {
+		return resourceKey[T]{}
+	}
+	return key
 }
 
+func keyOf[T resource](public string) resourceKey[T] {
+	return ParseKey[T](public)
+}
+
+func (key resourceKey[T]) Valid() bool { return key.value.Valid }
+
 func (key resourceKey[T]) UUIDValue() (pgtype.UUID, error) {
-	if !ResourceUUID(key).valid() {
+	if !key.Valid() {
 		return pgtype.UUID{}, ErrInvalid
 	}
-	return pgtype.UUID{Bytes: key, Valid: true}, nil
+	return key.value, nil
 }
 
 func (key *resourceKey[T]) ScanUUID(value pgtype.UUID) error {
-	if !value.Valid || !ResourceUUID(value.Bytes).valid() {
+	_, binding := any(*new(T)).(Binding)
+	if !value.Valid || !binding && !ResourceUUID(value.Bytes).valid() {
+		*key = resourceKey[T]{}
 		return ErrInvalid
 	}
-	*key = resourceKey[T](value.Bytes)
+	key.value = value
 	return nil
 }
 
 func (key resourceKey[T]) String() string {
-	return ResourceUUID(key).Encode(key.kind())
+	if !key.Valid() {
+		return ""
+	}
+	if kind := key.kind(); kind != "" {
+		return ResourceUUID(key.value.Bytes).Encode(kind)
+	}
+	return key.value.String()
 }

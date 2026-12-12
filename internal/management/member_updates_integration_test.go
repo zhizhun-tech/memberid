@@ -137,7 +137,7 @@ func TestMemberUpdateRequiresManagementCredential(t *testing.T) {
 		t.Fatal("anonymous update accepted")
 	}
 	f.call(t, "GET", path, "", 404, nil)
-	current, err := f.store.Member(t.Context(), organization.ID, member.ID)
+	current, err := f.store.Member(t.Context(), identity.ParseKey[identity.Organization](organization.ID), identity.ParseKey[identity.Member](member.ID))
 	if err != nil || current.Status != "active" {
 		t.Fatal("anonymous update changed member", err)
 	}

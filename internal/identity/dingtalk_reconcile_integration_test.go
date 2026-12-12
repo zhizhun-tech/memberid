@@ -43,7 +43,7 @@ func TestReconcilePreservesManualBlockAndIndependentIdentity(t *testing.T) {
 	if err != nil || result.Present != 1 || result.Checked != 1 {
 		t.Fatal("verified return failed", err)
 	}
-	current, err := store.Member(t.Context(), app.OrganizationID, member.ID)
+	current, err := store.Member(t.Context(), ParseKey[Organization](app.OrganizationID), ParseKey[Member](member.ID))
 	if err != nil || current.Status != "blocked" || len(current.BlockSources) != 1 || current.BlockSources[0] != "manual" || current.DisplayName != member.DisplayName {
 		t.Fatal("synchronization changed manual identity policy", err)
 	}
@@ -58,7 +58,7 @@ func TestReconcilePreservesManualBlockAndIndependentIdentity(t *testing.T) {
 	if err != nil || result.Departed != 1 {
 		t.Fatal("definitive nonmembership not retained", err)
 	}
-	current, err = store.Member(t.Context(), app.OrganizationID, member.ID)
+	current, err = store.Member(t.Context(), ParseKey[Organization](app.OrganizationID), ParseKey[Member](member.ID))
 	if err != nil || len(current.BlockSources) != 2 {
 		t.Fatal("nonmembership erased independent manual block", err)
 	}
@@ -69,7 +69,7 @@ func TestReconcilePreservesManualBlockAndIndependentIdentity(t *testing.T) {
 	if !errors.Is(err, ErrSynchronizationIncomplete) || result.Unavailable != 1 {
 		t.Fatal("outage reported complete", err)
 	}
-	current, err = store.Member(t.Context(), app.OrganizationID, member.ID)
+	current, err = store.Member(t.Context(), ParseKey[Organization](app.OrganizationID), ParseKey[Member](member.ID))
 	if err != nil || len(current.BlockSources) != 2 {
 		t.Fatal("outage erased stored evidence", err)
 	}
@@ -136,7 +136,7 @@ func TestReconcileRejectsChangesDuringProviderIO(t *testing.T) {
 			if !errors.Is(err, ErrSynchronizationIncomplete) || result.Conflicts != 1 || result.Departed != 0 {
 				t.Fatal("stale result applied", err)
 			}
-			current, err := store.Member(t.Context(), app.OrganizationID, member.ID)
+			current, err := store.Member(t.Context(), ParseKey[Organization](app.OrganizationID), ParseKey[Member](member.ID))
 			if err != nil || current.Status != "active" {
 				t.Fatal("stale result blocked Member", err)
 			}
@@ -161,7 +161,7 @@ func TestReconcileDoesNotInferDepartureOrReassignIdentifiers(t *testing.T) {
 			if !errors.Is(err, ErrSynchronizationIncomplete) || result.Present+result.Departed != 0 {
 				t.Fatal("uncertain identity was applied", err)
 			}
-			current, err := store.Member(t.Context(), app.OrganizationID, member.ID)
+			current, err := store.Member(t.Context(), ParseKey[Organization](app.OrganizationID), ParseKey[Member](member.ID))
 			if err != nil || current.Status != "active" {
 				t.Fatal("uncertain lookup inferred departure", err)
 			}
