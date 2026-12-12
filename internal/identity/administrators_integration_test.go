@@ -103,7 +103,7 @@ func TestMemberRenameDoesNotReadAdministratorAssignments(t *testing.T) {
 	if !errors.Is(err, ErrLastAdministrator) {
 		t.Fatal("combined update should preserve the last administrator", err)
 	}
-	current, err := s.Member(t.Context(), org, m.ID)
+	current, err := s.Member(t.Context(), ParseKey[Organization](org), ParseKey[Member](m.ID))
 	if err != nil || current.DisplayName != name || current.Status != m.Status {
 		t.Fatal("rejected update changed the Member", current, err)
 	}
@@ -149,7 +149,7 @@ func TestSystemOrganizationAndAdministratorGuards(t *testing.T) {
 	if !ValidID(s.SystemOrganizationID(), OrganizationKind) || ValidID(s.SystemOrganizationID(), MemberKind) {
 		t.Fatal("invalid reserved ID boundary")
 	}
-	if _, e := s.Organization(t.Context(), s.SystemOrganizationID()); e != nil {
+	if _, e := s.Organization(t.Context(), ParseKey[Organization](s.SystemOrganizationID())); e != nil {
 		t.Fatal(e)
 	}
 	if _, e := s.CreateOrganization(t.Context(), OperatorPrincipal(), s.SystemOrganizationID(), "Reserved"); !errors.Is(e, ErrInvalid) {
@@ -251,7 +251,7 @@ func TestConcurrentAdministratorRevocationAndMemberBlock(t *testing.T) {
 	if err != nil || !slices.Contains(assigned, b.ID) || slices.Contains(assigned, a.ID) != (revokeErr != nil) {
 		t.Fatalf("unexpected committed assignments %v after revoke result %v: %v", assigned, revokeErr, err)
 	}
-	current, err := s.Member(ctx, org.ID, b.ID)
+	current, err := s.Member(ctx, ParseKey[Organization](org.ID), ParseKey[Member](b.ID))
 	if err != nil || slices.Contains(current.BlockSources, "manual") != (blockErr == nil) {
 		t.Fatalf("unexpected committed block sources %v after block result %v: %v", current.BlockSources, blockErr, err)
 	}

@@ -441,7 +441,7 @@ func (service *Service) renderAccount(w http.ResponseWriter, r *http.Request, re
 				occupied = true
 			}
 			if request.Kind == "feishu" {
-				factor, err := service.store.Factor(r.Context(), binding.FactorID)
+				factor, err := service.store.Factor(r.Context(), identity.ParseKey[identity.Factor](binding.FactorID))
 				if err != nil {
 					http.Error(w, "Account management temporarily unavailable", 503)
 					return
@@ -467,7 +467,7 @@ func (service *Service) renderAccount(w http.ResponseWriter, r *http.Request, re
 			message = "Sign in again through your application, then reopen this page within five minutes to link " + label + "."
 		}
 	}
-	organization, err := service.store.Organization(r.Context(), member.OrganizationID)
+	organization, err := service.store.Organization(r.Context(), identity.ParseKey[identity.Organization](member.OrganizationID))
 	if err != nil {
 		http.Error(w, "Account management temporarily unavailable", 503)
 		return

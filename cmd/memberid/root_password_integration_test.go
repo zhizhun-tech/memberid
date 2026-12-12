@@ -83,7 +83,7 @@ func TestDatabaseInitSavesInitialRootPasswordExclusively(t *testing.T) {
 	if err != nil || len(admins) != 1 || admins[0] != store.RootMemberID() {
 		t.Fatal("fresh installation did not create exactly one platform administrator", err)
 	}
-	root, err := store.Member(t.Context(), store.SystemOrganizationID(), admins[0])
+	root, err := store.Member(t.Context(), identity.ParseKey[identity.Organization](store.SystemOrganizationID()), identity.ParseKey[identity.Member](admins[0]))
 	if err != nil || root.DisplayName != identity.RootUsername {
 		t.Fatal("the initial administrator was not the system root Member", err)
 	}

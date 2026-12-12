@@ -23,7 +23,7 @@ func manageSetup(ctx context.Context, args []string, stdout, stderr io.Writer) e
 	defer store.Close()
 	if args[0] == "identities" {
 		ids := map[string]string{"organizationId": store.SystemOrganizationID()}
-		if _, err := store.Member(ctx, store.SystemOrganizationID(), store.RootMemberID()); err == nil {
+		if _, err := store.Member(ctx, identity.ParseKey[identity.Organization](store.SystemOrganizationID()), identity.ParseKey[identity.Member](store.RootMemberID())); err == nil {
 			ids["rootMemberId"] = store.RootMemberID()
 		} else if !errors.Is(err, identity.ErrNotFound) {
 			return err

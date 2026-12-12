@@ -661,7 +661,7 @@ func TestConsoleInvalidatesExistingSession(t *testing.T) {
 				headers["Origin"] = server.URL
 				f.status(f.call(stale, "POST", server.URL+"/api/logout", nil, headers), 401)
 			}
-			organization, err := f.store.Organization(t.Context(), f.member.OrganizationID)
+			organization, err := f.store.Organization(t.Context(), identity.ParseKey[identity.Organization](f.member.OrganizationID))
 			if err != nil || organization.Name != "Example Team" {
 				t.Fatal("invalid session changed the organization", organization, err)
 			}
@@ -709,7 +709,7 @@ func TestConsoleChecksAuthorityAfterSessionResolution(t *testing.T) {
 	if !revoked || response.Code != 401 || !strings.Contains(response.Body.String(), "sign_in_required") {
 		t.Fatal("operation reused earlier authority", revoked, response.Code, response.Body.String())
 	}
-	organization, err := f.store.Organization(t.Context(), f.member.OrganizationID)
+	organization, err := f.store.Organization(t.Context(), identity.ParseKey[identity.Organization](f.member.OrganizationID))
 	if err != nil || organization.Name != "Example Team" {
 		t.Fatal(organization, err)
 	}

@@ -17,7 +17,7 @@ type PhoneLinkTarget struct {
 // locks and validates its fresh session and single-use account request. This
 // operation cannot replace an occupied slot, restore revocation, or merge Members.
 func LinkPhone(ctx context.Context, tx pgx.Tx, principal Principal, verified Verification, target PhoneLinkTarget) error {
-	if principal.kind != accountPrincipal || target.SourceFactorID != principal.factorID || target.SourceBindingID != principal.bindingID {
+	if principal.kind != accountPrincipal || target.SourceFactorID != principal.factorID.String() || target.SourceBindingID != principal.bindingID.String() {
 		return ErrForbidden
 	}
 	if !ValidID(target.OrganizationID, OrganizationKind) || !ValidID(target.MemberID, MemberKind) || !ValidID(target.SourceFactorID, FactorKind) || !ValidUUID(target.SourceBindingID) || !ValidID(verified.Factor.ID, FactorKind) || verified.Method != "sms" || verified.Factor.Type != "phone" {

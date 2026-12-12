@@ -179,7 +179,7 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 	if !validProviderInput(organizationID, providerID, input, editPresentation) || input.ClientSecret != "" && !dingtalk.ValidCredentials(input.TenantID, input.ClientID, input.ClientSecret) {
 		return DingTalkApplication{}, ErrInvalid
 	}
-	organization, err := applications.store.Organization(ctx, organizationID)
+	organization, err := applications.store.Organization(ctx, ParseKey[Organization](organizationID))
 	if err != nil {
 		return DingTalkApplication{}, err
 	}

@@ -147,7 +147,7 @@ func TestOrganizationIsolationAndExplicitBindings(t *testing.T) {
 	if firstMember.ID == secondMember.ID {
 		t.Fatal("different organizations shared a Member identity")
 	}
-	if _, err := store.Member(t.Context(), second.ID, firstMember.ID); !errors.Is(err, ErrNotFound) {
+	if _, err := store.Member(t.Context(), ParseKey[Organization](second.ID), ParseKey[Member](firstMember.ID)); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("cross-organization member lookup: %v", err)
 	}
 	if _, err := store.BindFactor(t.Context(), OperatorPrincipal(), second.ID, firstMember.ID, factor.ID); !errors.Is(err, ErrNotFound) {
@@ -222,7 +222,7 @@ func TestBindingReplayAndRevocation(t *testing.T) {
 	if _, err := store.BindFactor(t.Context(), OperatorPrincipal(), organization.ID, member.ID, other.ID); !errors.Is(err, ErrConflict) {
 		t.Fatalf("revoked slot replaced: %v", err)
 	}
-	retained, err := store.Member(t.Context(), organization.ID, member.ID)
+	retained, err := store.Member(t.Context(), ParseKey[Organization](organization.ID), ParseKey[Member](member.ID))
 	if err != nil || retained.ID != member.ID {
 		t.Fatal("binding changes changed Member identity")
 	}

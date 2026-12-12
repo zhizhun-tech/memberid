@@ -62,7 +62,7 @@ func TestConcurrentMemberUpdateAndHistoricalReplay(t *testing.T) {
 	if err != nil || created || !reflect.DeepEqual(first, replayed) {
 		t.Fatal("restarted retry lost historical receipt", err)
 	}
-	current, err := store.Member(t.Context(), organization.ID, member.ID)
+	current, err := store.Member(t.Context(), ParseKey[Organization](organization.ID), ParseKey[Member](member.ID))
 	if err != nil || current.DisplayName != renamed || !reflect.DeepEqual(current.BlockSources, []string{"externalDeparture"}) {
 		t.Fatal("old retry reapplied an update", err)
 	}
@@ -100,7 +100,7 @@ func TestMemberUpdateRollsBackWhenReceiptCannotCommit(t *testing.T) {
 	if _, created, err := store.UpdateMemberOnce(t.Context(), OperatorPrincipal(), organization.ID, member.ID, updateID, change); err == nil || created {
 		t.Fatal("failed receipt reported success")
 	}
-	current, err := store.Member(t.Context(), organization.ID, member.ID)
+	current, err := store.Member(t.Context(), ParseKey[Organization](organization.ID), ParseKey[Member](member.ID))
 	if err != nil || !reflect.DeepEqual(current, member) {
 		t.Fatal("failed receipt left a partial mutation", err)
 	}
@@ -147,7 +147,7 @@ func TestConflictingConcurrentMemberUpdatesCannotShareIdentifier(t *testing.T) {
 			t.Fatal("unexpected competing update result", result.err)
 		}
 	}
-	current, err := store.Member(t.Context(), organization.ID, member.ID)
+	current, err := store.Member(t.Context(), ParseKey[Organization](organization.ID), ParseKey[Member](member.ID))
 	if err != nil || accepted != 1 || conflicts != 1 || !reflect.DeepEqual(current, winner.Member) {
 		t.Fatal("conflicting update changed the accepted result", err)
 	}

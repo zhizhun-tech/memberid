@@ -56,7 +56,7 @@ func authorizeAll(ctx context.Context, db queryer, principal Principal, requirem
 		if err != nil {
 			return err
 		}
-		return checkManagementPermissions(accountPermissions(organizationID, principal.memberID), requirements...)
+		return checkManagementPermissions(accountPermissions(organizationID, principal.memberID.String()), requirements...)
 	}
 	if !principal.management() {
 		return ErrForbidden

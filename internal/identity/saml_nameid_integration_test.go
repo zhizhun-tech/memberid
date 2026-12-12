@@ -256,7 +256,7 @@ func TestSAMLNameIDConsumerScopeAndWithdrawal(t *testing.T) {
 		return service.AllocateSAMLNameID(ctx, local, consumer.ID, sp.ID, target.ID)
 	}
 	reserved, err := allocate()
-	if err != nil || reserved.Value == "" || reserved.CreatedBy != local.memberID || reserved.OwnerOrganizationID != owner.ID || reserved.OrganizationID != consumer.ID {
+	if err != nil || reserved.Value == "" || reserved.CreatedBy != local.memberID.String() || reserved.OwnerOrganizationID != owner.ID || reserved.OrganizationID != consumer.ID {
 		t.Fatal(reserved, err)
 	}
 	if got, err := allocate(); err != nil || got != reserved {
@@ -288,7 +288,7 @@ func TestSAMLNameIDConsumerScopeAndWithdrawal(t *testing.T) {
 	for _, event := range history {
 		if event.Action == "saml.nameId.allocate" {
 			count++
-			if event.Actor != local.memberID || !strings.Contains(string(event.Changes), sp.ID) || strings.Contains(string(event.Changes), reserved.Value) {
+			if event.Actor != local.memberID.String() || !strings.Contains(string(event.Changes), sp.ID) || strings.Contains(string(event.Changes), reserved.Value) {
 				t.Fatal("incorrect audit")
 			}
 		}
@@ -297,7 +297,7 @@ func TestSAMLNameIDConsumerScopeAndWithdrawal(t *testing.T) {
 		t.Fatal("allocation events", count)
 	}
 	administratorMember(t, store, consumer.ID, 14)
-	if err := store.SetAdministrator(ctx, op, consumer.ID, local.memberID, false); err != nil {
+	if err := store.SetAdministrator(ctx, op, consumer.ID, local.memberID.String(), false); err != nil {
 		t.Fatal(err)
 	}
 	denied(local, consumer.ID, ErrForbidden)

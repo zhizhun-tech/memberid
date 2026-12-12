@@ -26,7 +26,7 @@ func TestScopedOrganizationUpdates(t *testing.T) {
 		if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), principal, "organization.update", org.ID, "", ManagementChange{Name: &deniedName, Status: &status}); !errors.Is(err, ErrForbidden) {
 			t.Fatal("mixed update did not require status authority", status, err)
 		}
-		current, err := s.Organization(t.Context(), org.ID)
+		current, err := s.Organization(t.Context(), ParseKey[Organization](org.ID))
 		if err != nil || current.Name != name || current.Status != "enabled" {
 			t.Fatal("denied combined update had an effect", current, err)
 		}
@@ -101,7 +101,7 @@ func TestScopedAuthorizationRevocationBoundary(t *testing.T) {
 	if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), principal, "organization.update", org.ID, "", ManagementChange{Name: &name}); !errors.Is(err, ErrForbidden) {
 		t.Fatal("next service operation retained revoked authority", err)
 	}
-	current, err := s.Organization(t.Context(), org.ID)
+	current, err := s.Organization(t.Context(), ParseKey[Organization](org.ID))
 	if err != nil || current.Name != name {
 		t.Fatal("admitted operation did not complete", current, err)
 	}
@@ -154,11 +154,11 @@ func TestScopedManagementWrites(t *testing.T) {
 	if err := authorizeAll(t.Context(), s.pool, (ManagementActor{MemberID: systemMember.ID, GrantID: platform.ID}).Principal(), authorization.Requirement{Target: "organizations", Action: "create"}); !errors.Is(err, ErrForbidden) {
 		t.Fatal("ordinary system membership gained authority", err)
 	}
-	current, err := s.Member(t.Context(), org.ID, target.ID)
+	current, err := s.Member(t.Context(), ParseKey[Organization](org.ID), ParseKey[Member](target.ID))
 	if err != nil || current.DisplayName != name || current.Status != "blocked" {
 		t.Fatal(current, err)
 	}
-	untouched, err := s.Member(t.Context(), otherOrg.ID, otherMember.ID)
+	untouched, err := s.Member(t.Context(), ParseKey[Organization](otherOrg.ID), ParseKey[Member](otherMember.ID))
 	if err != nil || untouched.DisplayName != otherMember.DisplayName {
 		t.Fatal(untouched, err)
 	}

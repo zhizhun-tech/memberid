@@ -104,7 +104,7 @@ func TestOrganizationSlugReservations(t *testing.T) {
 		t.Fatal(got, err)
 	}
 	events, err := store.ManagementEvents(ctx, id, "", 0)
-	if err != nil || len(events) == 0 || events[0].Action != "organization.slug.update" || events[0].Actor != platform.memberID {
+	if err != nil || len(events) == 0 || events[0].Action != "organization.slug.update" || events[0].Actor != platform.memberID.String() {
 		t.Fatal("missing rename audit", events, err)
 	}
 }

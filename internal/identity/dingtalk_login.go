@@ -54,7 +54,7 @@ func (verifier *DingTalkVerifier) Application(ctx context.Context, organizationI
 }
 
 func (verifier *DingTalkVerifier) ApplicationSource(ctx context.Context, organizationID, providerID string) (DingTalkApplication, error) {
-	organization, err := verifier.applications.store.Organization(ctx, organizationID)
+	organization, err := verifier.applications.store.Organization(ctx, ParseKey[Organization](organizationID))
 	if err != nil {
 		return DingTalkApplication{}, err
 	}
@@ -83,7 +83,7 @@ func (verifier *DingTalkVerifier) Verify(ctx context.Context, login DingTalkLogi
 	if app.Revision != login.ApplicationRevision || app.AuthorizationRevision != login.AuthorizationRevision {
 		return DingTalkLoginProof{}, ErrConflict
 	}
-	organization, err := verifier.applications.store.Organization(ctx, login.OrganizationID)
+	organization, err := verifier.applications.store.Organization(ctx, ParseKey[Organization](login.OrganizationID))
 	if err != nil {
 		return DingTalkLoginProof{}, err
 	}
@@ -127,7 +127,7 @@ func (verifier *DingTalkVerifier) Link(ctx context.Context, tx pgx.Tx, principal
 	if err := authorizeAll(ctx, tx, principal, bindingsResource.require(actionCreate, proof.application.OrganizationID, memberID)); err != nil {
 		return MemberAdmission{}, err
 	}
-	return verifier.admit(ctx, tx, proof, &dingTalkLinkTarget{memberID, principal.factorID, principal.bindingID})
+	return verifier.admit(ctx, tx, proof, &dingTalkLinkTarget{memberID, principal.factorID.String(), principal.bindingID.String()})
 }
 
 func (verifier *DingTalkVerifier) admit(ctx context.Context, tx pgx.Tx, proof DingTalkLoginProof, target *dingTalkLinkTarget) (MemberAdmission, error) {

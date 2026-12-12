@@ -120,7 +120,7 @@ func TestStreamSupervisorTracksConfigurationAndOrganizationLifecycle(t *testing.
 	if err := second.consume(t.Context(), event); !errors.Is(err, ErrConflict) {
 		t.Fatal("disabled stream survived lifecycle", err)
 	}
-	organization, err := store.Organization(t.Context(), app.OrganizationID)
+	organization, err := store.Organization(t.Context(), ParseKey[Organization](app.OrganizationID))
 	if err != nil {
 		t.Fatal(err)
 	}

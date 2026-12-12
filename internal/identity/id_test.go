@@ -48,3 +48,40 @@ func TestNames(t *testing.T) {
 		}
 	}
 }
+
+func TestTypedResourceKeys(t *testing.T) {
+	value, err := newResourceUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	org := ParseKey[Organization](value.Encode(OrganizationKind))
+	if !org.Valid() || ParseKey[Member](org.String()).Valid() {
+		t.Fatal("resource kind not checked")
+	}
+	if _, err := ParseKey[Member](org.String()).UUIDValue(); err != ErrInvalid {
+		t.Fatal("invalid key reached database")
+	}
+	app := ParseKey[OIDCApplication](value.Encode(ApplicationKind))
+	if !app.Valid() || ParseKey[SAMLServiceProvider](app.String()).String() != app.String() {
+		t.Fatal("application ID spaces diverged")
+	}
+	var api APIResourceID
+	raw, err := ParseKey[APIResource](value.Encode(APIResourceKind)).UUIDValue()
+	if err != nil || api.ScanUUID(raw) != nil || api.String() != value.Encode(APIResourceKind) {
+		t.Fatal("API key changed")
+	}
+	provider := ParseKey[Provider](raw.String())
+	if !provider.Valid() || provider.String() != raw.String() || ParseKey[Provider]("00000000-0000-4000-8000-000000000000").Valid() {
+		t.Fatal("provider version")
+	}
+	for _, s := range []string{"00000000-0000-0000-0000-000000000000", "00000000-0000-4000-8000-000000000000", provider.String()} {
+		binding := ParseKey[Binding](s)
+		v, err := binding.UUIDValue()
+		if err != nil || !v.Valid || binding.String() != s {
+			t.Fatal("lost binding", s)
+		}
+		if err := provider.ScanUUID(v); s != raw.String() && (err != ErrInvalid || provider.Valid()) {
+			t.Fatal("invalid provider retained")
+		}
+	}
+}

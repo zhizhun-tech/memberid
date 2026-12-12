@@ -57,7 +57,7 @@ func (service *Service) currentOrganization(w http.ResponseWriter, r *http.Reque
 		http.Error(w, "Member organization.read grant required", http.StatusForbidden)
 		return
 	}
-	org, err := service.store.Organization(ctx, g.OrganizationID)
+	org, err := service.store.Organization(ctx, identity.ParseKey[identity.Organization](g.OrganizationID))
 	if err != nil {
 		http.Error(w, "Organization unavailable", http.StatusServiceUnavailable)
 		return

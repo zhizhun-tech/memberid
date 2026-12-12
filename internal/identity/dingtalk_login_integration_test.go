@@ -95,7 +95,7 @@ func TestDingTalkAdmissionPreservesIdentityAndIndependentBlocks(t *testing.T) {
 	if _, err := admitLogin(t.Context(), verifier, verifiedLogin(t, verifier, app)); err != nil {
 		t.Fatal("fresh verified return failed", err)
 	}
-	current, err := store.Member(t.Context(), app.OrganizationID, member.ID)
+	current, err := store.Member(t.Context(), ParseKey[Organization](app.OrganizationID), ParseKey[Member](member.ID))
 	if err != nil || current.Status != "active" {
 		t.Fatal("verified return lost identity", err)
 	}

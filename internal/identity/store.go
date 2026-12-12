@@ -9,12 +9,12 @@ import (
 
 const organizationColumns = "id,name,status,created_at,updated_at,lifecycle_revision,allow_self_service_username"
 const memberColumns = "id,organization_id,display_name,manual_block,(external_departure OR " + feishuMemberDeparture + "),created_at,updated_at"
-const factorColumns = "id,type,COALESCE(resource_id(organization_id,'org'),''),COALESCE(provider_id::text,''),subject,status,created_at,updated_at"
-const bindingColumns = "id::text,member_id,organization_id,authentication_factor_id,factor_type,status,created_at,revoked_at"
+const factorColumns = "id,type,organization_id,provider_id,subject,status,created_at,updated_at"
+const bindingColumns = "id,member_id,organization_id,authentication_factor_id,factor_type,status,created_at,revoked_at"
 
 func readOrganization(row pgx.Row, extra ...any) (Organization, error) {
 	var organization Organization
-	var key resourceKey[Organization]
+	var key OrganizationID
 	fields := []any{&key, &organization.Name, &organization.Status, &organization.CreatedAt, &organization.UpdatedAt, &organization.lifecycleRevision, &organization.AllowSelfServiceUsername}
 	err := row.Scan(append(fields, extra...)...)
 	organization.ID = key.String()
@@ -31,8 +31,8 @@ func readMember(row pgx.Row) (Member, error) {
 
 func scanMember(row pgx.Row, member *Member, extra ...any) error {
 	var manual, departed bool
-	var key resourceKey[Member]
-	var owner resourceKey[Organization]
+	var key MemberID
+	var owner OrganizationID
 	fields := []any{&key, &owner, &member.DisplayName, &manual, &departed, &member.CreatedAt, &member.UpdatedAt}
 	err := row.Scan(append(fields, extra...)...)
 	member.ID, member.OrganizationID = key.String(), owner.String()
@@ -52,19 +52,29 @@ func scanMember(row pgx.Row, member *Member, extra ...any) error {
 
 func readFactor(row pgx.Row) (Factor, error) {
 	var factor Factor
-	var key resourceKey[Factor]
-	err := row.Scan(&key, &factor.Type, &factor.OrganizationID, &factor.ProviderID, &factor.Subject, &factor.Status, &factor.CreatedAt, &factor.UpdatedAt)
+	var key FactorID
+	var owner *OrganizationID
+	var provider *ProviderID
+	err := row.Scan(&key, &factor.Type, &owner, &provider, &factor.Subject, &factor.Status, &factor.CreatedAt, &factor.UpdatedAt)
 	factor.ID = key.String()
+	if owner != nil {
+		factor.OrganizationID = owner.String()
+	}
+	if provider != nil {
+		factor.ProviderID = provider.String()
+	}
 	factor.CreatedAt, factor.UpdatedAt = factor.CreatedAt.UTC(), factor.UpdatedAt.UTC()
 	return factor, storageError(err)
 }
 
 func readBinding(row pgx.Row) (Binding, error) {
 	var binding Binding
-	var m resourceKey[Member]
-	var org resourceKey[Organization]
-	var f resourceKey[Factor]
-	err := row.Scan(&binding.ID, &m, &org, &f, &binding.FactorType, &binding.Status, &binding.CreatedAt, &binding.RevokedAt)
+	var id BindingID
+	var m MemberID
+	var org OrganizationID
+	var f FactorID
+	err := row.Scan(&id, &m, &org, &f, &binding.FactorType, &binding.Status, &binding.CreatedAt, &binding.RevokedAt)
+	binding.ID = id.String()
 	binding.MemberID, binding.OrganizationID, binding.FactorID = m.String(), org.String(), f.String()
 	binding.CreatedAt = binding.CreatedAt.UTC()
 	if binding.RevokedAt != nil {
@@ -100,11 +110,11 @@ func (store *Store) CreateOrganization(ctx context.Context, principal Principal,
 	return readOrganization(store.pool.QueryRow(ctx, "INSERT INTO organizations(id,name) VALUES($1,$2) RETURNING "+organizationColumns, keyOf[Organization](id), name))
 }
 
-func (store *Store) Organization(ctx context.Context, id string) (Organization, error) {
-	if !ValidID(id, OrganizationKind) {
+func (store *Store) Organization(ctx context.Context, id OrganizationID) (Organization, error) {
+	if !id.Valid() {
 		return Organization{}, ErrInvalid
 	}
-	return readOrganization(store.pool.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1", keyOf[Organization](id)))
+	return readOrganization(store.pool.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1", id))
 }
 
 func (store *Store) CreateMember(ctx context.Context, principal Principal, organizationID, id, name string) (Member, error) {
@@ -130,11 +140,11 @@ func (store *Store) CreateMember(ctx context.Context, principal Principal, organ
 	return readMember(store.pool.QueryRow(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,$3) RETURNING "+memberColumns, keyOf[Member](id), keyOf[Organization](organizationID), name))
 }
 
-func (store *Store) Member(ctx context.Context, organizationID, memberID string) (Member, error) {
-	if !ValidID(organizationID, OrganizationKind) || !ValidID(memberID, MemberKind) {
+func (store *Store) Member(ctx context.Context, organizationID OrganizationID, memberID MemberID) (Member, error) {
+	if !organizationID.Valid() || !memberID.Valid() {
 		return Member{}, ErrInvalid
 	}
-	return readMember(store.pool.QueryRow(ctx, "SELECT "+memberColumns+" FROM members WHERE id=$1 AND organization_id=$2", keyOf[Member](memberID), keyOf[Organization](organizationID)))
+	return readMember(store.pool.QueryRow(ctx, "SELECT "+memberColumns+" FROM members WHERE id=$1 AND organization_id=$2", memberID, organizationID))
 }
 
 // Manual blocking and provider departure are independent evidence sources.
@@ -181,11 +191,11 @@ func ensureFactor(ctx context.Context, database queryer, kind, providerID, subje
 	return factor, err
 }
 
-func (store *Store) Factor(ctx context.Context, id string) (Factor, error) {
-	if !ValidID(id, FactorKind) {
+func (store *Store) Factor(ctx context.Context, id FactorID) (Factor, error) {
+	if !id.Valid() {
 		return Factor{}, ErrInvalid
 	}
-	return readFactor(store.pool.QueryRow(ctx, "SELECT "+factorColumns+" FROM authentication_factors WHERE id=$1", keyOf[Factor](id)))
+	return readFactor(store.pool.QueryRow(ctx, "SELECT "+factorColumns+" FROM authentication_factors WHERE id=$1", id))
 }
 
 // BindFactor is an explicit trusted operation, not proof of successful authentication.
@@ -194,11 +204,11 @@ func (store *Store) BindFactor(ctx context.Context, principal Principal, organiz
 	if !principal.installation() {
 		return Binding{}, ErrForbidden
 	}
-	return store.bindFactor(ctx, principal, organizationID, memberID, factorID)
+	return store.bindFactor(ctx, principal, ParseKey[Organization](organizationID), ParseKey[Member](memberID), ParseKey[Factor](factorID))
 }
 
-func (store *Store) bindFactor(ctx context.Context, principal Principal, organizationID, memberID, factorID string) (Binding, error) {
-	if !ValidID(organizationID, OrganizationKind) || !ValidID(memberID, MemberKind) || !ValidID(factorID, FactorKind) {
+func (store *Store) bindFactor(ctx context.Context, principal Principal, organizationID OrganizationID, memberID MemberID, factorID FactorID) (Binding, error) {
+	if !organizationID.Valid() || !memberID.Valid() || !factorID.Valid() {
 		return Binding{}, ErrInvalid
 	}
 	var result Binding
@@ -206,15 +216,15 @@ func (store *Store) bindFactor(ctx context.Context, principal Principal, organiz
 		if err := managementLock(ctx, transaction); err != nil {
 			return err
 		}
-		if err := authorizeAll(ctx, transaction, principal, bindingsResource.require(actionCreate, organizationID, memberID)); err != nil {
+		if err := authorizeAll(ctx, transaction, principal, bindingsResource.require(actionCreate, organizationID.String(), memberID.String())); err != nil {
 			return err
 		}
 		// Serialize external bindings with source deletion and login admission.
-		var lockedOrganization string
-		if err := transaction.QueryRow(ctx, "SELECT resource_id(id,'org') FROM organizations WHERE id=$1 FOR SHARE", keyOf[Organization](organizationID)).Scan(&lockedOrganization); err != nil {
+		var lockedOrganization OrganizationID
+		if err := transaction.QueryRow(ctx, "SELECT id FROM organizations WHERE id=$1 FOR SHARE", organizationID).Scan(&lockedOrganization); err != nil {
 			return storageError(err)
 		}
-		factor, err := readFactor(transaction.QueryRow(ctx, "SELECT "+factorColumns+" FROM authentication_factors WHERE id=$1 FOR UPDATE", keyOf[Factor](factorID)))
+		factor, err := readFactor(transaction.QueryRow(ctx, "SELECT "+factorColumns+" FROM authentication_factors WHERE id=$1 FOR UPDATE", factorID))
 		if err != nil {
 			return err
 		}
@@ -228,7 +238,7 @@ func (store *Store) bindFactor(ctx context.Context, principal Principal, organiz
 		case "dingtalk":
 			providerID = &factor.ProviderID
 			var configured bool
-			if err := transaction.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM dingtalk_applications WHERE organization_id=$1 AND provider_id=$2 AND enabled AND authorization_status='active')", keyOf[Organization](organizationID), factor.ProviderID).Scan(&configured); err != nil {
+			if err := transaction.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM dingtalk_applications WHERE organization_id=$1 AND provider_id=$2 AND enabled AND authorization_status='active')", organizationID, factor.ProviderID).Scan(&configured); err != nil {
 				return err
 			}
 			if !configured {
@@ -236,28 +246,28 @@ func (store *Store) bindFactor(ctx context.Context, principal Principal, organiz
 			}
 		case "feishu":
 			var configured bool
-			if err := transaction.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM feishu_applications WHERE organization_id=$1 AND provider_id=$2 AND enabled AND authorization_status='active')", keyOf[Organization](organizationID), factor.ProviderID).Scan(&configured); err != nil {
+			if err := transaction.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM feishu_applications WHERE organization_id=$1 AND provider_id=$2 AND enabled AND authorization_status='active')", organizationID, factor.ProviderID).Scan(&configured); err != nil {
 				return err
 			}
-			if !configured || organizationID == store.systemOrganizationID {
+			if !configured || organizationID.String() == store.systemOrganizationID {
 				return ErrIneligible
 			}
 			providerID = &factor.ProviderID
 		}
-		var existingMember string
-		if err := transaction.QueryRow(ctx, "SELECT resource_id(id,'mbr') FROM members WHERE id=$1 AND organization_id=$2", keyOf[Member](memberID), keyOf[Organization](organizationID)).Scan(&existingMember); err != nil {
+		var existingMember MemberID
+		if err := transaction.QueryRow(ctx, "SELECT id FROM members WHERE id=$1 AND organization_id=$2", memberID, organizationID).Scan(&existingMember); err != nil {
 			return storageError(err)
 		}
-		inserted, err := transaction.Exec(ctx, "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type,provider_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", keyOf[Member](memberID), keyOf[Organization](organizationID), keyOf[Factor](factorID), factor.Type, providerID)
+		inserted, err := transaction.Exec(ctx, "INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type,provider_id) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", memberID, organizationID, factorID, factor.Type, providerID)
 		if err != nil {
 			return storageError(err)
 		}
-		result, err = readBinding(transaction.QueryRow(ctx, "SELECT "+bindingColumns+" FROM member_auth_factor_bindings WHERE member_id=$1 AND factor_type=$2 AND NOT source_deleted AND provider_id IS NOT DISTINCT FROM $3", keyOf[Member](memberID), factor.Type, providerID))
-		if errors.Is(err, ErrNotFound) || err == nil && (result.FactorID != factorID || result.Status != "active") {
+		result, err = readBinding(transaction.QueryRow(ctx, "SELECT "+bindingColumns+" FROM member_auth_factor_bindings WHERE member_id=$1 AND factor_type=$2 AND NOT source_deleted AND provider_id IS NOT DISTINCT FROM $3", memberID, factor.Type, providerID))
+		if errors.Is(err, ErrNotFound) || err == nil && (result.FactorID != factorID.String() || result.Status != "active") {
 			return ErrConflict
 		}
 		if err == nil && principal.management() && inserted.RowsAffected() == 1 {
-			return managementEvent(ctx, transaction, principal, organizationID, memberID, "binding.create", map[string]string{"bindingId": result.ID}, nil)
+			return managementEvent(ctx, transaction, principal, organizationID.String(), memberID.String(), "binding.create", map[string]string{"bindingId": result.ID}, nil)
 		}
 		return err
 	})
@@ -268,11 +278,11 @@ func (store *Store) RevokeBinding(ctx context.Context, principal Principal, orga
 	if !principal.installation() {
 		return ErrForbidden
 	}
-	return store.revokeBinding(ctx, principal, organizationID, memberID, factorID)
+	return store.revokeBinding(ctx, principal, ParseKey[Organization](organizationID), ParseKey[Member](memberID), ParseKey[Factor](factorID))
 }
 
-func (store *Store) revokeBinding(ctx context.Context, principal Principal, organizationID, memberID, factorID string) error {
-	if !ValidID(organizationID, OrganizationKind) || !ValidID(memberID, MemberKind) || !ValidID(factorID, FactorKind) {
+func (store *Store) revokeBinding(ctx context.Context, principal Principal, organizationID OrganizationID, memberID MemberID, factorID FactorID) error {
+	if !organizationID.Valid() || !memberID.Valid() || !factorID.Valid() {
 		return ErrInvalid
 	}
 	return pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
@@ -280,29 +290,29 @@ func (store *Store) revokeBinding(ctx context.Context, principal Principal, orga
 			return err
 		}
 		var bindingID, factorType string
-		if err := tx.QueryRow(ctx, "SELECT id::text,factor_type FROM member_auth_factor_bindings WHERE member_id=resource_uuid($1,'mbr') AND organization_id=resource_uuid($2,'org') AND authentication_factor_id=resource_uuid($3,'af')", memberID, organizationID, factorID).Scan(&bindingID, &factorType); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id::text,factor_type FROM member_auth_factor_bindings WHERE member_id=$1 AND organization_id=$2 AND authentication_factor_id=$3", memberID, organizationID, factorID).Scan(&bindingID, &factorType); err != nil {
 			return storageError(err)
 		}
-		if err := authorizeAll(ctx, tx, principal, bindingResource.require(actionDelete, organizationID, memberID, bindingID)); err != nil {
+		if err := authorizeAll(ctx, tx, principal, bindingResource.require(actionDelete, organizationID.String(), memberID.String(), bindingID)); err != nil {
 			return err
 		}
-		if memberID == store.rootMemberID && factorType == "password" {
+		if memberID.String() == store.rootMemberID && factorType == "password" {
 			return ErrForbidden
 		}
-		before, err := availableAdministrators(ctx, tx, organizationID)
+		before, err := availableAdministrators(ctx, tx, organizationID.String())
 		if err != nil {
 			return err
 		}
-		result, err := tx.Exec(ctx, "UPDATE member_auth_factor_bindings SET status='revoked',revoked_at=COALESCE(revoked_at,clock_timestamp()) WHERE member_id=$1 AND organization_id=$2 AND authentication_factor_id=$3", keyOf[Member](memberID), keyOf[Organization](organizationID), keyOf[Factor](factorID))
+		result, err := tx.Exec(ctx, "UPDATE member_auth_factor_bindings SET status='revoked',revoked_at=COALESCE(revoked_at,clock_timestamp()) WHERE member_id=$1 AND organization_id=$2 AND authentication_factor_id=$3", memberID, organizationID, factorID)
 		if err != nil {
 			return storageError(err)
 		}
 		if result.RowsAffected() != 1 {
 			return ErrNotFound
 		}
-		if err = preserveAdministrators(ctx, tx, organizationID, before); err != nil {
+		if err = preserveAdministrators(ctx, tx, organizationID.String(), before); err != nil {
 			return err
 		}
-		return managementEvent(ctx, tx, principal, organizationID, memberID, "binding.revoke", map[string]string{"authenticationFactorId": factorID}, nil)
+		return managementEvent(ctx, tx, principal, organizationID.String(), memberID.String(), "binding.revoke", map[string]string{"authenticationFactorId": factorID.String()}, nil)
 	})
 }

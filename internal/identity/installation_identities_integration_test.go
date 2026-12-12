@@ -24,7 +24,7 @@ func TestInstallationReservations(t *testing.T) {
 		if err != nil || org != store.SystemOrganizationID() || !ValidID(org, OrganizationKind) || !ValidID(store.RootMemberID(), MemberKind) {
 			t.Fatal("invalid installation identities", err)
 		}
-		if _, err := store.Member(ctx, org, store.RootMemberID()); !errors.Is(err, ErrNotFound) {
+		if _, err := store.Member(ctx, ParseKey[Organization](org), ParseKey[Member](store.RootMemberID())); !errors.Is(err, ErrNotFound) {
 			t.Fatal("schema-only initialization created a root Member", err)
 		}
 		member, err := store.CreateMember(ctx, op, org, "", "System fixture")

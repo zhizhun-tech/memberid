@@ -27,7 +27,7 @@ func (service *ManagementService) MemberGrants(ctx context.Context, principal Pr
 	}
 	// Validate ownership even when there are no grants; the query cannot widen a
 	// Member subject into the shared authentication factor's other identities.
-	if _, err := service.store.Member(ctx, organizationID, memberID); err != nil {
+	if _, err := service.store.Member(ctx, ParseKey[Organization](organizationID), ParseKey[Member](memberID)); err != nil {
 		return page, err
 	}
 	rows, err := service.store.pool.Query(ctx, `SELECT g.id,resource_id(g.client_id,'app'),COALESCE(c.display_name,NULLIF(g.data->>'clientName',''),resource_id(g.client_id,'app')),

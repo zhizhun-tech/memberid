@@ -13,7 +13,7 @@ func (service *ManagementService) MemberRecord(ctx context.Context, p Principal,
 	if err := service.store.authorizeManagementRead(ctx, p, memberResource.require(actionGet, org, member)); err != nil {
 		return Member{}, err
 	}
-	return service.store.Member(ctx, org, member)
+	return service.store.Member(ctx, ParseKey[Organization](org), ParseKey[Member](member))
 }
 
 func (service *ManagementService) MemberRecords(ctx context.Context, p Principal, org, after string, limit int) (Page[Member], error) {
@@ -48,7 +48,7 @@ func (service *ManagementService) Factor(ctx context.Context, p Principal, facto
 	if err := service.store.authorizeManagementRead(ctx, p, factorResource.require(actionGet, factor)); err != nil {
 		return Factor{}, err
 	}
-	return service.store.Factor(ctx, factor)
+	return service.store.Factor(ctx, ParseKey[Factor](factor))
 }
 
 func (service *ManagementService) MemberUpdate(ctx context.Context, p Principal, org, member, update string) (MemberUpdateReceipt, error) {
@@ -104,14 +104,14 @@ func (service *ManagementService) BindFactor(ctx context.Context, p Principal, o
 	if !p.management() {
 		return Binding{}, ErrForbidden
 	}
-	return service.store.bindFactor(ctx, p, org, member, factor)
+	return service.store.bindFactor(ctx, p, ParseKey[Organization](org), ParseKey[Member](member), ParseKey[Factor](factor))
 }
 
 func (service *ManagementService) RevokeBinding(ctx context.Context, p Principal, org, member, factor string) error {
 	if err := service.store.authorizeManagementRead(ctx, p, factorResource.require(actionGet, factor)); err != nil {
 		return err
 	}
-	return service.store.revokeBinding(ctx, p, org, member, factor)
+	return service.store.revokeBinding(ctx, p, ParseKey[Organization](org), ParseKey[Member](member), ParseKey[Factor](factor))
 }
 
 func (service *ManagementService) UpdateMemberOnce(ctx context.Context, p Principal, org, member, update string, change MemberChange) (MemberUpdateReceipt, bool, error) {
