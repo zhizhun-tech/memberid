@@ -35,8 +35,8 @@ func TestAccountAuthorityResolvesSessionAndSelectedBinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const sessionID = "synthetic-account-session"
-	if _, err := s.pool.Exec(t.Context(), "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES($1,$1,$2,clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')", sessionID, verification); err != nil {
+	const sessionID = "00000000-0000-4000-8000-000000000001"
+	if _, err := s.pool.Exec(t.Context(), "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES($1::uuid,$1::text,$2,clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')", sessionID, verification); err != nil {
 		t.Fatal(err)
 	}
 	principal := AccountPrincipal(sessionID, member.ID, factor.ID, bindings[member.ID].ID)

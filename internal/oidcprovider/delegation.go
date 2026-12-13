@@ -105,7 +105,7 @@ func (service *Service) exchangeAPI(r *http.Request) (*delegationResponse, error
 			return oidc.ErrInvalidRequest()
 		}
 		var data []byte
-		if err := tx.QueryRow(ctx, "SELECT data FROM oidc_access_tokens WHERE id=$1", claims.JWTID).Scan(&data); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT data FROM oidc_access_tokens WHERE id=$1", identity.ParseRuntimeUUID(claims.JWTID)).Scan(&data); err != nil {
 			return oidc.ErrInvalidRequest()
 		}
 		var g grant
@@ -118,12 +118,12 @@ func (service *Service) exchangeAPI(r *http.Request) (*delegationResponse, error
 			return err
 		}
 		var expiry time.Time
-		if err := tx.QueryRow(ctx, `SELECT absolute_expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL FOR SHARE`, g.SessionID).Scan(&expiry); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT absolute_expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL FOR SHARE`, identity.ParseRuntimeUUID(g.SessionID)).Scan(&expiry); err != nil {
 			return oidc.ErrInvalidRequest()
 		}
 		var limit time.Time
 		if err := tx.QueryRow(ctx, `SELECT least(a.expires_at,g.expires_at,g.absolute_expires_at) FROM oidc_grants g JOIN oidc_access_tokens a ON a.grant_id=g.id
-   WHERE g.id=$1 AND g.session_id=$2 AND a.id=$3 AND g.revoked_at IS NULL FOR SHARE OF g,a`, g.ID, g.SessionID, claims.JWTID).Scan(&limit); err != nil {
+   WHERE g.id=$1 AND g.session_id=$2 AND a.id=$3 AND g.revoked_at IS NULL FOR SHARE OF g,a`, identity.ParseRuntimeUUID(g.ID), identity.ParseRuntimeUUID(g.SessionID), identity.ParseRuntimeUUID(claims.JWTID)).Scan(&limit); err != nil {
 			return oidc.ErrInvalidRequest()
 		}
 		if err := service.storage.lockMemberOrganization(ctx, tx, &g); err != nil {

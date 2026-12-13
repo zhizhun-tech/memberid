@@ -195,8 +195,8 @@ func TestConsoleIdentitySwitchRechecksCallbackAndPreservesSource(t *testing.T) {
 			case "different authentication session":
 				// A new grant must retain the exact source SSO session, even when
 				// another session verified the same phone and target Member.
-				query = `INSERT INTO authentication_sessions SELECT 'other-session',secret_hash||'other',verification,expires_at,absolute_expires_at,revoked_at FROM authentication_sessions LIMIT 1;
- UPDATE authentication_requests SET data=jsonb_set(data,'{sessionId}','"other-session"') WHERE data->>'memberId'=$1`
+				query = `INSERT INTO authentication_sessions SELECT '00000000-0000-4000-8000-000000000002',secret_hash||'other',verification,expires_at,absolute_expires_at,revoked_at FROM authentication_sessions LIMIT 1;
+ UPDATE authentication_requests SET data=jsonb_set(data,'{sessionId}','"00000000-0000-4000-8000-000000000002"') WHERE data->>'memberId'=$1`
 			case "logout":
 				consoleJSON(t, f, server, "POST", "/api/logout", before["csrf"].(string), `{}`, 200)
 			case "insert failure":

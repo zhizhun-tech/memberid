@@ -132,7 +132,7 @@ func (service *Service) claimLogouts(ctx context.Context, limit int) ([]logoutDe
 	)
 	UPDATE oidc_logout_sessions l SET attempts=attempts+1,next_attempt_at=$1 + interval '15 seconds'
 	FROM due,oidc_clients c WHERE l.sid=due.sid AND c.client_id=l.client_id
-	RETURNING l.client_id,l.subject,l.sid::text,l.logout_id::text,l.logged_out_at,l.attempts,l.destination_hash,
+	RETURNING l.client_id,l.subject,l.sid,l.logout_id,l.logged_out_at,l.attempts,l.destination_hash,
 		CASE WHEN c.enabled THEN coalesce(c.registration->>'backchannel_logout_uri','') ELSE '' END`, service.now(), limit)
 	if err != nil {
 		return nil, err
@@ -153,9 +153,9 @@ func (service *Service) deliverLogout(ctx context.Context, client *http.Client, 
 	var err error
 	if retry {
 		delay := [...]time.Duration{0, 5 * time.Second, 15 * time.Second, 45 * time.Second}[d.attempt]
-		_, err = service.store.Database().Exec(ctx, "UPDATE oidc_logout_sessions SET next_attempt_at=$3 WHERE sid=$1 AND attempts=$2", d.sid, d.attempt, service.now().Add(delay))
+		_, err = service.store.Database().Exec(ctx, "UPDATE oidc_logout_sessions SET next_attempt_at=$3 WHERE sid=$1 AND attempts=$2", identity.ParseRuntimeUUID(d.sid), d.attempt, service.now().Add(delay))
 	} else {
-		_, err = service.store.Database().Exec(ctx, "DELETE FROM oidc_logout_sessions WHERE sid=$1 AND attempts=$2", d.sid, d.attempt)
+		_, err = service.store.Database().Exec(ctx, "DELETE FROM oidc_logout_sessions WHERE sid=$1 AND attempts=$2", identity.ParseRuntimeUUID(d.sid), d.attempt)
 	}
 	if err != nil && ctx.Err() == nil {
 		slog.Warn("Back-channel logout acknowledgement unavailable", "clientId", d.clientID)

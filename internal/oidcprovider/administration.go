@@ -85,7 +85,7 @@ func InspectGrant(ctx context.Context, store *identity.Store, id string) (GrantI
 	if !validTokenID(id) {
 		return GrantInfo{}, identity.ErrInvalid
 	}
-	return readGrantInfo(store.Database().QueryRow(ctx, "SELECT "+grantInfoColumns+" FROM oidc_grants g JOIN authentication_sessions s ON s.id=g.session_id WHERE g.id=$1", id))
+	return readGrantInfo(store.Database().QueryRow(ctx, "SELECT "+grantInfoColumns+" FROM oidc_grants g JOIN authentication_sessions s ON s.id=g.session_id WHERE g.id=$1", identity.ParseRuntimeUUID(id)))
 }
 
 func ListGrants(ctx context.Context, store *identity.Store, filter GrantFilter) (identity.Page[GrantInfo], error) {
@@ -95,7 +95,7 @@ func ListGrants(ctx context.Context, store *identity.Store, filter GrantFilter) 
 	}
 	rows, err := store.Database().Query(ctx, "SELECT "+grantInfoColumns+` FROM oidc_grants g JOIN authentication_sessions s ON s.id=g.session_id
         WHERE ($1::uuid IS NULL OR g.client_id=$1) AND ($2='' OR CASE WHEN g.member_id IS NULL THEN resource_id(g.authentication_factor_id,'af') ELSE resource_id(g.member_id,'mbr') END=$2)
-        AND g.id>$3 ORDER BY g.id LIMIT $4`, identity.OptionalKey[identity.OIDCApplication](filter.ClientID), filter.Subject, filter.After, filter.Limit+1)
+        AND ($3::uuid IS NULL OR g.id>$3) ORDER BY g.id LIMIT $4`, identity.OptionalKey[identity.OIDCApplication](filter.ClientID), filter.Subject, identity.ParseRuntimeUUID(filter.After), filter.Limit+1)
 	if err != nil {
 		return result, err
 	}
@@ -125,14 +125,14 @@ func RevokeGrant(ctx context.Context, store *identity.Store, id string, events *
 	event := authevent.Event{RequestID: authevent.FromContext(ctx).RequestID}
 	err := pgx.BeginFunc(ctx, store.Database(), func(tx pgx.Tx) error {
 		var err error
-		result, err = readGrantInfo(tx.QueryRow(ctx, "SELECT "+grantInfoColumns+" FROM oidc_grants g JOIN authentication_sessions s ON s.id=g.session_id WHERE g.id=$1 FOR UPDATE OF g", id))
+		result, err = readGrantInfo(tx.QueryRow(ctx, "SELECT "+grantInfoColumns+" FROM oidc_grants g JOIN authentication_sessions s ON s.id=g.session_id WHERE g.id=$1 FOR UPDATE OF g", identity.ParseRuntimeUUID(id)))
 		if err != nil || result.RevokedAt != nil {
 			return err
 		}
 		event = grantEvent(ctx, &result.grant)
 		event.GrantID = id
 		changed = true
-		err = tx.QueryRow(ctx, "UPDATE oidc_grants SET revoked_at=clock_timestamp() WHERE id=$1 RETURNING revoked_at", id).Scan(&now)
+		err = tx.QueryRow(ctx, "UPDATE oidc_grants SET revoked_at=clock_timestamp() WHERE id=$1 RETURNING revoked_at", identity.ParseRuntimeUUID(id)).Scan(&now)
 		commitReady = err == nil
 		return err
 	})

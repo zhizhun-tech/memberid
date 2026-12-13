@@ -49,7 +49,7 @@ func TestAdministratorActorScopeAndRevocation(t *testing.T) {
 	if err != nil || len(events) != 3 || events[0].Actor != platform.ID || events[1].Actor != local.ID {
 		t.Fatal("atomic actor attribution", events, err)
 	}
-	if _, err = s.pool.Exec(t.Context(), "UPDATE oidc_grants SET revoked_at=clock_timestamp() WHERE id=$1", local.ID); err != nil {
+	if _, err = s.pool.Exec(t.Context(), "UPDATE oidc_grants SET revoked_at=clock_timestamp() WHERE id=$1", localActor.GrantID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), localActor.Principal(), "organization.update", org.ID, "", change); !errors.Is(err, ErrForbidden) {
@@ -331,13 +331,14 @@ func administratorActor(t *testing.T, s *Store, member Member, factor Factor) Ma
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.pool.Exec(t.Context(), "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES($1,$1,'{}',clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')", member.ID); err != nil {
+	var sessionID, grantID string
+	if err = s.pool.QueryRow(t.Context(), "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES(gen_random_uuid(),$1,'{}',clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours') RETURNING id", member.ID).Scan(&sessionID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.pool.Exec(t.Context(), "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES($1,uuidv7(),$1,$2,clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')", member.ID, data); err != nil {
+	if err = s.pool.QueryRow(t.Context(), "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES(gen_random_uuid(),uuidv7(),$1,$2,clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours') RETURNING id", sessionID, data).Scan(&grantID); err != nil {
 		t.Fatal(err)
 	}
-	actor, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Actor(t.Context(), member.ID, member.ID)
+	actor, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Actor(t.Context(), member.ID, grantID)
 	if err != nil {
 		t.Fatal(err)
 	}

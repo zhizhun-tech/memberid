@@ -67,11 +67,11 @@ func (s *storage) persistTokens(ctx context.Context, tx pgx.Tx, g *grant, refres
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "INSERT INTO oidc_access_tokens(id,grant_id,data,expires_at) VALUES($1,$2,$3,$4)", accessID, g.ID, data, expiry); err != nil {
+	if _, err := tx.Exec(ctx, "INSERT INTO oidc_access_tokens(id,grant_id,data,expires_at) VALUES($1,$2,$3,$4)", identity.ParseRuntimeUUID(accessID), identity.ParseRuntimeUUID(g.ID), data, expiry); err != nil {
 		return err
 	}
 	if refreshSecret != "" {
-		_, err = tx.Exec(ctx, "INSERT INTO oidc_refresh_tokens(id,secret_hash,grant_id,data,created_at) VALUES($1,$2,$3,$4,$5)", newID(), config.SecretHash(refreshSecret), g.ID, refreshData, s.service.now())
+		_, err = tx.Exec(ctx, "INSERT INTO oidc_refresh_tokens(id,secret_hash,grant_id,data,created_at) VALUES($1,$2,$3,$4,$5)", identity.ParseRuntimeUUID(newID()), config.SecretHash(refreshSecret), identity.ParseRuntimeUUID(g.ID), refreshData, s.service.now())
 	}
 	return err
 }
@@ -101,15 +101,15 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		var sessionID string
 		// A refresh does not depend on a browser cookie or the browser SSO idle deadline.
 		// Lock sessions before grants, matching code issuance and RP-initiated logout.
-		if err := tx.QueryRow(ctx, "SELECT id FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL AND absolute_expires_at>$2 FOR UPDATE", request.SessionID, now).Scan(&sessionID); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL AND absolute_expires_at>$2 FOR UPDATE", identity.ParseRuntimeUUID(request.SessionID), now).Scan(&sessionID); err != nil {
 			return grantEligibilityError(err)
 		}
 		var grantID string
-		if err := tx.QueryRow(ctx, "SELECT id FROM oidc_grants WHERE id=$1 AND client_id=$2 AND session_id=$3 AND revoked_at IS NULL AND expires_at>$4 AND absolute_expires_at>$4 FOR UPDATE", request.ID, identity.ParseKey[identity.OIDCApplication](request.ClientID), sessionID, now).Scan(&grantID); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id FROM oidc_grants WHERE id=$1 AND client_id=$2 AND session_id=$3 AND revoked_at IS NULL AND expires_at>$4 AND absolute_expires_at>$4 FOR UPDATE", identity.ParseRuntimeUUID(request.ID), identity.ParseKey[identity.OIDCApplication](request.ClientID), identity.ParseRuntimeUUID(sessionID), now).Scan(&grantID); err != nil {
 			return grantEligibilityError(err)
 		}
 		var consumed *time.Time
-		if err := tx.QueryRow(ctx, "SELECT consumed_at FROM oidc_refresh_tokens WHERE id=$1 AND grant_id=$2 AND secret_hash=$3 FOR UPDATE", request.tokenID, grantID, request.secretHash).Scan(&consumed); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT consumed_at FROM oidc_refresh_tokens WHERE id=$1 AND grant_id=$2 AND secret_hash=$3 FOR UPDATE", identity.ParseRuntimeUUID(request.tokenID), identity.ParseRuntimeUUID(grantID), request.secretHash).Scan(&consumed); err != nil {
 			return grantEligibilityError(err)
 		}
 		if consumed != nil {
@@ -118,7 +118,7 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 			reuse.EventID, reuse.Type, reuse.Outcome = authevent.NewID(), "oidc.refreshToken.reuse", "detected"
 			reuse.Actor = authevent.Actor{Kind: "client", ID: request.ClientID}
 			reuse.OccurredAt = s.service.now().UTC()
-			changed, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=$2 WHERE id=$1 AND revoked_at IS NULL", grantID, now)
+			changed, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=$2 WHERE id=$1 AND revoked_at IS NULL", identity.ParseRuntimeUUID(grantID), now)
 			revoked, commitReady = changed.RowsAffected() == 1, err == nil
 			return err
 		}
@@ -134,10 +134,10 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		if err := s.eligible(ctx, tx, &request.grant); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE oidc_refresh_tokens SET consumed_at=$2 WHERE id=$1", request.tokenID, now); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE oidc_refresh_tokens SET consumed_at=$2 WHERE id=$1", identity.ParseRuntimeUUID(request.tokenID), now); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET expires_at=$2 WHERE id=$1", grantID, minimum(now.Add(s.service.grantIdleLifetime), request.AbsoluteExpiry)); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET expires_at=$2 WHERE id=$1", identity.ParseRuntimeUUID(grantID), minimum(now.Add(s.service.grantIdleLifetime), request.AbsoluteExpiry)); err != nil {
 			return err
 		}
 		accessGrant, err = registered.accessForResource(s.service.configuration.Issuer, request.grant, requestedResources(ctx), request.requestedScopes)

@@ -87,7 +87,7 @@ func TestMemberEmailAuthorityConflictsAndAudit(t *testing.T) {
 	if _, err := service.PutMemberEmail(t.Context(), principal, org.ID, member.ID, MemberEmailInput{Address: "stale@example.test"}); !errors.Is(err, ErrConflict) {
 		t.Fatal("clearing allowed stale create", err)
 	}
-	if _, err := store.pool.Exec(t.Context(), "UPDATE oidc_grants SET revoked_at=clock_timestamp() WHERE id=$1", admin.ID); err != nil {
+	if _, err := store.pool.Exec(t.Context(), "UPDATE oidc_grants SET revoked_at=clock_timestamp() WHERE id=$1", principal.grantID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.PutMemberEmail(t.Context(), principal, org.ID, member.ID, MemberEmailInput{Address: "denied@example.test", Revision: 3}); !errors.Is(err, ErrForbidden) {

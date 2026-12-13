@@ -58,7 +58,7 @@ func (service *Service) memberSignIns(r *http.Request, member identity.Member, c
 	LEFT JOIN oidc_clients c ON c.client_id=g.client_id
 	WHERE s.revoked_at IS NULL AND s.absolute_expires_at>$3 AND ((s.account_member_id=$1 AND s.expires_at>$3) OR g.id IS NOT NULL)
 	ORDER BY (s.id=$4) DESC,2 DESC,s.id,6,g.id`
-	rows, err := service.store.Database().Query(r.Context(), query, identity.ParseKey[identity.Member](member.ID), identity.ParseKey[identity.Organization](member.OrganizationID), service.now(), current)
+	rows, err := service.store.Database().Query(r.Context(), query, identity.ParseKey[identity.Member](member.ID), identity.ParseKey[identity.Organization](member.OrganizationID), service.now(), identity.ParseRuntimeUUID(current))
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +183,7 @@ func (service *Service) revokeAccountSignIn(r *http.Request, member identity.Mem
 	err := pgx.BeginFunc(ctx, service.store.Database(), func(tx pgx.Tx) error {
 		// Match issuance's session-before-grant order. Two devices ending one
 		// another's sign-ins take their session locks in the same order.
-		if _, err := tx.Exec(ctx, "SELECT id FROM authentication_sessions WHERE id IN ($1,$2) ORDER BY id FOR UPDATE", actor.id, target); err != nil {
+		if _, err := tx.Exec(ctx, "SELECT id FROM authentication_sessions WHERE id IN ($1,$2) ORDER BY id FOR UPDATE", identity.ParseRuntimeUUID(actor.id), identity.ParseRuntimeUUID(target)); err != nil {
 			return err
 		}
 		current, err := service.accountSession(r, tx, false)
@@ -208,14 +208,14 @@ func (service *Service) revokeAccountSignIn(r *http.Request, member identity.Mem
 			var data []byte
 			err := tx.QueryRow(ctx, `UPDATE oidc_grants SET revoked_at=$5 WHERE id=$1 AND session_id=$2
 				AND member_id=$3 AND organization_id=$4 AND revoked_at IS NULL RETURNING data`,
-				grantID, target, identity.ParseKey[identity.Member](member.ID), identity.ParseKey[identity.Organization](member.OrganizationID), now).Scan(&data)
+				identity.ParseRuntimeUUID(grantID), identity.ParseRuntimeUUID(target), identity.ParseKey[identity.Member](member.ID), identity.ParseKey[identity.Organization](member.OrganizationID), now).Scan(&data)
 			if err == nil {
 				event = revokedGrantEvent(ctx, grantID, data, event.Actor, event.Trigger)
 			}
 			return err
 		}
 		tag, err := tx.Exec(ctx, `UPDATE authentication_sessions s SET revoked_at=$3
-			WHERE s.id=$4 AND s.revoked_at IS NULL AND (`+memberCanEndSession+`)`, identity.ParseKey[identity.Member](member.ID), identity.ParseKey[identity.Organization](member.OrganizationID), now, target)
+			WHERE s.id=$4 AND s.revoked_at IS NULL AND (`+memberCanEndSession+`)`, identity.ParseKey[identity.Member](member.ID), identity.ParseKey[identity.Organization](member.OrganizationID), now, identity.ParseRuntimeUUID(target))
 		if err != nil {
 			return err
 		}

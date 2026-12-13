@@ -69,8 +69,8 @@ func (service *Service) logout(w http.ResponseWriter, r *http.Request) {
 			matches := hint.SessionID == s.id
 			if !matches {
 				err := service.store.Database().QueryRow(r.Context(), `SELECT EXISTS (
-     SELECT 1 FROM oidc_logout_sessions WHERE session_id=$1 AND client_id=$2 AND subject=$3 AND sid::text=$4)`,
-					s.id, identity.ParseKey[identity.OIDCApplication](validated.ClientID), validated.UserID, hint.SessionID).Scan(&matches)
+     SELECT 1 FROM oidc_logout_sessions WHERE session_id=$1 AND client_id=$2 AND subject=$3 AND sid=$4)`,
+					identity.ParseRuntimeUUID(s.id), identity.ParseKey[identity.OIDCApplication](validated.ClientID), validated.UserID, identity.ParseRuntimeUUID(hint.SessionID)).Scan(&matches)
 				if err != nil {
 					op.RequestError(w, r, oidc.ErrServerError(), nil)
 					return

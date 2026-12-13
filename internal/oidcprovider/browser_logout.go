@@ -71,7 +71,7 @@ func (service *Service) logoutImpact(r *http.Request, selected browserSignIn, or
   FROM oidc_grants g LEFT JOIN oidc_clients c ON c.client_id=g.client_id
   WHERE g.session_id=$1 AND g.revoked_at IS NULL AND least(g.expires_at,g.absolute_expires_at)>$2
   AND ($3='' OR g.data->>'organizationId'=$3)
-  GROUP BY 1,2,3 ORDER BY 1,2,3`, selected.id, service.now(), org)
+  GROUP BY 1,2,3 ORDER BY 1,2,3`, identity.ParseRuntimeUUID(selected.id), service.now(), org)
 	if err != nil {
 		return nil, err
 	}

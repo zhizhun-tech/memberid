@@ -148,7 +148,7 @@ func (service *Service) completeExternalLogin(w http.ResponseWriter, r *http.Req
 			return err
 		}
 		var revision int64
-		if err := tx.QueryRow(r.Context(), "SELECT revision FROM authentication_requests WHERE id=$1 AND code_hash IS NULL AND consumed_at IS NULL AND expires_at>$2 FOR UPDATE", request.ID, service.now()).Scan(&revision); err != nil {
+		if err := tx.QueryRow(r.Context(), "SELECT revision FROM authentication_requests WHERE id=$1 AND code_hash IS NULL AND consumed_at IS NULL AND expires_at>$2 FOR UPDATE", identity.ParseRuntimeUUID(request.ID), service.now()).Scan(&revision); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return oidc.ErrInvalidRequest()
 			}
@@ -172,7 +172,7 @@ func (service *Service) completeExternalLogin(w http.ResponseWriter, r *http.Req
 		}
 		absolute := verified.AuthenticatedAt.Add(maximumLifetime)
 		expires = minimum(service.now().Add(service.browserSSOLifetime), absolute)
-		if _, err := tx.Exec(r.Context(), "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at,account_member_id) VALUES($1,$2,$3,$4,$5,$6)", id, config.SecretHash(secret), session, expires, absolute, identity.OptionalKey[identity.Member](admitted.MemberID)); err != nil {
+		if _, err := tx.Exec(r.Context(), "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at,account_member_id) VALUES($1,$2,$3,$4,$5,$6)", identity.ParseRuntimeUUID(id), config.SecretHash(secret), session, expires, absolute, identity.OptionalKey[identity.Member](admitted.MemberID)); err != nil {
 			return err
 		}
 		completed.DingTalk, completed.Feishu = nil, nil

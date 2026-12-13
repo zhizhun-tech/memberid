@@ -30,7 +30,7 @@ func accountOrganization(ctx context.Context, db queryer, principal Principal) (
  AND EXISTS(SELECT 1 FROM authentication_sessions s WHERE s.id=$4
  AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()
  AND s.absolute_expires_at>clock_timestamp()
- AND s.authentication_factor_id=f.id)`, principal.memberID, principal.factorID, principal.bindingID, principal.sessionID).Scan(ScanKey[Organization](&organizationID))
+ AND s.authentication_factor_id=f.id)`, principal.memberID, principal.factorID, principal.bindingID, ParseRuntimeUUID(principal.sessionID)).Scan(ScanKey[Organization](&organizationID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrForbidden
 	}
@@ -63,7 +63,7 @@ func (store *Store) OtherAccountSessionMembers(ctx context.Context, principal Pr
 			AND least(s.expires_at,s.absolute_expires_at)>clock_timestamp()
 			AND g.member_id=m.id AND g.organization_id=o.id
 			AND g.binding_id=b.id)
-		ORDER BY o.name,m.display_name,m.id`, principal.factorID, principal.memberID, principal.sessionID)
+		ORDER BY o.name,m.display_name,m.id`, principal.factorID, principal.memberID, ParseRuntimeUUID(principal.sessionID))
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +100,7 @@ func (store *Store) SetFirstAccountLoginName(ctx context.Context, principal Prin
 		}
 		var authenticatedAt time.Time
 		err := tx.QueryRow(ctx, `SELECT (verification->>'authenticatedAt')::timestamptz FROM authentication_sessions
-   WHERE id=$1 FOR SHARE`, principal.sessionID).Scan(&authenticatedAt)
+   WHERE id=$1 FOR SHARE`, ParseRuntimeUUID(principal.sessionID)).Scan(&authenticatedAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrForbidden
 		}

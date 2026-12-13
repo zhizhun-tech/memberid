@@ -21,6 +21,7 @@ type fixture struct {
 	server   *httptest.Server
 	secret   string
 	memberID string
+	grantID  string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -52,13 +53,14 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	data, _ := json.Marshal(map[string]string{"memberId": member.ID, "factorId": factor.ID, "bindingId": binding.ID})
-	if _, err = store.Database().Exec(ctx, "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES($1,$1,'{}',now()+interval '1 hour',now()+interval '2 hours')", member.ID); err != nil {
+	var sessionID, grantID string
+	if err = store.Database().QueryRow(ctx, "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES(gen_random_uuid(),$1,'{}',now()+interval '1 hour',now()+interval '2 hours') RETURNING id", member.ID).Scan(&sessionID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = store.Database().Exec(ctx, "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES($1,uuidv7(),$1,$2,now()+interval '1 hour',now()+interval '2 hours')", member.ID, data); err != nil {
+	if err = store.Database().QueryRow(ctx, "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES(gen_random_uuid(),uuidv7(),$1,$2,now()+interval '1 hour',now()+interval '2 hours') RETURNING id", sessionID, data).Scan(&grantID); err != nil {
 		t.Fatal(err)
 	}
-	f := &fixture{store: store, secret: config.RandomSecret(), memberID: member.ID}
+	f := &fixture{store: store, secret: config.RandomSecret(), memberID: member.ID, grantID: grantID}
 	f.server = httptest.NewServer(f.handler(nil))
 	t.Cleanup(f.server.Close)
 	return f
@@ -72,7 +74,7 @@ func (f *fixture) handler(d *identity.DingTalkApplications) http.Handler {
 		if token != f.secret {
 			return identity.Principal{}, identity.ErrManagementSession
 		}
-		return identity.ManagementPrincipal(f.memberID, f.memberID), nil
+		return identity.ManagementPrincipal(f.memberID, f.grantID), nil
 	})
 }
 

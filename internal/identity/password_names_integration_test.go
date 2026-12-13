@@ -135,12 +135,13 @@ func TestAccountAndAdministratorFirstNameRace(t *testing.T) {
 	if err != nil || len(bindings) != 1 {
 		t.Fatal(err)
 	}
-	_, err = s.pool.Exec(ctx, `UPDATE authentication_sessions SET verification=jsonb_build_object(
-  'factor',jsonb_build_object('id',$2::text),'authenticatedAt',clock_timestamp()) WHERE id=$1`, member.ID, factor.ID)
+	var sessionID string
+	err = s.pool.QueryRow(ctx, `UPDATE authentication_sessions SET verification=jsonb_build_object(
+  'factor',jsonb_build_object('id',$2::text),'authenticatedAt',clock_timestamp()) WHERE id=(SELECT session_id FROM oidc_grants WHERE id=$1) RETURNING id`, actor.GrantID, factor.ID).Scan(&sessionID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	account := AccountPrincipal(member.ID, member.ID, factor.ID, bindings[0].ID)
+	account := AccountPrincipal(sessionID, member.ID, factor.ID, bindings[0].ID)
 	if err := s.SetFirstAccountLoginName(ctx, account, org.ID, "direct"); !errors.Is(err, ErrForbidden) {
 		t.Fatal("direct account assignment bypassed default policy", err)
 	}
@@ -160,7 +161,7 @@ func TestAccountAndAdministratorFirstNameRace(t *testing.T) {
 	if err := s.SetFirstAccountLoginName(ctx, account, org.ID, "again"); !errors.Is(err, ErrConflict) {
 		t.Fatal("existing name replaced", err)
 	}
-	if _, err = s.pool.Exec(ctx, `UPDATE authentication_sessions SET verification=jsonb_set(verification,'{authenticatedAt}',to_jsonb(clock_timestamp()-interval '6 minutes')) WHERE id=$1`, member.ID); err != nil {
+	if _, err = s.pool.Exec(ctx, `UPDATE authentication_sessions SET verification=jsonb_set(verification,'{authenticatedAt}',to_jsonb(clock_timestamp()-interval '6 minutes')) WHERE id=$1`, sessionID); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetFirstAccountLoginName(ctx, account, org.ID, "again"); !errors.Is(err, ErrIneligible) {

@@ -105,7 +105,7 @@ func checkRecoveredState(t *testing.T, conn *pgx.Conn, cleaned bool) string {
 		(SELECT count(*) FROM console_sessions), (SELECT count(*) FROM console_logins),
 		(SELECT count(*) FROM phone_challenges), (SELECT count(*) FROM account_link_requests),
 		(SELECT count(*) FROM authentication_requests WHERE consumed_at IS NULL)],
-		(SELECT count(*) FROM authentication_requests WHERE id='used' AND consumed_at='2000-01-01 UTC'),
+		(SELECT count(*) FROM authentication_requests WHERE id='00000000-0000-4000-8000-000000000002' AND consumed_at='2000-01-01 UTC'),
 		jsonb_build_array(to_jsonb(m),to_jsonb(b),to_jsonb(f),to_jsonb(e),
 			(SELECT jsonb_agg(to_jsonb(r)-'consumed_at' ORDER BY r.id) FROM authentication_requests r))::text
 		FROM members m JOIN member_auth_factor_bindings b ON b.member_id=m.id
@@ -228,6 +228,21 @@ func TestSchema51UpgradeStartsWithoutLogoutAssociations(t *testing.T) {
 	}
 	upgraded := recoveryConnection(t, dsn)
 	var count int
+	const linked = `SELECT count(*) FROM authentication_sessions s
+ JOIN oidc_grants g ON g.session_id=s.id
+ JOIN oidc_access_tokens a ON a.grant_id=g.id
+ JOIN oidc_refresh_tokens r ON r.grant_id=g.id
+ JOIN console_sessions c ON c.grant_id=g.id
+ JOIN account_link_requests l ON l.session_id=s.id
+ JOIN authentication_requests q ON q.id='00000000-0000-4000-8000-000000000003'::uuid
+ WHERE s.id='00000000-0000-4000-8000-000000000004'::uuid
+ AND g.id='00000000-0000-4000-8000-000000000005'::uuid
+ AND r.id='00000000-0000-4000-8000-000000000006'::uuid
+ AND a.id='00000000-0000-4000-8000-000000000007'::uuid
+ AND l.id='00000000-0000-4000-8000-000000000008'::uuid`
+	if err := upgraded.QueryRow(ctx, linked).Scan(&count); err != nil || count != 1 {
+		t.Fatal("upgrade changed runtime UUIDs or references", count, err)
+	}
 	if err := upgraded.QueryRow(ctx, "SELECT count(*) FROM oidc_logout_sessions").Scan(&count); err != nil || count != 0 {
 		t.Fatal("unexpected historical logout association", count, err)
 	}
@@ -268,7 +283,7 @@ func TestSchema41UpgradePreservesGrantsWithoutInferringSessionMembers(t *testing
 	}
 	upgraded := recoveryConnection(t, dsn)
 	var owner *string
-	if err := upgraded.QueryRow(ctx, "SELECT account_member_id FROM authentication_sessions WHERE id='session'").Scan(&owner); err != nil || owner != nil {
+	if err := upgraded.QueryRow(ctx, "SELECT account_member_id FROM authentication_sessions WHERE id='00000000-0000-4000-8000-000000000004'").Scan(&owner); err != nil || owner != nil {
 		t.Fatal("upgrade assigned a historical session to a Member", err)
 	}
 	if checkRecoveredState(t, upgraded, false) != before {

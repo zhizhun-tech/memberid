@@ -36,7 +36,7 @@ func managementActor(ctx context.Context, db queryer, memberID, grantID string) 
  AND g.expires_at>clock_timestamp() AND g.absolute_expires_at>clock_timestamp()
  AND s.expires_at>clock_timestamp() AND s.absolute_expires_at>clock_timestamp()
  AND g.member_id=m.id AND g.authentication_factor_id=f.id
- AND g.binding_id=b.id)`, ParseKey[Member](memberID), grantID).Scan(ScanKey[Member](&actor.MemberID), ScanKey[Organization](&actor.OrganizationID), &actor.DisplayName, &actor.Platform)
+ AND g.binding_id=b.id)`, ParseKey[Member](memberID), ParseRuntimeUUID(grantID)).Scan(ScanKey[Member](&actor.MemberID), ScanKey[Organization](&actor.OrganizationID), &actor.DisplayName, &actor.Platform)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return actor, ErrManagementSession
 	}

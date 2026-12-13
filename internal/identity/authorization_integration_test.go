@@ -151,7 +151,7 @@ func TestScopedManagementWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	systemMember := result.(Member)
-	if err := authorizeAll(t.Context(), s.pool, (ManagementActor{MemberID: systemMember.ID, GrantID: platform.ID}).Principal(), authorization.Requirement{Target: "organizations", Action: "create"}); !errors.Is(err, ErrForbidden) {
+	if err := authorizeAll(t.Context(), s.pool, (ManagementActor{MemberID: systemMember.ID, GrantID: platformPrincipal.grantID}).Principal(), authorization.Requirement{Target: "organizations", Action: "create"}); !errors.Is(err, ErrForbidden) {
 		t.Fatal("ordinary system membership gained authority", err)
 	}
 	current, err := s.Member(t.Context(), ParseKey[Organization](org.ID), ParseKey[Member](target.ID))

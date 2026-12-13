@@ -171,7 +171,7 @@ CREATE TABLE saml_name_ids (
     UNIQUE (service_provider_id, value)
 );
 CREATE TABLE authentication_sessions (
-    id text COLLATE "C" PRIMARY KEY,
+    id uuid PRIMARY KEY,
     secret_hash text NOT NULL UNIQUE,
     verification jsonb NOT NULL,
     expires_at timestamptz NOT NULL,
@@ -180,7 +180,7 @@ CREATE TABLE authentication_sessions (
     account_member_id uuid REFERENCES members(id) ON DELETE SET NULL
 );
 CREATE TABLE authentication_requests (
-    id text COLLATE "C" PRIMARY KEY,
+    id uuid PRIMARY KEY,
     protocol text NOT NULL DEFAULT 'oidc' CHECK (protocol IN ('oidc','saml')),
     saml_service_provider_id uuid REFERENCES saml_service_providers(id) ON UPDATE CASCADE,
     saml_request_id text COLLATE "C",
@@ -314,7 +314,7 @@ CREATE TRIGGER saml_reserve_application_id AFTER INSERT ON saml_service_provider
     FOR EACH ROW EXECUTE FUNCTION reserve_application_id('id');
 
 CREATE TABLE oidc_logout_sessions (
-    session_id text COLLATE "C" NOT NULL REFERENCES authentication_sessions(id) ON DELETE CASCADE,
+    session_id uuid NOT NULL REFERENCES authentication_sessions(id) ON DELETE CASCADE,
     client_id uuid NOT NULL REFERENCES oidc_clients(client_id),
     subject text COLLATE "C" NOT NULL,
     destination_hash text NOT NULL,
@@ -328,9 +328,9 @@ CREATE TABLE oidc_logout_sessions (
 CREATE INDEX oidc_logout_due ON oidc_logout_sessions(next_attempt_at) WHERE next_attempt_at IS NOT NULL;
 
 CREATE TABLE oidc_grants (
-    id text COLLATE "C" PRIMARY KEY,
+    id uuid PRIMARY KEY,
     client_id uuid NOT NULL CHECK (uuid_extract_version(client_id) IS NOT DISTINCT FROM 7),
-    session_id text COLLATE "C" NOT NULL REFERENCES authentication_sessions(id) ON DELETE CASCADE,
+    session_id uuid NOT NULL REFERENCES authentication_sessions(id) ON DELETE CASCADE,
     data jsonb NOT NULL,
     expires_at timestamptz NOT NULL,
     absolute_expires_at timestamptz NOT NULL,
@@ -339,8 +339,8 @@ CREATE TABLE oidc_grants (
 CREATE INDEX oidc_grants_client_active ON oidc_grants (client_id) WHERE revoked_at IS NULL;
 
 CREATE TABLE oidc_access_tokens (
-    id text COLLATE "C" PRIMARY KEY,
-    grant_id text COLLATE "C" NOT NULL REFERENCES oidc_grants(id) ON DELETE CASCADE,
+    id uuid PRIMARY KEY,
+    grant_id uuid NOT NULL REFERENCES oidc_grants(id) ON DELETE CASCADE,
     data jsonb NOT NULL,
     expires_at timestamptz NOT NULL
 );
@@ -353,9 +353,9 @@ CREATE INDEX oidc_grants_expiry ON oidc_grants(expires_at);
 CREATE INDEX oidc_access_expiry ON oidc_access_tokens(expires_at);
 
 CREATE TABLE oidc_refresh_tokens (
-    id text COLLATE "C" PRIMARY KEY,
+    id uuid PRIMARY KEY,
     secret_hash text NOT NULL UNIQUE,
-    grant_id text COLLATE "C" NOT NULL REFERENCES oidc_grants(id) ON DELETE CASCADE,
+    grant_id uuid NOT NULL REFERENCES oidc_grants(id) ON DELETE CASCADE,
     data jsonb NOT NULL,
     created_at timestamptz NOT NULL,
     consumed_at timestamptz
@@ -448,8 +448,8 @@ CREATE INDEX feishu_applications_organization ON feishu_applications (organizati
 CREATE UNIQUE INDEX oidc_feishu_state ON authentication_requests ((data->'feishu'->>'stateHash')) WHERE data->'feishu' IS NOT NULL;
 
 CREATE TABLE account_link_requests (
-    id text COLLATE "C" PRIMARY KEY,
-    session_id text COLLATE "C" NOT NULL REFERENCES authentication_sessions(id) ON DELETE CASCADE,
+    id uuid PRIMARY KEY,
+    session_id uuid NOT NULL REFERENCES authentication_sessions(id) ON DELETE CASCADE,
     data jsonb NOT NULL,
     state text NOT NULL CHECK (state IN ('ready','pending','consumed','completed','canceled')),
     state_hash text UNIQUE,
@@ -512,7 +512,7 @@ CREATE TABLE console_logins (
 );
 CREATE TABLE console_sessions (
     secret_hash text PRIMARY KEY,
-    grant_id text COLLATE "C" NOT NULL REFERENCES oidc_grants(id) ON DELETE CASCADE,
+    grant_id uuid NOT NULL REFERENCES oidc_grants(id) ON DELETE CASCADE,
     member_id uuid NOT NULL REFERENCES members(id),
     csrf text NOT NULL,
     expires_at timestamptz NOT NULL,

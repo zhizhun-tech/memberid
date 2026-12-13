@@ -163,7 +163,7 @@ func TestLogoutBoundsEvidenceWithoutLimitingRevocation(t *testing.T) {
 	tokens := f.tokens()
 	eventSQL(t, f, `INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at)
  SELECT n.id,g.client_id,g.session_id,g.data||jsonb_build_object('id',n.id),g.expires_at,g.absolute_expires_at
- FROM oidc_grants g CROSS JOIN (SELECT gen_random_uuid()::text AS id FROM generate_series(1,300)) n`)
+ FROM oidc_grants g CROSS JOIN (SELECT gen_random_uuid() AS id FROM generate_series(1,300)) n`)
 	recorder := enableAuthenticationEvents(t, f)
 	page := f.call(f.browser, "GET", "/oauth/logout", nil, nil)
 	f.status(page, 200)
