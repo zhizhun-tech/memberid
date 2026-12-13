@@ -2,7 +2,6 @@ package identity
 
 import (
 	"context"
-	"errors"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -91,14 +90,10 @@ func (store *Store) CreateOrganization(ctx context.Context, principal Principal,
 	if !validText(name, 128) {
 		return Organization{}, ErrInvalid
 	}
-	id, err := newResourceKey[Organization]()
-	if err != nil {
-		return Organization{}, err
-	}
 	if err := authorizeAll(ctx, store.pool, principal, organizationsResource.require(actionCreate)); err != nil {
 		return Organization{}, err
 	}
-	return readOrganization(store.pool.QueryRow(ctx, "INSERT INTO organizations(id,name) VALUES($1,$2) RETURNING "+organizationColumns, id, name))
+	return insertOrganization(ctx, store.pool, name)
 }
 
 func (store *Store) Organization(ctx context.Context, id OrganizationID) (Organization, error) {
@@ -115,14 +110,10 @@ func (store *Store) CreateMember(ctx context.Context, principal Principal, organ
 	if !ValidID(organizationID, OrganizationKind) || !validText(name, 128) {
 		return Member{}, ErrInvalid
 	}
-	id, err := newResourceKey[Member]()
-	if err != nil {
-		return Member{}, err
-	}
 	if err := authorizeAll(ctx, store.pool, principal, membersResource.require(actionCreate, organizationID)); err != nil {
 		return Member{}, err
 	}
-	return readMember(store.pool.QueryRow(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,$3) RETURNING "+memberColumns, id, keyOf[Organization](organizationID), name))
+	return insertMember(ctx, store.pool, keyOf[Organization](organizationID), name)
 }
 
 func (store *Store) Member(ctx context.Context, organizationID OrganizationID, memberID MemberID) (Member, error) {
@@ -164,12 +155,7 @@ func ensureFactor(ctx context.Context, database queryer, kind, providerID, subje
 	if !validFactorType(kind) || kind == "password" || (kind == "phone" && providerID != "" || kind != "phone" && !validProviderID(providerID)) || !validText(subject, 512) {
 		return Factor{}, ErrInvalid
 	}
-	id, err := NewID(FactorKind)
-	if err != nil {
-		return Factor{}, err
-	}
-
-	factor, err := readFactor(database.QueryRow(ctx, "INSERT INTO authentication_factors(id,type,provider_id,subject) VALUES($1,$2,NULLIF($3,'')::uuid,$4) ON CONFLICT(type,organization_id,provider_id,subject) DO UPDATE SET subject=EXCLUDED.subject RETURNING "+factorColumns, keyOf[Factor](id), kind, providerID, subject))
+	factor, err := insertFactor(ctx, database, kind, nil, OptionalKey[Provider](providerID), subject)
 	if err == nil && factor.Status != "active" {
 		return Factor{}, ErrIneligible
 	}
@@ -216,12 +202,10 @@ func (store *Store) bindFactor(ctx context.Context, principal Principal, organiz
 		if factor.Status != "active" {
 			return ErrIneligible
 		}
-		var providerID *string
 		switch factor.Type {
 		case "password":
 			return ErrInvalid
 		case "dingtalk":
-			providerID = &factor.ProviderID
 			var configured bool
 			if err := transaction.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM dingtalk_applications WHERE organization_id=$1 AND provider_id=$2 AND enabled AND authorization_status='active')", organizationID, factor.ProviderID).Scan(&configured); err != nil {
 				return err
@@ -237,25 +221,14 @@ func (store *Store) bindFactor(ctx context.Context, principal Principal, organiz
 			if !configured || organizationID.String() == store.systemOrganizationID {
 				return ErrIneligible
 			}
-			providerID = &factor.ProviderID
 		}
 		var existingMember MemberID
 		if err := transaction.QueryRow(ctx, "SELECT id FROM members WHERE id=$1 AND organization_id=$2", memberID, organizationID).Scan(&existingMember); err != nil {
 			return storageError(err)
 		}
-		bindingID, err := newResourceKey[Binding]()
-		if err != nil {
-			return err
-		}
-		inserted, err := transaction.Exec(ctx, "INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type,provider_id) VALUES($6,$1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", memberID, organizationID, factorID, factor.Type, providerID, bindingID)
-		if err != nil {
-			return storageError(err)
-		}
-		result, err = readBinding(transaction.QueryRow(ctx, "SELECT "+bindingColumns+" FROM member_auth_factor_bindings WHERE member_id=$1 AND factor_type=$2 AND NOT source_deleted AND provider_id IS NOT DISTINCT FROM $3", memberID, factor.Type, providerID))
-		if errors.Is(err, ErrNotFound) || err == nil && (result.FactorID != factorID.String() || result.Status != "active") {
-			return ErrConflict
-		}
-		if err == nil && principal.management() && inserted.RowsAffected() == 1 {
+		var created bool
+		result, created, err = ensureBinding(ctx, transaction, organizationID, memberID, factor)
+		if err == nil && created && principal.management() {
 			return managementEvent(ctx, transaction, principal, organizationID.String(), memberID.String(), "binding.create", map[string]string{"bindingId": result.ID}, nil)
 		}
 		return err

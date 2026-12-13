@@ -255,17 +255,15 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 		if !directoryOnly && !current.AutoCreateMembers {
 			return resolvedEmployee{}, ErrMemberCreationDisabled
 		}
-		memberID, err = NewID(MemberKind)
-		if err != nil {
-			return resolvedEmployee{}, err
-		}
 		name := employee.DisplayName
 		if !validText(name, 128) {
 			name = "Member"
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,$3)", keyOf[Member](memberID), keyOf[Organization](app.OrganizationID), name); err != nil {
-			return resolvedEmployee{}, storageError(err)
+		createdMember, err := insertMember(ctx, tx, ParseKey[Organization](app.OrganizationID), name)
+		if err != nil {
+			return resolvedEmployee{}, err
 		}
+		memberID = createdMember.ID
 	} else {
 		member, err := readMember(tx.QueryRow(ctx, "SELECT "+memberColumns+" FROM members WHERE id=$1 AND organization_id=$2 FOR UPDATE", keyOf[Member](memberID), keyOf[Organization](app.OrganizationID)))
 		if err != nil {
@@ -291,19 +289,9 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 			}
 		}
 	}
-	bindingID, err := newResourceKey[Binding]()
+	bound, _, err = ensureBinding(ctx, tx, ParseKey[Organization](app.OrganizationID), ParseKey[Member](memberID), factor)
 	if err != nil {
 		return resolvedEmployee{}, err
-	}
-	if _, err := tx.Exec(ctx, "INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type,provider_id) VALUES($5,$1,$2,$3,'dingtalk',$4) ON CONFLICT DO NOTHING", keyOf[Member](memberID), keyOf[Organization](app.OrganizationID), keyOf[Factor](factor.ID), app.ProviderID, bindingID); err != nil {
-		return resolvedEmployee{}, storageError(err)
-	}
-	bound, err = readBinding(tx.QueryRow(ctx, "SELECT "+bindingColumns+" FROM member_auth_factor_bindings WHERE member_id=$1 AND factor_type='dingtalk' AND NOT source_deleted", keyOf[Member](memberID)))
-	if err != nil {
-		return resolvedEmployee{}, err
-	}
-	if bound.OrganizationID != app.OrganizationID || bound.FactorID != factor.ID || bound.Status != "active" {
-		return resolvedEmployee{}, ErrConflict
 	}
 	var departments []byte
 	if employee.DepartmentIDs != nil {

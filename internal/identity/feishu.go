@@ -395,26 +395,19 @@ func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof Feis
 			if !app.AutoCreateMembers {
 				return MemberAdmission{}, ErrMemberCreationDisabled
 			}
-			id, err = NewID(MemberKind)
-			if err != nil {
-				return MemberAdmission{}, err
-			}
 			name := proof.profile.Name
 			if !validText(name, 128) {
 				name = "Member"
 			}
-			if _, err := tx.Exec(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,$3)", keyOf[Member](id), keyOf[Organization](org.ID), name); err != nil {
-				return MemberAdmission{}, storageError(err)
+			createdMember, err := insertMember(ctx, tx, ParseKey[Organization](org.ID), name)
+			if err != nil {
+				return MemberAdmission{}, err
 			}
+			id = createdMember.ID
 		}
-		bindingID, err := newResourceKey[Binding]()
+		binding, err = insertBinding(ctx, tx, ParseKey[Organization](org.ID), ParseKey[Member](id), factor)
 		if err != nil {
 			return MemberAdmission{}, err
-		}
-		binding, err = readBinding(tx.QueryRow(ctx, `INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type,provider_id)
- VALUES($5,$1,$2,$3,'feishu',$4) RETURNING `+bindingColumns, keyOf[Member](id), keyOf[Organization](org.ID), keyOf[Factor](factor.ID), app.ID, bindingID))
-		if err != nil {
-			return MemberAdmission{}, storageError(err)
 		}
 	} else {
 		if err != nil {
