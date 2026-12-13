@@ -125,10 +125,7 @@ func TestStandaloneCreatesAllocateIdentityIDs(t *testing.T) {
 		{"/v1/organizations", "name", "org_system", identity.OrganizationKind},
 		{"/v1/organizations/" + organization.ID + "/members", "displayName", "mbr_root", identity.MemberKind},
 	} {
-		id, err := identity.NewID(endpoint.kind)
-		if err != nil {
-			t.Fatal(err)
-		}
+		id := identity.ResourceUUID{6: 0x70, 8: 0x80}.Encode(endpoint.kind)
 		for _, explicit := range []any{id, "", endpoint.reserved, nil} {
 			body, err := json.Marshal(map[string]any{endpoint.field: "Rejected", "id": explicit})
 			if err != nil {

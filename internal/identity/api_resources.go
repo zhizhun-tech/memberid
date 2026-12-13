@@ -135,11 +135,11 @@ func (service *ManagementService) CreateAPIResource(ctx context.Context, princip
 	if !validAPIResourceURI(issuer, input.ResourceURI) || !validAPIResourceDetails(input.DisplayName, input.Scopes) {
 		return APIResource{}, ErrInvalid
 	}
-	id, err := NewID(APIResourceKind)
+	id, err := newResourceKey[APIResource]()
 	if err != nil {
 		return APIResource{}, err
 	}
-	resource := APIResource{ID: id, OwnerOrganizationID: owner, ResourceURI: input.ResourceURI, DisplayName: input.DisplayName, Scopes: input.Scopes, Enabled: true, Revision: 1}
+	resource := APIResource{ID: id.String(), OwnerOrganizationID: owner, ResourceURI: input.ResourceURI, DisplayName: input.DisplayName, Scopes: input.Scopes, Enabled: true, Revision: 1}
 	err = pgx.BeginFunc(ctx, service.store.pool, func(tx pgx.Tx) error {
 		if err := managementLock(ctx, tx); err != nil {
 			return err
@@ -149,7 +149,7 @@ func (service *ManagementService) CreateAPIResource(ctx context.Context, princip
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO oauth_api_resources(id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision)
  SELECT $1,$2,$3,$4,$5::jsonb,true,1 WHERE NOT EXISTS (SELECT 1 FROM oauth_evidence_audiences WHERE uri=$3)`,
-			keyOf[APIResource](id), keyOf[Organization](owner), input.ResourceURI, input.DisplayName, input.Scopes)
+			id, keyOf[Organization](owner), input.ResourceURI, input.DisplayName, input.Scopes)
 		if err != nil {
 			return storageError(err)
 		}

@@ -110,12 +110,12 @@ func (service *ManagementService) RetireSAMLServiceProvider(ctx context.Context,
 	if !principal.management() {
 		return SAMLServiceProvider{}, ErrForbidden
 	}
-	return service.store.mutateSAMLServiceProvider(ctx, principal, organizationID, id, revision, nil)
+	return service.store.mutateSAMLServiceProvider(ctx, principal, organizationID, ParseKey[SAMLServiceProvider](id), revision, nil)
 }
 
 func (store *Store) RetireSAMLServiceProvider(ctx context.Context, principal Principal, organizationID, id string, revision int64) (SAMLServiceProvider, error) {
 	if !principal.installation() {
 		return SAMLServiceProvider{}, ErrForbidden
 	}
-	return store.mutateSAMLServiceProvider(ctx, principal, organizationID, id, revision, nil)
+	return store.mutateSAMLServiceProvider(ctx, principal, organizationID, ParseKey[SAMLServiceProvider](id), revision, nil)
 }

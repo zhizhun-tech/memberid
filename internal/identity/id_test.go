@@ -5,6 +5,18 @@ import (
 	"testing"
 )
 
+// NewID supplies formatted fixtures for codec and historical schema tests.
+func NewID(kind Kind) (string, error) {
+	if !knownKind(kind) {
+		return "", ErrInvalid
+	}
+	value, err := newResourceUUID()
+	if err != nil {
+		return "", err
+	}
+	return value.Encode(kind), nil
+}
+
 func TestIdentifiers(t *testing.T) {
 	if ValidID("mbr_root", MemberKind) || ValidID("org_system", OrganizationKind) {
 		t.Fatal("accepted legacy identity")
@@ -84,4 +96,33 @@ func TestTypedResourceKeys(t *testing.T) {
 			t.Fatal("invalid provider retained")
 		}
 	}
+}
+
+func checkAllocatedKey[T resource](t *testing.T) {
+	t.Helper()
+	id, err := newResourceKey[T]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := id.UUIDValue()
+	if err != nil || !ResourceUUID(raw.Bytes).valid() {
+		t.Fatal("expected a UUIDv7 key", err)
+	}
+	var stored resourceKey[T]
+	if err := stored.ScanUUID(raw); err != nil || stored != id || ParseKey[T](stored.String()) != id {
+		t.Fatal("key round trip failed", err)
+	}
+}
+
+func TestTypedAllocation(t *testing.T) {
+	checkAllocatedKey[Organization](t)
+	checkAllocatedKey[Member](t)
+	checkAllocatedKey[Factor](t)
+	checkAllocatedKey[Binding](t)
+	checkAllocatedKey[Provider](t)
+	checkAllocatedKey[OIDCApplication](t)
+	checkAllocatedKey[SAMLServiceProvider](t)
+	checkAllocatedKey[ApplicationIdentity](t)
+	checkAllocatedKey[APIResource](t)
+	checkAllocatedKey[APIDelegation](t)
 }

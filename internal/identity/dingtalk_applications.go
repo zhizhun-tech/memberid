@@ -208,13 +208,14 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 		!exists && (input.ExpectedRevision != 0 || providerID != "" || input.ClientSecret == "") {
 		return DingTalkApplication{}, ErrConflict
 	}
+	var allocated ProviderID
 	candidate := current
 	if !exists {
-		providerID, err := newResourceKey[Provider]()
+		allocated, err = newResourceKey[Provider]()
 		if err != nil {
 			return DingTalkApplication{}, err
 		}
-		candidate = DingTalkApplication{OrganizationID: organizationID, ProviderID: providerID.String(), CorpID: input.TenantID, ClientID: input.ClientID, DisplayName: "DingTalk", Enabled: true}
+		candidate = DingTalkApplication{OrganizationID: organizationID, ProviderID: allocated.String(), CorpID: input.TenantID, ClientID: input.ClientID, DisplayName: "DingTalk", Enabled: true}
 	}
 	if editPresentation {
 		candidate.DisplayName, candidate.Enabled = input.DisplayName, *input.Enabled
@@ -294,7 +295,7 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 			}
 			result, _, err = readApplication(tx.QueryRow(ctx, `INSERT INTO dingtalk_applications
  (organization_id,provider_id,corp_id,client_id,revision,secret_ciphertext,display_name,enabled,auto_create_members)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING `+applicationColumns, keyOf[Organization](organizationID), candidate.ProviderID, input.TenantID, input.ClientID, candidate.Revision, encrypted, candidate.DisplayName, candidate.Enabled, candidate.AutoCreateMembers))
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING `+applicationColumns, keyOf[Organization](organizationID), allocated, input.TenantID, input.ClientID, candidate.Revision, encrypted, candidate.DisplayName, candidate.Enabled, candidate.AutoCreateMembers))
 		}
 		if err != nil {
 			return err

@@ -43,11 +43,8 @@ func TestMemberEligibilityManagementContract(t *testing.T) {
 		f.call(t, "POST", path, body, 400, nil)
 	}
 	many := []string{}
-	for range 101 {
-		id, err := identity.NewID(identity.MemberKind)
-		if err != nil {
-			t.Fatal(err)
-		}
+	for i := range 101 {
+		id := identity.ResourceUUID{6: 0x70, 8: 0x80, 15: byte(i)}.Encode(identity.MemberKind)
 		many = append(many, id)
 	}
 	encoded, err := json.Marshal(map[string]any{"memberIds": many})

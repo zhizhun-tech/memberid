@@ -71,21 +71,21 @@ func (sp SAMLServiceProvider) allowsConsumer(id string) bool {
 
 // The registration lock serializes list replacement, enrollment and issuance.
 // Retained enrollments keep their activation IDs. A revoked one never returns.
-func (sp SAMLServiceProvider) replaceApprovals(ctx context.Context, tx pgx.Tx) error {
+func (sp SAMLServiceProvider) replaceApprovals(ctx context.Context, tx pgx.Tx, key resourceKey[SAMLServiceProvider]) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM saml_organization_approvals
-		WHERE service_provider_id=$1 AND organization_id <>ALL($2::uuid[])`, ParseKey[SAMLServiceProvider](sp.ID), ParseKeys[Organization](sp.ApprovedOrganizationIDs)); err != nil {
+		WHERE service_provider_id=$1 AND organization_id <>ALL($2::uuid[])`, key, ParseKeys[Organization](sp.ApprovedOrganizationIDs)); err != nil {
 		return err
 	}
 	if sp.EnrollmentMode == SAMLSelected {
 		if _, err := tx.Exec(ctx, `INSERT INTO saml_organization_approvals(service_provider_id,organization_id)
-			SELECT $1,x FROM unnest($2::uuid[]) x ON CONFLICT DO NOTHING`, ParseKey[SAMLServiceProvider](sp.ID), ParseKeys[Organization](sp.ApprovedOrganizationIDs)); err != nil {
+			SELECT $1,x FROM unnest($2::uuid[]) x ON CONFLICT DO NOTHING`, key, ParseKeys[Organization](sp.ApprovedOrganizationIDs)); err != nil {
 			return err
 		}
 	}
 	if sp.EnrollmentMode != SAMLOpen {
 		_, err := tx.Exec(ctx, `DELETE FROM saml_application_enablements e WHERE service_provider_id=$1
 			AND NOT EXISTS (SELECT 1 FROM saml_organization_approvals a
-				WHERE a.service_provider_id=e.service_provider_id AND a.organization_id=e.organization_id)`, keyOf[SAMLServiceProvider](sp.ID))
+				WHERE a.service_provider_id=e.service_provider_id AND a.organization_id=e.organization_id)`, key)
 		return err
 	}
 	return nil

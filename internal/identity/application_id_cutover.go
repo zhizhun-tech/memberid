@@ -112,7 +112,18 @@ func matchApplicationIDs(keys []applicationKey, manifest []ApplicationIDAssignme
 			}
 			var err error
 			for {
-				id, err = NewID(ApplicationKind)
+				switch key.Protocol {
+				case "saml":
+					var allocated resourceKey[SAMLServiceProvider]
+					allocated, err = newResourceKey[SAMLServiceProvider]()
+					id = allocated.String()
+				case "oidc":
+					var allocated ApplicationID
+					allocated, err = newResourceKey[OIDCApplication]()
+					id = allocated.String()
+				default:
+					return nil, ErrInvalid
+				}
 				if err != nil {
 					return nil, err
 				}
