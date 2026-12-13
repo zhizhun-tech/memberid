@@ -132,6 +132,21 @@ CREATE INDEX oidc_grants_member_sessions ON oidc_grants(member_id,session_id);
 CREATE INDEX oidc_grants_organization_client ON oidc_grants(organization_id,client_id) WHERE revoked_at IS NULL;
 CREATE INDEX oidc_grants_factor ON oidc_grants(authentication_factor_id) WHERE revoked_at IS NULL;
 
+-- Claim the code and its grant ID in one update. The grant must exist at
+-- commit, after the remaining issuance checks and token inserts succeed.
+ALTER TABLE authentication_requests
+    ADD COLUMN grant_id uuid UNIQUE REFERENCES oidc_grants(id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED,
+    ADD CONSTRAINT authentication_requests_grant_check CHECK (
+        grant_id IS NULL OR (protocol='oidc' AND code_hash IS NOT NULL AND consumed_at IS NOT NULL)
+    );
+
+-- Older code exchanges used the request ID as the grant ID. Link only
+-- surviving pairs with a consumed code and the same client.
+UPDATE authentication_requests q SET grant_id=g.id
+FROM oidc_grants g
+WHERE q.id=g.id AND q.client_id=g.client_id AND q.protocol='oidc'
+    AND q.code_hash IS NOT NULL AND q.consumed_at IS NOT NULL;
+
 ALTER TABLE account_link_requests
     ADD COLUMN member_id uuid GENERATED ALWAYS AS (resource_uuid(data->>'memberId','mbr')) STORED REFERENCES members(id),
     ADD COLUMN client_id uuid GENERATED ALWAYS AS (resource_uuid(data->>'clientId','app')) STORED,

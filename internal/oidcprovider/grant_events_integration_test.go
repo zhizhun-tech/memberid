@@ -72,7 +72,13 @@ func TestGrantIssuanceEvents(t *testing.T) {
 			events := authenticationEvents(t, f)
 			var grants, tokens int
 			var consumed bool
-			if err := f.store.Database().QueryRow(t.Context(), "SELECT (SELECT count(*) FROM oidc_grants),(SELECT count(*) FROM oidc_access_tokens),EXISTS(SELECT 1 FROM authentication_requests WHERE consumed_at IS NOT NULL)").Scan(&grants, &tokens, &consumed); err != nil || (grants == 1 && tokens == 1 && consumed) != succeeded || !succeeded && (grants != 0 || tokens != 0 || consumed) {
+			var grantID *string
+			err := f.store.Database().QueryRow(t.Context(), `SELECT
+				(SELECT count(*) FROM oidc_grants), (SELECT count(*) FROM oidc_access_tokens),
+				consumed_at IS NOT NULL, grant_id FROM authentication_requests WHERE code_hash=$1`,
+				config.SecretHash(code)).Scan(&grants, &tokens, &consumed, &grantID)
+			if err != nil || consumed != succeeded || (grantID != nil) != succeeded ||
+				succeeded && (grants != 1 || tokens != 1) || !succeeded && (grants != 0 || tokens != 0) {
 				t.Fatal("issuance transaction boundary", err, grants, tokens, consumed)
 			}
 			if mode == "audit failed" {
@@ -86,6 +92,9 @@ func TestGrantIssuanceEvents(t *testing.T) {
 				t.Fatal(events)
 			}
 			event := events[0]
+			if succeeded && event.GrantID != *grantID {
+				t.Fatal("issuance audit points at a different grant")
+			}
 			if mode == "factor subject" {
 				if event.MemberID != "" || event.OrganizationID != "" || event.BindingID != "" || event.FactorID == "" || event.Actor.Kind != "client" || event.Actor.ID != clientID {
 					t.Fatal("factor grant inferred Member", event)
@@ -239,6 +248,29 @@ func TestCredentialReuseEvents(t *testing.T) {
 	}
 }
 
+func TestCodeRemainsConsumedAfterGrantCleanup(t *testing.T) {
+	f := newFixture(t)
+	page, verifier := f.loginPage(exampleClientID, "openid")
+	code := f.complete(f.verifyPhone(page), f.member.ID)
+	f.status(f.exchange(exampleClientID, code, verifier), 200)
+	eventSQL(t, f, "UPDATE oidc_grants SET expires_at=clock_timestamp()-interval '1 minute'")
+	if err := f.service.Cleanup(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	var consumed bool
+	if err := f.store.Database().QueryRow(t.Context(), `SELECT consumed_at IS NOT NULL AND grant_id IS NULL
+		FROM authentication_requests WHERE code_hash=$1`, config.SecretHash(code)).Scan(&consumed); err != nil || !consumed {
+		t.Fatal("grant cleanup lost consumption evidence", err)
+	}
+	recorder := enableAuthenticationEvents(t, f)
+	f.status(f.exchange(exampleClientID, code, verifier), 400)
+	recorder.Close(time.Second)
+	events := authenticationEvents(t, f)
+	if len(events) != 1 || events[0].Type != "oidc.authorizationCode.reuse" || events[0].GrantID != "" {
+		t.Fatal("replay invented a grant after cleanup", events)
+	}
+}
+
 func TestConcurrentCodeEventsRevokeOnlyOnce(t *testing.T) {
 	f := newConfiguredFixture(t, true)
 	other := f.refreshTokens()
@@ -254,16 +286,26 @@ func TestConcurrentCodeEventsRevokeOnlyOnce(t *testing.T) {
 		go func() { results <- f.exchange(exampleClientID, code, verifier) }()
 	}
 	successes := 0
+	var grantID string
 	for range 8 {
-		if (<-results).status == 200 {
+		if response := <-results; response.status == 200 {
 			successes++
+			token := jsonObject(t, response)["access_token"].(string)
+			if err := f.store.Database().QueryRow(t.Context(), "SELECT grant_id FROM oidc_access_tokens WHERE id=$1", f.signedClaims(token)["jti"]).Scan(&grantID); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			f.status(response, 400)
 		}
 	}
 	recorder.Close(time.Second)
+	if !validTokenID(grantID) || grantID[14] != '4' || grantID == request.GetID() {
+		t.Fatal("expected a new UUIDv4 grant independent of the request")
+	}
 	counts := map[string]int{}
 	for _, event := range authenticationEvents(t, f) {
 		counts[event.Type]++
-		if event.GrantID != request.GetID() {
+		if event.GrantID != grantID {
 			t.Fatal("issuance or replay referred to a different grant", event.Type)
 		}
 	}

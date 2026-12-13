@@ -194,6 +194,9 @@ func (g *grant) SetCurrentScopes(scopes []string) {
 type authorizationRequest struct {
 	browserauth.Interaction
 	grant
+	// The outer ID owns "id" in request documents. Only the issued grant
+	// has a grant.ID, serialized separately in grant and token documents.
+	ID             string `json:"id"`
 	entry          *oidcLoginEntry
 	entryToken     string
 	ClientRevision int64                     `json:"clientRevision,omitempty"`

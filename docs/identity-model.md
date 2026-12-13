@@ -59,21 +59,14 @@ Two storage details matter for future migrations. Historical binding UUIDs can p
 
 ## OIDC authorization request and grant IDs
 
-Keep one UUID for an authorization code request and its eventual grant. A request produces **zero or one** grant. They have independent retention periods and no foreign key between them. This decision is independent of the PostgreSQL type and [UUIDv4 exception](../AGENTS.md#uuid-allocation). A handle alone never authorizes redemption. See the [protocol checks](oidc.md#token-validation-and-eligibility).
+An OIDC authorization request produces **zero or one** grant. Each new grant gets a fresh UUIDv4 independent of the request ID. The [allocation policy](../AGENTS.md#uuid-allocation) covers both handles. Neither is a credential. See the [protocol checks](oidc.md#token-validation-and-eligibility).
 
-### Where equality matters
+- **Request.** The sealed browser entry can exist before a database row. The request document keeps its own `id` throughout login and code exchange. Abandonment and expiry before redemption create no grant.
+- **Redemption.** In `createCodeTokens`, the conditional update that consumes the code also sets `authentication_requests.grant_id`. Its unique foreign key is checked at commit. The grant insert, token writes and consumption commit or roll back together. Both grant and token documents carry the issued grant ID. Each token row also has its own key.
+- **Replay.** A validated duplicate that finds a consumed request uses the recorded link to revoke only that grant. Other grants for the same Member, application and browser remain independent. A missing request or an expired unconsumed code gives no evidence of reuse. Audit events report the actual grant ID when available. The audit field `requestId` identifies the HTTP operation.
+- **Cleanup.** Requests remain long enough to prevent reuse of a sealed login entry. Request cleanup leaves the grant intact. Refresh, online checks, delegation and console sessions use the grant ID directly. Logout locates grants by session. If the grant is deleted first, the link clears and the request stays consumed.
 
-- **Creation.** In `internal/oidcprovider`, `authorizationRequest` embeds `grant`. `CreateAuthRequest` allocates its ID once. The sealed browser entry can exist before any database row. `insertLoginEntry` stores the ID as `authentication_requests.id` and in its document. The browser entry token, authorization code, interaction ID and HTTP request ID are separate values.
-- **Redemption.** Both issuance paths call `createCodeTokens`. In one transaction it locks the session, conditionally consumes the request, inserts `oidc_grants.id` using `request.ID` and copies the embedded grant into the grant and token documents. `persistTokens` uses that same ID for the access and refresh token foreign keys. Each token record has its own ID. Abandonment, expiry or rollback before successful redemption leaves no new grant.
-- **Replay and audit.** A validated duplicate that finds an already consumed request uses its ID to revoke only the matching grant. Missing or unconsumed expired requests provide no evidence of reuse. Successful issuance records `request.ID` as the grant ID. Reuse and the resulting revocation carry the embedded grant ID through `grantEvent` and `recordReuse`. The audit field `requestId` identifies the HTTP operation.
-
-### After redemption
-
-Cleanup retains the code-bearing request long enough to prevent a sealed login entry from being inserted again. Once the request is gone, the code cannot be looked up. Refresh rotation, online token checks, delegation, management principals and console sessions use the stored grant ID. Targeted revocation resolves the grant directly or through a token. Logout finds grants by session. None of these operations needs the original request.
-
-A separate grant ID would require a unique request-to-grant mapping committed with consumption and available for replay detection. It would add a lookup without changing the concurrency guarantee. Revisit only if one request can produce multiple independent grants or the handles need separate visibility. Preserve existing grant IDs, token documents, console references and audit history. Populate any link only from known issuance evidence and allow missing historical requests.
-
-Regression tests cover an expired unredeemed code, one successful exchange under concurrency, reuse against the correct grant while another remains usable, and rotation on the original grant after request cleanup.
+Older grants retain their IDs, which may equal their original request IDs. The [schema 52 upgrade](database-upgrades.md#resource-ids-and-authentication-providers-schema-52) links surviving pairs. Runtime code never infers a grant ID from a request ID.
 
 ## Eligibility evidence
 

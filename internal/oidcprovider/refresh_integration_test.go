@@ -182,13 +182,20 @@ func TestRefreshSurvivesBrowserExpiryAndPreservesDeadline(t *testing.T) {
 	f.service.now = func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
 	f.service.browserSSOLifetime = 24 * time.Hour
 	tokens := f.refreshTokens()
-	var grantID string
+	var requestID, grantID string
 	var originalAuth, originalAbsolute, browserExpiry, grantExpiry time.Time
 	if err := f.store.Database().QueryRow(t.Context(), `SELECT (g.data->>'authTime')::timestamptz,
-		g.absolute_expires_at,s.expires_at,g.expires_at,g.id FROM oidc_grants g
-		JOIN authentication_requests q ON q.id=g.id AND q.consumed_at IS NOT NULL
-		JOIN authentication_sessions s ON s.id=g.session_id`).Scan(&originalAuth, &originalAbsolute, &browserExpiry, &grantExpiry, &grantID); err != nil {
+		g.absolute_expires_at,s.expires_at,g.expires_at,q.id,g.id FROM oidc_grants g
+		JOIN authentication_requests q ON q.grant_id=g.id AND q.consumed_at IS NOT NULL
+		JOIN authentication_sessions s ON s.id=g.session_id
+		JOIN oidc_refresh_tokens r ON r.grant_id=g.id
+		JOIN oidc_access_tokens a ON a.grant_id=g.id
+		WHERE q.data->>'id'=q.id::text AND g.data->>'id'=g.id::text
+		AND r.data->>'id'=g.id::text AND a.data->>'id'=g.id::text`).Scan(&originalAuth, &originalAbsolute, &browserExpiry, &grantExpiry, &requestID, &grantID); err != nil {
 		t.Fatal(err)
+	}
+	if requestID == grantID {
+		t.Fatal("refreshable grant reused the request ID")
 	}
 	const grantWindow = 7 * 24 * time.Hour
 	if !browserExpiry.Equal(start.Add(24*time.Hour)) || !grantExpiry.Equal(start.Add(grantWindow)) {
@@ -202,7 +209,7 @@ func TestRefreshSurvivesBrowserExpiryAndPreservesDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	var retained bool
-	if err := f.store.Database().QueryRow(t.Context(), "SELECT EXISTS(SELECT FROM authentication_requests WHERE id=$1)", grantID).Scan(&retained); err != nil || retained {
+	if err := f.store.Database().QueryRow(t.Context(), "SELECT EXISTS(SELECT FROM authentication_requests WHERE id=$1)", requestID).Scan(&retained); err != nil || retained {
 		t.Fatal("expired authorization request still present", err)
 	}
 	response := f.refresh(exampleClientID, tokens["refresh_token"].(string), "")

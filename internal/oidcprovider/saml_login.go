@@ -69,7 +69,8 @@ func (service *Service) readSAMLLogin(ctx context.Context, token string) (*autho
 		return nil, err
 	}
 	request := &authorizationRequest{
-		grant:       grant{ID: state.ID, EnablementID: state.EnablementID, InteractionID: state.InteractionID, SessionID: state.SessionID, ClientID: state.Transaction.ServiceProviderID},
+		ID:          state.ID,
+		grant:       grant{EnablementID: state.EnablementID, InteractionID: state.InteractionID, SessionID: state.SessionID, ClientID: state.Transaction.ServiceProviderID},
 		Interaction: state.Interaction, SAML: &state.Transaction, entryToken: token,
 	}
 	request.Revision = state.Revision

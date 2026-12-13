@@ -994,7 +994,7 @@ test(
                     oidc_grants: "to_jsonb(t) - 'revoked_at' - 'member_id' - 'organization_id' - 'authentication_factor_id' - 'binding_id'",
                     account_link_requests: "to_jsonb(t) - 'member_id' - 'client_id'",
                     authentication_requests:
-                      "to_jsonb(t) - 'consumed_at' - 'saml_service_provider_id'",
+                      "to_jsonb(t) - 'consumed_at' - 'saml_service_provider_id' - 'grant_id'",
                     saml_service_providers:
                       "(to_jsonb(t) - 'id' - 'login_revision' - 'authentication_policy') #- '{data,id}'",
                     saml_name_ids: "to_jsonb(t) - 'service_provider_id'",
@@ -1197,6 +1197,13 @@ test(
               AND resource_id(g.member_id,'mbr')=g.data->>'memberId')`),
           "t",
           "upgraded grants and sessions retain their original binding",
+        );
+        assert.equal(
+          pg(`SELECT EXISTS (
+            SELECT 1 FROM authentication_requests q JOIN oidc_grants g ON g.id=q.grant_id
+            WHERE q.id=g.id AND q.consumed_at IS NOT NULL AND q.code_hash IS NOT NULL)`),
+          "t",
+          "upgrade links the original consumed OIDC request to its grant",
         );
         assert.deepEqual(snapshot(systemID), before);
         assert.equal(
