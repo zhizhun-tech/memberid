@@ -49,7 +49,7 @@ func TestMemberLoginHintRequiresCurrentBindingAndClientPolicy(t *testing.T) {
 			case "client restriction":
 				f.shareExampleApplication(false)
 			case "missing binding":
-				id, _ := identity.NewID(identity.MemberKind)
+				id := identity.ResourceUUID{6: 0x70, 8: 0x80}.Encode(identity.MemberKind)
 				extra.Set("login_hint", id)
 			case "subject hint conflict":
 				extra.Set("id_token_hint", original["id_token"].(string))

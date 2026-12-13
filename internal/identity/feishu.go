@@ -87,6 +87,7 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 	if organization.Status != "enabled" {
 		return Provider{}, ErrIneligible
 	}
+	var allocated ProviderID
 	current := feishuApplication{organizationID: organizationID}
 	if providerID != "" {
 		current, err = apps.lookup(ctx, apps.store.pool, organizationID, providerID)
@@ -99,11 +100,11 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 	} else if input.ExpectedRevision != 0 || input.ClientSecret == "" {
 		return Provider{}, ErrInvalid
 	} else {
-		providerID, err := newResourceKey[Provider]()
+		allocated, err = newResourceKey[Provider]()
 		if err != nil {
 			return Provider{}, err
 		}
-		current.Provider = Provider{ID: providerID.String(), Type: "feishu", TenantID: input.TenantID, ClientID: input.ClientID}
+		current.Provider = Provider{ID: allocated.String(), Type: "feishu", TenantID: input.TenantID, ClientID: input.ClientID}
 	}
 
 	candidate := current
@@ -146,7 +147,7 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 		if providerID == "" {
 			result, err = readFeishu(tx.QueryRow(ctx, `INSERT INTO feishu_applications
  (organization_id,provider_id,display_name,enabled,tenant_key,client_id,revision,secret_ciphertext,auto_create_members)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING `+feishuColumns, keyOf[Organization](organizationID), candidate.ID, candidate.DisplayName, candidate.Enabled, candidate.TenantID, candidate.ClientID, candidate.Revision, encrypted, candidate.AutoCreateMembers))
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING `+feishuColumns, keyOf[Organization](organizationID), allocated, candidate.DisplayName, candidate.Enabled, candidate.TenantID, candidate.ClientID, candidate.Revision, encrypted, candidate.AutoCreateMembers))
 		} else {
 			result, err = readFeishu(tx.QueryRow(ctx, `UPDATE feishu_applications SET display_name=$3,enabled=$4,revision=$5,secret_ciphertext=$6,auto_create_members=$10,
  authorization_status=CASE WHEN $7 THEN 'active' ELSE authorization_status END,

@@ -38,14 +38,16 @@ func stageInstallationIDs(ctx context.Context, tx pgx.Tx, key []byte) (string, s
 	if missing {
 		return "", "", errors.New("legacy root has no matching password binding; reconcile the source installation before upgrading")
 	}
-	org, err := NewID(OrganizationKind)
+	orgKey, err := newResourceKey[Organization]()
 	if err != nil {
 		return "", "", err
 	}
-	member, err := NewID(MemberKind)
+	memberKey, err := newResourceKey[Member]()
 	if err != nil {
 		return "", "", err
 	}
+	// Schema 38 still stores the historical text encoding.
+	org, member := orgKey.String(), memberKey.String()
 	rows, err := tx.Query(ctx, "SELECT namespace FROM dingtalk_applications WHERE organization_id='org_system' ORDER BY namespace")
 	if err != nil {
 		return "", "", err

@@ -80,20 +80,20 @@ func initialize(ctx context.Context, databaseURL string, savePassword func(strin
 		if err != nil {
 			return err
 		}
-		member, err := NewID(MemberKind)
+		member, err := newResourceKey[Member]()
 		if err != nil {
 			return err
 		}
 		org := system.ID
-		if err := reserveInstallationIdentities(ctx, transaction, keyOf[Organization](org), keyOf[Member](member)); err != nil {
+		if err := reserveInstallationIdentities(ctx, transaction, keyOf[Organization](org), member); err != nil {
 			return err
 		}
 		rootID := ""
 		if savePassword != nil {
-			if err := provisionRoot(ctx, transaction, org, member, savePassword); err != nil {
+			if err := provisionRoot(ctx, transaction, keyOf[Organization](org), member, savePassword); err != nil {
 				return err
 			}
-			rootID = member
+			rootID = member.String()
 		}
 		return managementEvent(ctx, transaction, OperatorPrincipal(), org, rootID, "database.initialize",
 			map[string]any{"schemaVersion": installedVersion, "rootProvisioned": rootID != ""}, nil)

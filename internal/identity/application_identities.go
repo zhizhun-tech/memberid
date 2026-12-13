@@ -57,9 +57,9 @@ func (service *ManagementService) setApplicationGrant(ctx context.Context, princ
 		if err := authorizeAll(ctx, tx, principal, roleAssignmentsResource.require(actionList, org)); err != nil {
 			return err
 		}
-		var id string
+		var id ApplicationIdentityID
 		var administrator, provisioning bool
-		err := tx.QueryRow(ctx, "SELECT id,assigned,directory_provisioning FROM management_application_identities WHERE organization_id=$1 AND client_id=$2 FOR UPDATE", keyOf[Organization](org), keyOf[OIDCApplication](clientID)).Scan(ScanKey[ApplicationIdentity](&id), &administrator, &provisioning)
+		err := tx.QueryRow(ctx, "SELECT id,assigned,directory_provisioning FROM management_application_identities WHERE organization_id=$1 AND client_id=$2 FOR UPDATE", keyOf[Organization](org), keyOf[OIDCApplication](clientID)).Scan(&id, &administrator, &provisioning)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -76,15 +76,15 @@ func (service *ManagementService) setApplicationGrant(ctx context.Context, princ
 				return ErrIneligible
 			}
 		} else {
-			if id == "" {
+			if !id.Valid() {
 				return ErrNotFound
 			}
-			if err := authorizeAll(ctx, tx, principal, roleAssignmentResource.require(actionDelete, org, id)); err != nil {
+			if err := authorizeAll(ctx, tx, principal, roleAssignmentResource.require(actionDelete, org, id.String())); err != nil {
 				return err
 			}
 		}
-		if id == "" {
-			id, err = NewID(ApplicationIdentityKind)
+		if !id.Valid() {
+			id, err = newResourceKey[ApplicationIdentity]()
 			if err != nil {
 				return err
 			}
@@ -95,12 +95,12 @@ func (service *ManagementService) setApplicationGrant(ctx context.Context, princ
 		} else {
 			administrator = assigned
 		}
-		result = ApplicationIdentity{id, clientID, org, administrator, provisioning}
+		result = ApplicationIdentity{id.String(), clientID, org, administrator, provisioning}
 		if previous == assigned {
 			return nil
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO management_application_identities(id,organization_id,client_id,assigned,revision,directory_provisioning) VALUES($1,$2,$3,$4,1,$5)
- ON CONFLICT (organization_id,client_id) DO UPDATE SET assigned=excluded.assigned,directory_provisioning=excluded.directory_provisioning,revision=management_application_identities.revision+1`, keyOf[ApplicationIdentity](id), keyOf[Organization](org), keyOf[OIDCApplication](clientID), administrator, provisioning); err != nil {
+ ON CONFLICT (organization_id,client_id) DO UPDATE SET assigned=excluded.assigned,directory_provisioning=excluded.directory_provisioning,revision=management_application_identities.revision+1`, id, keyOf[Organization](org), keyOf[OIDCApplication](clientID), administrator, provisioning); err != nil {
 			return err
 		}
 		field := "assigned"

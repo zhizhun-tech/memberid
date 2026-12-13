@@ -154,15 +154,19 @@ func (store *Store) PutSAMLServiceProvider(ctx context.Context, principal Princi
 }
 
 func (store *Store) putSAMLServiceProvider(ctx context.Context, principal Principal, sp SAMLServiceProvider, loopback bool) (SAMLServiceProvider, error) {
+	var key resourceKey[SAMLServiceProvider]
 	if sp.Revision == 0 {
 		if sp.ID != "" {
 			return SAMLServiceProvider{}, ErrInvalid
 		}
-		id, err := NewID(ApplicationKind)
+		var err error
+		key, err = newResourceKey[SAMLServiceProvider]()
 		if err != nil {
 			return SAMLServiceProvider{}, err
 		}
-		sp.ID = id
+		sp.ID = key.String()
+	} else {
+		key = ParseKey[SAMLServiceProvider](sp.ID)
 	}
 	if err := sp.validateEnrollment(); err != nil {
 		return SAMLServiceProvider{}, err
@@ -173,14 +177,15 @@ func (store *Store) putSAMLServiceProvider(ctx context.Context, principal Princi
 	if sp.NameIDFormat == "" {
 		sp.NameIDFormat = "persistent"
 	}
-	return store.mutateSAMLServiceProvider(ctx, principal, sp.OrganizationID, sp.ID, sp.Revision, &sp)
+	return store.mutateSAMLServiceProvider(ctx, principal, sp.OrganizationID, key, sp.Revision, &sp)
 }
 
-func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Principal, organizationID, id string, revision int64, update *SAMLServiceProvider) (SAMLServiceProvider, error) {
+func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Principal, organizationID string, key resourceKey[SAMLServiceProvider], revision int64, update *SAMLServiceProvider) (SAMLServiceProvider, error) {
 	var result SAMLServiceProvider
-	if !ValidID(organizationID, OrganizationKind) || !validSAMLServiceProviderID(id) || revision < 0 || update == nil && revision == 0 {
+	if !ValidID(organizationID, OrganizationKind) || !key.Valid() || revision < 0 || update == nil && revision == 0 {
 		return result, ErrInvalid
 	}
+	id := key.String()
 	err := pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
 		if err := managementLock(ctx, tx); err != nil {
 			return err
@@ -194,7 +199,7 @@ func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Pri
 		if err := authorizeAll(ctx, tx, principal, requirements...); err != nil {
 			return err
 		}
-		current, err := readSAMLProvider(tx.QueryRow(ctx, selectSAMLProvider+" WHERE id=$1 FOR UPDATE", ParseKey[SAMLServiceProvider](id)))
+		current, err := readSAMLProvider(tx.QueryRow(ctx, selectSAMLProvider+" WHERE id=$1 FOR UPDATE", key))
 		var previous map[string]any
 		if errors.Is(err, ErrNotFound) {
 			if revision != 0 || update == nil || update.Retired {
@@ -211,7 +216,7 @@ func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Pri
 			}
 			if update != nil && current.NameIDFormat != update.NameIDFormat {
 				var allocated bool
-				if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM saml_name_ids WHERE service_provider_id=$1)", keyOf[SAMLServiceProvider](id)).Scan(&allocated); err != nil {
+				if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM saml_name_ids WHERE service_provider_id=$1)", key).Scan(&allocated); err != nil {
 					return err
 				}
 				if allocated {
@@ -267,11 +272,11 @@ func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Pri
 			retired = &now
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,data,retired_at,login_revision) VALUES($1,$2,$3,$4,$5,$6,$7)
- ON CONFLICT(id) DO UPDATE SET revision=EXCLUDED.revision,data=EXCLUDED.data,retired_at=EXCLUDED.retired_at,login_revision=EXCLUDED.login_revision`, keyOf[SAMLServiceProvider](sp.ID), sp.EntityID, keyOf[Organization](sp.OrganizationID), sp.Revision, data, retired, sp.LoginRevision)
+ ON CONFLICT(id) DO UPDATE SET revision=EXCLUDED.revision,data=EXCLUDED.data,retired_at=EXCLUDED.retired_at,login_revision=EXCLUDED.login_revision`, key, sp.EntityID, keyOf[Organization](sp.OrganizationID), sp.Revision, data, retired, sp.LoginRevision)
 		if err != nil {
 			return storageError(err)
 		}
-		if err := sp.replaceApprovals(ctx, tx); err != nil {
+		if err := sp.replaceApprovals(ctx, tx, key); err != nil {
 			return storageError(err)
 		}
 		if err := managementEvent(ctx, tx, principal, sp.OrganizationID, "", "saml.serviceProvider.configure", sp, previous); err != nil {

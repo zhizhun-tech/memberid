@@ -138,9 +138,9 @@ func (store *Store) OIDCClientCapabilities(ctx context.Context) (OIDCClientCapab
 	return capabilities, err
 }
 
-func insertOIDCClient(ctx context.Context, tx pgx.Tx, registration OIDCClientRegistration) error {
+func insertOIDCClient(ctx context.Context, tx pgx.Tx, id ApplicationID, registration OIDCClientRegistration) error {
 	_, err := tx.Exec(ctx, "INSERT INTO oidc_clients(client_id,"+oidcClientInsertColumns+") VALUES($1,$2,$3,$4,$5,$6,$7)",
-		keyOf[OIDCApplication](registration.Client.ID), registration.DisplayName, registration.Enabled, registration.System, registration.Revision, registration.Client, keyOf[Organization](registration.OwnerOrganizationID))
+		id, registration.DisplayName, registration.Enabled, registration.System, registration.Revision, registration.Client, keyOf[Organization](registration.OwnerOrganizationID))
 	return storageError(err)
 }
 
@@ -228,13 +228,13 @@ func (store *Store) createOIDCClient(ctx context.Context, principal Principal, r
 	if registration.Client.ID != "" {
 		return OIDCApplication{}, ErrInvalid
 	}
-	id, err := NewID(ApplicationKind)
+	id, err := newResourceKey[OIDCApplication]()
 	if err != nil {
 		return OIDCApplication{}, err
 	}
-	registration.Client.ID = id
+	registration.Client.ID = id.String()
 	if registration.DisplayName == "" && principal.kind == operatorPrincipal {
-		registration.DisplayName = id
+		registration.DisplayName = registration.Client.ID
 	}
 	if !validText(registration.DisplayName, 128) || ValidateOIDCClients([]OIDCClient{registration.Client}, policy) != nil {
 		return OIDCApplication{}, ErrInvalid
@@ -265,11 +265,11 @@ func (store *Store) createOIDCClient(ctx context.Context, principal Principal, r
 		if err := reserveEvidenceAudience(ctx, tx, registration.Client.EvidenceAudience); err != nil {
 			return err
 		}
-		if err := insertOIDCClient(ctx, tx, registration); err != nil {
+		if err := insertOIDCClient(ctx, tx, id, registration); err != nil {
 			return err
 		}
 		if registration.Published {
-			if _, err := tx.Exec(ctx, "UPDATE oidc_clients SET published=true WHERE client_id=$1", keyOf[OIDCApplication](id)); err != nil {
+			if _, err := tx.Exec(ctx, "UPDATE oidc_clients SET published=true WHERE client_id=$1", id); err != nil {
 				return err
 			}
 		}

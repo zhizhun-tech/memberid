@@ -28,17 +28,6 @@ var ErrInvalid = errors.New("invalid identity input")
 
 type ResourceUUID [16]byte
 
-func NewID(kind Kind) (string, error) {
-	if !knownKind(kind) {
-		return "", ErrInvalid
-	}
-	value, err := newResourceUUID()
-	if err != nil {
-		return "", err
-	}
-	return value.Encode(kind), nil
-}
-
 func validProviderID(id string) bool {
 	return keyOf[Provider](id).Valid()
 }
