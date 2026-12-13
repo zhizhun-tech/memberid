@@ -65,7 +65,7 @@ func (service *Service) samlSSO(w http.ResponseWriter, r *http.Request, provider
 	result, err := service.store.Database().Exec(r.Context(), `INSERT INTO authentication_requests
 		(id,protocol,saml_service_provider_id,saml_request_id,data,expires_at)
 		VALUES($1,'saml',$2,$3,'{}',$4) ON CONFLICT (saml_service_provider_id,saml_request_id) DO NOTHING`,
-		request.ID, identity.ParseKey[identity.SAMLServiceProvider](sp.ID), txn.RequestID, service.now().Add(10*time.Minute))
+		identity.ParseRuntimeUUID(request.ID), identity.ParseKey[identity.SAMLServiceProvider](sp.ID), txn.RequestID, service.now().Add(10*time.Minute))
 	if err != nil {
 		service.samlEvent(r, request, "saml.request", "failed", "backendUnavailable")
 		http.Error(w, "SAML unavailable", http.StatusServiceUnavailable)
@@ -113,7 +113,7 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 		if status == "" {
 			var verifiedData []byte
 			var absoluteExpiry time.Time
-			if err := tx.QueryRow(r.Context(), "SELECT verification,expires_at,absolute_expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2 FOR UPDATE", request.SessionID, now).Scan(&verifiedData, &auth.ExpiresAt, &absoluteExpiry); err != nil {
+			if err := tx.QueryRow(r.Context(), "SELECT verification,expires_at,absolute_expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2 FOR UPDATE", identity.ParseRuntimeUUID(request.SessionID), now).Scan(&verifiedData, &auth.ExpiresAt, &absoluteExpiry); err != nil {
 				return accountVerificationError(err)
 			}
 			var verification identity.Verification
@@ -126,7 +126,7 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 		var revision int64
 		var consumed *time.Time
 		var requestExpiry time.Time
-		if err := tx.QueryRow(r.Context(), "SELECT revision,consumed_at,expires_at FROM authentication_requests WHERE id=$1 AND protocol='saml' AND expires_at>$2 FOR UPDATE", request.ID, now).Scan(&revision, &consumed, &requestExpiry); err != nil {
+		if err := tx.QueryRow(r.Context(), "SELECT revision,consumed_at,expires_at FROM authentication_requests WHERE id=$1 AND protocol='saml' AND expires_at>$2 FOR UPDATE", identity.ParseRuntimeUUID(request.ID), now).Scan(&revision, &consumed, &requestExpiry); err != nil {
 			return accountVerificationError(err)
 		}
 		if consumed != nil {
@@ -210,7 +210,7 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 				return err
 			}
 		}
-		_, err = tx.Exec(r.Context(), "UPDATE authentication_requests SET consumed_at=$2,revision=revision+1,data=CASE WHEN data='{}'::jsonb THEN data ELSE jsonb_set(data,'{complete}','true'::jsonb) END WHERE id=$1", request.ID, now)
+		_, err = tx.Exec(r.Context(), "UPDATE authentication_requests SET consumed_at=$2,revision=revision+1,data=CASE WHEN data='{}'::jsonb THEN data ELSE jsonb_set(data,'{complete}','true'::jsonb) END WHERE id=$1", identity.ParseRuntimeUUID(request.ID), now)
 		commitReady = err == nil
 		return err
 	})

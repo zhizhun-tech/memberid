@@ -6,6 +6,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+// ParseRuntimeUUID binds an opaque protocol handle to a UUID column. Accept
+// only its exact wire spelling. Invalid inputs bind NULL, matching no key.
+// Callers using an optional filter must reject nonempty invalid values first.
+func ParseRuntimeUUID(value string) pgtype.UUID {
+	var id pgtype.UUID
+	if len(value) != 36 || id.Scan(value) != nil || id.String() != value {
+		return pgtype.UUID{}
+	}
+	return id
+}
+
 // Resource keys carry the resource type in Go and only the UUID on the wire to
 // PostgreSQL. OIDC and SAML registrations share the application ID space.
 type resource interface {

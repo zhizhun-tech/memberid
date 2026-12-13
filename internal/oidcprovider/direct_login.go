@@ -158,7 +158,7 @@ func (service *Service) startDirectAuthentication(w http.ResponseWriter, r *http
 		return
 	}
 	// One form can start only one authentication, including across replicas.
-	result, err := service.store.Database().Exec(r.Context(), "INSERT INTO authentication_requests(id,data,expires_at) VALUES($1,$2,$3) ON CONFLICT (id) DO NOTHING", request.ID, data, service.now().Add(10*time.Minute))
+	result, err := service.store.Database().Exec(r.Context(), "INSERT INTO authentication_requests(id,data,expires_at) VALUES($1,$2,$3) ON CONFLICT (id) DO NOTHING", identity.ParseRuntimeUUID(request.ID), data, service.now().Add(10*time.Minute))
 	if err != nil {
 		http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
 		return

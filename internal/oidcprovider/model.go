@@ -402,4 +402,4 @@ func (s *storage) ValidateJWTProfileScopes(context.Context, string, []string) ([
 	return nil, oidc.ErrUnsupportedGrantType()
 }
 
-func validTokenID(value string) bool { return identity.ValidUUID(value) }
+func validTokenID(value string) bool { return identity.ParseRuntimeUUID(value).Valid }

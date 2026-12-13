@@ -19,7 +19,7 @@ type MemberGrant struct {
 
 func (service *ManagementService) MemberGrants(ctx context.Context, principal Principal, organizationID, memberID, after string, limit int) (Page[MemberGrant], error) {
 	page := Page[MemberGrant]{Items: []MemberGrant{}}
-	if limit < 1 || limit > 100 || after != "" && !validText(after, 128) {
+	if limit < 1 || limit > 100 || after != "" && !ParseRuntimeUUID(after).Valid {
 		return page, ErrInvalid
 	}
 	if err := service.store.authorizeManagementRead(ctx, principal, memberResource.require(actionGet, organizationID, memberID), memberGrantsResource.require(actionList, organizationID, memberID)); err != nil {
@@ -37,8 +37,8 @@ func (service *ManagementService) MemberGrants(ctx context.Context, principal Pr
  WHEN LEAST(g.expires_at,g.absolute_expires_at,s.absolute_expires_at)<=clock_timestamp() THEN 'expired' ELSE 'active' END
  FROM oidc_grants g JOIN authentication_sessions s ON s.id=g.session_id
  LEFT JOIN oidc_clients c ON c.client_id=g.client_id
- WHERE g.organization_id=$1 AND g.member_id=$2 AND g.id>$3
- ORDER BY g.id LIMIT $4`, ParseKey[Organization](organizationID), ParseKey[Member](memberID), after, limit+1)
+ WHERE g.organization_id=$1 AND g.member_id=$2 AND ($3::uuid IS NULL OR g.id>$3)
+ ORDER BY g.id LIMIT $4`, ParseKey[Organization](organizationID), ParseKey[Member](memberID), ParseRuntimeUUID(after), limit+1)
 	if err != nil {
 		return page, err
 	}

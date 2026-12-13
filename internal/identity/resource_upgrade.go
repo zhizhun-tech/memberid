@@ -13,6 +13,7 @@ import (
 
 // Report incompatible current keys without including the IDs in operator logs.
 func checkResourceIDs(ctx context.Context, db interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }, version int) error {
 	if version < 26 || version >= 52 {
@@ -60,6 +61,20 @@ func checkResourceIDs(ctx context.Context, db interface {
 		}
 		if invalid != 0 {
 			return fmt.Errorf("incompatible resource IDs in %s.%s: %d noncanonical %s identifiers; upgrade refused", field.table, field.column, invalid, field.kind)
+		}
+	}
+	// PostgreSQL accepts aliases that would change the opaque handle and
+	// disconnect it from the exact spelling in protocol and audit documents.
+	for _, table := range []string{
+		"authentication_sessions", "authentication_requests", "oidc_grants",
+		"oidc_access_tokens", "oidc_refresh_tokens", "account_link_requests",
+	} {
+		var invalid int
+		if err := db.QueryRow(ctx, "SELECT count(*) FROM "+table+" WHERE id !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'").Scan(&invalid); err != nil {
+			return err
+		}
+		if invalid != 0 {
+			return fmt.Errorf("incompatible runtime IDs in %s.id: %d noncanonical UUIDs; upgrade refused", table, invalid)
 		}
 	}
 	return nil

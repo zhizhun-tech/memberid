@@ -41,6 +41,13 @@ func TestGrantInspectionAndTargetedRevocation(t *testing.T) {
 	if err := f.store.Database().QueryRow(t.Context(), "SELECT grant_id FROM oidc_access_tokens WHERE id=$1", f.signedClaims(tokens["access_token"].(string))["jti"]).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
+	alias := strings.ReplaceAll(id, "-", "")
+	if _, err := InspectGrant(t.Context(), f.store, alias); err != identity.ErrInvalid {
+		t.Fatal("grant alias accepted", err)
+	}
+	if _, err := ListGrants(t.Context(), f.store, GrantFilter{After: alias, Limit: 1}); err != identity.ErrInvalid {
+		t.Fatal("invalid grant cursor treated as an empty cursor", err)
+	}
 	before, err := InspectGrant(t.Context(), f.store, id)
 	if err != nil || before.State != "active" || before.Subject != f.member.ID || before.OrganizationID != f.member.OrganizationID || !slices.Contains(before.OriginalScopes, "phone") {
 		t.Fatalf("grant inspection: %+v %v", before, err)

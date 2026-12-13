@@ -55,7 +55,7 @@ func (service *Service) accountPhonePost(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if r.PostForm.Get("action") == "cancel" {
-		result, err := service.store.Database().Exec(r.Context(), "UPDATE account_link_requests SET state='canceled' WHERE id=$1 AND state IN ('ready','pending','consumed')", request.ID)
+		result, err := service.store.Database().Exec(r.Context(), "UPDATE account_link_requests SET state='canceled' WHERE id=$1 AND state IN ('ready','pending','consumed')", identity.ParseRuntimeUUID(request.ID))
 		if err != nil || result.RowsAffected() != 1 {
 			http.Error(w, "Account request is no longer pending", 400)
 			return
@@ -103,10 +103,10 @@ func (service *Service) accountPhonePost(w http.ResponseWriter, r *http.Request,
 			if err != nil || current.id != request.SessionID || !service.freshAccountSession(current) {
 				return identity.ErrIneligible
 			}
-			if _, err := tx.Exec(r.Context(), "UPDATE account_link_requests SET state='canceled' WHERE session_id=$1 AND id<>$2 AND member_id=$3 AND state IN ('ready','pending','consumed')", session.id, request.ID, identity.ParseKey[identity.Member](member.ID)); err != nil {
+			if _, err := tx.Exec(r.Context(), "UPDATE account_link_requests SET state='canceled' WHERE session_id=$1 AND id<>$2 AND member_id=$3 AND state IN ('ready','pending','consumed')", identity.ParseRuntimeUUID(session.id), identity.ParseRuntimeUUID(request.ID), identity.ParseKey[identity.Member](member.ID)); err != nil {
 				return err
 			}
-			result, err := tx.Exec(r.Context(), "UPDATE account_link_requests SET state='pending',data=$3 WHERE id=$1 AND state='ready' AND expires_at>$2", request.ID, service.now(), pendingData)
+			result, err := tx.Exec(r.Context(), "UPDATE account_link_requests SET state='pending',data=$3 WHERE id=$1 AND state='ready' AND expires_at>$2", identity.ParseRuntimeUUID(request.ID), service.now(), pendingData)
 			if err != nil {
 				return err
 			}
@@ -135,7 +135,7 @@ func (service *Service) accountPhonePost(w http.ResponseWriter, r *http.Request,
 			http.Error(w, "Account management temporarily unavailable", 503)
 			return
 		}
-		result, err := service.store.Database().Exec(r.Context(), "UPDATE account_link_requests SET data=$2 WHERE id=$1 AND state='pending' AND expires_at>$3", request.ID, data, service.now())
+		result, err := service.store.Database().Exec(r.Context(), "UPDATE account_link_requests SET data=$2 WHERE id=$1 AND state='pending' AND expires_at>$3", identity.ParseRuntimeUUID(request.ID), data, service.now())
 		if err != nil || result.RowsAffected() != 1 {
 			http.Error(w, "Account request expired or was canceled. Reopen the account page.", 400)
 			return
@@ -155,7 +155,7 @@ func (service *Service) accountPhonePost(w http.ResponseWriter, r *http.Request,
 				return identity.ErrIneligible
 			}
 			var state, challenge string
-			if err := tx.QueryRow(r.Context(), "SELECT state,data->>'challengeId' FROM account_link_requests WHERE id=$1 AND expires_at>$2 FOR UPDATE", request.ID, service.now()).Scan(&state, &challenge); err != nil {
+			if err := tx.QueryRow(r.Context(), "SELECT state,data->>'challengeId' FROM account_link_requests WHERE id=$1 AND expires_at>$2 FOR UPDATE", identity.ParseRuntimeUUID(request.ID), service.now()).Scan(&state, &challenge); err != nil {
 				return accountVerificationError(err)
 			}
 			if state != "pending" || challenge != request.ChallengeID || !service.accountClient(r.Context(), tx, request.accountDetails) {
@@ -166,7 +166,7 @@ func (service *Service) accountPhonePost(w http.ResponseWriter, r *http.Request,
 			if err := identity.LinkPhone(r.Context(), tx, principal, verified, target); err != nil {
 				return err
 			}
-			_, err = tx.Exec(r.Context(), "UPDATE account_link_requests SET state='completed' WHERE id=$1", request.ID)
+			_, err = tx.Exec(r.Context(), "UPDATE account_link_requests SET state='completed' WHERE id=$1", identity.ParseRuntimeUUID(request.ID))
 			return err
 		})
 		event := accountEvent(request, session)
@@ -179,7 +179,7 @@ func (service *Service) accountPhonePost(w http.ResponseWriter, r *http.Request,
 		if err != nil {
 			message := "The code is invalid, expired, or unavailable. Cancel verification to request another code if needed."
 			if !errors.Is(err, identity.ErrPhoneChallenge) {
-				_, _ = service.store.Database().Exec(r.Context(), "UPDATE account_link_requests SET state='consumed' WHERE id=$1 AND state='pending'", request.ID)
+				_, _ = service.store.Database().Exec(r.Context(), "UPDATE account_link_requests SET state='consumed' WHERE id=$1 AND state='pending'", identity.ParseRuntimeUUID(request.ID))
 				message = "Unable to link this phone. It may already belong to another Member or the request is no longer eligible. Cancel verification to try again."
 			}
 			if latest, readErr := service.readAccount(r, "id", request.ID); readErr == nil {

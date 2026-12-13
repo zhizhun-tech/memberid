@@ -48,6 +48,29 @@ func TestLegacyReservationBlocksUpgradeBeforeBackup(t *testing.T) {
 	}
 }
 
+func TestNoncanonicalRuntimeIDBlocksUpgradeBeforeBackup(t *testing.T) {
+	ctx, dsn := t.Context(), baselineDatabase(t)
+	source := recoveryConnection(t, dsn)
+	const alias = "00000000-0000-4000-8000-00000000000A"
+	if _, err := source.Exec(ctx, "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES($1,'fixture','{}',now(),now())", alias); err != nil {
+		t.Fatal(err)
+	}
+	closeUpgradeFixture(t, source)
+	check := func(err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "authentication_sessions.id: 1") || strings.Contains(err.Error(), alias) {
+			t.Fatalf("expected redacted runtime ID failure, got %v", err)
+		}
+	}
+	_, err := InspectDatabase(ctx, dsn)
+	check(err)
+	_, err = UpgradeDatabase(ctx, dsn, func(context.Context, string, int) (UpgradePreparation, error) {
+		t.Fatal("backup started for noncanonical UUID")
+		return UpgradePreparation{}, nil
+	})
+	check(err)
+}
+
 func TestNativeResourceKeysAndOwnership(t *testing.T) {
 	ctx, store := t.Context(), testStore(t)
 	org, _ := organizationAndMember(t, store)
@@ -152,11 +175,11 @@ func TestGrantAndSessionIdentityReferences(t *testing.T) {
 	second, _ := organizationAndMember(t, store)
 	member, factor := administratorMember(t, store, first.ID, 1)
 	_, other := administratorMember(t, store, second.ID, 2)
-	administratorActor(t, store, member, factor)
-	if _, err := store.pool.Exec(ctx, "UPDATE oidc_grants SET data=data||jsonb_build_object('organizationId',$2::text) WHERE id=$1", member.ID, first.ID); err != nil {
+	actor := administratorActor(t, store, member, factor)
+	if _, err := store.pool.Exec(ctx, "UPDATE oidc_grants SET data=data||jsonb_build_object('organizationId',$2::text) WHERE id=$1", actor.GrantID, first.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.pool.Exec(ctx, "UPDATE authentication_sessions SET verification=jsonb_build_object('factor',jsonb_build_object('id',$2::text)) WHERE id=$1", member.ID, factor.ID); err != nil {
+	if _, err := store.pool.Exec(ctx, "UPDATE authentication_sessions SET verification=jsonb_build_object('factor',jsonb_build_object('id',$2::text)) WHERE id=(SELECT session_id FROM oidc_grants WHERE id=$1)", actor.GrantID, factor.ID); err != nil {
 		t.Fatal(err)
 	}
 	// A single grant must point to the same binding, subject and organization.
@@ -165,7 +188,7 @@ func TestGrantAndSessionIdentityReferences(t *testing.T) {
  JOIN authentication_sessions s ON s.id=g.session_id
  JOIN member_auth_factor_bindings b ON b.id=g.binding_id
  WHERE g.id=$1 AND g.member_id=b.member_id AND g.organization_id=b.organization_id
- AND g.authentication_factor_id=b.authentication_factor_id AND g.authentication_factor_id=s.authentication_factor_id)`, member.ID).Scan(&valid)
+ AND g.authentication_factor_id=b.authentication_factor_id AND g.authentication_factor_id=s.authentication_factor_id)`, actor.GrantID).Scan(&valid)
 	if err != nil || !valid {
 		t.Fatal(valid, err)
 	}
@@ -174,16 +197,16 @@ func TestGrantAndSessionIdentityReferences(t *testing.T) {
 		{"factorId", other.ID, "23503"},
 		{"memberId", first.ID, "23514"},
 	} {
-		_, err := store.pool.Exec(ctx, "UPDATE oidc_grants SET data=data||jsonb_build_object($2::text,$3::text) WHERE id=$1", member.ID, tc.field, tc.id)
+		_, err := store.pool.Exec(ctx, "UPDATE oidc_grants SET data=data||jsonb_build_object($2::text,$3::text) WHERE id=$1", actor.GrantID, tc.field, tc.id)
 		var pgErr *pgconn.PgError
 		if !errors.As(err, &pgErr) || pgErr.Code != tc.code {
 			t.Fatalf("%s: %v", tc.field, err)
 		}
 	}
-	if _, err := store.pool.Exec(ctx, "UPDATE oidc_grants SET data=data-'memberId'-'organizationId'-'bindingId' WHERE id=$1", member.ID); err != nil {
+	if _, err := store.pool.Exec(ctx, "UPDATE oidc_grants SET data=data-'memberId'-'organizationId'-'bindingId' WHERE id=$1", actor.GrantID); err != nil {
 		t.Fatal(err)
 	}
-	err = store.pool.QueryRow(ctx, "SELECT member_id IS NULL AND binding_id IS NULL AND organization_id IS NULL AND authentication_factor_id=$2 FROM oidc_grants WHERE id=$1", member.ID, ParseKey[Factor](factor.ID)).Scan(&valid)
+	err = store.pool.QueryRow(ctx, "SELECT member_id IS NULL AND binding_id IS NULL AND organization_id IS NULL AND authentication_factor_id=$2 FROM oidc_grants WHERE id=$1", actor.GrantID, ParseKey[Factor](factor.ID)).Scan(&valid)
 	if err != nil || !valid {
 		t.Fatal("factor-only grant", err)
 	}

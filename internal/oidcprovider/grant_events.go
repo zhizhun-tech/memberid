@@ -87,10 +87,10 @@ type sessionGrantEffects struct {
 
 func (e *sessionGrantEffects) revoke(ctx context.Context, tx pgx.Tx, sessionID string, now time.Time, event authevent.Event) error {
 	if _, err := tx.Exec(ctx, `UPDATE oidc_logout_sessions SET logged_out_at=$2,next_attempt_at=$2
-		WHERE session_id=$1 AND logged_out_at IS NULL`, sessionID, now); err != nil {
+		WHERE session_id=$1 AND logged_out_at IS NULL`, identity.ParseRuntimeUUID(sessionID), now); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, "UPDATE oidc_grants SET revoked_at=$2 WHERE session_id=$1 AND revoked_at IS NULL RETURNING id,data", sessionID, now)
+	rows, err := tx.Query(ctx, "UPDATE oidc_grants SET revoked_at=$2 WHERE session_id=$1 AND revoked_at IS NULL RETURNING id,data", identity.ParseRuntimeUUID(sessionID), now)
 	if err != nil {
 		return err
 	}

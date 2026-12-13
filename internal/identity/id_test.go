@@ -126,3 +126,15 @@ func TestTypedAllocation(t *testing.T) {
 	checkAllocatedKey[APIResource](t)
 	checkAllocatedKey[APIDelegation](t)
 }
+
+func TestParseRuntimeUUID(t *testing.T) {
+	const id = "00000000-0000-4000-8000-00000000000a"
+	if key := ParseRuntimeUUID(id); !key.Valid || key.String() != id {
+		t.Fatal("canonical handle did not round-trip")
+	}
+	for _, alias := range []string{"", "invalid", "00000000-0000-4000-8000-00000000000A", "0000000000004000800000000000000a", "00000000_0000_4000_8000_00000000000a"} {
+		if ParseRuntimeUUID(alias).Valid {
+			t.Errorf("accepted noncanonical handle %q", alias)
+		}
+	}
+}

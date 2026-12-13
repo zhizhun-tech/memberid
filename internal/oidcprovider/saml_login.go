@@ -64,7 +64,7 @@ func (service *Service) readSAMLLogin(ctx context.Context, token string) (*autho
 	}
 	err = service.store.Database().QueryRow(ctx, `SELECT saml_request_id FROM authentication_requests
 		WHERE id=$1 AND saml_service_provider_id=$2 AND revision=$3 AND consumed_at IS NULL AND expires_at>$4`,
-		state.ID, identity.ParseKey[identity.SAMLServiceProvider](state.Transaction.ServiceProviderID), state.Revision, service.now()).Scan(&state.Transaction.RequestID)
+		identity.ParseRuntimeUUID(state.ID), identity.ParseKey[identity.SAMLServiceProvider](state.Transaction.ServiceProviderID), state.Revision, service.now()).Scan(&state.Transaction.RequestID)
 	if err != nil {
 		return nil, err
 	}

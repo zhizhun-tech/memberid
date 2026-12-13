@@ -620,7 +620,7 @@ func TestSAMLStoredRequestCanFinishAfterUpgrade(t *testing.T) {
 	id, requestID := newID(), "_"+rand.Text()
 	_, err := f.store.Database().Exec(t.Context(), `INSERT INTO authentication_requests
 		(id,protocol,client_id,saml_service_provider_id,saml_request_id,data,expires_at)
-		VALUES($1,'saml',NULL,resource_uuid($2,'app'),$3,jsonb_build_object('id',$1::text,'clientId',$2::text,'browserHash',$4::text,
+		VALUES($1::uuid,'saml',NULL,resource_uuid($2,'app'),$3,jsonb_build_object('id',$1::text,'clientId',$2::text,'browserHash',$4::text,
 		'csrf',$5::text,'providerOrganizationId',$6::text,'saml',jsonb_build_object('serviceProviderId',$2::text,
 		'requestId',$3::text,'organizationId',$6::text,'revision',$7::bigint,'passive',true)),now()+interval '10 minutes')`,
 		id, sp.ID, requestID, config.SecretHash(browser), config.RandomSecret(), sp.OrganizationID, sp.Revision)

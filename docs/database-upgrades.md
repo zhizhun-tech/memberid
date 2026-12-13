@@ -98,6 +98,16 @@ Each applied migration records its source and target versions and SQL checksum t
 
 Run `database upgrade-plan` before downtime. It checks stored identifiers, including retired application reservations, and reports the table, column and count of incompatible values without printing IDs. For sources 26–31, also run `database application-id-plan` to validate the inventory including file-based clients. Legacy strings that cannot round-trip through the resource UUIDv7 codec block the upgrade. Preserve the source installation and investigate incompatible records before proceeding. Do not delete reservations or rewrite subjects to pass this check. The built-in system and root placeholders still follow the schema 38 cutover below.
 
+The following runtime keys also use PostgreSQL `uuid` in schema 52. Their existing lowercase, hyphenated UUIDs are preserved byte for byte in protocol messages and documents. New handles continue to use UUIDv4 under the [allocation policy](../AGENTS.md#uuid-allocation).
+
+| Primary key | Referencing columns |
+| --- | --- |
+| `authentication_sessions.id` | `oidc_grants.session_id`, `account_link_requests.session_id`, `oidc_logout_sessions.session_id` |
+| `oidc_grants.id` | `oidc_access_tokens.grant_id`, `oidc_refresh_tokens.grant_id`, `console_sessions.grant_id` |
+| `authentication_requests.id`, `account_link_requests.id`, `oidc_access_tokens.id`, `oidc_refresh_tokens.id` | No incoming foreign keys |
+
+Both planning and the locked upgrade check all six primary keys before backup. Malformed or noncanonical spellings block conversion because normalizing an opaque identifier can change its meaning. Existing foreign keys constrain the references. The conversion preserves each value independently, including grants whose request no longer exists. The composite browser login handle, upstream SAML request ID, phone challenge, credential hashes and historical event fields retain their own formats.
+
 Stored UUID columns project the identity references used by active grants, authentication sessions and account link requests from their protocol documents. PostgreSQL builds these columns during the upgrade and maintains them on later writes. Member and organization pairs must agree, and a binding must refer to the same Member and factor. Factor-only grants can omit the Member and binding. Session ownership remains independent of the factor used to authenticate. Pending authorization requests already have relational client or SAML registration keys. Historical events remain unchanged.
 
 Allow downtime and space for PostgreSQL to rewrite tables and rebuild indexes. The upgrade decodes existing resource IDs, including references, without allocating new subjects or changing external spellings. The earlier schema 32 and 38 cutovers still apply to installations crossing those steps. Keep the matching provider key available. Each DingTalk and Feishu configuration receives a new provider UUID, and its credential is authenticated and encrypted again in the same transaction. A missing or incorrect key for a stored credential aborts the transaction. Revoked bindings retain their source association after provider deletion.

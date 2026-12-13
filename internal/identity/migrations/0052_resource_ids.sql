@@ -19,7 +19,7 @@ SELECT conrelid::regclass AS relation,conname,pg_get_constraintdef(oid) AS defin
 FROM pg_constraint WHERE connamespace='public'::regnamespace AND contype='f'
     AND confrelid IN ('oauth_api_resources'::regclass,'organizations'::regclass,'members'::regclass,'authentication_factors'::regclass,
         'oidc_clients'::regclass,'saml_service_providers'::regclass,'management_application_identities'::regclass,
-        'dingtalk_applications'::regclass)
+        'dingtalk_applications'::regclass,'authentication_sessions'::regclass,'oidc_grants'::regclass)
     AND pg_get_constraintdef(oid) NOT LIKE '%provider_namespace%';
 DO $$
 DECLARE fk record;
@@ -127,9 +127,21 @@ ALTER TABLE saml_application_enablements
 ALTER TABLE saml_name_ids
     ALTER COLUMN service_provider_id TYPE uuid USING pg_temp.require_key(service_provider_id,'app'),
     ALTER COLUMN member_id TYPE uuid USING pg_temp.require_key(member_id,'mbr');
+ALTER TABLE oidc_access_tokens
+    ALTER COLUMN id TYPE uuid USING id::uuid,
+    ALTER COLUMN grant_id TYPE uuid USING grant_id::uuid;
+ALTER TABLE oidc_refresh_tokens
+    ALTER COLUMN id TYPE uuid USING id::uuid,
+    ALTER COLUMN grant_id TYPE uuid USING grant_id::uuid;
+ALTER TABLE account_link_requests
+    ALTER COLUMN id TYPE uuid USING id::uuid,
+    ALTER COLUMN session_id TYPE uuid USING session_id::uuid;
 ALTER TABLE authentication_sessions
+    ALTER COLUMN id TYPE uuid USING id::uuid,
     ALTER COLUMN account_member_id TYPE uuid USING pg_temp.require_key(account_member_id,'mbr');
 ALTER TABLE oidc_grants
+    ALTER COLUMN id TYPE uuid USING id::uuid,
+    ALTER COLUMN session_id TYPE uuid USING session_id::uuid,
     ALTER COLUMN client_id TYPE uuid USING pg_temp.require_key(client_id,'app'),
     ADD CHECK (uuid_extract_version(client_id) IS NOT DISTINCT FROM 7);
 ALTER TABLE console_logins
@@ -137,6 +149,7 @@ ALTER TABLE console_logins
     ALTER COLUMN switch_member_id TYPE uuid USING pg_temp.require_key(NULLIF(switch_member_id,''),'mbr'),
     ADD CHECK (switch_member_id IS NULL OR uuid_extract_version(switch_member_id) IS NOT DISTINCT FROM 7);
 ALTER TABLE authentication_requests
+    ALTER COLUMN id TYPE uuid USING id::uuid,
     ALTER COLUMN client_id DROP NOT NULL,
     ALTER COLUMN client_id TYPE uuid USING pg_temp.require_key(NULLIF(client_id,''),'app'),
     ADD CHECK (client_id IS NULL OR uuid_extract_version(client_id) IS NOT DISTINCT FROM 7),
@@ -163,6 +176,7 @@ ALTER TABLE oauth_api_decisions
     ALTER COLUMN client_id TYPE uuid USING pg_temp.require_key(client_id,'app'),
     ALTER COLUMN organization_id TYPE uuid USING pg_temp.require_key(organization_id,'org');
 ALTER TABLE oidc_logout_sessions
+    ALTER COLUMN session_id TYPE uuid USING session_id::uuid,
     ALTER COLUMN client_id TYPE uuid USING pg_temp.require_key(client_id,'app');
 ALTER TABLE organization_enrollments
     ALTER COLUMN organization_id TYPE uuid USING pg_temp.require_key(organization_id,'org'),
@@ -192,6 +206,7 @@ ALTER TABLE system_dingtalk_admissions
     ALTER COLUMN member_id TYPE uuid USING pg_temp.require_key(member_id,'mbr'),
     ALTER COLUMN namespace TYPE uuid USING pg_temp.provider_key('dingtalk',namespace);
 ALTER TABLE console_sessions
+    ALTER COLUMN grant_id TYPE uuid USING grant_id::uuid,
     ALTER COLUMN member_id TYPE uuid USING pg_temp.require_key(member_id,'mbr');
 ALTER TABLE installation_identities
     ALTER COLUMN root_member_id TYPE uuid USING pg_temp.require_key(root_member_id,'mbr');

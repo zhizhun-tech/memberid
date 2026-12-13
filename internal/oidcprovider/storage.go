@@ -129,7 +129,7 @@ func (s *storage) loadRequest(ctx context.Context, column string, value any) (*a
 	return result, nil
 }
 func (s *storage) loginRequestByID(ctx context.Context, id string) (*authorizationRequest, error) {
-	request, err := s.loadRequest(ctx, "id", id)
+	request, err := s.loadRequest(ctx, "id", identity.ParseRuntimeUUID(id))
 	if err != nil {
 		return nil, err
 	}
@@ -162,7 +162,7 @@ func (s *storage) AuthRequestByCode(ctx context.Context, code string) (op.AuthRe
 func (s *storage) SaveAuthCode(ctx context.Context, id, code string) error {
 	return pgx.BeginFunc(ctx, s.service.store.Database(), func(tx pgx.Tx) error {
 		var data []byte
-		if err := tx.QueryRow(ctx, "SELECT data FROM authentication_requests WHERE id=$1 AND protocol='oidc' AND code_hash IS NULL AND consumed_at IS NULL AND expires_at>$2 FOR UPDATE", id, s.service.now()).Scan(&data); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT data FROM authentication_requests WHERE id=$1 AND protocol='oidc' AND code_hash IS NULL AND consumed_at IS NULL AND expires_at>$2 FOR UPDATE", identity.ParseRuntimeUUID(id), s.service.now()).Scan(&data); err != nil {
 			return grantEligibilityError(err)
 		}
 		var request authorizationRequest
@@ -185,7 +185,7 @@ func (s *storage) SaveAuthCode(ctx context.Context, id, code string) error {
 		if err := s.eligible(ctx, tx, &request.grant); err != nil {
 			return err
 		}
-		result, err := tx.Exec(ctx, "UPDATE authentication_requests SET code_hash=$2,expires_at=LEAST(expires_at,$3) WHERE id=$1 AND code_hash IS NULL AND consumed_at IS NULL AND expires_at>$4", id, config.SecretHash(code), s.service.now().Add(time.Minute), s.service.now())
+		result, err := tx.Exec(ctx, "UPDATE authentication_requests SET code_hash=$2,expires_at=LEAST(expires_at,$3) WHERE id=$1 AND code_hash IS NULL AND consumed_at IS NULL AND expires_at>$4", identity.ParseRuntimeUUID(id), config.SecretHash(code), s.service.now().Add(time.Minute), s.service.now())
 		if err != nil {
 			return err
 		}
@@ -220,7 +220,7 @@ func (s *storage) advanceRequest(ctx context.Context, db requestWriter, request 
 	if err != nil {
 		return err
 	}
-	result, err := db.Exec(ctx, "UPDATE authentication_requests SET data=COALESCE($2,data),revision=revision+1 WHERE id=$1 AND code_hash IS NULL AND consumed_at IS NULL AND expires_at>$3 AND revision=$4", request.ID, data, s.service.now(), request.Revision)
+	result, err := db.Exec(ctx, "UPDATE authentication_requests SET data=COALESCE($2,data),revision=revision+1 WHERE id=$1 AND code_hash IS NULL AND consumed_at IS NULL AND expires_at>$3 AND revision=$4", identity.ParseRuntimeUUID(request.ID), data, s.service.now(), request.Revision)
 	if err != nil {
 		return err
 	}
@@ -366,18 +366,18 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		}
 		var sessionID string
 		var sessionExpiry time.Time
-		if err := tx.QueryRow(ctx, "SELECT id,expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2 FOR UPDATE", request.SessionID, now).Scan(&sessionID, &sessionExpiry); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id,expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2 FOR UPDATE", identity.ParseRuntimeUUID(request.SessionID), now).Scan(&sessionID, &sessionExpiry); err != nil {
 			return grantEligibilityError(err)
 		}
 		expiry = minimum(expiry, sessionExpiry)
-		consumed, err := tx.Exec(ctx, "UPDATE authentication_requests SET consumed_at=$2 WHERE id=$1 AND consumed_at IS NULL AND code_hash IS NOT NULL AND expires_at>$2", request.ID, now)
+		consumed, err := tx.Exec(ctx, "UPDATE authentication_requests SET consumed_at=$2 WHERE id=$1 AND consumed_at IS NULL AND code_hash IS NOT NULL AND expires_at>$2", identity.ParseRuntimeUUID(request.ID), now)
 		if err != nil {
 			return err
 		}
 		if consumed.RowsAffected() != 1 {
 			// Expiry or disappearance between lookup and consumption is not reuse.
 			var consumedAt *time.Time
-			if err := tx.QueryRow(ctx, "SELECT consumed_at FROM authentication_requests WHERE id=$1", request.ID).Scan(&consumedAt); err != nil {
+			if err := tx.QueryRow(ctx, "SELECT consumed_at FROM authentication_requests WHERE id=$1", identity.ParseRuntimeUUID(request.ID)).Scan(&consumedAt); err != nil {
 				return grantEligibilityError(err)
 			}
 			if consumedAt == nil {
@@ -387,7 +387,7 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 			reuse = grantEvent(ctx, &request.grant)
 			reuse.EventID, reuse.Type, reuse.Outcome = authevent.NewID(), "oidc.authorizationCode.reuse", "detected"
 			reuse.Actor, reuse.OccurredAt = event.Actor, s.service.now().UTC()
-			changed, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=$2 WHERE id=$1 AND revoked_at IS NULL", request.ID, now)
+			changed, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=$2 WHERE id=$1 AND revoked_at IS NULL", identity.ParseRuntimeUUID(request.ID), now)
 			revoked, commitReady = changed.RowsAffected() == 1, err == nil
 			return err
 		}
@@ -405,8 +405,8 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 			// the RP binding even when its grant expires or is revoked separately.
 			err := tx.QueryRow(ctx, `INSERT INTO oidc_logout_sessions(session_id,client_id,subject,destination_hash)
 				VALUES($1,$2,$3,$4) ON CONFLICT (session_id,client_id,subject,destination_hash)
-				DO UPDATE SET subject=EXCLUDED.subject RETURNING sid::text`,
-				sessionID, identity.ParseKey[identity.OIDCApplication](request.ClientID), request.GetSubject(), config.SecretHash(uri)).Scan(&request.RPSessionID)
+				DO UPDATE SET subject=EXCLUDED.subject RETURNING sid`,
+				identity.ParseRuntimeUUID(sessionID), identity.ParseKey[identity.OIDCApplication](request.ClientID), request.GetSubject(), config.SecretHash(uri)).Scan(&request.RPSessionID)
 			if err != nil {
 				return err
 			}
@@ -415,7 +415,7 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES($1,$2,$3,$4,$5,$6)", request.ID, identity.ParseKey[identity.OIDCApplication](request.ClientID), request.SessionID, data, minimum(now.Add(s.service.grantIdleLifetime), request.AbsoluteExpiry), request.AbsoluteExpiry); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES($1,$2,$3,$4,$5,$6)", identity.ParseRuntimeUUID(request.ID), identity.ParseKey[identity.OIDCApplication](request.ClientID), identity.ParseRuntimeUUID(request.SessionID), data, minimum(now.Add(s.service.grantIdleLifetime), request.AbsoluteExpiry), request.AbsoluteExpiry); err != nil {
 			return err
 		}
 		var requested []string
@@ -444,7 +444,7 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 func (s *storage) accessGrant(ctx context.Context, id, subject string) (*grant, error) {
 	var data []byte
 	err := s.service.store.Database().QueryRow(ctx, `SELECT a.data FROM oidc_access_tokens a JOIN oidc_grants g ON g.id=a.grant_id JOIN authentication_sessions s ON s.id=g.session_id
-        WHERE a.id=$1 AND a.expires_at>$2 AND g.expires_at>$2 AND g.revoked_at IS NULL AND s.revoked_at IS NULL AND s.absolute_expires_at>$2`, id, s.service.now()).Scan(&data)
+        WHERE a.id=$1 AND a.expires_at>$2 AND g.expires_at>$2 AND g.revoked_at IS NULL AND s.revoked_at IS NULL AND s.absolute_expires_at>$2`, identity.ParseRuntimeUUID(id), s.service.now()).Scan(&data)
 	if err != nil {
 		return nil, &oidc.Error{ErrorType: "invalid_token"}
 	}
@@ -556,8 +556,8 @@ func (s *storage) tokenSource(ctx context.Context, id string) (tokenSource, erro
 	var application, access, refresh bool
 	err := s.service.store.Database().QueryRow(ctx, `SELECT
         EXISTS (SELECT 1 FROM management_application_tokens WHERE id=$1),
-        EXISTS (SELECT 1 FROM oidc_access_tokens WHERE id=$2),
-        EXISTS (SELECT 1 FROM oidc_refresh_tokens WHERE id=$2)`, id, id).Scan(&application, &access, &refresh)
+        EXISTS (SELECT 1 FROM oidc_access_tokens WHERE id=$1),
+        EXISTS (SELECT 1 FROM oidc_refresh_tokens WHERE id=$1)`, identity.ParseRuntimeUUID(id)).Scan(&application, &access, &refresh)
 	switch {
 	case err != nil:
 		return unknownToken, err
@@ -634,7 +634,7 @@ func (s *storage) RevokeToken(ctx context.Context, id, subject, clientID string)
 	event := authevent.Event{Type: "grant.revoke", Trigger: "clientRevocation", ClientID: clientID, RequestID: authevent.FromContext(ctx).RequestID, Actor: authevent.Actor{Kind: "client", ID: clientID}}
 	var grantID string
 	var data []byte
-	err = s.service.store.Database().QueryRow(ctx, "UPDATE oidc_grants SET revoked_at=$3 WHERE revoked_at IS NULL AND client_id=$1 AND CASE WHEN member_id IS NULL THEN resource_id(authentication_factor_id,'af') ELSE resource_id(member_id,'mbr') END=$4 AND id IN (SELECT grant_id FROM oidc_access_tokens WHERE id=$2 UNION SELECT grant_id FROM oidc_refresh_tokens WHERE id=$2) RETURNING id,data", identity.ParseKey[identity.OIDCApplication](clientID), id, s.service.now(), subject).Scan(&grantID, &data)
+	err = s.service.store.Database().QueryRow(ctx, "UPDATE oidc_grants SET revoked_at=$3 WHERE revoked_at IS NULL AND client_id=$1 AND CASE WHEN member_id IS NULL THEN resource_id(authentication_factor_id,'af') ELSE resource_id(member_id,'mbr') END=$4 AND id IN (SELECT grant_id FROM oidc_access_tokens WHERE id=$2 UNION SELECT grant_id FROM oidc_refresh_tokens WHERE id=$2) RETURNING id,data", identity.ParseKey[identity.OIDCApplication](clientID), identity.ParseRuntimeUUID(id), s.service.now(), subject).Scan(&grantID, &data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -659,7 +659,7 @@ func (s *storage) endSession(ctx context.Context, sessionID, secret string) erro
 		var expected string
 		var verification []byte
 		var revokedAt *time.Time
-		err := tx.QueryRow(ctx, "SELECT secret_hash,verification,revoked_at FROM authentication_sessions WHERE id=$1 FOR UPDATE", sessionID).Scan(&expected, &verification, &revokedAt)
+		err := tx.QueryRow(ctx, "SELECT secret_hash,verification,revoked_at FROM authentication_sessions WHERE id=$1 FOR UPDATE", identity.ParseRuntimeUUID(sessionID)).Scan(&expected, &verification, &revokedAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -679,7 +679,7 @@ func (s *storage) endSession(ctx context.Context, sessionID, secret string) erro
 			event.Actor = authevent.Actor{Kind: "factor", ID: verified.Factor.ID}
 		}
 		changed = true
-		if _, err := tx.Exec(ctx, "UPDATE authentication_sessions SET revoked_at=$2 WHERE id=$1", sessionID, s.service.now()); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE authentication_sessions SET revoked_at=$2 WHERE id=$1", identity.ParseRuntimeUUID(sessionID), s.service.now()); err != nil {
 			return err
 		}
 		err = effects.revoke(ctx, tx, sessionID, s.service.now(), event)

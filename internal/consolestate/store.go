@@ -75,12 +75,12 @@ func (store *Store) Grant(ctx context.Context, sessionID, clientID, memberID, ac
 	var grantID string
 	err := store.pool.QueryRow(ctx, `SELECT g.id FROM oidc_grants g JOIN oidc_access_tokens a ON a.grant_id=g.id
  WHERE a.id=$4 AND a.expires_at>clock_timestamp() AND g.session_id=$1 AND g.client_id=$2
- AND g.member_id=$3 AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()`, sessionID, identity.ParseKey[identity.OIDCApplication](clientID), identity.ParseKey[identity.Member](memberID), accessTokenID).Scan(&grantID)
+ AND g.member_id=$3 AND g.revoked_at IS NULL AND g.expires_at>clock_timestamp()`, identity.ParseRuntimeUUID(sessionID), identity.ParseKey[identity.OIDCApplication](clientID), identity.ParseKey[identity.Member](memberID), identity.ParseRuntimeUUID(accessTokenID)).Scan(&grantID)
 	return grantID, err
 }
 
 func (store *Store) CreateSession(ctx context.Context, secret string, session Session, absolute time.Time) error {
-	_, err := store.pool.Exec(ctx, `INSERT INTO console_sessions(secret_hash,grant_id,member_id,csrf,expires_at,absolute_expires_at) VALUES($1,$2,$3,$4,LEAST($5,clock_timestamp()+$6::interval),$5)`, config.SecretHash(secret), session.GrantID, identity.ParseKey[identity.Member](session.MemberID), session.CSRF, absolute, sessionIdleTimeout)
+	_, err := store.pool.Exec(ctx, `INSERT INTO console_sessions(secret_hash,grant_id,member_id,csrf,expires_at,absolute_expires_at) VALUES($1,$2,$3,$4,LEAST($5,clock_timestamp()+$6::interval),$5)`, config.SecretHash(secret), identity.ParseRuntimeUUID(session.GrantID), identity.ParseKey[identity.Member](session.MemberID), session.CSRF, absolute, sessionIdleTimeout)
 	return err
 }
 
@@ -110,7 +110,7 @@ func (store *Store) SwitchSession(ctx context.Context, previous, secret string, 
 			return pgx.ErrNoRows
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO console_sessions(secret_hash,grant_id,member_id,csrf,expires_at,absolute_expires_at)
- VALUES($1,$2,$3,$4,LEAST($5,clock_timestamp()+$6::interval),$5)`, config.SecretHash(secret), session.GrantID, identity.ParseKey[identity.Member](session.MemberID), session.CSRF, absolute, sessionIdleTimeout)
+ VALUES($1,$2,$3,$4,LEAST($5,clock_timestamp()+$6::interval),$5)`, config.SecretHash(secret), identity.ParseRuntimeUUID(session.GrantID), identity.ParseKey[identity.Member](session.MemberID), session.CSRF, absolute, sessionIdleTimeout)
 		return err
 	})
 }

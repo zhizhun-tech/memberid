@@ -82,7 +82,7 @@ func TestGrantOperatorCommands(t *testing.T) {
 	}
 	const second = "00000000-0000-4000-8000-000000000003"
 	if _, err := store.Database().Exec(t.Context(), `INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at)
- SELECT $2,client_id,session_id,data||jsonb_build_object('id',$2::text),expires_at,absolute_expires_at FROM oidc_grants WHERE id=$1`, id, second); err != nil {
+ SELECT $2::uuid,client_id,session_id,data||jsonb_build_object('id',$2::text),expires_at,absolute_expires_at FROM oidc_grants WHERE id=$1`, id, second); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Database().Exec(t.Context(), "ALTER TABLE authentication_events ADD CONSTRAINT event_audit_failure CHECK(false) NOT VALID"); err != nil {

@@ -121,8 +121,12 @@ func accountFields(r *http.Request, names ...string) bool {
 func (service *Service) readAccount(r *http.Request, field, value string) (accountRequest, error) {
 	var request accountRequest
 	var data []byte
-	// field is supplied only by the two fixed call sites, never by HTTP input.
-	err := service.store.Database().QueryRow(r.Context(), "SELECT id,session_id,state,expires_at,data FROM account_link_requests WHERE "+field+"=$1 AND expires_at>$2", value, service.now()).Scan(&request.ID, &request.SessionID, &request.State, &request.ExpiresAt, &data)
+	// The selector is fixed by the caller. The state hash stays opaque.
+	var key any = value
+	if field == "id" {
+		key = identity.ParseRuntimeUUID(value)
+	}
+	err := service.store.Database().QueryRow(r.Context(), "SELECT id,session_id,state,expires_at,data FROM account_link_requests WHERE "+field+"=$1 AND expires_at>$2", key, service.now()).Scan(&request.ID, &request.SessionID, &request.State, &request.ExpiresAt, &data)
 	if err == nil {
 		err = json.Unmarshal(data, &request.accountDetails)
 	}
@@ -184,7 +188,7 @@ func (service *Service) openAccount(w http.ResponseWriter, r *http.Request, sess
 	// Reopening a pending flow preserves its cancel action and original destination.
 	var existing string
 	err = service.store.Database().QueryRow(r.Context(), `SELECT id FROM account_link_requests WHERE session_id=$1 AND expires_at>$2 AND state IN ('ready','pending','consumed')
-  AND data->>'kind'=$7 AND member_id=$3 AND data->>'browserHash'=$4 AND client_id IS NOT DISTINCT FROM $5 AND COALESCE(data->>'returnUri','')=$6 ORDER BY expires_at DESC LIMIT 1`, session.id, service.now(), identity.ParseKey[identity.Member](member.ID), details.BrowserHash, identity.OptionalKey[identity.OIDCApplication](details.ClientID), details.ReturnURI, kind).Scan(&existing)
+  AND data->>'kind'=$7 AND member_id=$3 AND data->>'browserHash'=$4 AND client_id IS NOT DISTINCT FROM $5 AND COALESCE(data->>'returnUri','')=$6 ORDER BY expires_at DESC LIMIT 1`, identity.ParseRuntimeUUID(session.id), service.now(), identity.ParseKey[identity.Member](member.ID), details.BrowserHash, identity.OptionalKey[identity.OIDCApplication](details.ClientID), details.ReturnURI, kind).Scan(&existing)
 	if err == nil {
 		request, err = service.readAccount(r, "id", existing)
 	} else if errors.Is(err, pgx.ErrNoRows) {
@@ -193,7 +197,7 @@ func (service *Service) openAccount(w http.ResponseWriter, r *http.Request, sess
 		var data []byte
 		data, err = json.Marshal(request.accountDetails)
 		if err == nil {
-			_, err = service.store.Database().Exec(r.Context(), "INSERT INTO account_link_requests(id,session_id,data,state,expires_at) VALUES($1,$2,$3,'ready',$4)", request.ID, session.id, data, request.ExpiresAt)
+			_, err = service.store.Database().Exec(r.Context(), "INSERT INTO account_link_requests(id,session_id,data,state,expires_at) VALUES($1,$2,$3,'ready',$4)", identity.ParseRuntimeUUID(request.ID), identity.ParseRuntimeUUID(session.id), data, request.ExpiresAt)
 		}
 	}
 	if err != nil {
@@ -221,7 +225,7 @@ func (service *Service) accountExternalPost(w http.ResponseWriter, r *http.Reque
 	}
 	switch r.PostForm.Get("action") {
 	case "cancel":
-		result, err := service.store.Database().Exec(r.Context(), "UPDATE account_link_requests SET state='canceled' WHERE id=$1 AND state IN ('ready','pending','consumed')", request.ID)
+		result, err := service.store.Database().Exec(r.Context(), "UPDATE account_link_requests SET state='canceled' WHERE id=$1 AND state IN ('ready','pending','consumed')", identity.ParseRuntimeUUID(request.ID))
 		if err != nil || result.RowsAffected() != 1 {
 			http.Error(w, "Account request is no longer pending", 400)
 			return
@@ -259,10 +263,10 @@ func (service *Service) accountExternalPost(w http.ResponseWriter, r *http.Reque
 				return identity.ErrIneligible
 			}
 			// Only the most recently started attempt may finish for this Member/session.
-			if _, err := tx.Exec(r.Context(), "UPDATE account_link_requests SET state='canceled' WHERE session_id=$1 AND id<>$2 AND member_id=$3 AND state IN ('ready','pending','consumed')", session.id, request.ID, identity.ParseKey[identity.Member](member.ID)); err != nil {
+			if _, err := tx.Exec(r.Context(), "UPDATE account_link_requests SET state='canceled' WHERE session_id=$1 AND id<>$2 AND member_id=$3 AND state IN ('ready','pending','consumed')", identity.ParseRuntimeUUID(session.id), identity.ParseRuntimeUUID(request.ID), identity.ParseKey[identity.Member](member.ID)); err != nil {
 				return err
 			}
-			result, err := tx.Exec(r.Context(), "UPDATE account_link_requests SET state='pending',state_hash=$2,data=$3 WHERE id=$1 AND state='ready' AND expires_at>$4", request.ID, config.SecretHash(state), data, service.now())
+			result, err := tx.Exec(r.Context(), "UPDATE account_link_requests SET state='pending',state_hash=$2,data=$3 WHERE id=$1 AND state='ready' AND expires_at>$4", identity.ParseRuntimeUUID(request.ID), config.SecretHash(state), data, service.now())
 			if err != nil {
 				return err
 			}
@@ -336,7 +340,7 @@ func (service *Service) accountExternalCallback(w http.ResponseWriter, r *http.R
 		event.ProviderID, label = request.Feishu.ProviderID, "Feishu"
 	}
 	event.FactorID, event.BindingID = "", ""
-	result, err := service.store.Database().Exec(r.Context(), "UPDATE account_link_requests SET state='consumed',data=data #- '{feishu,verifier}' WHERE id=$1 AND state='pending' AND expires_at>$2", request.ID, service.now())
+	result, err := service.store.Database().Exec(r.Context(), "UPDATE account_link_requests SET state='consumed',data=data #- '{feishu,verifier}' WHERE id=$1 AND state='pending' AND expires_at>$2", identity.ParseRuntimeUUID(request.ID), service.now())
 	if err != nil || result.RowsAffected() != 1 {
 		if err != nil {
 			failure = err
@@ -381,7 +385,7 @@ func (service *Service) accountExternalCallback(w http.ResponseWriter, r *http.R
 			return identity.ErrIneligible
 		}
 		var state string
-		if err := tx.QueryRow(r.Context(), "SELECT state FROM account_link_requests WHERE id=$1 AND expires_at>$2 FOR UPDATE", request.ID, service.now()).Scan(&state); err != nil {
+		if err := tx.QueryRow(r.Context(), "SELECT state FROM account_link_requests WHERE id=$1 AND expires_at>$2 FOR UPDATE", identity.ParseRuntimeUUID(request.ID), service.now()).Scan(&state); err != nil {
 			return accountVerificationError(err)
 		}
 		if state != "consumed" {
@@ -395,7 +399,7 @@ func (service *Service) accountExternalCallback(w http.ResponseWriter, r *http.R
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(r.Context(), "UPDATE account_link_requests SET state='completed' WHERE id=$1", request.ID)
+		_, err = tx.Exec(r.Context(), "UPDATE account_link_requests SET state='completed' WHERE id=$1", identity.ParseRuntimeUUID(request.ID))
 		return err
 	})
 	if err != nil {

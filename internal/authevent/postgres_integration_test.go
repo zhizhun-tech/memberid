@@ -20,12 +20,18 @@ func TestRetentionCleanupIsBoundedAndUsesOccurrence(t *testing.T) {
 	defer pool.Close()
 	// Exercise the actual fresh-install schema without importing its owning
 	// package (which also uses this event recorder).
-	schema, err := os.ReadFile("../identity/schema.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(t.Context(), string(schema)); err != nil {
-		t.Fatal(err)
+	for _, path := range []string{
+		"../identity/migrations/0052_resource_codec.sql",
+		"../identity/schema.sql",
+		"../identity/migrations/0052_resource_constraints.sql",
+	} {
+		schema, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(t.Context(), string(schema)); err != nil {
+			t.Fatal(path, err)
+		}
 	}
 	if _, err := pool.Exec(t.Context(), `INSERT INTO authentication_events(event_id,event_type,outcome,occurred_at,data)
  SELECT 'expired-'||n,'sms.send','succeeded',clock_timestamp()-interval '2 hours','{}' FROM generate_series(1,1001) n`); err != nil {
