@@ -15,6 +15,16 @@ The repository is being bootstrapped. These guidelines define intended implement
 - Keep management interfaces separate from OIDC protocol interfaces. Document management authentication and authorization explicitly; being an authenticated Member must not imply administrative access.
 - Keep external authentication providers optional and isolated behind their integration boundaries. Do not make a particular SMS vendor, enterprise platform, or downstream application a prerequisite for operating MemberID.
 
+## UUID allocation
+
+- Default to UUIDv7 when MemberID assigns a new UUID to a persisted record. Use PostgreSQL `uuid` for UUID keys and their references. Keep public encoding separate from storage and generation. Use explicit timestamps and revisions for business ordering.
+- Use UUIDv4 for the following exceptions. Document the reason here before introducing another exception.
+  - Authentication requests, interactions, account link requests, sessions, grants, token record IDs, logout IDs and `sid` use random identifiers to avoid embedding issuance time in authentication and authorization handles.
+  - API verifier credential IDs use a fresh random UUID on issuance or rotation.
+  - Activation IDs, directory verification IDs and UUID decision revisions distinguish independent generations of state. They require equality checks only and carry no ordering information.
+- Preserve existing IDs and their external contracts. Honor caller-provided idempotency keys, upstream identifiers and protocol-defined values according to their own contracts. This policy does not require a surrogate key for every row.
+- Generate secrets with the dedicated cryptographic or protocol mechanism. Possession of a UUID alone must never grant access.
+
 ## OpenID Connect and Token Lifecycle
 
 - Implement standard OIDC and OAuth behavior using suitable maintained protocol libraries. Keep protocol and cryptographic behavior grounded in maintained implementations and published standards.
