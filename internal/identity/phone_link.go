@@ -46,18 +46,8 @@ func LinkPhone(ctx context.Context, tx pgx.Tx, principal Principal, verified Ver
 	if binding != target.SourceBindingID {
 		return ErrIneligible
 	}
-	bindingID, err := newResourceKey[Binding]()
-	if err != nil {
-		return err
-	}
-	result, err := tx.Exec(ctx, "INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type) VALUES($4,$1,$2,$3,'phone') ON CONFLICT DO NOTHING", keyOf[Member](target.MemberID), keyOf[Organization](target.OrganizationID), keyOf[Factor](verified.Factor.ID), bindingID)
-	if err != nil {
-		return err
-	}
-	if result.RowsAffected() != 1 {
-		return ErrConflict
-	}
-	return nil
+	_, err = insertBinding(ctx, tx, ParseKey[Organization](target.OrganizationID), ParseKey[Member](target.MemberID), verified.Factor)
+	return err
 }
 
 // Missing eligibility is a denial; a failed database read is operational failure.

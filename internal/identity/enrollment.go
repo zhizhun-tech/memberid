@@ -94,33 +94,25 @@ func (store *Store) enrollOrganization(ctx context.Context, principal Principal,
 		if factor.Status != "active" || factor.Type != "phone" {
 			return ErrIneligible
 		}
-		organizationID, err := NewID(OrganizationKind)
+		org, err := insertOrganization(ctx, tx, input.Name)
 		if err != nil {
 			return err
 		}
-		memberID, err := NewID(MemberKind)
+		organizationID := ParseKey[Organization](org.ID)
+		member, err := insertMember(ctx, tx, organizationID, "Member")
 		if err != nil {
 			return err
 		}
-		var created time.Time
-		if err := tx.QueryRow(ctx, "INSERT INTO organizations(id,name) VALUES($1,$2) RETURNING created_at", keyOf[Organization](organizationID), input.Name).Scan(&created); err != nil {
-			return storageError(err)
-		}
-		if _, err := tx.Exec(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,'Member')", keyOf[Member](memberID), keyOf[Organization](organizationID)); err != nil {
-			return storageError(err)
-		}
-		bindingID, err := newResourceKey[Binding]()
+		memberID := ParseKey[Member](member.ID)
+		binding, err := insertBinding(ctx, tx, organizationID, memberID, factor)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type) VALUES($4,$1,$2,$3,'phone')", keyOf[Member](memberID), keyOf[Organization](organizationID), factorID, bindingID); err != nil {
-			return storageError(err)
-		}
-		receipt, err = readEnrollment(tx.QueryRow(ctx, "INSERT INTO organization_enrollments(organization_id,member_id,binding_id,authentication_factor_id,request_hash,created_at,idempotency_key,request_hash_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING "+enrollmentColumns, ParseKey[Organization](organizationID), ParseKey[Member](memberID), bindingID, factorID, fingerprint[:], created, input.IdempotencyKey, currentRequestHash))
+		receipt, err = readEnrollment(tx.QueryRow(ctx, "INSERT INTO organization_enrollments(organization_id,member_id,binding_id,authentication_factor_id,request_hash,created_at,idempotency_key,request_hash_version) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING "+enrollmentColumns, organizationID, memberID, ParseKey[Binding](binding.ID), factorID, fingerprint[:], org.CreatedAt, input.IdempotencyKey, currentRequestHash))
 		if err != nil {
 			return err
 		}
-		return managementEvent(ctx, tx, principal, organizationID, memberID, "organization.enroll", map[string]bool{"enrolled": true}, nil)
+		return managementEvent(ctx, tx, principal, org.ID, member.ID, "organization.enroll", map[string]bool{"enrolled": true}, nil)
 	})
 	return receipt, err
 }

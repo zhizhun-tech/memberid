@@ -111,21 +111,15 @@ func insertMemberPassword(ctx context.Context, tx pgx.Tx, principal Principal, o
 }
 
 func insertLoginBinding(ctx context.Context, tx pgx.Tx, organizationID, memberID, username string) (string, error) {
-	factorID, err := NewID(FactorKind)
+	org := ParseKey[Organization](organizationID)
+	factor, err := insertFactor(ctx, tx, "password", &org, nil, username)
 	if err != nil {
-		return "", err
-	}
-	if _, err = tx.Exec(ctx, "INSERT INTO authentication_factors(id,type,organization_id,subject) VALUES($1,'password',$2,$3)", keyOf[Factor](factorID), keyOf[Organization](organizationID), username); err != nil {
 		return "", loginNameError(err)
 	}
-	bindingID, err := newResourceKey[Binding]()
-	if err != nil {
+	if _, err := insertBinding(ctx, tx, org, ParseKey[Member](memberID), factor); err != nil {
 		return "", err
 	}
-	if _, err = tx.Exec(ctx, "INSERT INTO member_auth_factor_bindings(id,organization_id,member_id,authentication_factor_id,factor_type) VALUES($4,$1,$2,$3,'password')", keyOf[Organization](organizationID), keyOf[Member](memberID), keyOf[Factor](factorID), bindingID); err != nil {
-		return "", storageError(err)
-	}
-	return factorID, nil
+	return factor.ID, nil
 }
 
 func rotateMemberPassword(ctx context.Context, tx pgx.Tx, organizationID, memberID, username string, hash passwordHash) error {

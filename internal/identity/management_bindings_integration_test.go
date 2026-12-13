@@ -69,3 +69,28 @@ func TestManagementBindingDetailsStayScoped(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestManagementBindingReplayPreservesIdentityAndAudit(t *testing.T) {
+	ctx, store := t.Context(), testStore(t)
+	admin, login := administratorMember(t, store, store.SystemOrganizationID(), 1)
+	principal := administratorActor(t, store, admin, login).Principal()
+	service := NewManagementService(store, nil, nil, time.Hour)
+	org, member := organizationAndMember(t, store)
+	factor, err := store.EnsureFactor(ctx, "phone", "", "+12025550164")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := service.BindFactor(ctx, principal, org.ID, member.ID, factor.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := service.BindFactor(ctx, principal, org.ID, member.ID, factor.ID)
+	if err != nil || first.ID == "" || first.ID != again.ID {
+		t.Fatal("binding changed on replay", err)
+	}
+	var count int
+	err = store.pool.QueryRow(ctx, "SELECT count(*) FROM management_events WHERE action='binding.create' AND member_id=$1", member.ID).Scan(&count)
+	if err != nil || count != 1 {
+		t.Fatal("expected a single creation event", count, err)
+	}
+}

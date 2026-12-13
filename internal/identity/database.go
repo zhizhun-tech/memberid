@@ -76,7 +76,7 @@ func initialize(ctx context.Context, databaseURL string, savePassword func(strin
 		if err := transaction.QueryRow(ctx, "SELECT version FROM memberid_schema").Scan(&installedVersion); err != nil {
 			return err
 		}
-		org, err := NewID(OrganizationKind)
+		system, err := insertOrganization(ctx, transaction, "System organization")
 		if err != nil {
 			return err
 		}
@@ -84,9 +84,7 @@ func initialize(ctx context.Context, databaseURL string, savePassword func(strin
 		if err != nil {
 			return err
 		}
-		if _, err := transaction.Exec(ctx, "INSERT INTO organizations(id,name) VALUES($1,'System organization')", keyOf[Organization](org)); err != nil {
-			return err
-		}
+		org := system.ID
 		if err := reserveInstallationIdentities(ctx, transaction, keyOf[Organization](org), keyOf[Member](member)); err != nil {
 			return err
 		}

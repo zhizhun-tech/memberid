@@ -171,25 +171,25 @@ func (service *ManagementService) Manage(ctx context.Context, principal Principa
 		}
 		switch action {
 		case "organization.create":
-			if change.Name == nil || !validText(*change.Name, 128) {
+			if change.Name == nil {
 				return ErrInvalid
 			}
-			organizationID, err = NewID(OrganizationKind)
-			if err != nil {
-				return err
+			created, createErr := insertOrganization(ctx, tx, *change.Name)
+			if createErr != nil {
+				return createErr
 			}
-			result, err = readOrganization(tx.QueryRow(ctx, "INSERT INTO organizations(id,name) VALUES($1,$2) RETURNING "+organizationColumns, ParseKey[Organization](organizationID), *change.Name))
+			organizationID, result = created.ID, created
 		case "organization.update":
 			result, err = service.store.updateOrganization(ctx, tx, organizationID, change.organizationChange())
 		case "member.create":
-			if !ValidID(organizationID, OrganizationKind) || change.DisplayName == nil || !validText(*change.DisplayName, 128) {
+			if change.DisplayName == nil {
 				return ErrInvalid
 			}
-			memberID, err = NewID(MemberKind)
-			if err != nil {
-				return err
+			created, createErr := insertMember(ctx, tx, ParseKey[Organization](organizationID), *change.DisplayName)
+			if createErr != nil {
+				return createErr
 			}
-			result, err = readMember(tx.QueryRow(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES($1,$2,$3) RETURNING "+memberColumns, ParseKey[Member](memberID), ParseKey[Organization](organizationID), *change.DisplayName))
+			memberID, result = created.ID, created
 		case "member.update":
 			result, err = updateMember(ctx, tx, organizationID, memberID, MemberChange{DisplayName: change.DisplayName, ManualBlocked: change.ManualBlocked})
 		default:

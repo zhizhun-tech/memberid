@@ -26,10 +26,11 @@ func TestGrantOperatorCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	subject, err := identity.NewID(identity.FactorKind)
+	factor, err := store.EnsureFactor(t.Context(), "phone", "", "+12025550107")
 	if err != nil {
 		t.Fatal(err)
 	}
+	subject := factor.ID
 	const id = "00000000-0000-4000-8000-000000000001"
 	const session = "00000000-0000-4000-8000-000000000002"
 	now := time.Now().UTC()

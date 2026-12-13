@@ -206,7 +206,7 @@ func TestBindingReplayAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	repeated, err := store.BindFactor(t.Context(), OperatorPrincipal(), organization.ID, member.ID, factor.ID)
-	if err != nil || !repeated.CreatedAt.Equal(first.CreatedAt) {
+	if err != nil || repeated.ID != first.ID || !repeated.CreatedAt.Equal(first.CreatedAt) {
 		t.Fatalf("binding replay changed the relationship: %+v, %v", repeated, err)
 	}
 	if err := store.RevokeBinding(t.Context(), OperatorPrincipal(), organization.ID, member.ID, factor.ID); err != nil {
