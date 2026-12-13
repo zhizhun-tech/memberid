@@ -35,9 +35,27 @@ A password username is unique within its organization. A phone factor identifies
 
 MemberID allocates UUIDv7 for new bindings. Existing binding IDs remain valid. A binding explicitly joins a factor to a Member in an organization. Database constraints enforce matching organization ownership and factor type. A Member can bind one phone factor, one DingTalk factor, and one Feishu factor per configured Feishu application. A factor can bind to at most one Member per organization. A phone factor can explicitly bind to different Members in different organizations. An external factor is restricted to its provider’s organization. Keys are local to an application even when two applications represent the same upstream tenant.
 
-Revocation retains the relationship and its uniqueness constraints. Repeating an active binding is idempotent; a revoked slot cannot be silently replaced or reactivated. Factor management that changes these relationships requires a separately authorized operation and fresh verification when authentication is involved.
+Revocation retains the relationship and its uniqueness constraints. Repeating an active binding is idempotent. A revoked slot cannot be silently replaced or reactivated. Factor management that changes these relationships requires a separately authorized operation and fresh verification when authentication is involved.
 
 MemberID supports phone, [DingTalk](dingtalk.md), and [Feishu](feishu.md) authentication. DingTalk admission requires current verified corporation membership and may create an independent Member without SMS in ordinary organizations. In the system organization, admission additionally requires an existing explicit binding or the operator's one-use approval for an existing Member. Provisioning a record or calling a storage operation is not a successful login.
+
+## Relationship keys
+
+Give a relationship its own ID when callers or other records must name that particular instance, or when the same participants can have several independent instances. Keep any business uniqueness constraint as well. Otherwise use the smallest stable set of participant keys. An audit event can record who changed a relationship and when without giving the current row a separate ID.
+
+| Relationship | Key and uniqueness | Revocation and reuse |
+| --- | --- | --- |
+| Member and factor binding | Binding ID. One Member per organization and factor, subject to the Member limits above. Grants and enrollment receipts reference the binding. | An active retry returns the same ID. Revocation retains it. Deleting a provider retires its bindings. A replacement provider gets new bindings. |
+| API delegation | Delegation ID per proposal. The same consumer, client and API pair may have multiple proposals. Tokens and audit events identify the proposal. | Approval advances its revision. Withdrawal is final. A new proposal gets a new ID and its own approvals. |
+| Management application identity | Identity ID for token and actor references, unique by organization and OIDC client. | Removing and restoring assignments preserves the identity. A change advances the revision so old tokens stay invalid. |
+| Member administrator assignment | Member ID. A composite foreign key verifies that the assignment belongs to the Member’s organization. | Removal deletes the assignment. Reassignment uses the same Member key and records a new event. |
+| SAML sharing approval and OIDC or SAML application enablement | Application and organization in each respective table. Approval and enablement are independent decisions. | Removing and recreating an enablement uses the same pair and a fresh activation ID. OIDC policy can also invalidate an activation in place. |
+| API access decision | API resource, client, organization and authority. One current decision per tuple. | Withdrawal and reapproval update the same row with a fresh decision revision. |
+| Persistent SAML NameID | Service provider and Member. The protocol value is also unique within that service provider. | Preserve the mapping and reserve its value permanently, including across disablement and re-enablement. |
+
+Use the [UUID allocation policy](../AGENTS.md#uuid-allocation) for new independent IDs. An activation or revision identifies a state of a relationship. An idempotency key identifies an operation. A credential authenticates its holder and can rotate independently.
+
+Two storage details matter for future migrations. Historical binding UUIDs can predate UUIDv7. Replacing them would break receipts, grants and external references. Keep them stable. Delegation approvals currently store organization IDs in an array, and grant withdrawal reads the delegation ID from JSON. Unlike the binding references, these lack individual foreign keys. Normalizing them would require backfilling and validating each approval and grant, preserving issued token evidence, and changing withdrawal and issuance together. Those references can use the existing delegation ID.
 
 ## Eligibility evidence
 
