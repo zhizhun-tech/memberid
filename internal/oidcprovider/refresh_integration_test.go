@@ -182,10 +182,12 @@ func TestRefreshSurvivesBrowserExpiryAndPreservesDeadline(t *testing.T) {
 	f.service.now = func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
 	f.service.browserSSOLifetime = 24 * time.Hour
 	tokens := f.refreshTokens()
+	var grantID string
 	var originalAuth, originalAbsolute, browserExpiry, grantExpiry time.Time
 	if err := f.store.Database().QueryRow(t.Context(), `SELECT (g.data->>'authTime')::timestamptz,
-		g.absolute_expires_at,s.expires_at,g.expires_at FROM oidc_grants g
-		JOIN authentication_sessions s ON s.id=g.session_id`).Scan(&originalAuth, &originalAbsolute, &browserExpiry, &grantExpiry); err != nil {
+		g.absolute_expires_at,s.expires_at,g.expires_at,g.id FROM oidc_grants g
+		JOIN authentication_requests q ON q.id=g.id AND q.consumed_at IS NOT NULL
+		JOIN authentication_sessions s ON s.id=g.session_id`).Scan(&originalAuth, &originalAbsolute, &browserExpiry, &grantExpiry, &grantID); err != nil {
 		t.Fatal(err)
 	}
 	const grantWindow = 7 * 24 * time.Hour
@@ -199,10 +201,14 @@ func TestRefreshSurvivesBrowserExpiryAndPreservesDeadline(t *testing.T) {
 	if err := f.service.Cleanup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	var retained bool
+	if err := f.store.Database().QueryRow(t.Context(), "SELECT EXISTS(SELECT FROM authentication_requests WHERE id=$1)", grantID).Scan(&retained); err != nil || retained {
+		t.Fatal("expired authorization request still present", err)
+	}
 	response := f.refresh(exampleClientID, tokens["refresh_token"].(string), "")
 	f.status(response, 200)
 	var afterAuth, afterAbsolute, afterIdle time.Time
-	if err := f.store.Database().QueryRow(t.Context(), "SELECT (data->>'authTime')::timestamptz,absolute_expires_at,expires_at FROM oidc_grants").Scan(&afterAuth, &afterAbsolute, &afterIdle); err != nil {
+	if err := f.store.Database().QueryRow(t.Context(), "SELECT (data->>'authTime')::timestamptz,absolute_expires_at,expires_at FROM oidc_grants WHERE id=$1", grantID).Scan(&afterAuth, &afterAbsolute, &afterIdle); err != nil {
 		t.Fatal(err)
 	}
 	if !afterAuth.Equal(originalAuth) || !afterAbsolute.Equal(originalAbsolute) || !afterIdle.Equal(f.service.now().Add(grantWindow)) {

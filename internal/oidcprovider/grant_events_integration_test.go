@@ -143,6 +143,10 @@ func TestCodeExpiryBetweenLookupAndConsumptionIsNotReuse(t *testing.T) {
 	if err == nil {
 		t.Fatal("expired code consumed")
 	}
+	var issued bool
+	if err := f.store.Database().QueryRow(t.Context(), "SELECT EXISTS(SELECT FROM oidc_grants)").Scan(&issued); err != nil || issued {
+		t.Fatal("unredeemed request produced a grant", err)
+	}
 	recorder.Close(time.Second)
 	events := authenticationEvents(t, f)
 	if len(events) != 1 || events[0].Type != "oidc.grant.issue" || events[0].Outcome != "rejected" || events[0].GrantID != "" {
@@ -236,9 +240,14 @@ func TestCredentialReuseEvents(t *testing.T) {
 }
 
 func TestConcurrentCodeEventsRevokeOnlyOnce(t *testing.T) {
-	f := newFixture(t)
+	f := newConfiguredFixture(t, true)
+	other := f.refreshTokens()
 	page, verifier := f.loginPage(exampleClientID, "openid")
-	code := f.complete(f.verifyPhone(page), f.member.ID)
+	code := f.complete(page, f.member.ID)
+	request, err := f.service.storage.AuthRequestByCode(t.Context(), code)
+	if err != nil {
+		t.Fatal(err)
+	}
 	recorder := enableAuthenticationEvents(t, f)
 	results := make(chan reply, 8)
 	for range 8 {
@@ -254,7 +263,12 @@ func TestConcurrentCodeEventsRevokeOnlyOnce(t *testing.T) {
 	counts := map[string]int{}
 	for _, event := range authenticationEvents(t, f) {
 		counts[event.Type]++
+		if event.GrantID != request.GetID() {
+			t.Fatal("issuance or replay referred to a different grant", event.Type)
+		}
 	}
+	// A second grant for the same client, Member and browser remains usable.
+	f.status(f.refresh(exampleClientID, other["refresh_token"].(string), ""), 200)
 	if successes != 1 || counts["oidc.grant.issue"] != 1 || counts["oidc.authorizationCode.reuse"] != 7 || counts["grant.revoke"] != 1 {
 		t.Fatal(successes, counts)
 	}
