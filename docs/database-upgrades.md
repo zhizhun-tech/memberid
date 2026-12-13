@@ -103,10 +103,12 @@ The following runtime keys also use PostgreSQL `uuid` in schema 52. Their existi
 | Primary key | Referencing columns |
 | --- | --- |
 | `authentication_sessions.id` | `oidc_grants.session_id`, `account_link_requests.session_id`, `oidc_logout_sessions.session_id` |
-| `oidc_grants.id` | `oidc_access_tokens.grant_id`, `oidc_refresh_tokens.grant_id`, `console_sessions.grant_id` |
+| `oidc_grants.id` | `authentication_requests.grant_id`, `oidc_access_tokens.grant_id`, `oidc_refresh_tokens.grant_id`, `console_sessions.grant_id` |
 | `authentication_requests.id`, `account_link_requests.id`, `oidc_access_tokens.id`, `oidc_refresh_tokens.id` | No incoming foreign keys |
 
 Both planning and the locked upgrade check all six primary keys before backup. Malformed or noncanonical spellings block conversion because normalizing an opaque identifier can change its meaning. Existing foreign keys constrain the references. The conversion preserves each value independently, including grants whose request no longer exists. The composite browser login handle, upstream SAML request ID, phone challenge, credential hashes and historical event fields retain their own formats.
+
+Schema 52 adds a nullable, unique `authentication_requests.grant_id`. Older OIDC exchanges used the request ID as the grant ID. The upgrade links a consumed code to a surviving grant only when their IDs and clients match. It leaves unmatched requests unlinked and preserves existing grant IDs, token documents, console references and audit history. New exchanges allocate [independent grant IDs](identity-model.md#oidc-authorization-request-and-grant-ids).
 
 Stored UUID columns project the identity references used by active grants, authentication sessions and account link requests from their protocol documents. PostgreSQL builds these columns during the upgrade and maintains them on later writes. Member and organization pairs must agree, and a binding must refer to the same Member and factor. Factor-only grants can omit the Member and binding. Session ownership remains independent of the factor used to authenticate. Pending authorization requests already have relational client or SAML registration keys. Historical events remain unchanged.
 

@@ -62,7 +62,7 @@ func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, orga
 	mac := hmac.New(sha256.New, []byte(service.configuration.Secrets.ProtocolKey))
 	fmt.Fprintf(mac, "memberid/direct-login\x00%s\x00%s\x00%s\x00%s", service.configuration.Issuer, browser, organizationID, id)
 	request := &authorizationRequest{
-		grant:       grant{ID: id},
+		ID:          id,
 		Interaction: browserauth.Interaction{BrowserHash: config.SecretHash(browser), CSRF: base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), ProviderOrganizationID: organizationID},
 	}
 	if r.Method == http.MethodPost && !validLoginSubmission(r, service.configuration.Issuer, request.CSRF) {

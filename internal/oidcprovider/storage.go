@@ -75,7 +75,7 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 	if err != nil {
 		return nil, err
 	}
-	request := &authorizationRequest{ClientRevision: registered.revision, grant: grant{InteractionID: newID(), ID: newID(), ClientID: input.ClientID, ClientName: registered.displayName, Scopes: grantScopes(input.Scopes), Audience: audiences}, Input: *input, HintSubject: hintSubject, Interaction: browserauth.Interaction{BrowserHash: config.SecretHash(browser), CSRF: config.RandomSecret()}}
+	request := &authorizationRequest{ID: newID(), ClientRevision: registered.revision, grant: grant{InteractionID: newID(), ClientID: input.ClientID, ClientName: registered.displayName, Scopes: grantScopes(input.Scopes), Audience: audiences}, Input: *input, HintSubject: hintSubject, Interaction: browserauth.Interaction{BrowserHash: config.SecretHash(browser), CSRF: config.RandomSecret()}}
 	request.Input.IDTokenHint = "" // The OP already validated the hint and supplied its subject.
 	request.ExplicitResources = explicit
 	request.APIAccess = access
@@ -321,6 +321,7 @@ func (s *storage) CreateAccessToken(ctx context.Context, input op.TokenRequest) 
 	return access, expiry, err
 }
 func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRequest, withRefresh bool) (access string, refresh string, expiry time.Time, resultErr error) {
+	var accessGrant grant
 	event := grantEvent(ctx, &request.grant)
 	event.Type, event.GrantID = "oidc.grant.issue", ""
 	// The protocol library authenticates and matches this client before issuance.
@@ -334,7 +335,7 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 			return
 		}
 		if resultErr == nil {
-			event.GrantID = request.ID
+			event.GrantID = accessGrant.ID
 		}
 		s.service.events.Offer(operationResult(event, resultErr, commitReady))
 	}()
@@ -352,7 +353,6 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		refreshSecret = config.RandomSecret()
 	}
 	observation, observationErr := s.observeDirectory(ctx, &request.grant)
-	var accessGrant grant
 	err := pgx.BeginFunc(ctx, s.service.store.Database(), func(tx pgx.Tx) error {
 		registered, err := s.issuanceClient(ctx, tx, request.ClientID)
 		if err != nil {
@@ -370,14 +370,18 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 			return grantEligibilityError(err)
 		}
 		expiry = minimum(expiry, sessionExpiry)
-		consumed, err := tx.Exec(ctx, "UPDATE authentication_requests SET consumed_at=$2 WHERE id=$1 AND consumed_at IS NULL AND code_hash IS NOT NULL AND expires_at>$2", identity.ParseRuntimeUUID(request.ID), now)
+		grantID := newID()
+		consumed, err := tx.Exec(ctx, `UPDATE authentication_requests SET consumed_at=$2,grant_id=$3
+			WHERE id=$1 AND consumed_at IS NULL AND code_hash IS NOT NULL AND expires_at>$2`,
+			identity.ParseRuntimeUUID(request.ID), now, identity.ParseRuntimeUUID(grantID))
 		if err != nil {
 			return err
 		}
 		if consumed.RowsAffected() != 1 {
 			// Expiry or disappearance between lookup and consumption is not reuse.
 			var consumedAt *time.Time
-			if err := tx.QueryRow(ctx, "SELECT consumed_at FROM authentication_requests WHERE id=$1", identity.ParseRuntimeUUID(request.ID)).Scan(&consumedAt); err != nil {
+			var issuedID *string
+			if err := tx.QueryRow(ctx, "SELECT consumed_at,grant_id FROM authentication_requests WHERE id=$1", identity.ParseRuntimeUUID(request.ID)).Scan(&consumedAt, &issuedID); err != nil {
 				return grantEligibilityError(err)
 			}
 			if consumedAt == nil {
@@ -387,7 +391,15 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 			reuse = grantEvent(ctx, &request.grant)
 			reuse.EventID, reuse.Type, reuse.Outcome = authevent.NewID(), "oidc.authorizationCode.reuse", "detected"
 			reuse.Actor, reuse.OccurredAt = event.Actor, s.service.now().UTC()
-			changed, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=$2 WHERE id=$1 AND revoked_at IS NULL", identity.ParseRuntimeUUID(request.ID), now)
+			// Grant cleanup can leave a consumed code with no target.
+			if issuedID == nil {
+				reuse.GrantID = ""
+				return nil
+			}
+			reuse.GrantID = *issuedID
+			changed, err := tx.Exec(ctx, `UPDATE oidc_grants SET revoked_at=$2
+				WHERE id=$1 AND revoked_at IS NULL AND client_id=$3 AND session_id=$4`,
+				identity.ParseRuntimeUUID(*issuedID), now, identity.ParseKey[identity.OIDCApplication](request.ClientID), identity.ParseRuntimeUUID(sessionID))
 			revoked, commitReady = changed.RowsAffected() == 1, err == nil
 			return err
 		}
@@ -411,18 +423,20 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 				return err
 			}
 		}
-		data, err := json.Marshal(&request.grant)
+		issued := request.grant
+		issued.ID = grantID
+		data, err := json.Marshal(&issued)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES($1,$2,$3,$4,$5,$6)", identity.ParseRuntimeUUID(request.ID), identity.ParseKey[identity.OIDCApplication](request.ClientID), identity.ParseRuntimeUUID(request.SessionID), data, minimum(now.Add(s.service.grantIdleLifetime), request.AbsoluteExpiry), request.AbsoluteExpiry); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES($1,$2,$3,$4,$5,$6)", identity.ParseRuntimeUUID(issued.ID), identity.ParseKey[identity.OIDCApplication](issued.ClientID), identity.ParseRuntimeUUID(issued.SessionID), data, minimum(now.Add(s.service.grantIdleLifetime), request.AbsoluteExpiry), request.AbsoluteExpiry); err != nil {
 			return err
 		}
 		var requested []string
 		if request.ExplicitResources && (len(request.APIAccess) > 0 || slices.Contains(request.Audience, s.service.configuration.Issuer+identity.UserInfoPath)) {
 			requested, _ = ctx.Value(originalScopesKey{}).([]string)
 		}
-		accessGrant, err = registered.accessForResource(s.service.configuration.Issuer, request.grant, requestedResources(ctx), requested)
+		accessGrant, err = registered.accessForResource(s.service.configuration.Issuer, issued, requestedResources(ctx), requested)
 		if err != nil {
 			return err
 		}

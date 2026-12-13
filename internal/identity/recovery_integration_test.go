@@ -107,7 +107,7 @@ func checkRecoveredState(t *testing.T, conn *pgx.Conn, cleaned bool) string {
 		(SELECT count(*) FROM authentication_requests WHERE consumed_at IS NULL)],
 		(SELECT count(*) FROM authentication_requests WHERE id='00000000-0000-4000-8000-000000000002' AND consumed_at='2000-01-01 UTC'),
 		jsonb_build_array(to_jsonb(m),to_jsonb(b),to_jsonb(f),to_jsonb(e),
-			(SELECT jsonb_agg(to_jsonb(r)-'consumed_at' ORDER BY r.id) FROM authentication_requests r))::text
+			(SELECT jsonb_agg(to_jsonb(r)-'consumed_at'-'grant_id' ORDER BY r.id) FROM authentication_requests r))::text
 		FROM members m JOIN member_auth_factor_bindings b ON b.member_id=m.id
 		JOIN authentication_factors f ON f.id=b.authentication_factor_id
 		JOIN management_events e ON e.member_id=m.id WHERE m.display_name='Recovery fixture'`
@@ -221,6 +221,11 @@ func TestSchema51UpgradeStartsWithoutLogoutAssociations(t *testing.T) {
 	if _, err := source.Exec(ctx, recoveryFixture); err != nil {
 		t.Fatal(err)
 	}
+	// Schema 51 used the same ID for the consumed request and its grant.
+	if _, err := source.Exec(ctx, `INSERT INTO authentication_requests(id,client_id,data,code_hash,expires_at,consumed_at)
+		SELECT id,client_id,'{}','redeemed-code-hash',now()+interval '1 minute',now() FROM oidc_grants`); err != nil {
+		t.Fatal(err)
+	}
 	before := checkRecoveredState(t, source, false)
 	closeUpgradeFixture(t, source)
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
@@ -234,7 +239,8 @@ func TestSchema51UpgradeStartsWithoutLogoutAssociations(t *testing.T) {
  JOIN oidc_refresh_tokens r ON r.grant_id=g.id
  JOIN console_sessions c ON c.grant_id=g.id
  JOIN account_link_requests l ON l.session_id=s.id
- JOIN authentication_requests q ON q.id='00000000-0000-4000-8000-000000000003'::uuid
+ JOIN authentication_requests q ON q.id='00000000-0000-4000-8000-000000000003'::uuid AND q.grant_id IS NULL
+ JOIN authentication_requests redeemed ON redeemed.id=g.id AND redeemed.grant_id=g.id
  WHERE s.id='00000000-0000-4000-8000-000000000004'::uuid
  AND g.id='00000000-0000-4000-8000-000000000005'::uuid
  AND r.id='00000000-0000-4000-8000-000000000006'::uuid
