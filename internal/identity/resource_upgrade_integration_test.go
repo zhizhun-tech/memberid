@@ -122,6 +122,30 @@ func TestSchema51UpgradePreservesApplicationWithdrawals(t *testing.T) {
 	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM application_withdrawals").Scan(&count); err != nil || count != 2 {
 		t.Fatal("unexpected withdrawal count", count, err)
 	}
+	owner := store.SystemOrganizationID()
+	registration, err := store.OIDCClient(ctx, client)
+	if err != nil || registration.Client.ID != client || registration.Client.OrganizationID != owner || !registration.Published {
+		t.Fatal("lost OIDC registration identity or scope", err)
+	}
+	provider, err := store.SAMLServiceProviderByEntityID(ctx, "urn:example:sp")
+	if err != nil || provider.ID != sp || provider.OrganizationID != owner || provider.EntityID != "urn:example:sp" {
+		t.Fatal("lost SAML registration identity", err)
+	}
+	isCheckViolation := func(err error) bool {
+		var pg *pgconn.PgError
+		return errors.As(err, &pg) && pg.Code == "23514"
+	}
+	for _, query := range []string{
+		"UPDATE oidc_clients SET login_organization_id=NULL WHERE client_id=$1",
+		"UPDATE oidc_clients SET registration=registration || '{\"client_id\":\"duplicate\"}' WHERE client_id=$1",
+	} {
+		if _, err := store.pool.Exec(ctx, query, ParseKey[OIDCApplication](client)); !isCheckViolation(err) {
+			t.Fatal("registration invariant", err)
+		}
+	}
+	if _, err := store.pool.Exec(ctx, `UPDATE saml_service_providers SET data=data || '{"organizationId":"duplicate"}' WHERE id=$1`, ParseKey[SAMLServiceProvider](sp)); !isCheckViolation(err) {
+		t.Fatal("SAML registration invariant", err)
+	}
 	service := NewManagementService(store, nil, nil, 0)
 	for i, tc := range []struct{ org, oidc, saml string }{
 		{consumer, "withdrawn", "withdrawn"},

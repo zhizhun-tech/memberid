@@ -175,7 +175,9 @@ func seedOIDCClient(t *testing.T, store *identity.Store, client config.Client, s
 		}
 		client.OrganizationID = ownerID
 	}
-	if _, err := store.Database().Exec(t.Context(), "INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id) VALUES(resource_uuid($1,'app'),$1,true,$2,1,$3,resource_uuid($4,'org'))", client.ID, system, client, ownerID); err != nil {
+	if _, err := store.Database().Exec(t.Context(), `INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id,login_organization_id)
+ VALUES(resource_uuid($1,'app'),$1,true,$2,1,$3::jsonb-'client_id'-'organizationId',resource_uuid($4,'org'),$5)`,
+		client.ID, system, client, ownerID, identity.OptionalKey[identity.Organization](client.OrganizationID)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -211,7 +213,8 @@ func (f *fixture) updateClient(id string, change func(*config.Client)) {
 		f.t.Fatal(err)
 	}
 	change(&registration.Client)
-	if _, err := f.store.Database().Exec(f.t.Context(), "UPDATE oidc_clients SET registration=$2 WHERE client_id=resource_uuid($1,'app')", id, registration.Client); err != nil {
+	if _, err := f.store.Database().Exec(f.t.Context(), `UPDATE oidc_clients SET registration=$2::jsonb-'client_id'-'organizationId',
+ login_organization_id=$3 WHERE client_id=resource_uuid($1,'app')`, id, registration.Client, identity.OptionalKey[identity.Organization](registration.Client.OrganizationID)); err != nil {
 		f.t.Fatal(err)
 	}
 }

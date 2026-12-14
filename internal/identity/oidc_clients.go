@@ -87,11 +87,13 @@ func (registration OIDCClientRegistration) Application() OIDCApplication {
 
 const oidcClientInsertColumns = "display_name,enabled,system,revision,registration,owner_organization_id"
 
-const oidcClientColumns = "display_name,enabled,system,revision,registration,owner_organization_id,published"
+const oidcClientColumns = oidcClientInsertColumns + ",published,client_id,login_organization_id"
 
 func scanOIDCClient(row pgx.Row) (OIDCClientRegistration, error) {
 	var registration OIDCClientRegistration
-	err := row.Scan(&registration.DisplayName, &registration.Enabled, &registration.System, &registration.Revision, &registration.Client, ScanKey[Organization](&registration.OwnerOrganizationID), &registration.Published)
+	err := row.Scan(&registration.DisplayName, &registration.Enabled, &registration.System, &registration.Revision,
+		&registration.Client, ScanKey[Organization](&registration.OwnerOrganizationID), &registration.Published,
+		ScanKey[OIDCApplication](&registration.Client.ID), ScanOptionalKey[Organization](&registration.Client.OrganizationID))
 	return registration, storageError(err)
 }
 
@@ -139,8 +141,10 @@ func (store *Store) OIDCClientCapabilities(ctx context.Context) (OIDCClientCapab
 }
 
 func insertOIDCClient(ctx context.Context, tx pgx.Tx, id ApplicationID, registration OIDCClientRegistration) error {
-	_, err := tx.Exec(ctx, "INSERT INTO oidc_clients(client_id,"+oidcClientInsertColumns+") VALUES($1,$2,$3,$4,$5,$6,$7)",
-		id, registration.DisplayName, registration.Enabled, registration.System, registration.Revision, registration.Client, keyOf[Organization](registration.OwnerOrganizationID))
+	_, err := tx.Exec(ctx, `INSERT INTO oidc_clients(client_id,`+oidcClientInsertColumns+`,login_organization_id)
+ VALUES($1,$2,$3,$4,$5,$6::jsonb-'client_id'-'organizationId',$7,$8)`,
+		id, registration.DisplayName, registration.Enabled, registration.System, registration.Revision, registration.Client,
+		keyOf[Organization](registration.OwnerOrganizationID), OptionalKey[Organization](registration.Client.OrganizationID))
 	return storageError(err)
 }
 
@@ -446,8 +450,10 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 			}
 		}
 		registration.Revision++
-		if _, err := tx.Exec(ctx, "UPDATE oidc_clients SET display_name=$2,enabled=$3,revision=$4,registration=$5,published=$6 WHERE client_id=$1",
-			keyOf[OIDCApplication](id), registration.DisplayName, registration.Enabled, registration.Revision, registration.Client, registration.Published); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE oidc_clients SET display_name=$2,enabled=$3,revision=$4,
+ registration=$5::jsonb-'client_id'-'organizationId',published=$6,login_organization_id=$7 WHERE client_id=$1`,
+			keyOf[OIDCApplication](id), registration.DisplayName, registration.Enabled, registration.Revision, registration.Client,
+			registration.Published, OptionalKey[Organization](registration.Client.OrganizationID)); err != nil {
 			return storageError(err)
 		}
 		if _, err := tx.Exec(ctx, `UPDATE oidc_grants g SET revoked_at=now() WHERE client_id=$1 AND revoked_at IS NULL
