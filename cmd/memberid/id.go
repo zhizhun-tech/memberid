@@ -33,8 +33,13 @@ func convertID(args []string, stdout io.Writer) error {
 }
 
 func idMigrationPlan(ctx context.Context, databaseURL string, args []string, stdout io.Writer) error {
-	if len(args) != 0 && (args[0] == "create" || args[0] == "verify" || args[0] == "reconcile") {
-		return idManifest(ctx, databaseURL, args[0], args[1:], stdout)
+	if len(args) != 0 {
+		switch args[0] {
+		case "create", "verify", "reconcile":
+			return idManifest(ctx, databaseURL, args[0], args[1:], stdout)
+		case "export", "verify-export", "stage-config", "verify-config":
+			return idHandoff(ctx, databaseURL, args[0], args[1:], stdout)
+		}
 	}
 	var directory string
 	var extended bool

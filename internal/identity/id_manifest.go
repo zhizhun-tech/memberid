@@ -56,21 +56,9 @@ var errStaleManifest = errors.New("ID manifest does not match the source invento
 // PlanIDReassignment always inspects the frozen source, independently of the
 // current service schema. Only create and reconcile can allocate new IDs.
 func PlanIDReassignment(ctx context.Context, databaseURL string, installation IDManifestInstallation, action string, previous []byte) ([]byte, *IDManifestChanges, error) {
-	c, err := maintenanceConnection(ctx, databaseURL)
-	if err != nil {
-		return nil, nil, err
-	}
-	defer c.Close(context.Background())
 	var data []byte
 	var changes *IDManifestChanges
-	err = pgx.BeginTxFunc(ctx, c, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		var locked bool
-		if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock_shared($1,$2)", databaseMaintenanceNamespace, databaseMaintenanceLock).Scan(&locked); err != nil {
-			return err
-		}
-		if !locked {
-			return ErrDatabaseBusy
-		}
+	err := idManifestSnapshot(ctx, databaseURL, func(tx pgx.Tx) error {
 		manifest, delta, err := matchIDManifest(ctx, tx, installation, action, previous)
 		changes = delta
 		if err != nil {
@@ -87,6 +75,24 @@ func PlanIDReassignment(ctx context.Context, databaseURL string, installation ID
 		return nil, changes, err
 	}
 	return data, changes, nil
+}
+
+func idManifestSnapshot(ctx context.Context, databaseURL string, inspect func(pgx.Tx) error) error {
+	c, err := maintenanceConnection(ctx, databaseURL)
+	if err != nil {
+		return err
+	}
+	defer c.Close(context.Background())
+	return pgx.BeginTxFunc(ctx, c, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		var locked bool
+		if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock_shared($1,$2)", databaseMaintenanceNamespace, databaseMaintenanceLock).Scan(&locked); err != nil {
+			return err
+		}
+		if !locked {
+			return ErrDatabaseBusy
+		}
+		return inspect(tx)
+	})
 }
 
 // Run verify again inside the maintenance transaction before using any
@@ -127,6 +133,9 @@ func matchIDManifest(ctx context.Context, tx pgx.Tx, installation IDManifestInst
 	var inventory IDMigrationPlan
 	if err := inventory.readInventory(ctx, tx, installation.Console, manifestInventory); err != nil {
 		return nil, nil, err
+	}
+	if inventory.Blockers["consoleClientMismatch"] != 0 {
+		return nil, nil, ErrConsoleRegistrationMismatch
 	}
 	if len(inventory.Blockers) != 0 {
 		return nil, nil, errors.New("resolve blockers in the extended ID migration inventory before planning")
