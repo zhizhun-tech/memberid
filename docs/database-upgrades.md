@@ -98,6 +98,13 @@ Each applied migration records its source and target versions and SQL checksum t
 
 Run `database upgrade-plan` before downtime. It checks stored identifiers, including retired application reservations, and reports the table, column and count of incompatible values without printing IDs. For sources 26–31, also run `database application-id-plan` to validate the inventory including file-based clients. Legacy strings that cannot round-trip through the resource UUIDv7 codec block the upgrade. Preserve the source installation and investigate incompatible records before proceeding. Do not delete reservations or rewrite subjects to pass this check. The built-in system and root placeholders still follow the schema 38 cutover below.
 
+Schema 52 reserves hyphenated UUIDs in the organization login namespace. For schemas 30–51, both the plan and the locked upgrade refuse conflicting slugs before backup. On the source installation, identify affected organizations with the read-only query below. Have a platform administrator rename each slug, update bookmarks and saved username suffixes, and rerun the plan. The upgrade never renames a slug automatically.
+
+```sql
+SELECT organization_id FROM organization_login_slugs
+WHERE slug ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+```
+
 The following runtime keys also use PostgreSQL `uuid` in schema 52. Their existing lowercase, hyphenated UUIDs are preserved byte for byte in protocol messages and documents. New handles continue to use UUIDv4 under the [allocation policy](../AGENTS.md#uuid-allocation).
 
 | Primary key | Referencing columns |

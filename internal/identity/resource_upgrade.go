@@ -19,6 +19,15 @@ func checkResourceIDs(ctx context.Context, db interface {
 	if version < 26 || version >= 52 {
 		return nil
 	}
+	if version >= 30 {
+		var conflicts int
+		if err := db.QueryRow(ctx, "SELECT count(*) FROM organization_login_slugs WHERE slug ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'").Scan(&conflicts); err != nil {
+			return err
+		}
+		if conflicts != 0 {
+			return fmt.Errorf("organization_login_slugs.slug: %d UUID-shaped login names conflict with organization IDs; rename them on the source installation before upgrading", conflicts)
+		}
+	}
 	for _, field := range []struct {
 		table, column string
 		kind          Kind

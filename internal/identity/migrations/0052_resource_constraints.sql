@@ -1,3 +1,6 @@
+ALTER TABLE organization_login_slugs ADD CONSTRAINT organization_login_slugs_no_uuid
+    CHECK (slug !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$');
+
 ALTER TABLE authentication_providers ADD FOREIGN KEY (organization_id) REFERENCES organizations(id);
 ALTER TABLE system_dingtalk_admissions ADD FOREIGN KEY (provider_id) REFERENCES dingtalk_applications(provider_id) ON DELETE CASCADE;
 ALTER TABLE authentication_factors

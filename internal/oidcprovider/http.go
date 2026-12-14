@@ -223,7 +223,11 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.PostForm.Del("token_type_hint")
 	}
 	browser := service.cookieValue(r, "browser")
-	interactive := r.URL.Path == "/account" || (r.URL.Path == accountPath || r.URL.Path == feishuAccountPath) || r.URL.Path == "/login" || strings.HasPrefix(r.URL.Path, "/login/org_") || r.URL.Path == "/oauth/logout" || strings.HasPrefix(r.URL.Path, "/oauth/authorize")
+	var loginID, loginSlug string
+	if value, ok := strings.CutPrefix(r.URL.Path, "/login/"); ok {
+		loginID, loginSlug = parseLoginOrganization(value)
+	}
+	interactive := r.URL.Path == "/account" || (r.URL.Path == accountPath || r.URL.Path == feishuAccountPath) || r.URL.Path == "/login" || loginID != "" || r.URL.Path == "/oauth/logout" || strings.HasPrefix(r.URL.Path, "/oauth/authorize")
 	if interactive && len(browser) != 43 {
 		browser = config.RandomSecret()
 		service.cookie(w, "browser", browser, service.browserSSOLifetime)
@@ -345,7 +349,7 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		service.dingTalkCallback(w, r)
 		return
 	case "/login":
-		service.login(w, r)
+		service.login(w, r, "")
 		return
 	case "/oauth/logout":
 		service.logout(w, r)
@@ -358,11 +362,14 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/login/") {
-		if slug := strings.TrimPrefix(r.URL.Path, "/login/"); identity.ValidOrganizationSlug(slug) {
-			service.organizationSlugLogin(w, r, slug)
-			return
+		switch {
+		case loginID != "":
+			service.login(w, r, loginID)
+		case loginSlug != "":
+			service.organizationSlugLogin(w, r, loginSlug)
+		default:
+			http.NotFound(w, r)
 		}
-		service.login(w, r)
 		return
 	}
 	if r.URL.Path == "/oauth/authorize" && r.Form.Has("audience") {

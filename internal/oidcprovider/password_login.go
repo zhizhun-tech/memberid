@@ -15,8 +15,8 @@ import (
 
 func splitPasswordLoginName(value string) (name, suffix string, qualified bool) {
 	name, suffix, qualified = strings.Cut(value, "@")
-	if identity.ValidOrganizationSlug(suffix) {
-		suffix = identity.CanonicalLoginName(suffix)
+	if _, slug := parseLoginOrganization(suffix); slug != "" {
+		suffix = slug
 	}
 	return identity.CanonicalLoginName(name), suffix, qualified
 }
@@ -43,10 +43,14 @@ func (service *Service) passwordLogin(w http.ResponseWriter, r *http.Request, re
 			}
 		}
 	} else if qualified && suffix != organizationID {
-		id, err := service.store.LoginOrganizationIDBySlug(r.Context(), suffix)
-		if err != nil && !errors.Is(err, identity.ErrInvalid) && !errors.Is(err, identity.ErrNotFound) {
-			writeLoginOrganizationError(w, err)
-			return
+		id, slug := parseLoginOrganization(suffix)
+		if slug != "" {
+			var err error
+			id, err = service.store.LoginOrganizationIDBySlug(r.Context(), slug)
+			if err != nil && !errors.Is(err, identity.ErrNotFound) {
+				writeLoginOrganizationError(w, err)
+				return
+			}
 		}
 		if id != organizationID {
 			service.renderLogin(w, r, request, registered, "The username does not match this organization.")

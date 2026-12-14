@@ -195,12 +195,15 @@ func loginOrganizationID(request *authorizationRequest, registered loginPolicy) 
 	return request.ProviderOrganizationID
 }
 
-func organizationFromLoginPath(path string) (string, bool) {
-	if path == "/login" {
-		return "", true
+// IDs are case-sensitive. Only login names may be folded or looked up as aliases.
+func parseLoginOrganization(value string) (id, slug string) {
+	if identity.ValidID(value, identity.OrganizationKind) {
+		return value, ""
 	}
-	organizationID := strings.TrimPrefix(path, "/login/")
-	return organizationID, identity.ValidID(organizationID, identity.OrganizationKind)
+	if identity.ValidOrganizationSlug(value) {
+		return "", identity.CanonicalLoginName(value)
+	}
+	return "", ""
 }
 
 func (service *Service) requireLoginOrganization(ctx context.Context, organizationID string) error {
@@ -259,12 +262,15 @@ func (service *Service) bindLaunchOrganization(ctx context.Context, request *aut
 }
 
 func (service *Service) selectLoginOrganization(ctx context.Context, request *authorizationRequest, policy loginPolicy, value string) error {
-	id := value
+	id, slug := parseLoginOrganization(value)
 	var err error
-	if identity.ValidID(value, identity.OrganizationKind) {
+	switch {
+	case id != "":
 		err = service.requireLoginOrganization(ctx, id)
-	} else {
-		id, err = service.store.LoginOrganizationIDBySlug(ctx, value)
+	case slug != "":
+		id, err = service.store.LoginOrganizationIDBySlug(ctx, slug)
+	default:
+		return identity.ErrInvalid
 	}
 	if err != nil {
 		return err
@@ -304,15 +310,10 @@ func (service *Service) selectedLoginOrganization(w http.ResponseWriter, r *http
 	return request.ProviderOrganizationID
 }
 
-func (service *Service) login(w http.ResponseWriter, r *http.Request) {
+func (service *Service) login(w http.ResponseWriter, r *http.Request, pathOrganizationID string) {
 	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	pathOrganizationID, validPath := organizationFromLoginPath(r.URL.Path)
-	if !validPath {
-		http.NotFound(w, r)
 		return
 	}
 	id := r.Form.Get("request")

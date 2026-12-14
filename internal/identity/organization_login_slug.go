@@ -21,7 +21,8 @@ func CanonicalLoginName(value string) string {
 }
 
 func ValidOrganizationSlug(slug string) bool {
-	return len(slug) <= 63 && organizationSlugPattern.MatchString(CanonicalLoginName(slug))
+	// The login path and username suffix share a namespace with organization IDs.
+	return len(slug) <= 63 && !ValidUUID(slug) && organizationSlugPattern.MatchString(CanonicalLoginName(slug))
 }
 
 // ChangeOrganizationSlug compares the observed slug with the current mapping.
