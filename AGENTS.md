@@ -17,12 +17,11 @@ The repository is being bootstrapped. These guidelines define intended implement
 
 ## UUID allocation
 
-- Default to UUIDv7 when MemberID assigns a new UUID to a persisted record. Use PostgreSQL `uuid` for UUID keys and their references. Keep public encoding separate from storage and generation. Use explicit timestamps and revisions for business ordering.
-- Use UUIDv4 for the following exceptions. Document the reason here before introducing another exception.
-  - Authentication requests, interactions, account link requests, sessions, grants, token record IDs, logout IDs and `sid` use random identifiers to avoid embedding issuance time in authentication and authorization handles.
-  - API verifier credential IDs use a fresh random UUID on issuance or rotation.
-  - Activation IDs, directory verification IDs and UUID decision revisions distinguish independent generations of state. They require equality checks only and carry no ordering information.
-- Preserve existing IDs and their external contracts. Honor caller-provided idempotency keys, upstream identifiers and protocol-defined values according to their own contracts. This policy does not require a surrogate key for every row.
+- Default to a cryptographically random UUIDv4 for new MemberID-assigned UUIDs. Before introducing UUIDv7, document the specific need here with measured evidence and a review of who could learn the embedded creation time. Use explicit timestamps and revisions for ordering.
+- Use distinct Go key types and PostgreSQL `uuid` keys and references. Keep wire encoding separate from storage and generation. Resolve kind from context and registered data. Never infer kind or authority from spelling, UUID version or possession.
+- Reserve each permanent resource ID once and never reassign it. Share it where meaning and lifetime coincide. Give independent records and generations their own IDs, including requests, grants, sessions, tokens, verifier credentials on issuance or rotation, activations and verification or decision revisions.
+- Preserve released IDs and contracts until the [one-time resource ID cutover](docs/identity-model.md#planned-resource-id-cutover). Schema 52 still allocates UUIDv7 resource IDs. Keep frozen upgrade steps on their original rules.
+- Honor caller-provided idempotency keys, upstream identifiers and protocol-defined values according to their own contracts. This policy does not require a surrogate key for every row.
 - Generate secrets with the dedicated cryptographic or protocol mechanism. Possession of a UUID alone must never grant access.
 
 ## OpenID Connect and Token Lifecycle
@@ -78,7 +77,7 @@ The repository is being bootstrapped. These guidelines define intended implement
 ## Testing and Acceptance
 
 - Schema 26 is the first supported database upgrade baseline. Persisted schema changes from this baseline require explicit versioned forward migrations, populated-installation upgrade acceptance, and a tested recovery procedure. Do not add reverse migrations or promise support for earlier demo schemas. Normal service startup must remain non-destructive; neither an upgrade nor recovery authorizes deleting or replacing existing user data. Changes unrelated to persistence do not require repeating upgrade rehearsals without a relevant regression risk.
-- Preserve forward upgrades from all schemas 26 through 51 and every subsequent [frozen schema](docs/database-upgrades.md#schema-version-policy). Keep all steps through 51 frozen. The first database change requiring an upgrade may set the source target to `N+1` and open one pending `N → N+1` step before any service version is assigned.
+- Release `0.6.0` froze schema 52. Preserve forward upgrades from all schemas 26 through 52 and every subsequent [frozen schema](docs/database-upgrades.md#schema-version-policy). Keep the definitions, migrations and checksums through 52 frozen. The first database change requiring an upgrade may set the source target to `N+1` and open one pending `N → N+1` step before any service version is assigned.
 - Apply the same schema rules to unversioned commits and Alpha releases. Neither triggers a schema increment or freeze by itself. Continue refining the same pending step across commits, PR merges, SHA snapshots, and Alphas. Only publication of a numbered service release other than Alpha (including Beta, RC, and stable) freezes its definition, migration history, and checksums. Service-only releases reuse the existing schema.
 - Recovery supports only the backed-up version. Restore its database, configuration, and keys together and verify the restored installation with the executable from that deployment. Any later upgrade is a separate, explicit forward migration. See the [recovery procedure](docs/database-upgrades.md#recover-an-unusable-deployment).
 - Deploy each feature in its own temporary local environment for validation. Use a free HTTPS port from 19001 through 19009, distinct hostnames, and an isolated database. When the work is complete, remove the temporary environment and its data. Port 19000 is reserved for the persistent local development preview. Update the preview version only when explicitly requested by a human.
