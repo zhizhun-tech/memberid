@@ -972,7 +972,7 @@ test(
         const snapshot = (systemID) =>
           Object.fromEntries(
             pg(
-              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','application_ids','oidc_application_enablements','saml_application_enablements','saml_organization_approvals','management_application_identities','management_application_tokens','dingtalk_provisioning_guards','authentication_providers','oauth_api_resources','oauth_evidence_audiences','oidc_logout_sessions','oauth_api_decisions','oauth_api_verifiers','oauth_api_delegations') ORDER BY tablename",
+              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','application_ids','oidc_application_enablements','saml_application_enablements','saml_organization_approvals','management_application_identities','management_application_tokens','dingtalk_provisioning_guards','authentication_providers','oauth_api_resources','oauth_evidence_audiences','oidc_logout_sessions','oauth_api_decisions','oauth_api_verifiers','oauth_api_delegations','oidc_grant_api_resources') ORDER BY tablename",
             )
               .split(/\r?\n/)
               .map((name) => {
@@ -991,7 +991,7 @@ test(
                     member_auth_factor_bindings:
                       "to_jsonb(t) - 'source_deleted'",
                     organization_enrollments: "to_jsonb(t) - 'idempotency_key' - 'request_hash_version'",
-                    oidc_grants: "to_jsonb(t) - 'revoked_at' - 'member_id' - 'organization_id' - 'authentication_factor_id' - 'binding_id'",
+                    oidc_grants: "to_jsonb(t) - 'revoked_at' - 'member_id' - 'organization_id' - 'authentication_factor_id' - 'binding_id' - 'delegation_id'",
                     account_link_requests: "to_jsonb(t) - 'member_id' - 'client_id'",
                     authentication_requests:
                       "to_jsonb(t) - 'consumed_at' - 'saml_service_provider_id' - 'grant_id'",
@@ -1182,6 +1182,8 @@ test(
         assert.equal(pg("SELECT count(*) FROM saml_organization_approvals"), "0");
         assert.equal(pg("SELECT count(*) FROM oauth_api_verifiers"), "0");
         assert.equal(pg("SELECT count(*) FROM oauth_api_delegations"), "0");
+        assert.equal(pg("SELECT count(*) FROM oidc_grant_api_resources"), "0");
+        assert.equal(pg("SELECT count(delegation_id) FROM oidc_grants"), "0");
         assert.equal(
           pg("SELECT count(*) FROM saml_service_providers WHERE authentication_policy IS NOT NULL"),
           "0",

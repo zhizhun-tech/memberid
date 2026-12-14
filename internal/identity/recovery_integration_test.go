@@ -252,6 +252,9 @@ func TestSchema51UpgradeStartsWithoutLogoutAssociations(t *testing.T) {
 	if err := upgraded.QueryRow(ctx, "SELECT count(*) FROM oidc_logout_sessions").Scan(&count); err != nil || count != 0 {
 		t.Fatal("unexpected historical logout association", count, err)
 	}
+	if err := upgraded.QueryRow(ctx, "SELECT count(*) FROM oidc_grant_api_resources").Scan(&count); err != nil || count != 0 {
+		t.Fatal("upgrade inferred an API permission", count, err)
+	}
 	if err := upgraded.QueryRow(ctx, "SELECT count(*) FROM oauth_api_delegations").Scan(&count); err != nil || count != 0 {
 		t.Fatal("upgrade inferred a delegation", count, err)
 	}

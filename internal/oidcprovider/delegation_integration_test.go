@@ -192,6 +192,7 @@ func TestConstrainedDelegation(t *testing.T) {
 	delegated = exchange(key, raw, nil, 200, "")["access_token"].(string)
 	inspect(delegated, true)
 	action(targetOwner, "withdraw", 5, 200)
+	a.requireAPIGrantRevoked(raw)
 	inspect(delegated, false)
 	exchange(key, raw, nil, 401, "invalid_client")
 	a.invalidRefresh(exampleClientID, fresh["refresh_token"].(string))
@@ -239,6 +240,7 @@ func TestDelegationCombinedAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	a.requireAPIGrantRevoked(result["access_token"].(string))
 	if exchange().status != 401 {
 		t.Fatal("stale policy was active")
 	}

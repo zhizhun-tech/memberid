@@ -44,6 +44,8 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 
 The source target is 52. The pending 51 → 52 step adds an empty [API resource registry](management-api.md#oauth-api-resources), an empty [API approval table](management-api.md#api-access-decisions), an empty [resource verifier table](management-api.md#resource-verifiers) and an empty [delegation table](management-api.md#api-delegations). It reserves evidence audiences from current client registrations and their recorded history. It preserves existing clients, grants, consent and sessions. No client receives API access. Before reopening traffic, check the resource list and an existing resource-indicator client. For recovery, restore the matching pre-upgrade set as described below.
 
+Grant issuance records direct API resources in `oidc_grant_api_resources` and any delegation in `oidc_grants.delegation_id`. Both references use native UUIDs. Upgrades from frozen schemas leave the resource links empty and the delegation ID null because those versions did not issue API grants. Grant cleanup removes its resource links.
+
 The same step adds an empty table for [back-channel logout](oidc.md#back-channel-logout). Existing clients remain opted out. Recovery cleanup removes pending notifications with their restored sessions.
 
 | Source | Target | Result |

@@ -210,8 +210,8 @@ func (service *ManagementService) DecideDelegation(ctx context.Context, p Princi
 			d.ApprovedBy = append(d.ApprovedBy, org)
 		} else {
 			d.Withdrawn, d.hash = true, ""
-			if _, err = tx.Exec(ctx, `UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND revoked_at IS NULL AND data->'delegation'->>'id'=$2`,
-				keyOf[OIDCApplication](d.ClientID), id); err != nil {
+			if _, err = tx.Exec(ctx, `UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND revoked_at IS NULL AND delegation_id=$2`,
+				keyOf[OIDCApplication](d.ClientID), keyOf[APIDelegation](id)); err != nil {
 				return err
 			}
 		}

@@ -135,6 +135,18 @@ CREATE INDEX oidc_grants_member_sessions ON oidc_grants(member_id,session_id);
 CREATE INDEX oidc_grants_organization_client ON oidc_grants(organization_id,client_id) WHERE revoked_at IS NULL;
 CREATE INDEX oidc_grants_factor ON oidc_grants(authentication_factor_id) WHERE revoked_at IS NULL;
 
+-- A grant can authorize multiple APIs. The immutable delegation owns its
+-- downstream target, which is not a direct permission of the original client.
+CREATE TABLE oidc_grant_api_resources (
+    grant_id uuid NOT NULL REFERENCES oidc_grants(id) ON DELETE CASCADE,
+    resource_id uuid NOT NULL REFERENCES oauth_api_resources(id),
+    PRIMARY KEY (grant_id,resource_id)
+);
+CREATE INDEX oidc_grant_api_resources_by_resource ON oidc_grant_api_resources(resource_id,grant_id);
+ALTER TABLE oidc_grants ADD COLUMN delegation_id uuid REFERENCES oauth_api_delegations(id);
+CREATE INDEX oidc_grants_by_delegation ON oidc_grants(delegation_id) WHERE delegation_id IS NOT NULL;
+CREATE INDEX oauth_api_delegations_by_target ON oauth_api_delegations(target_id);
+
 -- Claim the code and its grant ID in one update. The grant must exist at
 -- commit, after the remaining issuance checks and token inserts succeed.
 ALTER TABLE authentication_requests

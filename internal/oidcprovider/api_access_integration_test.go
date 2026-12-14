@@ -138,6 +138,19 @@ func (a *accessFixture) apiCodeWithPolicy(m identity.Member, scopes string, targ
 	return uri.Query().Get("code"), verifier
 }
 
+// Online eligibility can also reject a stale token. Check the stored grant
+// separately so these tests detect a missed revocation at mutation time.
+func (a *accessFixture) requireAPIGrantRevoked(token string) {
+	a.t.Helper()
+	var revoked bool
+	tokenID := a.signedClaims(token)["jti"].(string)
+	err := a.store.Database().QueryRow(a.t.Context(), `SELECT g.revoked_at IS NOT NULL
+        FROM oidc_grants g JOIN oidc_access_tokens t ON t.grant_id=g.id WHERE t.id=$1`, identity.ParseRuntimeUUID(tokenID)).Scan(&revoked)
+	if err != nil || !revoked {
+		a.t.Fatal("API grant was not revoked", err)
+	}
+}
+
 func TestAPIApprovalsAcrossOrganizations(t *testing.T) {
 	a := newAccessFixture(t)
 	ctx, op := t.Context(), identity.OperatorPrincipal()
@@ -211,6 +224,7 @@ func TestAPIApprovalsAcrossOrganizations(t *testing.T) {
 	}
 	code, verifier = a.apiCode(a.otherMember, read, r.ResourceURI)
 	a.decide(second, r.ID, `[{"authority":"consumer","scopes":[]}]`, 200)
+	a.requireAPIGrantRevoked(tokens["access_token"].(string))
 	if active() {
 		t.Fatal("token active after consumer withdrawal")
 	}
@@ -232,6 +246,23 @@ func TestAPIApprovalsAcrossOrganizations(t *testing.T) {
 	a.decide(first, r.ID, `[{"authority":"consumer","scopes":["read"]}]`, 200)
 	a.invalidRefresh(exampleClientID, secret)
 	deny(first, write, "invalid_scope")
+}
+
+func TestClientRevisionRevokesOnlyAPIGrants(t *testing.T) {
+	a := newAccessFixture(t)
+	org := a.member.OrganizationID
+	r := a.register(org, "https://reports.example.test")
+	a.decide(org, r.ID, `[{"authority":"resource","scopes":["read"]},{"authority":"client","scopes":["read"]},{"authority":"consumer","scopes":["read"]}]`, 200)
+	page, proof := a.loginPage(exampleClientID, "openid")
+	signIn := a.exchange(exampleClientID, a.complete(page, a.member.ID), proof)
+	a.status(signIn, 200)
+	code, verifier := a.apiCode(a.member, r.ScopeToken("read"), r.ResourceURI)
+	api := a.exchange(exampleClientID, code, verifier)
+	a.status(api, 200)
+
+	a.shareExampleApplication(false)
+	a.requireAPIGrantRevoked(jsonObject(t, api)["access_token"].(string))
+	a.status(a.userinfo(jsonObject(t, signIn)["access_token"].(string)), 200)
 }
 
 func TestAPIApprovalConsentAndDisable(t *testing.T) {
@@ -270,11 +301,13 @@ func TestAPIApprovalConsentAndDisable(t *testing.T) {
 	code, verifier = a.apiCode(a.member, read, r.ResourceURI)
 	issued := a.exchange(exampleClientID, code, verifier)
 	a.status(issued, 200)
-	secret := jsonObject(t, issued)["refresh_token"].(string)
+	issuedTokens := jsonObject(t, issued)
+	secret := issuedTokens["refresh_token"].(string)
 	disabled := false
 	_, err := identity.NewManagementService(a.store, nil, nil, 0).UpdateAPIResource(t.Context(), identity.OperatorPrincipal(), org, r.ID, identity.APIResourceChange{ExpectedRevision: r.Revision, Enabled: &disabled})
 	if err != nil {
 		t.Fatal(err)
 	}
+	a.requireAPIGrantRevoked(issuedTokens["access_token"].(string))
 	a.invalidRefresh(exampleClientID, secret)
 }
