@@ -155,6 +155,15 @@ func TestDatabaseUpgradeAtomicFailureAndRetry(t *testing.T) {
 	if err := store.pool.QueryRow(t.Context(), "SELECT count(*) FROM database_upgrades WHERE from_version=26 AND to_version=27 AND backup_id='synthetic-backup'").Scan(&count); err != nil || count != 1 {
 		t.Fatal(count, err)
 	}
+	// Hash of the four embedded scripts joined with LF at release 0.6.0.
+	const released52 = "6a5fd87832b650ed8d6c3a4c78b9eb9fba8c727ca99e9926bd5f8964a79f95cc"
+	var checksum string
+	if err := store.pool.QueryRow(t.Context(), "SELECT migration_sha256 FROM database_upgrades WHERE from_version=51 AND to_version=52").Scan(&checksum); err != nil {
+		t.Fatal(err)
+	}
+	if checksum != released52 {
+		t.Fatalf("51 → 52 migration SHA-256 = %s, want %s from 0.6.0", checksum, released52)
+	}
 	if err := store.pool.QueryRow(t.Context(), "SELECT name FROM organizations WHERE id=system_organization_id()").Scan(&name); err != nil || name != "retained organization" {
 		t.Fatal(name, err)
 	}

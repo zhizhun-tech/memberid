@@ -4,7 +4,7 @@ Schema 26 is the first supported baseline. Upgrades are explicit operator operat
 
 ## Schema version policy
 
-Stable release `0.5.0` uses schema 51. MemberID supports forward upgrades from **every schema from 26 through 51**, including intermediate versions, and from every subsequent frozen schema. This includes schemas first shipped in a Beta or RC, even if the series never reaches a stable release. Preserve the schema 26 fixture, the ordered steps through 51, and their checksums. An older installation follows all outstanding steps in order up to the selected target.
+Stable release `0.6.0` froze schema 52. MemberID supports forward upgrades from **every schema from 26 through 52**, including intermediate versions, and from every subsequent frozen schema. This includes schemas first shipped in a Beta or RC, even if the series never reaches a stable release. Preserve the schema 26 fixture, the ordered steps through 52, and their checksums. An older installation follows all outstanding steps in order up to the selected target.
 
 Track three values independently. The executable's `SchemaVersion` declares its target. A numbered service release other than Alpha freezes the definition and migration history it ships. Each database records its applied version in `memberid_schema` only when initialization or upgrade commits successfully. A tag, image rollout, or failed service check cannot change that record.
 
@@ -15,22 +15,29 @@ Track three values independently. The executable's `SchemaVersion` declares its 
 3. **Only publication of a numbered service release other than Alpha freezes the schema.** This includes every Beta, RC, and stable release. Freeze the exact definition, migration steps, and checksums the release ships. Publication makes that schema a supported upgrade source even if deployment fails or the release is superseded.
 4. Once `N+1` is frozen, the next change requiring an upgrade opens `N+1 → N+2`. This also applies to fixes to frozen migrations and to later Alphas. When a stabilization branch ships first, carry its frozen step back to `main` and move any remaining database changes to the next step.
 
-For example, one service version could go through the following sequence.
+The following hypothetical example starts at frozen schema 52. The [planned resource ID cutover](identity-model.md#planned-resource-id-cutover) does not itself open a new migration.
 
 | Development or release event | Database change | Result |
 | --- | --- | --- |
-| Unversioned commit | Add a table | Set `SchemaVersion` to 52 and open `51 → 52`. |
-| Further commits, PR merges, and SHA snapshots | Revise the table | Keep target 52 and edit the same pending step. |
-| Alpha 1 and Alpha 2 | Refine the same migration | `51 → 52` remains pending. |
-| Beta 1 | Publish the reviewed migration | Freeze `51 → 52` and support upgrades from 52. |
-| Beta 2 | Add a column | Freeze `52 → 53`. |
-| RC 1 | Service-only fix | Reuse 53. |
-| RC 2 | Transform stored data | Freeze `53 → 54`. |
-| Stable promotion of RC 2 | Promote the same build | Reuse 54. |
+| Unversioned commit | Add a table | Set `SchemaVersion` to 53 and open `52 → 53`. |
+| Further commits, PR merges, and SHA snapshots | Revise the table | Keep target 53 and edit the same pending step. |
+| Alpha 1 and Alpha 2 | Refine the same migration | `52 → 53` remains pending. |
+| Beta 1 | Publish the reviewed migration | Freeze `52 → 53` and support upgrades from 53. |
+| Beta 2 | Add a column | Freeze `53 → 54`. |
+| RC 1 | Service-only fix | Reuse 54. |
+| RC 2 | Transform stored data | Freeze `54 → 55`. |
+| Stable promotion of RC 2 | Promote the same build | Reuse 55. |
 
 ### Verifying candidate databases
 
 Use the [release and staging records](releases.md#staging-acceptance) to identify the installed and proposed builds. Compare `database_upgrades.migration_sha256` with the SHA-256 of the exact SQL each step executes. For example, the `37 → 38` step joins two embedded scripts with an additional LF byte. For a fresh installation with an empty ledger, use the installation record and the installing build's `internal/identity/schema.sql` to establish the definition for that version. The current `upgrade-plan` compares version numbers. Operators must check provenance and compatibility separately.
+
+For `51 → 52`, release `0.6.0` records SHA-256 `6a5fd87832b650ed8d6c3a4c78b9eb9fba8c727ca99e9926bd5f8964a79f95cc`. To reproduce it, read these files from `internal/identity/migrations/` at tag `0.6.0` in order. Preserve every byte, including each trailing newline, and insert one additional LF between consecutive files before hashing the combined SQL.
+
+1. `0052_oauth_api_resources.sql`
+2. `0052_resource_codec.sql`
+3. `0052_resource_ids.sql`
+4. `0052_resource_constraints.sql`
 
 | Observed state | Operator action |
 | --- | --- |
@@ -42,9 +49,9 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 
 ## Support matrix
 
-The source target is 52. The pending 51 → 52 step adds an empty [API resource registry](management-api.md#oauth-api-resources), an empty [API approval table](management-api.md#api-access-decisions), an empty [resource verifier table](management-api.md#resource-verifiers) and an empty [delegation table](management-api.md#api-delegations). It reserves evidence audiences from current client registrations and their recorded history. It preserves existing clients, grants, consent and sessions. No client receives API access. Before reopening traffic, check the resource list and an existing resource-indicator client. For recovery, restore the matching pre-upgrade set as described below.
+The source target is 52. The frozen `51 → 52` step adds an empty [API resource registry](management-api.md#oauth-api-resources), an empty [API approval table](management-api.md#api-access-decisions), an empty [resource verifier table](management-api.md#resource-verifiers) and an empty [delegation table](management-api.md#api-delegations). It reserves evidence audiences from current client registrations and their recorded history. It preserves existing clients, grants, consent and sessions. No client receives API access. Before reopening traffic, check the resource list and an existing resource-indicator client. For recovery, restore the matching pre-upgrade set as described below.
 
-Grant issuance records direct API resources in `oidc_grant_api_resources` and any delegation in `oidc_grants.delegation_id`. Both references use native UUIDs. Upgrades from frozen schemas leave the resource links empty and the delegation ID null because those versions did not issue API grants. Grant cleanup removes its resource links.
+Grant issuance records direct API resources in `oidc_grant_api_resources` and any delegation in `oidc_grants.delegation_id`. Both references use native UUIDs. Upgrades from schemas 26 through 51 leave the resource links empty and the delegation ID null because those versions did not issue API grants. Grant cleanup removes its resource links.
 
 For OIDC and SAML applications the upgrade preserves explicit consumer withdrawals in `application_withdrawals`. It reads the latest retained enablement event by event ID for each organization, protocol and application. A current enrollment takes precedence. Missing history cannot establish a withdrawal. The upgrade leaves audit records intact and creates no enrollment.
 
@@ -315,4 +322,4 @@ A populated schema 34 installation upgraded to 35 on Windows amd64 with PostgreS
 
 ### Application authentication policy in schema 52
 
-The pending 51 → 52 step adds nullable policy columns to OIDC and SAML registrations and enrollments. Existing rows retain unrestricted methods. Confirm the method lists on an owned and an enrolled application after upgrade. Recovery restores the matching database and installation as described above.
+The frozen `51 → 52` step adds nullable policy columns to OIDC and SAML registrations and enrollments. Existing rows retain unrestricted methods. Confirm the method lists on an owned and an enrolled application after upgrade. Recovery restores the matching database and installation as described above.

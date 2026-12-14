@@ -6,7 +6,7 @@ An organization owns its Members. Each Member has a stable identifier that is in
 
 ## Identifiers
 
-Treat each ID as an opaque, case-sensitive string. Store, compare, and return the complete value. The formats below describe the current wire representation. Ordinary OIDC clients identify an account by `(iss, sub)`, where `sub` is the Member ID. See [OIDC account identification](oidc.md#login-and-independent-subjects).
+Treat each ID as an opaque, case-sensitive string. Store, compare, and return the complete value. The formats below describe the wire representation in `0.6.0` (schema 52). Ordinary OIDC clients identify an account by `(iss, sub)`, where `sub` is the Member ID. See [OIDC account identification](oidc.md#login-and-independent-subjects).
 
 | Record | ID format |
 | --- | --- |
@@ -28,6 +28,32 @@ Each installation generates its own system organization and bootstrap Member IDs
 MemberID allocates organization and Member IDs for both standalone create endpoints. Atomic enrollment also allocates both IDs and returns them in an immutable receipt. See [management creation and enrollment](management-api.md#organization-and-member-id-allocation).
 
 Provider credential associated data and new enrollment and Member update digests use versioned JSON arrays. Resource identities use lowercase hyphenated UUIDs independent of the API spelling. Credentials bind the provider type, organization, provider, upstream tenant, client and configuration revision. Enrollment binds the normalized request key, name and factor. Member updates bind the organization, Member and requested changes, preserving the difference between an omitted field and an explicit false value.
+
+## Planned resource ID cutover
+
+Release `0.6.0` uses the [schema 52 identifiers](#identifiers) above. The following contract is the target for a single breaking maintenance upgrade to schema 53. The released executable does not perform it.
+
+Give each long-lived resource one permanent UUID. Generate UUIDv4 with cryptographic randomness by default, following the [allocation policy](../AGENTS.md#uuid-allocation). Use lowercase hyphenated UUIDs without prefixes on the wire. Keep distinct Go types and PostgreSQL `uuid` references. Use timestamps and revisions for ordering. Determine the expected kind from the field or endpoint and verify it against the registration. Check authorization separately.
+
+Share a value only when it names the same entity for the same lifetime.
+
+| Resource | Use of its permanent ID |
+| --- | --- |
+| Organization | Organization references and the `org_id` claim when released. |
+| Member | Public `sub` for Member sign-in and Member access tokens, including delegated access. |
+| Authentication factor | Public `sub` only in the factor subject mode. A factor and a Member it authenticates remain distinct. |
+| Management application identity | `sub` of its management access tokens. An application acting in two organizations has two identities. |
+| OIDC application | OAuth `client_id`, including the protected console, and `original_client_id` when it initiated a delegated call. |
+| API delegation | Actor `client_id` for that proposal. A new proposal gets a new ID. |
+| API resource | Resource references, qualified scopes and the source API's `act.sub` in a delegated token. The API audience remains its registered URI. |
+| SAML service provider | Internal registration ID. Preserve its protocol entity ID and the independent, permanent NameID for each service provider and Member pair. |
+| Authentication provider or binding | Each provider and each binding has its own ID, independent of upstream identifiers and participant IDs. |
+
+An API verifier identifies a credential generation. Issue a fresh random UUIDv4 on creation or rotation and keep the API resource ID stable. Keep transient protocol handles and state revisions outside the permanent resource registry. Never grant access on the strength of a reserved ID.
+
+Reserve each permanent UUID for one resource and kind across the installation. Enforce uniqueness and kind-correct references in the database. Retain retired IDs, including reservations without a live registration. Never recycle an ID or reassign an issuer's subject to another identity.
+
+During the one-time cutover, use a reviewed, installation-bound mapping keyed by kind and original identity. Retain valid UUIDv4 identities and assign replacements once for resources that need them, including legacy bindings. Preserve old reservations and original audit evidence. Coordinate changes to all references, configuration and relying parties while traffic is stopped. Migrate downstream `(iss, sub)` account links by the reviewed mapping alone. Never match by email, phone number or name. Retire outstanding authentication state and account for offline token validity before reopening. Reject old spellings on live interfaces after the switch. Historical decoding remains available for frozen upgrades, offline tools and evidence.
 
 ## Factors and explicit relationships
 
@@ -55,7 +81,7 @@ Give a relationship its own ID when callers or other records must name that part
 
 Use the [UUID allocation policy](../AGENTS.md#uuid-allocation) for new independent IDs. An activation or revision identifies a state of a relationship. An idempotency key identifies an operation. A credential authenticates its holder and can rotate independently.
 
-Two storage details matter for future migrations. Historical binding UUIDs can predate UUIDv7. Replacing them would break receipts, grants and external references. Keep them stable. Delegation approvals currently store organization IDs in an array, and grant withdrawal reads the delegation ID from JSON. Unlike the binding references, these lack individual foreign keys. Normalizing them would require backfilling and validating each approval and grant, preserving issued token evidence, and changing withdrawal and issuance together. Those references can use the existing delegation ID.
+Schema 52 preserves historical binding UUIDs, including caller-assigned values. Any [planned reassignment](#planned-resource-id-cutover) must account for receipts, grants and external references. Grants reference delegations through the `oidc_grants.delegation_id` foreign key. The `oauth_api_delegations.approved_by` array holds organization IDs without individual foreign keys, so a migration must also verify and map those entries.
 
 ## OIDC authorization request and grant IDs
 
