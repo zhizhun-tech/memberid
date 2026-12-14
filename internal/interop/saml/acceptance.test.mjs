@@ -972,7 +972,7 @@ test(
         const snapshot = (systemID) =>
           Object.fromEntries(
             pg(
-              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','application_ids','oidc_application_enablements','saml_application_enablements','saml_organization_approvals','management_application_identities','management_application_tokens','dingtalk_provisioning_guards','authentication_providers','oauth_api_resources','oauth_evidence_audiences','oidc_logout_sessions','oauth_api_decisions','oauth_api_verifiers','oauth_api_delegations','oidc_grant_api_resources','application_withdrawals') ORDER BY tablename",
+              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','application_ids','oidc_application_enablements','saml_application_enablements','saml_organization_approvals','saml_username_templates','management_application_identities','management_application_tokens','dingtalk_provisioning_guards','authentication_providers','oauth_api_resources','oauth_evidence_audiences','oidc_logout_sessions','oauth_api_decisions','oauth_api_verifiers','oauth_api_delegations','oidc_grant_api_resources','application_withdrawals') ORDER BY tablename",
             )
               .split(/\r?\n/)
               .map((name) => {
@@ -984,6 +984,11 @@ test(
                     dingtalk_applications:
                       "to_jsonb(t) - 'auto_create_members' - 'last_revocation_revision'",
                     feishu_applications: "to_jsonb(t) - 'auto_create_members'",
+                    // Keep the original event identifiers and payloads in the comparison.
+                    management_events:
+                      "to_jsonb(t) - 'organization_uuid' - 'member_uuid'",
+                    authentication_events:
+                      "to_jsonb(t) - 'organization_uuid' - 'member_uuid' - 'client_uuid'",
                     authentication_sessions:
                       "to_jsonb(t) - 'account_member_id' - 'authentication_factor_id'",
                     member_updates:
@@ -1023,6 +1028,9 @@ test(
                   }
                   if (name === "authentication_requests" || name === "oidc_grants")
                     row = "("+row+") || jsonb_build_object('client_id',coalesce(resource_id(t.client_id,'app'),''))";
+                  if (name === "saml_service_providers")
+                    row = `jsonb_set((${row}), '{data}', (t.data || jsonb_build_object(
+                      'organizationId',resource_id(t.organization_id,'org'),'entityId',t.entity_id)))`;
                   if (name === "authentication_factors")
                     row = "("+row+" - 'organization_id' - 'provider_id') || jsonb_build_object('namespace',coalesce(resource_id(t.organization_id,'org'),'phone:e164'))";
                   if (name === "member_auth_factor_bindings")
@@ -1180,6 +1188,7 @@ test(
           "0",
         );
         assert.equal(pg("SELECT count(*) FROM saml_organization_approvals"), "0");
+        assert.equal(pg("SELECT count(*) FROM saml_username_templates"), "0");
         assert.equal(pg("SELECT count(*) FROM oauth_api_verifiers"), "0");
         assert.equal(pg("SELECT count(*) FROM oauth_api_delegations"), "0");
         assert.equal(pg("SELECT count(*) FROM oidc_grant_api_resources"), "0");
@@ -1229,7 +1238,10 @@ test(
         );
         assert.equal(
           pg(
-            "SELECT resource_id(owner_organization_id,'org') = registration->>'organizationId' FROM oidc_clients WHERE display_name='owner-fixture'",
+            `SELECT owner_organization_id = login_organization_id
+               AND resource_id(owner_organization_id,'org') = '${organization.id}'
+               AND NOT registration ? 'organizationId'
+             FROM oidc_clients WHERE display_name='owner-fixture'`,
           ),
           "t",
         );
