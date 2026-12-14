@@ -39,6 +39,9 @@ func recoveryData(version int) string {
 		"'fixture',organization_id,id,", "'fixture',resource_id(organization_id,'org'),resource_id(id,'mbr'),",
 	).Replace(recoveryFixture)
 	if version == 53 {
+		data = `INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id)
+			VALUES('app_00jsckx0jw4bb31md670kvqht67','Recovery client',true,false,1,'{}',system_organization_id());
+		` + data
 		for i, id := range []string{"mbr_00jsckx0jw4bb31md670kvqht67", "af_00jsckx0jw4bb31md670kvqht68", "app_00jsckx0jw4bb31md670kvqht69", "app_00jsckx0jw4bb31md670kvqht67"} {
 			data = strings.ReplaceAll(data, id, fmt.Sprintf("45550000-0000-4000-8000-%012d", i+1))
 		}
