@@ -30,13 +30,13 @@ type apiReviewRekey struct {
 	required  []apiReviewRequired
 }
 
-// rekeyAPIReviews runs only inside the stopped upgrade, after matchIDManifest
-// verifies the plan and before the parent keys change. The caller must allow
-// the coordinated FK swap and roll back the whole transaction on any error.
-// Neither the planner nor a normal startup executes these writes.
-func rekeyAPIReviews(ctx context.Context, tx pgx.Tx, verified *idManifest) ([]apiReviewRequired, error) {
-	if verified == nil || verified.SchemaVersion != manifestSchema {
-		return nil, errInvalidManifest
+// rekeyAPIReviews runs under the stopped upgrade's maintenance and table
+// locks, before parent keys change. The caller must allow the coordinated
+// FK swap and roll back the whole transaction on any error.
+func rekeyAPIReviews(ctx context.Context, tx pgx.Tx, installation IDManifestInstallation, reviewed []byte) ([]apiReviewRequired, error) {
+	verified, _, err := matchIDManifest(ctx, tx, installation, "verify", reviewed)
+	if err != nil {
+		return nil, err
 	}
 	r := apiReviewRekey{
 		targets:   make(map[pgtype.UUID]idAssignment),
@@ -136,7 +136,7 @@ func (r *apiReviewRekey) decisions(ctx context.Context, tx pgx.Tx) error {
  LEFT JOIN oidc_organization_application_policies e ON e.client_id=c.client_id AND e.organization_id=o.id
  LEFT JOIN oauth_api_decisions rd ON rd.resource_id=r.id AND rd.client_id=c.client_id AND rd.organization_id=ro.id AND rd.authority='resource'
  LEFT JOIN oauth_api_decisions cd ON cd.resource_id=r.id AND cd.client_id=c.client_id AND cd.organization_id=co.id AND cd.authority='client'
- ORDER BY d.resource_id,d.client_id,d.organization_id,d.authority`)
+ ORDER BY d.resource_id,d.client_id,d.organization_id,d.authority FOR UPDATE OF d`)
 	if err != nil {
 		return err
 	}
@@ -197,7 +197,7 @@ func (r *apiReviewRekey) delegations(ctx context.Context, tx pgx.Tx) error {
  t.enabled AND o.status='enabled'
  FROM oauth_api_delegations d JOIN oidc_clients c ON c.client_id=d.client_id
  JOIN oauth_api_resources s ON s.id=d.source_id JOIN oauth_api_resources t ON t.id=d.target_id
- JOIN organizations o ON o.id=t.owner_organization_id ORDER BY d.id`)
+ JOIN organizations o ON o.id=t.owner_organization_id ORDER BY d.id FOR UPDATE OF d`)
 	if err != nil {
 		return err
 	}

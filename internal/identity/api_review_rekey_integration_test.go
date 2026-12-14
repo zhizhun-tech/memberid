@@ -137,12 +137,8 @@ func TestAPIReviewRekey(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		verified, _, err := matchIDManifest(ctx, tx, input, "verify", data)
-		if err != nil {
-			t.Fatal(err)
-		}
 		ids := map[string]pgtype.UUID{}
-		for _, row := range verified.Mappings {
+		for _, row := range plan.Mappings {
 			ids[row.ID] = ParseRuntimeUUID(row.TargetUUID)
 		}
 		// Simulate the parent-key swap window on these two tables only.
@@ -159,9 +155,32 @@ func TestAPIReviewRekey(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		required, err := rekeyAPIReviews(ctx, tx, verified)
+		required, err := rekeyAPIReviews(ctx, tx, input, data)
 		return tx, ids, required, err
 	}
+
+	t.Run("recheck the signed plan before writes", func(t *testing.T) {
+		data, _, err := PlanIDReassignment(ctx, s.pool.Config().ConnString(), input, "create", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		tampered := bytes.Clone(data)
+		tampered[0] ^= 1
+		if _, err := rekeyAPIReviews(ctx, tx, input, tampered); !errors.Is(err, errInvalidManifest) {
+			t.Fatal("tampered plan", err)
+		}
+		if _, err := tx.Exec(ctx, "UPDATE oauth_api_delegations SET revision=revision+1"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rekeyAPIReviews(ctx, tx, input, data); !errors.Is(err, errStaleManifest) {
+			t.Fatal("stale plan", err)
+		}
+	})
 
 	t.Run("current chain and partial approvals", func(t *testing.T) {
 		tx, ids, required, err := run(t, "")
