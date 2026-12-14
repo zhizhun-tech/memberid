@@ -201,9 +201,8 @@ func TestFrozenIDCutover(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if err := source.Close(ctx); err != nil {
-				t.Fatal(err)
-			}
+			database := source.Config().Database
+			closeUpgradeFixture(t, source)
 			if version < 52 {
 				result, err := UpgradeDatabase(ctx, dsn, syntheticBackup)
 				if err != nil || !result.Upgraded || result.CurrentVersion != 52 {
@@ -215,6 +214,7 @@ func TestFrozenIDCutover(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			waitForFixtureDisconnect(t, database, nil)
 			result, err := UpgradeDatabase(ctx, dsn, cutoverBackup(in, plan))
 			if err != nil || !result.Upgraded || result.CurrentVersion != 53 {
 				t.Fatalf("cutover: %+v %v", result, err)

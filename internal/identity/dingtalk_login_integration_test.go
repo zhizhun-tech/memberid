@@ -119,6 +119,7 @@ func TestBoundMemberCutover(t *testing.T) {
 		t.Fatal("source update", err)
 	}
 	url := source.pool.Config().ConnString()
+	database := source.pool.Config().ConnConfig.Database
 	source.Close()
 	currentFormat = canonical
 	in := IDManifestInstallation{Issuer: apiTestIssuer, ProtocolKey: make([]byte, 32)}
@@ -133,6 +134,7 @@ func TestBoundMemberCutover(t *testing.T) {
 	index := manifest.exportIndex()
 	targetOrg := index[exportKey{"organization", org.ID}].TargetUUID
 	targetMember := index[exportKey{"member", member.ID}].TargetUUID
+	waitForFixtureDisconnect(t, database, nil)
 	if _, err := UpgradeDatabase(ctx, url, cutoverBackup(in, plan)); err != nil {
 		t.Fatal(err)
 	}

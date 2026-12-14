@@ -178,8 +178,10 @@ func TestIDExportDelegation(t *testing.T) {
 		t.Fatal("unapproved scope")
 	}
 
+	database := s.pool.Config().ConnConfig.Database
 	s.Close()
 	currentFormat = canonical
+	waitForFixtureDisconnect(t, database, nil)
 	if _, err := UpgradeDatabase(ctx, url, cutoverBackup(installation, data)); err != nil {
 		t.Fatal(err)
 	}
