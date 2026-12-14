@@ -121,6 +121,8 @@ Deletion removes the connection and its encrypted credential from the live datab
 
 The console's scoped `GET /api/organizations/{organizationId}/providers/{kind}/{providerId}/deletion-impact` returns `revision`, `affectedMembers`, `losingLastSignIn` and `losesLastAdministrator` with the organization and source names and IDs. The boolean is true only when deletion would reduce the number of available administrators from a positive number to zero. A CSRF-protected `DELETE` on the source takes `expectedRevision` and both counts. An authorized retry of a completed deletion succeeds without another audit entry.
 
+The provider registry retains the deletion time for the exact organization, provider type and provider UUID. A retry can still confirm that deletion if the corresponding audit event is unavailable.
+
 See [Feishu setup](feishu.md) and [DingTalk setup](dingtalk.md) for the required application and runtime settings.
 
 ## Automatic Member creation

@@ -86,8 +86,9 @@ func (service *ManagementService) DeleteProvider(ctx context.Context, principal 
 		if errors.Is(err, ErrNotFound) {
 			// Only repeat a confirmed deletion of this exact source in this organization.
 			var deleted bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM management_events WHERE organization_id=$1 AND action='provider.delete'
-				AND changes->>'type'=$2 AND changes->>'providerId'=$3)`, org, kind, id).Scan(&deleted); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM authentication_providers
+				WHERE organization_id=$1 AND type=$2 AND id=$3 AND deleted_at IS NOT NULL)`,
+				ParseKey[Organization](org), kind, ParseKey[Provider](id)).Scan(&deleted); err != nil {
 				return err
 			}
 			if deleted {
