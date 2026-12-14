@@ -104,6 +104,31 @@ func TestBrowserSignOutOneMethod(t *testing.T) {
 	}
 }
 
+func TestBrowserLogoutGrantOrganizationScope(t *testing.T) {
+	s := newSAMLIdentityFixture(t)
+	s.refreshTokens()
+	page, verifier := s.loginPage(secondClientID, "openid")
+	s.status(s.exchange(secondClientID, s.complete(page, s.otherMember.ID), verifier), 200)
+	page, verifier = s.loginPage(registrationClientID, "openid phone registration_identity")
+	s.status(s.exchange(registrationClientID, s.complete(page, ""), verifier), 200)
+
+	// A second sign-in opens the chooser for the first organization.
+	page, _ = s.loginPage(exampleClientID, "openid")
+	s.addDingTalk(s.submit(page.body, "cancel", nil))
+	page, _ = s.loginPage(exampleClientID, "openid")
+	scoped := s.reviewSignOut(page, "Phone verified by SMS")
+	if !strings.Contains(scoped.body, exampleClientID) || strings.Contains(scoped.body, secondClientID) || strings.Contains(scoped.body, registrationClientID) {
+		t.Fatal("organization review included grants outside its scope or lost its own grant")
+	}
+	inventory := s.call(s.browser, "GET", "/login", nil, nil)
+	all := s.reviewSignOut(inventory, "Phone verified by SMS")
+	for _, label := range []string{exampleClientID, secondClientID, registrationClientID, "Example Team — Example Member", "Second Team — Example Member"} {
+		if !strings.Contains(all.body, label) {
+			t.Fatal("full sign-out review missing", label)
+		}
+	}
+}
+
 func TestBrowserLogoutDuringFreshConsent(t *testing.T) {
 	f := newFixture(t)
 	page, _ := f.loginPage(exampleClientID, "openid")
