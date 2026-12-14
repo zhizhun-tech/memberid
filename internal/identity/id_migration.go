@@ -96,7 +96,7 @@ FROM inventory ORDER BY id,kind COLLATE "C",protocol COLLATE "C"`
 //go:embed id_migration_checks.sql
 var idMigrationChecks string
 
-// PlanIDMigration inspects the 0.6.0 source or the pending registry without
+// PlanIDMigration inspects the 0.6.0 source without
 // opening the database for normal service. Only schema 52 can be reassigned.
 func PlanIDMigration(ctx context.Context, databaseURL string, console *ConsoleReference, extended bool) (IDMigrationPlan, error) {
 	mode := basicInventory
@@ -109,7 +109,7 @@ func PlanIDMigration(ctx context.Context, databaseURL string, console *ConsoleRe
 		if err != nil {
 			return err
 		}
-		if db.CurrentVersion != manifestSchema && db.CurrentVersion != SchemaVersion {
+		if db.CurrentVersion != manifestSchema {
 			return ErrSchemaRequired
 		}
 		plan.SchemaVersion = db.CurrentVersion
@@ -218,7 +218,7 @@ func (entry *IDMigrationEntry) mapSource(source *IDMigrationSource) bool {
 }
 
 func (plan *IDMigrationPlan) checkConsole(ctx context.Context, tx pgx.Tx, ref ConsoleReference) error {
-	key := ParseKey[OIDCApplication](ref.ClientID)
+	key := parseResource[OIDCApplication](ref.ClientID, source52)
 	var matched bool
 	if key.Valid() && ref.Origin != "" {
 		err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM oidc_clients WHERE client_id=$1 AND enabled AND system

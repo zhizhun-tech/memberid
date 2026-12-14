@@ -62,6 +62,7 @@ func TestConcurrentApplicationRegistrationIDs(t *testing.T) {
 }
 
 func TestDatabaseUpgradeChecksApplicationInventoryBeforeCommit(t *testing.T) {
+	useSourceFormat(t)
 	dsn := baselineDatabase(t)
 	ctx := t.Context()
 	conn, err := pgx.Connect(ctx, dsn)
@@ -93,10 +94,7 @@ func TestDatabaseUpgradeChecksApplicationInventoryBeforeCommit(t *testing.T) {
 	if err := apply(plan); err != nil {
 		t.Fatal(err)
 	}
-	if err := apply(plan); err != nil {
-		t.Fatal(err)
-	}
-	store, err := Open(ctx, dsn)
+	store, err := openSource52(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}

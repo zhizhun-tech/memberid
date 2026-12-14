@@ -25,7 +25,7 @@ Use `organization`, `member`, `authenticationFactor`, `application`, `applicatio
 
 ## Resource ID migration inventory
 
-Run the read-only report against schema 52 or the pending schema 53 using `MEMBERID_DATABASE_URL`. Allow for scans of the resource and protocol tables and memory proportional to the mapping count. Keep the JSON report private. It links public identities across formats.
+Run the read-only report against the original schema 52 source using `MEMBERID_DATABASE_URL`. Allow for scans of the resource and protocol tables and memory proportional to the mapping count. Keep the JSON report private. It links public identities across formats.
 
 ```sh
 memberid database id-migration-plan --directory ./installation
@@ -67,7 +67,7 @@ The original kinds include organization and API enablement, Member blocking, fac
 
 ### UUID reassignment manifest
 
-Use the planning build with the database and installation directory that serve the same issuer. The source must be **schema 52**. For schemas 26–51, first follow the [forward upgrade and recovery procedure](database-upgrades.md) with MemberID 0.6.0, including its separate historical application ID step where needed. Verify the upgraded installation before planning. These commands never run an upgrade. The offline commands read schema 52 independently of the service version check. Keep using the matching 0.6.0 executable for normal service on that source. This build requires schema 53 for service and retains the existing public identifiers.
+Use the planning build with the database and installation directory that serve the same issuer. The source must be **schema 52**. For schemas 26–51, first follow the [forward upgrade and recovery procedure](database-upgrades.md) with MemberID 0.6.0, including its separate historical application ID step where needed. Verify the upgraded installation before planning. These commands never run an upgrade. The offline commands read schema 52 independently of the service version check. Keep using the matching 0.6.0 executable for normal service on that source. This build requires schema 53 for service and rejects schema 52 public spellings.
 
 The manifest links identities across systems. Create a private directory outside the installation, restricted to the operator, including its Windows ACL. Keep the manifest, reports and backups encrypted at rest and in transit. Do not publish them, put them in logs or send the complete file to a relying party. Outputs use exclusive creation and mode `0600` where supported. The manifest is authenticated JSON in plaintext. Allow memory proportional to the inventory and file sizes.
 
@@ -153,7 +153,7 @@ For installations running the console, stage into a new directory outside the ac
 
 1. Rehearse against isolated copies. Freeze writes and account provisioning across systems. Drain logout delivery, retire downstream sessions, cached authorizations and CLI sessions, and account for offline token expiry. Stop issuance and acceptance of old credentials before reopening.
 2. Back up MemberID and each downstream account store and configuration at the same boundary. Recheck every request, occupied destination, digest and staged pair after writes stop. Review any reconciliation and generate fresh handoffs before proceeding.
-3. Keep traffic stopped until the coordinated upgrade, paired settings and downstream changes are complete. This planning build cannot perform the upgrade. Verify fresh sign-in to the same accounts and rejection of old credentials before reopening.
+3. Keep traffic stopped until the coordinated upgrade, paired settings and downstream changes are complete. Run the [reviewed upgrade](database-upgrades.md#apply-the-upgrade) before replacing the staged settings. Verify fresh sign-in to the same accounts and rejection of old credentials before reopening.
 4. On failure, keep traffic stopped. Restore the [matching MemberID recovery set](database-upgrades.md#recover-an-unusable-deployment) and downstream backups together, including old settings and executables. Reconcile intervening writes and revocations, clear sessions and verify account separation before resuming service. Never mix epochs or reverse a mapping by matching profile attributes.
 
 ## Remote management CLI
@@ -210,7 +210,7 @@ An installation operator can provision or rotate an existing Member's password w
 
 MemberID generates passwords from 24 bytes of cryptographic randomness and persists a PBKDF2-HMAC-SHA-256 hash with an independent 16-byte salt and a stored work factor. Sign-in throttles each organization and username to ten attempts in five minutes and bounds concurrent password derivations per process. Passwords and password hashes are excluded from event payloads. Use HTTPS and keep the database, deployment shell, and operator command output protected.
 
-Password attempts use the organization UUID and canonical username. The first attempt after an upgrade moves any existing window to the new key and preserves its count and expiry. A password reset clears either key. Stop the previous service before starting the new version so only one version reserves attempts.
+Password attempts use the organization UUID and canonical username. The schema 53 upgrade requires existing throttle windows to expire before cutover.
 
 ## Bootstrap and recovery
 

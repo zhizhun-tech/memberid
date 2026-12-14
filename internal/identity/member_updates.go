@@ -27,15 +27,21 @@ func (store *Store) MemberUpdate(ctx context.Context, organizationID, memberID, 
 		return receipt, ErrInvalid
 	}
 	org, member := keyOf[Organization](organizationID), keyOf[Member](memberID)
-	row := store.pool.QueryRow(ctx, memberUpdateQuery+" AND organization_id=$2 AND member_id=$3", updateID, org, member)
+	row := store.pool.QueryRow(ctx, memberUpdateQuery()+" AND organization_id=$2 AND member_id=$3", updateID, org, member)
 	return readMemberUpdate(row, organizationID, memberID, nil)
 }
 
 // The final two UUIDs are the original digest inputs. The cutover projects
 // source_organization_id and source_member_id here instead of the live keys.
-const memberUpdateQuery = `SELECT organization_id=$2 AND member_id=$3,
+func memberUpdateQuery() string {
+	source := "coalesce(source_organization_id,organization_id),coalesce(source_member_id,member_id)"
+	if currentFormat == source52 {
+		source = "organization_id,member_id"
+	}
+	return `SELECT organization_id=$2 AND member_id=$3,
     request_hash,request_hash_version,response,original_organization_id,original_member_id,
-    organization_id,member_id FROM member_updates WHERE id=$1`
+    ` + source + ` FROM member_updates WHERE id=$1`
+}
 
 // Both lookup and replay return the accepted snapshot. Only the four typed
 // identity fields move. Free text, timestamps and block sources stay historical.
@@ -47,7 +53,7 @@ func readMemberUpdate(row pgx.Row, org, member string, change *MemberChange) (Me
 	var sourceOrg OrganizationID
 	var sourceMember MemberID
 	var version int16
-	err := row.Scan(&sameTarget, &accepted, &version, &response, &oldOrg, &oldMember, &sourceOrg, &sourceMember)
+	err := row.Scan(&sameTarget, &accepted, &version, &response, &oldOrg, &oldMember, &sourceOrg.value, &sourceMember.value)
 	if err != nil {
 		return receipt, storageError(err)
 	}
@@ -66,8 +72,12 @@ func readMemberUpdate(row pgx.Row, org, member string, change *MemberChange) (Me
 	if err := json.Unmarshal(response, &receipt); err != nil {
 		return MemberUpdateReceipt{}, err
 	}
-	if receipt.OrganizationID != ResourceUUID(sourceOrg.value.Bytes).encodeV1(OrganizationKind) ||
-		receipt.MemberID != ResourceUUID(sourceMember.value.Bytes).encodeV1(MemberKind) ||
+	format := canonical
+	if ResourceUUID(sourceOrg.value.Bytes).isUUIDv7() {
+		format = source52
+	}
+	if receipt.OrganizationID != sourceOrg.format(format) ||
+		receipt.MemberID != sourceMember.format(format) ||
 		receipt.Member.OrganizationID != receipt.OrganizationID || receipt.Member.ID != receipt.MemberID {
 		return MemberUpdateReceipt{}, ErrConflict
 	}
@@ -108,7 +118,7 @@ func (store *Store) updateMemberOnce(ctx context.Context, principal Principal, o
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "memberid:member-update:"+updateID); err != nil {
 			return err
 		}
-		row := tx.QueryRow(ctx, memberUpdateQuery, updateID, org, memberKey)
+		row := tx.QueryRow(ctx, memberUpdateQuery(), updateID, org, memberKey)
 		receipt, err = readMemberUpdate(row, organizationID, memberID, &change)
 		if !errors.Is(err, ErrNotFound) {
 			return err

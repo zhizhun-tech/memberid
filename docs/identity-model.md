@@ -6,24 +6,13 @@ An organization owns its Members. Each Member has a stable identifier that is in
 
 ## Identifiers
 
-Treat each ID as an opaque, case-sensitive string. Store, compare, and return the complete value. The formats below describe the wire representation in `0.6.0` (schema 52). Ordinary OIDC clients identify an account by `(iss, sub)`, where `sub` is the Member ID. See [OIDC account identification](oidc.md#login-and-independent-subjects).
+Treat each ID as an opaque, case-sensitive string. Store, compare, and return the complete value. Schema 53 uses the same lowercase hyphenated UUIDv4 for a resource on the wire and in PostgreSQL. A spelling alone conveys no type, access or timing information. Ordinary OIDC clients identify an account by (issuer, subject). Existing integrations must follow the [outage and account mapping procedure](database-upgrades.md#apply-the-upgrade) before accepting the new IDs.
 
-| Record | ID format |
-| --- | --- |
-| Organization | `org_` + 27 characters |
-| Member | `mbr_` + 27 characters |
-| Authentication factor | `af_` + 27 characters |
-| OIDC client or SAML service provider | `app_` + 27 characters |
-| Management application identity | `aid_` + 27 characters |
-| OAuth API resource | `api_` + 27 characters |
+The schema 53 registry reserves a UUID once across all permanent resource types. A kind-checked foreign key ties each resource to its reservation. A successful insert and its registration commit together. An unprovisioned root ID and an application ID without a registration remain unavailable. Deletion, provider removal, binding revocation, SAML retirement and delegation withdrawal permanently retire the ID. Temporary disablement, Member blocking and changes to an application identity assignment preserve the same registration. Each API verifier generation reserves a UUIDv4 in the same namespace. Its credential and revision stay in the verifier slot for the API and consuming organization. Rotation or revocation retires the old UUID. Protocol handles and state revisions remain outside the registry. Authorization still requires the original resource, its current state and the relevant access checks.
 
-Each suffix encodes a UUIDv7 using the alphabet `0123456789bcdfghjkmnpqrstvwxz`. PostgreSQL stores the underlying UUID in resource keys, reservations and foreign keys. The database checks both the version and variant. Protocol documents and historical event fields preserve their string representation. In schema 52, OIDC clients and SAML applications share an allocation table, including retired IDs.
+MemberID generates new resource IDs in Go with one cryptographic UUIDv4 allocator, including provider, binding and API delegation IDs. Live creation uses the typed Go allocator `newResourceKey[T]` and binds the key directly to the insert. Ordinary creation never takes a requested resource ID. Migration manifests and pre-UUID tables still require the historical text encoding. The string generator is confined to test fixtures. Installation bootstrap and database migrations preserve reserved identities. Idempotency keys, credentials, session identifiers and revisions have separate lifecycles.
 
-The pending schema 53 registry reserves a UUID once across all permanent resource types. A kind-checked foreign key ties each resource to its reservation. A successful insert and its registration commit together. An unprovisioned root ID and an application ID without a registration remain unavailable. Deletion, provider removal, binding revocation, SAML retirement and delegation withdrawal permanently retire the ID. Temporary disablement, Member blocking and changes to an application identity assignment preserve the same registration. Each API verifier generation reserves a UUIDv4 in the same namespace. Its credential and revision stay in the verifier slot for the API and consuming organization. Rotation or revocation retires the old UUID. Protocol handles and state revisions remain outside the registry. Authorization still requires the original resource, its current state and the relevant access checks.
-
-MemberID generates new resource IDs in Go with one UUIDv7 allocator, including provider, binding and API delegation IDs. Live creation uses the typed Go allocator `newResourceKey[T]` and binds the key directly to the insert. Ordinary creation never takes a requested resource ID. Migration manifests and pre-UUID tables still require the historical text encoding. The string generator is confined to test fixtures. Installation bootstrap and database migrations preserve reserved identities. Idempotency keys, credentials, session identifiers and revisions have separate lifecycles.
-
-Go store lookups, binding operations and authenticated principals use distinct UUID key types. Parse incoming IDs for the expected resource kind. Invalid keys cannot be bound as PostgreSQL UUID parameters. Relational queries bind and scan UUIDs, including arrays and optional cursor values. Only an omitted optional key maps to SQL NULL. API records and protocol documents retain the strings shown above.
+Go store lookups, binding operations and authenticated principals use distinct UUID key types. Parse incoming IDs for the expected resource kind. Invalid keys cannot be bound as PostgreSQL UUID parameters. Relational queries bind and scan UUIDs, including arrays and optional cursor values. Only an omitted optional key maps to SQL NULL. Typed fields and registered ownership establish the meaning of a UUID.
 
 Each installation generates its own system organization and bootstrap Member IDs. The permanent organization login name `system` resolves to the enabled system organization. The permanent password username `root` in that organization belongs exclusively to its bootstrap Member. Schema-only initialization reserves the name without provisioning a Member. Other organizations may use the same username. Management authority requires an explicit assignment. Use `memberid setup identities` to read the generated IDs. See [first-time setup](administration.md#first-time-setup) and the [legacy identity cutover](database-upgrades.md#system-organization-and-root-cutover).
 
@@ -33,7 +22,7 @@ Provider credential associated data and new enrollment and Member update digests
 
 ## Planned resource ID cutover
 
-Release `0.6.0` uses the [schema 52 identifiers](#identifiers) above. The following contract is the target for a single breaking maintenance upgrade to schema 53. The released executable does not perform it.
+The upgrade from release 0.6.0 replaces the schema 52 prefixed identifiers and UUIDv7 resource keys in one maintenance transaction. The [offline converter](administration.md) decodes a historical ID to its old storage UUID. Only the reviewed manifest supplies its replacement.
 
 Give each long-lived resource one permanent UUID. Generate UUIDv4 with cryptographic randomness by default, following the [allocation policy](../AGENTS.md#uuid-allocation). Use lowercase hyphenated UUIDs without prefixes on the wire. Keep distinct Go types and PostgreSQL `uuid` references. Use timestamps and revisions for ordering. Determine the expected kind from the field or endpoint and verify it against the registration. Check authorization separately.
 
@@ -63,9 +52,9 @@ After cutover, repeat any pending DingTalk directory search. The client-held sel
 
 ## Factors and explicit relationships
 
-A password username is unique within its organization. A phone factor identifies a normalized E.164 number across the installation. A DingTalk or Feishu subject is unique within its provider. Each provider has its own UUIDv7 and belongs to one organization. Deleting its configuration removes its credentials and retains the provider ID for revoked bindings. Recording verified factor evidence does not create a Member or a binding.
+A password username is unique within its organization. A phone factor identifies a normalized E.164 number across the installation. A DingTalk or Feishu subject is unique within its provider. Each provider has its own UUIDv4 and belongs to one organization. Deleting its configuration removes its credentials and retains the provider ID for revoked bindings. Recording verified factor evidence does not create a Member or a binding.
 
-MemberID allocates UUIDv7 for new bindings. Existing binding IDs remain valid. A binding explicitly joins a factor to a Member in an organization. Database constraints enforce matching organization ownership and factor type. A Member can bind one phone factor, one DingTalk factor, and one Feishu factor per configured Feishu application. A factor can bind to at most one Member per organization. A phone factor can explicitly bind to different Members in different organizations. An external factor is restricted to its provider’s organization. Keys are local to an application even when two applications represent the same upstream tenant.
+MemberID allocates UUIDv4 for new bindings. The upgrade retains existing UUIDv4 binding IDs and maps other bindings to fresh UUIDv4 values. A binding explicitly joins a factor to a Member in an organization. Database constraints enforce matching organization ownership and factor type. A Member can bind one phone factor, one DingTalk factor, and one Feishu factor per configured Feishu application. A factor can bind to at most one Member per organization. A phone factor can explicitly bind to different Members in different organizations. An external factor is restricted to its provider’s organization. Keys are local to an application even when two applications represent the same upstream tenant.
 
 Revocation retains the relationship and its uniqueness constraints. Repeating an active binding is idempotent. A revoked slot cannot be silently replaced or reactivated. Factor management that changes these relationships requires a separately authorized operation and fresh verification when authentication is involved.
 

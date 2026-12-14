@@ -2,7 +2,6 @@ package identity
 
 import (
 	"context"
-	"strings"
 
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -16,7 +15,7 @@ const (
 	DelegationClient  OAuthClientKind = "apiDelegation"
 	VerifierClient    OAuthClientKind = "apiVerifier"
 
-	// Existing public encodings remain in effect until the ID cutover.
+	// Frozen schema 52 spellings for the offline inventory and export.
 	DelegationClientPrefix = "_delegate."
 	VerifierPrefix         = "_verify."
 )
@@ -43,10 +42,12 @@ func (c OAuthClient) publicID() string {
 		return ResourceUUID(c.id.Bytes).Encode(ApplicationKind)
 	case DelegationClient:
 		if id := c.DelegationID(); id != "" {
-			return DelegationClientPrefix + id
+			return id
 		}
 	case VerifierClient:
-		return VerifierPrefix + c.id.String()
+		if ResourceUUID(c.id.Bytes).isUUIDv4() {
+			return c.id.String()
+		}
 	}
 	return ""
 }
@@ -58,9 +59,6 @@ func (d APIDelegation) ActorClientID() string {
 // Decode only a lookup key. Neither the input spelling nor the UUID version
 // selects a registration. Require the exact registered spelling on return.
 func oauthClientUUID(public string) pgtype.UUID {
-	if _, suffix, ok := strings.Cut(public, "."); ok {
-		return ParseRuntimeUUID(suffix)
-	}
 	return ParseKey[OIDCApplication](public).value
 }
 

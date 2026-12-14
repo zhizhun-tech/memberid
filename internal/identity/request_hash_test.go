@@ -8,7 +8,7 @@ import (
 func TestStableIdentityInputs(t *testing.T) {
 	const first = "018f1234-5678-7abc-8abc-1234567890ab"
 	const second = "018f1234-5678-7abc-8abc-1234567890ac"
-	provider, other := ParseKey[Provider](first), ParseKey[Provider](second)
+	provider, other := parseResource[Provider](first, source52), parseResource[Provider](second, source52)
 	org := OrganizationID{value: provider.value}
 	member := MemberID{value: other.value}
 	blocked := false

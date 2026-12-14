@@ -116,7 +116,7 @@ func TestAPIVerifierAuthority(t *testing.T) {
 	}
 	// A generation cannot be relabeled as a different kind of client or
 	// given a different secret without reserving a new UUID.
-	for _, alias := range []string{client.id.String(), DelegationClientPrefix + client.id.String(), "other." + client.id.String()} {
+	for _, alias := range []string{VerifierPrefix + client.id.String(), DelegationClientPrefix + client.id.String(), "other." + client.id.String()} {
 		if _, err := s.ResolveOAuthClient(ctx, alias); !errors.Is(err, ErrNotFound) {
 			t.Fatal("accepted an alias for a verifier", err)
 		}
@@ -192,6 +192,7 @@ func TestAPIResourceEvidenceSeparation(t *testing.T) {
 }
 
 func TestSchema51UpgradeReservesEvidenceAudiences(t *testing.T) {
+	useSourceFormat(t)
 	ctx, dsn := t.Context(), baselineDatabase(t)
 	source := recoveryConnection(t, dsn)
 	prepared, err := syntheticBackup(ctx, "", 26)
@@ -217,7 +218,7 @@ func TestSchema51UpgradeReservesEvidenceAudiences(t *testing.T) {
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
 		t.Fatal(err)
 	}
-	s, err := Open(ctx, dsn)
+	s, err := openSource52(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}

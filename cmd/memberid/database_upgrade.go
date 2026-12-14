@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
@@ -21,11 +23,17 @@ func databaseUpgrade(ctx context.Context, args []string, stdout, stderr io.Write
 	flags.SetOutput(stderr)
 	var directory, backup, pgDump, manifestFile, previousFile string
 	var maintenance bool
+	var manifest, digest, quiet, stage, report string
 	if args[0] == "application-id-plan" {
 		flags.StringVar(&directory, "directory", "", "protected installation directory")
 		flags.StringVar(&manifestFile, "output-file", "", "new application ID manifest file")
 		flags.StringVar(&previousFile, "previous-manifest", "", "retain assignments from an existing manifest")
 	} else if args[0] == "upgrade" {
+		flags.StringVar(&manifest, "manifest", "", "reviewed resource ID manifest")
+		flags.StringVar(&digest, "manifest-sha256", "", "independently recorded manifest SHA-256")
+		flags.StringVar(&quiet, "quiet-since", "", "RFC3339 upper bound on pre-cutover token issuance")
+		flags.StringVar(&stage, "stage-directory", "", "verified paired settings directory")
+		flags.StringVar(&report, "review-report", "", "new protected file for approvals requiring review")
 		flags.StringVar(&manifestFile, "application-id-manifest", "", "reviewed application ID manifest")
 		flags.StringVar(&directory, "directory", "", "protected installation directory")
 		flags.StringVar(&backup, "backup-directory", "", "new recovery directory outside the installation")
@@ -104,6 +112,28 @@ func databaseUpgrade(ctx context.Context, args []string, stdout, stderr io.Write
 				return identity.UpgradePreparation{}, err
 			}
 		}
+		var cutover *identity.IDCutover
+		if version == 52 {
+			data, err := os.ReadFile(manifest)
+			if err != nil || idDigest(data) != digest {
+				return identity.UpgradePreparation{}, errors.New("provide --manifest and its separately reviewed --manifest-sha256")
+			}
+			stop, err := time.Parse(time.RFC3339, quiet)
+			if err != nil {
+				return identity.UpgradePreparation{}, errors.New("provide an RFC3339 --quiet-since")
+			}
+			pin, _ := hex.DecodeString(digest)
+			cutover = &identity.IDCutover{Manifest: data, Digest: [32]byte(pin), QuietSince: stop}
+			if report != "" {
+				cutover.SaveReport = func(required []identity.APIReviewRequired) error {
+					data, err := json.MarshalIndent(required, "", "  ")
+					if err != nil {
+						return err
+					}
+					return config.WriteExclusive(report, append(data, '\n'))
+				}
+			}
+		}
 		receipt, err := recovery.Create(ctx, databaseURL, directory, backup, pgDump, snapshot, version)
 		if err != nil {
 			return identity.UpgradePreparation{}, err
@@ -116,7 +146,26 @@ func databaseUpgrade(ctx context.Context, args []string, stdout, stderr io.Write
 		if err != nil {
 			return identity.UpgradePreparation{}, err
 		}
-		prepared := identity.UpgradePreparation{ApplicationIDs: assignments, Backup: receipt, ProviderKey: key}
+		if cutover != nil {
+			directory := filepath.Join(backup, "installation")
+			cutover.Installation, err = idManifestInstallation(directory)
+			if err != nil {
+				return identity.UpgradePreparation{}, err
+			}
+			if cutover.Installation.Console != nil {
+				client, secret, err := consoleConfiguration(directory)
+				if err != nil || secret == "" || stage == "" {
+					return identity.UpgradePreparation{}, errors.New("verify paired console configuration with --stage-directory")
+				}
+				cutover.ConsoleSecretHash = config.SecretHash(secret)
+				cutover.VerifyConsole = func(target string) error {
+					return stageIDSettings(installation.Installation, client, stage, target, true)
+				}
+			} else if stage != "" {
+				return identity.UpgradePreparation{}, errors.New("unexpected --stage-directory without a console")
+			}
+		}
+		prepared := identity.UpgradePreparation{Cutover: cutover, ApplicationIDs: assignments, Backup: receipt, ProviderKey: key}
 		if version >= 29 {
 			return prepared, nil
 		}

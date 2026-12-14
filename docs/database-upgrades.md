@@ -15,7 +15,7 @@ Track three values independently. The executable's `SchemaVersion` declares its 
 3. **Only publication of a numbered service release other than Alpha freezes the schema.** This includes every Beta, RC, and stable release. Freeze the exact definition, migration steps, and checksums the release ships. Publication makes that schema a supported upgrade source even if deployment fails or the release is superseded.
 4. Once `N+1` is frozen, the next change requiring an upgrade opens `N+1 → N+2`. This also applies to fixes to frozen migrations and to later Alphas. When a stabilization branch ships first, carry its frozen step back to `main` and move any remaining database changes to the next step.
 
-The following hypothetical example starts at frozen schema 52. The [planned resource ID cutover](identity-model.md#planned-resource-id-cutover) does not itself open a new migration.
+The following hypothetical example starts at frozen schema 52.
 
 | Development or release event | Database change | Result |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 
 ## Support matrix
 
-The source target is **53**. The pending `52 → 53` step registers permanent resource IDs. It preserves the schema 52 wire format and uses the existing UUIDs. It does not apply the [planned reassignment](identity-model.md#planned-resource-id-cutover). Keep production installations on a numbered release while this step is pending. For offline planning, keep the source at schema 52.
+The source target is **53**. The pending 52 to 53 step activates the [UUIDv4 resource contract](identity-model.md#planned-resource-id-cutover). The table shows the next checkpoint. Keep production installations on a numbered release while this step is pending.
 
 The frozen `51 → 52` step adds an empty [API resource registry](management-api.md#oauth-api-resources), an empty [API approval table](management-api.md#api-access-decisions), an empty [resource verifier table](management-api.md#resource-verifiers) and an empty [delegation table](management-api.md#api-delegations). It reserves evidence audiences from current client registrations and their recorded history. It preserves existing clients, grants, consent and sessions. No client receives API access. Before reopening traffic, check the resource list and an existing resource-indicator client. For recovery, restore the matching pre-upgrade set as described below.
 
@@ -62,28 +62,28 @@ The same step adds an empty table for [back-channel logout](oidc.md#back-channel
 | Source | Target | Result |
 | --- | --- | --- |
 | Empty database | 53 | Explicit initialization and generated IDs for all new registrations. |
-| 26–31 | 53 | Apply each outstanding version in one transaction with a matching recovery set and reviewed application ID manifest. |
-| 32 | 53 | Preserve application IDs. Apply sharing and the audience cutover with a recovery set. |
-| 33 | 53 | Validate the opt-in organization disclosure policy. Existing registrations remain opted out. |
-| 34 | 53 | Preserve SAML registrations and pairwise subjects with owner-only admission and an empty consumer enrollment table. |
-| 35 | 53 | Release the organization login names `callback`, `dingtalk` and `feishu` while preserving existing assignments. |
-| 36 | 53 | Add a unique key for new enrollments and preserve existing receipt lookup by organization ID. |
-| 37 | 53 | Generate installation identities and bind the permanent system and root login names. |
-| 38 | 53 | Normalize ordinary Member OIDC audiences and withdraw implicit external access. |
-| 39 | 53 | Preserve owner access, existing enrollment activation IDs and grants. External enrollments inherit the initial organization default of allow. |
-| 40 | 53 | Retain existing bindings and reserve the historical records of permanently deleted sources. |
-| 41 | 53 | Keep existing sessions and grants. New organization sign-ins record the Member for self-service session management. |
-| 42 | 53 | Preserve all registrations, identities and receipts. Create empty tables for explicit application management assignments and their short-lived access tokens. |
-| 43 | 53 | Remove application management tokens issued under an obsolete registration revision. Preserve other tokens with their original assignment and expiry. |
-| 44 | 53 | Add the per-organization directory provisioning grant, initially false on every application identity. Existing administrator assignments and tokens are preserved. |
-| 45 | 53 | Keep existing DingTalk applications, authorization status, bindings and event receipts. Add an empty table for short-lived provisioning checks. Repeat any pending directory search after the upgrade. |
-| 46 | 53 | Disable automatic Member creation on every existing DingTalk and Feishu source. Preserve existing Members, bindings and provider revisions. |
-| 47 | 53 | Disable first-time self-service username assignment in every organization. Preserve assigned usernames and administrator access. |
-| 48 | 53 | Preserve SAML owner-only and open registrations, enrollment activations and NameIDs. Initialize login revisions from registration revisions with no approvals. |
-| 49 | 53 | Preserve existing SAML registrations with username release disabled. Validate the optional template map without rewriting registrations. |
-| 50 | 53 | Require a valid SAML Username on every registration. Preserve templates, NameIDs and other settings. |
-| 51 | 53 | Add the resource registry, reserve known evidence audiences and start with no back-channel logout associations. |
-| 52 | 53 | Register permanent IDs and retain retired resources and historical reservations. |
+| 26–31 | 52 | Apply each outstanding version in one transaction with a matching recovery set and reviewed application ID manifest. |
+| 32 | 52 | Preserve application IDs. Apply sharing and the audience cutover with a recovery set. |
+| 33 | 52 | Validate the opt-in organization disclosure policy. Existing registrations remain opted out. |
+| 34 | 52 | Preserve SAML registrations and pairwise subjects with owner-only admission and an empty consumer enrollment table. |
+| 35 | 52 | Release the organization login names `callback`, `dingtalk` and `feishu` while preserving existing assignments. |
+| 36 | 52 | Add a unique key for new enrollments and preserve existing receipt lookup by organization ID. |
+| 37 | 52 | Generate installation identities and bind the permanent system and root login names. |
+| 38 | 52 | Normalize ordinary Member OIDC audiences and withdraw implicit external access. |
+| 39 | 52 | Preserve owner access, existing enrollment activation IDs and grants. External enrollments inherit the initial organization default of allow. |
+| 40 | 52 | Retain existing bindings and reserve the historical records of permanently deleted sources. |
+| 41 | 52 | Keep existing sessions and grants. New organization sign-ins record the Member for self-service session management. |
+| 42 | 52 | Preserve all registrations, identities and receipts. Create empty tables for explicit application management assignments and their short-lived access tokens. |
+| 43 | 52 | Remove application management tokens issued under an obsolete registration revision. Preserve other tokens with their original assignment and expiry. |
+| 44 | 52 | Add the per-organization directory provisioning grant, initially false on every application identity. Existing administrator assignments and tokens are preserved. |
+| 45 | 52 | Keep existing DingTalk applications, authorization status, bindings and event receipts. Add an empty table for short-lived provisioning checks. Repeat any pending directory search after the upgrade. |
+| 46 | 52 | Disable automatic Member creation on every existing DingTalk and Feishu source. Preserve existing Members, bindings and provider revisions. |
+| 47 | 52 | Disable first-time self-service username assignment in every organization. Preserve assigned usernames and administrator access. |
+| 48 | 52 | Preserve SAML owner-only and open registrations, enrollment activations and NameIDs. Initialize login revisions from registration revisions with no approvals. |
+| 49 | 52 | Preserve existing SAML registrations with username release disabled. Validate the optional template map without rewriting registrations. |
+| 50 | 52 | Require a valid SAML Username on every registration. Preserve templates, NameIDs and other settings. |
+| 51 | 52 | Convert resource references to PostgreSQL UUIDs, reserve known evidence audiences and start with no back-channel logout associations. |
+| 52 | 53 | Reassign permanent IDs using the reviewed manifest, retain historical reservations and retire transient authentication state. |
 | 53 | 53 | Return `upgraded: false` without creating a recovery set or generating IDs. |
 | Earlier than 26, later than 53, missing/ambiguous version | 53 | Refuse the upgrade. |
 | 53 | Earlier version | Restore the matching source database, installation, consumer configurations and executable to new destinations. |
@@ -114,7 +114,7 @@ The upgrade replaces the `application_ids` table with `resource_ids` in the main
 
 Each issued API verifier keeps its UUIDv4, secret digest, revision and existing scope. The upgrade validates the exact `_verify.<uuid>` spelling before converting the credential ID to PostgreSQL `uuid` and reserving it alongside other IDs. Revoked slots with no credential remain empty. A malformed ID or a collision aborts the upgrade. After upgrading, compare the verifier list with the source and check introspection using an existing current credential. Rotation issues a fresh ID and retires the previous reservation.
 
-Fresh initialization applies the same registry definition after the frozen schema 52 definitions and before provisioning the installation. No existing ID, protocol credential, configuration setting or downstream account changes in this step. Verify the installed version and check that the system organization and root Member IDs from `memberid setup identities` match the original installation. Recover by restoring the complete pre-upgrade set with its matching executable.
+Fresh initialization applies the same registry definition after the frozen schema 52 definitions and before provisioning the installation. On a populated upgrade, compare the system organization and root Member IDs from `memberid setup identities` with the reviewed destinations. Switch the staged settings and each downstream account before resuming traffic. Recover by restoring the complete pre-upgrade set with its matching executable.
 
 ### Historical event references
 
@@ -228,7 +228,11 @@ Schema 32 replaces each OIDC client ID (including the protected console) and eac
 
 ### Apply the upgrade
 
-For a schema 32–52 source, skip the ID cutover and omit the manifest argument below. Keep existing relying-party and console configurations. Verify an existing grant can refresh with its original authentication time and client ID after the upgrade.
+**Breaking change in schema 53.** Keep the same issuer. All clients must move together. Start with schema 52. Sources 26–51 first follow the historical steps to 52 with 0.6.0, including the application ID manifest for 26–31. The new upgrade tool also stops those sources at 52 for planning. Verify that checkpoint with 0.6.0 before continuing. Back it up separately. Startup with this executable requires 53.
+
+1. Create and verify the [reassignment manifest](administration.md#uuid-reassignment-manifest). Retain the independently recorded SHA-256. Export only the mappings each consumer needs. Stage and verify paired settings. Review existing accounts by issuer and subject, all client IDs, organizations, scopes, API verifier generations, delegation actors, login URLs and stored resource references. Never match accounts by profile fields.
+2. Follow [authentication retirement](#authentication-state-at-the-resource-id-cutover) before running the command. Record the conservative final issuance time including clock uncertainty and client leeway as an RFC3339 timestamp in QUIET_SINCE. Drain logout and wait for token and rate-limit windows. Back up downstream data and settings, stop traffic, recheck drift and resolve conflicts on the source.
+3. Use a private directory for reports. Supply the verified stage directory when console settings are present and omit it otherwise. The tool compares the paired settings against the backup and protected client. It never overwrites live files.
 
 Before upgrading:
 
@@ -239,11 +243,17 @@ Before upgrading:
 ```sh
 memberid database upgrade --directory ./installation \
   --backup-directory ./protected-backups/before-schema-53 \
-  --application-id-manifest ./protected-backups/application-ids.json \
+  --manifest ./private/plan.json \
+  --manifest-sha256 "$PLAN_SHA256" \
+  --stage-directory ./private/staged \
+  --quiet-since "$QUIET_SINCE" \
+  --review-report ./private/renewals.json \
   --maintenance-confirmed
 ```
 
-For sources 26–31, activate the staged consumer configurations while traffic is still closed. Start the upgraded services and test a fresh console login, a real GitLab callback to the existing account, OIDC code exchange and refresh, and an existing SAML account with its original NameID. Check rejection of the old client ID, pending code and refresh token. Reopen traffic after these checks. If validation fails, keep traffic closed and restore the old consumer configurations together with the matching recovery set using the procedure below. Never point an old executable at the upgraded database.
+The locked upgrade checks the backup, digest, signed manifest, source inventory and expiry windows. Reassignment, evidence references, resealed credentials, authorization reviews, receipt inputs and authentication retirement commit together. A review report is created exclusively when renewed approval is required. Keep its source IDs private. Recheck the committed database version before acting on the report after any interruption. If a report is needed and cannot be written, the transaction aborts.
+
+Keep ingress closed. Install the verified staged settings alongside the unchanged keys and credentials, apply scoped downstream mappings, invalidate local sessions and refresh client configuration. Use each mapped UUIDv4 directly, including the actor client ID. Keep the original SAML entity IDs and NameIDs. Verify fresh console login, a real GitLab callback to the same account, code exchange, refresh, SAML continuity, API permissions and rejection of old IDs and tokens. Reopen only after every consumer is ready. On failure restore the original installation and downstream backups together. Never serve mixed versions.
 
 `--pg-dump /path/to/pg_dump` selects an installed PostgreSQL 18 client if it is not on PATH. The upgrader supplies libpq connection settings and credentials through temporary service and password files. Keep the operator's temporary directory protected, especially on Windows where Unix permission modes do not establish ACLs. The files are removed when the command returns. The confirmation flag attests to the maintenance procedure; it does not stop services for the operator. Active or idle database clients cause a refusal. The installation files and source database remain in place.
 
@@ -301,9 +311,9 @@ Recovery returns to the backup point. It does not preserve writes made after the
 
 Schema 32 consumes pending application requests and revokes existing OIDC grants, including console grants. Fresh authorization uses the new ID. Revocation takes effect at online validation; offline token verifiers and independent application sessions retain their own expiry and session policies. Existing Members, issuer keys, SP entity IDs, NameID mappings, request replay reservations and immutable audit evidence survive. Use the manifest to correlate historical IDs. A restored source-schema backup contains point-in-time state and can resurrect subsequently revoked or consumed credentials. Recovery therefore requires the explicit invalidation and reconciliation step above before traffic resumes.
 
-### Authentication state at the planned resource ID cutover
+### Authentication state at the resource ID cutover
 
-The [one-time cutover](identity-model.md#planned-resource-id-cutover) includes an upgrade-only retirement step. It is staged for the coordinated change. Startup, inventory, [manifest commands](administration.md#uuid-reassignment-manifest) and current upgrades do not invoke it.
+The [one-time cutover](identity-model.md#planned-resource-id-cutover) includes an upgrade-only retirement step. Only the explicit 52 to 53 upgrade invokes it. Startup and [manifest commands](administration.md#uuid-reassignment-manifest) leave sessions and resources alone.
 
 1. Close ingress to every issuer and console replica. Stop authorizations, token issuance and renewal, provider callbacks, password attempts and SMS sends. Drain in-flight work. Keep the original registrations, keys and logout worker available until [back-channel logout](oidc.md#back-channel-logout) has drained. Pending and leased deliveries block retirement. Reconcile failed or expired deliveries directly with relying parties.
 2. Stop all workers and database clients. Record the latest possible issuance time across replicas, including the last logout attempt. Add an allowance for clock differences and verifier leeway. Wait at least ten minutes after this adjusted time for schema 52 access tokens, browser-held login entries and shorter-lived signed artifacts to expire. Account for longer downstream acceptance windows separately. Missing token rows cannot prove expiry.

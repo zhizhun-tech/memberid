@@ -92,8 +92,8 @@ func idManifestInstallation(directory string) (identity.IDManifestInstallation, 
 	if err != nil || settings.Validate() != nil {
 		return result, errors.New("invalid installation for ID reassignment")
 	}
-	var secrets config.Secrets
-	if err := config.ReadJSON(filepath.Join(directory, settings.SecretsFile), &secrets); err != nil || secrets.Validate() != nil {
+	secrets, err := config.ReadSecrets(filepath.Join(directory, settings.SecretsFile))
+	if err != nil {
 		return result, errors.New("invalid installation keys for ID reassignment")
 	}
 	result.Issuer = settings.Issuer

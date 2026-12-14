@@ -180,7 +180,7 @@ func validManagementPart(template, value string) bool {
 	case "{factorId}":
 		return ValidID(value, FactorKind)
 	case "{bindingId}":
-		return ValidUUID(value)
+		return ParseKey[Binding](value).Valid()
 	case "{eventId}":
 		return validEventReference(value)
 	case "{providerType}":

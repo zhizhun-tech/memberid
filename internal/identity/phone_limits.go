@@ -47,7 +47,7 @@ type PhoneSendSource struct {
 }
 
 type phoneSendHashes struct {
-	browser, source, client, legacyClient []byte
+	browser, source, client []byte
 }
 
 func (verifier *PhoneVerifier) sendHashes(source PhoneSendSource) (phoneSendHashes, error) {
@@ -73,10 +73,7 @@ func (verifier *PhoneVerifier) sendHashes(source PhoneSendSource) (phoneSendHash
 	if !app.Valid() {
 		return phoneSendHashes{}, ErrInvalid
 	}
-	// OIDC and SAML share the application ID space. Count older sends until
-	// they leave the rolling hour, without changing existing challenges.
 	hashes.client = hash("client-v2", app.canonicalUUID())
-	hashes.legacyClient = hash("client", ResourceUUID(app.value.Bytes).encodeV1(ApplicationKind))
 	return hashes, nil
 }
 
@@ -89,11 +86,11 @@ func (verifier *PhoneVerifier) checkSendLimits(ctx context.Context, tx pgx.Tx, p
 		count(*) FILTER (WHERE binding_hash=$2),
 		count(*) FILTER (WHERE browser_hash=$3),
 		count(*) FILTER (WHERE source_hash=$4),
-		count(*) FILTER (WHERE client_hash IN ($5,$7)),
+		count(*) FILTER (WHERE client_hash=$5),
 		count(*) FILTER (WHERE phone_number=$6),
 		COALESCE(bool_or(phone_number=$6 AND created_at>$1::timestamptz-interval '60 seconds'),false)
 		FROM phone_challenges WHERE created_at>$1::timestamptz-interval '1 hour'`,
-		now, binding, hashes.browser, hashes.source, hashes.client, phone, hashes.legacyClient).
+		now, binding, hashes.browser, hashes.source, hashes.client, phone).
 		Scan(&total, &transaction, &browser, &source, &client, &number, &recent)
 	if err != nil {
 		return err

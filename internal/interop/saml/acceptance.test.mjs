@@ -954,14 +954,14 @@ test(
         }
         const management = (route, body) =>
           withManagement((request) => request(route, body));
-        const factorID = organization.id.replace("org_", "af_");
+        const factorID = "af_00jsckx0jw4bb31md670kvqht71";
         pg(
           `INSERT INTO authentication_factors(id,type,namespace,subject) VALUES('${factorID}','phone','phone:e164','+8619900000001')`,
         );
         const enrollmentRoute = "/v1/organization-enrollments";
         const legacyBody = {
-          organizationId: member.id.replace("mbr_", "org_"),
-          memberId: organization.id.replace("org_", "mbr_"),
+          organizationId: "org_00jsckx0jw4bb31md670kvqht72",
+          memberId: "mbr_00jsckx0jw4bb31md670kvqht73",
           name: "Legacy enrollment",
           bindingId: randomUUID(),
           authenticationFactorId: factorID,
@@ -972,7 +972,7 @@ test(
         const snapshot = (systemID) =>
           Object.fromEntries(
             pg(
-              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','resource_ids','oidc_application_enablements','saml_application_enablements','saml_organization_approvals','saml_username_templates','management_application_identities','management_application_tokens','dingtalk_provisioning_guards','authentication_providers','oauth_api_resources','oauth_evidence_audiences','oidc_logout_sessions','oauth_api_decisions','oauth_api_verifiers','oauth_api_delegations','oidc_grant_api_resources','application_withdrawals') ORDER BY tablename",
+              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','application_ids','resource_ids','oidc_application_enablements','saml_application_enablements','saml_organization_approvals','saml_username_templates','management_application_identities','management_application_tokens','dingtalk_provisioning_guards','authentication_providers','oauth_api_resources','oauth_evidence_audiences','oidc_logout_sessions','oauth_api_decisions','oauth_api_verifiers','oauth_api_delegations','oidc_grant_api_resources','application_withdrawals') ORDER BY tablename",
             )
               .split(/\r?\n/)
               .map((name) => {
@@ -1141,10 +1141,10 @@ test(
           manifestFile,
         );
         const manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
-        const clientID = manifest.find(
+        const sourceClientID = manifest.find(
           (row) => row.protocol === "oidc" && row.oldId === "app_00jsckx0jw4bb31md670kvqht67",
         ).newId;
-        assert.match(clientID, /^app_[0-9bcdfghjkmnpqrstvwxz]{27}$/);
+        assert.match(sourceClientID, /^app_[0-9bcdfghjkmnpqrstvwxz]{27}$/);
         const upgradeArgs = [
           "database",
           "upgrade",
@@ -1156,14 +1156,11 @@ test(
           recovery,
           "--maintenance-confirmed",
         ];
-        const upgraded = JSON.parse(cli(...upgradeArgs));
-        assert.equal(upgraded.upgraded, true);
-        assert.equal(upgraded.currentVersion, 53);
-        t.diagnostic("upgrade rehearsal: schema 53 committed");
-        const { organizationId: systemID } = JSON.parse(
-          cli("setup", "identities"),
-        );
-        assert.match(systemID, /^org_[0-9bcdfghjkmnpqrstvwxz]{27}$/);
+        const checkpoint = JSON.parse(cli(...upgradeArgs));
+        assert.equal(checkpoint.upgraded, true);
+        assert.equal(checkpoint.currentVersion, 52);
+        const sourceSystemID = pg("SELECT resource_id(system_organization_id(),'org')");
+        assert.match(sourceSystemID, /^org_[0-9bcdfghjkmnpqrstvwxz]{27}$/);
         assert.equal(
           pg(
             "SELECT count(*) FROM authentication_sessions WHERE account_member_id IS NOT NULL",
@@ -1219,13 +1216,49 @@ test(
           "t",
           "upgrade links the original consumed OIDC request to its grant",
         );
-        assert.deepEqual(snapshot(systemID), before);
+        assert.deepEqual(snapshot(sourceSystemID), before);
+        const reserved = new Set(manifest.flatMap((row) => [row.oldId, row.newId]));
+        assert.deepEqual(new Set(pg("SELECT resource_id(id,'app') FROM application_ids").split(/\r?\n/)), reserved);
         assert.equal(
           pg(
             "SELECT resource_id(owner_organization_id,'org') FROM oidc_clients WHERE display_name='app_00jsckx0jw4bb31md670kvqht67'",
           ),
-          systemID,
+          sourceSystemID,
         );
+        // Model elapsed time on this isolated fixture after checking the
+        // complete checkpoint. The retired grants remain until the cutover.
+        pg("UPDATE oidc_access_tokens SET expires_at=now()-interval '1 hour'; UPDATE password_attempt_windows SET expires_at=now()-interval '1 hour'");
+        const reviewed = path.join(directory, "resource-ids.json");
+        cli("database", "id-migration-plan", "create", "--directory", installation,
+          "--output-file", reviewed);
+        const data = readFileSync(reviewed);
+        const { mappings } = JSON.parse(data);
+        const mapped = (kind, id) => {
+          const row = mappings.find((m) => m.kind === kind && m.id === id);
+          assert.ok(row, `missing ${kind} mapping`);
+          return row.targetUuid;
+        };
+        const cutover = [
+          "database", "upgrade", "--directory", installation,
+          "--backup-directory", path.join(directory, "schema52-backup"),
+          "--maintenance-confirmed", "--manifest", reviewed,
+          "--manifest-sha256", createHash("sha256").update(data).digest("hex"),
+          "--quiet-since", new Date(Date.now() - 3600_000).toISOString(),
+        ];
+        const upgraded = JSON.parse(cli(...cutover));
+        assert.equal(upgraded.upgraded, true);
+        assert.equal(upgraded.currentVersion, 53);
+        assert.equal(pg("SELECT count(*) FROM oidc_grants"), "0");
+        assert.equal(pg("SELECT count(*) FROM authentication_sessions"), "0");
+        const { organizationId: systemID } = JSON.parse(cli("setup", "identities"));
+        assert.equal(systemID, mapped("organization", sourceSystemID));
+        const clientID = mapped("application", sourceClientID);
+        const oldOrg = organization.id, oldMember = member.id;
+        const currentOrg = mapped("organization", oldOrg);
+        const currentMember = mapped("member", oldMember);
+        organization.id = currentOrg;
+        member.id = currentMember;
+        t.diagnostic("upgrade rehearsal: schema 52 checkpoint verified and schema 53 committed");
         cli(
           "client",
           "add",
@@ -1251,7 +1284,7 @@ test(
           Number(pg("SELECT count(*) FROM organization_login_slugs")),
           1,
         );
-        assert.equal(JSON.parse(cli(...upgradeArgs)).upgraded, false);
+        assert.equal(JSON.parse(cli(...cutover)).upgraded, false);
         assert.equal(
           Number(pg("SELECT count(*) FROM database_upgrades")),
           previousUpgrades + upgraded.currentVersion - sourceSchemaVersion,
@@ -1273,7 +1306,7 @@ test(
           ),
         );
         const username = "cutover-admin";
-        const password = cli(
+        const adminPassword = cli(
           "member",
           "set-password",
           "--organization",
@@ -1311,18 +1344,27 @@ test(
           issuer,
           registration,
           callback,
-          { organization: systemID, member: manager.id, username, password },
+          { organization: systemID, member: manager.id, username, password: adminPassword },
         );
-        assert.deepEqual(await management(receiptRoute), legacyReceipt);
+        const currentReceipt = {
+          ...legacyReceipt,
+          organizationId: mapped("organization", legacyReceipt.organizationId),
+          memberId: mapped("member", legacyReceipt.memberId),
+          authenticationFactorId: mapped("authenticationFactor", factorID),
+        };
+        assert.deepEqual(
+          await management(`/v1/organizations/${currentReceipt.organizationId}/enrollment`),
+          currentReceipt,
+        );
         const newBody = {
           idempotencyKey: randomUUID(),
           name: "Keyed enrollment",
-          authenticationFactorId: factorID,
+          authenticationFactorId: currentReceipt.authenticationFactorId,
         };
         const accepted = await management(enrollmentRoute, newBody);
         assert.deepEqual(await management(enrollmentRoute, newBody), accepted);
-        assert.notEqual(accepted.memberId, legacyReceipt.memberId);
-        assert.notEqual(accepted.organizationId, legacyReceipt.organizationId);
+        assert.notEqual(accepted.memberId, currentReceipt.memberId);
+        assert.notEqual(accepted.organizationId, currentReceipt.organizationId);
         const alias = await browser(`${issuer}/login/example-team`);
         assert.equal(alias.status, 303);
         assert.equal(alias.headers.location, `/login/${organization.id}`);
@@ -1354,7 +1396,7 @@ test(
           (await refresh(tokens.refresh_token, newAuth)).status,
           401,
         );
-        assert.equal((await exchange(pendingCode, newAuth)).status, 401);
+        assert.equal((await exchange(pendingCode, newAuth)).status, 400);
         const ownerPath = `/v1/organizations/${systemID}/oidc-applications/${clientID}`;
         await withManagement(async (request) => {
           const policy = await request(ownerPath + "/audience");
@@ -1380,13 +1422,15 @@ test(
           (await refresh(tokens.refresh_token, newAuth)).status,
           400,
         );
-        authorization.searchParams.set(
-          "memberid_organization",
-          organization.id,
+        // The old browser session is gone. Complete the real password and
+        // consent forms with the reviewed replacements.
+        const freshTokens = await signInTokens(
+          browser, issuer,
+          { client_id: clientID, client_secret: oidcSecret },
+          spOrigin + "/oidc-callback",
+          { organization: organization.id, member: member.id, username: "saml-fixture", password },
+          { scope: "openid profile offline_access", memberid_organization: organization.id },
         );
-        const fresh = await exchange(await authorizeClient(clientID), newAuth);
-        assert.equal(fresh.status, 200);
-        const freshTokens = JSON.parse(fresh.body);
         const renewed = await refresh(freshTokens.refresh_token, newAuth);
         assert.equal(renewed.status, 200);
         const freshClaims = JSON.parse(
@@ -1395,10 +1439,11 @@ test(
             "base64url",
           ),
         );
-        assert.equal(freshClaims.sub, claims.sub);
+        assert.equal(freshClaims.sub, mapped("member", claims.sub));
+        assert.notEqual(freshClaims.sub, claims.sub);
         assert.equal(freshClaims.iss, claims.iss);
         t.diagnostic(
-          "cutover rejected old credentials and preserved the OIDC account on a fresh grant",
+          "cutover rejected old credentials and returned the reviewed subject on a fresh grant",
         );
         const upgradedSP = JSON.parse(
           cli("saml", "sp", "list", "--directory", installation),
@@ -1433,6 +1478,8 @@ test(
           "/recovered26?",
         );
         executable = oldExecutable;
+        organization.id = oldOrg;
+        member.id = oldMember;
         cli("database", "check");
         assert.deepEqual(await management(receiptRoute), legacyReceipt);
         assert.deepEqual(
@@ -1464,6 +1511,8 @@ test(
         installation = path.join(directory, "installation");
         env.MEMBERID_DATABASE_URL = oldURL;
         executable = upgradedExecutable;
+        organization.id = currentOrg;
+        member.id = currentMember;
         await startProvider();
       },
     );

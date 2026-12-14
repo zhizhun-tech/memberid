@@ -135,6 +135,18 @@ func TestDatabaseUpgradeAtomicFailureAndRetry(t *testing.T) {
 	}
 	c.Close(context.Background())
 	result, err := UpgradeDatabase(t.Context(), dsn, syntheticBackup)
+	if err != nil || !result.Upgraded || result.CurrentVersion != 52 || result.TargetVersion != 52 {
+		t.Fatal("expected schema 52 checkpoint", result, err)
+	}
+	installation := IDManifestInstallation{Issuer: "https://issuer.example.test", ProtocolKey: make([]byte, 32)}
+	data, _, err := PlanIDReassignment(t.Context(), dsn, installation, "create", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UpgradeDatabase(t.Context(), dsn, syntheticBackup); err == nil {
+		t.Fatal("missing manifest advanced the schema")
+	}
+	result, err = UpgradeDatabase(t.Context(), dsn, cutoverBackup(installation, data))
 	if err != nil || !result.Upgraded || result.CurrentVersion != SchemaVersion {
 		t.Fatal(result, err)
 	}
@@ -206,6 +218,7 @@ func TestDatabaseUpgradeAtomicFailureAndRetry(t *testing.T) {
 }
 
 func TestSchema30UpgradePreservesOIDCRegistrations(t *testing.T) {
+	useSourceFormat(t)
 	ctx := t.Context()
 	dsn := baselineDatabase(t)
 	conn, err := pgx.Connect(ctx, dsn)
@@ -252,7 +265,7 @@ func TestSchema30UpgradePreservesOIDCRegistrations(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	store, err := Open(ctx, dsn)
+	store, err := openSource52(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,6 +294,7 @@ func TestSchema30UpgradePreservesOIDCRegistrations(t *testing.T) {
 }
 
 func TestSchema43UpgradePreservesApplicationTokenValidity(t *testing.T) {
+	useSourceFormat(t)
 	ctx := t.Context()
 	dsn := baselineDatabase(t)
 	source := recoveryConnection(t, dsn)
@@ -323,7 +337,7 @@ func TestSchema43UpgradePreservesApplicationTokenValidity(t *testing.T) {
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
 		t.Fatal(err)
 	}
-	store, err := Open(ctx, dsn)
+	store, err := openSource52(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,6 +429,7 @@ func TestDatabaseUpgradeUnsupportedAndCancellation(t *testing.T) {
 }
 
 func TestSchema27UpgradeRetainsAdmittedFeishuBindings(t *testing.T) {
+	useSourceFormat(t)
 	dsn := baselineDatabase(t)
 	c, err := pgx.Connect(t.Context(), dsn)
 	if err != nil {
@@ -461,10 +476,10 @@ func TestSchema27UpgradeRetainsAdmittedFeishuBindings(t *testing.T) {
 		prep.ProviderKey = key
 		return prep, err
 	})
-	if err != nil || result.CurrentVersion != SchemaVersion || !result.Upgraded {
+	if err != nil || result.CurrentVersion != 52 || !result.Upgraded {
 		t.Fatal(result, err)
 	}
-	store, err := Open(t.Context(), dsn)
+	store, err := openSource52(t.Context(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -494,6 +509,7 @@ func TestSchema27UpgradeRetainsAdmittedFeishuBindings(t *testing.T) {
 }
 
 func TestSchema45UpgradePreservesDingTalkSource(t *testing.T) {
+	useSourceFormat(t)
 	ctx := t.Context()
 	dsn := baselineDatabase(t)
 	source := recoveryConnection(t, dsn)
@@ -529,7 +545,7 @@ func TestSchema45UpgradePreservesDingTalkSource(t *testing.T) {
 	if _, err := UpgradeDatabase(ctx, dsn, func(context.Context, string, int) (UpgradePreparation, error) { return prepared, nil }); err != nil {
 		t.Fatal(err)
 	}
-	store, err := Open(ctx, dsn)
+	store, err := openSource52(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -543,6 +559,7 @@ func TestSchema45UpgradePreservesDingTalkSource(t *testing.T) {
 }
 
 func TestSchema50UpgradeRequiresSAMLUsername(t *testing.T) {
+	useSourceFormat(t)
 	ctx, dsn := t.Context(), baselineDatabase(t)
 	source := recoveryConnection(t, dsn)
 	prepared, err := syntheticBackup(ctx, "", 26)
@@ -584,7 +601,7 @@ func TestSchema50UpgradeRequiresSAMLUsername(t *testing.T) {
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
 		t.Fatal(err)
 	}
-	store, err := Open(ctx, dsn)
+	store, err := openSource52(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -606,6 +623,7 @@ func TestSchema50UpgradeRequiresSAMLUsername(t *testing.T) {
 }
 
 func TestSchema48UpgradePreservesSAMLSharing(t *testing.T) {
+	useSourceFormat(t)
 	ctx, dsn := t.Context(), baselineDatabase(t)
 	source := recoveryConnection(t, dsn)
 	prepared, err := syntheticBackup(ctx, "", 26)
@@ -648,7 +666,7 @@ func TestSchema48UpgradePreservesSAMLSharing(t *testing.T) {
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
 		t.Fatal(err)
 	}
-	store, err := Open(ctx, dsn)
+	store, err := openSource52(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -673,6 +691,7 @@ func TestSchema48UpgradePreservesSAMLSharing(t *testing.T) {
 }
 
 func TestSchema47UpgradePreservesMemberLogin(t *testing.T) {
+	useSourceFormat(t)
 	ctx := t.Context()
 	dsn := baselineDatabase(t)
 	source := recoveryConnection(t, dsn)
@@ -721,7 +740,7 @@ func TestSchema47UpgradePreservesMemberLogin(t *testing.T) {
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
 		t.Fatal(err)
 	}
-	store, err := Open(ctx, dsn)
+	store, err := openSource52(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -741,6 +760,7 @@ func TestSchema47UpgradePreservesMemberLogin(t *testing.T) {
 }
 
 func TestSchema51RequestReplay(t *testing.T) {
+	useSourceFormat(t)
 	ctx, dsn := t.Context(), baselineDatabase(t)
 	source := recoveryConnection(t, dsn)
 	prepared, err := syntheticBackup(ctx, "", 26)
@@ -779,7 +799,7 @@ func TestSchema51RequestReplay(t *testing.T) {
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
 		t.Fatal(err)
 	}
-	store, err := Open(ctx, dsn)
+	store, err := openSource52(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}

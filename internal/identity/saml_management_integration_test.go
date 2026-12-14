@@ -179,8 +179,8 @@ func TestSAMLManagementConcurrencyPaginationAndAuditRollback(t *testing.T) {
 	if names[sp.ID] != sp.ID || names[second.ID] != second.DisplayName || uses[0].DisplayName > uses[1].DisplayName {
 		t.Fatal("expected the application name and the unnamed provider's ID", uses, err)
 	}
-	if _, err := service.SAMLServiceProviders(t.Context(), principal, org.ID, admin.ID, 1); !errors.Is(err, ErrInvalid) {
-		t.Fatal("accepted a Member as a SAML cursor", err)
+	if _, err := service.SAMLServiceProviders(t.Context(), principal, org.ID, "app_"+admin.ID, 1); !errors.Is(err, ErrInvalid) {
+		t.Fatal("accepted a prefixed SAML cursor", err)
 	}
 	page, err := service.SAMLServiceProviders(t.Context(), principal, org.ID, "", 1)
 	if err != nil || len(page.Items) != 1 || page.NextAfter != page.Items[0].ID {

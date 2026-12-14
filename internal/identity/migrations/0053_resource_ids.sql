@@ -8,10 +8,7 @@ CREATE TABLE resource_ids (
         'apiResource','provider','binding','apiDelegation','apiVerifier')),
     retired boolean NOT NULL DEFAULT false,
     UNIQUE (id,kind),
-    CHECK (kind <> 'reservedApplication' OR retired),
-    -- Older bindings can contain caller-assigned UUIDs of any version.
-    CHECK (kind = 'binding' OR uuid_extract_version(id) IS NOT DISTINCT FROM
-        CASE WHEN kind='apiVerifier' THEN 4 ELSE 7 END)
+    CHECK (kind <> 'reservedApplication' OR retired)
 );
 
 -- Schema 52 stored the verifier's public spelling. Reject aliases before

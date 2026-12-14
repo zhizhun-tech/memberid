@@ -26,7 +26,7 @@ Register one organization-scoped SP using a JSON file:
 {
   "displayName": "Example application",
   "entityId": "https://sp.example.test/metadata",
-  "organizationId": "org_REPLACE_WITH_CREATED_ORGANIZATION",
+  "organizationId": "7160a273-0f93-456d-988f-000000000001",
   "acsUrl": "https://sp.example.test/saml/acs",
   "nameIdFormat": "persistent",
   "enabled": true,
@@ -34,7 +34,7 @@ Register one organization-scoped SP using a JSON file:
   "signingCertificates": ["REPLACE_WITH_PEM_ENCODED_SP_SIGNING_CERTIFICATE"],
   "preauthorized": false,
   "allowMissingUsername": false,
-  "usernameTemplates": { "org_REPLACE_WITH_CREATED_ORGANIZATION": "{username}" },
+  "usernameTemplates": { "7160a273-0f93-456d-988f-000000000001": "{username}" },
   "attributes": [],
   "revision": 0
 }
@@ -83,8 +83,8 @@ Use **用户名映射（Username）** on the owning registration or add `usernam
 ```json
 {
   "usernameTemplates": {
-    "org_REPLACE_WITH_OWNER_ID": "{username}",
-    "org_REPLACE_WITH_ENROLLED_ID": "partner-{username}"
+    "7160a273-0f93-456d-988f-000000000002": "{username}",
+    "7160a273-0f93-456d-988f-000000000003": "partner-{username}"
   }
 }
 ```

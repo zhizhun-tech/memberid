@@ -125,7 +125,7 @@ func (index exportIndex) project(ctx context.Context, tx pgx.Tx, req IDExportReq
 	if req.SubjectKind == "" {
 		return out, nil
 	}
-	reg, err := ReadOIDCClient(ctx, tx, req.ClientID)
+	reg, err := sourceOIDCClient(ctx, tx, req.ClientID)
 	if err != nil {
 		return nil, err
 	}
@@ -169,19 +169,23 @@ func (index exportIndex) accounts(ctx context.Context, tx pgx.Tx, reg OIDCClient
 			return errExport
 		}
 	}
-	client := keyOf[OIDCApplication](req.ClientID)
-	org := keyOf[Organization](req.OrganizationID)
+	client := parseResource[OIDCApplication](req.ClientID, source52)
+	org := parseResource[Organization](req.OrganizationID, source52)
 	var ok bool
 	var err error
 	switch req.SubjectKind {
 	case "member":
+		subjects := make([]MemberID, len(req.Subjects))
+		for i, id := range req.Subjects {
+			subjects[i] = parseResource[Member](id, source52)
+		}
 		if reg.Client.SubjectKind != "member" || len(reg.Client.RedirectURIs) == 0 {
 			return errExport
 		}
 		err = tx.QueryRow(ctx, `SELECT ($3 OR EXISTS (SELECT FROM oidc_organization_application_policies
  WHERE client_id=$1 AND organization_id=$2 AND allowed))
  AND (SELECT count(*) FROM members WHERE organization_id=$2 AND id=ANY($4::uuid[]))=$5`,
-			client, org, reg.System, ParseKeys[Member](req.Subjects), len(req.Subjects)).Scan(&ok)
+			client, org, reg.System, subjects, len(req.Subjects)).Scan(&ok)
 	case "factor":
 		ok = reg.Client.SubjectKind == "factor" && req.OrganizationID == "" && len(req.Subjects) > 0
 	case "applicationIdentity":
@@ -189,7 +193,7 @@ func (index exportIndex) accounts(ctx context.Context, tx pgx.Tx, reg OIDCClient
 			return errExport
 		}
 		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM management_application_identities
- WHERE client_id=$1 AND organization_id=$2 AND id=$3 AND assigned)`, client, org, keyOf[ApplicationIdentity](req.Subjects[0])).Scan(&ok)
+ WHERE client_id=$1 AND organization_id=$2 AND id=$3 AND assigned)`, client, org, parseResource[ApplicationIdentity](req.Subjects[0], source52)).Scan(&ok)
 	default:
 		return errExport
 	}
@@ -209,17 +213,17 @@ func (index exportIndex) api(ctx context.Context, tx pgx.Tx, req IDExportRequest
 	}
 	var available []APIScope
 	if req.DelegationID == "" {
-		approved, err := ReadApprovedAPI(ctx, tx, req.OrganizationID, req.ClientID, req.ResourceID)
+		approved, err := approvedAPI(ctx, tx, req.OrganizationID, req.ClientID, req.ResourceID, source52)
 		if err != nil {
 			return err
 		}
 		available = approved.Resource.Scopes
 	} else {
-		d, err := ActiveDelegation(ctx, tx, req.DelegationID)
+		d, err := readDelegationForFormat(ctx, tx, req.DelegationID, source52)
 		if err != nil {
 			return err
 		}
-		if d.ClientID != req.ClientID || d.OrganizationID != req.OrganizationID {
+		if !d.Active || d.ClientID != req.ClientID || d.OrganizationID != req.OrganizationID {
 			return errExport
 		}
 		switch req.ResourceID {
@@ -235,7 +239,7 @@ func (index exportIndex) api(ctx context.Context, tx pgx.Tx, req IDExportRequest
 		if cfg.ActorClient == nil || cfg.ActorSubject == nil {
 			return errExport
 		}
-		cfg.ActorClient.From = d.ActorClientID()
+		cfg.ActorClient.From = DelegationClientPrefix + d.ID
 	}
 	for i, name := range req.Scopes {
 		if slices.Contains(req.Scopes[:i], name) || !slices.ContainsFunc(available, func(s APIScope) bool { return s.Name == name }) {
@@ -251,30 +255,38 @@ func (index exportIndex) api(ctx context.Context, tx pgx.Tx, req IDExportRequest
 func PlannedConsoleID(ctx context.Context, databaseURL string, installation IDManifestInstallation, data []byte, secretSHA256 string) (string, error) {
 	var target string
 	err := idManifestSnapshot(ctx, databaseURL, func(tx pgx.Tx) error {
-		if installation.Console == nil {
-			return ErrConsoleRegistrationMismatch
-		}
-		m, _, err := matchIDManifest(ctx, tx, installation, "verify", data)
-		if err != nil {
-			return err
-		}
-		id := installation.Console.ClientID
-		reg, err := ReadOIDCClient(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		if secretSHA256 == "" || reg.Client.SecretSHA256 != secretSHA256 {
-			return ErrConsoleCredentialMismatch
-		}
-		change := m.exportIndex().change("application", id)
-		if change == nil {
-			return errExport
-		}
-		target = change.To
-		return nil
+		var err error
+		target, err = plannedConsoleID(ctx, tx, installation, data, secretSHA256)
+		return err
 	})
+	return target, err
+}
+
+func plannedConsoleID(ctx context.Context, tx pgx.Tx, installation IDManifestInstallation, data []byte, secretSHA256 string) (string, error) {
+	if installation.Console == nil {
+		return "", ErrConsoleRegistrationMismatch
+	}
+	m, _, err := matchIDManifest(ctx, tx, installation, "verify", data)
 	if err != nil {
 		return "", err
 	}
-	return target, nil
+	id := installation.Console.ClientID
+	reg, err := sourceOIDCClient(ctx, tx, id)
+	if err != nil {
+		return "", err
+	}
+	if secretSHA256 == "" || reg.Client.SecretSHA256 != secretSHA256 {
+		return "", ErrConsoleCredentialMismatch
+	}
+	change := m.exportIndex().change("application", id)
+	if change == nil {
+		return "", errExport
+	}
+	return change.To, nil
+}
+
+func sourceOIDCClient(ctx context.Context, tx pgx.Tx, id string) (OIDCClientRegistration, error) {
+	var reg OIDCClientRegistration
+	err := tx.QueryRow(ctx, "SELECT enabled,system,registration FROM oidc_clients WHERE client_id=$1", parseResource[OIDCApplication](id, source52)).Scan(&reg.Enabled, &reg.System, &reg.Client)
+	return reg, storageError(err)
 }

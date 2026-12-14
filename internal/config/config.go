@@ -147,16 +147,8 @@ func load(directory string, samlOverride *SAML, inspectSigning bool) (*Loaded, e
 			return nil, err
 		}
 	}
-	// Source installations can retain the retired field in their recovery set.
-	var diskSecrets struct {
-		Secrets
-		RetiredVerifier json.RawMessage `json:"managementSecretSha256"`
-	}
-	if err := ReadJSON(filepath.Join(directory, result.SecretsFile), &diskSecrets); err != nil {
-		return nil, err
-	}
-	result.Secrets = diskSecrets.Secrets
-	if err := result.Secrets.Validate(); err != nil {
+	result.Secrets, err = ReadSecrets(filepath.Join(directory, result.SecretsFile))
+	if err != nil {
 		return nil, err
 	}
 	result.SigningKey, err = ReadSigningKey(filepath.Join(directory, result.SigningKeyFile))
@@ -209,6 +201,23 @@ func (installation Installation) Validate() error {
 		return errors.New("configuration references must be local file names")
 	}
 	return nil
+}
+
+// ReadSecrets loads installation keys for both normal startup and offline
+// operations that do not need access to the private signing key.
+func ReadSecrets(path string) (Secrets, error) {
+	// Source installations can retain the retired field in their recovery set.
+	var diskSecrets struct {
+		Secrets
+		RetiredVerifier json.RawMessage `json:"managementSecretSha256"`
+	}
+	if err := ReadJSON(path, &diskSecrets); err != nil {
+		return Secrets{}, err
+	}
+	if err := diskSecrets.Secrets.Validate(); err != nil {
+		return Secrets{}, err
+	}
+	return diskSecrets.Secrets, nil
 }
 
 func (secrets Secrets) Validate() error {

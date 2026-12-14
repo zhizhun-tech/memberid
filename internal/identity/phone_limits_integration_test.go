@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-func TestPhoneSendClientWindowTransition(t *testing.T) {
+func TestPhoneSendClientWindowByUUID(t *testing.T) {
 	verifier, sender, binding := phoneFixture(t)
 	verifier.limits.Client = 2
 	source := testPhoneSource()
@@ -24,11 +24,6 @@ func TestPhoneSendClientWindowTransition(t *testing.T) {
 		return err
 	}
 	if err := send("19900000001"); err != nil {
-		t.Fatal(err)
-	}
-	old := hmac.New(sha256.New, verifier.key)
-	old.Write([]byte("phone-send\x00client\x00app_00jsckx0jw4bb31md670kvqht64"))
-	if _, err := verifier.store.pool.Exec(t.Context(), "UPDATE phone_challenges SET client_hash=$1", old.Sum(nil)); err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(time.Minute)
@@ -44,10 +39,10 @@ func TestPhoneSendClientWindowTransition(t *testing.T) {
 	}
 	current := hmac.New(sha256.New, verifier.key)
 	current.Write([]byte("phone-send\x00client-v2\x00" + ParseKey[OIDCApplication](source.ClientID).canonicalUUID()))
-	var oldCount, newCount int
-	if err := verifier.store.pool.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE client_hash=$1),count(*) FILTER (WHERE client_hash=$2)
-		FROM phone_challenges`, old.Sum(nil), current.Sum(nil)).Scan(&oldCount, &newCount); err != nil || oldCount != 1 || newCount != 2 || sender.calls != 3 {
-		t.Fatal("unexpected send history", oldCount, newCount, err)
+	var newCount int
+	if err := verifier.store.pool.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE client_hash=$1)
+		FROM phone_challenges`, current.Sum(nil)).Scan(&newCount); err != nil || newCount != 3 || sender.calls != 3 {
+		t.Fatal("unexpected send history", newCount, err)
 	}
 }
 
@@ -57,7 +52,7 @@ func TestPhoneSendQuotasAcrossNumbersAndRestart(t *testing.T) {
 			verifier, sender, binding := phoneFixture(t)
 			limits := PhoneSendLimits{}
 			source := testPhoneSource()
-			next := PhoneSendSource{BrowserID: strings.Repeat("c", 43), ClientID: "app_00jsckx0jw4bb31md670kvqht65", Address: netip.MustParseAddr("192.0.2.2")}
+			next := PhoneSendSource{BrowserID: strings.Repeat("c", 43), ClientID: "019535d9-3df7-49fb-b466-fa907fa17f95", Address: netip.MustParseAddr("192.0.2.2")}
 			nextBinding := strings.Repeat("y", 43)
 			switch dimension {
 			case "transaction":

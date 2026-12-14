@@ -69,11 +69,15 @@ func (store *Store) enrollOrganization(ctx context.Context, principal Principal,
 		var version int16
 		var sourceFactor FactorID
 		var sourceBinding string
+		source := "coalesce(source_factor_id,authentication_factor_id),coalesce(source_binding_id,binding_id)::text"
+		if currentFormat == source52 {
+			source = "authentication_factor_id,binding_id::text"
+		}
 		row := tx.QueryRow(ctx, "SELECT "+enrollmentColumns+`,
-            request_hash,request_hash_version,authentication_factor_id,binding_id::text
+            request_hash,request_hash_version,`+source+`
             FROM organization_enrollments WHERE idempotency_key=$1`, input.IdempotencyKey)
 		var err error
-		receipt, err = readEnrollment(row, &accepted, &version, &sourceFactor, &sourceBinding)
+		receipt, err = readEnrollment(row, &accepted, &version, &sourceFactor.value, &sourceBinding)
 		if err == nil {
 			return receipt.verifyEnrollment(input, accepted, version, sourceFactor, sourceBinding)
 		}

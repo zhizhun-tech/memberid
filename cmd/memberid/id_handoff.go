@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
+	"github.com/zhizhun-tech/memberid/internal/console"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
@@ -153,7 +154,6 @@ func idConfigFiles(ctx context.Context, databaseURL, directory, stage string, da
 		if err != nil || !x509.NewCertPool().AppendCertsFromPEM(pem) {
 			return errors.New("invalid console issuer CA")
 		}
-		client.IssuerCAFile = filepath.Base(client.IssuerCAFile)
 	}
 	key, err := base64.StdEncoding.DecodeString(loaded.Secrets.ProtocolKey)
 	if err != nil {
@@ -170,6 +170,13 @@ func idConfigFiles(ctx context.Context, databaseURL, directory, stage string, da
 		}
 		return errors.New("cannot verify the reviewed manifest for this installation")
 	}
+	return stageIDSettings(loaded.Installation, client, stage, target, verify)
+}
+
+func stageIDSettings(installation config.Installation, client console.Settings, stage, target string, verify bool) error {
+	if client.IssuerCAFile != "" {
+		client.IssuerCAFile = filepath.Base(client.IssuerCAFile)
+	}
 	client.ClientID = target
 
 	// Stage settings only. Keep key material in the operator's protected
@@ -179,9 +186,9 @@ func idConfigFiles(ctx context.Context, databaseURL, directory, stage string, da
 			return errors.New("stage requires a new directory under a private parent")
 		}
 	}
-	if _, err := idHandoffFile(filepath.Join(stage, "memberid.json"), loaded.Installation, verify); err != nil {
+	if _, err := idHandoffFile(filepath.Join(stage, "memberid.json"), installation, verify); err != nil {
 		return err
 	}
-	_, err = idHandoffFile(filepath.Join(stage, "console.json"), client, verify)
+	_, err := idHandoffFile(filepath.Join(stage, "console.json"), client, verify)
 	return err
 }

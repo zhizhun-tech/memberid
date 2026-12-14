@@ -146,7 +146,7 @@ func administratorMember(t *testing.T, s *Store, org string, n int) (Member, Fac
 
 func TestSystemOrganizationAndAdministratorGuards(t *testing.T) {
 	s := testStore(t)
-	if !ValidID(s.SystemOrganizationID(), OrganizationKind) || ValidID(s.SystemOrganizationID(), MemberKind) {
+	if !ValidID(s.SystemOrganizationID(), OrganizationKind) || s.SystemOrganizationID() == s.RootMemberID() || !ValidID(s.RootMemberID(), MemberKind) {
 		t.Fatal("invalid reserved ID boundary")
 	}
 	if _, e := s.Organization(t.Context(), ParseKey[Organization](s.SystemOrganizationID())); e != nil {
@@ -335,7 +335,11 @@ func administratorActor(t *testing.T, s *Store, member Member, factor Factor) Ma
 	if err = s.pool.QueryRow(t.Context(), "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES(gen_random_uuid(),$1,jsonb_build_object('factor',jsonb_build_object('id',$2::text)),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours') RETURNING id", member.ID, factor.ID).Scan(&sessionID); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.pool.QueryRow(t.Context(), "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES(gen_random_uuid(),uuidv7(),$1,$2,clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours') RETURNING id", sessionID, data).Scan(&grantID); err != nil {
+	client, err := newResourceKey[OIDCApplication]()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.pool.QueryRow(t.Context(), "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES(gen_random_uuid(),$3,$1,$2,clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours') RETURNING id", sessionID, data, client).Scan(&grantID); err != nil {
 		t.Fatal(err)
 	}
 	actor, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Actor(t.Context(), member.ID, grantID)

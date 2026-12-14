@@ -16,9 +16,13 @@ import (
 
 func eventClient(t *testing.T, s *Store, org string) string {
 	t.Helper()
+	raw, err := newResourceKey[OIDCApplication]()
+	if err != nil {
+		t.Fatal(err)
+	}
 	var id string
 	if err := s.pool.QueryRow(t.Context(), `INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id)
-        VALUES(uuidv7(),'Current client',true,false,1,'{}',$1) RETURNING client_id`, ParseKey[Organization](org)).Scan(ScanKey[OIDCApplication](&id)); err != nil {
+        VALUES($2,'Current client',true,false,1,'{}',$1) RETURNING client_id`, ParseKey[Organization](org), raw).Scan(ScanKey[OIDCApplication](&id)); err != nil {
 		t.Fatal(err)
 	}
 	return id
@@ -71,7 +75,7 @@ func TestEventReferenceUpgradeAndReassignment(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if _, err = tx.Exec(ctx, upgrade53); err != nil {
+			if _, err = tx.Exec(ctx, registrySchema); err != nil {
 				return err
 			}
 			ids := map[string]string{}
@@ -107,7 +111,7 @@ func TestEventReferenceUpgradeAndReassignment(t *testing.T) {
 		}
 	}
 	closeUpgradeFixture(t, conn)
-	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+	if _, err := UpgradeDatabase(ctx, dsn, cutoverBackup(installation, plan)); err != nil {
 		t.Fatal(err)
 	}
 	upgraded := recoveryConnection(t, dsn)
@@ -136,17 +140,16 @@ func TestEventReferenceMixedHistory(t *testing.T) {
 	service := NewManagementService(s, nil, nil, time.Hour)
 	app := eventClient(t, s, org.ID)
 	orgKey, memberKey, appKey := ParseKey[Organization](org.ID), ParseKey[Member](member.ID), ParseKey[OIDCApplication](app)
-	oldOrg, _ := NewID(OrganizationKind)
-	oldMember, _ := NewID(MemberKind)
-	oldClient, _ := NewID(ApplicationKind)
+	oldOrg, _ := newV1ID(OrganizationKind)
+	oldMember, _ := newV1ID(MemberKind)
+	oldClient, _ := newV1ID(ApplicationKind)
 	exec := func(sql string, args ...any) {
 		t.Helper()
 		if _, err := s.pool.Exec(ctx, sql, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
-	// Exercise the read side with today's public IDs. Seed the same indexed
-	// projections as the cutover without enabling UUIDv4 on live endpoints.
+	// Retain the original event payload alongside the mapped projections.
 	old := authevent.Event{EventID: "z-old", Type: "grant.revoke", Outcome: "succeeded", OccurredAt: time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond),
 		OrganizationID: oldOrg, MemberID: oldMember, ClientID: oldClient, Actor: authevent.Actor{Kind: "member", ID: oldMember}, CausationID: "foreign"}
 	insertQueryEvent(t, s, old)
@@ -215,7 +218,7 @@ func TestEventReferenceMixedHistory(t *testing.T) {
 	if rows, err := service.History(ctx, remote, other.ID, member.ID, 0); err != nil || len(rows) != 0 {
 		t.Fatal("foreign history", rows, err)
 	}
-	if _, err := service.Member(ctx, local, org.ID, oldMember); !errors.Is(err, ErrNotFound) {
+	if _, err := service.Member(ctx, local, org.ID, oldMember); !errors.Is(err, ErrInvalid) {
 		t.Fatal("live alias", err)
 	}
 }

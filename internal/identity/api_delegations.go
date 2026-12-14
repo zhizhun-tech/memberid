@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"crypto/subtle"
+	"github.com/jackc/pgx/v5/pgtype"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
@@ -48,7 +49,10 @@ func (d APIDelegation) Authenticate(hash string) bool {
 }
 
 func (d *APIDelegation) resolve(ctx context.Context, db queryer) error {
-	source, err := ReadApprovedAPI(ctx, db, d.OrganizationID, d.ClientID, d.SourceID)
+	return d.resolveForFormat(ctx, db, currentFormat)
+}
+func (d *APIDelegation) resolveForFormat(ctx context.Context, db queryer, format idFormat) error {
+	source, err := approvedAPI(ctx, db, d.OrganizationID, d.ClientID, d.SourceID, format)
 	if err != nil {
 		return err
 	}
@@ -59,12 +63,12 @@ func (d *APIDelegation) resolve(ctx context.Context, db queryer) error {
 	}
 	var lifecycle int64
 	d.Target.ID = d.TargetID
-	target := keyOf[APIResource](d.TargetID)
+	target := parseResource[APIResource](d.TargetID, format)
 	err = db.QueryRow(ctx, `SELECT c.owner_organization_id,c.display_name,o.id,o.lifecycle_revision,
   r.resource_uri,r.display_name,r.scopes,r.revision,r.enabled
   FROM oauth_api_resources r JOIN organizations o ON o.id=r.owner_organization_id JOIN oidc_clients c ON c.client_id=$1
-  WHERE r.id=$2 AND r.enabled AND o.status='enabled'`, keyOf[OIDCApplication](d.ClientID), target).Scan(
-		ScanKey[Organization](&d.ClientOwnerID), &d.ClientName, ScanKey[Organization](&d.Target.OwnerOrganizationID), &lifecycle, &d.Target.ResourceURI, &d.Target.DisplayName, &d.Target.Scopes, &d.Target.Revision, &d.Target.Enabled)
+  WHERE r.id=$2 AND r.enabled AND o.status='enabled'`, parseResource[OIDCApplication](d.ClientID, format), target).Scan(
+		keyScanner[Organization]{dest: &d.ClientOwnerID, format: format}, &d.ClientName, keyScanner[Organization]{dest: &d.Target.OwnerOrganizationID, format: format}, &lifecycle, &d.Target.ResourceURI, &d.Target.DisplayName, &d.Target.Scopes, &d.Target.Revision, &d.Target.Enabled)
 	if err != nil {
 		return storageError(err)
 	}
@@ -75,7 +79,7 @@ func (d *APIDelegation) resolve(ctx context.Context, db queryer) error {
 	// The consumer revision already pins the source, client, both owners
 	// and enrollment. Target approval never creates direct client access.
 	key := reviewKey("delegation", source.ConsumerRevision, target.canonicalUUID(), d.Target.Revision, lifecycle)
-	if d.ID != "" && d.reviewed != key && d.reviewed != reviewHash(source.ConsumerRevision, legacyReviewID(target), d.Target.Revision, lifecycle) {
+	if d.ID != "" && d.reviewed != key && (format != source52 || d.reviewed != reviewHash(source.ConsumerRevision, legacyReviewID(target), d.Target.Revision, lifecycle)) {
 		return ErrIneligible
 	}
 	d.reviewed = key
@@ -84,22 +88,31 @@ func (d *APIDelegation) resolve(ctx context.Context, db queryer) error {
 }
 
 func readDelegation(ctx context.Context, db queryer, id string) (APIDelegation, error) {
+	return readDelegationForFormat(ctx, db, id, currentFormat)
+}
+func readDelegationForFormat(ctx context.Context, db queryer, id string, format idFormat) (APIDelegation, error) {
 	var d APIDelegation
-	key := ParseKey[APIDelegation](id)
+	key := parseResource[APIDelegation](id, format)
 	if !key.Valid() {
 		return d, ErrNotFound
 	}
-	var approved []OrganizationID
+	var approved []pgtype.UUID
 	err := db.QueryRow(ctx, `SELECT id::text,organization_id,client_id,source_id,source_scope,
   target_id,target_scopes,reviewed,revision,withdrawn,coalesce(secret_sha256,''),
   approved_by
-  FROM oauth_api_delegations WHERE id=$1`, key).Scan(&d.ID, ScanKey[Organization](&d.OrganizationID), ScanKey[OIDCApplication](&d.ClientID), ScanKey[APIResource](&d.SourceID), &d.SourceScope,
-		ScanKey[APIResource](&d.TargetID), &d.TargetScopes, &d.reviewed, &d.Revision, &d.Withdrawn, &d.hash, &approved)
+  FROM oauth_api_delegations WHERE id=$1`, key).Scan(&d.ID, keyScanner[Organization]{dest: &d.OrganizationID, format: format}, keyScanner[OIDCApplication]{dest: &d.ClientID, format: format}, keyScanner[APIResource]{dest: &d.SourceID, format: format}, &d.SourceScope,
+		keyScanner[APIResource]{dest: &d.TargetID, format: format}, &d.TargetScopes, &d.reviewed, &d.Revision, &d.Withdrawn, &d.hash, &approved)
 	if err != nil {
 		return APIDelegation{}, storageError(err)
 	}
-	d.ApprovedBy = publicKeys(approved)
-	if err = d.resolve(ctx, db); err != nil {
+	for _, raw := range approved {
+		var org OrganizationID
+		if err := org.scan(raw, format); err != nil {
+			return d, err
+		}
+		d.ApprovedBy = append(d.ApprovedBy, org.format(format))
+	}
+	if err = d.resolveForFormat(ctx, db, format); err != nil {
 		return APIDelegation{}, err
 	}
 	return d, nil

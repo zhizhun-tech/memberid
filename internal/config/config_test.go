@@ -44,7 +44,7 @@ func TestInstallationDoesNotOverwrite(t *testing.T) {
 }
 
 func TestClientPolicy(t *testing.T) {
-	client := Client{ID: "app_00jsckx0jw4bb31md670kvqht67", SubjectKind: "member", SecretSHA256: SecretHash(RandomSecret()), RedirectURIs: []string{"https://app.example.invalid/callback"}}
+	client := Client{ID: "019535d9-3df7-49fb-b466-fa907fa17f9b", SubjectKind: "member", SecretSHA256: SecretHash(RandomSecret()), RedirectURIs: []string{"https://app.example.invalid/callback"}}
 	if err := identity.ValidateOIDCClients([]Client{client}, identity.OIDCURLPolicy{}); err != nil {
 		t.Fatal(err)
 	}

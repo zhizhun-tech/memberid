@@ -14,6 +14,7 @@ import (
 )
 
 func TestSchema51UpgradePreservesEventReferences(t *testing.T) {
+	useSourceFormat(t)
 	ctx, dsn := t.Context(), baselineDatabase(t)
 	source := recoveryConnection(t, dsn)
 	prepared, err := syntheticBackup(ctx, "", 26)
@@ -46,24 +47,47 @@ func TestSchema51UpgradePreservesEventReferences(t *testing.T) {
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
 		t.Fatal(err)
 	}
+	// Check the actual schema 52 indexes before the next migration drops
+	// unresolved projections. Historical records have no new resource IDs.
+	checkpoint := recoveryConnection(t, dsn)
+	var indexed bool
+	if err := checkpoint.QueryRow(ctx, `SELECT EXISTS(SELECT FROM management_events WHERE organization_uuid=$1 AND member_uuid=$2)
+        AND EXISTS(SELECT FROM authentication_events WHERE organization_uuid=$1 AND member_uuid=$2 AND client_uuid=$3)`, ParseKey[Organization](org), ParseKey[Member](member), ParseKey[OIDCApplication](client)).Scan(&indexed); err != nil || !indexed {
+		t.Fatal("missing source projections", err)
+	}
+	closeUpgradeFixture(t, checkpoint)
+	currentFormat = canonical
+	installation := IDManifestInstallation{Issuer: "https://issuer.example.test", ProtocolKey: make([]byte, 32)}
+	plan, _, err := PlanIDReassignment(ctx, dsn, installation, "create", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := decodeIDManifest(plan, installation.ProtocolKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mapped := manifest.exportIndex().change("organization", org).To
+	if _, err := UpgradeDatabase(ctx, dsn, cutoverBackup(installation, plan)); err != nil {
+		t.Fatal(err)
+	}
 	store, err := Open(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	admin, factor := administratorMember(t, store, org, 81)
+	admin, factor := administratorMember(t, store, mapped, 81)
 	caller := administratorActor(t, store, admin, factor).Principal()
 	service := NewManagementService(store, nil, nil, time.Hour)
-	history, err := service.History(ctx, caller, org, member, 0)
-	if err != nil || len(history) != 1 || history[0].OrganizationID != org || history[0].MemberID != member {
-		t.Fatal("scoped management history", history, err)
-	}
-	page, err := service.AuthenticationEvents(ctx, caller, org, AuthenticationEventFilter{MemberID: member, ClientID: client, Limit: 10})
-	if err != nil || len(page.Items) != 1 || page.Items[0].EventID != org || page.Items[0].ClientID != client || page.Items[0].CausationID != "" || page.OrganizationNames[org] != "Consumer" {
+	page, err := service.AuthenticationEvents(ctx, caller, mapped, AuthenticationEventFilter{Limit: 10})
+	if err != nil || len(page.Items) != 1 || page.Items[0].EventID != org || page.Items[0].ClientID != client || page.Items[0].CausationID != "" || page.Items[0].MemberID != member {
 		t.Fatal("scoped authentication history", page, err)
 	}
-	if _, err := service.AuthenticationEvent(ctx, caller, org, "unknown"); !errors.Is(err, ErrNotFound) {
+	if _, err := service.AuthenticationEvent(ctx, caller, mapped, "unknown"); !errors.Is(err, ErrNotFound) {
 		t.Fatal("unresolved organization entered scoped detail", err)
+	}
+	var scoped bool
+	if err := store.pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM management_events WHERE organization_uuid=$1 AND member_uuid IS NULL AND organization_id=$2 AND member_id=$3)`, ParseKey[Organization](mapped), org, member).Scan(&scoped); err != nil || !scoped {
+		t.Fatal("scoped management history", err)
 	}
 	var retained bool
 	if err := store.pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM management_events WHERE organization_id='unknown' AND organization_uuid IS NULL)
@@ -73,6 +97,7 @@ func TestSchema51UpgradePreservesEventReferences(t *testing.T) {
 }
 
 func TestSchema51UpgradePreservesApplicationWithdrawals(t *testing.T) {
+	useSourceFormat(t)
 	ctx, dsn := t.Context(), baselineDatabase(t)
 	source := recoveryConnection(t, dsn)
 	prepared, err := syntheticBackup(ctx, "", 26)
@@ -113,7 +138,7 @@ func TestSchema51UpgradePreservesApplicationWithdrawals(t *testing.T) {
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
 		t.Fatal(err)
 	}
-	store, err := Open(ctx, dsn)
+	store, err := openSource52(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,6 +190,7 @@ func TestSchema51UpgradePreservesApplicationWithdrawals(t *testing.T) {
 }
 
 func TestUUIDSlugBlocksUpgradeBeforeBackup(t *testing.T) {
+	useSourceFormat(t)
 	ctx, dsn := t.Context(), baselineDatabase(t)
 	source := recoveryConnection(t, dsn)
 	prepared, err := syntheticBackup(ctx, "", 26)
@@ -213,6 +239,7 @@ func TestUUIDSlugBlocksUpgradeBeforeBackup(t *testing.T) {
 }
 
 func TestLegacyReservationBlocksUpgradeBeforeBackup(t *testing.T) {
+	useSourceFormat(t)
 	ctx, dsn := t.Context(), baselineDatabase(t)
 	source := recoveryConnection(t, dsn)
 	prepared, err := syntheticBackup(ctx, "", 26)
@@ -249,6 +276,7 @@ func TestLegacyReservationBlocksUpgradeBeforeBackup(t *testing.T) {
 }
 
 func TestNoncanonicalRuntimeIDBlocksUpgradeBeforeBackup(t *testing.T) {
+	useSourceFormat(t)
 	ctx, dsn := t.Context(), baselineDatabase(t)
 	source := recoveryConnection(t, dsn)
 	const alias = "00000000-0000-4000-8000-00000000000A"
@@ -282,11 +310,11 @@ func TestNativeResourceKeysAndOwnership(t *testing.T) {
 		}
 		var decoded ResourceUUID
 		var public string
-		if err := store.pool.QueryRow(ctx, "SELECT resource_uuid($1,$2),resource_id(resource_uuid($1,$2),$2)", id, string(kind)).Scan(&decoded, &public); err != nil || public != id || decoded.Encode(kind) != id {
+		if err := store.pool.QueryRow(ctx, "SELECT resource_uuid($1,$2),resource_uuid($1,$2)::text", id, string(kind)).Scan(&decoded, &public); err != nil || public != id || decoded.Encode(kind) != id {
 			t.Fatal("UUID codecs disagree", kind, err)
 		}
 	}
-	if _, err := keyOf[Organization](member.ID).UUIDValue(); !errors.Is(err, ErrInvalid) {
+	if _, err := store.Member(ctx, keyOf[Organization](member.ID), keyOf[Member](member.ID)); !errors.Is(err, ErrNotFound) {
 		t.Fatal("Member used as organization key")
 	}
 	reject := func(code, sql string, args ...any) {
@@ -297,22 +325,22 @@ func TestNativeResourceKeysAndOwnership(t *testing.T) {
 			t.Fatalf("expected SQLSTATE %s, got %v", code, err)
 		}
 	}
-	reject("23514", "INSERT INTO organizations(id,name) VALUES(gen_random_uuid(),'Wrong version')")
+	reject("23514", "INSERT INTO organizations(id,name) VALUES(uuidv7(),'Wrong version')")
 	reject("23514", "INSERT INTO resource_ids(id,kind,retired) VALUES('00000000-0000-7000-0000-000000000000','reservedApplication',true)")
-	reject("23514", "INSERT INTO authentication_factors(id,type,organization_id,subject) VALUES(uuidv7(),'phone',$1,'+12025550110')", keyOf[Organization](org.ID))
+	reject("23514", "INSERT INTO authentication_factors(id,type,organization_id,subject) VALUES(gen_random_uuid(),'phone',$1,'+12025550110')", keyOf[Organization](org.ID))
 	var factor resourceKey[Factor]
-	if err := store.pool.QueryRow(ctx, "INSERT INTO authentication_factors(id,type,organization_id,subject) VALUES(uuidv7(),'password',$1,'login') RETURNING id", keyOf[Organization](org.ID)).Scan(&factor); err != nil {
+	if err := store.pool.QueryRow(ctx, "INSERT INTO authentication_factors(id,type,organization_id,subject) VALUES(gen_random_uuid(),'password',$1,'login') RETURNING id", keyOf[Organization](org.ID)).Scan(&factor); err != nil {
 		t.Fatal(err)
 	}
-	reject("23503", "INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type) VALUES(uuidv7(),$1,$2,$3,'password')", keyOf[Member](member.ID), keyOf[Organization](other.ID), factor)
+	reject("23503", "INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type) VALUES(gen_random_uuid(),$1,$2,$3,'password')", keyOf[Member](member.ID), keyOf[Organization](other.ID), factor)
 	phone, err := store.EnsureFactor(ctx, "phone", "", "+12025550113")
 	if err != nil {
 		t.Fatal(err)
 	}
-	reject("23514", "INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type) VALUES(gen_random_uuid(),$1,$2,$3,'phone')", keyOf[Member](member.ID), keyOf[Organization](other.ID), keyOf[Factor](phone.ID))
+	reject("23514", "INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type) VALUES(uuidv7(),$1,$2,$3,'phone')", keyOf[Member](member.ID), keyOf[Organization](other.ID), keyOf[Factor](phone.ID))
 	binding, err := store.BindFactor(ctx, OperatorPrincipal(), other.ID, member.ID, phone.ID)
-	if err != nil || !ValidUUID(binding.ID) || binding.ID[14] != '7' {
-		t.Fatal("binding must be server-generated UUIDv7", err)
+	if err != nil || !ValidUUID(binding.ID) || binding.ID[14] != '4' {
+		t.Fatal("binding must be server-generated UUIDv4", err)
 	}
 	reject("23514", "UPDATE member_auth_factor_bindings SET id=gen_random_uuid() WHERE id=$1", ParseKey[Binding](binding.ID))
 }
@@ -329,14 +357,14 @@ func TestResourceQueryParametersAndProjections(t *testing.T) {
 	if err := store.pool.QueryRow(ctx, "SELECT $1::uuid", OptionalKey[Member]("")).Scan(ScanOptionalKey[Member](&omitted)); err != nil || omitted != "" {
 		t.Fatal("omitted key", err)
 	}
-	if _, err := store.pool.Exec(ctx, "SELECT $1::uuid", OptionalKey[Member](first.ID)); !errors.Is(err, ErrInvalid) {
+	if _, err := store.pool.Exec(ctx, "SELECT $1::uuid", OptionalKey[Member]("org_"+first.ID)); !errors.Is(err, ErrInvalid) {
 		t.Fatal("invalid filter was ignored", err)
 	}
 	var ids []OrganizationID
 	if err := store.pool.QueryRow(ctx, "SELECT $1::uuid[]", ParseKeys[Organization]([]string{first.ID, second.ID})).Scan(&ids); err != nil || len(ids) != 2 || ids[0].String() != first.ID || ids[1].String() != second.ID {
 		t.Fatal("array order", err)
 	}
-	if _, err := store.pool.Exec(ctx, "SELECT $1::uuid[]", ParseKeys[Organization]([]string{first.ID, member.ID})); !errors.Is(err, ErrInvalid) {
+	if _, err := store.pool.Exec(ctx, "SELECT $1::uuid[]", ParseKeys[Organization]([]string{first.ID, "mbr_" + member.ID})); !errors.Is(err, ErrInvalid) {
 		t.Fatal("mixed UUID array", err)
 	}
 	if err := store.pool.QueryRow(ctx, "SELECT NULL::uuid").Scan(ScanKey[Member](&omitted)); err == nil {
@@ -389,7 +417,7 @@ func TestGrantAndSessionIdentityReferences(t *testing.T) {
 	for _, tc := range []struct{ field, id, code string }{
 		{"organizationId", second.ID, "23503"},
 		{"factorId", other.ID, "23503"},
-		{"memberId", first.ID, "23514"},
+		{"memberId", first.ID, "23503"},
 	} {
 		_, err := store.pool.Exec(ctx, "UPDATE oidc_grants SET data=data||jsonb_build_object($2::text,$3::text) WHERE id=$1", actor.GrantID, tc.field, tc.id)
 		var pgErr *pgconn.PgError

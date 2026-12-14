@@ -89,7 +89,7 @@ func (store *Store) AllOrganizationMembers(ctx context.Context, after string, li
 // A complete ID can use UUID equality. Partial ID matches need the public
 // spelling in PostgreSQL so filtering still precedes the page limit.
 const memberIDMatch = `CASE WHEN $7::uuid IS NOT NULL THEN m.id=$7
- ELSE strpos(resource_id(m.id,'` + string(MemberKind) + `'),lower($4))>0 END`
+ ELSE strpos(m.id::text,lower($4))>0 END`
 
 func (store *Store) memberDirectory(ctx context.Context, organizationID, after string, limit int, filter MemberDirectoryFilter) (Page[MemberDirectoryEntry], error) {
 	page := Page[MemberDirectoryEntry]{Items: []MemberDirectoryEntry{}}

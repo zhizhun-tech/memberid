@@ -60,11 +60,19 @@ type apiPolicy struct {
 // Read one consistent snapshot. The consumer join is always limited to the
 // acting organization, including when a publisher also uses its own client.
 func readAPIPolicy(ctx context.Context, db queryer, org, clientID, resourceID string) (apiPolicy, error) {
+	return readPolicyForFormat(ctx, db, org, clientID, resourceID, currentFormat)
+}
+func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourceID string, format idFormat) (apiPolicy, error) {
+	var consumer *OrganizationID
+	if org != "" {
+		id := parseResource[Organization](org, format)
+		consumer = &id
+	}
 	p := apiPolicy{
 		APIAccessReview: APIAccessReview{OrganizationID: org, ClientID: clientID, ResourceID: resourceID},
-		apiID:           keyOf[APIResource](resourceID),
-		applicationID:   keyOf[OIDCApplication](clientID),
-		consumerID:      OptionalKey[Organization](org),
+		apiID:           parseResource[APIResource](resourceID, format),
+		applicationID:   parseResource[OIDCApplication](clientID, format),
+		consumerID:      consumer,
 	}
 	err := db.QueryRow(ctx, `SELECT r.display_name,r.resource_uri,r.scopes,r.revision,ro.id,ro.name,ro.lifecycle_revision,
   c.display_name,c.revision,co.id,co.name,co.lifecycle_revision,
@@ -79,13 +87,15 @@ func readAPIPolicy(ctx context.Context, db queryer, org, clientID, resourceID st
  LEFT JOIN oauth_api_decisions ud ON ud.resource_id=r.id AND ud.client_id=c.client_id AND ud.organization_id=o.id AND ud.authority='consumer'
  WHERE r.id=$3 AND r.enabled AND c.enabled AND NOT c.system AND c.registration->>'subjectKind'='member'
  AND c.registration->'redirect_uris'->>0 IS NOT NULL AND ro.status='enabled' AND co.status='enabled'`, p.consumerID, p.applicationID, p.apiID).Scan(
-		&p.DisplayName, &p.ResourceURI, &p.Available, &p.resourceRevision, ScanKey[Organization](&p.ResourceOwnerID), &p.ResourceOwnerName, &p.resourceLifecycle,
-		&p.ClientName, &p.clientRevision, ScanKey[Organization](&p.ClientOwnerID), &p.ClientOwnerName, &p.clientLifecycle,
+		&p.DisplayName, &p.ResourceURI, &p.Available, &p.resourceRevision, keyScanner[Organization]{dest: &p.ResourceOwnerID, format: format}, &p.ResourceOwnerName, &p.resourceLifecycle,
+		&p.ClientName, &p.clientRevision, keyScanner[Organization]{dest: &p.ClientOwnerID, format: format}, &p.ClientOwnerName, &p.clientLifecycle,
 		&p.consumerLifecycle, &p.enrolled, &p.activation, &p.resource, &p.client, &p.consumer)
 	if err != nil {
 		return apiPolicy{}, storageError(err)
 	}
-	p.recognizeV1Decisions()
+	if format == source52 {
+		p.recognizeV1Decisions()
+	}
 	return p, nil
 }
 
@@ -305,7 +315,10 @@ type ApprovedAPI struct {
 }
 
 func ReadApprovedAPI(ctx context.Context, db queryer, org, clientID, resourceID string) (ApprovedAPI, error) {
-	p, err := readAPIPolicy(ctx, db, org, clientID, resourceID)
+	return approvedAPI(ctx, db, org, clientID, resourceID, currentFormat)
+}
+func approvedAPI(ctx context.Context, db queryer, org, clientID, resourceID string, format idFormat) (ApprovedAPI, error) {
+	p, err := readPolicyForFormat(ctx, db, org, clientID, resourceID, format)
 	if err != nil {
 		return ApprovedAPI{}, err
 	}

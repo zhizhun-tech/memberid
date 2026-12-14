@@ -149,7 +149,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "providerId": {
-                    "type": "string"
+                    "$ref": "#/components/schemas/ResourceID"
                   },
                   "query": {
                     "type": "string",
@@ -218,7 +218,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "providerId": {
-                    "type": "string"
+                    "$ref": "#/components/schemas/ResourceID"
                   },
                   "selection": {
                     "type": "string"
@@ -248,7 +248,7 @@
           "name": "clientId",
           "required": true,
           "schema": {
-            "type": "string"
+            "$ref": "#/components/schemas/ResourceID"
           }
         }
       ],
@@ -268,7 +268,7 @@
                       "type": "string"
                     },
                     "clientId": {
-                      "type": "string"
+                      "$ref": "#/components/schemas/ResourceID"
                     },
                     "organizationId": {
                       "$ref": "#/components/schemas/OrganizationID"
@@ -351,8 +351,7 @@
           "in": "path",
           "required": true,
           "schema": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            "$ref": "#/components/schemas/ResourceID"
           }
         },
         {
@@ -1258,8 +1257,7 @@
             "name": "after",
             "in": "query",
             "schema": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              "$ref": "#/components/schemas/ResourceID"
             }
           },
           {
@@ -1346,8 +1344,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              "$ref": "#/components/schemas/ResourceID"
             }
           }
         ],
@@ -1383,8 +1380,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              "$ref": "#/components/schemas/ResourceID"
             }
           }
         ],
@@ -1433,8 +1429,7 @@
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+              "$ref": "#/components/schemas/ResourceID"
             }
           }
         ],
@@ -1565,7 +1560,7 @@
           "name": "clientId",
           "required": true,
           "schema": {
-            "type": "string"
+            "$ref": "#/components/schemas/ResourceID"
           }
         }
       ],
@@ -1587,7 +1582,7 @@
                   ],
                   "properties": {
                     "clientId": {
-                      "type": "string"
+                      "$ref": "#/components/schemas/ResourceID"
                     },
                     "ownerOrganizationId": {
                       "$ref": "#/components/schemas/OrganizationID"
@@ -1631,7 +1626,7 @@
                   ],
                   "properties": {
                     "clientId": {
-                      "type": "string"
+                      "$ref": "#/components/schemas/ResourceID"
                     },
                     "ownerOrganizationId": {
                       "$ref": "#/components/schemas/OrganizationID"
@@ -1701,7 +1696,7 @@
           "name": "clientId",
           "required": true,
           "schema": {
-            "type": "string"
+            "$ref": "#/components/schemas/ResourceID"
           }
         }
       ],
@@ -1777,7 +1772,7 @@
           "name": "clientId",
           "required": true,
           "schema": {
-            "type": "string"
+            "$ref": "#/components/schemas/ResourceID"
           }
         }
       ],
@@ -1901,7 +1896,7 @@
           "name": "clientId",
           "required": true,
           "schema": {
-            "type": "string"
+            "$ref": "#/components/schemas/ResourceID"
           }
         }
       ],
@@ -1967,7 +1962,7 @@
           "name": "serviceProviderId",
           "required": true,
           "schema": {
-            "type": "string"
+            "$ref": "#/components/schemas/ResourceID"
           }
         }
       ],
@@ -2033,7 +2028,7 @@
           "name": "clientId",
           "required": true,
           "schema": {
-            "type": "string"
+            "$ref": "#/components/schemas/ResourceID"
           }
         }
       ],
@@ -2106,19 +2101,21 @@
       }
     },
     "schemas": {
-      "OrganizationID": {
+      "ResourceID": {
         "type": "string",
-        "pattern": "^org_[0-9bcdfghjkmnpqrstvwxz]{27}$",
+        "format": "uuid",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+      },
+      "OrganizationID": {
+        "$ref": "#/components/schemas/ResourceID",
         "description": "Generated organization identifier, including for the system organization."
       },
       "MemberID": {
-        "type": "string",
-        "pattern": "^mbr_[0-9bcdfghjkmnpqrstvwxz]{27}$",
+        "$ref": "#/components/schemas/ResourceID",
         "description": "Generated Member identifier, including for the bootstrap administrator."
       },
       "FactorID": {
-        "type": "string",
-        "pattern": "^af_[0-9bcdfghjkmnpqrstvwxz]{27}$"
+        "$ref": "#/components/schemas/ResourceID"
       },
       "Organization": {
         "type": "object",
@@ -2247,8 +2244,7 @@
             "format": "date-time"
           },
           "providerId": {
-            "type": "string",
-            "format": "uuid"
+            "$ref": "#/components/schemas/ResourceID"
           },
           "organizationId": {
             "$ref": "#/components/schemas/OrganizationID"
@@ -2268,8 +2264,7 @@
         "additionalProperties": false,
         "properties": {
           "id": {
-            "type": "string",
-            "format": "uuid"
+            "$ref": "#/components/schemas/ResourceID"
           },
           "memberId": {
             "$ref": "#/components/schemas/MemberID"
@@ -2326,8 +2321,7 @@
             "type": "boolean"
           },
           "bindingId": {
-            "type": "string",
-            "format": "uuid"
+            "$ref": "#/components/schemas/ResourceID"
           }
         },
         "required": [
@@ -2556,9 +2550,7 @@
             "$ref": "#/components/schemas/MemberID"
           },
           "bindingId": {
-            "type": "string",
-            "format": "uuid",
-            "description": "Canonicalized to lowercase before idempotency comparison."
+            "$ref": "#/components/schemas/ResourceID"
           },
           "authenticationFactorId": {
             "$ref": "#/components/schemas/FactorID"
@@ -2664,8 +2656,7 @@
             "format": "date-time"
           },
           "providerId": {
-            "type": "string",
-            "format": "uuid"
+            "$ref": "#/components/schemas/ResourceID"
           }
         },
         "required": [
@@ -2760,8 +2751,7 @@
         ],
         "properties": {
           "id": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            "$ref": "#/components/schemas/ResourceID"
           },
           "displayName": {
             "type": "string",
@@ -2893,8 +2883,7 @@
         ],
         "properties": {
           "id": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            "$ref": "#/components/schemas/ResourceID"
           },
           "displayName": {
             "type": "string",
@@ -3049,8 +3038,7 @@
             }
           },
           "nextAfter": {
-            "type": "string",
-            "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            "$ref": "#/components/schemas/ResourceID"
           }
         }
       },

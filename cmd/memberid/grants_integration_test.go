@@ -34,14 +34,14 @@ func TestGrantOperatorCommands(t *testing.T) {
 	const id = "00000000-0000-4000-8000-000000000001"
 	const session = "00000000-0000-4000-8000-000000000002"
 	now := time.Now().UTC()
-	data, err := json.Marshal(map[string]any{"id": id, "clientId": "app_00jsckx0jw4bb31md670kvqht67", "sessionId": session, "factorId": subject, "factorType": "phone", "authTime": now, "absoluteExpiry": now.Add(365 * 24 * time.Hour), "scopes": []string{"openid"}, "audience": []string{"https://login.example.invalid/oauth/userinfo"}})
+	data, err := json.Marshal(map[string]any{"id": id, "clientId": "019535d9-3df7-49fb-b466-fa907fa17f97", "sessionId": session, "factorId": subject, "factorType": "phone", "authTime": now, "absoluteExpiry": now.Add(365 * 24 * time.Hour), "scopes": []string{"openid"}, "audience": []string{"https://login.example.invalid/oauth/userinfo"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Database().Exec(t.Context(), "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES($1,$2,'{}',$3,$4)", session, config.SecretHash(config.RandomSecret()), now.Add(24*time.Hour), now.Add(365*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Database().Exec(t.Context(), "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES($1,resource_uuid('app_00jsckx0jw4bb31md670kvqht67','app'),$2,$3,$4,$5)", id, session, data, now.Add(24*time.Hour), now.Add(365*24*time.Hour)); err != nil {
+	if _, err := store.Database().Exec(t.Context(), "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES($1,resource_uuid('019535d9-3df7-49fb-b466-fa907fa17f97','app'),$2,$3,$4,$5)", id, session, data, now.Add(24*time.Hour), now.Add(365*24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	var output, diagnostic bytes.Buffer
@@ -52,7 +52,7 @@ func TestGrantOperatorCommands(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	execute("grant", "list", "--client", "app_00jsckx0jw4bb31md670kvqht67", "--subject", subject, "--limit", "1")
+	execute("grant", "list", "--client", "019535d9-3df7-49fb-b466-fa907fa17f97", "--subject", subject, "--limit", "1")
 	var page identity.Page[oidcprovider.GrantInfo]
 	if err := json.Unmarshal(output.Bytes(), &page); err != nil || len(page.Items) != 1 || page.Items[0].ID != id || page.Items[0].SubjectKind != "factor" {
 		t.Fatalf("list result: %+v %v", page, err)
@@ -61,7 +61,7 @@ func TestGrantOperatorCommands(t *testing.T) {
 	if err := json.Unmarshal(output.Bytes(), &page); err != nil || len(page.Items) != 1 || page.Items[0].Subject != subject {
 		t.Fatal("qualified factor filter failed", err)
 	}
-	execute("grant", "list", "--subject-kind", "member")
+	execute("grant", "list", "--subject-kind", "member", "--subject", subject)
 	if err := json.Unmarshal(output.Bytes(), &page); err != nil || len(page.Items) != 0 {
 		t.Fatal("a factor grant matched the member kind", err)
 	}
@@ -102,8 +102,8 @@ func TestGrantOperatorCommands(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"grant", "list", "--subject-kind", "unknown"},
-		{"grant", "list", "--subject-kind", "member", "--subject", subject},
-		{"grant"}, {"grant", "unknown"}, {"grant", "inspect"}, {"grant", "revoke", "--client", "app_00jsckx0jw4bb31md670kvqht67"}, {"grant", "list", "--limit", "101"}} {
+		{"grant", "list", "--subject-kind", "member", "--subject", "mbr_00jsckx0jw4bb31md670kvqht65"},
+		{"grant"}, {"grant", "unknown"}, {"grant", "inspect"}, {"grant", "revoke", "--client", "019535d9-3df7-49fb-b466-fa907fa17f97"}, {"grant", "list", "--limit", "101"}} {
 		if err := run(t.Context(), args, &output, &diagnostic); err == nil {
 			t.Fatalf("invalid command accepted: %v", args)
 		}

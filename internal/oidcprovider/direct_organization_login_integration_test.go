@@ -63,7 +63,7 @@ func TestOrganizationLoginLookupErrors(t *testing.T) {
 		}
 	}
 
-	unknownID := identity.ResourceUUID{6: 0x70, 8: 0x80}.Encode(identity.OrganizationKind)
+	unknownID := identity.ResourceUUID{6: 0x40, 8: 0x80}.Encode(identity.OrganizationKind)
 	disabled := "disabled"
 	f.seedOrganizationSlug(f.otherMember.OrganizationID, "disabled-team")
 	if _, err := f.store.UpdateOrganization(t.Context(), identity.OperatorPrincipal(), f.otherMember.OrganizationID, identity.OrganizationChange{Status: &disabled}); err != nil {

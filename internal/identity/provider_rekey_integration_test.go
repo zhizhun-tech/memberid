@@ -14,6 +14,7 @@ import (
 )
 
 func TestProviderCredentialReassignment(t *testing.T) {
+	useSourceFormat(t)
 	ctx := t.Context()
 	// Keep the source at the released version, even after the service moves on.
 	dsn := baselineDatabase(t)

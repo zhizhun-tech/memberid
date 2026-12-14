@@ -128,7 +128,7 @@ func TestAccountLinkPreservesMemberSessionAndOIDCSubject(t *testing.T) {
 
 func TestAccountReturnAndSessionBoundaries(t *testing.T) {
 	f, _, _, page := accountFixture(t)
-	unknownMember := identity.ResourceUUID{6: 0x70, 8: 0x80}.Encode(identity.MemberKind)
+	unknownMember := identity.ResourceUUID{6: 0x40, 8: 0x80}.Encode(identity.MemberKind)
 	for _, test := range []struct {
 		name   string
 		query  url.Values

@@ -21,7 +21,7 @@ func TestGrantDisplayNameFallbacks(t *testing.T) {
 	server := consoleFixture(t, f)
 	consoleLogin(t, f, server, f.member.ID)
 	path := "/api/organizations/" + f.member.OrganizationID + "/members/" + f.member.ID + "/grants"
-	const removed = "app_00jsckx0jw4bb31md670kvqht64"
+	const removed = "019535d9-3df7-49fb-b466-fa907fa17f94"
 	for _, tc := range []struct{ id, saved, want string }{
 		{exampleClientID, "Previous name", exampleClientID},
 		{removed, "Saved name", "Saved name"},

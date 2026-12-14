@@ -14,7 +14,13 @@ func TestAPIApprovalAuthorityAndReview(t *testing.T) {
 }
 
 func testAPIReview(t *testing.T, original bool) {
-	ctx, s := t.Context(), testStore(t)
+	ctx := t.Context()
+	var s *Store
+	if original {
+		s = Schema52Fixture(t)
+	} else {
+		s = testStore(t)
+	}
 	service := NewManagementService(s, nil, nil, 0)
 	admin := func(n int) (string, Principal) {
 		org, _ := organizationAndMember(t, s)
@@ -107,6 +113,15 @@ func testAPIReview(t *testing.T, original bool) {
 				t.Fatal("invalid stored delegation review accepted", err)
 			}
 		}
+		// Test the original approval on its source schema. The current
+		// withdrawal path below requires a schema 53 typed reservation.
+		if _, err := s.pool.Exec(ctx, "UPDATE oidc_application_enablements SET activation_id=gen_random_uuid()"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadApprovedAPI(ctx, s.pool, org, client.ClientID, r.ID); !errors.Is(err, ErrIneligible) {
+			t.Fatal("original approval survived re-enrollment", err)
+		}
+		return
 	}
 	enroll(false)
 	enroll(true)

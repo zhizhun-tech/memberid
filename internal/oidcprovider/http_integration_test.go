@@ -160,10 +160,10 @@ func newFixtureWithInitializer(t *testing.T, refreshEnabled bool, initialize fun
 }
 
 const (
-	exampleClientID      = "app_00jsckx0jw4bb31md670kvqht67"
-	secondClientID       = "app_00jsckx0jw4bb31md670kvqht68"
-	attendanceClientID   = "app_00jsckx0jw4bb31md670kvqht69"
-	registrationClientID = "app_00jsckx0jw4bb31md670kvqht6b"
+	exampleClientID      = "019535d9-3df7-49fb-b466-fa907fa17f97"
+	secondClientID       = "019535d9-3df7-49fb-b466-fa907fa17f98"
+	attendanceClientID   = "019535d9-3df7-49fb-b466-fa907fa17f99"
+	registrationClientID = "019535d9-3df7-49fb-b466-fa907fa17f9b"
 )
 
 func seedOIDCClient(t *testing.T, store *identity.Store, client config.Client, system bool) {

@@ -419,7 +419,7 @@ func TestConsoleMemberSearchAcrossPagesAndWithinOrganization(t *testing.T) {
 	}
 	assertMembers(url.Values{"q": {strings.ToUpper(targetID)}}, firstID, targetID)
 	assertMembers(url.Values{"q": {targetID}, "after": {firstID}}, targetID)
-	consoleJSON(t, f, server, "GET", base+"?after="+f.member.OrganizationID, "", "", 400)
+	consoleJSON(t, f, server, "GET", base+"?after=org_"+f.member.OrganizationID, "", "", 400)
 	consoleJSON(t, f, server, "GET", base+"?status=disabled", "", "", 400)
 	consoleJSON(t, f, server, "GET", "/api/organizations/"+f.otherMember.OrganizationID+"/members?q=example", "", "", 403)
 }
