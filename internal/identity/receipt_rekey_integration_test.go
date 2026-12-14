@@ -18,7 +18,7 @@ import (
 func TestReceiptRekey(t *testing.T) {
 	for _, version := range []int{1, 2} {
 		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
-			ctx, s := t.Context(), testStore(t)
+			ctx, s := t.Context(), Schema52Fixture(t)
 			input := enrollmentInput(t, s)
 			enrolled, err := s.EnrollOrganization(ctx, OperatorPrincipal(), input)
 			if err != nil {
@@ -223,7 +223,7 @@ func checkRekeyedReceipts(t *testing.T, tx pgx.Tx, m *idManifest, input Organiza
 }
 
 func TestReceiptRekeyUnkeyedAndInvalidEvidence(t *testing.T) {
-	ctx, s := t.Context(), testStore(t)
+	ctx, s := t.Context(), Schema52Fixture(t)
 	e, err := s.EnrollOrganization(ctx, OperatorPrincipal(), enrollmentInput(t, s))
 	if err != nil {
 		t.Fatal(err)

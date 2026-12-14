@@ -92,16 +92,29 @@ FROM inventory ORDER BY id,kind COLLATE "C",protocol COLLATE "C"`
 //go:embed id_migration_checks.sql
 var idMigrationChecks string
 
-// PlanIDMigration reads resource keys and dependencies in one snapshot. It
-// never allocates IDs, consumes protocol state or resolves external accounts.
-func (store *Store) PlanIDMigration(ctx context.Context, console *ConsoleReference) (IDMigrationPlan, error) {
-	return store.planIDMigration(ctx, console, basicInventory)
-}
-
-// PlanExtendedIDMigration includes native resources and verifier conflicts,
-// keeping the original six-kind plan available to existing consumers.
-func (store *Store) PlanExtendedIDMigration(ctx context.Context, console *ConsoleReference) (IDMigrationPlan, error) {
-	return store.planIDMigration(ctx, console, extendedInventory)
+// PlanIDMigration inspects the 0.6.0 source or the pending registry without
+// opening the database for normal service. Only schema 52 can be reassigned.
+func PlanIDMigration(ctx context.Context, databaseURL string, console *ConsoleReference, extended bool) (IDMigrationPlan, error) {
+	mode := basicInventory
+	if extended {
+		mode = extendedInventory
+	}
+	plan := IDMigrationPlan{Mappings: []IDMigrationEntry{}}
+	err := idManifestSnapshot(ctx, databaseURL, func(tx pgx.Tx) error {
+		db, err := databasePlan(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if db.CurrentVersion != manifestSchema && db.CurrentVersion != SchemaVersion {
+			return ErrSchemaRequired
+		}
+		plan.SchemaVersion = db.CurrentVersion
+		return plan.readInventory(ctx, tx, console, mode)
+	})
+	if err != nil {
+		return IDMigrationPlan{}, err
+	}
+	return plan, nil
 }
 
 type inventoryMode int
@@ -111,17 +124,6 @@ const (
 	extendedInventory
 	manifestInventory
 )
-
-func (store *Store) planIDMigration(ctx context.Context, console *ConsoleReference, mode inventoryMode) (IDMigrationPlan, error) {
-	plan := IDMigrationPlan{SchemaVersion: SchemaVersion, Mappings: []IDMigrationEntry{}}
-	err := pgx.BeginTxFunc(ctx, store.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		return plan.readInventory(ctx, tx, console, mode)
-	})
-	if err != nil {
-		return IDMigrationPlan{}, err
-	}
-	return plan, nil
-}
 
 // A manifest also needs protected installation reservations, the identities
 // of occupied verifier slots and a fingerprint of ownership and revisions.

@@ -114,6 +114,12 @@ func TestDatabaseInitializationAudit(t *testing.T) {
 			if withRoot {
 				memberID = store.RootMemberID()
 			}
+			var registered bool
+			err = store.pool.QueryRow(ctx, `SELECT NOT r.retired FROM installation_identities i JOIN resource_ids r
+                ON r.id=i.root_member_id AND r.kind='member'`).Scan(&registered)
+			if err != nil || registered != withRoot {
+				t.Fatal("root reservation did not match bootstrap", registered, err)
+			}
 			var total, matching int
 			err = store.pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (
 				WHERE actor='installation-operator' AND organization_id=$1 AND COALESCE(member_id,'')=$2

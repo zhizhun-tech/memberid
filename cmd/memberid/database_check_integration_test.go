@@ -99,16 +99,13 @@ func TestDatabaseCheckUsesReadOnlyStartupValidation(t *testing.T) {
 
 func TestDatabaseIDMigrationPlan(t *testing.T) {
 	ctx := t.Context()
-	database := testdb.Create(t)
+	database := identity.Schema52Fixture(t).Database().Config().ConnString()
 	t.Setenv("MEMBERID_DATABASE_URL", database)
-	if err := identity.Initialize(ctx, database); err != nil {
-		t.Fatal(err)
-	}
 	args := []string{"database", "id-migration-plan"}
 	var output, diagnostic bytes.Buffer
 	var plan identity.IDMigrationPlan
 	if err := run(ctx, args, &output, &diagnostic); err != nil || json.Unmarshal(output.Bytes(), &plan) != nil ||
-		len(plan.Mappings) == 0 || plan.Review["consoleConfigurationUnchecked"] != 1 || len(plan.Blockers) != 0 {
+		plan.SchemaVersion != 52 || len(plan.Mappings) == 0 || plan.Review["consoleConfigurationUnchecked"] != 1 || len(plan.Blockers) != 0 {
 		t.Fatal("database-only inventory", err)
 	}
 	if bytes.Contains(output.Bytes(), []byte("uuidVersion")) || bytes.Contains(output.Bytes(), []byte("encoding")) {

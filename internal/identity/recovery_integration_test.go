@@ -118,9 +118,9 @@ func checkRecoveredState(t *testing.T, conn *pgx.Conn, cleaned bool) string {
 	if native {
 		state = strings.NewReplacer("e.member_id=m.id", "e.member_uuid=m.id AND e.organization_uuid=m.organization_id",
 			"to_jsonb(e)", "(to_jsonb(e)-'organization_uuid'-'member_uuid')",
-			"to_jsonb(m)", "(to_jsonb(m)||jsonb_build_object('id',resource_id(m.id,'mbr'),'organization_id',resource_id(m.organization_id,'org')))",
-			"to_jsonb(b)", "((to_jsonb(b)-'provider_id'-'password_organization_id')||jsonb_build_object('member_id',resource_id(b.member_id,'mbr'),'organization_id',resource_id(b.organization_id,'org'),'authentication_factor_id',resource_id(b.authentication_factor_id,'af'),'provider_namespace',NULL))",
-			"to_jsonb(f)", "((to_jsonb(f)-'provider_id'-'organization_id')||jsonb_build_object('id',resource_id(f.id,'af'),'namespace',resource_id(f.organization_id,'org')))",
+			"to_jsonb(m)", "((to_jsonb(m)-'resource_kind')||jsonb_build_object('id',resource_id(m.id,'mbr'),'organization_id',resource_id(m.organization_id,'org')))",
+			"to_jsonb(b)", "((to_jsonb(b)-'resource_kind'-'provider_id'-'password_organization_id')||jsonb_build_object('member_id',resource_id(b.member_id,'mbr'),'organization_id',resource_id(b.organization_id,'org'),'authentication_factor_id',resource_id(b.authentication_factor_id,'af'),'provider_namespace',NULL))",
+			"to_jsonb(f)", "((to_jsonb(f)-'resource_kind'-'provider_id'-'organization_id')||jsonb_build_object('id',resource_id(f.id,'af'),'namespace',resource_id(f.organization_id,'org')))",
 			"to_jsonb(r)", "(to_jsonb(r)||jsonb_build_object('saml_service_provider_id',resource_id(r.saml_service_provider_id,'app'),'client_id',coalesce(resource_id(r.client_id,'app'),'')))",
 		).Replace(state)
 	}

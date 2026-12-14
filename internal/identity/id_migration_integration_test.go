@@ -11,7 +11,7 @@ import (
 
 func TestIDMigrationPlan(t *testing.T) {
 	ctx := t.Context()
-	store := testStore(t)
+	store := Schema52Fixture(t)
 	org, _ := organizationAndMember(t, store)
 	exec := func(sql string, args ...any) {
 		t.Helper()
@@ -54,14 +54,9 @@ func TestIDMigrationPlan(t *testing.T) {
 	query := address.Query()
 	query.Set("default_transaction_read_only", "on")
 	address.RawQuery = query.Encode()
-	reader, err := Open(ctx, address.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer reader.Close()
 	read := func(console *ConsoleReference) IDMigrationPlan {
 		t.Helper()
-		plan, err := reader.PlanIDMigration(ctx, console)
+		plan, err := PlanIDMigration(ctx, address.String(), console, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -103,7 +98,7 @@ func TestIDMigrationPlan(t *testing.T) {
 		t.Fatal("missing console check not reported")
 	}
 	t.Run("extended", func(t *testing.T) {
-		checkExtendedInventory(t, reader, store, ref, plan)
+		checkExtendedInventory(t, address.String(), store, ref, plan)
 	})
 	// Simulate inconsistent references and a pre-guard login name on this isolated database.
 	exec("INSERT INTO members(id,organization_id,display_name) VALUES($1,$1,'Duplicate')", ParseKey[Organization](org.ID))
@@ -166,11 +161,11 @@ func seedNativeInventory(t *testing.T, store *Store) {
 	}
 }
 
-func checkExtendedInventory(t *testing.T, reader, store *Store, ref ConsoleReference, basic IDMigrationPlan) {
+func checkExtendedInventory(t *testing.T, source string, store *Store, ref ConsoleReference, basic IDMigrationPlan) {
 	t.Helper()
 	read := func() (IDMigrationPlan, []byte) {
 		t.Helper()
-		plan, err := reader.PlanExtendedIDMigration(t.Context(), &ref)
+		plan, err := PlanIDMigration(t.Context(), source, &ref, true)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -25,7 +25,7 @@ Use `organization`, `member`, `authenticationFactor`, `application`, `applicatio
 
 ## Resource ID migration inventory
 
-Run the operator command against the current schema using `MEMBERID_DATABASE_URL`. Allow for scans of the resource and protocol tables and memory proportional to the mapping count. Keep the JSON report private. It links public identities across formats.
+Run the read-only report against schema 52 or the pending schema 53 using `MEMBERID_DATABASE_URL`. Allow for scans of the resource and protocol tables and memory proportional to the mapping count. Keep the JSON report private. It links public identities across formats.
 
 ```sh
 memberid database id-migration-plan --directory ./installation
@@ -67,7 +67,7 @@ The original kinds include organization and API enablement, Member blocking, fac
 
 ### UUID reassignment manifest
 
-Use the planning build with the database and installation directory that serve the same issuer. The source must be **schema 52**. For schemas 26–51, first follow the [forward upgrade and recovery procedure](database-upgrades.md) with MemberID 0.6.0, including its separate historical application ID step where needed. Verify the upgraded installation before planning. These commands never run an upgrade. The planning build still serves the existing identifiers.
+Use the planning build with the database and installation directory that serve the same issuer. The source must be **schema 52**. For schemas 26–51, first follow the [forward upgrade and recovery procedure](database-upgrades.md) with MemberID 0.6.0, including its separate historical application ID step where needed. Verify the upgraded installation before planning. These commands never run an upgrade. The offline commands read schema 52 independently of the service version check. Keep using the matching 0.6.0 executable for normal service on that source. This build requires schema 53 for service and retains the existing public identifiers.
 
 The manifest links identities across systems. Create a private directory outside the installation, restricted to the operator, including its Windows ACL. Keep the manifest, reports and backups encrypted at rest and in transit. Do not publish them, put them in logs or send the complete file to a relying party. Outputs use exclusive creation and mode `0600` where supported. The manifest is authenticated JSON in plaintext. Allow memory proportional to the inventory and file sizes.
 

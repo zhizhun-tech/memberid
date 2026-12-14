@@ -15,20 +15,12 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/console"
 	"github.com/zhizhun-tech/memberid/internal/identity"
-	"github.com/zhizhun-tech/memberid/internal/testdb"
 )
 
 func TestDatabaseIDHandoff(t *testing.T) {
 	ctx := t.Context()
-	db := testdb.Create(t)
-	if err := identity.Initialize(ctx, db); err != nil {
-		t.Fatal(err)
-	}
-	store, err := identity.Open(ctx, db)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store := identity.Schema52Fixture(t)
+	db := store.Database().Config().ConnString()
 	t.Setenv("MEMBERID_DATABASE_URL", db)
 	const issuer = "https://issuer.example.test"
 	const origin = "https://console.example.test"
