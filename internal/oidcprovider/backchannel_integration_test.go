@@ -90,6 +90,10 @@ func TestBackchannelLogoutDelivery(t *testing.T) {
 	}
 	otherDevice := passwordLogin(exampleClientID, f.member)
 	otherMember := passwordLogin(secondClientID, f.otherMember)
+	if firstID["sub"] != f.member.ID || firstID["sub"] != f.signedClaims(otherDevice["id_token"].(string))["sub"] ||
+		secondID["sub"] != f.otherMember.ID || secondID["sub"] != f.signedClaims(otherMember["id_token"].(string))["sub"] {
+		t.Fatal("switching from phone to password changed a Member subject")
+	}
 	if firstID["sid"] == f.signedClaims(otherDevice["id_token"].(string))["sid"] || secondID["sid"] == f.signedClaims(otherMember["id_token"].(string))["sid"] {
 		t.Fatal("different devices shared a session identifier")
 	}

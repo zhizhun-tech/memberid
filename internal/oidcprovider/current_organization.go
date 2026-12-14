@@ -16,8 +16,9 @@ const organizationReadScope = "organization.read"
 
 type organizationAccessClaims struct {
 	oidc.TokenClaims
-	TokenUse string                   `json:"tokenUse"`
-	Scopes   oidc.SpaceDelimitedArray `json:"scope"`
+	OrganizationID string                   `json:"org_id"`
+	TokenUse       string                   `json:"tokenUse"`
+	Scopes         oidc.SpaceDelimitedArray `json:"scope"`
 }
 
 func (service *Service) currentOrganization(w http.ResponseWriter, r *http.Request) {
@@ -48,7 +49,7 @@ func (service *Service) currentOrganization(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	g, err := service.storage.accessGrant(ctx, claims.JWTID, claims.Subject)
-	if err != nil || g.ClientID != claims.ClientID || !slices.Contains(g.Audience, audience) {
+	if err != nil || g.ClientID != claims.ClientID || g.OrganizationID != claims.OrganizationID || !slices.Contains(g.Audience, audience) {
 		invalidToken()
 		return
 	}

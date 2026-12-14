@@ -327,7 +327,7 @@ func TestSchema43UpgradePreservesApplicationTokenValidity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if _, err := store.VerifyApplicationToken(ctx, identityID, current, clientID); err != nil {
+	if _, org, err := store.VerifyApplicationToken(ctx, identityID, current, clientID); err != nil || org != store.SystemOrganizationID() {
 		t.Fatal("previously valid token rejected after upgrade", err)
 	}
 	var granted bool
@@ -335,7 +335,7 @@ func TestSchema43UpgradePreservesApplicationTokenValidity(t *testing.T) {
 		t.Fatal("upgrade granted directory provisioning", err)
 	}
 	for _, token := range []string{staleClient, staleRole} {
-		if _, err := store.VerifyApplicationToken(ctx, identityID, token, clientID); !errors.Is(err, ErrManagementSession) {
+		if _, _, err := store.VerifyApplicationToken(ctx, identityID, token, clientID); !errors.Is(err, ErrManagementSession) {
 			t.Fatal("expected previously invalid token to stay invalid after upgrade", err)
 		}
 	}

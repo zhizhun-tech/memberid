@@ -613,7 +613,7 @@ func TestConsoleSessionDeadlines(t *testing.T) {
 }
 
 func TestConsoleInvalidatesExistingSession(t *testing.T) {
-	for _, change := range []string{"administrator", "member", "organization", "binding", "factor", "grant", "grant expiry", "sso", "sso expiry", "console idle", "console absolute"} {
+	for _, change := range []string{"administrator", "member", "organization", "binding", "factor", "grant", "grant expiry", "sso", "sso expiry", "sso factor", "console idle", "console absolute"} {
 		t.Run(change, func(t *testing.T) {
 			f := newFixture(t)
 			if err := f.store.SetAdministrator(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, true); err != nil {
@@ -634,6 +634,7 @@ func TestConsoleInvalidatesExistingSession(t *testing.T) {
 				"grant":            "UPDATE oidc_grants SET revoked_at=clock_timestamp()",
 				"grant expiry":     "UPDATE oidc_grants SET expires_at=clock_timestamp()-interval '1 second'",
 				"sso":              "UPDATE authentication_sessions SET revoked_at=clock_timestamp()",
+				"sso factor":       "UPDATE authentication_sessions SET verification=verification-'factor'",
 				"sso expiry":       "UPDATE authentication_sessions SET expires_at=clock_timestamp()-interval '1 second'",
 				"console idle":     "UPDATE console_sessions SET expires_at=clock_timestamp()-interval '1 second'",
 				"console absolute": "UPDATE console_sessions SET absolute_expires_at=clock_timestamp()-interval '1 second'",

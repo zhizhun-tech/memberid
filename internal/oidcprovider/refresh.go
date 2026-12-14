@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/zhizhun-tech/memberid/internal/identity"
 	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/zhizhun-tech/memberid/internal/authevent"
 	"github.com/zhizhun-tech/memberid/internal/config"
+	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"github.com/zitadel/oidc/v3/pkg/op"
 )
@@ -35,15 +35,13 @@ func (s *storage) TokenRequestByRefreshToken(ctx context.Context, secret string)
 		return nil, oidc.ErrInvalidGrant()
 	}
 	request := &refreshRequest{secretHash: config.SecretHash(secret)}
-	var data []byte
 	// Retain consumed-token lookup until the family expires. Revocation happens only
 	// after the protocol layer has authenticated and matched the owning client.
-	if err := s.service.store.Database().QueryRow(ctx, "SELECT id,data FROM oidc_refresh_tokens WHERE secret_hash=$1", request.secretHash).Scan(&request.tokenID, &data); err != nil {
+	id, err := scanTokenGrant(s.service.store.Database().QueryRow(ctx, refreshTokenGrant, request.secretHash), &request.grant)
+	if err != nil {
 		return nil, oidc.ErrInvalidGrant()
 	}
-	if json.Unmarshal(data, &request.grant) != nil {
-		return nil, oidc.ErrServerError()
-	}
+	request.tokenID = id
 	return request, nil
 }
 
@@ -167,18 +165,13 @@ func (s *storage) GetRefreshTokenInfo(ctx context.Context, clientID, secret stri
 	if len(secret) != 43 {
 		return "", "", op.ErrInvalidRefreshToken
 	}
-	var id string
-	var data []byte
-	err := s.service.store.Database().QueryRow(ctx, "SELECT r.id,r.data FROM oidc_refresh_tokens r JOIN oidc_grants g ON g.id=r.grant_id WHERE r.secret_hash=$1 AND g.client_id=$2", config.SecretHash(secret), identity.ParseKey[identity.OIDCApplication](clientID)).Scan(&id, &data)
-	if errors.Is(err, pgx.ErrNoRows) {
+	var g grant
+	id, err := scanTokenGrant(s.service.store.Database().QueryRow(ctx, refreshTokenGrant+" AND g.client_id=$2", config.SecretHash(secret), identity.ParseKey[identity.OIDCApplication](clientID)), &g)
+	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, oidc.ErrInvalidGrant()) {
 		return "", "", op.ErrInvalidRefreshToken
 	}
 	if err != nil {
 		return "", "", err
-	}
-	var g grant
-	if json.Unmarshal(data, &g) != nil {
-		return "", "", oidc.ErrServerError()
 	}
 	return g.GetSubject(), id, nil
 }

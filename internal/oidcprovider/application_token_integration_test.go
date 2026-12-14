@@ -114,6 +114,9 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 	}
 	change(b, orgB, 200)
 	change(b, orgA, 403)
+	wrongOrg := f.signedClaims(b)
+	wrongOrg["org_id"] = orgA
+	change(f.signClaims(wrongOrg), orgB, 401)
 	role(orgA, false, 200)
 	change(a, orgA, 401)
 	token(orgA, 400)

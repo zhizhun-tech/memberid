@@ -55,13 +55,9 @@ Reserve each permanent UUID for one resource and kind across the installation. E
 
 During the one-time cutover, use a reviewed, installation-bound mapping keyed by kind and original identity. Retain valid UUIDv4 identities and assign replacements once for resources that need them, including legacy bindings. Preserve old reservations and original audit evidence. Coordinate changes to all references, configuration and relying parties while traffic is stopped. Migrate downstream `(iss, sub)` account links by the reviewed mapping alone. Never match by email, phone number or name. Retire outstanding authentication state and account for offline token validity before reopening. Reject old spellings on live interfaces after the switch. Historical decoding remains available for frozen upgrades, offline tools and evidence.
 
-### API approvals during reassignment
+The upgrade must recheck the [reviewed manifest](administration.md#uuid-reassignment-manifest) before changing source IDs. In that same transaction, authenticate each DingTalk and Feishu secret with the original organization and provider UUIDs and reseal it with both assigned UUIDs. Keep the installation key, upstream tenant and client, revisions, enablement and revocation state unchanged. A failed check requires rollback. A deleted provider retains its reservation without credentials.
 
-The internal conversion runs against the original schema 52 rows and a [verified manifest](administration.md#uuid-reassignment-manifest) in one maintenance transaction. It is not yet connected to an upgrade command. The coordinated upgrade must allow the foreign key changes, run the conversion before replacing the parent IDs, then restore and validate the references before commit.
-
-Only [current decisions](management-api.md#api-access-decisions) get replacement review digests. The conversion checks the original digest format, owner lifecycles, registration revisions, enrollment activation and each permission subset from the API owner through the client owner to each consumer. It preserves decision revisions, withdrawals and the consumer's preauthorization choice. Each delegation also needs the original consumer revision, an approved source permission and a matching target review. Approving organizations map individually, including participants acting in more than one role. A pending proposal stays pending and withdrawal remains final.
-
-A stale or unverifiable review gets an empty digest that cannot authorize access. The protected result identifies the original resource, client, organization and authority for renewed approval, or the delegation requiring a new proposal. Withdrawals require no action. Ambiguous approvers, inconsistent credential state or missing assignments abort conversion. Keep the report with the protected manifest. This operation leaves historical management events and expiring grants untouched. The coordinated cutover must retire outstanding protocol state separately.
+After cutover, repeat any pending DingTalk directory search. The client-held selection authenticates the old UUIDs and cannot be transferred. Rotate outstanding verification IDs while retaining departure revisions and expiry times. Normal startup and manifest commands never run this transformation.
 
 ## Factors and explicit relationships
 
@@ -90,6 +86,14 @@ Give a relationship its own ID when callers or other records must name that part
 Use the [UUID allocation policy](../AGENTS.md#uuid-allocation) for new independent IDs. An activation or revision identifies a state of a relationship. An idempotency key identifies an operation. A credential authenticates its holder and can rotate independently.
 
 Schema 52 preserves historical binding UUIDs, including caller-assigned values. Any [planned reassignment](#planned-resource-id-cutover) must account for receipts, grants and external references. Grants reference delegations through the `oidc_grants.delegation_id` foreign key. The `oauth_api_delegations.approved_by` array holds organization IDs without individual foreign keys, so a migration must also verify and map those entries.
+
+### API approvals during reassignment
+
+The internal conversion runs against the original schema 52 rows and a [verified manifest](administration.md#uuid-reassignment-manifest) in one maintenance transaction. It is not yet connected to an upgrade command. The coordinated upgrade must allow the foreign key changes, run the conversion before replacing the parent IDs, then restore and validate the references before commit.
+
+Only [current decisions](management-api.md#api-access-decisions) get replacement review digests. The conversion checks the original digest format, owner lifecycles, registration revisions, enrollment activation and each permission subset from the API owner through the client owner to each consumer. It preserves decision revisions, withdrawals and the consumer's preauthorization choice. Each delegation also needs the original consumer revision, an approved source permission and a matching target review. Approving organizations map individually, including participants acting in more than one role. A pending proposal stays pending and withdrawal remains final.
+
+A stale or unverifiable review gets an empty digest that cannot authorize access. The protected result identifies the original resource, client, organization and authority for renewed approval, or the delegation requiring a new proposal. Withdrawals require no action. Ambiguous approvers, inconsistent credential state or missing assignments abort conversion. Keep the report with the protected manifest. This operation leaves historical management events and expiring grants untouched. The coordinated cutover must retire outstanding protocol state separately.
 
 ## OIDC authorization request and grant IDs
 
