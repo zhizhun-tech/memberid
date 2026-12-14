@@ -33,7 +33,7 @@ memberid database id-migration-plan --directory ./installation
 
 The command reads `console.json` once and checks the configured client ID and callback against an enabled, protected, unrestricted Member client. It never opens the secret file. Omit `--directory` to inspect only the database. The report then sets `review.consoleConfigurationUnchecked`. An explicitly requested missing or unreadable file stops the command.
 
-The database queries use one read-only repeatable-read snapshot. The report contains three sections.
+The database queries use one read-only repeatable-read snapshot. The default report contains three sections.
 
 - `mappings` lists the six resource kinds in UUID order, including disabled records. Applications identify the protocol when known and distinguish registered, retired and reserved IDs. Registered applications can be disabled. The report never exports credentials, token values, profile fields or raw documents.
 - `blockers` counts UUID conflicts, invalid resource UUIDs, UUID-shaped login names, missing application reservations, inconsistent active references and console mismatches. A collision marks each affected entry and counts the UUID once. Invalid UUIDs cannot form mappings. A nonempty blocker set produces JSON and a nonzero exit status. A command failure without a complete report requires a new run.
@@ -42,6 +42,28 @@ The database queries use one read-only repeatable-read snapshot. The report cont
 Reference checks cover client and SAML service provider fields, Member, organization and factor references, API access keys and logout subjects. This is a planning snapshot. It cannot inspect every nested claim, encrypted payload, downstream account, cached token or external configuration. Review OIDC `client_id`, audiences, `(iss, sub)`, organization claims, API scopes, SAML identifiers, console settings and saved idempotent responses with their owners. Decide how to handle active sessions, grants and pending logouts before a cutover. Repeat the inventory after writes stop.
 
 An empty blocker set does not establish external compatibility. This command never applies a migration, changes a subject or invalidates a session. The older `database application-id-plan` command handles a separate historical schema upgrade.
+
+### Extended schema 52 inventory
+
+Use the extended report to check every resource before planning a UUID reassignment. Omit `--extended` to keep the original six-kind output and checks.
+
+```sh
+memberid database id-migration-plan --extended --directory ./installation
+```
+
+Each mapping keeps its original `kind`, `id` and `uuid`. The `encoding` is `prefixed` for the six original kinds and `uuid` for native IDs, where `id` equals `uuid`. The report includes `protocol` where applicable and `sourceType` for providers, factors and bindings. Entries sort by UUID, kind and protocol.
+
+| Additional kind | Recorded state |
+| --- | --- |
+| `provider` | `registered` or `deleted` in the provider registry, including sources whose credentials have been removed |
+| `binding` | `active`, `revoked` or `sourceDeleted` for a binding revoked with its provider |
+| `apiDelegation` | `registered` or `withdrawn`, independent of approval and credential status |
+
+The original kinds include organization and API enablement, Member blocking, factor status, application identity assignment and the original application registration states. These values describe the source records. They do not establish access.
+
+- `uuidVersion` is the stored UUID version or `null` when PostgreSQL cannot identify one. Historical caller-assigned bindings can have any UUID, including the all-zero value. `review.legacyBindingUUIDs` counts bindings outside versions 4 and 7. The version alone cannot identify who assigned the ID.
+- `action` is `retain` for an existing UUIDv4 binding or a standalone application reservation. Other resources, including deleted providers and retired SAML registrations, have `rekey`. This describes the intended treatment only. The command never generates replacement IDs or releases old reservations.
+- An application and its client ID share one entry, as do a delegation and its actor client ID. The check includes every non-null verifier ID, even for inactive credentials. `review.verifierIdentifiers` counts these values without exporting them. Malformed, noncanonical or non-v4 verifier IDs increment `blockers.invalidVerifierIDs`. A UUID shared across identities increments `blockers.uuidCollisions` once and marks each affected mapping with `collision: true`. A single marked mapping can conflict with a verifier.
 
 ## Remote management CLI
 

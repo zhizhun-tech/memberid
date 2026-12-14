@@ -33,13 +33,24 @@ func convertID(args []string, stdout io.Writer) error {
 }
 
 func idMigrationPlan(ctx context.Context, databaseURL string, args []string, stdout io.Writer) error {
-	var ref *identity.ConsoleReference
-	if len(args) != 0 {
-		if len(args) != 2 || args[0] != "--directory" || args[1] == "" {
-			return errors.New("usage: memberid database id-migration-plan [--directory PATH]")
+	var directory string
+	var extended bool
+	for len(args) > 0 {
+		switch {
+		case args[0] == "--extended" && !extended:
+			extended = true
+			args = args[1:]
+		case args[0] == "--directory" && directory == "" && len(args) > 1 && args[1] != "" && args[1] != "--extended":
+			directory = args[1]
+			args = args[2:]
+		default:
+			return errors.New("usage: memberid database id-migration-plan [--extended] [--directory PATH]")
 		}
+	}
+	var ref *identity.ConsoleReference
+	if directory != "" {
 		var settings console.Settings
-		if err := config.ReadJSON(filepath.Join(args[1], "console.json"), &settings); err != nil {
+		if err := config.ReadJSON(filepath.Join(directory, "console.json"), &settings); err != nil {
 			return errors.New("could not read console.json for ID migration planning")
 		}
 		ref = &identity.ConsoleReference{ClientID: settings.ClientID, Origin: settings.Origin}
@@ -49,7 +60,11 @@ func idMigrationPlan(ctx context.Context, databaseURL string, args []string, std
 		return err
 	}
 	defer store.Close()
-	plan, err := store.PlanIDMigration(ctx, ref)
+	read := store.PlanIDMigration
+	if extended {
+		read = store.PlanExtendedIDMigration
+	}
+	plan, err := read(ctx, ref)
 	if err != nil {
 		return err
 	}
