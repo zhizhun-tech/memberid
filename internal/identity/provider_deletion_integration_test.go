@@ -154,6 +154,31 @@ func TestProviderDeletionImpactAndIsolation(t *testing.T) {
 			if err != nil || count != 1 {
 				t.Fatal("delete audit", count, err)
 			}
+			if _, err := store.pool.Exec(ctx, "DELETE FROM management_events WHERE action='provider.delete' AND changes->>'providerId'=$1", app.ID); err != nil {
+				t.Fatal(err)
+			}
+			wrongKind := "feishu"
+			if kind == wrongKind {
+				wrongKind = "dingtalk"
+			}
+			for _, tc := range []struct {
+				principal     Principal
+				org, kind, id string
+				want          error
+			}{
+				{caller, org.ID, kind, app.ID, nil},
+				{caller, org.ID, wrongKind, app.ID, ErrNotFound},
+				{foreignCaller, other.ID, kind, app.ID, ErrNotFound},
+				{foreignCaller, org.ID, kind, app.ID, ErrForbidden},
+				{caller, org.ID, kind, "019535d9-3df7-79fb-b466-fa907fa17f9b", ErrNotFound},
+			} {
+				if err := service.DeleteProvider(ctx, tc.principal, tc.org, tc.kind, tc.id, current.Revision, 2, 1); !errors.Is(err, tc.want) {
+					t.Fatalf("retry without audit history for %s: got %v, want %v", tc.kind, err, tc.want)
+				}
+			}
+			if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM management_events WHERE action='provider.delete'").Scan(&count); err != nil || count != 0 {
+				t.Fatal("retry recorded another deletion", count, err)
+			}
 			for _, v := range []struct {
 				m        Member
 				f        Factor
