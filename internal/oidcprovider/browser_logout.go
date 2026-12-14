@@ -67,11 +67,11 @@ func (service *Service) logoutImpact(r *http.Request, selected browserSignIn, or
 		impact.Members = append(impact.Members, logoutMember{labels[m.ID], strings.Join(alternatives[m.ID], ", ")})
 	}
 	rows, err := service.store.Database().Query(r.Context(), `SELECT coalesce(c.display_name,g.data->>'clientName',''),
-  g.client_id,coalesce(g.data->>'memberId',''),count(*)
+  g.client_id,g.member_id,count(*)
   FROM oidc_grants g LEFT JOIN oidc_clients c ON c.client_id=g.client_id
   WHERE g.session_id=$1 AND g.revoked_at IS NULL AND least(g.expires_at,g.absolute_expires_at)>$2
-  AND ($3='' OR g.data->>'organizationId'=$3)
-  GROUP BY 1,2,3 ORDER BY 1,2,3`, identity.ParseRuntimeUUID(selected.id), service.now(), org)
+  AND ($3::uuid IS NULL OR g.organization_id=$3)
+  GROUP BY 1,2,3 ORDER BY 1,2,3`, identity.ParseRuntimeUUID(selected.id), service.now(), identity.OptionalKey[identity.Organization](org))
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +80,7 @@ func (service *Service) logoutImpact(r *http.Request, selected browserSignIn, or
 		var group logoutGrants
 		var member string
 		var client identity.ApplicationID
-		if err := rows.Scan(&group.App, &client, &member, &group.Count); err != nil {
+		if err := rows.Scan(&group.App, &client, identity.ScanOptionalKey[identity.Member](&member), &group.Count); err != nil {
 			return nil, err
 		}
 		group.ClientID = client.String()
