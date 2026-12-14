@@ -298,7 +298,7 @@ func TestNativeResourceKeysAndOwnership(t *testing.T) {
 		}
 	}
 	reject("23514", "INSERT INTO organizations(id,name) VALUES(gen_random_uuid(),'Wrong version')")
-	reject("23514", "INSERT INTO application_ids(id) VALUES('00000000-0000-7000-0000-000000000000')")
+	reject("23514", "INSERT INTO resource_ids(id,kind,retired) VALUES('00000000-0000-7000-0000-000000000000','reservedApplication',true)")
 	reject("23514", "INSERT INTO authentication_factors(id,type,organization_id,subject) VALUES(uuidv7(),'phone',$1,'+12025550110')", keyOf[Organization](org.ID))
 	var factor resourceKey[Factor]
 	if err := store.pool.QueryRow(ctx, "INSERT INTO authentication_factors(id,type,organization_id,subject) VALUES(uuidv7(),'password',$1,'login') RETURNING id", keyOf[Organization](org.ID)).Scan(&factor); err != nil {

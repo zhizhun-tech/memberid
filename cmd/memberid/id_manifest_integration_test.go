@@ -17,15 +17,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
-	"github.com/zhizhun-tech/memberid/internal/testdb"
 )
 
 func TestDatabaseIDManifest(t *testing.T) {
 	ctx := t.Context()
-	database := testdb.Create(t)
-	if err := identity.Initialize(ctx, database); err != nil {
-		t.Fatal(err)
-	}
+	database := identity.Schema52Fixture(t).Database().Config().ConnString()
 	writer, err := pgx.Connect(ctx, database)
 	if err != nil {
 		t.Fatal(err)

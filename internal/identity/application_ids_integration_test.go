@@ -56,7 +56,7 @@ func TestConcurrentApplicationRegistrationIDs(t *testing.T) {
 	_, err := store.pool.Exec(ctx, `INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,data)
 		VALUES (resource_uuid($1,'app'),'urn:test:collision',system_organization_id(),1,'{}')`, ids[0])
 	var conflict *pgconn.PgError
-	if !errors.As(err, &conflict) || conflict.Code != "23505" || conflict.ConstraintName != "application_ids_pkey" {
+	if !errors.As(err, &conflict) || conflict.Code != "23505" || conflict.ConstraintName != "resource_ids_pkey" {
 		t.Fatalf("shared application ID reservation did not reject collision: %v", err)
 	}
 }

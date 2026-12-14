@@ -63,16 +63,7 @@ func idMigrationPlan(ctx context.Context, databaseURL string, args []string, std
 		}
 		ref = &identity.ConsoleReference{ClientID: settings.ClientID, Origin: settings.Origin}
 	}
-	store, err := identity.Open(ctx, databaseURL)
-	if err != nil {
-		return err
-	}
-	defer store.Close()
-	read := store.PlanIDMigration
-	if extended {
-		read = store.PlanExtendedIDMigration
-	}
-	plan, err := read(ctx, ref)
+	plan, err := identity.PlanIDMigration(ctx, databaseURL, ref, extended)
 	if err != nil {
 		return err
 	}

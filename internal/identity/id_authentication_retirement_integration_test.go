@@ -168,7 +168,7 @@ func TestIDAuthenticationRetirement(t *testing.T) {
 	if err != nil || fresh.memberID.String() != member {
 		t.Fatal("fresh sign-in", err)
 	}
-	if inventory, err := store.PlanExtendedIDMigration(ctx, nil); err != nil || inventory.Review["authenticationSessions"] != 1 {
+	if inventory, err := PlanIDMigration(ctx, dsn, nil, true); err != nil || inventory.Review["authenticationSessions"] != 1 {
 		t.Fatal("expected one new session", err)
 	}
 	store.Close()

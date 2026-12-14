@@ -972,7 +972,7 @@ test(
         const snapshot = (systemID) =>
           Object.fromEntries(
             pg(
-              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','application_ids','oidc_application_enablements','saml_application_enablements','saml_organization_approvals','saml_username_templates','management_application_identities','management_application_tokens','dingtalk_provisioning_guards','authentication_providers','oauth_api_resources','oauth_evidence_audiences','oidc_logout_sessions','oauth_api_decisions','oauth_api_verifiers','oauth_api_delegations','oidc_grant_api_resources','application_withdrawals') ORDER BY tablename",
+              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','resource_ids','oidc_application_enablements','saml_application_enablements','saml_organization_approvals','saml_username_templates','management_application_identities','management_application_tokens','dingtalk_provisioning_guards','authentication_providers','oauth_api_resources','oauth_evidence_audiences','oidc_logout_sessions','oauth_api_decisions','oauth_api_verifiers','oauth_api_delegations','oidc_grant_api_resources','application_withdrawals') ORDER BY tablename",
             )
               .split(/\r?\n/)
               .map((name) => {
@@ -1007,6 +1007,8 @@ test(
                 // Project native keys back into the original documents before comparing
                 // every retained field. This fixture has password and phone factors.
                 if (systemID !== "org_system") {
+                  if (["organizations", "members", "authentication_factors", "member_auth_factor_bindings", "saml_service_providers"].includes(name))
+                    row = "(" + row + ") - 'resource_kind'";
                   const keys = {
                     organizations: { id: "org" },
                     members: { id: "mbr", organization_id: "org" },
@@ -1156,8 +1158,8 @@ test(
         ];
         const upgraded = JSON.parse(cli(...upgradeArgs));
         assert.equal(upgraded.upgraded, true);
-        assert.equal(upgraded.currentVersion, 52);
-        t.diagnostic("upgrade rehearsal: schema 52 committed");
+        assert.equal(upgraded.currentVersion, 53);
+        t.diagnostic("upgrade rehearsal: schema 53 committed");
         const { organizationId: systemID } = JSON.parse(
           cli("setup", "identities"),
         );

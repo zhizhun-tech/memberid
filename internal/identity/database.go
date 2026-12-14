@@ -12,8 +12,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// Keep this base definition and the schema 52 scripts frozen for the offline planner fixtures.
+//
 //go:embed schema.sql
 var initialSchema string
+
+var schema52 = resourceCodec + "\n" + initialSchema + "\n" + resourceConstraints
 
 type Store struct {
 	pool                 *pgxpool.Pool
@@ -69,7 +73,7 @@ func initialize(ctx context.Context, databaseURL string, savePassword func(strin
 		if populated {
 			return ErrDatabaseNotEmpty
 		}
-		if _, err = transaction.Exec(ctx, resourceCodec+"\n"+initialSchema+"\n"+resourceConstraints); err != nil {
+		if _, err = transaction.Exec(ctx, schema52+"\n"+upgrade53); err != nil {
 			return err
 		}
 		var installedVersion int
@@ -94,6 +98,9 @@ func initialize(ctx context.Context, databaseURL string, savePassword func(strin
 				return err
 			}
 			rootID = member.String()
+		} else if _, err := transaction.Exec(ctx, "INSERT INTO resource_ids(id,kind,retired) VALUES($1,'member',true)", member); err != nil {
+			// Even without a root account, the installation owns this ID.
+			return err
 		}
 		return managementEvent(ctx, transaction, OperatorPrincipal(), org, rootID, "database.initialize",
 			map[string]any{"schemaVersion": installedVersion, "rootProvisioned": rootID != ""}, nil)

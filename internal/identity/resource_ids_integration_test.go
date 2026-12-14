@@ -1,0 +1,255 @@
+//go:build integration
+
+package identity
+
+import (
+	"bytes"
+	"errors"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/zhizhun-tech/memberid/internal/testdb"
+)
+
+func requireResourceError(t *testing.T, err error, code string) {
+	t.Helper()
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != code {
+		t.Fatalf("wanted SQLSTATE %s, got %v", code, err)
+	}
+}
+
+func TestResourceIDTransactions(t *testing.T) {
+	ctx, store := t.Context(), testStore(t)
+	query := func(sql string, args ...any) {
+		t.Helper()
+		var ok bool
+		if err := store.pool.QueryRow(ctx, sql, args...).Scan(&ok); err != nil || !ok {
+			t.Fatal(sql, err)
+		}
+	}
+	reject := func(code, sql string) {
+		t.Helper()
+		_, err := store.pool.Exec(ctx, sql)
+		requireResourceError(t, err, code)
+	}
+	query(`SELECT count(*)=2 AND bool_and(
+        (id=system_organization_id() AND kind='organization' AND NOT retired)
+        OR (id=(SELECT root_member_id FROM installation_identities) AND kind='member' AND retired))
+        FROM resource_ids`)
+	reject("23505", `INSERT INTO members(id,organization_id,display_name)
+        SELECT root_member_id,system_organization_id(),'Not root' FROM installation_identities`)
+	reject("23514", `INSERT INTO organizations(id,name,resource_kind) VALUES(uuidv7(),'Wrong kind','member')`)
+	reject("23514", `UPDATE resource_ids SET kind='member' WHERE kind='organization'`)
+	reject("23514", `DELETE FROM resource_ids WHERE retired`)
+	reject("23514", `UPDATE resource_ids SET retired=false WHERE retired`)
+	reject("23514", `UPDATE organizations SET id=uuidv7()`)
+	reject("23503", `INSERT INTO application_withdrawals(organization_id,application_id,resource_kind)
+            SELECT id,id,'oidcApplication' FROM organizations`)
+
+	var id string
+	if err := store.pool.QueryRow(ctx, "SELECT uuidv7()::text").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	const createOrg = "INSERT INTO organizations(id,name) VALUES($1,'New')"
+	const createMember = "INSERT INTO members(id,organization_id,display_name) VALUES($1,system_organization_id(),'New')"
+	rollback := errors.New("cancel registration")
+	if err := pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, createOrg, id); err != nil {
+			return err
+		}
+		var exists bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM resource_ids WHERE id=$1)", id).Scan(&exists); err != nil || !exists {
+			return errors.New("missing transactional registration")
+		}
+		return rollback
+	}); !errors.Is(err, rollback) {
+		t.Fatal(err)
+	}
+	query("SELECT NOT EXISTS(SELECT FROM resource_ids WHERE id=$1)", id)
+
+	// Independent inserts can each satisfy their own PK. Exactly one must
+	// commit the global reservation, including at concurrent first use.
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for _, stmt := range []string{createOrg, createMember} {
+		go func() {
+			<-start
+			_, err := store.pool.Exec(ctx, stmt, id)
+			results <- err
+		}()
+	}
+	close(start)
+	first, second := <-results, <-results
+	if first != nil {
+		first, second = second, first
+	}
+	if first != nil {
+		t.Fatal("both candidates failed", first, second)
+	}
+	requireResourceError(t, second, "23505")
+	query(`SELECT count(*)=1 AND bool_and(kind=resource_kind) FROM resource_ids JOIN
+        (SELECT id,resource_kind FROM organizations UNION ALL SELECT id,resource_kind FROM members) owners USING(id) WHERE id=$1`, id)
+	if err := pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
+		for _, table := range []string{"members", "organizations"} {
+			if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE id=$1", id); err != nil {
+				return err
+			}
+		}
+		return rollback
+	}); !errors.Is(err, rollback) {
+		t.Fatal(err)
+	}
+	query("SELECT NOT retired FROM resource_ids WHERE id=$1", id)
+	for _, table := range []string{"members", "organizations"} {
+		if _, err := store.pool.Exec(ctx, "DELETE FROM "+table+" WHERE id=$1", id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	query("SELECT retired FROM resource_ids WHERE id=$1", id)
+	for _, stmt := range []string{createOrg, createMember} {
+		_, err := store.pool.Exec(ctx, stmt, id)
+		requireResourceError(t, err, "23505")
+	}
+
+	// Repeated requests must not register a discarded candidate UUID.
+	for range 2 {
+		if _, err := store.EnsureFactor(ctx, "phone", "", "+12025550113"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	query("SELECT count(*)=1 FROM resource_ids WHERE kind='authenticationFactor'")
+}
+
+func TestResourceIDUpgrade(t *testing.T) {
+	ctx, source := t.Context(), Schema52Fixture(t)
+	dsn := source.pool.Config().ConnString()
+	organizationAndMember(t, source)
+	if _, err := source.pool.Exec(ctx, `INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id)
+        VALUES(uuidv7(),'Console',true,true,1,'{}',system_organization_id());
+        INSERT INTO management_application_identities(id,organization_id,client_id,assigned,revision)
+        SELECT uuidv7(),system_organization_id(),client_id,false,1 FROM oidc_clients;
+        INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,data,retired_at)
+        VALUES(uuidv7(),'urn:example:sp',system_organization_id(),1,'{}',now());
+        INSERT INTO application_ids(id) VALUES(uuidv7());
+        INSERT INTO application_withdrawals(organization_id,application_id) SELECT system_organization_id(),id FROM application_ids;
+        INSERT INTO oauth_api_resources(id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision)
+        VALUES(uuidv7(),system_organization_id(),'https://source.example.test','Source','["read"]',true,1)`); err != nil {
+		t.Fatal(err)
+	}
+	seedNativeInventory(t, source)
+	source.Close()
+	installation := IDManifestInstallation{Issuer: "https://issuer.example.test", ProtocolKey: bytes.Repeat([]byte{1}, 32)}
+	plan, _, err := PlanIDReassignment(ctx, dsn, installation, "create", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := decodeIDManifest(plan, installation.ProtocolKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(ctx, dsn); !errors.Is(err, ErrSchemaRequired) {
+		t.Fatal("service opened migration source", err)
+	}
+	fixture := recoveryConnection(t, dsn)
+	dump := recoveryTool(t, fixture, nil, "pg_dump", "--format=custom", "--no-owner", "--no-acl")
+	closeUpgradeFixture(t, fixture)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	inventory, err := PlanIDMigration(ctx, dsn, nil, true)
+	if err != nil || inventory.SchemaVersion != 53 || len(inventory.Blockers) != 0 || len(inventory.Mappings) != len(manifest.Mappings)-1 {
+		t.Fatal("unexpected inventory after registration", inventory.SchemaVersion, inventory.Blockers, err)
+	}
+	if _, _, err := PlanIDReassignment(ctx, dsn, installation, "verify", plan); err == nil {
+		t.Fatal("reassignment accepted a non-source database")
+	}
+	var n int
+	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM resource_ids").Scan(&n); err != nil || n != len(manifest.Mappings) {
+		t.Fatal("unexpected reservation count", n, len(manifest.Mappings), err)
+	}
+	for _, row := range manifest.Mappings {
+		kind := row.Kind
+		if kind == "application" {
+			kind = map[string]string{"oidc": "oidcApplication", "saml": "samlServiceProvider", "": "reservedApplication"}[row.Protocol]
+		}
+		terminal := map[string]bool{"reserved": true, "reservedRoot": true, "retired": true, "sourceDeleted": true, "revoked": true, "withdrawn": true, "deleted": true}[row.State]
+		var ok bool
+		if err := store.pool.QueryRow(ctx, "SELECT kind=$2 AND retired=$3 FROM resource_ids WHERE id=$1", row.UUID, kind, terminal).Scan(&ok); err != nil || !ok {
+			t.Fatal("lost source reservation", kind, row.State, err)
+		}
+	}
+	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM application_withdrawals").Scan(&n); err != nil || n != 3 {
+		t.Fatal("lost withdrawals", n, err)
+	}
+	for _, stmt := range []string{
+		"UPDATE saml_service_providers SET retired_at=NULL",
+		"UPDATE authentication_providers SET deleted_at=NULL WHERE deleted_at IS NOT NULL",
+		"UPDATE member_auth_factor_bindings SET status='active',revoked_at=NULL WHERE factor_type='feishu'",
+		"UPDATE oauth_api_delegations SET withdrawn=false WHERE withdrawn",
+		"INSERT INTO application_withdrawals(organization_id,application_id,resource_kind) SELECT id,id,'organization' FROM organizations",
+	} {
+		_, err := store.pool.Exec(ctx, stmt)
+		requireResourceError(t, err, "23514")
+	}
+	_, err = store.pool.Exec(ctx, `INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,data)
+        SELECT id,'urn:example:recycled',system_organization_id(),1,'{}' FROM resource_ids WHERE kind='reservedApplication'`)
+	requireResourceError(t, err, "23505")
+	if _, err := store.pool.Exec(ctx, `UPDATE management_application_identities SET assigned=true,revision=revision+1;
+        UPDATE oauth_api_resources SET enabled=true,revision=revision+1;
+        DELETE FROM feishu_applications;
+        UPDATE oauth_api_delegations SET withdrawn=true WHERE NOT withdrawn`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.pool.QueryRow(ctx, `SELECT count(*) FROM resource_ids WHERE
+        (kind IN ('applicationIdentity','apiResource') AND retired) OR (kind IN ('provider','apiDelegation') AND NOT retired)`).Scan(&n); err != nil || n != 0 {
+		t.Fatal("incorrect retirement", n, err)
+	}
+	restored := testdb.Create(t)
+	dest := recoveryConnection(t, restored)
+	recoveryTool(t, dest, dump, "pg_restore", "--exit-on-error", "--no-owner", "--no-acl")
+	if _, _, err := PlanIDReassignment(ctx, restored, installation, "verify", plan); err != nil {
+		t.Fatal("restored 0.6.0 source", err)
+	}
+}
+
+func TestResourceIDConflictAbortsUpgrade(t *testing.T) {
+	for _, tc := range []struct {
+		name, seed, code, retained string
+	}{
+		{"cross-kind collision",
+			`INSERT INTO members(id,organization_id,display_name)
+             VALUES(system_organization_id(),system_organization_id(),'Collision')`,
+			"23505", "EXISTS(SELECT FROM members WHERE id=system_organization_id())"},
+		{"missing reservation",
+			`INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,data)
+             VALUES(uuidv7(),'urn:example:missing',system_organization_id(),1,'{}');
+             DELETE FROM application_ids`,
+			"23514", "EXISTS(SELECT FROM saml_service_providers) AND NOT EXISTS(SELECT FROM application_ids)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, source := t.Context(), Schema52Fixture(t)
+			dsn := source.pool.Config().ConnString()
+			source.Close()
+			fixture := recoveryConnection(t, dsn)
+			if _, err := fixture.Exec(ctx, tc.seed); err != nil {
+				t.Fatal(err)
+			}
+			closeUpgradeFixture(t, fixture)
+			_, err := UpgradeDatabase(ctx, dsn, syntheticBackup)
+			requireResourceError(t, err, tc.code)
+			check := recoveryConnection(t, dsn)
+			var intact bool
+			if err := check.QueryRow(ctx, `SELECT version=52 AND to_regclass('resource_ids') IS NULL
+                AND NOT EXISTS(SELECT FROM database_upgrades) AND `+tc.retained+" FROM memberid_schema").Scan(&intact); err != nil || !intact {
+				t.Fatal("failed upgrade changed source", err)
+			}
+		})
+	}
+}

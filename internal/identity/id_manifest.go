@@ -105,6 +105,9 @@ func matchIDManifest(ctx context.Context, tx pgx.Tx, installation IDManifestInst
 	if err != nil {
 		return nil, nil, err
 	}
+	if db.CurrentVersion > manifestSchema {
+		return nil, nil, errors.New("ID reassignment requires the original schema 52 source")
+	}
 	if db.CurrentVersion != manifestSchema {
 		return nil, nil, errors.New("ID reassignment requires schema 52; upgrade earlier supported sources with MemberID 0.6.0 first")
 	}

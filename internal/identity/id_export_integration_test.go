@@ -10,7 +10,7 @@ import (
 )
 
 func TestIDExportIsolation(t *testing.T) {
-	ctx, s := t.Context(), testStore(t)
+	ctx, s := t.Context(), Schema52Fixture(t)
 	org, member := organizationAndMember(t, s)
 	other, foreign := organizationAndMember(t, s)
 	phone := boundPhone(t, s, org.ID, member.ID, "+8619900000541")
@@ -107,7 +107,7 @@ func TestIDExportIsolation(t *testing.T) {
 }
 
 func TestIDExportDelegation(t *testing.T) {
-	ctx, s := t.Context(), testStore(t)
+	ctx, s := t.Context(), Schema52Fixture(t)
 	org, member := organizationAndMember(t, s)
 	admin, factor := administratorMember(t, s, org.ID, 87)
 	principal := administratorActor(t, s, admin, factor).Principal()

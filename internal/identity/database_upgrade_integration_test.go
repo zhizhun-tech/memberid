@@ -181,6 +181,7 @@ func TestDatabaseUpgradeAtomicFailureAndRetry(t *testing.T) {
 		`SELECT conrelid::regclass::text||':'||conname||':'||pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace='public'::regnamespace ORDER BY conrelid::regclass::text,conname`,
 		`SELECT indexname||':'||indexdef FROM pg_indexes WHERE schemaname='public' ORDER BY indexname`,
 		`SELECT viewname||':'||definition FROM pg_views WHERE schemaname='public' ORDER BY viewname`,
+		`SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE NOT tgisinternal ORDER BY tgrelid::regclass::text,tgname`,
 	} {
 		left, err := store.pool.Query(t.Context(), query)
 		if err != nil {

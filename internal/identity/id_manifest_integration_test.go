@@ -13,7 +13,7 @@ import (
 
 func TestIDManifest(t *testing.T) {
 	ctx := t.Context()
-	store := testStore(t)
+	store := Schema52Fixture(t)
 	organizationAndMember(t, store)
 	exec := func(sql string, args ...any) {
 		t.Helper()
@@ -86,7 +86,7 @@ func TestIDManifest(t *testing.T) {
 			t.Fatal(action, err)
 		}
 	}
-	other := testStore(t)
+	other := Schema52Fixture(t)
 	if _, _, err := PlanIDReassignment(ctx, other.pool.Config().ConnString(), installation, "reconcile", data); !errors.Is(err, errInvalidManifest) {
 		t.Fatal("cross-database", err)
 	}
@@ -130,7 +130,7 @@ func TestIDManifest(t *testing.T) {
 }
 
 func TestIDManifestTransactionVerification(t *testing.T) {
-	store := testStore(t)
+	store := Schema52Fixture(t)
 	ctx := t.Context()
 	input := IDManifestInstallation{Issuer: "https://issuer.example.test", ProtocolKey: bytes.Repeat([]byte{3}, 32)}
 	data, _, err := PlanIDReassignment(ctx, store.pool.Config().ConnString(), input, "create", nil)
