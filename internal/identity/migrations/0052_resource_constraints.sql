@@ -251,3 +251,32 @@ $$;
 UPDATE saml_service_providers SET data=data-'usernameTemplates' WHERE data ? 'usernameTemplates';
 ALTER TABLE saml_service_providers DROP CONSTRAINT saml_username_templates_object,
     ADD CHECK (NOT data ? 'usernameTemplates');
+
+-- The source client_id and member owner checks still apply at this point.
+-- A missing login restriction must remain distinct from the client owner.
+ALTER TABLE oidc_clients ADD COLUMN login_organization_id uuid REFERENCES organizations(id);
+UPDATE oidc_clients SET login_organization_id=resource_uuid(registration->>'organizationId','org');
+DO $$
+BEGIN
+    IF EXISTS (SELECT FROM oidc_clients WHERE NULLIF(registration->>'organizationId','') IS NOT NULL
+               AND login_organization_id IS NULL) THEN
+        RAISE EXCEPTION 'invalid OIDC login organization';
+    END IF;
+    IF EXISTS (SELECT FROM saml_service_providers
+               WHERE data->>'id' <> resource_id(id,'app')
+                  OR data->>'organizationId' <> resource_id(organization_id,'org')
+                  OR data->>'entityId' <> entity_id) THEN
+        RAISE EXCEPTION 'conflicting SAML registration identifiers';
+    END IF;
+END;
+$$;
+ALTER TABLE oidc_clients DROP CONSTRAINT oidc_registration_id,
+    DROP CONSTRAINT oidc_clients_member_owner_check,
+    ADD CONSTRAINT oidc_clients_member_owner_check CHECK (
+        system OR registration->>'subjectKind'<>'member'
+        OR login_organization_id IS NOT DISTINCT FROM owner_organization_id
+    );
+UPDATE oidc_clients SET registration=registration-'client_id'-'organizationId';
+ALTER TABLE oidc_clients ADD CHECK (NOT registration ?| ARRAY['client_id','organizationId']);
+UPDATE saml_service_providers SET data=data-'id'-'organizationId'-'entityId';
+ALTER TABLE saml_service_providers ADD CHECK (NOT data ?| ARRAY['id','organizationId','entityId']);

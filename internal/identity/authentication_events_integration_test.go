@@ -145,7 +145,7 @@ func TestAuthenticationEventClientNamesPreserveHistoryAndProtocol(t *testing.T) 
 	ctx := t.Context()
 	clientID, _ := NewID(ApplicationKind)
 	_, err := store.pool.Exec(ctx, `INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id)
- VALUES(resource_uuid($1,'app'),'Current OIDC name',true,false,1,jsonb_build_object('client_id',$1::text),system_organization_id())`, clientID)
+ VALUES(resource_uuid($1,'app'),'Current OIDC name',true,false,1,'{}',system_organization_id())`, clientID)
 	if err != nil {
 		t.Fatal(err)
 	}

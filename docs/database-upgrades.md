@@ -100,6 +100,8 @@ Each applied migration records its source and target versions and SQL checksum t
 
 ## Resource IDs and authentication providers (schema 52)
 
+OIDC clients and SAML service providers derive public identifiers from their registration columns. OIDC keeps the optional login organization separate from ownership and sharing. SAML keeps the original protocol entity ID. The upgrade removes duplicate identity fields from editable registration JSON and stops on conflicting SAML identifiers or invalid OIDC login organizations. It leaves audit snapshots and protocol documents intact.
+
 The upgrade moves SAML username templates into rows keyed by the service provider and organization UUIDs. It rejects malformed rules, unresolved keys, retired registrations and rules for organizations outside the owner and enrolled consumers. Correct those rules on the source installation before retrying. The management response and assertion mapping are unchanged.
 
 The upgrade builds indexed UUID projections for management and authentication event references. It keeps the original event fields, including references that no longer resolve. Allow space for rebuilding both tables and their indexes during maintenance.

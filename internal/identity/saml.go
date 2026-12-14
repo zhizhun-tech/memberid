@@ -93,7 +93,7 @@ func validSAMLServiceProviderID(id string) bool {
 
 // Only the management query supplies the current username organization list.
 const selectSAMLProvider = "SELECT data,NULL::record[]" + samlProviderColumns
-const samlProviderColumns = `,revision,retired_at IS NOT NULL,login_revision,
+const samlProviderColumns = `,s.id,s.organization_id,s.entity_id,revision,retired_at IS NOT NULL,login_revision,
  ARRAY(SELECT a.organization_id FROM saml_organization_approvals a WHERE a.service_provider_id=s.id ORDER BY a.organization_id),
  ARRAY(SELECT ROW(t.organization_id,t.template) FROM saml_username_templates t WHERE t.service_provider_id=s.id)
  FROM saml_service_providers s`
@@ -112,12 +112,15 @@ func readSAMLProvider(row pgx.Row) (SAMLServiceProvider, error) {
 		ID       OrganizationID
 		Template string
 	}
-	if err := row.Scan(&data, &organizations, &revision, &retired, &sp.LoginRevision, &approvals, &templates); err != nil {
+	var id, owner, entity string
+	if err := row.Scan(&data, &organizations, ScanKey[SAMLServiceProvider](&id), ScanKey[Organization](&owner), &entity,
+		&revision, &retired, &sp.LoginRevision, &approvals, &templates); err != nil {
 		return sp, storageError(err)
 	}
 	if err := json.Unmarshal(data, &sp); err != nil {
 		return sp, err
 	}
+	sp.ID, sp.OrganizationID, sp.EntityID = id, owner, entity
 	sp.Revision, sp.Retired = revision, retired
 	sp.ApprovedOrganizationIDs = publicKeys(approvals)
 	if len(templates) > 0 {
@@ -297,7 +300,8 @@ func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Pri
 			now := time.Now().UTC()
 			retired = &now
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,data,retired_at,login_revision) VALUES($1,$2,$3,$4,$5,$6,$7)
+		_, err = tx.Exec(ctx, `INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,data,retired_at,login_revision)
+ VALUES($1,$2,$3,$4,$5::jsonb-'id'-'organizationId'-'entityId',$6,$7)
  ON CONFLICT(id) DO UPDATE SET revision=EXCLUDED.revision,data=EXCLUDED.data,retired_at=EXCLUDED.retired_at,login_revision=EXCLUDED.login_revision`, key, sp.EntityID, keyOf[Organization](sp.OrganizationID), sp.Revision, data, retired, sp.LoginRevision)
 		if err != nil {
 			return storageError(err)
