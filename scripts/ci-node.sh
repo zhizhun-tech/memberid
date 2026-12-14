@@ -11,7 +11,8 @@ mkdir "$destination"
 curl --fail --silent --show-error --location "https://nodejs.org/dist/v26.13.1/$archive" --output "$destination/$archive"
 printf '%s  %s\n' "$digest" "$destination/$archive" | sha256sum --check
 if [ "$RUNNER_OS" = Windows ]; then
-  unzip -q "$destination/$archive" -d "$destination"
+  # Use Windows' ZIP-capable tar, even when Git Bash puts GNU tar first.
+  "$SYSTEMROOT/System32/tar.exe" -xf "$destination/$archive" -C "$destination"
   cygpath -w "$destination/node-v26.13.1-win-x64" >> "$GITHUB_PATH"
 else
   tar -xJf "$destination/$archive" -C "$destination"
