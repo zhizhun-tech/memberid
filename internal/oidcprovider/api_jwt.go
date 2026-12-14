@@ -173,10 +173,9 @@ func verifyAPIJWT(raw, issuer string, keys jose.JSONWebKeySet, resource identity
 		return nil, errAPIJWT
 	}
 	if c.Actor != nil {
-		id, ok := strings.CutPrefix(c.ClientID, identity.DelegationClientPrefix)
-		if !ok || !identity.ValidUUID(id) || c.Actor.Issuer != issuer || c.Actor.Actor != nil ||
+		if !identity.ValidActorClients(c.ClientID, c.OriginalClientID) || c.Actor.Issuer != issuer || c.Actor.Actor != nil ||
 			!identity.ValidID(c.Actor.Subject, identity.APIResourceKind) || c.Actor.Subject == resource.ID ||
-			!identity.ValidID(c.OriginalClientID, identity.ApplicationKind) || expiry.Sub(issued) > delegationLifetime {
+			expiry.Sub(issued) > delegationLifetime {
 			return nil, errAPIJWT
 		}
 	} else if c.OriginalClientID != "" || !identity.ValidID(c.ClientID, identity.ApplicationKind) {

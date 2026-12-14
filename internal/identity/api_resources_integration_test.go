@@ -107,8 +107,43 @@ func TestAPIVerifierAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = s.AuthenticateAPIVerifier(ctx, issued.VerifierID, strings.Repeat("b", 64)); !errors.Is(err, ErrNotFound) {
+	client, err := s.ResolveOAuthClient(ctx, issued.VerifierID)
+	if err != nil || client.Kind != VerifierClient {
+		t.Fatal("verifier registration", err)
+	}
+	if _, _, err = s.AuthenticateAPIVerifier(ctx, client, strings.Repeat("b", 64)); !errors.Is(err, ErrNotFound) {
 		t.Fatal("wrong key accepted")
+	}
+	// A generation cannot be relabeled as a different kind of client or
+	// given a different secret without reserving a new UUID.
+	for _, alias := range []string{client.id.String(), DelegationClientPrefix + client.id.String(), "other." + client.id.String()} {
+		if _, err := s.ResolveOAuthClient(ctx, alias); !errors.Is(err, ErrNotFound) {
+			t.Fatal("accepted an alias for a verifier", err)
+		}
+	}
+	_, err = s.pool.Exec(ctx, "INSERT INTO resource_ids(id,kind) VALUES($1,'binding')", client.id)
+	requireResourceError(t, err, "23505")
+	_, err = s.pool.Exec(ctx, "UPDATE oauth_api_verifiers SET secret_sha256='changed'")
+	requireResourceError(t, err, "23514")
+	change.ExpectedRevision = issued.Revision
+	rotated, err := service.SetAPIVerifier(ctx, a, owner.ID, r.ID, change, hash)
+	if err != nil || rotated.VerifierID == issued.VerifierID {
+		t.Fatal("rotation did not allocate a fresh ID", err)
+	}
+	if _, err := s.ResolveOAuthClient(ctx, issued.VerifierID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("rotation retained the old registration", err)
+	}
+	if _, _, err := s.AuthenticateAPIVerifier(ctx, client, hash); !errors.Is(err, ErrNotFound) {
+		t.Fatal("rotation retained a previously resolved client", err)
+	}
+	_, err = s.pool.Exec(ctx, "UPDATE oauth_api_verifiers SET verifier_id=$1", client.id)
+	requireResourceError(t, err, "23505")
+	client, err = s.ResolveOAuthClient(ctx, rotated.VerifierID)
+	if err != nil || client.Kind != VerifierClient || client.id.Bytes[6]>>4 != 4 {
+		t.Fatal("failed collision did not preserve the new registration", err)
+	}
+	if _, _, err := s.AuthenticateAPIVerifier(ctx, client, hash); err != nil {
+		t.Fatal("new verifier unusable after rollback", err)
 	}
 	history, err := s.ManagementEvents(ctx, owner.ID, "", 0)
 	if err != nil || len(history) == 0 || history[0].Action != "oauth.resource.verifier.issue" || strings.Contains(string(history[0].Changes), hash) {
@@ -117,7 +152,7 @@ func TestAPIVerifierAuthority(t *testing.T) {
 	if _, err := service.UpdateAPIResource(ctx, a, owner.ID, r.ID, APIResourceChange{ExpectedRevision: 1, DisplayName: "Updated", Scopes: input.Scopes}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = s.AuthenticateAPIVerifier(ctx, issued.VerifierID, hash); !errors.Is(err, ErrNotFound) {
+	if _, _, err = s.AuthenticateAPIVerifier(ctx, client, hash); !errors.Is(err, ErrNotFound) {
 		t.Fatal("stale verifier")
 	}
 }

@@ -252,6 +252,18 @@ This synthetic decoded payload shows a client authorized to read reports for one
 
 The [verification implementation](../internal/oidcprovider/api_jwt.go) and [rollover tests](../internal/oidcprovider/api_jwt_integration_test.go) demonstrate these checks. Offline validation can accept a revoked credential until expiry, at most ten minutes from issuance. The issuing client can use authenticated `POST /oauth/introspect` for current status. Never distribute its secret to other services.
 
+### OAuth client registrations
+
+The server resolves the presented client ID against the installation's registered IDs, then authenticates the credential for the requested operation. Treat each public ID as opaque and use its complete issued spelling. The pending schema 53 changes preserve the existing wire formats.
+
+| Registration | Client identity | Permitted use |
+| --- | --- | --- |
+| OIDC application | Application ID | Grants allowed by its registration. Confidential clients can introspect and revoke their own tokens. |
+| Delegation actor | The delegation ID encoded as the issued `actorClientId` | Token exchange for that approved proposal only. |
+| API verifier | The issued `verifierId` for one credential generation | Introspection for the registered API and consuming organization only. |
+
+A wrong credential class cannot fall back to a different authentication method. Registration alone confers no access. The server checks current policies and credentials separately. The public management CLI retains its authorization code and PKCE flow.
+
 ### Resource server introspection
 
 For a current decision, send an [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662.html#section-2) request to the discovered `introspection_endpoint` over authenticated TLS. Use HTTP Basic with a [verifier ID and secret](management-api.md#resource-verifiers) and a form body containing `token`. The optional `token_type_hint` grants no authority. Keep headers, bodies and raw tokens out of logs, traces and diagnostics. Do not send credentials in the URL or from a browser.

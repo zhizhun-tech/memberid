@@ -39,13 +39,9 @@ type DelegationDecision struct {
 	Operation        string `json:"operation"`
 }
 
-const DelegationClientPrefix = "_delegate."
-
 func (d APIDelegation) parties() []string {
 	return []string{d.OrganizationID, d.ClientOwnerID, d.Source.OwnerOrganizationID, d.Target.OwnerOrganizationID}
 }
-
-func (d APIDelegation) ActorClientID() string { return DelegationClientPrefix + d.ID }
 
 func (d APIDelegation) Authenticate(hash string) bool {
 	return d.Active && d.hash != "" && subtle.ConstantTimeCompare([]byte(hash), []byte(d.hash)) == 1

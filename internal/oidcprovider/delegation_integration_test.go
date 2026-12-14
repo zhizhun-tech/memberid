@@ -51,7 +51,13 @@ func TestConstrainedDelegation(t *testing.T) {
 	}
 	action(org, "approve", 2, 409)
 	actor := action(sourceOwner, "approve", 2, 200)
+	if actor["actorClientId"] != "_delegate."+id || actor["clientId"] != exampleClientID {
+		t.Fatal("actor and original client do not match the approved registrations")
+	}
 	key := basicCredential(actor["actorClientId"].(string), actor["secret"].(string))
+	exchangeGrant := string(oidc.GrantTypeTokenExchange)
+	pending := a.call(browserClient(), "POST", "/oauth/token", url.Values{"grant_type": {exchangeGrant}}, map[string]string{"Authorization": key})
+	a.status(pending, 401)
 	action(targetOwner, "approve", 2, 409)
 	action(targetOwner, "approve", 3, 200)
 	rejectAuthorization := func(consumer string, scope, recipient string) {
@@ -132,6 +138,15 @@ func TestConstrainedDelegation(t *testing.T) {
 	verifier := a.manage("POST", "/api/organizations/"+targetOwner+"/api-resources/"+target.ID+"/verifiers", fmt.Sprintf(`{"operation":"issue","organizationId":%q,"expectedRevision":0,"expectedResourceRevision":1}`, org), 200)
 	verifyKey := basicCredential(verifier["verifierId"].(string), verifier["secret"].(string))
 	exchange(verifyKey, raw, nil, 401, "invalid_client")
+	exchange(basicCredential(id, actor["secret"].(string)), raw, nil, 401, "invalid_client")
+	exchange(basicCredential("_verify."+id, actor["secret"].(string)), raw, nil, 401, "invalid_client")
+	for _, path := range []string{"/oauth/token", "/oauth/introspect", "/oauth/revoke"} {
+		body := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {approved["refresh_token"].(string)}, "token": {raw}}
+		r := a.call(browserClient(), "POST", path, body, map[string]string{"Authorization": key})
+		if r.status != 401 || r.header.Get("WWW-Authenticate") != `Basic realm="MemberID"` {
+			t.Fatal("actor admitted outside token exchange", path, r.status)
+		}
+	}
 	recorder := enableAuthenticationEvents(t, a.fixture)
 	result := exchange(key, raw, url.Values{"requested_token_type": {string(oidc.AccessTokenType)}}, 200, "")
 	if result["issued_token_type"] != string(oidc.AccessTokenType) || result["scope"] != to || result["refresh_token"] != nil || result["id_token"] != nil || result["expires_in"].(float64) > 120 {
@@ -162,6 +177,26 @@ func TestConstrainedDelegation(t *testing.T) {
 	}
 	inspect(delegated, true)
 	inspect(raw, false)
+	// A signed token must name this grant's client and actor. Even another
+	// registered application or a valid verifier cannot substitute for them.
+	for name, value := range map[string]any{
+		"client_id": verifier["verifierId"], "original_client_id": secondClientID,
+		"act": map[string]any{"iss": a.server.URL, "sub": target.ID},
+	} {
+		wrong := a.signedClaims(delegated)
+		wrong[name] = value
+		inspect(a.signClaimsWithType(wrong, "at+jwt"), false)
+	}
+	// The token snapshot cannot restore a missing grant association.
+	if _, err := a.store.Database().Exec(ctx, "UPDATE oidc_grants SET delegation_id=NULL WHERE id=(SELECT grant_id FROM oidc_access_tokens WHERE id=$1)", claims.JWTID); err != nil {
+		t.Fatal(err)
+	}
+	inspect(delegated, false)
+	exchange(key, raw, nil, 400, "invalid_request")
+	if _, err := a.store.Database().Exec(ctx, "UPDATE oidc_grants SET delegation_id=$1 WHERE id=(SELECT grant_id FROM oidc_access_tokens WHERE id=$2)", id, claims.JWTID); err != nil {
+		t.Fatal(err)
+	}
+	inspect(delegated, true)
 	clock := a.service.now
 	end := time.Unix(int64(a.signedClaims(raw)["exp"].(float64)), 0)
 	a.service.now = func() time.Time { return end.Add(-15 * time.Second) }

@@ -6,7 +6,29 @@ import (
 	"encoding/base64"
 	"net/url"
 	"testing"
+
+	"github.com/zhizhun-tech/memberid/internal/identity"
 )
+
+func TestDisabledClientRegistration(t *testing.T) {
+	f := newConfiguredFixture(t, true)
+	tokens := f.refreshTokens()
+	client := identity.ParseKey[identity.OIDCApplication](exampleClientID)
+	if _, err := f.store.Database().Exec(t.Context(), "UPDATE oidc_clients SET enabled=false WHERE client_id=$1", client); err != nil {
+		t.Fatal(err)
+	}
+	headers := map[string]string{"Authorization": basicCredential(exampleClientID, f.secret)}
+	for _, path := range []string{"/oauth/token", "/oauth/introspect", "/oauth/revoke"} {
+		form := url.Values{"token": {tokens["access_token"].(string)}}
+		if path == "/oauth/token" {
+			form = url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tokens["refresh_token"].(string)}}
+		}
+		r := f.call(browserClient(), "POST", path, form, headers)
+		if r.status != 401 || r.header.Get("WWW-Authenticate") != `Basic realm="MemberID"` {
+			t.Fatal("disabled client was not rejected", path, r.status)
+		}
+	}
+}
 
 func TestClientAuthenticationChallenge(t *testing.T) {
 	f := newConfiguredFixture(t, true)
