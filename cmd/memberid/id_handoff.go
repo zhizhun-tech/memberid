@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -149,11 +148,8 @@ func idConfigFiles(ctx context.Context, databaseURL, directory, stage string, da
 	if err != nil || origin.Path != "" || origin.RawQuery != "" || origin.ForceQuery {
 		return errors.New("invalid console callback origin")
 	}
-	if client.IssuerCAFile != "" {
-		pem, err := os.ReadFile(client.IssuerCAFile)
-		if err != nil || !x509.NewCertPool().AppendCertsFromPEM(pem) {
-			return errors.New("invalid console issuer CA")
-		}
+	if _, err := client.LoadIssuerCA(); err != nil {
+		return err
 	}
 	key, err := base64.StdEncoding.DecodeString(loaded.Secrets.ProtocolKey)
 	if err != nil {

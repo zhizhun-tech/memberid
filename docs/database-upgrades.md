@@ -265,6 +265,16 @@ The backup destination must be new and outside the installation. Existing destin
 
 The command creates the archive while holding PostgreSQL SHARE locks over the public tables, excluding writes while allowing `pg_dump` to read. It then takes an exclusive version-table lock, rechecks stopped clients and applies the migration and ledger atomically. A shared maintenance lock on current MemberID database connections prevents a new current-version process from starting during upgrade. The final version-table lock also prevents a late schema 26 process from reading the old version and starting after commit. These checks complement the required maintenance window; they do not coordinate arbitrary external SQL tools, filesystem writers or deployment controllers. See [PostgreSQL locking](https://www.postgresql.org/docs/18/explicit-locking.html) and [pg_dump](https://www.postgresql.org/docs/18/app-pgdump.html).
 
+### Recover a missing or invalid console issuer CA
+
+When `console.json` specifies `issuerCaFile`, `database upgrade` checks the file in the installation before creating the recovery directory. It checks the backup copy again before migrating the database. `database backup-check` performs the same check on the archived installation even if every checksum matches. A headless installation needs no console settings. With no `issuerCaFile` the console uses system trust.
+
+1. Keep traffic and configuration writers stopped. Check the filename in `console.json` and the service account's read access to that file in the installation directory.
+2. If the file is missing or damaged, restore the public PEM bundle from a known-good backup of the same installation or request it from the CA administrator. Confirm the certificate fingerprints through a trusted channel. Keep the original recovery set intact. Never remove `issuerCaFile` to bypass a failed check or substitute an unverified certificate.
+3. On schema 52, repeat [`verify-config`](administration.md#stage-the-installation-pair) with the reviewed manifest and staged settings. Retry the upgrade with an unused backup path. If an archived set fails verification, use a separate verified recovery set or create a fresh one from the corrected source before upgrading.
+
+The offline check requires at least one readable PEM certificate, just like console startup. It cannot confirm that the bundle is the intended one or that the live issuer's certificate chain and hostname validate. Verify console sign-in before reopening traffic.
+
 ## Failure, interruption and retries
 
 - Record the database outcome and the service verification result separately. If migration commits and the service fails its smoke check, retain the committed schema and record the failed rollout. Inspect the database before retrying or recovering.
@@ -279,7 +289,7 @@ memberid database backup-check --backup-directory ./protected-backups/before-sch
 memberid database check
 ```
 
-`backup-check` needs no database connection. It checks the manifest, exact file inventory/checksums and loadable configuration/key pairs, returning only the schema and recovery receipt. Keep that receipt with the deployment record. After upgrade, start the new executable with the unchanged installation and database, verify OIDC and SAML login, and then reopen traffic.
+`backup-check` needs no database connection. It checks the manifest, exact file inventory/checksums, loadable configuration/key pairs and any configured [console issuer CA](#recover-a-missing-or-invalid-console-issuer-ca), returning only the schema and recovery receipt. Keep that receipt with the deployment record. After upgrade, start the new executable with the unchanged installation and database, verify OIDC and SAML login, and then reopen traffic.
 
 Backup checks and offline cleanup accept the source versions declared in `internal/recovery/schemas.txt`. Recovery support changes when a source version is admitted to that list. Unknown source versions are rejected before cleanup. Restore with the executable, configuration and keys matching the backup.
 

@@ -54,18 +54,12 @@ func serveConsole(ctx context.Context, args []string, stdout, stderr io.Writer) 
 }
 
 func consoleConfiguration(directory string) (console.Settings, string, error) {
-	var settings console.Settings
-	if err := config.ReadJSON(filepath.Join(directory, "console.json"), &settings); err != nil {
+	settings, err := config.ReadConsoleSettings(directory)
+	if err != nil {
 		return settings, "", err
 	}
 	if settings.ClientSecretFile == "" || filepath.Base(settings.ClientSecretFile) != settings.ClientSecretFile || strings.ContainsAny(settings.ClientSecretFile, `/\:`) {
 		return settings, "", errors.New("console client secret must be a protected local filename")
-	}
-	if settings.IssuerCAFile != "" {
-		if !filepath.IsLocal(settings.IssuerCAFile) || filepath.Base(settings.IssuerCAFile) != settings.IssuerCAFile || strings.ContainsAny(settings.IssuerCAFile, `/\:`) {
-			return settings, "", errors.New("issuer CA must be a local certificate filename")
-		}
-		settings.IssuerCAFile = filepath.Join(directory, settings.IssuerCAFile)
 	}
 	data, err := os.ReadFile(filepath.Join(directory, settings.ClientSecretFile))
 	if err != nil {

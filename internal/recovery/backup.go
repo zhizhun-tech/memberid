@@ -137,11 +137,12 @@ func Create(ctx context.Context, databaseURL, directory, destination, pgDump, sn
 	if snapshot == "" {
 		return receipt, errors.New("an exported database snapshot is required")
 	}
-	if err := validateRecoveryInstallation(directory, schemaVersion); err != nil {
-		return receipt, err
-	}
+	// Reject symlinks and special files before opening configuration references.
 	before, err := inventory(directory, false)
 	if err != nil {
+		return receipt, err
+	}
+	if err := validateRecoveryInstallation(directory, schemaVersion); err != nil {
 		return receipt, err
 	}
 	source, err := filepath.EvalSymlinks(directory)
@@ -264,7 +265,17 @@ func validateRecoveryInstallation(directory string, version int) error {
 		return err
 	}
 	if version <= 28 {
-		_, err = config.LoadLegacyClients(directory, installation.Installation)
+		if _, err := config.LoadLegacyClients(directory, installation.Installation); err != nil {
+			return err
+		}
 	}
+	settings, err := config.ReadConsoleSettings(directory)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil // A headless installation has no console.json.
+	}
+	if err != nil {
+		return err
+	}
+	_, err = settings.LoadIssuerCA()
 	return err
 }

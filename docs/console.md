@@ -286,7 +286,7 @@ Capture the returned secret directly into a protected file named `console-client
 }
 ```
 
-For a private issuer CA, set the optional `issuerCaFile` to a PEM certificate filename in the installation directory. The console verifies issuer HTTPS requests against that CA bundle. Omitting the field uses the operating system trust store.
+For a private issuer CA, set the optional `issuerCaFile` to a PEM certificate filename in the installation directory. The console verifies issuer HTTPS requests against that CA bundle. Omitting the field uses the operating system trust store. If the configured file is unavailable or invalid, follow the [issuer CA recovery procedure](database-upgrades.md#recover-a-missing-or-invalid-console-issuer-ca).
 
 The console validates the client, secret, all-organization Member policy, and exact callback against the database registration. It requests only `openid profile`, with no Refresh Token. The registration is available immediately. After rotating the protected console secret, replace its local secret file and restart the console process to load it.
 

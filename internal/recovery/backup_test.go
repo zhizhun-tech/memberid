@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,6 +29,32 @@ func syntheticRecoverySet(t *testing.T) (string, Manifest) {
 	}
 	manifest := Manifest{Version: 1, ID: "synthetic-recovery", SchemaVersion: identity.SchemaVersion, CreatedAt: time.Now().UTC(), Files: files}
 	return dir, manifest
+}
+
+func TestRecoveryRejectsUnusableConsoleCAWithMatchingChecksums(t *testing.T) {
+	dir, manifest := syntheticRecoverySet(t)
+	installation := filepath.Join(dir, "installation")
+	if err := config.WriteExclusive(filepath.Join(installation, "console.json"), []byte(`{"issuerCaFile":"issuer-ca.pem"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.WriteExclusive(filepath.Join(installation, "issuer-ca.pem"), []byte("broken")); err != nil {
+		t.Fatal(err)
+	}
+	files, err := inventory(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest.Files = files
+	data, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := config.WriteExclusive(filepath.Join(dir, "manifest.json"), data); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Verify(dir); err == nil || !strings.Contains(err.Error(), "issuer-ca.pem") {
+		t.Fatal("expected the recovery set's CA to be checked", err)
+	}
 }
 
 func TestRecoveryRejectsChangedMissingAndExtraFiles(t *testing.T) {

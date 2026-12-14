@@ -125,6 +125,30 @@ func TestReadLoopbackSettings(t *testing.T) {
 	}
 }
 
+func TestConsoleIssuerCAFile(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "console.json")
+	if err := os.WriteFile(file, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := ReadConsoleSettings(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if roots, err := settings.LoadIssuerCA(); err != nil || roots != nil {
+		t.Fatal("omitted issuer CA must use system roots", err)
+	}
+	for _, name := range []string{".", "..", "../ca.pem", "tls/ca.pem", `tls\\ca.pem`, "C:ca.pem"} {
+		data := `{"issuerCaFile":"` + name + `"}`
+		if err := os.WriteFile(file, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadConsoleSettings(dir); err == nil {
+			t.Errorf("accepted nonlocal certificate filename %q", name)
+		}
+	}
+}
+
 func TestIssuerAndFileBoundaries(t *testing.T) {
 	value := Installation{Issuer: "https://login.example.invalid", SigningKeyFile: "private.pem", PublicKeysFile: "public.pem", SecretsFile: "secrets.json", ClientsFile: "clients.json"}
 	value.OIDC.LoginRedirectURIs.AllowLoopbackHTTPRegistration = true
