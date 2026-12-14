@@ -206,3 +206,21 @@ ALTER TABLE organization_enrollments ADD COLUMN request_hash_version smallint NO
 ALTER TABLE organization_enrollments ALTER COLUMN request_hash_version DROP DEFAULT;
 ALTER TABLE member_updates ADD COLUMN request_hash_version smallint NOT NULL DEFAULT 1 CHECK (request_hash_version IN (1,2));
 ALTER TABLE member_updates ALTER COLUMN request_hash_version DROP DEFAULT;
+
+-- Keep audit evidence verbatim, including unknown historical references.
+-- Only recognized IDs can contribute to a scoped lookup. No foreign keys:
+-- event delivery may lag deletion of the referenced resource.
+ALTER TABLE management_events
+    ADD COLUMN organization_uuid uuid GENERATED ALWAYS AS (resource_uuid(organization_id,'org')) STORED,
+    ADD COLUMN member_uuid uuid GENERATED ALWAYS AS (resource_uuid(member_id,'mbr')) STORED;
+ALTER TABLE authentication_events
+    ADD COLUMN organization_uuid uuid GENERATED ALWAYS AS (resource_uuid(organization_id,'org')) STORED,
+    ADD COLUMN member_uuid uuid GENERATED ALWAYS AS (resource_uuid(member_id,'mbr')) STORED,
+    ADD COLUMN client_uuid uuid GENERATED ALWAYS AS (resource_uuid(client_id,'app')) STORED;
+DROP INDEX management_event_directory;
+CREATE INDEX management_event_directory ON management_events(organization_uuid,id);
+CREATE INDEX management_event_member ON management_events(member_uuid,id) WHERE member_uuid IS NOT NULL;
+DROP INDEX authentication_event_organization;
+CREATE INDEX authentication_event_organization ON authentication_events(organization_uuid,occurred_at,event_id);
+CREATE INDEX authentication_event_member ON authentication_events(member_uuid,occurred_at,event_id) WHERE member_uuid IS NOT NULL;
+CREATE INDEX authentication_event_client ON authentication_events(client_uuid,occurred_at,event_id) WHERE client_uuid IS NOT NULL;

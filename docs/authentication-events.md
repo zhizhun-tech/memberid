@@ -16,6 +16,8 @@ and [account linking](account-linking.md) describe current business behavior.
 
 ## Purpose and boundaries
 
+Organization scope, links to preceding events and filters for recognized resource IDs use indexed UUIDs. The original spelling remains in the evidence. An unrecognized organization reference never places an event in an organization's view. An opaque historical client reference can still be searched by its exact text within an authorized view.
+
 Events explain what happened, which verified identity or target was involved,
 why an operation reached its result, and what subsequent action was taken.
 They cover shared MemberID authentication, SAML assertion issuance, and the OIDC session/grant lifecycle.
