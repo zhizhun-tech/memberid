@@ -30,6 +30,10 @@ const gitlabOrigin = "http://127.0.0.1:18111"
 // This opt-in check runs the distributed executable and an unmodified GitLab.
 // Only the external SMS transport is simulated, in a separate test process.
 func TestGitLab(t *testing.T) {
+	runGitLab(t, false)
+}
+
+func runGitLab(t *testing.T, cutover bool) {
 	packageDirectory := os.Getenv("MEMBERID_INTEROP_PACKAGE")
 	if packageDirectory == "" {
 		t.Skip("set MEMBERID_INTEROP_PACKAGE to an absolute Linux distribution directory")
@@ -111,6 +115,14 @@ func TestGitLab(t *testing.T) {
 		f.docker("build", "--tag", f.image, packageDirectory)
 		f.imageID = strings.TrimSpace(f.docker("image", "inspect", "--format", "{{.Id}}", f.image))
 	}
+	candidate := f.image
+	if cutover {
+		f.image = sourceRelease
+		defer func() { f.image = candidate }()
+		if strings.TrimSpace(f.docker("run", "--rm", "--network", "none", "--label", f.label(), sourceRelease, "version")) != "MemberID sha-331ed594b64f3d1340d34400cec8e91fc737adcd" {
+			t.Fatal("unexpected source release")
+		}
+	}
 	f.docker("volume", "create", "--label", f.label(), f.volume)
 	f.volumeCreated = true
 	fixtureMount := "type=bind,source=" + fixtureBinary + ",target=/fixture,readonly"
@@ -132,15 +144,22 @@ func TestGitLab(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		fixtureUser = fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid())
 	}
-	f.start("memberid-interop-sms-"+owner, "--network", "container:"+f.database, "--read-only", "--cap-drop", "ALL", "--user", fixtureUser, "--entrypoint", "/fixture", "--mount", fixtureMount, "--mount", "type=bind,source="+directory+",target=/fixture-data", "--env", "MEMBERID_INTEROP_HELPER=sms", f.image, "-test.run=^TestFixture$", "-test.timeout=45m")
-	f.wait("SMS fixture", time.Minute, func() bool { _, err := os.Stat(filepath.Join(directory, "sms-ready")); return err == nil })
-	f.start("memberid-interop-login-"+owner, "--network", "container:"+f.database, "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--mount", configurationMount+",readonly", "--mount", "type=bind,source="+filepath.Join(directory, "sms.pem")+",target=/etc/memberid-ca.pem,readonly", "--env", "MEMBERID_DATABASE_URL="+f.databaseURL(), "--env", "MEMBERID_PHONE_ENABLED=true", "--env", "MEMBERID_SMS_ACCESS_KEY_ID=synthetic-access", "--env", "MEMBERID_SMS_ACCESS_KEY_SECRET="+randomHex(), "--env", "MEMBERID_SMS_SIGN_NAME=synthetic-sign", "--env", "MEMBERID_SMS_TEMPLATE_CODE=synthetic-template", "--env", "HTTPS_PROXY=http://127.0.0.1:18081", "--env", "SSL_CERT_FILE=/etc/memberid-ca.pem", f.image, "serve", "--directory", "/configuration/installation", "--listen", "0.0.0.0:18082")
+	if !cutover {
+		f.start("memberid-interop-sms-"+owner, "--network", "container:"+f.database, "--read-only", "--cap-drop", "ALL", "--user", fixtureUser, "--entrypoint", "/fixture", "--mount", fixtureMount, "--mount", "type=bind,source="+directory+",target=/fixture-data", "--env", "MEMBERID_INTEROP_HELPER=sms", f.image, "-test.run=^TestFixture$", "-test.timeout=45m")
+		f.wait("SMS fixture", time.Minute, func() bool { _, err := os.Stat(filepath.Join(directory, "sms-ready")); return err == nil })
+		f.start("memberid-interop-login-"+owner, "--network", "container:"+f.database, "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--mount", configurationMount+",readonly", "--mount", "type=bind,source="+filepath.Join(directory, "sms.pem")+",target=/etc/memberid-ca.pem,readonly", "--env", "MEMBERID_DATABASE_URL="+f.databaseURL(), "--env", "MEMBERID_PHONE_ENABLED=true", "--env", "MEMBERID_SMS_ACCESS_KEY_ID=synthetic-access", "--env", "MEMBERID_SMS_ACCESS_KEY_SECRET="+randomHex(), "--env", "MEMBERID_SMS_SIGN_NAME=synthetic-sign", "--env", "MEMBERID_SMS_TEMPLATE_CODE=synthetic-template", "--env", "HTTPS_PROXY=http://127.0.0.1:18081", "--env", "SSL_CERT_FILE=/etc/memberid-ca.pem", f.image, "serve", "--directory", "/configuration/installation", "--listen", "0.0.0.0:18082")
+	} else {
+		f.startProvider("source", configurationMount, "/configuration/installation", f.databaseURL())
+	}
 	f.start("memberid-interop-edge-"+owner, "--network", "container:"+f.database, "--read-only", "--cap-drop", "ALL", "--user", fixtureUser, "--entrypoint", "/fixture", "--mount", fixtureMount, "--mount", "type=bind,source="+directory+",target=/fixture-data,readonly", "--env", "MEMBERID_INTEROP_HELPER=edge", f.image, "-test.run=^TestFixture$", "-test.timeout=45m")
 	f.waitHTTP(issuer+"/.well-known/openid-configuration", "memberid-interop-edge-"+owner)
-	provider := []any{map[string]any{"name": "openid_connect", "label": "MemberID", "args": map[string]any{"name": "openid_connect", "scope": []string{"openid", "profile"}, "response_type": "code", "issuer": issuer, "discovery": true, "client_auth_method": "basic", "uid_field": "sub", "pkce": true, "client_options": map[string]any{"identifier": client["client_id"], "secret": client["client_secret"], "redirect_uri": gitlabOrigin + "/users/auth/openid_connect/callback"}}}}
-	if err := writeFixtureJSON(filepath.Join(directory, "provider.json"), provider); err != nil {
-		t.Fatal(err)
+	writeProvider := func(clientID string) {
+		provider := []any{map[string]any{"name": "openid_connect", "label": "MemberID", "args": map[string]any{"name": "openid_connect", "scope": []string{"openid", "profile"}, "response_type": "code", "issuer": issuer, "discovery": true, "client_auth_method": "basic", "uid_field": "sub", "pkce": true, "client_options": map[string]any{"identifier": clientID, "secret": client["client_secret"], "redirect_uri": gitlabOrigin + "/users/auth/openid_connect/callback"}}}}
+		if err := writeFixtureJSON(filepath.Join(directory, "provider.json"), provider); err != nil {
+			t.Fatal(err)
+		}
 	}
+	writeProvider(client["client_id"].(string))
 	configurationText := `external_url 'http://127.0.0.1:18111'
 postgresql['port'] = 5433
 prometheus_monitoring['enable'] = false
@@ -190,7 +209,11 @@ puts 'Synthetic GitLab account linked'
 		t.Fatal(err)
 	}
 	f.docker("exec", gitlab, "gitlab-rails", "runner", "/interop/seed.rb")
-	f.login(client["client_id"].(string))
+	if cutover {
+		f.rehearseCutover(gitlab, packageDirectory, candidate, configurationMount, client["client_id"].(string), writeProvider)
+		return
+	}
+	f.login(client["client_id"].(string), nil)
 	t.Logf("GitLab %s established its linked account session through the packaged MemberID provider.", gitlabImage)
 	if os.Getenv("MEMBERID_INTEROP_HOLD") == "true" {
 		if err := writeFixtureJSON(filepath.Join(directory, "manual-ready.json"), map[string]string{"issuer": issuer, "gitlab": gitlabOrigin, "phone": "19900000001"}); err != nil {
@@ -241,6 +264,7 @@ func (f *gitlabFixture) create(name string, args ...string) {
 	f.docker(append([]string{"create", "--name", name, "--label", f.label()}, args...)...)
 }
 func (f *gitlabFixture) operator(options []string, args ...string) string {
+	f.t.Helper()
 	command := []string{"run", "--rm", "--label", f.label(), "--network", "container:" + f.database, "--env", "MEMBERID_DATABASE_URL=" + f.databaseURL()}
 	command = append(command, options...)
 	command = append(command, f.image)

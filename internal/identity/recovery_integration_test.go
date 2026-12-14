@@ -68,6 +68,16 @@ func closeUpgradeFixture(t *testing.T, source *pgx.Conn) {
 	if err := source.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
+	waitForFixtureDisconnect(t, database, &pid)
+}
+
+// Planning and export each close a private connection before returning. Wait
+// for all client backends on this test's isolated database when their PIDs
+// are unavailable. Never retry the upgrade or terminate another connection.
+func waitForFixtureDisconnect(t *testing.T, database string, pid *uint32) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
 	observer, err := pgx.Connect(ctx, os.Getenv("MEMBERID_TEST_DATABASE_URL"))
 	if err != nil {
 		t.Fatal(err)
@@ -75,7 +85,8 @@ func closeUpgradeFixture(t *testing.T, source *pgx.Conn) {
 	defer observer.Close(context.Background())
 	for {
 		var present bool
-		if err := observer.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid=$1 AND datname=$2)`, pid, database).Scan(&present); err != nil {
+		if err := observer.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=$1
+		AND ($2::int IS NULL OR pid=$2) AND (backend_type='client backend' OR backend_type IS NULL))`, database, pid).Scan(&present); err != nil {
 			t.Fatal("waiting for upgrade fixture to disconnect", err)
 		}
 		if !present {

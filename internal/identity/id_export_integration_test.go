@@ -177,4 +177,32 @@ func TestIDExportDelegation(t *testing.T) {
 	if _, err := ExportIDMapping(ctx, url, installation, data, req); err == nil {
 		t.Fatal("unapproved scope")
 	}
+
+	database := s.pool.Config().ConnConfig.Database
+	s.Close()
+	currentFormat = canonical
+	waitForFixtureDisconnect(t, database, nil)
+	if _, err := UpgradeDatabase(ctx, url, cutoverBackup(installation, data)); err != nil {
+		t.Fatal(err)
+	}
+	live, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer live.Close()
+	for _, old := range []string{app.ClientID, cfg.ActorClient.From} {
+		if _, err := live.ResolveOAuthClient(ctx, old); err == nil {
+			t.Fatal("source client still resolved")
+		}
+	}
+	client, err := live.ResolveOAuthClient(ctx, cfg.ActorClient.To)
+	if err != nil || client.Kind != DelegationClient {
+		t.Fatal("exported actor did not resolve", err)
+	}
+	active, err := ActiveDelegation(ctx, live.pool, client.DelegationID())
+	if err != nil || active.ClientID != cfg.Client.To || active.OrganizationID != cfg.Organization.To ||
+		active.SourceID != cfg.ActorSubject.To || active.TargetID != cfg.Resource.To || !active.Authenticate(strings.Repeat("d", 64)) ||
+		active.Authenticate(strings.Repeat("a", 64)) {
+		t.Fatal("approved delegation no longer matches the verified export", err)
+	}
 }

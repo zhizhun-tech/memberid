@@ -21,7 +21,7 @@ type browserReply struct {
 	location, address, body string
 }
 
-func (f *gitlabFixture) login(clientID string) {
+func (f *gitlabFixture) login(clientID string, account *cutoverAccount) float64 {
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		f.t.Fatal(err)
@@ -108,6 +108,17 @@ func (f *gitlabFixture) login(clientID string) {
 				response = request(target, form)
 				continue
 			}
+			if !verified && account != nil {
+				if !strings.Contains(response.body, `name="password"`) {
+					f.t.Fatal("expected fresh password form")
+				}
+				form.Set("action", "password")
+				form.Set("username", account.username)
+				form.Set("password", account.password)
+				response = request(target, form)
+				verified = true
+				continue
+			}
 			if !verified {
 				form.Set("action", "send")
 				form.Set("phone", "19900000001")
@@ -152,9 +163,23 @@ func (f *gitlabFixture) login(clientID string) {
 		f.t.Fatal("GitLab did not establish its own authenticated session")
 	}
 	user := object(f.t, current.body)
-	if user["username"] != "memberid-test" {
+	username := "memberid-test"
+	if account != nil {
+		username = account.username
+	}
+	id, ok := user["id"].(float64)
+	if !ok || id <= 0 || user["username"] != username {
 		f.t.Fatal("GitLab authenticated the wrong account")
 	}
+	if account != nil {
+		// Close the relying party session before the maintenance window.
+		csrf := matchField(f.t, response.body, `<meta name="csrf-token" content="([^"]+)"`)
+		request(gitlabOrigin+"/users/sign_out", url.Values{"authenticity_token": {csrf}})
+		if request(gitlabOrigin+"/api/v4/user", nil).status != 401 {
+			f.t.Fatal("GitLab session remained valid after logout")
+		}
+	}
+	return id
 }
 func hiddenField(t *testing.T, page, name string) string {
 	t.Helper()
