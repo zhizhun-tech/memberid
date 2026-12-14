@@ -12,6 +12,35 @@ Consider a form on `https://id.example.invalid` that starts verification at `htt
 
 If upstream verification fails, **Cancel verification** posts to the login interaction for the selected organization. The callback remains GET-only. A retry starts a new upstream authorization in the original interaction and cannot reuse the previous callback state.
 
+## From an API callback to a separate web frontend
+
+A confidential web client receives the authorization code at `https://api.example.invalid/oidc/callback` and displays the application at `https://app.example.invalid/`. The two addresses serve different purposes.
+
+1. **Register the backend callback.** Use its exact URI for registration, authorization and code exchange. The homepage is an application setting. Adding it as another redirect URI does not extend the consent form's policy for this transaction. MemberID includes the selected callback's origin in `form-action`. Different ports on one host also give different origins.
+2. **Establish the application session on the backend.** Check and consume the pending state, verify the expected issuer, redeem the code once with the client credentials and original S256 verifier, and validate the ID Token including its signature, issuer, audience, expiry and nonce. On failure, stop and show an error. On success, set the session cookie and return an HTML 200 response. Both 302 and 303 can keep the frontend in the original form's redirect chain.
+3. **Start a new navigation.** Use a fixed, HTML-escaped frontend URL from trusted configuration. Never copy a destination, code, state or tokens from the callback query into the page or the frontend URL. Keep the link visible if automatic navigation fails.
+
+For example, generate a fresh random nonce for this response and substitute the same value in the header and script.
+
+```http
+HTTP/1.1 200 OK
+Content-Type: text/html; charset=utf-8
+Cache-Control: no-store
+Referrer-Policy: no-referrer
+Content-Security-Policy: default-src 'none'; script-src 'nonce-{{.Nonce}}'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+
+<!doctype html>
+<html lang="en">
+<title>Signed in</title>
+<a id="continue" href="https://app.example.invalid/">Continue to the application</a>
+<script nonce="{{.Nonce}}">
+  location.replace(document.getElementById("continue").href);
+</script>
+</html>
+```
+
+[Check both navigation paths](#verify-the-flow-in-a-browser). Confirm that the frontend can read a protected API resource as the expected Member. If the homepage loads but the session is missing, check the application's cookie settings and credentialed cross-origin requests separately.
+
 ## From a registered HTTPS callback to a desktop application
 
 Suppose a desktop application opens the system browser and its confidential backend registers `https://app.example.invalid/oidc/callback` with MemberID. Use query response mode so the backend receives the code. Before opening the browser, the desktop binds a listener to a loopback IP on an available port. The backend associates that listener with the pending desktop login.

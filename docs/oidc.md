@@ -4,7 +4,7 @@ MemberID implements confidential web-client login using the maintained `github.c
 
 For an HTTPS issuer and a local HTTP web app, see [local HTTP login redirects](operations.md#local-http-login-redirects).
 
-For clients that redirect again after receiving the code, see [browser redirects during authorization](browser-authorization-redirects.md#from-a-registered-https-callback-to-a-desktop-application) for a registered HTTPS callback and a desktop loopback handoff.
+If the callback sends the browser to another origin, follow the guide for a [separate web frontend](browser-authorization-redirects.md#from-an-api-callback-to-a-separate-web-frontend) or a [desktop loopback listener](browser-authorization-redirects.md#from-a-registered-https-callback-to-a-desktop-application).
 
 ## Endpoints and capabilities
 
