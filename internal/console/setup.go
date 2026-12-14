@@ -3,14 +3,12 @@ package console
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -43,12 +41,11 @@ func New(ctx context.Context, store *identity.Store, installation *config.Loaded
 		return nil, errors.New("console requires its own protected all-organization Member client and exact callback")
 	}
 	httpClient := &http.Client{Timeout: 15 * time.Second}
-	if settings.IssuerCAFile != "" {
-		certificate, err := os.ReadFile(settings.IssuerCAFile)
-		roots := x509.NewCertPool()
-		if err != nil || !roots.AppendCertsFromPEM(certificate) {
-			return nil, errors.New("cannot load console issuer CA")
-		}
+	roots, err := settings.LoadIssuerCA()
+	if err != nil {
+		return nil, err
+	}
+	if roots != nil {
 		transport := http.DefaultTransport.(*http.Transport).Clone()
 		transport.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
 		// Browsers resolve .localhost locally. Do the same for the configured

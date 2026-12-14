@@ -34,12 +34,7 @@ func AssetsReady() bool {
 	return err == nil
 }
 
-type Settings struct {
-	Origin           string `json:"origin"`
-	ClientID         string `json:"clientId"`
-	ClientSecretFile string `json:"clientSecretFile"`
-	IssuerCAFile     string `json:"issuerCaFile,omitempty"`
-}
+type Settings = config.ConsoleSettings
 
 type Service struct {
 	footer     []config.FooterItem

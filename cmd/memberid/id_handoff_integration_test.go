@@ -5,7 +5,9 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -154,6 +156,17 @@ func TestDatabaseIDHandoff(t *testing.T) {
 	invoke(false, "verify-config", configArgs...)
 
 	// Review the changed source again, then exercise the actual upgrade CLI.
+	client.IssuerCAFile = "issuer-ca.pem"
+	caPath := filepath.Join(dir, client.IssuerCAFile)
+	server := httptest.NewTLSServer(nil)
+	trusted := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	server.Close()
+	write(caPath, trusted)
+	live, err = json.Marshal(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(active, live)
 	plan, stage = path("reviewed"), path("accepted")
 	call(true, "create", "--output-file", plan)
 	digest = idDigest(read(plan))
@@ -182,6 +195,29 @@ func TestDatabaseIDHandoff(t *testing.T) {
 		t.Fatal("accepted source settings")
 	}
 	write(staged, stagedClient)
+	invoke(true, "verify-config", "--stage-directory", stage)
+
+	// A previously verified pair is insufficient if its referenced CA is lost.
+	if err := os.Remove(caPath); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"missing-ca", "invalid-ca"} {
+		if name == "invalid-ca" {
+			write(caPath, []byte("private-fixture"))
+		}
+		invoke(false, "verify-config", "--stage-directory", stage)
+		err := upgrade(name, digest)
+		if err == nil || !strings.Contains(err.Error(), client.IssuerCAFile) || !strings.Contains(err.Error(), "restore") {
+			t.Fatal("expected CA recovery instructions before upgrade", err)
+		}
+		if strings.Contains(err.Error(), dir) || strings.Contains(err.Error(), "private-fixture") || strings.Contains(err.Error(), secret) {
+			t.Fatal("sensitive CA diagnostic")
+		}
+		if _, err := os.Stat(path(name)); !os.IsNotExist(err) {
+			t.Fatal("unusable issuer CA started a backup")
+		}
+	}
+	write(caPath, trusted)
 	invoke(true, "verify-config", "--stage-directory", stage)
 	if err := upgrade("backup", digest); err != nil {
 		t.Fatal(err)
