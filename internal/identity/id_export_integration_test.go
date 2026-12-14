@@ -1,0 +1,180 @@
+//go:build integration
+
+package identity
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func TestIDExportIsolation(t *testing.T) {
+	ctx, s := t.Context(), testStore(t)
+	org, member := organizationAndMember(t, s)
+	other, foreign := organizationAndMember(t, s)
+	phone := boundPhone(t, s, org.ID, member.ID, "+8619900000541")
+	if _, err := s.BindFactor(ctx, OperatorPrincipal(), other.ID, foreign.ID, phone.ID); err != nil {
+		t.Fatal(err)
+	}
+	client := func(c OIDCClient) string {
+		t.Helper()
+		c.SecretSHA256 = strings.Repeat("b", 64)
+		c.RedirectURIs = []string{"https://app.example.test/callback"}
+		app, err := s.CreateOIDCClient(ctx, OperatorPrincipal(), OIDCClientRegistration{OwnerOrganizationID: org.ID, Client: c}, OIDCURLPolicy{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return app.ClientID
+	}
+	app := client(OIDCClient{SubjectKind: "member", ClientCredentials: true})
+	factorClient := client(OIDCClient{SubjectKind: "factor", EvidenceScope: "factor.evidence", EvidenceAudience: "https://factor.example.test"})
+	var machine string
+	if err := s.pool.QueryRow(ctx, `INSERT INTO management_application_identities(id,organization_id,client_id,assigned,revision)
+ VALUES(uuidv7(),$1,$2,true,1) RETURNING id`, keyOf[Organization](org.ID), keyOf[OIDCApplication](app)).Scan(ScanKey[ApplicationIdentity](&machine)); err != nil {
+		t.Fatal(err)
+	}
+	sp := nameIDProvider(t, s, org.ID, "export", "persistent")
+	nameID, err := allocateNameID(t, s, sp, member.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	installation := IDManifestInstallation{Issuer: apiTestIssuer, ProtocolKey: bytes.Repeat([]byte{7}, 32)}
+	url := s.pool.Config().ConnString()
+	data, _, err := PlanIDReassignment(ctx, url, installation, "create", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(req IDExportRequest, ok bool) *IDExport {
+		t.Helper()
+		got, err := ExportIDMapping(ctx, url, installation, data, req)
+		if (err == nil) != ok || (got != nil) != ok {
+			t.Fatalf("export success=%v, want %v: %v", got != nil, ok, err)
+		}
+		return got
+	}
+	base := IDExportRequest{Issuer: apiTestIssuer, ClientID: app, OrganizationID: org.ID, SubjectKind: "member", Subjects: []string{member.ID}}
+	got := check(base, true)
+	if got.Issuer != apiTestIssuer || got.Configuration.Client.From != app || got.Configuration.Organization.From != org.ID || len(got.Accounts) != 1 || got.Accounts[0].From != member.ID || !ParseRuntimeUUID(got.Accounts[0].To).Valid {
+		t.Fatal("not an exact issuer and subject transition")
+	}
+	buf, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{foreign.ID, other.ID, member.DisplayName, machine, phone.ID, phone.Subject, nameID, sp.EntityID, factorClient, strings.Repeat("b", 64), "sourceSha256", "rootMemberUuid"} {
+		if bytes.Contains(buf, []byte(value)) {
+			t.Fatal("leaked unrelated information")
+		}
+	}
+	for _, change := range []func(*IDExportRequest){
+		func(r *IDExportRequest) { r.Issuer = "https://other.example.test" },
+		func(r *IDExportRequest) { r.OrganizationID = other.ID; r.Subjects = []string{foreign.ID} },
+		func(r *IDExportRequest) { r.Subjects = []string{member.ID, foreign.ID} },
+		func(r *IDExportRequest) { r.Subjects = []string{member.ID, member.ID} },
+		func(r *IDExportRequest) { r.OccupiedSubjects = []string{got.Accounts[0].To} },
+		func(r *IDExportRequest) { r.Subjects = []string{phone.ID} },
+		func(r *IDExportRequest) { r.ClientID = factorClient },
+		func(r *IDExportRequest) { r.ClientID = sp.ID },
+		func(r *IDExportRequest) {
+			r.SubjectKind = "applicationIdentity"
+			r.OrganizationID = other.ID
+			r.Subjects = []string{machine}
+		},
+	} {
+		req := base
+		change(&req)
+		check(req, false)
+	}
+	factor := check(IDExportRequest{Issuer: apiTestIssuer, ClientID: factorClient, SubjectKind: "factor", Subjects: []string{phone.ID}}, true)
+	if factor.Configuration.Organization != nil || factor.Accounts[0].From != phone.ID {
+		t.Fatal("factor disclosed membership")
+	}
+	svc := check(IDExportRequest{Issuer: apiTestIssuer, ClientID: app, OrganizationID: org.ID, SubjectKind: "applicationIdentity", Subjects: []string{machine}}, true)
+	if svc.Accounts[0].From != machine || svc.Accounts[0].To == got.Accounts[0].To {
+		t.Fatal("machine and member mixed")
+	}
+	saml := check(IDExportRequest{Issuer: apiTestIssuer, ClientID: sp.ID}, true)
+	again, err := allocateNameID(t, s, sp, member.ID)
+	if err != nil || again != nameID || saml.Configuration.ServiceProvider.From != sp.ID || saml.Configuration.Client != nil || len(saml.Accounts) != 0 {
+		t.Fatal("SAML account changed")
+	}
+	installation.ProtocolKey[0]++
+	check(base, false)
+	installation.ProtocolKey[0]--
+	organizationAndMember(t, s)
+	check(base, false)
+}
+
+func TestIDExportDelegation(t *testing.T) {
+	ctx, s := t.Context(), testStore(t)
+	org, member := organizationAndMember(t, s)
+	admin, factor := administratorMember(t, s, org.ID, 87)
+	principal := administratorActor(t, s, admin, factor).Principal()
+	svc := NewManagementService(s, nil, nil, 0)
+	app, err := s.CreateOIDCClient(ctx, OperatorPrincipal(), OIDCClientRegistration{OwnerOrganizationID: org.ID, Client: OIDCClient{SubjectKind: "member", SecretSHA256: strings.Repeat("c", 64), RedirectURIs: []string{"https://app.example.test/callback"}}}, OIDCURLPolicy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The administrator fixture supplies a synthetic client key. Bind its
+	// grant to this registration for the inventory's reference checks.
+	if _, err := s.pool.Exec(ctx, "UPDATE oidc_grants SET client_id=$1", keyOf[OIDCApplication](app.ClientID)); err != nil {
+		t.Fatal(err)
+	}
+	api := func(uri string) string {
+		t.Helper()
+		r, err := svc.CreateAPIResource(ctx, principal, org.ID, apiTestIssuer, apiTestInput(uri))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.ID
+	}
+	source, target := api("https://source.example.test"), api("https://target.example.test")
+	review, err := svc.APIAccess(ctx, principal, org.ID, app.ClientID, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	access := APIAccessChange{ExpectedReview: review.Review}
+	for _, authority := range []string{"resource", "client", "consumer"} {
+		access.Decisions = append(access.Decisions, APIDecision{Authority: authority, Scopes: []string{"read"}})
+	}
+	if err := svc.SetAPIAccess(ctx, principal, org.ID, app.ClientID, source, access); err != nil {
+		t.Fatal(err)
+	}
+	d, err := svc.ProposeDelegation(ctx, principal, org.ID, DelegationInput{ClientID: app.ClientID, SourceID: source, SourceScope: "read", TargetID: target, TargetScopes: []string{"read"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err = svc.DecideDelegation(ctx, principal, org.ID, d.ID, DelegationDecision{ExpectedRevision: d.Revision, Operation: "approve"}, strings.Repeat("d", 64))
+	if err != nil {
+		t.Fatal(err)
+	}
+	installation := IDManifestInstallation{Issuer: apiTestIssuer, ProtocolKey: bytes.Repeat([]byte{8}, 32)}
+	url := s.pool.Config().ConnString()
+	data, _, err := PlanIDReassignment(ctx, url, installation, "create", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := IDExportRequest{Issuer: apiTestIssuer, ClientID: app.ClientID, OrganizationID: org.ID, SubjectKind: "member", Subjects: []string{member.ID}, ResourceID: source, Scopes: []string{"read"}}
+	direct, err := ExportIDMapping(ctx, url, installation, data, req)
+	if err != nil || direct.Configuration.ActorClient != nil || direct.Configuration.Scopes[0].From != source+"/read" {
+		t.Fatal("direct scope", err)
+	}
+	req.ResourceID = target
+	if _, err := ExportIDMapping(ctx, url, installation, data, req); err == nil {
+		t.Fatal("unapproved direct target")
+	}
+	req.DelegationID = d.ID
+	actor, err := ExportIDMapping(ctx, url, installation, data, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := actor.Configuration
+	if cfg.ActorClient.From != d.ActorClientID() || cfg.ActorSubject.To != direct.Configuration.Resource.To || cfg.Client.To != direct.Configuration.Client.To || cfg.Scopes[0].To != cfg.Resource.To+"/read" || len(cfg.Scopes) != 1 || actor.Accounts[0] != direct.Accounts[0] {
+		t.Fatal("incorrect delegated actor or qualified scope")
+	}
+	req.Scopes = []string{"publish"}
+	if _, err := ExportIDMapping(ctx, url, installation, data, req); err == nil {
+		t.Fatal("unapproved scope")
+	}
+}

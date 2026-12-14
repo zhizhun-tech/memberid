@@ -97,6 +97,65 @@ Each mapping binds `kind`, original `id`, original `uuid`, inventory metadata an
 
 Verification covers this identity inventory. It cannot certify downstream accounts, configuration changes or outstanding sessions. A later cutover must recheck the reviewed file against the source in its own maintenance transaction. This command has no apply mode.
 
+### Per-consumer mappings and paired settings
+
+Work from the [reviewed schema 52 manifest](#uuid-reassignment-manifest) with the same database and installation. Set `PLAN_SHA256` to the digest saved at review. All four commands require that digest and verify the authenticated manifest and current inventory in a single read-only snapshot. They do not activate IDs or contact downstream systems.
+
+#### Export existing links
+
+Ask each consumer for its existing subjects under this exact issuer. Check the request against its own account records and registration before running it with operator privileges. A client ID or knowledge of a subject is insufficient proof that a consumer holds an account. MemberID can check the selected relationships, but cannot establish which accounts an external database contains. Never allow consumers to run these operator commands or submit unchecked requests.
+
+Store a separate private JSON request for each client, organization and API relationship. Replace the placeholders with original, case-sensitive wire values. Use `occupiedSubjects` for subjects already taken under this issuer in the destination account store. A collision requires investigation.
+
+```json
+{
+  "issuer": "https://id.example.test",
+  "clientId": "OLD_CLIENT_ID",
+  "organizationId": "OLD_ORGANIZATION_ID",
+  "subjectKind": "member",
+  "subjects": ["FIRST_OLD_SUB", "SECOND_OLD_SUB"],
+  "occupiedSubjects": []
+}
+```
+
+- Use only `issuer` and `clientId` for a configuration-only client mapping. For a SAML registration supply its internal application ID. Only the registration ID changes. Keep entity IDs, ACS URLs, certificates and permanent NameIDs. Do not reassign SAML accounts.
+- For `member`, select an allowed organization. Supply only the subjects already linked by this consumer. Empty lists export no accounts. Shared clients need separate requests per organization. For `factor`, supply phone-factor subjects and omit `organizationId`. For `applicationIdentity`, select one assigned subject and its organization and client.
+- For a direct API, add `resourceId` and `scopes` such as `["read"]` to the Member request. Only current approved local names are accepted. For a delegated API, also supply the active proposal's `delegationId` and select the source or target resource with its corresponding scopes. Keep the registered audience URI. The output maps qualified scope names, the initiating `client_id` (also `original_client_id`), the actor's `client_id` and `act.sub` where applicable.
+- Requests are limited to 1 MiB. For larger sets, split the reviewed lists into disjoint files, check totals across all files and check destination uniqueness across the whole issuer. Omitted accounts are never discovered or added automatically.
+
+```sh
+memberid database id-migration-plan export --directory ./installation \
+  --manifest ./private/plan.json --manifest-sha256 "$PLAN_SHA256" \
+  --request ./private/request.json --mapping-file ./private/consumer.json
+memberid database id-migration-plan verify-export --directory ./installation \
+  --manifest ./private/plan.json --manifest-sha256 "$PLAN_SHA256" \
+  --request ./private/request.json --mapping-file ./private/consumer.json
+```
+
+`export` creates a new protected file. `verify-export` regenerates the expected bytes from the request and fails on a partial, edited or stale result. Keep the request and reviewed hashes protected separately. Transfer only the individual mapping to its intended owner through an authenticated encrypted channel. Confirm `mappingSha256` independently and reconcile the returned account count. These files are plaintext and reveal identity links. Remove them according to the recovery retention policy.
+
+The version 1 document separates `configuration` from `accounts`. Update settings, audiences that use a client ID and `org_id` references using the relevant `from` and `to` values in `configuration`. For each account change, look up exactly one existing link by `(issuer, from)` and update that same account to `(issuer, to)`. Require a unique, unoccupied target inside the downstream transaction. Stop on missing, ambiguous or repeated links. Never create an account, transfer privileges or match by phone, email, username or other profile fields. A mapping grants no access.
+
+#### Stage the installation pair
+
+```sh
+memberid database id-migration-plan stage-config --directory ./installation \
+  --manifest ./private/plan.json --manifest-sha256 "$PLAN_SHA256" \
+  --stage-directory ./private/paired
+memberid database id-migration-plan verify-config --directory ./installation \
+  --manifest ./private/plan.json --manifest-sha256 "$PLAN_SHA256" \
+  --stage-directory ./private/paired
+```
+
+For installations running the console, stage into a new directory outside the active installation. The command validates the operator settings and signing material, the protected Member client, its exact `/auth/callback` and secret, and any configured issuer CA file. It writes only normalized `memberid.json` and `console.json` with the mapped console client ID. Keep their referenced key, certificate and credential files in the matching protected installation. No secrets are copied. `verify-config` repeats the checks and compares both files byte for byte. Discard incomplete staging directories and use a new path after correcting any error. Headless installations can export mappings without staging a console.
+
+#### Coordinate the outage
+
+1. Rehearse against isolated copies. Freeze writes and account provisioning across systems. Drain logout delivery, retire downstream sessions, cached authorizations and CLI sessions, and account for offline token expiry. Stop issuance and acceptance of old credentials before reopening.
+2. Back up MemberID and each downstream account store and configuration at the same boundary. Recheck every request, occupied destination, digest and staged pair after writes stop. Review any reconciliation and generate fresh handoffs before proceeding.
+3. Keep traffic stopped until the coordinated upgrade, paired settings and downstream changes are complete. This planning build cannot perform the upgrade. Verify fresh sign-in to the same accounts and rejection of old credentials before reopening.
+4. On failure, keep traffic stopped. Restore the [matching MemberID recovery set](database-upgrades.md#recover-an-unusable-deployment) and downstream backups together, including old settings and executables. Reconcile intervening writes and revocations, clear sessions and verify account separation before resuming service. Never mix epochs or reverse a mapping by matching profile attributes.
+
 ## Remote management CLI
 
 An installation operator runs this once in the protected deployment environment. Give administrators the returned public client ID, the issuer URL and the private management API origin.
