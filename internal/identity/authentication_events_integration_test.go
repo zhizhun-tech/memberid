@@ -171,7 +171,7 @@ func TestAuthenticationEventClientNamesPreserveHistoryAndProtocol(t *testing.T) 
 	}
 	query := "SELECT " + authenticationEventColumns + authenticationEventWhere + " AND e.event_id=$3"
 	for _, test := range cases {
-		event, err := readAuthenticationEvent(store.pool.QueryRow(ctx, query, "", time.Now().Add(-time.Hour), test.id), false)
+		event, err := readAuthenticationEvent(store.pool.QueryRow(ctx, query, nil, time.Now().Add(-time.Hour), test.id), false, new(string))
 		if err != nil || event.ClientID != clientID || event.ClientName != test.expected {
 			t.Errorf("%s = %q, want %q: %v", test.id, event.ClientName, test.expected, err)
 		}

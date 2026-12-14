@@ -82,19 +82,21 @@ func (filter AuthenticationEventFilter) validate() (from, to time.Time, cursor e
 // OIDC and SAML identifiers can overlap. Use the current registration name
 // only when the event's own type or purpose identifies an OIDC client.
 const authenticationEventClientName = `COALESCE(NULLIF(e.data->>'clientName',''),(
- SELECT c.display_name FROM oidc_clients c WHERE c.client_id=resource_uuid(e.client_id,'app') AND (
+ SELECT c.display_name FROM oidc_clients c WHERE c.client_id=e.client_uuid AND (
    e.event_type LIKE 'oidc.%' OR e.event_type='grant.revoke' OR e.data->>'purpose'='accountLinking'
  )),'')`
 
 const authenticationEventColumns = `e.event_id,e.event_type,e.outcome,e.organization_id,e.member_id,e.client_id,e.interaction_id,e.request_id,e.occurred_at,e.recorded_at,e.data,` + authenticationEventClientName + `,
- ($1='' OR EXISTS(SELECT 1 FROM authentication_events cause WHERE cause.event_id=e.data->>'causationId' AND cause.organization_id=$1 AND cause.occurred_at>$2))`
-const authenticationEventWhere = ` FROM authentication_events e WHERE ($1='' OR e.organization_id=$1) AND e.occurred_at>$2`
+ ($1::uuid IS NULL OR EXISTS(SELECT 1 FROM authentication_events cause WHERE cause.event_id=e.data->>'causationId' AND cause.organization_uuid=$1 AND cause.occurred_at>$2)),
+ COALESCE(o.name,'')`
+const authenticationEventWhere = ` FROM authentication_events e LEFT JOIN organizations o ON o.id=e.organization_uuid
+ WHERE ($1::uuid IS NULL OR e.organization_uuid=$1) AND e.occurred_at>$2`
 
-func readAuthenticationEvent(row pgx.Row, organizationView bool) (authevent.Event, error) {
+func readAuthenticationEvent(row pgx.Row, organizationView bool, organizationName *string) (authevent.Event, error) {
 	var columns, event authevent.Event
 	var data []byte
 	var visibleCause bool
-	err := row.Scan(&columns.EventID, &columns.Type, &columns.Outcome, &columns.OrganizationID, &columns.MemberID, &columns.ClientID, &columns.InteractionID, &columns.RequestID, &columns.OccurredAt, &columns.RecordedAt, &data, &columns.ClientName, &visibleCause)
+	err := row.Scan(&columns.EventID, &columns.Type, &columns.Outcome, &columns.OrganizationID, &columns.MemberID, &columns.ClientID, &columns.InteractionID, &columns.RequestID, &columns.OccurredAt, &columns.RecordedAt, &data, &columns.ClientName, &visibleCause, organizationName)
 	if err != nil {
 		return event, storageError(err)
 	}
@@ -136,7 +138,7 @@ func (service *ManagementService) AuthenticationEvents(ctx context.Context, prin
 	if service.authenticationEventRetention <= 0 {
 		return page, ErrInvalid
 	}
-	args := []any{organizationID, time.Now().UTC().Add(-service.authenticationEventRetention)}
+	args := []any{OptionalKey[Organization](organizationID), time.Now().UTC().Add(-service.authenticationEventRetention)}
 	query := "SELECT " + authenticationEventColumns + authenticationEventWhere
 	add := func(expression string, value any) {
 		args = append(args, value)
@@ -144,11 +146,22 @@ func (service *ManagementService) AuthenticationEvents(ctx context.Context, prin
 	}
 	for _, condition := range []struct{ column, value string }{
 		{"e.event_type", filter.Type}, {"e.outcome", filter.Outcome}, {"e.data->>'method'", filter.Method},
-		{"e.member_id", filter.MemberID}, {"e.client_id", filter.ClientID}, {"e.data->>'grantId'", filter.GrantID},
+		{"e.data->>'grantId'", filter.GrantID},
 		{"e.request_id", filter.RequestID}, {"e.interaction_id", filter.InteractionID},
 	} {
 		if condition.value != "" {
 			add(" AND "+condition.column+"=$%d", condition.value)
+		}
+	}
+	if filter.MemberID != "" {
+		add(" AND e.member_uuid=$%d", ParseKey[Member](filter.MemberID))
+	}
+	if filter.ClientID != "" {
+		if app := ParseKey[OIDCApplication](filter.ClientID); app.Valid() {
+			add(" AND e.client_uuid=$%d", app)
+		} else {
+			// Opaque historical client references are exact text filters only.
+			add(" AND e.client_uuid IS NULL AND e.client_id=$%d", filter.ClientID)
 		}
 	}
 	if !from.IsZero() {
@@ -168,7 +181,8 @@ func (service *ManagementService) AuthenticationEvents(ctx context.Context, prin
 	}
 	defer rows.Close()
 	for rows.Next() {
-		event, err := readAuthenticationEvent(rows, organizationID != "")
+		var name string
+		event, err := readAuthenticationEvent(rows, organizationID != "", &name)
 		if err != nil {
 			return page, err
 		}
@@ -177,35 +191,11 @@ func (service *ManagementService) AuthenticationEvents(ctx context.Context, prin
 			break
 		}
 		page.Items = append(page.Items, event)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return page, err
-	}
-	organizationIDs := []string{}
-	for _, event := range page.Items {
-		if ValidID(event.OrganizationID, OrganizationKind) && !slices.Contains(organizationIDs, event.OrganizationID) {
-			organizationIDs = append(organizationIDs, event.OrganizationID)
+		if name != "" {
+			page.OrganizationNames[event.OrganizationID] = name
 		}
 	}
-	if len(organizationIDs) == 0 {
-		return page, nil
-	}
-	// Resolve current display names only for organizations in the authorized page.
-	// These names are presentation metadata, not historical event snapshots.
-	names, err := service.store.pool.Query(ctx, "SELECT id,name FROM organizations WHERE id =ANY($1::uuid[])", ParseKeys[Organization](organizationIDs))
-	if err != nil {
-		return page, err
-	}
-	defer names.Close()
-	for names.Next() {
-		var id, name string
-		if err := names.Scan(ScanKey[Organization](&id), &name); err != nil {
-			return page, err
-		}
-		page.OrganizationNames[id] = name
-	}
-	return page, names.Err()
+	return page, rows.Err()
 }
 
 func (service *ManagementService) AuthenticationEvent(ctx context.Context, principal Principal, organizationID, eventID string) (authevent.Event, error) {
@@ -219,5 +209,5 @@ func (service *ManagementService) AuthenticationEvent(ctx context.Context, princ
 	if service.authenticationEventRetention <= 0 {
 		return authevent.Event{}, ErrInvalid
 	}
-	return readAuthenticationEvent(service.store.pool.QueryRow(ctx, "SELECT "+authenticationEventColumns+authenticationEventWhere+" AND e.event_id=$3", organizationID, time.Now().UTC().Add(-service.authenticationEventRetention), eventID), organizationID != "")
+	return readAuthenticationEvent(service.store.pool.QueryRow(ctx, "SELECT "+authenticationEventColumns+authenticationEventWhere+" AND e.event_id=$3", OptionalKey[Organization](organizationID), time.Now().UTC().Add(-service.authenticationEventRetention), eventID), organizationID != "", new(string))
 }

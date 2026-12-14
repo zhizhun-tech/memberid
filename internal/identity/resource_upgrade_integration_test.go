@@ -7,10 +7,70 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
+
+func TestSchema51UpgradePreservesEventReferences(t *testing.T) {
+	ctx, dsn := t.Context(), baselineDatabase(t)
+	source := recoveryConnection(t, dsn)
+	prepared, err := syntheticBackup(ctx, "", 26)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pgx.BeginFunc(ctx, source, func(tx pgx.Tx) error {
+		return applyDatabaseMigrations(ctx, tx, 26, 51, prepared)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	org, _ := NewID(OrganizationKind)
+	member, _ := NewID(MemberKind)
+	client, _ := NewID(ApplicationKind)
+	if _, err := source.Exec(ctx, "INSERT INTO organizations(id,name) VALUES($1,'Consumer')", org); err != nil {
+		t.Fatal(err)
+	}
+	// The historical Member and application no longer have live records.
+	for _, owner := range []string{org, "unknown"} {
+		if _, err := source.Exec(ctx, `INSERT INTO management_events(actor,organization_id,member_id,action,changes)
+			VALUES('operator',$1,$2,'member.update','{}')`, owner, member); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := source.Exec(ctx, `INSERT INTO authentication_events(event_id,event_type,outcome,occurred_at,organization_id,member_id,client_id,data)
+			VALUES($1,'grant.revoke','succeeded',now(),$1,$2,$3,'{"causationId":"unknown"}')`, owner, member, client); err != nil {
+			t.Fatal(err)
+		}
+	}
+	closeUpgradeFixture(t, source)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	admin, factor := administratorMember(t, store, org, 81)
+	caller := administratorActor(t, store, admin, factor).Principal()
+	service := NewManagementService(store, nil, nil, time.Hour)
+	history, err := service.History(ctx, caller, org, member, 0)
+	if err != nil || len(history) != 1 || history[0].OrganizationID != org || history[0].MemberID != member {
+		t.Fatal("scoped management history", history, err)
+	}
+	page, err := service.AuthenticationEvents(ctx, caller, org, AuthenticationEventFilter{MemberID: member, ClientID: client, Limit: 10})
+	if err != nil || len(page.Items) != 1 || page.Items[0].EventID != org || page.Items[0].ClientID != client || page.Items[0].CausationID != "" || page.OrganizationNames[org] != "Consumer" {
+		t.Fatal("scoped authentication history", page, err)
+	}
+	if _, err := service.AuthenticationEvent(ctx, caller, org, "unknown"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("unresolved organization entered scoped detail", err)
+	}
+	var retained bool
+	if err := store.pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM management_events WHERE organization_id='unknown' AND organization_uuid IS NULL)
+		AND EXISTS(SELECT FROM authentication_events WHERE event_id='unknown' AND organization_uuid IS NULL AND data->>'causationId'='unknown')`).Scan(&retained); err != nil || !retained {
+		t.Fatal("unresolved audit evidence lost", err)
+	}
+}
 
 func TestSchema51UpgradePreservesApplicationWithdrawals(t *testing.T) {
 	ctx, dsn := t.Context(), baselineDatabase(t)

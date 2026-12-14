@@ -84,7 +84,8 @@ type ManagementEvent struct {
 
 func (store *Store) ManagementEvents(ctx context.Context, organizationID, memberID string, before int64) ([]ManagementEvent, error) {
 	rows, err := store.pool.Query(ctx, `SELECT id,actor,organization_id,COALESCE(member_id,''),action,changes,snapshot,previous,created_at FROM management_events
- WHERE ($1='' OR organization_id=$1) AND ($2='' OR member_id=$2) AND ($3::bigint=0 OR id<$3) ORDER BY id DESC LIMIT 50`, organizationID, memberID, before)
+ WHERE ($1::uuid IS NULL OR organization_uuid=$1) AND ($2::uuid IS NULL OR member_uuid=$2) AND ($3::bigint=0 OR id<$3) ORDER BY id DESC LIMIT 50`,
+		OptionalKey[Organization](organizationID), OptionalKey[Member](memberID), before)
 	if err != nil {
 		return nil, err
 	}
