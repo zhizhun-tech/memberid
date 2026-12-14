@@ -9,6 +9,11 @@ import (
 )
 
 func TestAPIApprovalAuthorityAndReview(t *testing.T) {
+	t.Run("UUID reviews", func(t *testing.T) { testAPIReview(t, false) })
+	t.Run("stored original reviews", func(t *testing.T) { testAPIReview(t, true) })
+}
+
+func testAPIReview(t *testing.T, original bool) {
 	ctx, s := t.Context(), testStore(t)
 	service := NewManagementService(s, nil, nil, 0)
 	admin := func(n int) (string, Principal) {
@@ -71,6 +76,38 @@ func TestAPIApprovalAuthorityAndReview(t *testing.T) {
 	}
 	put(consumerAdmin, v, nil, accept)
 	current := get(consumerAdmin, org, nil)
+	if original {
+		target, err := service.CreateAPIResource(ctx, resourceAdmin, owner, apiTestIssuer, apiTestInput("https://analytics.example.test"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		proposal, err := service.ProposeDelegation(ctx, consumerAdmin, org, DelegationInput{
+			ClientID: client.ClientID, SourceID: r.ID, SourceScope: "read", TargetID: target.ID, TargetScopes: []string{"read"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := installOriginalReviews(t, s, current, proposal)
+		put(consumerAdmin, old, ErrConflict, accept)
+		put(consumerAdmin, current, nil, accept)
+		if refreshed := get(consumerAdmin, org, nil); refreshed.Review != current.Review {
+			t.Fatal("recognizing an original approval changed the revision")
+		}
+		if _, err := ReadApprovedAPI(ctx, s.pool, org, client.ClientID, r.ID); err != nil {
+			t.Fatal("current original approval was lost", err)
+		}
+		if _, err := readDelegation(ctx, s.pool, proposal.ID); err != nil {
+			t.Fatal("current original delegation was lost", err)
+		}
+		for _, digest := range []string{"", strings.Repeat("a", 64), "v3:unknown"} {
+			if _, err := s.pool.Exec(ctx, "UPDATE oauth_api_delegations SET reviewed=$1 WHERE id=$2", digest, ParseKey[APIDelegation](proposal.ID)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := readDelegation(ctx, s.pool, proposal.ID); !errors.Is(err, ErrIneligible) {
+				t.Fatal("invalid stored delegation review accepted", err)
+			}
+		}
+	}
 	enroll(false)
 	enroll(true)
 	put(consumerAdmin, current, ErrConflict, accept)
@@ -88,4 +125,43 @@ func TestAPIApprovalAuthorityAndReview(t *testing.T) {
 	if _, err := ReadApprovedAPI(ctx, s.pool, org, client.ClientID, r.ID); !errors.Is(err, ErrIneligible) {
 		t.Fatal("approval survived a recipient change", err)
 	}
+}
+
+// Check the actual stored inputs, then simulate the untagged schema 52 rows
+// without changing any decision revisions. The target has the same owner as
+// the source, so its lifecycle snapshot is identical.
+func installOriginalReviews(t *testing.T, s *Store, view APIAccessReview, d APIDelegation) APIAccessReview {
+	t.Helper()
+	ctx := t.Context()
+	p, err := readAPIPolicy(ctx, s.pool, view.OrganizationID, view.ClientID, view.ResourceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var api, app, org, target string
+	if err := s.pool.QueryRow(ctx, "SELECT resource_id::text,client_id::text,organization_id::text,target_id::text FROM oauth_api_decisions JOIN oauth_api_delegations USING (organization_id,client_id) WHERE authority='consumer' AND id=$1 AND resource_id=source_id", ParseKey[APIDelegation](d.ID)).Scan(&api, &app, &org, &target); err != nil {
+		t.Fatal(err)
+	}
+	resource := reviewKey("resource", api, p.resourceRevision, p.resourceLifecycle, app, p.clientRevision, p.clientLifecycle)
+	client := reviewKey("client", resource, p.resource.Revision)
+	consumer := reviewKey("consumer", client, p.client.Revision, org, p.consumerLifecycle, p.activation)
+	if p.resource.Reviewed != resource || p.client.Reviewed != client || p.consumer.Reviewed != consumer || view.Review != reviewKey("access", consumer, p.consumer.Revision, p.enrolled) {
+		t.Fatal("approval did not bind the native UUIDs and revisions")
+	}
+	resource = reviewHash(legacyReviewID(p.apiID), p.resourceRevision, p.resourceLifecycle, legacyReviewID(p.applicationID), p.clientRevision, p.clientLifecycle)
+	client = reviewHash(resource, p.resource.Revision)
+	consumer = reviewHash(client, p.client.Revision, legacyReviewID(*p.consumerID), p.consumerLifecycle, p.activation)
+	for authority, key := range map[string]string{"resource": resource, "client": client, "consumer": consumer} {
+		result, err := s.pool.Exec(ctx, "UPDATE oauth_api_decisions SET reviewed=$1 WHERE authority=$2 AND resource_id=$3 AND client_id=$4", key, authority, p.apiID, p.applicationID)
+		if err != nil || result.RowsAffected() != 1 {
+			t.Fatal(authority, err)
+		}
+	}
+	old := reviewHash(p.consumer.Revision, legacyReviewID(keyOf[APIResource](d.TargetID)), d.Target.Revision, p.resourceLifecycle)
+	current := reviewKey("delegation", p.consumer.Revision, target, d.Target.Revision, p.resourceLifecycle)
+	result, err := s.pool.Exec(ctx, "UPDATE oauth_api_delegations SET reviewed=$1 WHERE id=$2 AND reviewed=$3", old, ParseKey[APIDelegation](d.ID), current)
+	if err != nil || result.RowsAffected() != 1 {
+		t.Fatal("delegation did not bind the target UUID", err)
+	}
+	view.Review = reviewHash(consumer, p.consumer.Revision, p.enrolled)
+	return view
 }

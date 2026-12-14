@@ -63,10 +63,11 @@ func (d *APIDelegation) resolve(ctx context.Context, db queryer) error {
 	}
 	var lifecycle int64
 	d.Target.ID = d.TargetID
+	target := keyOf[APIResource](d.TargetID)
 	err = db.QueryRow(ctx, `SELECT c.owner_organization_id,c.display_name,o.id,o.lifecycle_revision,
   r.resource_uri,r.display_name,r.scopes,r.revision,r.enabled
   FROM oauth_api_resources r JOIN organizations o ON o.id=r.owner_organization_id JOIN oidc_clients c ON c.client_id=$1
-  WHERE r.id=$2 AND r.enabled AND o.status='enabled'`, keyOf[OIDCApplication](d.ClientID), keyOf[APIResource](d.TargetID)).Scan(
+  WHERE r.id=$2 AND r.enabled AND o.status='enabled'`, keyOf[OIDCApplication](d.ClientID), target).Scan(
 		ScanKey[Organization](&d.ClientOwnerID), &d.ClientName, ScanKey[Organization](&d.Target.OwnerOrganizationID), &lifecycle, &d.Target.ResourceURI, &d.Target.DisplayName, &d.Target.Scopes, &d.Target.Revision, &d.Target.Enabled)
 	if err != nil {
 		return storageError(err)
@@ -77,8 +78,8 @@ func (d *APIDelegation) resolve(ctx context.Context, db queryer) error {
 	}
 	// The consumer revision already pins the source, client, both owners
 	// and enrollment. Target approval never creates direct client access.
-	key := reviewKey(source.ConsumerRevision, d.TargetID, d.Target.Revision, lifecycle)
-	if d.reviewed != "" && d.reviewed != key {
+	key := reviewKey("delegation", source.ConsumerRevision, target.canonicalUUID(), d.Target.Revision, lifecycle)
+	if d.ID != "" && d.reviewed != key && d.reviewed != reviewHash(source.ConsumerRevision, legacyReviewID(target), d.Target.Revision, lifecycle) {
 		return ErrIneligible
 	}
 	d.reviewed = key

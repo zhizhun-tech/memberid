@@ -47,6 +47,9 @@ type storedDecision struct {
 
 type apiPolicy struct {
 	APIAccessReview
+	apiID                                                 APIResourceID
+	applicationID                                         ApplicationID
+	consumerID                                            *OrganizationID
 	resourceRevision, clientRevision                      int64
 	resourceLifecycle, clientLifecycle, consumerLifecycle int64
 	activation                                            string
@@ -57,7 +60,12 @@ type apiPolicy struct {
 // Read one consistent snapshot. The consumer join is always limited to the
 // acting organization, including when a publisher also uses its own client.
 func readAPIPolicy(ctx context.Context, db queryer, org, clientID, resourceID string) (apiPolicy, error) {
-	p := apiPolicy{APIAccessReview: APIAccessReview{OrganizationID: org, ClientID: clientID, ResourceID: resourceID}}
+	p := apiPolicy{
+		APIAccessReview: APIAccessReview{OrganizationID: org, ClientID: clientID, ResourceID: resourceID},
+		apiID:           keyOf[APIResource](resourceID),
+		applicationID:   keyOf[OIDCApplication](clientID),
+		consumerID:      OptionalKey[Organization](org),
+	}
 	err := db.QueryRow(ctx, `SELECT r.display_name,r.resource_uri,r.scopes,r.revision,ro.id,ro.name,ro.lifecycle_revision,
   c.display_name,c.revision,co.id,co.name,co.lifecycle_revision,
   coalesce(o.lifecycle_revision,0),coalesce(e.allowed,false) AND o.status='enabled',coalesce(e.activation_id::text,''),
@@ -70,30 +78,63 @@ func readAPIPolicy(ctx context.Context, db queryer, org, clientID, resourceID st
  LEFT JOIN oauth_api_decisions cd ON cd.resource_id=r.id AND cd.client_id=c.client_id AND cd.organization_id=co.id AND cd.authority='client'
  LEFT JOIN oauth_api_decisions ud ON ud.resource_id=r.id AND ud.client_id=c.client_id AND ud.organization_id=o.id AND ud.authority='consumer'
  WHERE r.id=$3 AND r.enabled AND c.enabled AND NOT c.system AND c.registration->>'subjectKind'='member'
- AND c.registration->'redirect_uris'->>0 IS NOT NULL AND ro.status='enabled' AND co.status='enabled'`, OptionalKey[Organization](org), keyOf[OIDCApplication](clientID), keyOf[APIResource](resourceID)).Scan(
+ AND c.registration->'redirect_uris'->>0 IS NOT NULL AND ro.status='enabled' AND co.status='enabled'`, p.consumerID, p.applicationID, p.apiID).Scan(
 		&p.DisplayName, &p.ResourceURI, &p.Available, &p.resourceRevision, ScanKey[Organization](&p.ResourceOwnerID), &p.ResourceOwnerName, &p.resourceLifecycle,
 		&p.ClientName, &p.clientRevision, ScanKey[Organization](&p.ClientOwnerID), &p.ClientOwnerName, &p.clientLifecycle,
 		&p.consumerLifecycle, &p.enrolled, &p.activation, &p.resource, &p.client, &p.consumer)
-	return p, storageError(err)
+	if err != nil {
+		return apiPolicy{}, storageError(err)
+	}
+	p.recognizeV1Decisions()
+	return p, nil
 }
 
 // These comparison keys detect stale reviews. They are never credentials.
 // Keeping withdrawn rows with a new revision prevents reapproval from
 // reviving old grants even when exactly the same permissions are selected.
-func reviewKey(fields ...any) string {
+func reviewKey(purpose string, fields ...any) string {
+	return "v2:" + reviewHash("MemberID API "+purpose+" v2", fields)
+}
+
+func reviewHash(fields ...any) string {
 	data, _ := json.Marshal(fields)
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
+// Early schema 52 builds stored untagged hashes. Reconstruct the original
+// spelling only for these rows. Recognize an exact match in this snapshot
+// without rewriting the decision, changing its revision or accepting an old PUT.
+func legacyReviewID[T resource](key resourceKey[T]) string {
+	return ResourceUUID(key.value.Bytes).encodeV1(key.kind())
+}
+
+func (p *apiPolicy) recognizeV1Decisions() {
+	const size = sha256.Size * 2
+	if len(p.resource.Reviewed) != size && len(p.client.Reviewed) != size && len(p.consumer.Reviewed) != size {
+		return
+	}
+	resource := reviewHash(legacyReviewID(p.apiID), p.resourceRevision, p.resourceLifecycle, legacyReviewID(p.applicationID), p.clientRevision, p.clientLifecycle)
+	client := reviewHash(resource, p.resource.Revision)
+	if p.resource.Reviewed == resource {
+		p.resource.Reviewed = p.resourceKey()
+	}
+	if p.client.Reviewed == client {
+		p.client.Reviewed = p.clientKey()
+	}
+	if p.consumerID != nil && p.consumer.Reviewed == reviewHash(client, p.client.Revision, legacyReviewID(*p.consumerID), p.consumerLifecycle, p.activation) {
+		p.consumer.Reviewed = p.consumerKey()
+	}
+}
+
 func (p *apiPolicy) resourceKey() string {
-	return reviewKey(p.ResourceID, p.resourceRevision, p.resourceLifecycle, p.ClientID, p.clientRevision, p.clientLifecycle)
+	return reviewKey("resource", p.apiID.canonicalUUID(), p.resourceRevision, p.resourceLifecycle, p.applicationID.canonicalUUID(), p.clientRevision, p.clientLifecycle)
 }
 func (p *apiPolicy) clientKey() string {
-	return reviewKey(p.resourceKey(), p.resource.Revision)
+	return reviewKey("client", p.resourceKey(), p.resource.Revision)
 }
 func (p *apiPolicy) consumerKey() string {
-	return reviewKey(p.clientKey(), p.client.Revision, p.OrganizationID, p.consumerLifecycle, p.activation)
+	return reviewKey("consumer", p.clientKey(), p.client.Revision, p.consumerID.canonicalUUID(), p.consumerLifecycle, p.activation)
 }
 func (d storedDecision) current(key string) []string {
 	if d.Reviewed != key {
@@ -103,8 +144,11 @@ func (d storedDecision) current(key string) []string {
 }
 
 func (p *apiPolicy) review() (APIAccessReview, error) {
+	if p.consumerID == nil {
+		return APIAccessReview{}, ErrInvalid
+	}
 	view := p.APIAccessReview
-	view.Review = reviewKey(p.consumerKey(), p.consumer.Revision, p.enrolled)
+	view.Review = reviewKey("access", p.consumerKey(), p.consumer.Revision, p.enrolled)
 	org := p.OrganizationID
 	offered := p.resource.current(p.resourceKey())
 	selected := p.client.current(p.clientKey())
@@ -231,12 +275,12 @@ func (p *apiPolicy) decide(ctx context.Context, tx pgx.Tx, principal Principal, 
 	err := tx.QueryRow(ctx, `INSERT INTO oauth_api_decisions(resource_id,client_id,organization_id,authority,reviewed,scopes,preauthorized)
  VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(resource_id,client_id,organization_id,authority) DO UPDATE
  SET revision=gen_random_uuid(),reviewed=excluded.reviewed,scopes=excluded.scopes,preauthorized=excluded.preauthorized RETURNING revision::text`,
-		keyOf[APIResource](p.ResourceID), keyOf[OIDCApplication](p.ClientID), keyOf[Organization](p.OrganizationID), next.Authority, key, next.Scopes, next.Preauthorized).Scan(&dest.Revision)
+		p.apiID, p.applicationID, p.consumerID, next.Authority, key, next.Scopes, next.Preauthorized).Scan(&dest.Revision)
 	if err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND revoked_at IS NULL
- AND (data->'apiAccess') ? $2 AND ($3 OR organization_id=$4)`, keyOf[OIDCApplication](p.ClientID), p.ResourceID, next.Authority != "consumer", ParseKey[Organization](p.OrganizationID)); err != nil {
+ AND (data->'apiAccess') ? $2 AND ($3 OR organization_id=$4)`, p.applicationID, p.ResourceID, next.Authority != "consumer", p.consumerID); err != nil {
 		return err
 	}
 	action := "oauth.access.approve"
