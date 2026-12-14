@@ -44,7 +44,7 @@ func readAuthenticationPolicy(ctx context.Context, db queryer, saml bool, org, a
  WHERE c.client_id=$2 AND NOT c.system AND c.registration->>'subjectKind'='member'
  AND ($1::uuid IS NULL OR c.owner_organization_id=$1 OR c.published AND e.activation_id IS NOT NULL)`
 	if saml {
-		sql = `SELECT coalesce(c.data->>'displayName',resource_id(c.id,'app')),coalesce(c.organization_id=$1,false),c.authentication_policy->'publisherMethods',
+		sql = `SELECT c.data->>'displayName',coalesce(c.organization_id=$1,false),c.authentication_policy->'publisherMethods',
  CASE WHEN c.organization_id=$1 THEN c.authentication_policy ELSE e.authentication_policy END
  FROM saml_service_providers c LEFT JOIN saml_application_enablements e ON e.service_provider_id=c.id AND e.organization_id=$1
  WHERE c.id=$2 AND c.retired_at IS NULL
@@ -54,10 +54,11 @@ func readAuthenticationPolicy(ctx context.Context, db queryer, saml bool, org, a
 		sql += " FOR UPDATE OF c"
 	}
 	var owner bool
-	var displayName string
+	var displayName *string
 	var local *AuthenticationPolicy
 	var published []string
-	err := db.QueryRow(ctx, sql, OptionalKey[Organization](org), ParseKey[OIDCApplication](app)).Scan(&displayName, &owner, &published, &local)
+	key := ParseKey[OIDCApplication](app)
+	err := db.QueryRow(ctx, sql, OptionalKey[Organization](org), key).Scan(&displayName, &owner, &published, &local)
 	if err != nil {
 		return AuthenticationPolicy{}, false, "", storageError(err)
 	}
@@ -68,7 +69,10 @@ func readAuthenticationPolicy(ctx context.Context, db queryer, saml bool, org, a
 		published = allMethods()
 	}
 	local.PublisherMethods = published
-	return *local, owner, displayName, nil
+	if displayName == nil {
+		return *local, owner, key.String(), nil
+	}
+	return *local, owner, *displayName, nil
 }
 
 func ApplicationAuthentication(ctx context.Context, db queryer, saml bool, org, app string) (AuthenticationPolicy, error) {

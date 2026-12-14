@@ -166,9 +166,14 @@ func TestSAMLManagementConcurrencyPaginationAndAuditRollback(t *testing.T) {
 	}
 	second := sp
 	second.ID, second.EntityID, second.Revision = "", "https://b.example.test", 0
+	second.DisplayName = "Accounts"
 	second, err = service.PutSAMLServiceProvider(t.Context(), principal, second)
 	if err != nil {
 		t.Fatal(err)
+	}
+	uses, err := service.SAMLApplicationUses(t.Context(), principal, org.ID, "")
+	if err != nil || len(uses) != 2 || uses[0].DisplayName != second.DisplayName || uses[1].DisplayName != sp.ID {
+		t.Fatal("expected the application name and the unnamed provider's ID", uses, err)
 	}
 	page, err := service.SAMLServiceProviders(t.Context(), principal, org.ID, "", 1)
 	if err != nil || len(page.Items) != 1 || page.NextAfter != min(sp.ID, second.ID) {
