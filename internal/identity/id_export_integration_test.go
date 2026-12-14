@@ -106,6 +106,88 @@ func TestIDExportIsolation(t *testing.T) {
 	check(base, false)
 }
 
+func TestIDExportApplicationIdentity(t *testing.T) {
+	ctx, s := t.Context(), Schema52Fixture(t)
+	svc := NewManagementService(s, nil, nil, 0)
+	admin := func(n int) (Organization, Principal) {
+		t.Helper()
+		org, _ := organizationAndMember(t, s)
+		member, factor := administratorMember(t, s, org.ID, n)
+		return org, administratorActor(t, s, member, factor).Principal()
+	}
+	org, owner := admin(85)
+	other, consumer := admin(86)
+	app, err := s.CreateOIDCClient(ctx, OperatorPrincipal(), OIDCClientRegistration{
+		OwnerOrganizationID: org.ID, Published: true,
+		Client: OIDCClient{SubjectKind: "member", ClientCredentials: true, SecretSHA256: strings.Repeat("c", 64), RedirectURIs: []string{"https://app.example.test/callback"}},
+	}, OIDCURLPolicy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Bind the synthetic administrator grants to a registered source client.
+	if _, err := s.pool.Exec(ctx, "UPDATE oidc_grants SET client_id=$1", keyOf[OIDCApplication](app.ClientID)); err != nil {
+		t.Fatal(err)
+	}
+	directory, err := svc.SetDirectoryProvisioning(ctx, owner, org.ID, app.ClientID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	external, err := svc.SetApplicationAdministrator(ctx, consumer, other.ID, app.ClientID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := IDManifestInstallation{Issuer: apiTestIssuer, ProtocolKey: bytes.Repeat([]byte{7}, 32)}
+	url := s.pool.Config().ConnString()
+	check := func(a ApplicationIdentity, eligible bool) {
+		t.Helper()
+		data, _, err := PlanIDReassignment(ctx, url, in, "create", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		manifest, err := decodeIDManifest(data, in.ProtocolKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry := manifest.exportIndex()[exportKey{"applicationIdentity", a.ID}]
+		want := "unassigned"
+		if a.Assigned || a.DirectoryProvisioning {
+			want = "assigned"
+		}
+		if entry.State != want {
+			t.Errorf("inventory state %q, want %q", entry.State, want)
+		}
+		req := IDExportRequest{Issuer: in.Issuer, OrganizationID: a.OrganizationID, ClientID: app.ClientID, SubjectKind: "applicationIdentity", Subjects: []string{a.ID}}
+		out, err := ExportIDMapping(ctx, url, in, data, req)
+		if !eligible {
+			if err != errExport || out != nil {
+				t.Errorf("ineligible subject export succeeded=%v, error %v", out != nil, err)
+			}
+		} else if err != nil || out == nil || len(out.Accounts) != 1 || out.Accounts[0].From != a.ID || out.Accounts[0].To != entry.TargetUUID {
+			t.Errorf("missing or incorrect application subject mapping, error %v", err)
+		}
+	}
+	check(directory, true)
+	check(external, true)
+	if _, err := svc.SetOIDCAudience(ctx, owner, org.ID, app.ClientID, OIDCOwnerOnly, app.Revision); err != nil {
+		t.Fatal(err)
+	}
+	check(external, false)
+	check(directory, true)
+	revoked, err := svc.SetDirectoryProvisioning(ctx, owner, org.ID, app.ClientID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(revoked, false)
+	if _, err := svc.SetDirectoryProvisioning(ctx, owner, org.ID, app.ClientID, true); err != nil {
+		t.Fatal(err)
+	}
+	status := "disabled"
+	if _, err := s.UpdateOrganization(ctx, OperatorPrincipal(), org.ID, OrganizationChange{Status: &status}); err != nil {
+		t.Fatal(err)
+	}
+	check(directory, false)
+}
+
 func TestIDExportDelegation(t *testing.T) {
 	ctx, s := t.Context(), Schema52Fixture(t)
 	org, member := organizationAndMember(t, s)

@@ -189,11 +189,12 @@ func (index exportIndex) accounts(ctx context.Context, tx pgx.Tx, reg OIDCClient
 	case "factor":
 		ok = reg.Client.SubjectKind == "factor" && req.OrganizationID == "" && len(req.Subjects) > 0
 	case "applicationIdentity":
-		if !reg.Client.ClientCredentials || len(req.Subjects) != 1 {
+		if len(req.Subjects) != 1 {
 			return errExport
 		}
-		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM management_application_identities
- WHERE client_id=$1 AND organization_id=$2 AND id=$3 AND assigned)`, client, org, parseResource[ApplicationIdentity](req.Subjects[0], source52)).Scan(&ok)
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1`+activeApplicationIdentity+`
+ AND i.client_id=$1 AND i.organization_id=$2 AND i.id=$3)`,
+			client, org, parseResource[ApplicationIdentity](req.Subjects[0], source52)).Scan(&ok)
 	default:
 		return errExport
 	}
