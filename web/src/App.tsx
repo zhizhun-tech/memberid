@@ -299,12 +299,16 @@ function EventDetails({
           <dd className="wrap-anywhere">{presentation.actorName}</dd>
           <dt>组织</dt>
           <dd className="wrap-anywhere">
-            <Link
-              className="text-primary hover:underline"
-              href={routeURL({ org: event.organizationId })}
-            >
-              {presentation.organizationName}
-            </Link>
+            {presentation.organizationURL ? (
+              <Link
+                className="text-primary hover:underline"
+                href={presentation.organizationURL}
+              >
+                {presentation.organizationName}
+              </Link>
+            ) : (
+              presentation.organizationName
+            )}
           </dd>
           <dt>对象</dt>
           <dd className="wrap-anywhere">
@@ -1819,15 +1823,17 @@ export default function App() {
                               </TableCell>
                               {!org && (
                                 <TableCell>
-                                  <Link
-                                    className="block max-w-48 truncate font-medium hover:underline"
-                                    title={presentation.organizationName}
-                                    href={routeURL({
-                                      org: event.organizationId,
-                                    })}
-                                  >
-                                    {presentation.organizationName}
-                                  </Link>
+                                  {presentation.organizationURL ? (
+                                    <Link
+                                      className="block max-w-48 truncate font-medium hover:underline"
+                                      title={presentation.organizationName}
+                                      href={presentation.organizationURL}
+                                    >
+                                      {presentation.organizationName}
+                                    </Link>
+                                  ) : (
+                                    presentation.organizationName
+                                  )}
                                 </TableCell>
                               )}
                               <TableCell>{presentation.action}</TableCell>

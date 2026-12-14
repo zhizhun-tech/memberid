@@ -7,6 +7,12 @@ export type ManagementEvent = {
   organizationId: string
   memberId: string
   action: string
+  links: {
+    organizationId?: string
+    memberId?: string
+    applicationId?: string
+    providerId?: string
+  }
   changes: Record<string, unknown>
   previous?: Record<string, unknown>
   snapshot?: {
@@ -15,6 +21,46 @@ export type ManagementEvent = {
     targetName?: string
   }
   createdAt: string
+}
+
+// Recorded identifiers belong to the evidence, including after a cutover.
+function historyTarget({ action, memberId, links }: ManagementEvent) {
+  const { organizationId: org, applicationId, providerId } = links
+  if (!org) return
+  if (
+    action.startsWith("oauth.resource.") ||
+    action.startsWith("oauth.access.")
+  )
+    return routeURL({ view: "api-resources", org })
+  if (action.startsWith("oidc.application.")) {
+    if (!applicationId) return
+    return routeURL({
+      view: "oidc-applications",
+      org,
+      used:
+        action === "oidc.application.enablement.update" ||
+        action === "oidc.application.signInPolicy.update" ||
+        action === "oidc.application.authentication.update",
+    })
+  }
+  if (action.startsWith("saml.serviceProvider.")) {
+    if (!applicationId) return
+    return routeURL({
+      org,
+      view: "saml-service-providers",
+      ...(action === "saml.serviceProvider.enablement.update" ||
+      action === "saml.serviceProvider.authentication.update"
+        ? { join: applicationId }
+        : { serviceProvider: applicationId }),
+    })
+  }
+  if (action === "provider.delete" || action === "provider.configure") {
+    if (action === "provider.configure" && !providerId) return
+    return routeURL({ org, view: "providers", provider: providerId })
+  }
+  if (!memberId) return routeURL({ org })
+  if (links.memberId)
+    return routeURL({ org, view: "members", member: links.memberId })
 }
 
 export function describeEvent(event: ManagementEvent) {
@@ -393,41 +439,10 @@ export function describeEvent(event: ManagementEvent) {
             : snapshot.actorName || "姓名未记录",
     organizationName: snapshot.organizationName || "组织名称未记录",
     targetName: snapshot.targetName || recordedName || "名称未记录",
-    targetURL:
-      action.startsWith("oauth.resource.") || action.startsWith("oauth.access.")
-        ? routeURL({ view: "api-resources", org: event.organizationId })
-        : oidc
-          ? routeURL({
-              view: "oidc-applications",
-              org: event.organizationId,
-              used:
-                action === "oidc.application.enablement.update" ||
-                action === "oidc.application.signInPolicy.update" ||
-                action === "oidc.application.authentication.update",
-            })
-          : saml
-            ? routeURL({
-                org: event.organizationId,
-                view: "saml-service-providers",
-                ...(action === "saml.serviceProvider.enablement.update" ||
-                action === "saml.serviceProvider.authentication.update"
-                  ? { join: name(changes.id) }
-                  : { serviceProvider: name(changes.id) }),
-              })
-            : provider
-              ? providerId
-                ? routeURL({
-                    org: event.organizationId,
-                    view: "providers",
-                    provider:
-                      action === "provider.delete" ? undefined : providerId,
-                  })
-                : undefined
-              : routeURL({
-                  org: event.organizationId,
-                  view: event.memberId ? "members" : "organization",
-                  member: event.memberId,
-                }),
+    organizationURL: event.links.organizationId
+      ? routeURL({ org: event.links.organizationId })
+      : undefined,
+    targetURL: historyTarget(event),
     providerId,
   }
 }

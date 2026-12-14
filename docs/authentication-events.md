@@ -18,6 +18,10 @@ and [account linking](account-linking.md) describe current business behavior.
 
 Organization scope, links to preceding events and filters for recognized resource IDs use indexed UUIDs. The original spelling remains in the evidence. An unrecognized organization reference never places an event in an organization's view. An opaque historical client reference can still be searched by its exact text within an authorized view.
 
+Schema 53 separates the indexed lookup keys from recorded IDs. New evidence can carry canonical UUIDs or the original prefixed IDs. Only the evidence decoder accepts both. Live endpoints continue to require the current public format. A missing owner, a known Member in a different organization or contradictory ownership fields leave the event available only to platform readers. An organization view shows a Member actor only when the recorded actor matches the affected Member and the resolved Member belongs to that organization.
+
+The [planned reassignment](database-upgrades.md#permanent-resource-ids-pending-schema-53) translates lookup keys in the maintenance transaction. Current Member and application filters then match prior events. The response preserves each original ID, including the keys of `organizationNames`. The same resolved owner and retention cutoff govern list, detail and causal links. A recorded client name takes precedence over an eligible OIDC registration lookup.
+
 Events explain what happened, which verified identity or target was involved,
 why an operation reached its result, and what subsequent action was taken.
 They cover shared MemberID authentication, SAML assertion issuance, and the OIDC session/grant lifecycle.
@@ -426,13 +430,7 @@ events and performs no retention cleanup; configured service cleanup and query
 expiry policy remain authoritative. Repeated operator revocation preserves the
 original revocation timestamp and produces no additional state-change event.
 
-The fresh-install schema is version 52. Startup never migrates or resets existing
-databases; [explicit forward upgrades](database-upgrades.md) start at schema 26.
-The new store intentionally has no foreign keys to transient
-sessions, flows, grants, or causal events. Events remain historical evidence after
-business cleanup. Public queries are not available yet; operator database access
-retains its existing trust boundary. Query expiry and organization-safe projection
-must accompany the future query interfaces.
+Startup never migrates or resets existing databases. [Explicit forward upgrades](database-upgrades.md) start at schema 26. Events remain historical evidence after business cleanup. They have no foreign keys to sessions, flows, grants or causal events.
 
 ## Implementation validation
 

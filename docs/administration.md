@@ -252,6 +252,8 @@ Manual administrator removal, Member blocking, and binding revocation cannot rem
 
 Successful administrator changes, admission preparation, and selected organization/Member updates or binding revocations write atomic management events. Trusted CLI entry points use `installation-operator`; private API mutations use the acting Member ID or application identity ID. Operations accepted before the shared-credential cutover retain `installation-manager`. Management mutation services require an explicit server-created principal. An empty principal is denied, and HTTP input cannot select an installation identity. Rejected operations do not leave success events. Records contain target IDs, action, changed fields, and time; admission union IDs, tokens, codes, and provider secrets are excluded.
 
+Each management history item keeps the original identifiers, changes, previous values and name snapshot. The separate `links` object carries available current identifiers (`organizationId`, `memberId`, `applicationId` or `providerId`) for navigation. The console leaves unresolved targets as text. A link never grants permission to open a resource. Use the current Member ID to filter history.
+
 These events are a limited management change history, not a complete authentication/security log. Historical actions, failed attempts, and provider reconciliation are not reconstructed. Administrators can read events within their scope through the console. Configure database access, backups, and retention for private identity data; automatic retention is not implemented.
 
 The [authentication event contract](authentication-events.md) separately defines

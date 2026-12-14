@@ -88,15 +88,16 @@ const authenticationEventClientName = `COALESCE(NULLIF(e.data->>'clientName','')
 
 const authenticationEventColumns = `e.event_id,e.event_type,e.outcome,e.organization_id,e.member_id,e.client_id,e.interaction_id,e.request_id,e.occurred_at,e.recorded_at,e.data,` + authenticationEventClientName + `,
  ($1::uuid IS NULL OR EXISTS(SELECT 1 FROM authentication_events cause WHERE cause.event_id=e.data->>'causationId' AND cause.organization_uuid=$1 AND cause.occurred_at>$2)),
+ EXISTS(SELECT FROM members m WHERE m.id=e.member_uuid AND m.organization_id=e.organization_uuid),
  COALESCE(o.name,'')`
 const authenticationEventWhere = ` FROM authentication_events e LEFT JOIN organizations o ON o.id=e.organization_uuid
- WHERE ($1::uuid IS NULL OR e.organization_uuid=$1) AND e.occurred_at>$2`
+ WHERE ($1::uuid IS NULL OR (e.organization_uuid=$1 AND o.id IS NOT NULL)) AND e.occurred_at>$2`
 
 func readAuthenticationEvent(row pgx.Row, organizationView bool, organizationName *string) (authevent.Event, error) {
 	var columns, event authevent.Event
 	var data []byte
-	var visibleCause bool
-	err := row.Scan(&columns.EventID, &columns.Type, &columns.Outcome, &columns.OrganizationID, &columns.MemberID, &columns.ClientID, &columns.InteractionID, &columns.RequestID, &columns.OccurredAt, &columns.RecordedAt, &data, &columns.ClientName, &visibleCause, organizationName)
+	var visibleCause, localMember bool
+	err := row.Scan(&columns.EventID, &columns.Type, &columns.Outcome, &columns.OrganizationID, &columns.MemberID, &columns.ClientID, &columns.InteractionID, &columns.RequestID, &columns.OccurredAt, &columns.RecordedAt, &data, &columns.ClientName, &visibleCause, &localMember, organizationName)
 	if err != nil {
 		return event, storageError(err)
 	}
@@ -112,7 +113,7 @@ func readAuthenticationEvent(row pgx.Row, organizationView bool, organizationNam
 	event.OccurredAt, event.RecordedAt = columns.OccurredAt.UTC(), columns.RecordedAt.UTC()
 	if organizationView {
 		event.FactorID, event.SessionID = "", ""
-		if event.Actor.Kind == "factor" || event.Actor.Kind == "member" && event.Actor.ID != event.MemberID {
+		if event.Actor.Kind == "factor" || event.Actor.Kind == "member" && (!localMember || event.Actor.ID != event.MemberID) {
 			event.Actor = authevent.Actor{}
 		}
 		if !visibleCause {

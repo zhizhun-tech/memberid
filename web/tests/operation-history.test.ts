@@ -8,6 +8,7 @@ import {
 const event: ManagementEvent = {
   id: 1,
   actor: "mbr_admin",
+  links: { organizationId: "org_example", memberId: "mbr_example" },
   organizationId: "org_example",
   memberId: "mbr_example",
   action: "member.update",
@@ -70,6 +71,54 @@ test("organization history distinguishes first username assignment policy from s
   })
   assert.equal(view.action, "允许成员首次自行设置登录名")
   assert.deepEqual(view.changes, ["停用 → 启用"])
+})
+
+test("history links follow current targets without substituting old identifiers", () => {
+  const links = { organizationId: "current-org", memberId: "current-member" }
+  const view = describeEvent({ ...event, links })
+  assert.equal(view.organizationURL, "/organizations/current-org")
+  assert.equal(
+    view.targetURL,
+    "/organizations/current-org/members/current-member"
+  )
+  assert.equal(
+    describeEvent({ ...event, links: {} }).organizationURL,
+    undefined
+  )
+  assert.equal(
+    describeEvent({ ...event, links: { organizationId: "current-org" } })
+      .targetURL,
+    undefined
+  )
+  const saml = {
+    ...event,
+    memberId: "",
+    action: "saml.serviceProvider.configure",
+    changes: { id: "old-app" },
+  }
+  assert.equal(describeEvent({ ...saml, links }).targetURL, undefined)
+  assert.equal(
+    describeEvent({
+      ...saml,
+      links: { ...links, applicationId: "current-app" },
+    }).targetURL,
+    "/organizations/current-org/saml-service-providers?serviceProviderId=current-app"
+  )
+  const provider = {
+    ...event,
+    memberId: "",
+    action: "provider.configure",
+    changes: { providerId: "old-provider" },
+  }
+  const result = describeEvent({
+    ...provider,
+    links: { ...links, providerId: "current-provider" },
+  })
+  assert.equal(
+    result.targetURL,
+    "/organizations/current-org/providers?providerId=current-provider"
+  )
+  assert.equal(result.providerId, "old-provider")
 })
 
 test("history uses recorded names and stable entity links", () => {
@@ -141,6 +190,7 @@ test("provider changes identify the application and separate status from credent
     ...event,
     memberId: "",
     action: "provider.configure",
+    links: { organizationId: "org_example", providerId: "source_1" },
     changes: {
       providerId: "source_1",
       created: false,
