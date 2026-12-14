@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // Report incompatible current keys without including the IDs in operator logs.
@@ -117,12 +118,11 @@ func applyResourceSchema(ctx context.Context, tx pgx.Tx, sql string, key []byte)
 			return err
 		}
 		type credential struct {
-			Org, Old       string
-			Organization   OrganizationID
-			Provider       ProviderID
-			Tenant, Client string
-			Revision       int64
-			Sealed         []byte
+			Org, Old               string
+			Organization, Provider pgtype.UUID
+			Tenant, Client         string
+			Revision               int64
+			Sealed                 []byte
 		}
 		credentials, err := pgx.CollectRows(rows, pgx.RowToStructByPos[credential])
 		if err != nil {
@@ -133,7 +133,12 @@ func applyResourceSchema(ctx context.Context, tx pgx.Tx, sql string, key []byte)
 			if err != nil {
 				return ErrProviderConfiguration
 			}
-			aad, err := credentialAAD(kind, c.Organization, c.Provider, c.Tenant, c.Client, c.Revision)
+			// Schema 52 converts V1 organizations and generates provider UUIDv7s
+			// before rekeying. Validate both independently of live key scanning.
+			if !ResourceUUID(c.Organization.Bytes).isUUIDv7() || !ResourceUUID(c.Provider.Bytes).isUUIDv7() {
+				return ErrProviderConfiguration
+			}
+			aad, err := credentialAAD(kind, OrganizationID{value: c.Organization}, ProviderID{value: c.Provider}, c.Tenant, c.Client, c.Revision)
 			if err != nil {
 				return err
 			}

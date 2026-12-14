@@ -32,7 +32,25 @@ func validProviderID(id string) bool {
 	return keyOf[Provider](id).Valid()
 }
 
+// newResourceUUID selects the allocator for current resource keys.
 func newResourceUUID() (ResourceUUID, error) {
+	return newUUIDv7()
+}
+
+// Schemas 32 and 38 require UUIDv7 even if the live allocation policy changes.
+func newV1ID(kind Kind) (string, error) {
+	value, err := newUUIDv7()
+	if err != nil {
+		return "", err
+	}
+	id := value.encodeV1(kind)
+	if id == "" {
+		return "", ErrInvalid
+	}
+	return id, nil
+}
+
+func newUUIDv7() (ResourceUUID, error) {
 	var value ResourceUUID
 	if _, err := rand.Read(value[:]); err != nil {
 		return value, err
@@ -55,7 +73,7 @@ func (value ResourceUUID) Encode(kind Kind) string {
 // V1 is the text format of the pre-UUID schemas, their upgrade manifests
 // and historical receipts. Keep it stable when the public codec changes.
 func (value ResourceUUID) encodeV1(kind Kind) string {
-	if !knownKind(kind) || !value.valid() {
+	if !knownKind(kind) || !value.isUUIDv7() {
 		return ""
 	}
 	number, base, remainder := new(big.Int).SetBytes(value[:]), big.NewInt(int64(len(idAlphabet))), new(big.Int)
@@ -72,7 +90,7 @@ func ValidID(id string, kind Kind) bool {
 	return ok
 }
 
-func (value ResourceUUID) valid() bool { return value[6]>>4 == 7 && value[8]>>6 == 2 }
+func (value ResourceUUID) isUUIDv7() bool { return value[6]>>4 == 7 && value[8]>>6 == 2 }
 
 func DecodeID(id string, kind Kind) (ResourceUUID, bool) {
 	return decodeV1(id, kind)
@@ -101,7 +119,7 @@ func decodeV1(id string, kind Kind) (ResourceUUID, bool) {
 		return ResourceUUID{}, false
 	}
 	number.FillBytes(value[:])
-	return value, value.valid()
+	return value, value.isUUIDv7()
 }
 
 func knownKind(kind Kind) bool {

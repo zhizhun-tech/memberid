@@ -110,20 +110,12 @@ func matchApplicationIDs(keys []applicationKey, manifest []ApplicationIDAssignme
 			if !generate {
 				return nil, fmt.Errorf("missing application ID for %s %q", key.Protocol, key.OldID)
 			}
+			if key.Protocol != "saml" && key.Protocol != "oidc" {
+				return nil, ErrInvalid
+			}
 			var err error
 			for {
-				switch key.Protocol {
-				case "saml":
-					var allocated resourceKey[SAMLServiceProvider]
-					allocated, err = newResourceKey[SAMLServiceProvider]()
-					id = ResourceUUID(allocated.value.Bytes).encodeV1(ApplicationKind)
-				case "oidc":
-					var allocated ApplicationID
-					allocated, err = newResourceKey[OIDCApplication]()
-					id = ResourceUUID(allocated.value.Bytes).encodeV1(ApplicationKind)
-				default:
-					return nil, ErrInvalid
-				}
+				id, err = newV1ID(ApplicationKind)
 				if err != nil {
 					return nil, err
 				}

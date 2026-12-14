@@ -101,7 +101,7 @@ func (key resourceKey[T]) UUIDValue() (pgtype.UUID, error) {
 
 func (key *resourceKey[T]) ScanUUID(value pgtype.UUID) error {
 	_, binding := any(*new(T)).(Binding)
-	if !value.Valid || !binding && !ResourceUUID(value.Bytes).valid() {
+	if !value.Valid || !binding && !ResourceUUID(value.Bytes).isUUIDv7() {
 		*key = resourceKey[T]{}
 		return ErrInvalid
 	}

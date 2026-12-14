@@ -17,6 +17,15 @@ func NewID(kind Kind) (string, error) {
 	return value.Encode(kind), nil
 }
 
+func requireV1ID(t *testing.T, id string, kind Kind) ResourceUUID {
+	t.Helper()
+	raw, ok := decodeV1(id, kind)
+	if !ok || raw[6]>>4 != 7 || raw[8]>>6 != 2 || raw.encodeV1(kind) != id {
+		t.Fatalf("expected a canonical historical %s UUIDv7, got %q", kind, id)
+	}
+	return raw
+}
+
 func TestHistoricalResourceIDCodec(t *testing.T) {
 	raw := ResourceUUID{0x01, 0x95, 0x35, 0xd9, 0x3d, 0xf7, 0x79, 0xfb, 0xb4, 0x66, 0xfa, 0x90, 0x7f, 0xa1, 0x7f, 0x9b}
 	for kind, prefix := range map[Kind]string{
@@ -123,7 +132,7 @@ func checkAllocatedKey[T resource](t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, err := id.UUIDValue()
-	if err != nil || !ResourceUUID(raw.Bytes).valid() {
+	if err != nil || !ResourceUUID(raw.Bytes).isUUIDv7() {
 		t.Fatal("expected a UUIDv7 key", err)
 	}
 	var stored resourceKey[T]

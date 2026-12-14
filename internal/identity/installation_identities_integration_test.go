@@ -58,6 +58,45 @@ func TestInstallationReservations(t *testing.T) {
 	}
 }
 
+func TestHistoricalInstallationIDs(t *testing.T) {
+	ctx := t.Context()
+	conn, err := pgx.Connect(ctx, baselineDatabase(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(context.Background())
+	prepared, err := syntheticBackup(ctx, "", 26)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	if err := applyDatabaseMigrations(ctx, tx, 26, 38, prepared); err != nil {
+		t.Fatal(err)
+	}
+	const query = "SELECT organization_id,root_member_id FROM installation_identities JOIN organization_login_slugs USING(slug)"
+	var org, root string
+	// The same query returns UUIDs after the upgrade. Do not cache its text result types.
+	if err := tx.QueryRow(ctx, query, pgx.QueryExecModeDescribeExec).Scan(&org, &root); err != nil {
+		t.Fatal(err)
+	}
+	wantOrg := requireV1ID(t, org, OrganizationKind)
+	wantRoot := requireV1ID(t, root, MemberKind)
+	if err := applyDatabaseMigrations(ctx, tx, 38, 52, prepared); err != nil {
+		t.Fatal(err)
+	}
+	var gotOrg, gotRoot [16]byte
+	if err := tx.QueryRow(ctx, query).Scan(&gotOrg, &gotRoot); err != nil {
+		t.Fatal(err)
+	}
+	if gotOrg != wantOrg || gotRoot != wantRoot {
+		t.Fatal("schema 52 changed the installation UUIDs assigned by schema 38")
+	}
+}
+
 func TestLegacyRootConflictAndProviderRekey(t *testing.T) {
 	ctx := t.Context()
 	dsn := baselineDatabase(t)
@@ -73,10 +112,16 @@ func TestLegacyRootConflictAndProviderRekey(t *testing.T) {
 		}
 	}
 	exec("INSERT INTO members(id,organization_id,display_name) VALUES('mbr_root','org_system','mbr_root')")
-	other, _ := NewID(MemberKind)
+	other, err := newV1ID(MemberKind)
+	if err != nil {
+		t.Fatal(err)
+	}
 	exec("INSERT INTO members(id,organization_id,display_name) VALUES($1,'org_system','Other')", other)
 	for _, user := range []struct{ member, username string }{{"mbr_root", "renamed"}, {other, "root"}} {
-		factor, _ := NewID(FactorKind)
+		factor, err := newV1ID(FactorKind)
+		if err != nil {
+			t.Fatal(err)
+		}
 		exec("INSERT INTO authentication_factors(id,type,namespace,subject) VALUES($1,'password','org_system',$2)", factor, user.username)
 		exec("INSERT INTO member_auth_factor_bindings(member_id,organization_id,authentication_factor_id,factor_type) VALUES($1,'org_system',$2,'password')", user.member, factor)
 	}

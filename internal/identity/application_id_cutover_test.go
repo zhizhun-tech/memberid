@@ -7,18 +7,25 @@ import (
 
 func TestApplicationManifest(t *testing.T) {
 	keys := []applicationKey{{"oidc", "same"}, {"saml", "same"}}
-	plan, err := matchApplicationIDs(keys, nil, true)
-	if err != nil || len(plan) != 2 || !ValidID(plan[0].NewID, ApplicationKind) || !ValidID(plan[1].NewID, ApplicationKind) || plan[0].NewID == plan[1].NewID {
+	first, err := matchApplicationIDs(keys[:1], nil, true)
+	if err != nil || len(first) != 1 {
+		t.Fatal("invalid initial assignment", first, err)
+	}
+	requireV1ID(t, first[0].NewID, ApplicationKind)
+	plan, err := matchApplicationIDs(keys, first, true)
+	if err != nil || len(plan) != 2 || plan[0] != first[0] || plan[0].NewID == plan[1].NewID {
 		t.Fatal("invalid plan", plan, err)
 	}
-	extended, err := matchApplicationIDs(append(keys, applicationKey{"saml", "another"}), plan, true)
-	if err != nil || !slices.Equal(extended[:2], plan) {
-		t.Fatal("reconciliation changed an existing assignment", extended, err)
+	requireV1ID(t, plan[1].NewID, ApplicationKind)
+	if _, err := matchApplicationIDs([]applicationKey{{"unknown", "same"}}, nil, true); err == nil {
+		t.Fatal("allocated an ID for an unknown protocol")
 	}
 	for _, invalid := range [][]ApplicationIDAssignment{
-		plan[:1], {plan[0], plan[0]}, extended,
+		first, {plan[0], plan[0]}, {plan[0], plan[1], {"saml", "another", "app_00jsckx0jw4bb31md670kvqht64"}},
 		{plan[0], {"saml", "same", plan[0].NewID}},
 		{plan[0], {"saml", "same", "invalid"}},
+		{plan[0], {"saml", "same", "app_00jsckx0jw3f29fj50j3j9q3dzr"}}, // UUIDv4
+		{plan[0], {"saml", "same", "app_00jsckx0jw4bb3gncxvrm7qm4pb"}}, // wrong variant
 	} {
 		if _, err := matchApplicationIDs(keys, invalid, false); err == nil {
 			t.Fatal("accepted incomplete or ambiguous assignments", invalid)
