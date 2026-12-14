@@ -112,11 +112,13 @@ Each applied migration records its source and target versions and SQL checksum t
 
 The upgrade replaces the `application_ids` table with `resource_ids` in the maintenance transaction. The inventory reads the application subset through the `application_ids` view. The upgrade copies each existing key and its kind, including deleted providers, legacy binding UUIDs, withdrawn delegations, the unprovisioned root Member reservation and application IDs without a registration. It preserves the application type restriction on consumer withdrawals. A collision or missing application reservation aborts the transaction. Inspect the [extended inventory](administration.md#extended-schema-52-inventory) on the original schema 52 installation before retrying. Never discard a reservation or merge accounts to resolve a collision.
 
+Fresh initialization applies the same registry definition after the frozen schema 52 definitions and before provisioning the installation. No existing ID, protocol credential, configuration setting or downstream account changes in this step. Verify the installed version and check that the system organization and root Member IDs from `memberid setup identities` match the original installation. Recover by restoring the complete pre-upgrade set with its matching executable.
+
+### Historical event references
+
 The pending step preserves event evidence and the existing indexes. It detaches the stored UUIDs from their original text expressions and projects lookup keys on insert. Budget time and disk for scanning both event tables and backfilling management targets. Previously opaque organization strings remain unresolved. Conflicting owner references cannot enter an organization view.
 
 The separate event reassignment operation is **not activated by this upgrade**. At cutover, verify the manifest on the locked schema 52 source, install the schema 53 projections and translate them once while the source reservations still exist. Verify kinds and omit missing targets. A retired SAML registration remains readable by its owner without restoring access for consumers. Allow space for updating both tables and their indexes. A failed step rolls back with the rest of the transaction. Preserve the original text, JSON, timestamps and snapshots when checking restored history.
-
-Fresh initialization applies the same registry definition after the frozen schema 52 definitions and before provisioning the installation. No existing ID, protocol credential, configuration setting or downstream account changes in this step. Verify the installed version and check that the system organization and root Member IDs from `memberid setup identities` match the original installation. Recover by restoring the complete pre-upgrade set with its matching executable.
 
 ## Resource IDs and authentication providers (schema 52)
 
