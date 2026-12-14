@@ -94,7 +94,8 @@ func validSAMLServiceProviderID(id string) bool {
 // Only the management query supplies the current username organization list.
 const selectSAMLProvider = "SELECT data,NULL::record[]" + samlProviderColumns
 const samlProviderColumns = `,revision,retired_at IS NOT NULL,login_revision,
- ARRAY(SELECT a.organization_id FROM saml_organization_approvals a WHERE a.service_provider_id=s.id ORDER BY a.organization_id)
+ ARRAY(SELECT a.organization_id FROM saml_organization_approvals a WHERE a.service_provider_id=s.id ORDER BY a.organization_id),
+ ARRAY(SELECT ROW(t.organization_id,t.template) FROM saml_username_templates t WHERE t.service_provider_id=s.id)
  FROM saml_service_providers s`
 
 func readSAMLProvider(row pgx.Row) (SAMLServiceProvider, error) {
@@ -107,7 +108,11 @@ func readSAMLProvider(row pgx.Row) (SAMLServiceProvider, error) {
 		ID   OrganizationID
 		Name string
 	}
-	if err := row.Scan(&data, &organizations, &revision, &retired, &sp.LoginRevision, &approvals); err != nil {
+	var templates []struct {
+		ID       OrganizationID
+		Template string
+	}
+	if err := row.Scan(&data, &organizations, &revision, &retired, &sp.LoginRevision, &approvals, &templates); err != nil {
 		return sp, storageError(err)
 	}
 	if err := json.Unmarshal(data, &sp); err != nil {
@@ -115,6 +120,12 @@ func readSAMLProvider(row pgx.Row) (SAMLServiceProvider, error) {
 	}
 	sp.Revision, sp.Retired = revision, retired
 	sp.ApprovedOrganizationIDs = publicKeys(approvals)
+	if len(templates) > 0 {
+		sp.UsernameTemplates = make(SAMLUsernameTemplates, len(templates))
+		for _, t := range templates {
+			sp.UsernameTemplates[t.ID.String()] = t.Template
+		}
+	}
 	sp.UsernameOrganizations = nil
 	for _, org := range organizations {
 		sp.UsernameOrganizations = append(sp.UsernameOrganizations, SAMLUsernameOrganization{OrganizationID: org.ID.String(), Name: org.Name})
@@ -133,7 +144,12 @@ func (store *Store) SAMLServiceProviderByEntityID(ctx context.Context, entityID 
 
 // LockSAMLServiceProvider serializes issuance with registration policy changes.
 func LockSAMLServiceProvider(ctx context.Context, tx pgx.Tx, id string) (SAMLServiceProvider, error) {
-	return readSAMLProvider(tx.QueryRow(ctx, selectSAMLProvider+" WHERE id=$1 FOR SHARE", ParseKey[SAMLServiceProvider](id)))
+	key := ParseKey[SAMLServiceProvider](id)
+	// Read the associated rows from a fresh snapshot after waiting for edits.
+	if err := tx.QueryRow(ctx, "SELECT id FROM saml_service_providers WHERE id=$1 FOR SHARE", key).Scan(&key); err != nil {
+		return SAMLServiceProvider{}, storageError(err)
+	}
+	return readSAMLProvider(tx.QueryRow(ctx, selectSAMLProvider+" WHERE id=$1", key))
 }
 
 func (store *Store) SAMLServiceProviders(ctx context.Context) ([]SAMLServiceProvider, error) {
@@ -271,6 +287,7 @@ func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Pri
 		// The association table is the only stored copy of the active list.
 		registration := sp
 		registration.ApprovedOrganizationIDs = nil
+		registration.UsernameTemplates = nil
 		data, err := json.Marshal(registration)
 		if err != nil {
 			return err
@@ -286,6 +303,9 @@ func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Pri
 			return storageError(err)
 		}
 		if err := sp.replaceApprovals(ctx, tx, key); err != nil {
+			return storageError(err)
+		}
+		if err := sp.replaceUsernameTemplates(ctx, tx, key); err != nil {
 			return storageError(err)
 		}
 		if err := managementEvent(ctx, tx, principal, sp.OrganizationID, "", "saml.serviceProvider.configure", sp, previous); err != nil {

@@ -163,9 +163,13 @@ func (store *Store) SetSAMLEnablement(ctx context.Context, principal Principal, 
 		// Invalidate stale editors even if the organization rejoins before
 		// they save. Other organizations keep their pending sign-ins.
 		if !enabled {
+			if _, err := tx.Exec(ctx, `DELETE FROM saml_username_templates WHERE service_provider_id=$1 AND organization_id=$2`,
+				keyOf[SAMLServiceProvider](id), keyOf[Organization](organizationID)); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `UPDATE saml_service_providers SET revision=revision+1,
-                data=jsonb_set(data #- ARRAY['usernameTemplates',$2::text],'{revision}',to_jsonb(revision+1))
-                WHERE id=$1`, ParseKey[SAMLServiceProvider](id), organizationID); err != nil {
+                data=jsonb_set(data,'{revision}',to_jsonb(revision+1))
+                WHERE id=$1`, ParseKey[SAMLServiceProvider](id)); err != nil {
 				return err
 			}
 			// The owner sees which organization withdrew, without disclosing

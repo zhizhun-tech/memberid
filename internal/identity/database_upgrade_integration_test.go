@@ -552,6 +552,24 @@ func TestSchema50UpgradeRequiresSAMLUsername(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	consumer, _ := NewID(OrganizationKind)
+	if _, err := source.Exec(ctx, `INSERT INTO organizations(id,name) VALUES($1,'Consumer')`, consumer); err != nil {
+		t.Fatal(err)
+	}
+	const shared = "app_00jsckx0jw4bb31md670kvqht60"
+	if _, err := source.Exec(ctx, `UPDATE saml_service_providers SET data=jsonb_set(
+ data || '{"published":true,"enrollmentMode":"open"}',ARRAY['usernameTemplates',$2::text],'"partner-{username}"')
+ WHERE id=$1`, shared, consumer); err != nil {
+		t.Fatal(err)
+	}
+	closeUpgradeFixture(t, source)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err == nil || !strings.Contains(err.Error(), "SAML username template") {
+		t.Fatal("expected rejection of template without enrollment", err)
+	}
+	source = recoveryConnection(t, dsn)
+	if _, err := source.Exec(ctx, `INSERT INTO saml_application_enablements(service_provider_id,organization_id) VALUES($1,$2)`, shared, consumer); err != nil {
+		t.Fatal(err)
+	}
 	closeUpgradeFixture(t, source)
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
 		t.Fatal(err)
@@ -566,6 +584,14 @@ func TestSchema50UpgradeRequiresSAMLUsername(t *testing.T) {
 		if err != nil || sp.AllowMissingUsername || !sp.Enabled || !sp.Preauthorized || sp.LoginRevision != 5 || sp.Revision != 7 || sp.UsernameTemplates[store.SystemOrganizationID()] != rule {
 			t.Fatal("unexpected upgraded username policy or registration", sp, err)
 		}
+		if (id == shared && sp.UsernameTemplates[consumer] != "partner-{username}") || (id != shared && len(sp.UsernameTemplates) != 0) {
+			t.Fatal("consumer template isolation", sp.UsernameTemplates)
+		}
+	}
+	var migrated bool
+	if err := store.pool.QueryRow(ctx, `SELECT count(*)=2 AND NOT EXISTS(
+ SELECT FROM saml_service_providers WHERE data ? 'usernameTemplates') FROM saml_username_templates`).Scan(&migrated); err != nil || !migrated {
+		t.Fatal("expected only native template associations", err)
 	}
 }
 

@@ -224,3 +224,30 @@ DROP INDEX authentication_event_organization;
 CREATE INDEX authentication_event_organization ON authentication_events(organization_uuid,occurred_at,event_id);
 CREATE INDEX authentication_event_member ON authentication_events(member_uuid,occurred_at,event_id) WHERE member_uuid IS NOT NULL;
 CREATE INDEX authentication_event_client ON authentication_events(client_uuid,occurred_at,event_id) WHERE client_uuid IS NOT NULL;
+
+CREATE TABLE saml_username_templates (
+    service_provider_id uuid NOT NULL REFERENCES saml_service_providers(id),
+    organization_id uuid NOT NULL REFERENCES organizations(id),
+    template text NOT NULL CHECK (length(template) <= 73 AND
+        template COLLATE "C" ~ '^([A-Za-z0-9][A-Za-z0-9._-]*)?[{]username[}][A-Za-z0-9._-]*$'),
+    PRIMARY KEY (service_provider_id, organization_id)
+);
+INSERT INTO saml_username_templates(service_provider_id,organization_id,template)
+SELECT s.id,resource_uuid(t.key,'org'),
+       CASE WHEN jsonb_typeof(t.value)='string' THEN t.value #>> '{}' END
+FROM saml_service_providers s CROSS JOIN LATERAL jsonb_each(s.data->'usernameTemplates') t;
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT FROM saml_username_templates t JOIN saml_service_providers s ON s.id=t.service_provider_id
+        WHERE s.retired_at IS NOT NULL OR (s.organization_id<>t.organization_id AND NOT EXISTS (
+            SELECT FROM saml_application_enablements e
+            WHERE e.service_provider_id=s.id AND e.organization_id=t.organization_id))
+    ) THEN
+        RAISE EXCEPTION 'SAML username template without an active owner or enrollment';
+    END IF;
+END;
+$$;
+UPDATE saml_service_providers SET data=data-'usernameTemplates' WHERE data ? 'usernameTemplates';
+ALTER TABLE saml_service_providers DROP CONSTRAINT saml_username_templates_object,
+    ADD CHECK (NOT data ? 'usernameTemplates');

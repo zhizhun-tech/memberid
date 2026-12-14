@@ -95,6 +95,24 @@ func (sp *SAMLServiceProvider) prepareUsernameTemplates(ctx context.Context, tx 
 	return nil
 }
 
+func (sp SAMLServiceProvider) replaceUsernameTemplates(ctx context.Context, tx pgx.Tx, key resourceKey[SAMLServiceProvider]) error {
+	if _, err := tx.Exec(ctx, "DELETE FROM saml_username_templates WHERE service_provider_id=$1", key); err != nil {
+		return err
+	}
+	if len(sp.UsernameTemplates) == 0 {
+		return nil
+	}
+	var organizations []OrganizationID
+	var templates []string
+	for id, template := range sp.UsernameTemplates {
+		organizations = append(organizations, keyOf[Organization](id))
+		templates = append(templates, template)
+	}
+	_, err := tx.Exec(ctx, `INSERT INTO saml_username_templates(service_provider_id,organization_id,template)
+ SELECT $1,org,template FROM unnest($2::uuid[],$3::text[]) AS rules(org,template)`, key, organizations, templates)
+	return err
+}
+
 // SAMLUsername reads the local name independently of the sign-in factor and
 // password issuance. The caller has already locked the authenticated Member.
 func (sp SAMLServiceProvider) SAMLUsername(ctx context.Context, tx pgx.Tx, organizationID, memberID string) (string, error) {

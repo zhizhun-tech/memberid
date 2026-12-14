@@ -100,6 +100,8 @@ Each applied migration records its source and target versions and SQL checksum t
 
 ## Resource IDs and authentication providers (schema 52)
 
+The upgrade moves SAML username templates into rows keyed by the service provider and organization UUIDs. It rejects malformed rules, unresolved keys, retired registrations and rules for organizations outside the owner and enrolled consumers. Correct those rules on the source installation before retrying. The management response and assertion mapping are unchanged.
+
 The upgrade builds indexed UUID projections for management and authentication event references. It keeps the original event fields, including references that no longer resolve. Allow space for rebuilding both tables and their indexes during maintenance.
 
 Run `database upgrade-plan` before downtime. It checks stored identifiers, including retired application reservations, and reports the table, column and count of incompatible values without printing IDs. For sources 26–31, also run `database application-id-plan` to validate the inventory including file-based clients. Legacy strings that cannot round-trip through the resource UUIDv7 codec block the upgrade. Preserve the source installation and investigate incompatible records before proceeding. Do not delete reservations or rewrite subjects to pass this check. The built-in system and root placeholders still follow the schema 38 cutover below.

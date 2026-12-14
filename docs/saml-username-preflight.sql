@@ -5,9 +5,9 @@ WITH participants AS (
     UNION
     SELECT service_provider_id, organization_id FROM saml_application_enablements
 ), rules AS (
-    SELECT p.app_id, p.organization_id,
-           s.data->'usernameTemplates'->>resource_id(p.organization_id,'org') AS template
+    SELECT p.app_id, p.organization_id, t.template
     FROM participants p JOIN saml_service_providers s ON s.id = p.app_id
+    LEFT JOIN saml_username_templates t ON t.service_provider_id=p.app_id AND t.organization_id=p.organization_id
     WHERE s.retired_at IS NULL AND NOT s.data @> '{"allowMissingUsername": true}'
 ), checked AS (
     SELECT *, CASE WHEN coalesce(template, '') = '' THEN 'missing template'
