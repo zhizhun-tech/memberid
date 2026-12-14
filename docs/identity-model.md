@@ -87,6 +87,14 @@ Use the [UUID allocation policy](../AGENTS.md#uuid-allocation) for new independe
 
 Schema 52 preserves historical binding UUIDs, including caller-assigned values. Any [planned reassignment](#planned-resource-id-cutover) must account for receipts, grants and external references. Grants reference delegations through the `oidc_grants.delegation_id` foreign key. The `oauth_api_delegations.approved_by` array holds organization IDs without individual foreign keys, so a migration must also verify and map those entries.
 
+### API approvals during reassignment
+
+The internal conversion runs against the original schema 52 rows and a [verified manifest](administration.md#uuid-reassignment-manifest) in one maintenance transaction. It is not yet connected to an upgrade command. The coordinated upgrade must allow the foreign key changes, run the conversion before replacing the parent IDs, then restore and validate the references before commit.
+
+Only [current decisions](management-api.md#api-access-decisions) get replacement review digests. The conversion checks the original digest format, owner lifecycles, registration revisions, enrollment activation and each permission subset from the API owner through the client owner to each consumer. It preserves decision revisions, withdrawals and the consumer's preauthorization choice. Each delegation also needs the original consumer revision, an approved source permission and a matching target review. Approving organizations map individually, including participants acting in more than one role. A pending proposal stays pending and withdrawal remains final.
+
+A stale or unverifiable review gets an empty digest that cannot authorize access. The protected result identifies the original resource, client, organization and authority for renewed approval, or the delegation requiring a new proposal. Withdrawals require no action. Ambiguous approvers, inconsistent credential state or missing assignments abort conversion. Keep the report with the protected manifest. This operation leaves historical management events and expiring grants untouched. The coordinated cutover must retire outstanding protocol state separately.
+
 ## OIDC authorization request and grant IDs
 
 An OIDC authorization request produces **zero or one** grant. Each new grant gets a fresh UUIDv4 independent of the request ID. The [allocation policy](../AGENTS.md#uuid-allocation) covers both handles. Neither is a credential. See the [protocol checks](oidc.md#token-validation-and-eligibility).
