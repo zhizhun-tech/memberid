@@ -100,11 +100,15 @@ func (s *ManagementService) directorySource(ctx context.Context, p Principal, or
 }
 
 func selectionAAD(app DingTalkApplication) ([]byte, error) {
-	org, provider := ParseKey[Organization](app.OrganizationID), ParseKey[Provider](app.ProviderID)
+	return directorySelectionAAD(ParseKey[Organization](app.OrganizationID), ParseKey[Provider](app.ProviderID),
+		app.Revision, app.organizationRevision, app.lastRevocationRevision)
+}
+
+func directorySelectionAAD(org OrganizationID, provider ProviderID, revision, organizationRevision, lastRevocationRevision int64) ([]byte, error) {
 	if !org.Valid() || !provider.Valid() {
 		return nil, ErrProviderConfiguration
 	}
-	return json.Marshal([]any{"MemberID DingTalk directory selection v3", org.canonicalUUID(), provider.canonicalUUID(), app.Revision, app.organizationRevision, app.lastRevocationRevision})
+	return json.Marshal([]any{"MemberID DingTalk directory selection v3", org.canonicalUUID(), provider.canonicalUUID(), revision, organizationRevision, lastRevocationRevision})
 }
 
 func (s *ManagementService) SearchDingTalkEmployees(ctx context.Context, p Principal, org, source, query string, offset int) (DirectorySearch, error) {

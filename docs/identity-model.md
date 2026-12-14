@@ -55,6 +55,10 @@ Reserve each permanent UUID for one resource and kind across the installation. E
 
 During the one-time cutover, use a reviewed, installation-bound mapping keyed by kind and original identity. Retain valid UUIDv4 identities and assign replacements once for resources that need them, including legacy bindings. Preserve old reservations and original audit evidence. Coordinate changes to all references, configuration and relying parties while traffic is stopped. Migrate downstream `(iss, sub)` account links by the reviewed mapping alone. Never match by email, phone number or name. Retire outstanding authentication state and account for offline token validity before reopening. Reject old spellings on live interfaces after the switch. Historical decoding remains available for frozen upgrades, offline tools and evidence.
 
+The upgrade must recheck the [reviewed manifest](administration.md#uuid-reassignment-manifest) before changing source IDs. In that same transaction, authenticate each DingTalk and Feishu secret with the original organization and provider UUIDs and reseal it with both assigned UUIDs. Keep the installation key, upstream tenant and client, revisions, enablement and revocation state unchanged. A failed check requires rollback. A deleted provider retains its reservation without credentials.
+
+After cutover, repeat any pending DingTalk directory search. The client-held selection authenticates the old UUIDs and cannot be transferred. Rotate outstanding verification IDs while retaining departure revisions and expiry times. Normal startup and manifest commands never run this transformation.
+
 ## Factors and explicit relationships
 
 A password username is unique within its organization. A phone factor identifies a normalized E.164 number across the installation. A DingTalk or Feishu subject is unique within its provider. Each provider has its own UUIDv7 and belongs to one organization. Deleting its configuration removes its credentials and retains the provider ID for revoked bindings. Recording verified factor evidence does not create a Member or a binding.
