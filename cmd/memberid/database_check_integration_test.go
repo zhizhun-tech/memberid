@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -95,11 +97,42 @@ func TestDatabaseCheckUsesReadOnlyStartupValidation(t *testing.T) {
 	}
 }
 
+func TestDatabaseIDMigrationPlan(t *testing.T) {
+	ctx := t.Context()
+	database := testdb.Create(t)
+	t.Setenv("MEMBERID_DATABASE_URL", database)
+	if err := identity.Initialize(ctx, database); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"database", "id-migration-plan"}
+	var output, diagnostic bytes.Buffer
+	var plan identity.IDMigrationPlan
+	if err := run(ctx, args, &output, &diagnostic); err != nil || json.Unmarshal(output.Bytes(), &plan) != nil ||
+		len(plan.Mappings) == 0 || plan.Review["consoleConfigurationUnchecked"] != 1 || len(plan.Blockers) != 0 {
+		t.Fatal("database-only inventory", err)
+	}
+	dir := t.TempDir()
+	args = append(args, "--directory", dir)
+	output.Reset()
+	if err := run(ctx, args, &output, &diagnostic); err == nil || output.Len() != 0 {
+		t.Fatal("missing console configuration produced a report")
+	}
+	data := []byte(`{"origin":"https://admin.example.test","clientId":"invalid-private-value","clientSecretFile":"absent"}`)
+	if err := os.WriteFile(filepath.Join(dir, "console.json"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	plan = identity.IDMigrationPlan{}
+	if err := run(ctx, args, &output, &diagnostic); err == nil || json.Unmarshal(output.Bytes(), &plan) != nil ||
+		plan.Blockers["consoleClientMismatch"] != 1 || strings.Contains(output.String(), "invalid-private-value") {
+		t.Fatal("expected a redacted blocker report and a failing exit status")
+	}
+}
+
 func TestDatabaseCheckRejectsArgumentsBeforeConnecting(t *testing.T) {
 	t.Setenv("MEMBERID_DATABASE_URL", "invalid-database-url")
 	for _, args := range [][]string{{"database", "check", "extra"}, {"database", "check", "--directory", "unused"}, {"database", "unknown"}} {
 		var output, diagnostic bytes.Buffer
-		if err := run(t.Context(), args, &output, &diagnostic); err == nil || !strings.Contains(err.Error(), "usage: memberid database <init|check|application-id-plan|upgrade-plan|upgrade|backup-check>") {
+		if err := run(t.Context(), args, &output, &diagnostic); err == nil || !strings.Contains(err.Error(), "usage: memberid database <init|check|id-migration-plan|application-id-plan|upgrade-plan|upgrade|backup-check>") {
 			t.Fatal("unsupported database arguments were not rejected", err)
 		}
 		if output.Len() != 0 || diagnostic.Len() != 0 {

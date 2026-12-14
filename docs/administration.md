@@ -23,6 +23,26 @@ Both print the same mapping.
 
 Use `organization`, `member`, `authenticationFactor`, `application`, `applicationIdentity` or `apiResource`. OIDC and SAML registrations share the application kind. Encoding requires an explicit kind and a lowercase, hyphenated UUIDv7. Invalid inputs return a nonzero exit status without a mapping. The commands cannot establish resource existence, ownership or access. They leave service inputs and protocol identifiers unchanged.
 
+## Resource ID migration inventory
+
+Run the operator command against the current schema using `MEMBERID_DATABASE_URL`. Allow for scans of the resource and protocol tables and memory proportional to the mapping count. Keep the JSON report private. It links public identities across formats.
+
+```sh
+memberid database id-migration-plan --directory ./installation
+```
+
+The command reads `console.json` once and checks the configured client ID and callback against an enabled, protected, unrestricted Member client. It never opens the secret file. Omit `--directory` to inspect only the database. The report then sets `review.consoleConfigurationUnchecked`. An explicitly requested missing or unreadable file stops the command.
+
+The database queries use one read-only repeatable-read snapshot. The report contains three sections.
+
+- `mappings` lists the six resource kinds in UUID order, including disabled records. Applications identify the protocol when known and distinguish registered, retired and reserved IDs. Registered applications can be disabled. The report never exports credentials, token values, profile fields or raw documents.
+- `blockers` counts UUID conflicts, invalid resource UUIDs, UUID-shaped login names, missing application reservations, inconsistent active references and console mismatches. A collision marks each affected entry and counts the UUID once. Invalid UUIDs cannot form mappings. A nonempty blocker set produces JSON and a nonzero exit status. A command failure without a complete report requires a new run.
+- `review` counts clients, NameIDs, API dependencies, historical receipts, audit evidence, persisted protocol documents and outstanding state. Counts overlap. Outstanding counts use expiry, consumption or revocation markers and include pending logout delivery. They do not establish that a token can still be used.
+
+Reference checks cover client and SAML service provider fields, Member, organization and factor references, API access keys and logout subjects. This is a planning snapshot. It cannot inspect every nested claim, encrypted payload, downstream account, cached token or external configuration. Review OIDC `client_id`, audiences, `(iss, sub)`, organization claims, API scopes, SAML identifiers, console settings and saved idempotent responses with their owners. Decide how to handle active sessions, grants and pending logouts before a cutover. Repeat the inventory after writes stop.
+
+An empty blocker set does not establish external compatibility. This command never applies a migration, changes a subject or invalidates a session. The older `database application-id-plan` command handles a separate historical schema upgrade.
+
 ## Remote management CLI
 
 An installation operator runs this once in the protected deployment environment. Give administrators the returned public client ID, the issuer URL and the private management API origin.
