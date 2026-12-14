@@ -210,7 +210,9 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		loginFailure(w, r, returnTo, failure)
 		return
 	}
-	if _, err = oidc.ParseToken(tokens.AccessToken, &access); err != nil {
+	if _, err = oidc.ParseToken(tokens.AccessToken, &access); err != nil ||
+		access.Issuer != claims.Issuer || access.ClientID != s.clientID || access.Subject != claims.Subject ||
+		!identity.ParseKey[identity.Member](claims.Subject).Valid() {
 		loginFailure(w, r, returnTo, failure)
 		return
 	}

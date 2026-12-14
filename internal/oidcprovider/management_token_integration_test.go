@@ -86,6 +86,9 @@ func TestMemberManagementAPI(t *testing.T) {
 	call("GET", orgs, ordinary["access_token"].(string), "", 401)
 	root, id := authorize(platform)
 	call("GET", orgs, id, "", 401)
+	wrongOrg := f.signedClaims(root)
+	wrongOrg["org_id"] = f.member.OrganizationID
+	call("GET", orgs, f.signClaims(wrongOrg), "", 401)
 	call("POST", orgs, root, `{"name":"Managed organization"}`, 200)
 	enrollment := `{"idempotencyKey":"` + newID() + `","name":"Enrolled organization","authenticationFactorId":"` + factor.ID + `"}`
 	const enroll = "/api/organization-enrollments"

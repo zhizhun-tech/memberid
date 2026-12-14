@@ -49,6 +49,21 @@ func (service *Service) logout(w http.ResponseWriter, r *http.Request) {
 		op.RequestError(w, r, err, nil)
 		return
 	}
+	hint := validated.IDTokenHintClaims
+	var member *identity.MemberID
+	var factor *identity.FactorID
+	if hint != nil {
+		registered, err := service.storage.client(r.Context(), validated.ClientID)
+		if err != nil || !validHint(hint, validated.ClientID) {
+			op.RequestError(w, r, oidc.ErrInvalidRequest(), nil)
+			return
+		}
+		member, factor, err = subjectKeys(registered.registration.SubjectKind, hint.Subject)
+		if err != nil {
+			op.RequestError(w, r, oidc.ErrInvalidRequest(), nil)
+			return
+		}
+	}
 	if r.Method == http.MethodPost {
 		// A top-level GET lets SameSite=Lax cookies identify the current browser
 		// session after a cross-site RP form POST.
@@ -65,16 +80,20 @@ func (service *Service) logout(w http.ResponseWriter, r *http.Request) {
 		if s.secret == service.cookieValue(r, "session") {
 			current = s
 		}
-		if hint := validated.IDTokenHintClaims; hint != nil {
-			matches := hint.SessionID == s.id
-			if !matches {
-				err := service.store.Database().QueryRow(r.Context(), `SELECT EXISTS (
-     SELECT 1 FROM oidc_logout_sessions WHERE session_id=$1 AND client_id=$2 AND subject=$3 AND sid=$4)`,
-					identity.ParseRuntimeUUID(s.id), identity.ParseKey[identity.OIDCApplication](validated.ClientID), validated.UserID, identity.ParseRuntimeUUID(hint.SessionID)).Scan(&matches)
-				if err != nil {
-					op.RequestError(w, r, oidc.ErrServerError(), nil)
-					return
-				}
+		if hint != nil {
+			// A browser session can back several clients and Members. An RP
+			// association survives grant cleanup. A plain sid needs a matching grant.
+			var matches bool
+			err := service.store.Database().QueryRow(r.Context(), `SELECT EXISTS (
+     SELECT 1 FROM oidc_logout_sessions WHERE session_id=$1 AND client_id=$2 AND subject=$3 AND sid=$4)
+     OR EXISTS (SELECT 1 FROM oidc_grants WHERE session_id=$1 AND session_id=$4 AND client_id=$2
+       AND COALESCE(data->>'rpSessionId','')=''
+       AND (member_id=$5 OR (member_id IS NULL AND authentication_factor_id=$6)))`,
+				identity.ParseRuntimeUUID(s.id), identity.ParseKey[identity.OIDCApplication](validated.ClientID),
+				hint.Subject, identity.ParseRuntimeUUID(hint.SessionID), member, factor).Scan(&matches)
+			if err != nil {
+				op.RequestError(w, r, oidc.ErrServerError(), nil)
+				return
 			}
 			if matches {
 				service.completeLogout(w, r, s.id, s.secret, validated.RedirectURI)

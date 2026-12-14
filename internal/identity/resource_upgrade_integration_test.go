@@ -376,12 +376,6 @@ func TestGrantAndSessionIdentityReferences(t *testing.T) {
 	member, factor := administratorMember(t, store, first.ID, 1)
 	_, other := administratorMember(t, store, second.ID, 2)
 	actor := administratorActor(t, store, member, factor)
-	if _, err := store.pool.Exec(ctx, "UPDATE oidc_grants SET data=data||jsonb_build_object('organizationId',$2::text) WHERE id=$1", actor.GrantID, first.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.pool.Exec(ctx, "UPDATE authentication_sessions SET verification=jsonb_build_object('factor',jsonb_build_object('id',$2::text)) WHERE id=(SELECT session_id FROM oidc_grants WHERE id=$1)", actor.GrantID, factor.ID); err != nil {
-		t.Fatal(err)
-	}
 	// A single grant must point to the same binding, subject and organization.
 	var valid bool
 	err := store.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM oidc_grants g

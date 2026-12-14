@@ -27,13 +27,17 @@ func ManagementTokenVerifier(installation *config.Loaded, store *identity.Store)
 			return identity.Principal{}, identity.ErrManagementSession
 		}
 		if source == applicationToken {
-			return store.VerifyApplicationToken(ctx, claims.Subject, claims.JWTID, claims.ClientID)
+			principal, org, err := store.VerifyApplicationToken(ctx, claims.Subject, claims.JWTID, claims.ClientID)
+			if err != nil || org != claims.OrganizationID {
+				return identity.Principal{}, identity.ErrManagementSession
+			}
+			return principal, nil
 		}
 		if source != grantAccessToken {
 			return identity.Principal{}, identity.ErrManagementSession
 		}
 		g, err := storage.accessGrant(ctx, claims.JWTID, claims.Subject)
-		if err != nil || !g.ExplicitResources || g.MemberID == "" || g.ClientID != claims.ClientID ||
+		if err != nil || !g.ExplicitResources || g.MemberID == "" || g.ClientID != claims.ClientID || g.OrganizationID != claims.OrganizationID ||
 			!slices.Equal(g.Audience, audience) || !slices.Contains(g.Scopes, identity.ManagementScope) {
 			return identity.Principal{}, identity.ErrManagementSession
 		}
