@@ -6,6 +6,23 @@ An administrator is an explicitly assigned Member with at least one currently el
 
 Administrators can use the [administration console](console.md) or the remote CLI with their individual Member identity. Both use the same management API operations.
 
+## Offline ID conversion
+
+Run either command without installation files, credentials or a database connection.
+
+```sh
+memberid id decode mbr_00jsckx0jw4bb31md670kvqht64
+memberid id encode --kind member 019535d9-3df7-79fb-b466-fa907fa17f9b
+```
+
+Both print the same mapping.
+
+```json
+{"kind":"member","id":"mbr_00jsckx0jw4bb31md670kvqht64","uuid":"019535d9-3df7-79fb-b466-fa907fa17f9b"}
+```
+
+Use `organization`, `member`, `authenticationFactor`, `application`, `applicationIdentity` or `apiResource`. OIDC and SAML registrations share the application kind. Encoding requires an explicit kind and a lowercase, hyphenated UUIDv7. Invalid inputs return a nonzero exit status without a mapping. The commands cannot establish resource existence, ownership or access. They leave service inputs and protocol identifiers unchanged.
+
 ## Remote management CLI
 
 An installation operator runs this once in the protected deployment environment. Give administrators the returned public client ID, the issuer URL and the private management API origin.
