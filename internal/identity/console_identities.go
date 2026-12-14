@@ -34,7 +34,8 @@ func (service *ManagementService) consolePhoneSource(ctx context.Context, princi
 // currently eligible, explicitly assigned administrator Members here.
 func (service *ManagementService) ConsoleIdentities(ctx context.Context, principal Principal, after string, limit int) (Page[ConsoleIdentity], error) {
 	page := Page[ConsoleIdentity]{Items: []ConsoleIdentity{}}
-	if after != "" && !ValidID(after, MemberKind) || limit < 1 || limit > 100 {
+	cursor, ok := directoryCursor[Member](after, limit)
+	if !ok {
 		return page, ErrInvalid
 	}
 	factorID, _, err := service.consolePhoneSource(ctx, principal)
@@ -43,7 +44,7 @@ func (service *ManagementService) ConsoleIdentities(ctx context.Context, princip
 	}
 	rows, err := service.store.pool.Query(ctx, `SELECT m.id,m.organization_id,o.name,m.display_name`+eligibleBindings+`
  AND f.id=$1 AND m.id>COALESCE($2,'00000000-0000-0000-0000-000000000000'::uuid) AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)
- ORDER BY m.id LIMIT $3`, ParseKey[Factor](factorID), OptionalKey[Member](after), limit+1)
+ ORDER BY m.id LIMIT $3`, ParseKey[Factor](factorID), cursor, limit+1)
 	if err != nil {
 		return page, err
 	}

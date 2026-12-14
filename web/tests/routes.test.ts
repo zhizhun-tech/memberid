@@ -170,6 +170,25 @@ test("list filters are encoded, while details have one canonical resource addres
   )
 })
 
+test("opaque IDs keep their route roles and cursors stay with their directory", () => {
+  const org = "f5b710fe-5787-4dc6-8adf-5f924b8a1110"
+  const member = "276615aa-c8d1-4017-aa29-f91736d860a0"
+  const after = "position+A/B="
+  const list = routeURL({ view: "members", org, q: member, after })
+  assert.equal(memberListLocation(list), list)
+  const route = parseRoute(list)!
+  assert.equal(route.query.get("after"), after)
+  assert.equal(route.query.get("q"), member)
+  const detail = parseRoute(routeURL({ view: "members", org, member }))!
+  assert.equal(detail.org, org)
+  assert.equal(detail.member, member)
+  const other = "153edee9-3325-431b-8098-210eee574b13"
+  assert.equal(
+    routeURL(organizationSwitchRoute(route, other)),
+    `/organizations/${other}/members`
+  )
+})
+
 test("return navigation accepts member lists with filters, not arbitrary destinations", () => {
   for (const list of [
     "/members?q=Alice&after=mbr_cursor",

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -262,6 +263,31 @@ func TestManagementOrganizationIsolationAndEligibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.call(t, "POST", "/v1/organizations/"+second.ID+"/members/"+other.ID+"/bindings", bind, 403, nil)
+}
+
+func TestMemberDirectoryCursorUsesKeyOrder(t *testing.T) {
+	f := newFixture(t)
+	var org identity.Organization
+	f.call(t, "POST", "/v1/organizations", `{"name":"Directory"}`, 201, &org)
+	// Use schema 52 keys with insertion, name, creation and UUID orders all different.
+	_, err := f.store.Database().Exec(t.Context(), `INSERT INTO members(id,organization_id,display_name,created_at) VALUES
+ ('bd520533-9999-7cc6-9738-41e277bfbef8',$1,'Bo','2024-03-01'),
+ ('f63df833-7ae2-7d50-826c-d3db84ac15c8',$1,'Ali','2024-01-01'),
+ ('176588ec-bba6-78b0-9a2d-061b9f095b94',$1,'Cai','2024-02-01')`, identity.ParseKey[identity.Organization](org.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/v1/organizations/" + org.ID + "/members"
+	f.call(t, "GET", path+"?after="+org.ID, "", 400, nil)
+	var first, last identity.Page[identity.Member]
+	f.call(t, "GET", path+"?limit=2", "", 200, &first)
+	if len(first.Items) != 2 || first.Items[0].DisplayName != "Cai" || first.Items[1].DisplayName != "Bo" || first.NextAfter == "" {
+		t.Fatal("unexpected first page", first)
+	}
+	f.call(t, "GET", path+"?limit=2&after="+url.QueryEscape(first.NextAfter), "", 200, &last)
+	if len(last.Items) != 1 || last.Items[0].DisplayName != "Ali" || last.NextAfter != "" {
+		t.Fatal("unexpected final page", last)
+	}
 }
 
 func TestManagementPaginationAndConflicts(t *testing.T) {

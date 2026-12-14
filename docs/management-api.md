@@ -298,7 +298,9 @@ Updates resolve the named caller’s current authority over the target Member be
 
 Organization, Member, and SAML registration directories return `{"items": [...], "nextAfter": "..."}`. `nextAfter` is omitted on the final page. Send that value as `after` in the next request. `limit` defaults to 50 and accepts 1 through 100. Only these two query parameters are accepted, once each; query parameters are not supported on other operations.
 
-Results are ordered by stable identifier, using a bounded keyset cursor. Pages are current database observations, not a frozen snapshot across requests. Names and contact attributes are not identity selectors. These administrative directories expose all records in scope to the authorized caller; they are not an end-user resource directory or a business-authorization filter.
+Results follow stable database key order. An ID conveys no creation order. Return the entire cursor unchanged, URL-encoded, to the same directory with the same scope and filters. Start again when those change. The boundary is exclusive, even for an administrator who can only see one organization. A Member ID is invalid as an organization cursor.
+
+Each page reflects the current records in scope. A new record can sort before a cursor you already passed. To see it, open its returned ID directly or start a fresh traversal. Use explicit timestamps for time-based views, such as [authentication events](authentication-events.md). Names and contact attributes do not establish identity or permissions in consuming applications.
 
 ## Eligibility and failures
 
