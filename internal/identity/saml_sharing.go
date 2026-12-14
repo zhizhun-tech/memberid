@@ -156,6 +156,9 @@ func (store *Store) SetSAMLEnablement(ctx context.Context, principal Principal, 
 		if err != nil || tag.RowsAffected() == 0 {
 			return storageError(err)
 		}
+		if err := recordEnrollmentChange(ctx, tx, keyOf[Organization](organizationID), keyOf[SAMLServiceProvider](id), enabled); err != nil {
+			return err
+		}
 		// Invalidate stale editors even if the organization rejoins before
 		// they save. Other organizations keep their pending sign-ins.
 		if !enabled {
@@ -198,15 +201,15 @@ func (service *ManagementService) SAMLApplicationUses(ctx context.Context, princ
 	}
 	rows, err := service.store.pool.Query(ctx, `SELECT s.id,COALESCE(NULLIF(s.data->>'displayName',''),resource_id(s.id,'app')),o.id,o.name,(s.data->>'enabled')::boolean,
 		CASE WHEN s.organization_id=$1 THEN 'included' WHEN e.activation_id IS NOT NULL THEN 'enabled'
-		     WHEN (SELECT m.changes->>'enabled' FROM management_events m WHERE m.organization_id=$3 AND m.action='saml.serviceProvider.enablement.update'
-		           AND m.changes->>'id'=resource_id(s.id,'app') ORDER BY m.id DESC LIMIT 1)='false' THEN 'withdrawn' ELSE 'available' END
+		     WHEN EXISTS (SELECT 1 FROM application_withdrawals w
+                          WHERE w.organization_id=$1 AND w.application_id=s.id) THEN 'withdrawn' ELSE 'available' END
 		FROM saml_service_providers s JOIN organizations o ON o.id=s.organization_id
 		LEFT JOIN saml_application_enablements e ON e.service_provider_id=s.id AND e.organization_id=$1
 		WHERE s.retired_at IS NULL AND ($2::uuid IS NULL OR s.id=$2) AND
 		(s.organization_id=$1 OR (s.data @> '{"published":true}' AND ($2::uuid IS NOT NULL OR e.activation_id IS NOT NULL)
 		 AND (COALESCE(s.data->>'enrollmentMode','open')='open' OR
 		      (s.data->>'enrollmentMode'='selected' AND EXISTS (SELECT 1 FROM saml_organization_approvals a
-		        WHERE a.service_provider_id=s.id AND a.organization_id=$1))))) ORDER BY 2,1`, ParseKey[Organization](organizationID), OptionalKey[SAMLServiceProvider](id), organizationID)
+		        WHERE a.service_provider_id=s.id AND a.organization_id=$1))))) ORDER BY 2,1`, ParseKey[Organization](organizationID), OptionalKey[SAMLServiceProvider](id))
 	if err != nil {
 		return nil, err
 	}

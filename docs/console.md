@@ -137,6 +137,8 @@ In **本组织管理**, set the audience to **仅本组织** (the default) or **
 
 Console registration creation and editing accept `audience` (`ownerOnly` or `enrollable`). An owner can also send a CSRF-protected `PUT /api/organizations/{ownerId}/oidc-applications/{clientId}/audience` with `{"audience":"enrollable","expectedRevision":1}`. The consumer's `PUT /api/organizations/{consumerId}/oidc-applications/{clientId}/enablement` accepts `{"enabled":true}` for enrollment or `{"enabled":false}` for **解除接入**. Consumers see the publisher, application name and ID, status and local use; credentials and callbacks stay under the owner's control.
 
+After a consumer withdraws from an OIDC or SAML application, the enrollment link remembers that choice independently of audit history. Rejoining clears the withdrawal and starts a new enrollment. If the publisher removes and later restores eligibility for an enrolled consumer, the application is available for a fresh enrollment. Access never resumes automatically.
+
 When opening an OIDC or SAML enrollment link, a platform administrator can
 choose **切换使用组织** or switch organizations in the sidebar. Each selection
 reloads the preview for that organization, even if the previous organization

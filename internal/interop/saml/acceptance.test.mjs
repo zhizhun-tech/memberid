@@ -972,7 +972,7 @@ test(
         const snapshot = (systemID) =>
           Object.fromEntries(
             pg(
-              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','application_ids','oidc_application_enablements','saml_application_enablements','saml_organization_approvals','management_application_identities','management_application_tokens','dingtalk_provisioning_guards','authentication_providers','oauth_api_resources','oauth_evidence_audiences','oidc_logout_sessions','oauth_api_decisions','oauth_api_verifiers','oauth_api_delegations','oidc_grant_api_resources') ORDER BY tablename",
+              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','application_ids','oidc_application_enablements','saml_application_enablements','saml_organization_approvals','management_application_identities','management_application_tokens','dingtalk_provisioning_guards','authentication_providers','oauth_api_resources','oauth_evidence_audiences','oidc_logout_sessions','oauth_api_decisions','oauth_api_verifiers','oauth_api_delegations','oidc_grant_api_resources','application_withdrawals') ORDER BY tablename",
             )
               .split(/\r?\n/)
               .map((name) => {
@@ -1183,6 +1183,7 @@ test(
         assert.equal(pg("SELECT count(*) FROM oauth_api_verifiers"), "0");
         assert.equal(pg("SELECT count(*) FROM oauth_api_delegations"), "0");
         assert.equal(pg("SELECT count(*) FROM oidc_grant_api_resources"), "0");
+        assert.equal(pg("SELECT count(*) FROM application_withdrawals"), "0");
         assert.equal(pg("SELECT count(delegation_id) FROM oidc_grants"), "0");
         assert.equal(
           pg("SELECT count(*) FROM saml_service_providers WHERE authentication_policy IS NOT NULL"),

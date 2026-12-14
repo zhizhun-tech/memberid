@@ -88,6 +88,22 @@ func TestOIDCConsumerOnboarding(t *testing.T) {
 	check("enabled")
 	consoleJSON(t, f, server, "PUT", enable, csrf, `{"enabled":false}`, 200)
 	check("withdrawn")
+	// Audit retention cannot change the consumer's enrollment preview.
+	if _, err := f.store.Database().Exec(ctx, "DELETE FROM management_events WHERE action='oidc.application.enablement.update' AND organization_id=$1", b.OrganizationID); err != nil {
+		t.Fatal(err)
+	}
+	check("withdrawn")
+	consoleJSON(t, f, server, "PUT", enable, csrf, `{"enabled":true}`, 200)
+	check("enabled")
+	service := identity.NewManagementService(f.store, nil, nil, 0)
+	ownerOnly, err := service.SetOIDCAudience(ctx, op, a.OrganizationID, id, identity.OIDCOwnerOnly, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = service.SetOIDCAudience(ctx, op, a.OrganizationID, id, identity.OIDCEnrollable, ownerOnly.Revision); err != nil {
+		t.Fatal(err)
+	}
+	check("available")
 	consoleJSON(t, f, server, "GET", used(a.OrganizationID), "", "", 403)
 }
 
