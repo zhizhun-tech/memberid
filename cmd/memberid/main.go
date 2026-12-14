@@ -27,9 +27,11 @@ func main() {
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: memberid <version|remote|serve|serve-management|serve-console|config|client|database|setup|organization|member|administrator|factor|grant|dingtalk|saml>")
+		return errors.New("usage: memberid <version|id|remote|serve|serve-management|serve-console|config|client|database|setup|organization|member|administrator|factor|grant|dingtalk|saml>")
 	}
 	switch args[0] {
+	case "id":
+		return convertID(args[1:], stdout)
 	case "remote":
 		return managementcli.Run(ctx, args[1:], os.Stdin, stdout, stderr)
 	case "saml":
