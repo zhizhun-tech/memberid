@@ -3,18 +3,25 @@
 package oidcprovider
 
 import (
+	"errors"
 	"net/url"
 	"testing"
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
 func (f *fixture) signClaims(claims map[string]any) string {
 	f.t.Helper()
+	return f.signClaimsWithType(claims, "JWT")
+}
+
+func (f *fixture) signClaimsWithType(claims map[string]any, typ jose.ContentType) string {
+	f.t.Helper()
 	config := f.service.configuration
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: config.SigningKey}, new(jose.SignerOptions).WithType("JWT").WithHeader("kid", config.KeyID))
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: config.SigningKey}, new(jose.SignerOptions).WithType(typ).WithHeader("kid", config.KeyID))
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -92,19 +99,26 @@ func TestSubjectCollisionDoesNotSelectUserInfo(t *testing.T) {
 	f.status(f.userinfo(access), 401)
 }
 
-func TestSubjectSharedUUIDRemainsTyped(t *testing.T) {
+func TestSubjectRegistrationCollision(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
 	memberAccess := f.tokens()["access_token"].(string)
-	// Schema 52 permits the same UUID in both tables. Preserve each wire ID.
+	// A different wire encoding cannot register a second subject at the same UUID.
 	key, ok := identity.DecodeID(f.member.ID, identity.MemberKind)
 	if !ok {
 		t.Fatal("invalid fixture Member")
 	}
-	factorID := key.Encode(identity.FactorKind)
-	if _, err := f.store.Database().Exec(ctx, "INSERT INTO authentication_factors(id,type,subject) VALUES($1,'phone','+8619900000002')", identity.ParseKey[identity.Factor](factorID)); err != nil {
+	alias := key.Encode(identity.FactorKind)
+	_, err := f.store.Database().Exec(ctx, "INSERT INTO authentication_factors(id,type,subject) VALUES($1,'phone','+8619900000002')", identity.ParseKey[identity.Factor](alias))
+	var collision *pgconn.PgError
+	if !errors.As(err, &collision) || collision.Code != "23505" || collision.ConstraintName != "resource_ids_pkey" {
+		t.Fatal("expected a cross-kind reservation conflict", err)
+	}
+	factor, err := f.store.EnsureFactor(ctx, "phone", "", "+8619900000002")
+	if err != nil {
 		t.Fatal(err)
 	}
+	factorID := factor.ID
 	f.browser = browserClient()
 	page, verifier := f.loginPage(registrationClientID, "openid phone registration_identity")
 	page = f.submit(page.body, "send", url.Values{"phone": {"19900000002"}})

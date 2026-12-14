@@ -135,10 +135,16 @@ func TestResourceIDUpgrade(t *testing.T) {
         INSERT INTO application_ids(id) VALUES(uuidv7());
         INSERT INTO application_withdrawals(organization_id,application_id) SELECT system_organization_id(),id FROM application_ids;
         INSERT INTO oauth_api_resources(id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision)
-        VALUES(uuidv7(),system_organization_id(),'https://source.example.test','Source','["read"]',true,1)`); err != nil {
+        VALUES(uuidv7(),system_organization_id(),'https://source.example.test','Source','[{"name":"read","description":"Read"}]',true,1)`); err != nil {
 		t.Fatal(err)
 	}
 	seedNativeInventory(t, source)
+	// Give the inventory's verifier a current lifecycle on the 0.6.0 source.
+	if _, err := source.pool.Exec(ctx, `UPDATE oauth_api_verifiers v
+        SET owner_lifecycle=o.lifecycle_revision,consumer_lifecycle=o.lifecycle_revision
+        FROM organizations o WHERE v.organization_id=o.id AND o.id=system_organization_id()`); err != nil {
+		t.Fatal(err)
+	}
 	source.Close()
 	installation := IDManifestInstallation{Issuer: "https://issuer.example.test", ProtocolKey: bytes.Repeat([]byte{1}, 32)}
 	plan, _, err := PlanIDReassignment(ctx, dsn, installation, "create", nil)
@@ -167,11 +173,19 @@ func TestResourceIDUpgrade(t *testing.T) {
 	if err != nil || inventory.SchemaVersion != 53 || len(inventory.Blockers) != 0 || len(inventory.Mappings) != len(manifest.Mappings)-1 {
 		t.Fatal("unexpected inventory after registration", inventory.SchemaVersion, inventory.Blockers, err)
 	}
+	verifier, err := store.ResolveOAuthClient(ctx, "_verify.12345678-0000-4000-8000-000000000001")
+	if err != nil || verifier.Kind != VerifierClient || inventory.Review["verifierIdentifiers"] != 1 {
+		t.Fatal("lost verifier reservation", err)
+	}
+	resource, org, err := store.AuthenticateAPIVerifier(ctx, verifier, "private-fixture")
+	if err != nil || org != store.SystemOrganizationID() || resource.ResourceURI != "https://source.example.test" {
+		t.Fatal("upgrade changed verifier authority", err)
+	}
 	if _, _, err := PlanIDReassignment(ctx, dsn, installation, "verify", plan); err == nil {
 		t.Fatal("reassignment accepted a non-source database")
 	}
 	var n int
-	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM resource_ids").Scan(&n); err != nil || n != len(manifest.Mappings) {
+	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM resource_ids WHERE kind <> 'apiVerifier'").Scan(&n); err != nil || n != len(manifest.Mappings) {
 		t.Fatal("unexpected reservation count", n, len(manifest.Mappings), err)
 	}
 	for _, row := range manifest.Mappings {
@@ -227,6 +241,12 @@ func TestResourceIDConflictAbortsUpgrade(t *testing.T) {
 			`INSERT INTO members(id,organization_id,display_name)
              VALUES(system_organization_id(),system_organization_id(),'Collision')`,
 			"23505", "EXISTS(SELECT FROM members WHERE id=system_organization_id())"},
+		{"noncanonical verifier",
+			`INSERT INTO oauth_api_resources(id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision)
+             VALUES(uuidv7(),system_organization_id(),'https://api.example.test','API','["read"]',true,1);
+             INSERT INTO oauth_api_verifiers(resource_id,organization_id,verifier_id,secret_sha256,revision,resource_revision,owner_lifecycle,consumer_lifecycle)
+             SELECT id,system_organization_id(),'_delegate.'||gen_random_uuid(),'fixture',1,1,1,1 FROM oauth_api_resources`,
+			"23514", "EXISTS(SELECT FROM oauth_api_verifiers WHERE starts_with(verifier_id,'_delegate.'))"},
 		{"missing reservation",
 			`INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,data)
              VALUES(uuidv7(),'urn:example:missing',system_organization_id(),1,'{}');

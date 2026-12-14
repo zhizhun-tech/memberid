@@ -6,6 +6,7 @@ import (
 	"errors"
 	"mime"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -130,6 +131,36 @@ func (w clientAuthWriter) WriteHeader(status int) {
 	w.ResponseWriter.WriteHeader(status)
 }
 
+// Only an ordinary registered application may continue to the OIDC provider.
+// Actor and verifier credentials are exclusive to their respective operations.
+func (service *Service) routeBasicClient(w http.ResponseWriter, r *http.Request) bool {
+	id, secret, _ := r.BasicAuth()
+	id, idErr := url.QueryUnescape(id)
+	secret, secretErr := url.QueryUnescape(secret)
+	if idErr != nil || secretErr != nil || len(r.Header.Values("Authorization")) != 1 ||
+		r.PostForm.Has("client_id") && r.PostForm.Get("client_id") != id {
+		op.RequestError(w, r, oidc.ErrInvalidClient(), nil)
+		return true
+	}
+	client, err := service.store.ResolveOAuthClient(r.Context(), id)
+	if err != nil && !errors.Is(err, identity.ErrNotFound) {
+		op.RequestError(w, r, oidc.ErrServerError(), nil)
+		return true
+	}
+	exchange := r.URL.Path == "/oauth/token" && r.PostForm.Get("grant_type") == string(oidc.GrantTypeTokenExchange)
+	switch {
+	case client.Kind == identity.ApplicationClient && !exchange:
+		return false
+	case client.Kind == identity.DelegationClient && exchange:
+		service.exchangeDelegation(w, r, client.DelegationID(), secret)
+	case client.Kind == identity.VerifierClient && r.URL.Path == "/oauth/introspect" && !r.PostForm.Has("client_id"):
+		service.introspectAPI(w, r, client, secret)
+	default:
+		op.RequestError(w, r, oidc.ErrInvalidClient(), nil)
+	}
+	return true
+}
+
 func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(authevent.RequestContext(r.Context()))
 	w.Header().Set("Cache-Control", "no-store")
@@ -205,13 +236,9 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			op.RequestError(w, r, oidc.ErrInvalidRequest().WithDescription("Use one registered client authentication method"), nil)
 			return
 		}
-	}
-	if r.URL.Path == "/oauth/introspect" && service.introspectAPI(w, r) {
-		return
-	}
-	if r.URL.Path == "/oauth/token" && r.PostForm.Get("grant_type") == string(oidc.GrantTypeTokenExchange) {
-		service.exchangeDelegation(w, r)
-		return
+		if publicClientID == "" && service.routeBasicClient(w, r) {
+			return
+		}
 	}
 	if r.URL.Path == "/oauth/revoke" {
 		if r.Form.Get("token") == "" {

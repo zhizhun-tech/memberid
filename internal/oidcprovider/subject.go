@@ -35,7 +35,7 @@ func validHint(hint *oidc.IDTokenClaims, clientID string) bool {
 
 // Token snapshots can narrow scopes or audiences. Their identity references
 // must agree with the parent grant, including the absence of a Member.
-const tokenGrantColumns = `t.id,t.data,g.id,g.client_id,g.session_id,g.member_id,g.organization_id,g.authentication_factor_id,g.binding_id`
+const tokenGrantColumns = `t.id,t.data,g.id,g.client_id,g.session_id,g.member_id,g.organization_id,g.authentication_factor_id,g.binding_id,g.delegation_id`
 
 const accessTokenGrant = `SELECT ` + tokenGrantColumns + `
  FROM oidc_access_tokens t JOIN oidc_grants g ON g.id=t.grant_id
@@ -53,15 +53,24 @@ func scanTokenGrant(row pgx.Row, token *grant) (string, error) {
 	var id string
 	var data []byte
 	var parent grant
+	var delegationID string
 	if err := row.Scan(&id, &data, &parent.ID, identity.ScanKey[identity.OIDCApplication](&parent.ClientID),
 		&parent.SessionID, identity.ScanOptionalKey[identity.Member](&parent.MemberID),
 		identity.ScanOptionalKey[identity.Organization](&parent.OrganizationID), identity.ScanKey[identity.Factor](&parent.FactorID),
-		identity.ScanOptionalKey[identity.Binding](&parent.BindingID)); err != nil {
+		identity.ScanOptionalKey[identity.Binding](&parent.BindingID),
+		identity.ScanOptionalKey[identity.APIDelegation](&delegationID)); err != nil {
 		return "", err
 	}
 	if json.Unmarshal(data, token) != nil || token.ID != parent.ID || token.ClientID != parent.ClientID ||
 		token.SessionID != parent.SessionID || token.MemberID != parent.MemberID || token.OrganizationID != parent.OrganizationID ||
 		token.FactorID != parent.FactorID || parent.BindingID != "" && token.BindingID != parent.BindingID {
+		return "", oidc.ErrInvalidGrant()
+	}
+	if token.Delegation == nil {
+		if token.Delegated || delegationID != "" {
+			return "", oidc.ErrInvalidGrant()
+		}
+	} else if delegationID == "" || token.Delegation.ID != delegationID {
 		return "", oidc.ErrInvalidGrant()
 	}
 	return id, nil

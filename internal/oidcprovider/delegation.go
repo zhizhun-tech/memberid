@@ -3,7 +3,6 @@ package oidcprovider
 import (
 	"context"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -27,6 +26,7 @@ func (g *grant) checkDelegation(ctx context.Context, db databaseReader, org stri
 		return err
 	}
 	if d.ClientID != g.ClientID || d.OrganizationID != org || d.Revision != g.Delegation.Revision ||
+		d.SourceID != g.Delegation.SourceID || d.TargetID != g.Delegation.TargetID || d.ClientID != g.Delegation.ClientID ||
 		g.APIAccess[d.SourceID].URI != d.Source.ResourceURI {
 		return identity.ErrIneligible
 	}
@@ -35,8 +35,8 @@ func (g *grant) checkDelegation(ctx context.Context, db databaseReader, org stri
 
 // The actor is authenticated by its own confidential client credentials.
 // The subject token, actor, recipient and permission are never interchangeable.
-func (service *Service) exchangeDelegation(w http.ResponseWriter, r *http.Request) {
-	response, err := service.exchangeAPI(r)
+func (service *Service) exchangeDelegation(w http.ResponseWriter, r *http.Request, policy, secret string) {
+	response, err := service.exchangeAPI(r, policy, secret)
 	if err != nil {
 		op.RequestError(w, r, err, nil)
 		return
@@ -49,15 +49,8 @@ type delegationResponse struct {
 	IssuedTokenType oidc.TokenType `json:"issued_token_type"`
 }
 
-func (service *Service) exchangeAPI(r *http.Request) (*delegationResponse, error) {
+func (service *Service) exchangeAPI(r *http.Request, policy, secret string) (*delegationResponse, error) {
 	ctx := r.Context()
-	id, secret, _ := r.BasicAuth()
-	id, idErr := url.QueryUnescape(id)
-	secret, keyErr := url.QueryUnescape(secret)
-	policy, ok := strings.CutPrefix(id, identity.DelegationClientPrefix)
-	if !ok || idErr != nil || keyErr != nil || len(r.Header.Values("Authorization")) != 1 {
-		return nil, oidc.ErrInvalidClient()
-	}
 	d, err := identity.ActiveDelegation(ctx, service.store.Database(), policy)
 	if err != nil || !d.Authenticate(config.SecretHash(secret)) {
 		return nil, oidc.ErrInvalidClient()

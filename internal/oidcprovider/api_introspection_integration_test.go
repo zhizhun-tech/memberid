@@ -32,7 +32,7 @@ func TestAPIVerifierIntrospection(t *testing.T) {
 		path := "/api/organizations/" + org + "/api-resources/" + resource.ID + "/verifiers"
 		out := a.manage("POST", path, fmt.Sprintf(`{"operation":%q,"organizationId":%q,"expectedResourceRevision":1,"expectedRevision":%d}`, operation, consumer, revision), status)
 		if status != 200 || operation == "revoke" {
-			if out["secret"] != nil {
+			if out["secret"] != nil || out["verifierId"] != nil || out["current"] == true {
 				t.Fatal("unexpected credential")
 			}
 			return ""
@@ -41,10 +41,12 @@ func TestAPIVerifierIntrospection(t *testing.T) {
 		if out["revision"] != float64(revision+1) || out["organizationId"] != consumer || out["current"] != true || secret == "" {
 			t.Fatal("incorrect verifier")
 		}
-		if strings.Contains(fmt.Sprint(a.manage("GET", path, "", 200)), secret) {
-			t.Fatal("credential was returned twice")
+		identifier := out["verifierId"].(string)
+		list := fmt.Sprint(a.manage("GET", path, "", 200))
+		if !strings.HasPrefix(identifier, "_verify.") || !strings.Contains(list, identifier) || strings.Contains(list, secret) {
+			t.Fatal("verifier list lost its public ID or disclosed a secret")
 		}
-		return basicCredential(out["verifierId"].(string), secret)
+		return basicCredential(identifier, secret)
 	}
 	first := change(r, org, "issue", 0, 200)
 	change(r, org, "issue", 0, 409)
@@ -78,6 +80,8 @@ func TestAPIVerifierIntrospection(t *testing.T) {
 	raw := grant["access_token"].(string)
 	client := basicCredential(exampleClientID, a.secret)
 	inspect(client, raw, 200, true)
+	mixed := a.call(browserClient(), "POST", "/oauth/introspect", url.Values{"token": {raw}, "client_id": {secondClientID}}, map[string]string{"Authorization": client})
+	a.status(mixed, 401)
 	info := inspect(first, raw, 200, true)
 	if len(info) != 8 || info["sub"] != a.member.ID || info["client_id"] != exampleClientID || info["org_id"] != org || info["scope"] != r.ScopeToken("read") || !slices.Equal(info["aud"].([]any), []any{r.ResourceURI}) || info["exp"] == nil || info["iss"] != a.server.URL {
 		t.Fatal("wrong verifier metadata")

@@ -3,7 +3,6 @@ package oidcprovider
 import (
 	"context"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -14,32 +13,21 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/op"
 )
 
-// Leave ordinary confidential clients on the provider's existing path.
-func (service *Service) introspectAPI(w http.ResponseWriter, r *http.Request) bool {
-	id, secret, _ := r.BasicAuth()
-	id, err := url.QueryUnescape(id)
-	if err != nil || !strings.HasPrefix(id, identity.VerifierPrefix) {
-		return false
-	}
-	secret, err = url.QueryUnescape(secret)
-	if err != nil || len(r.Header.Values("Authorization")) != 1 || r.PostForm.Has("client_id") {
-		op.RequestError(w, r, oidc.ErrInvalidClient(), nil)
-		return true
-	}
-	resource, org, err := service.store.AuthenticateAPIVerifier(r.Context(), id, config.SecretHash(secret))
+func (service *Service) introspectAPI(w http.ResponseWriter, r *http.Request, client identity.OAuthClient, secret string) {
+	resource, org, err := service.store.AuthenticateAPIVerifier(r.Context(), client, config.SecretHash(secret))
 	if err != nil {
 		op.RequestError(w, r, oidc.ErrInvalidClient(), nil)
-		return true
+		return
 	}
 	raw := r.PostForm.Get("token")
 	if raw == "" {
 		op.RequestError(w, r, oidc.ErrInvalidRequest().WithDescription("token is required"), nil)
-		return true
+		return
 	}
 	c, err := service.activeAPIClaims(r.Context(), raw, resource, org)
 	if err != nil {
 		oidchttp.MarshalJSON(w, map[string]bool{"active": false})
-		return true
+		return
 	}
 	info := map[string]any{
 		"active": true, "iss": c.Issuer, "sub": c.Subject, "org_id": org, "client_id": c.ClientID,
@@ -50,7 +38,6 @@ func (service *Service) introspectAPI(w http.ResponseWriter, r *http.Request) bo
 		info["original_client_id"] = c.OriginalClientID
 	}
 	oidchttp.MarshalJSON(w, info)
-	return true
 }
 
 func (service *Service) activeAPIClaims(ctx context.Context, raw string, resource identity.APIResource, org string) (*apiAccessClaims, error) {

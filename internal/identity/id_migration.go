@@ -39,16 +39,20 @@ type ConsoleReference struct {
 	Origin   string
 }
 
-// Verifiers reserve their own namespace without becoming resource mappings.
-// Normalize even malformed client aliases for conflict detection, but send
-// only UUIDs and validation results to the planner.
+// Verifier IDs occupy the shared namespace without becoming resource mappings.
+// Project native slots into the schema 52 inventory format. Check aliases on
+// legacy sources, but send only UUIDs and validation results to the planner.
 const resourceInventory = `
-WITH verifier_candidates AS (
+WITH verifier_slots AS (
+    SELECT CASE WHEN pg_typeof(verifier_id)='uuid'::regtype THEN $2||verifier_id::text
+        ELSE verifier_id::text END AS verifier_id
+    FROM oauth_api_verifiers WHERE $1 AND verifier_id IS NOT NULL
+), verifier_candidates AS (
     SELECT verifier_id, CASE
         WHEN starts_with(verifier_id,$2) THEN substr(verifier_id,length($2)+1)
         WHEN starts_with(verifier_id,$3) THEN substr(verifier_id,length($3)+1)
         ELSE verifier_id END AS candidate
-    FROM oauth_api_verifiers WHERE $1 AND verifier_id IS NOT NULL
+    FROM verifier_slots
 ), verifiers AS (
     SELECT verifier_id, CASE WHEN pg_input_is_valid(candidate,'uuid') THEN candidate::uuid
         ELSE resource_uuid(candidate,'app') END AS id

@@ -5,13 +5,23 @@ CREATE TABLE resource_ids (
     kind text NOT NULL CHECK (kind IN (
         'organization','member','authenticationFactor','applicationIdentity',
         'oidcApplication','samlServiceProvider','reservedApplication',
-        'apiResource','provider','binding','apiDelegation')),
+        'apiResource','provider','binding','apiDelegation','apiVerifier')),
     retired boolean NOT NULL DEFAULT false,
     UNIQUE (id,kind),
     CHECK (kind <> 'reservedApplication' OR retired),
     -- Older bindings can contain caller-assigned UUIDs of any version.
-    CHECK (kind = 'binding' OR uuid_extract_version(id) IS NOT DISTINCT FROM 7)
+    CHECK (kind = 'binding' OR uuid_extract_version(id) IS NOT DISTINCT FROM
+        CASE WHEN kind='apiVerifier' THEN 4 ELSE 7 END)
 );
+
+-- Schema 52 stored the verifier's public spelling. Reject aliases before
+-- converting it so the upgrade never changes a presented credential ID.
+ALTER TABLE oauth_api_verifiers ADD CONSTRAINT canonical_verifier_id
+    CHECK (verifier_id ~ '^_verify\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$');
+ALTER TABLE oauth_api_verifiers DROP CONSTRAINT canonical_verifier_id;
+ALTER TABLE oauth_api_verifiers
+    ALTER COLUMN verifier_id TYPE uuid USING split_part(verifier_id,'.',2)::uuid,
+    ADD COLUMN verifier_kind text NOT NULL DEFAULT 'apiVerifier' CHECK (verifier_kind='apiVerifier');
 
 -- UNION ALL is deliberate. Never pick a winner for a cross-kind collision.
 INSERT INTO resource_ids(id,kind,retired)
@@ -25,6 +35,7 @@ INSERT INTO resource_ids(id,kind,retired)
     UNION ALL SELECT id,'provider',deleted_at IS NOT NULL FROM authentication_providers
     UNION ALL SELECT id,'binding',status='revoked' FROM member_auth_factor_bindings
     UNION ALL SELECT id,'apiDelegation',withdrawn FROM oauth_api_delegations
+    UNION ALL SELECT verifier_id,'apiVerifier',false FROM oauth_api_verifiers WHERE verifier_id IS NOT NULL
     UNION ALL SELECT id,'reservedApplication',true FROM application_ids a
         WHERE NOT EXISTS (SELECT FROM oidc_clients WHERE client_id=a.id)
           AND NOT EXISTS (SELECT FROM saml_service_providers WHERE id=a.id)
@@ -71,6 +82,33 @@ END;
 $$;
 CREATE TRIGGER protect_resource_id BEFORE DELETE OR UPDATE ON resource_ids
     FOR EACH ROW EXECUTE FUNCTION protect_resource_id();
+
+-- A verifier slot survives rotation and revocation. Only the ID of each
+-- credential generation is reserved, never its secret or access policy.
+ALTER TABLE oauth_api_verifiers ADD FOREIGN KEY (verifier_id,verifier_kind)
+    REFERENCES resource_ids(id,kind) DEFERRABLE INITIALLY DEFERRED;
+
+CREATE FUNCTION register_verifier_id() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='UPDATE' AND OLD.verifier_id IS NOT DISTINCT FROM NEW.verifier_id THEN
+        IF NEW.verifier_id IS NOT NULL AND
+           (OLD.resource_id,OLD.organization_id,OLD.secret_sha256) IS DISTINCT FROM
+           (NEW.resource_id,NEW.organization_id,NEW.secret_sha256) THEN
+            RAISE EXCEPTION 'Verifier rotation requires a fresh ID' USING ERRCODE='23514';
+        END IF;
+        RETURN NULL;
+    END IF;
+    IF TG_OP<>'INSERT' AND OLD.verifier_id IS NOT NULL THEN
+        UPDATE resource_ids SET retired=true WHERE id=OLD.verifier_id AND NOT retired;
+    END IF;
+    IF TG_OP<>'DELETE' AND NEW.verifier_id IS NOT NULL THEN
+        INSERT INTO resource_ids(id,kind) VALUES(NEW.verifier_id,NEW.verifier_kind);
+    END IF;
+    RETURN NULL;
+END;
+$$;
+CREATE TRIGGER register_verifier_id AFTER INSERT OR UPDATE OR DELETE ON oauth_api_verifiers
+    FOR EACH ROW EXECUTE FUNCTION register_verifier_id();
 
 -- AFTER INSERT sees only successful inserts. Upserts and DO NOTHING must not
 -- reserve the discarded candidate. Retirement never frees a key for reuse.

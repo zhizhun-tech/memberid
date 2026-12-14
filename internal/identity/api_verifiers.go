@@ -5,10 +5,8 @@ import (
 	"crypto/subtle"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
-
-// A leading underscore cannot occur at the start of an OIDC client ID.
-const VerifierPrefix = "_verify."
 
 type APIVerifier struct {
 	OrganizationID string `json:"organizationId"`
@@ -40,14 +38,16 @@ func (service *ManagementService) APIVerifiers(ctx context.Context, principal Pr
 	if err := service.store.authorizeManagementRead(ctx, principal, apiVerifiers.require(actionList, owner, id)); err != nil {
 		return nil, err
 	}
-	rows, err := service.store.pool.Query(ctx, `SELECT v.organization_id,coalesce(v.verifier_id,''),v.revision,`+currentVerifier+verifierFrom+`
+	rows, err := service.store.pool.Query(ctx, `SELECT v.organization_id,v.verifier_id,v.revision,`+currentVerifier+verifierFrom+`
  WHERE r.owner_organization_id=$1 AND r.id=$2 ORDER BY v.organization_id`, keyOf[Organization](owner), keyOf[APIResource](id))
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (APIVerifier, error) {
 		var v APIVerifier
-		err := row.Scan(ScanKey[Organization](&v.OrganizationID), &v.VerifierID, &v.Revision, &v.Current)
+		client := OAuthClient{Kind: VerifierClient}
+		err := row.Scan(ScanKey[Organization](&v.OrganizationID), &client.id, &v.Revision, &v.Current)
+		v.VerifierID = client.publicID()
 		return v, err
 	})
 }
@@ -82,16 +82,24 @@ func (service *ManagementService) SetAPIVerifier(ctx context.Context, principal 
 		if revision != in.ExpectedResourceRevision || previous != in.ExpectedRevision || issue && !enabled || !issue && !issued {
 			return ErrConflict
 		}
+		client := OAuthClient{Kind: VerifierClient}
+		if issue {
+			value, err := newUUIDv4()
+			if err != nil {
+				return err
+			}
+			client.id = pgtype.UUID{Bytes: value, Valid: true}
+		}
 		// Keep the revision after revocation so stale writes cannot replace a later key.
-		err = tx.QueryRow(ctx, `INSERT INTO oauth_api_verifiers(resource_id,organization_id,verifier_id,secret_sha256,revision,resource_revision,owner_lifecycle,consumer_lifecycle)
-  VALUES($1,$2,CASE WHEN $3 THEN $4::text||gen_random_uuid() END,NULLIF($5,''),$6,$7,$8,$9)
+		_, err = tx.Exec(ctx, `INSERT INTO oauth_api_verifiers(resource_id,organization_id,verifier_id,secret_sha256,revision,resource_revision,owner_lifecycle,consumer_lifecycle)
+  VALUES($1,$2,$3,NULLIF($4,''),$5,$6,$7,$8)
   ON CONFLICT(resource_id,organization_id) DO UPDATE SET verifier_id=excluded.verifier_id,secret_sha256=excluded.secret_sha256,
-  revision=excluded.revision,resource_revision=excluded.resource_revision,owner_lifecycle=excluded.owner_lifecycle,consumer_lifecycle=excluded.consumer_lifecycle
-  RETURNING coalesce(verifier_id,''),revision`, keyOf[APIResource](id), keyOf[Organization](in.OrganizationID), issue, VerifierPrefix, hash, previous+1, revision, ownerLife, consumerLife).Scan(&out.VerifierID, &out.Revision)
+  revision=excluded.revision,resource_revision=excluded.resource_revision,owner_lifecycle=excluded.owner_lifecycle,consumer_lifecycle=excluded.consumer_lifecycle`,
+			keyOf[APIResource](id), keyOf[Organization](in.OrganizationID), client.id, hash, previous+1, revision, ownerLife, consumerLife)
 		if err != nil {
 			return err
 		}
-		out.OrganizationID, out.Current = in.OrganizationID, issue
+		out = APIVerifier{OrganizationID: in.OrganizationID, VerifierID: client.publicID(), Revision: previous + 1, Current: issue}
 		return managementEvent(ctx, tx, principal, owner, "", "oauth.resource.verifier."+in.Operation, map[string]any{
 			"displayName": name, "resourceId": id, "consumerId": out.OrganizationID, "revision": out.Revision,
 		}, nil)
@@ -104,12 +112,15 @@ func (service *ManagementService) SetAPIVerifier(ctx context.Context, principal 
 
 // AuthenticateAPIVerifier returns only the registered target. The presented
 // access token must still have a live grant for this exact organization.
-func (store *Store) AuthenticateAPIVerifier(ctx context.Context, verifierID, hash string) (APIResource, string, error) {
+func (store *Store) AuthenticateAPIVerifier(ctx context.Context, client OAuthClient, hash string) (APIResource, string, error) {
+	if client.Kind != VerifierClient || !client.id.Valid {
+		return APIResource{}, "", ErrNotFound
+	}
 	var r APIResource
 	var org string
 	var expected string
 	err := store.pool.QueryRow(ctx, `SELECT r.id,r.resource_uri,r.scopes,r.enabled,v.organization_id,v.secret_sha256`+verifierFrom+`
- WHERE v.verifier_id=$1 AND `+currentVerifier, verifierID).Scan(ScanKey[APIResource](&r.ID), &r.ResourceURI, &r.Scopes, &r.Enabled, ScanKey[Organization](&org), &expected)
+ WHERE v.verifier_id=$1 AND `+currentVerifier, client.id).Scan(ScanKey[APIResource](&r.ID), &r.ResourceURI, &r.Scopes, &r.Enabled, ScanKey[Organization](&org), &expected)
 	if err == nil && subtle.ConstantTimeCompare([]byte(hash), []byte(expected)) != 1 {
 		return APIResource{}, "", ErrNotFound
 	}
