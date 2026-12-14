@@ -88,6 +88,8 @@ Roles can coincide. Review each role explicitly and save them in the order shown
 
 GET `/api/organizations/{organizationId}/api-access/{clientId}/{resourceId}` returns the client and API names, IDs, owners, exact `resourceUri`, descriptions in `available`, applicable `decisions` and an opaque `review` value. A consumer sees the selected permissions. The client owner sees the offer. Neither receives a list of consumers or another consumer's choices. There is no cross-organization search. A disabled registration or a pair with no applicable role returns 404. Review the [data shared with the client and API](oidc.md#registered-api-identifiers) before approval.
 
+Treat `review` as opaque. When a service update changes the review format, reload the decision before saving. An outdated `expectedReview` returns 409. New approvals and delegation proposals bind to canonical resource UUIDs and the relevant revisions. A change in how an ID is displayed does not require a new approval. Existing untagged digests are checked against their original encoding without changing approval revisions. Missing or mismatched digests confer no access.
+
 PUT the same path with the latest review and one or more complete decisions. For example, an enrolled client owner can select and approve a permission after the API owner offers it.
 
 ```json

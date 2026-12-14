@@ -77,3 +77,24 @@ func TestAPIResourceScopeNames(t *testing.T) {
 		}
 	}
 }
+
+// Fixed SHA-256 vectors keep the persisted formats independent of public ID formatting.
+func TestAPIReviewVersions(t *testing.T) {
+	var p apiPolicy
+	if err := p.apiID.ScanUUID(ParseRuntimeUUID("0195b410-7c00-7a12-8b34-123456789abc")); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.applicationID.ScanUUID(ParseRuntimeUUID("0195b410-7c00-7a12-8b34-123456789def")); err != nil {
+		t.Fatal(err)
+	}
+	p.resourceRevision, p.resourceLifecycle, p.clientRevision, p.clientLifecycle = 1, 2, 3, 4
+	const current = "v2:2cdd4317e884e41faa30a7a9eeb2ffd29b2c36e63bcdb5e315949a6ec4806eec"
+	if p.resourceKey() != current {
+		t.Fatal("UUID review encoding changed")
+	}
+	p.resource.Reviewed = "bd5711c3eadb37393d962fa4fc1b042c0eb621ce575f022d24e72e78628821f5"
+	p.recognizeV1Decisions()
+	if p.resource.Reviewed != current {
+		t.Fatal("original review encoding changed")
+	}
+}
