@@ -172,16 +172,27 @@ func TestSAMLManagementConcurrencyPaginationAndAuditRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	uses, err := service.SAMLApplicationUses(t.Context(), principal, org.ID, "")
-	if err != nil || len(uses) != 2 || uses[0].DisplayName != second.DisplayName || uses[1].DisplayName != sp.ID {
+	if err != nil || len(uses) != 2 {
+		t.Fatal(uses, err)
+	}
+	names := map[string]string{uses[0].ApplicationID: uses[0].DisplayName, uses[1].ApplicationID: uses[1].DisplayName}
+	if names[sp.ID] != sp.ID || names[second.ID] != second.DisplayName || uses[0].DisplayName > uses[1].DisplayName {
 		t.Fatal("expected the application name and the unnamed provider's ID", uses, err)
 	}
+	if _, err := service.SAMLServiceProviders(t.Context(), principal, org.ID, admin.ID, 1); !errors.Is(err, ErrInvalid) {
+		t.Fatal("accepted a Member as a SAML cursor", err)
+	}
 	page, err := service.SAMLServiceProviders(t.Context(), principal, org.ID, "", 1)
-	if err != nil || len(page.Items) != 1 || page.NextAfter != min(sp.ID, second.ID) {
+	if err != nil || len(page.Items) != 1 || page.NextAfter != page.Items[0].ID {
 		t.Fatal(page, err)
 	}
+	firstID := page.Items[0].ID
 	page, err = service.SAMLServiceProviders(t.Context(), principal, org.ID, page.NextAfter, 1)
-	if err != nil || len(page.Items) != 1 || page.Items[0].ID != max(sp.ID, second.ID) || page.NextAfter != "" {
+	if err != nil || len(page.Items) != 1 || page.NextAfter != "" {
 		t.Fatal(page, err)
+	}
+	if id := page.Items[0].ID; id == firstID || names[firstID] == "" || names[id] == "" {
+		t.Fatal("SAML cursor repeated or skipped a registration", firstID, id)
 	}
 	if _, err := store.pool.Exec(t.Context(), "ALTER TABLE management_events ADD CONSTRAINT fail_saml_audit CHECK(action<>'saml.serviceProvider.configure') NOT VALID"); err != nil {
 		t.Fatal(err)

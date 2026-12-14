@@ -12,12 +12,26 @@ type Page[T any] struct {
 	NextAfter string `json:"nextAfter,omitempty"`
 }
 
+// Directory cursors are exclusive UUID boundaries in the requested resource
+// kind. They need not identify a current row and carry no creation time.
+func directoryCursor[T resource](after string, limit int) (*resourceKey[T], bool) {
+	key := OptionalKey[T](after)
+	return key, limit >= 1 && limit <= 100 && (key == nil || key.Valid())
+}
+
 func (store *Store) Organizations(ctx context.Context, after string, limit int) (Page[Organization], error) {
+	return store.organizationPage(ctx, nil, after, limit)
+}
+
+func (store *Store) organizationPage(ctx context.Context, scope *OrganizationID, after string, limit int) (Page[Organization], error) {
 	page := Page[Organization]{Items: []Organization{}}
-	if limit < 1 || limit > 100 || after != "" && !ValidID(after, OrganizationKind) {
+	cursor, ok := directoryCursor[Organization](after, limit)
+	if !ok {
 		return page, ErrInvalid
 	}
-	rows, err := store.pool.Query(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id>COALESCE($1,'00000000-0000-0000-0000-000000000000'::uuid) ORDER BY id LIMIT $2", OptionalKey[Organization](after), limit+1)
+	rows, err := store.pool.Query(ctx, "SELECT "+organizationColumns+` FROM organizations
+ WHERE ($1::uuid IS NULL OR id=$1) AND id>COALESCE($2,'00000000-0000-0000-0000-000000000000'::uuid)
+ ORDER BY id LIMIT $3`, scope, cursor, limit+1)
 	if err != nil {
 		return page, err
 	}
@@ -79,7 +93,8 @@ const memberIDMatch = `CASE WHEN $7::uuid IS NOT NULL THEN m.id=$7
 
 func (store *Store) memberDirectory(ctx context.Context, organizationID, after string, limit int, filter MemberDirectoryFilter) (Page[MemberDirectoryEntry], error) {
 	page := Page[MemberDirectoryEntry]{Items: []MemberDirectoryEntry{}}
-	if limit < 1 || limit > 100 || after != "" && !ValidID(after, MemberKind) {
+	cursor, ok := directoryCursor[Member](after, limit)
+	if !ok {
 		return page, ErrInvalid
 	}
 	filter.Query = strings.TrimSpace(filter.Query)
@@ -106,7 +121,7 @@ func (store *Store) memberDirectory(ctx context.Context, organizationID, after s
  AND ($4='' OR strpos(lower(m.display_name),lower($4))>0 OR `+memberIDMatch+`)
  AND ($5='' OR (m.manual_block OR m.external_departure OR `+feishuDeparture+`)=($5='blocked'))
  AND ($6='' OR (a.member_id IS NOT NULL)=($6='yes'))
- ORDER BY m.id LIMIT $3`, OptionalKey[Organization](organizationID), OptionalKey[Member](after), limit+1, filter.Query, filter.Status, filter.Administrator, exactID)
+ ORDER BY m.id LIMIT $3`, OptionalKey[Organization](organizationID), cursor, limit+1, filter.Query, filter.Status, filter.Administrator, exactID)
 	if err != nil {
 		return page, err
 	}

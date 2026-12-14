@@ -363,18 +363,20 @@ func TestConsoleMemberSearchAcrossPagesAndWithinOrganization(t *testing.T) {
 	consoleLogin(t, f, server, f.member.ID)
 	base := "/api/organizations/" + f.member.OrganizationID + "/members"
 
-	// Choose the search target from the second page so its position is deterministic.
-	for range 50 {
+	// The administrator may sort on either page. Only edit non-administrators.
+	for range 51 {
 		if _, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, "Other member"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	initial := consoleJSON(t, f, server, "GET", base, "", "", 200)
+	directory := base + "?administrator=no"
+	initial := consoleJSON(t, f, server, "GET", directory, "", "", 200)
 	next, ok := initial["nextAfter"].(string)
 	if !ok || next == "" || len(initial["items"].([]any)) != 50 {
-		t.Fatalf("unfiltered directory did not preserve its first page: %+v", initial)
+		t.Fatalf("unexpected first page of non-administrators: %+v", initial)
 	}
-	page := consoleJSON(t, f, server, "GET", base+"?after="+url.QueryEscape(next), "", "", 200)
+	firstID := initial["items"].([]any)[0].(map[string]any)["id"].(string)
+	page := consoleJSON(t, f, server, "GET", directory+"&after="+url.QueryEscape(next), "", "", 200)
 	members := page["items"].([]any)
 	if len(members) != 1 {
 		t.Fatalf("expected one member on the second page, got %d", len(members))
@@ -412,11 +414,12 @@ func TestConsoleMemberSearchAcrossPagesAndWithinOrganization(t *testing.T) {
 	assertMembers(url.Values{"q": {f.otherMember.ID}})
 	// Matching a full ID must not suppress a separate display-name match.
 	alias := "Reference " + targetID
-	if _, err := f.store.UpdateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, identity.MemberChange{DisplayName: &alias}); err != nil {
+	if _, err := f.store.UpdateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, firstID, identity.MemberChange{DisplayName: &alias}); err != nil {
 		t.Fatal(err)
 	}
-	assertMembers(url.Values{"q": {strings.ToUpper(targetID)}}, f.member.ID, targetID)
-	assertMembers(url.Values{"q": {targetID}, "after": {f.member.ID}}, targetID)
+	assertMembers(url.Values{"q": {strings.ToUpper(targetID)}}, firstID, targetID)
+	assertMembers(url.Values{"q": {targetID}, "after": {firstID}}, targetID)
+	consoleJSON(t, f, server, "GET", base+"?after="+f.member.OrganizationID, "", "", 400)
 	consoleJSON(t, f, server, "GET", base+"?status=disabled", "", "", 400)
 	consoleJSON(t, f, server, "GET", "/api/organizations/"+f.otherMember.OrganizationID+"/members?q=example", "", "", 403)
 }

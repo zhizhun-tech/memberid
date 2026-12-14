@@ -20,11 +20,21 @@ func TestManagementReadServicesEnforceScope(t *testing.T) {
 	actor.OrganizationID, actor.Platform = otherOrg.ID, true
 	principal := actor.Principal()
 	platformPrincipal := administratorActor(t, s, platform, platformFactor).Principal()
-	navigation, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Organizations(t.Context(), principal, "", 50)
+	service := NewManagementService(s, nil, nil, 90*24*time.Hour)
+	navigation, err := service.Organizations(t.Context(), principal, "", 50)
 	if err != nil || len(navigation.Items) != 1 || navigation.Items[0].ID != org.ID {
 		t.Fatal(navigation, err)
 	}
-	all, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Organizations(t.Context(), platformPrincipal, "", 50)
+	last, err := service.Organizations(t.Context(), principal, org.ID, 1)
+	if err != nil || len(last.Items) != 0 || last.NextAfter != "" {
+		t.Fatal("local navigation repeated an organization past its cursor", last, err)
+	}
+	for _, p := range []Principal{principal, platformPrincipal} {
+		if _, err := service.Organizations(t.Context(), p, target.ID, 1); !errors.Is(err, ErrInvalid) {
+			t.Fatal("accepted a Member as an organization cursor", err)
+		}
+	}
+	all, err := service.Organizations(t.Context(), platformPrincipal, "", 50)
 	if err != nil || len(all.Items) != 3 {
 		t.Fatal(all, err)
 	}

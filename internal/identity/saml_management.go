@@ -55,13 +55,14 @@ func (store *Store) OrganizationSAMLServiceProvider(ctx context.Context, organiz
 
 func (store *Store) OrganizationSAMLServiceProviders(ctx context.Context, organizationID, after string, limit int) (Page[SAMLServiceProvider], error) {
 	page := Page[SAMLServiceProvider]{Items: []SAMLServiceProvider{}}
-	if !ValidID(organizationID, OrganizationKind) || after != "" && !validSAMLServiceProviderID(after) || limit < 1 || limit > 100 {
+	cursor, ok := directoryCursor[SAMLServiceProvider](after, limit)
+	if !ValidID(organizationID, OrganizationKind) || !ok {
 		return page, ErrInvalid
 	}
 	if _, err := store.Organization(ctx, ParseKey[Organization](organizationID)); err != nil {
 		return page, err
 	}
-	rows, err := store.pool.Query(ctx, selectManagedSAMLProvider+" WHERE organization_id=$1 AND id>COALESCE($2,'00000000-0000-0000-0000-000000000000'::uuid) ORDER BY id LIMIT $3", ParseKey[Organization](organizationID), OptionalKey[SAMLServiceProvider](after), limit+1)
+	rows, err := store.pool.Query(ctx, selectManagedSAMLProvider+" WHERE organization_id=$1 AND id>COALESCE($2,'00000000-0000-0000-0000-000000000000'::uuid) ORDER BY id LIMIT $3", ParseKey[Organization](organizationID), cursor, limit+1)
 	if err != nil {
 		return page, err
 	}

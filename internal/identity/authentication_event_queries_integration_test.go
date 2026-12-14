@@ -152,8 +152,9 @@ func TestAuthenticationEventFiltersAndTimestampPagination(t *testing.T) {
 	// JSON carries nanoseconds; PostgreSQL stores microseconds. Cursor timestamps
 	// must use the latter or ties can duplicate or skip records.
 	now := time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond).Add(123 * time.Nanosecond)
-	for _, id := range []string{"a", "b", "c", "d", "e"} {
-		insertQueryEvent(t, s, authevent.Event{EventID: id, Type: "authentication.verify", Outcome: "succeeded", OccurredAt: now, OrganizationID: org.ID, MemberID: member.ID, ClientID: "client", GrantID: "grant", Method: "sms", RequestID: "request", InteractionID: "interaction"})
+	// The lowest ID is newest. Three equal times cross a page boundary.
+	for id, offset := range map[string]time.Duration{"a": time.Millisecond, "b": 0, "c": 0, "d": 0, "e": -time.Millisecond} {
+		insertQueryEvent(t, s, authevent.Event{EventID: id, Type: "authentication.verify", Outcome: "succeeded", OccurredAt: now.Add(offset), OrganizationID: org.ID, MemberID: member.ID, ClientID: "client", GrantID: "grant", Method: "sms", RequestID: "request", InteractionID: "interaction"})
 	}
 	filter := AuthenticationEventFilter{Limit: 2, Type: "authentication.verify", Outcome: "succeeded", Method: "sms", MemberID: member.ID, ClientID: "client", GrantID: "grant", RequestID: "request", InteractionID: "interaction", From: now.Add(-time.Second).Format(time.RFC3339Nano), To: now.Add(time.Second).Format(time.RFC3339Nano)}
 	var got []string
@@ -170,7 +171,7 @@ func TestAuthenticationEventFiltersAndTimestampPagination(t *testing.T) {
 		}
 		filter.After = page.NextAfter
 	}
-	if !reflect.DeepEqual(got, []string{"e", "d", "c", "b", "a"}) {
+	if !reflect.DeepEqual(got, []string{"a", "d", "c", "b", "e"}) {
 		t.Fatal("unstable pagination", got)
 	}
 	filter.After = ""

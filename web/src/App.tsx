@@ -122,6 +122,7 @@ import {
   OIDCApplications,
   type OIDCApplicationDirectory,
 } from "@/OIDCApplications"
+import { saveApplicationRow } from "@/oidc-application-directory"
 import {
   passwordUsernameError,
   passwordUsernamePattern,
@@ -1243,11 +1244,10 @@ export default function App() {
                     const directory = current.oidcApplications
                     if (!directory || currentLocation() !== location)
                       return current
-                    const items = directory.items.filter(
-                      (item) => item.clientId !== application.clientId
+                    const items = saveApplicationRow(
+                      directory.items,
+                      application
                     )
-                    items.push(application)
-                    items.sort((a, b) => a.clientId.localeCompare(b.clientId))
                     return {
                       ...current,
                       oidcApplications: { ...directory, items },
