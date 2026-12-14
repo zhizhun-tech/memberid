@@ -26,9 +26,11 @@ type EnrollmentReceipt struct {
 
 const enrollmentColumns = "organization_id,member_id,binding_id::text,authentication_factor_id,created_at"
 
-func readEnrollment(row pgx.Row) (EnrollmentReceipt, error) {
+func readEnrollment(row pgx.Row, extra ...any) (EnrollmentReceipt, error) {
 	var receipt EnrollmentReceipt
-	err := row.Scan(ScanKey[Organization](&receipt.OrganizationID), ScanKey[Member](&receipt.MemberID), &receipt.BindingID, ScanKey[Factor](&receipt.FactorID), &receipt.CreatedAt)
+	dest := []any{ScanKey[Organization](&receipt.OrganizationID), ScanKey[Member](&receipt.MemberID),
+		&receipt.BindingID, ScanKey[Factor](&receipt.FactorID), &receipt.CreatedAt}
+	err := row.Scan(append(dest, extra...)...)
 	receipt.CreatedAt = receipt.CreatedAt.UTC()
 	return receipt, storageError(err)
 }
@@ -65,22 +67,17 @@ func (store *Store) enrollOrganization(ctx context.Context, principal Principal,
 		}
 		var accepted []byte
 		var version int16
-		err := tx.QueryRow(ctx, "SELECT request_hash,request_hash_version FROM organization_enrollments WHERE idempotency_key=$1", input.IdempotencyKey).Scan(&accepted, &version)
+		var sourceFactor FactorID
+		var sourceBinding string
+		row := tx.QueryRow(ctx, "SELECT "+enrollmentColumns+`,
+            request_hash,request_hash_version,authentication_factor_id,binding_id::text
+            FROM organization_enrollments WHERE idempotency_key=$1`, input.IdempotencyKey)
+		var err error
+		receipt, err = readEnrollment(row, &accepted, &version, &sourceFactor, &sourceBinding)
 		if err == nil {
-			receipt, err = readEnrollment(tx.QueryRow(ctx, "SELECT "+enrollmentColumns+" FROM organization_enrollments WHERE idempotency_key=$1", input.IdempotencyKey))
-			if err != nil {
-				return err
-			}
-			fingerprint, err := enrollmentHash(version, input.IdempotencyKey, input.Name, factorID, receipt.BindingID)
-			if err != nil {
-				return err
-			}
-			if !bytes.Equal(accepted, fingerprint[:]) {
-				return ErrConflict
-			}
-			return nil
+			return receipt.verifyEnrollment(input, accepted, version, sourceFactor, sourceBinding)
 		}
-		if !errors.Is(err, pgx.ErrNoRows) {
+		if !errors.Is(err, ErrNotFound) {
 			return err
 		}
 		fingerprint, err := enrollmentHash(currentRequestHash, input.IdempotencyKey, input.Name, factorID, "")
@@ -114,5 +111,21 @@ func (store *Store) enrollOrganization(ctx context.Context, principal Principal,
 		}
 		return managementEvent(ctx, tx, principal, org.ID, member.ID, "organization.enroll", map[string]bool{"enrolled": true}, nil)
 	})
-	return receipt, err
+	if err != nil {
+		return EnrollmentReceipt{}, err
+	}
+	return receipt, nil
+}
+
+// Compare the submitted target before substituting the historical factor
+// and binding for digest verification. The original name is only known on retry.
+func (receipt EnrollmentReceipt) verifyEnrollment(input OrganizationEnrollment, accepted []byte, version int16, sourceFactor FactorID, sourceBinding string) error {
+	if receipt.FactorID != input.FactorID {
+		return ErrConflict
+	}
+	fingerprint, err := enrollmentHash(version, input.IdempotencyKey, input.Name, sourceFactor, sourceBinding)
+	if err != nil || !bytes.Equal(accepted, fingerprint[:]) {
+		return ErrConflict
+	}
+	return nil
 }
