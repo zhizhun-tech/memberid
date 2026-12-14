@@ -1,0 +1,55 @@
+name: UUID cutover rehearsal
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/uuid-cutover.yml
+      - internal/interop/cutover_test.go
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: uuid-cutover-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gitlab:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    name: GitLab UUID cutover and recovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Select reviewed Node LTS
+        run: sh scripts/ci-node.sh
+      - name: Build the local candidate
+        run: |
+          sh scripts/package.sh "sha-$GITHUB_SHA" "$RUNNER_TEMP/candidate"
+          (cd "$RUNNER_TEMP/candidate" && sha256sum --check --quiet SHA256SUMS)
+      - name: Fetch the immutable 0.6.0 image
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image=$(sed -n 's/^const sourceRelease = "\(ghcr.io\/zhizhun-tech\/memberid@sha256:[a-f0-9]\{64\}\)"$/\1/p' internal/interop/cutover_test.go)
+          test -n "$image"
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "$image"
+      - name: Verify six callbacks and GitLab account continuity
+        env:
+          MEMBERID_INTEROP_PACKAGE: ${{ runner.temp }}/candidate
+          MEMBERID_INTEROP_CUTOVER: '1'
+          MEMBERID_TEST_SELECTION: '{"internal/interop":["TestGitLabCutover"]}'
+        run: |
+          set -o pipefail
+          go test -json -tags=interop -run '^TestGitLabCutover$' -count=1 -timeout=45m ./internal/interop |
+            python3 -uB scripts/run_selected_tests.py --verify
