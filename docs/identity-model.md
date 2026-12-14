@@ -55,6 +55,14 @@ Reserve each permanent UUID for one resource and kind across the installation. E
 
 During the one-time cutover, use a reviewed, installation-bound mapping keyed by kind and original identity. Retain valid UUIDv4 identities and assign replacements once for resources that need them, including legacy bindings. Preserve old reservations and original audit evidence. Coordinate changes to all references, configuration and relying parties while traffic is stopped. Migrate downstream `(iss, sub)` account links by the reviewed mapping alone. Never match by email, phone number or name. Retire outstanding authentication state and account for offline token validity before reopening. Reject old spellings on live interfaces after the switch. Historical decoding remains available for frozen upgrades, offline tools and evidence.
 
+### API approvals during reassignment
+
+The internal conversion runs against the original schema 52 rows and a [verified manifest](administration.md#uuid-reassignment-manifest) in one maintenance transaction. It is not yet connected to an upgrade command. The coordinated upgrade must allow the foreign key changes, run the conversion before replacing the parent IDs, then restore and validate the references before commit.
+
+Only [current decisions](management-api.md#api-access-decisions) get replacement review digests. The conversion checks the original digest format, owner lifecycles, registration revisions, enrollment activation and each permission subset from the API owner through the client owner to each consumer. It preserves decision revisions, withdrawals and the consumer's preauthorization choice. Each delegation also needs the original consumer revision, an approved source permission and a matching target review. Approving organizations map individually, including participants acting in more than one role. A pending proposal stays pending and withdrawal remains final.
+
+A stale or unverifiable review gets an empty digest that cannot authorize access. The protected result identifies the original resource, client, organization and authority for renewed approval, or the delegation requiring a new proposal. Withdrawals require no action. Ambiguous approvers, inconsistent credential state or missing assignments abort conversion. Keep the report with the protected manifest. This operation leaves historical management events and expiring grants untouched. The coordinated cutover must retire outstanding protocol state separately.
+
 ## Factors and explicit relationships
 
 A password username is unique within its organization. A phone factor identifies a normalized E.164 number across the installation. A DingTalk or Feishu subject is unique within its provider. Each provider has its own UUIDv7 and belongs to one organization. Deleting its configuration removes its credentials and retains the provider ID for revoked bindings. Recording verified factor evidence does not create a Member or a binding.
