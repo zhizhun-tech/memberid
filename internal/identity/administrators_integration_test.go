@@ -339,6 +339,12 @@ func administratorActor(t *testing.T, s *Store, member Member, factor Factor) Ma
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The synthetic grant has no live client in the management fixture.
+	if currentFormat == canonical {
+		if _, err := s.pool.Exec(t.Context(), "INSERT INTO resource_ids(id,kind,retired) VALUES($1,'oidcApplication',true)", client); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err = s.pool.QueryRow(t.Context(), "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES(gen_random_uuid(),$3,$1,$2,clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours') RETURNING id", sessionID, data, client).Scan(&grantID); err != nil {
 		t.Fatal(err)
 	}

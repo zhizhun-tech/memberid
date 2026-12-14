@@ -22,6 +22,9 @@ func TestGrantDisplayNameFallbacks(t *testing.T) {
 	consoleLogin(t, f, server, f.member.ID)
 	path := "/api/organizations/" + f.member.OrganizationID + "/members/" + f.member.ID + "/grants"
 	const removed = "019535d9-3df7-49fb-b466-fa907fa17f94"
+	if _, err := f.store.Database().Exec(t.Context(), "INSERT INTO resource_ids(id,kind,retired) VALUES($1,'oidcApplication',true)", removed); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct{ id, saved, want string }{
 		{exampleClientID, "Previous name", exampleClientID},
 		{removed, "Saved name", "Saved name"},

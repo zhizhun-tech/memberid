@@ -58,7 +58,10 @@ func newFixture(t *testing.T) *fixture {
 	if err = store.Database().QueryRow(ctx, "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES(gen_random_uuid(),$1,jsonb_build_object('factor',jsonb_build_object('id',$2::text)),now()+interval '1 hour',now()+interval '2 hours') RETURNING id", member.ID, factor.ID).Scan(&sessionID); err != nil {
 		t.Fatal(err)
 	}
-	if err = store.Database().QueryRow(ctx, "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES(gen_random_uuid(),gen_random_uuid(),$1,$2,now()+interval '1 hour',now()+interval '2 hours') RETURNING id", sessionID, data).Scan(&grantID); err != nil {
+	if err = store.Database().QueryRow(ctx, `WITH client AS (
+        INSERT INTO resource_ids(id,kind,retired) VALUES(gen_random_uuid(),'oidcApplication',true) RETURNING id
+    ) INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at)
+        SELECT gen_random_uuid(),id,$1,$2,now()+interval '1 hour',now()+interval '2 hours' FROM client RETURNING id`, sessionID, data).Scan(&grantID); err != nil {
 		t.Fatal(err)
 	}
 	f := &fixture{store: store, secret: config.RandomSecret(), memberID: member.ID, grantID: grantID}

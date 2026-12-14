@@ -126,6 +126,63 @@ func TestResourceIDTransactions(t *testing.T) {
 	query("SELECT count(*)=1 FROM resource_ids WHERE kind='authenticationFactor'")
 }
 
+func TestProtocolResourceReferences(t *testing.T) {
+	checkProtocolResourceReferences(t, testStore(t))
+}
+
+func checkProtocolResourceReferences(t *testing.T, store *Store) {
+	t.Helper()
+	ctx := t.Context()
+	_, member := organizationAndMember(t, store)
+	var client, session string
+	if err := store.pool.QueryRow(ctx, `INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id)
+		VALUES(gen_random_uuid(),'Grant client',true,false,1,'{}',system_organization_id()) RETURNING client_id`).Scan(&client); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.pool.QueryRow(ctx, `INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at)
+		VALUES(gen_random_uuid(),'references','{}',now(),now()) RETURNING id`).Scan(&session); err != nil {
+		t.Fatal(err)
+	}
+	write := func(sql string, args ...any) {
+		t.Helper()
+		if tag, err := store.pool.Exec(ctx, sql, args...); err != nil || tag.RowsAffected() != 1 {
+			t.Fatal(sql, tag, err)
+		}
+	}
+	write(`INSERT INTO authentication_requests(id,client_id,data,expires_at) VALUES(gen_random_uuid(),$1,'{}',now())`, client)
+	write(`INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at)
+		VALUES(gen_random_uuid(),$1,$2,'{}',now(),now())`, client, session)
+	write(`INSERT INTO account_link_requests(id,session_id,data,state,expires_at)
+		VALUES(gen_random_uuid(),$1,jsonb_build_object('clientId',$2::text),'ready',now())`, session, client)
+	write(`INSERT INTO console_logins(state_hash,browser_hash,verifier,nonce,return_to,switch_member_id,expires_at)
+		VALUES('references','browser','verifier','nonce','/',$1,now())`, member.ID)
+
+	for _, stmt := range []string{
+		"UPDATE authentication_requests SET client_id=$1 WHERE client_id IS NOT NULL",
+		"UPDATE oidc_grants SET client_id=$1",
+		"UPDATE account_link_requests SET data=jsonb_build_object('clientId',$1::text)",
+		"UPDATE console_logins SET switch_member_id=$1",
+	} {
+		t.Run(strings.Fields(stmt)[1], func(t *testing.T) {
+			for _, id := range []string{store.SystemOrganizationID(), "00000000-0000-4000-8000-000000000001"} {
+				_, err := store.pool.Exec(ctx, stmt, id)
+				requireResourceError(t, err, "23503")
+			}
+		})
+	}
+
+	// Direct login, linking without a return client and ordinary console login omit these keys.
+	write("UPDATE authentication_requests SET client_id=NULL WHERE client_id=$1", client)
+	write("UPDATE account_link_requests SET data=data-'clientId' WHERE session_id=$1", session)
+	write("UPDATE console_logins SET switch_member_id=NULL WHERE state_hash='references'")
+	write("DELETE FROM oidc_clients WHERE client_id=$1", client)
+	var retained bool
+	if err := store.pool.QueryRow(ctx, `SELECT r.retired AND r.kind='oidcApplication' FROM oidc_grants g
+		JOIN resource_ids r ON r.id=g.client_id WHERE g.session_id=$1`, session).Scan(&retained); err != nil || !retained {
+		t.Fatal("lost historical grant reference", err)
+	}
+}
+
 func TestResourceIDUpgrade(t *testing.T) {
 	ctx, source := t.Context(), Schema52Fixture(t)
 	dsn := source.pool.Config().ConnString()
@@ -271,6 +328,7 @@ func TestResourceIDUpgrade(t *testing.T) {
         (kind IN ('applicationIdentity','apiResource') AND retired AND uuid_extract_version(id)=4) OR (kind IN ('provider','apiDelegation') AND NOT retired)`).Scan(&n); err != nil || n != 0 {
 		t.Fatal("incorrect retirement", n, err)
 	}
+	checkProtocolResourceReferences(t, store)
 	restored := testdb.Create(t)
 	dest := recoveryConnection(t, restored)
 	recoveryTool(t, dest, dump, "pg_restore", "--exit-on-error", "--no-owner", "--no-acl")

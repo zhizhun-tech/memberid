@@ -1,9 +1,20 @@
 -- Historical slots, including legacy binding UUIDs, stay permanently retired.
 ALTER TABLE resource_ids ADD CHECK (uuid_extract_version(id) IS NOT DISTINCT FROM 4 OR (retired AND (kind='binding' OR uuid_extract_version(id) IS NOT DISTINCT FROM 7)));
 ALTER TABLE installation_identities ADD CHECK (uuid_extract_version(root_member_id) IS NOT DISTINCT FROM 4);
-ALTER TABLE authentication_requests ADD CHECK (client_id IS NULL OR uuid_extract_version(client_id) IS NOT DISTINCT FROM 4);
-ALTER TABLE oidc_grants ADD CHECK (uuid_extract_version(client_id) IS NOT DISTINCT FROM 4);
-ALTER TABLE console_logins ADD CHECK (switch_member_id IS NULL OR uuid_extract_version(switch_member_id) IS NOT DISTINCT FROM 4);
+
+-- The referenced registrations and Members already require UUIDv4. Omitted
+-- references are valid for direct login, account linking and console login.
+ALTER TABLE authentication_requests ADD FOREIGN KEY (client_id) REFERENCES oidc_clients(client_id);
+ALTER TABLE account_link_requests ADD FOREIGN KEY (client_id) REFERENCES oidc_clients(client_id);
+ALTER TABLE console_logins ADD FOREIGN KEY (switch_member_id) REFERENCES members(id);
+
+-- A grant can outlive its registration. Keep its original client and reject
+-- other kinds of reservation, including SAML and unclassified legacy slots.
+ALTER TABLE oidc_grants
+    ADD CHECK (uuid_extract_version(client_id) IS NOT DISTINCT FROM 4),
+    ADD COLUMN client_kind text GENERATED ALWAYS AS ('oidcApplication'::text) STORED,
+    ADD FOREIGN KEY (client_id,client_kind) REFERENCES resource_ids(id,kind);
+
 DO $$
 DECLARE t text;
 BEGIN
