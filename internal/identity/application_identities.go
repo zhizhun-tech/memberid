@@ -112,9 +112,12 @@ func (service *ManagementService) setApplicationGrant(ctx context.Context, princ
 	return result, err
 }
 
+// A stored grant survives changes in organization and client availability.
+const applicationIdentityHasGrant = "(i.assigned OR i.directory_provisioning)"
+
 const activeApplicationIdentity = ` FROM management_application_identities i JOIN organizations o ON o.id=i.organization_id
  JOIN oidc_clients c ON c.client_id=i.client_id AND (c.owner_organization_id=o.id OR c.published)
- WHERE (i.assigned OR i.directory_provisioning) AND o.status='enabled' AND c.enabled AND c.registration @> '{"clientCredentials":true}'`
+ WHERE ` + applicationIdentityHasGrant + ` AND o.status='enabled' AND c.enabled AND c.registration @> '{"clientCredentials":true}'`
 
 func (store *Store) AssignedApplicationIdentity(ctx context.Context, clientID, org string) (ApplicationIdentity, error) {
 	var value ApplicationIdentity

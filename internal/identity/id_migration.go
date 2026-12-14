@@ -65,9 +65,9 @@ WITH verifier_slots AS (
         WHERE $4 AND NOT EXISTS (SELECT FROM members WHERE id=r.root_member_id)
     UNION ALL SELECT 'authenticationFactor',id,'',status,type,
         CASE WHEN $4 THEN jsonb_build_array(organization_id,provider_id) END FROM authentication_factors
-    UNION ALL SELECT 'applicationIdentity',id,'oidc',CASE WHEN assigned THEN 'assigned' ELSE 'unassigned' END,'',
+    UNION ALL SELECT 'applicationIdentity',id,'oidc',CASE WHEN ` + applicationIdentityHasGrant + ` THEN 'assigned' ELSE 'unassigned' END,'',
         CASE WHEN $4 THEN jsonb_build_array(organization_id,client_id,revision) END
-        FROM management_application_identities
+        FROM management_application_identities i
     UNION ALL SELECT 'apiResource',id,'oauth',CASE WHEN enabled THEN 'enabled' ELSE 'disabled' END,'',
         CASE WHEN $4 THEN jsonb_build_array(owner_organization_id,revision) END FROM oauth_api_resources
     UNION ALL SELECT 'application',client_id,'oidc','registered','',
