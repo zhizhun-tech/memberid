@@ -174,7 +174,7 @@ func (f *gitlabFixture) login(clientID string, account *cutoverAccount) float64 
 	if account != nil {
 		// Close the relying party session before the maintenance window.
 		csrf := matchField(f.t, response.body, `<meta name="csrf-token" content="([^"]+)"`)
-		request(gitlabOrigin+"/users/sign_out", url.Values{"_method": {"delete"}, "authenticity_token": {csrf}})
+		request(gitlabOrigin+"/users/sign_out", url.Values{"authenticity_token": {csrf}})
 		if request(gitlabOrigin+"/api/v4/user", nil).status != 401 {
 			f.t.Fatal("GitLab session remained valid after logout")
 		}

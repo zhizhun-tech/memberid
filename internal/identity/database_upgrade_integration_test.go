@@ -179,6 +179,62 @@ func TestDatabaseUpgradeAtomicFailureAndRetry(t *testing.T) {
 	if err := store.pool.QueryRow(t.Context(), "SELECT name FROM organizations WHERE id=system_organization_id()").Scan(&name); err != nil || name != "retained organization" {
 		t.Fatal(name, err)
 	}
+	assertFreshSchema(t, store)
+}
+
+// Resume the public upgrade command from each frozen checkpoint separately.
+// The failure and retry test above also exercises the complete chain from 26.
+func TestFrozenIDCutover(t *testing.T) {
+	for version := 27; version <= 52; version++ {
+		t.Run(fmt.Sprint(version), func(t *testing.T) {
+			ctx, dsn := t.Context(), baselineDatabase(t)
+			source := recoveryConnection(t, dsn)
+			prepared, err := syntheticBackup(ctx, "", 26)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := source.Exec(ctx, "INSERT INTO members(id,organization_id,display_name) VALUES ('mbr_00jsckx0jw4bb31md670kvqht67','org_system','Frozen fixture')"); err != nil {
+				t.Fatal(err)
+			}
+			if err := pgx.BeginFunc(ctx, source, func(tx pgx.Tx) error {
+				return applyDatabaseMigrations(ctx, tx, 26, version, prepared)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := source.Close(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if version < 52 {
+				result, err := UpgradeDatabase(ctx, dsn, syntheticBackup)
+				if err != nil || !result.Upgraded || result.CurrentVersion != 52 {
+					t.Fatalf("checkpoint: %+v %v", result, err)
+				}
+			}
+			in := IDManifestInstallation{Issuer: "https://issuer.example.test", ProtocolKey: make([]byte, 32)}
+			plan, _, err := PlanIDReassignment(ctx, dsn, in, "create", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := UpgradeDatabase(ctx, dsn, cutoverBackup(in, plan))
+			if err != nil || !result.Upgraded || result.CurrentVersion != 53 {
+				t.Fatalf("cutover: %+v %v", result, err)
+			}
+			store, err := Open(ctx, dsn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer store.Close()
+			var count int
+			if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM members WHERE organization_id=system_organization_id() AND display_name='Frozen fixture' AND uuid_extract_version(id)=4").Scan(&count); err != nil || count != 1 {
+				t.Fatalf("migrated members: %d %v", count, err)
+			}
+			assertFreshSchema(t, store)
+		})
+	}
+}
+
+func assertFreshSchema(t *testing.T, store *Store) {
+	t.Helper()
 	freshDSN := testdb.Create(t)
 	if err := Initialize(t.Context(), freshDSN); err != nil {
 		t.Fatal(err)

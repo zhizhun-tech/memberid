@@ -264,6 +264,7 @@ func (f *gitlabFixture) create(name string, args ...string) {
 	f.docker(append([]string{"create", "--name", name, "--label", f.label()}, args...)...)
 }
 func (f *gitlabFixture) operator(options []string, args ...string) string {
+	f.t.Helper()
 	command := []string{"run", "--rm", "--label", f.label(), "--network", "container:" + f.database, "--env", "MEMBERID_DATABASE_URL=" + f.databaseURL()}
 	command = append(command, options...)
 	command = append(command, f.image)

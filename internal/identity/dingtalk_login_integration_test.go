@@ -65,6 +65,112 @@ func admitLogin(ctx context.Context, verifier *DingTalkVerifier, proof DingTalkL
 	return result.Verification, err
 }
 
+func TestBoundMemberCutover(t *testing.T) {
+	ctx, source := t.Context(), Schema52Fixture(t)
+	org, _ := organizationAndMember(t, source)
+	input := DingTalkApplicationInput{CorpID: "example-corp", ClientID: "example-client", ClientSecret: rand.Text()}
+	applications := func(store *Store) *DingTalkApplications {
+		t.Helper()
+		apps, err := NewDingTalkApplications(store, make([]byte, 32), checkDingTalkFunc(func(context.Context, string, string, string) error { return nil }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return apps
+	}
+	login := func(store *Store, organization string) (Member, string) {
+		t.Helper()
+		apps := applications(store)
+		app, err := apps.Inspect(ctx, organization)
+		if err != nil {
+			t.Fatal(err)
+		}
+		verifier, err := NewDingTalkVerifier(apps, loginDingTalkFunc(func(_ context.Context, corp, client, secret, code string) (dingtalk.Member, error) {
+			if corp != input.CorpID || client != input.ClientID || secret != input.ClientSecret || code != "synthetic-code" {
+				return dingtalk.Member{}, errors.New("invalid provider request")
+			}
+			return dingtalk.Member{UserID: "example-employee", UnionID: "example-union", DisplayName: "Example person", DepartmentIDs: []string{"17"}}, nil
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := admitLogin(ctx, verifier, verifiedLogin(t, verifier, app))
+		if err != nil {
+			t.Fatal(err)
+		}
+		members, err := store.EligibleMembers(ctx, v.Factor.ID)
+		if err != nil || len(members) != 1 || members[0].OrganizationID != organization {
+			t.Fatal("expected a single bound member", err)
+		}
+		return members[0], v.Factor.ID
+	}
+	app, err := applications(source).Configure(ctx, OperatorPrincipal(), org.ID, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.pool.Exec(ctx, "UPDATE dingtalk_applications SET auto_create_members=true WHERE provider_id=$1", app.ProviderID); err != nil {
+		t.Fatal(err)
+	}
+	member, factor := login(source, org.ID)
+	const update = "abcd0000-abcd-4abc-8abc-000000000001"
+	name := "Updated person"
+	change := MemberChange{DisplayName: &name}
+	first, created, err := source.UpdateMemberOnce(ctx, OperatorPrincipal(), org.ID, member.ID, update, change)
+	if err != nil || !created {
+		t.Fatal("source update", err)
+	}
+	url := source.pool.Config().ConnString()
+	source.Close()
+	currentFormat = canonical
+	in := IDManifestInstallation{Issuer: apiTestIssuer, ProtocolKey: make([]byte, 32)}
+	plan, _, err := PlanIDReassignment(ctx, url, in, "create", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := decodeIDManifest(plan, in.ProtocolKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := manifest.exportIndex()
+	targetOrg := index[exportKey{"organization", org.ID}].TargetUUID
+	targetMember := index[exportKey{"member", member.ID}].TargetUUID
+	if _, err := UpgradeDatabase(ctx, url, cutoverBackup(in, plan)); err != nil {
+		t.Fatal(err)
+	}
+	live, err := Open(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer live.Close()
+	got, bound := login(live, targetOrg)
+	if got.ID != targetMember || bound != index[exportKey{"authenticationFactor", factor}].TargetUUID {
+		t.Fatal("provider login lost the original binding")
+	}
+	replay, created, err := live.UpdateMemberOnce(ctx, OperatorPrincipal(), targetOrg, targetMember, update, change)
+	if err != nil || created || replay.Member.ID != targetMember || replay.Member.OrganizationID != targetOrg || replay.Member.DisplayName != name || !replay.CreatedAt.Equal(first.CreatedAt) {
+		t.Fatal("lost original receipt", err)
+	}
+	other := "Different name"
+	if _, _, err := live.UpdateMemberOnce(ctx, OperatorPrincipal(), targetOrg, targetMember, update, MemberChange{DisplayName: &other}); !errors.Is(err, ErrConflict) {
+		t.Fatal("conflicting retry", err)
+	}
+	history, err := live.ManagementEvents(ctx, targetOrg, targetMember, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updates := 0
+	for _, e := range history {
+		if e.Action == "member.update" {
+			updates++
+			if e.MemberID != member.ID || e.OrganizationID != org.ID || e.Links.MemberID != targetMember || e.Links.OrganizationID != targetOrg {
+				t.Fatal("lost historical evidence or current links")
+			}
+		}
+	}
+	if updates != 1 {
+		t.Fatalf("found %d updates after retry", updates)
+	}
+}
+
 func TestDingTalkAdmissionPreservesIdentityAndIndependentBlocks(t *testing.T) {
 	store, _, verifier, app := verifierFixture(t)
 	verified, err := admitLogin(t.Context(), verifier, verifiedLogin(t, verifier, app))

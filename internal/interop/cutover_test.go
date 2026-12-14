@@ -37,7 +37,13 @@ func (f *gitlabFixture) rehearseCutover(gitlab, dist, candidate, mount, client s
 	const dir = "/configuration/installation"
 	const plan = "/configuration/reviewed.json"
 	const backup = "/configuration/backup"
-	// The source installation and the GitLab account store are independent.
+	// Plan against the running source. The second account and password
+	// bindings below deliberately change its inventory before the outage.
+	const initial = "/configuration/initial.json"
+	config := []string{"--mount", mount}
+	f.image = candidate
+	early := object(t, f.operator(config, "database", "id-migration-plan", "create", "--directory", dir, "--output-file", initial))
+	f.image = sourceRelease
 	organization := f.organizationID
 	second := object(t, f.operator(nil, "member", "create", "--organization", organization, "--name", "Another member"))
 	accounts := []cutoverAccount{{username: "memberid-test", source: f.memberID}, {username: "memberid-other", source: second["id"].(string)}}
@@ -96,11 +102,16 @@ func (f *gitlabFixture) rehearseCutover(gitlab, dist, candidate, mount, client s
 		cmd := append(base, "--entrypoint", program, postgresImage)
 		return f.docker(append(cmd, args...)...)
 	}
-	config := []string{"--mount", mount}
-	create := func(path string) string {
-		return object(t, f.operator(config, "database", "id-migration-plan", "create", "--directory", dir, "--output-file", path))["manifestSha256"].(string)
+	review := object(t, f.operator(config, "database", "id-migration-plan", "reconcile", "--directory", dir, "--manifest", initial, "--output-file", plan))
+	digest, ok := review["manifestSha256"].(string)
+	if !ok || len(digest) != 64 || digest == early["manifestSha256"] || review["added"].(float64) < 1 {
+		t.Fatal("the final review missed source inventory drift")
 	}
-	digest := create(plan)
+	verified := object(t, f.operator(config, "database", "id-migration-plan", "verify", "--directory", dir, "--manifest", plan))
+	if verified["manifestSha256"] != digest {
+		t.Fatal("reviewed digest did not verify")
+	}
+	t.Log("Detected source drift and verified the reconciled manifest during maintenance")
 	selection := map[string]any{"issuer": issuer, "clientId": client, "organizationId": organization, "subjectKind": "member", "subjects": []string{accounts[0].source, accounts[1].source}}
 	request := filepath.Join(f.directory, "request.json")
 	if err := writeFixtureJSON(request, selection); err != nil {
@@ -143,13 +154,19 @@ func (f *gitlabFixture) rehearseCutover(gitlab, dist, candidate, mount, client s
 	sql("UPDATE oidc_access_tokens SET expires_at=now()-interval '1 hour'; UPDATE password_attempt_windows SET expires_at=now()-interval '1 hour'")
 	upgrade := append(base, "--mount", "type=bind,source="+filepath.Join(dist, "memberid")+",target=/memberid,readonly", "--env", "MEMBERID_DATABASE_URL="+f.databaseURL(), "--entrypoint", "/memberid", postgresImage,
 		"database", "upgrade", "--directory", dir, "--backup-directory", backup, "--maintenance-confirmed", "--manifest", plan, "--manifest-sha256", digest, "--quiet-since", time.Now().Add(-time.Hour).UTC().Format(time.RFC3339))
-	if object(t, f.docker(upgrade...))["upgraded"] != true || object(t, f.docker(upgrade...))["upgraded"] != false {
+	if object(t, f.docker(upgrade...))["upgraded"] != true {
+		t.Fatal("expected an upgrade")
+	}
+	if object(t, f.docker(upgrade...))["upgraded"] != false {
 		t.Fatal("upgrade was not exactly once")
 	}
-	f.operator(config, "database", "backup-check", "--backup-directory", backup)
+	if object(t, f.operator(config, "database", "backup-check", "--backup-directory", backup))["schemaVersion"] != float64(52) {
+		t.Fatal("expected a verified schema 52 backup")
+	}
 	if sql("SELECT version=53 AND NOT EXISTS (SELECT FROM authentication_sessions) AND NOT EXISTS (SELECT FROM oidc_grants) FROM memberid_schema") != "t" {
 		t.Fatal("old access survived")
 	}
+	t.Log("Verified the source backup, schema 53, session retirement and no-op retry")
 	f.startProvider("target", mount, dir, f.databaseURL())
 	f.waitHTTP(issuer+"/.well-known/openid-configuration", "memberid-interop-target-"+f.owner)
 	switchLinks := func(back bool, clientID string) {
