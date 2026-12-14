@@ -26,13 +26,54 @@ func (store *Store) MemberUpdate(ctx context.Context, organizationID, memberID, 
 	if !ValidID(organizationID, OrganizationKind) || !ValidID(memberID, MemberKind) || !ValidUUID(updateID) {
 		return receipt, ErrInvalid
 	}
-	var response []byte
-	err := store.pool.QueryRow(ctx, "SELECT response FROM member_updates WHERE id=$1 AND organization_id=$2 AND member_id=$3", updateID, keyOf[Organization](organizationID), keyOf[Member](memberID)).Scan(&response)
+	org, member := keyOf[Organization](organizationID), keyOf[Member](memberID)
+	row := store.pool.QueryRow(ctx, memberUpdateQuery+" AND organization_id=$2 AND member_id=$3", updateID, org, member)
+	return readMemberUpdate(row, organizationID, memberID, nil)
+}
+
+// The final two UUIDs are the original digest inputs. The cutover projects
+// source_organization_id and source_member_id here instead of the live keys.
+const memberUpdateQuery = `SELECT organization_id=$2 AND member_id=$3,
+    request_hash,request_hash_version,response,original_organization_id,original_member_id,
+    organization_id,member_id FROM member_updates WHERE id=$1`
+
+// Both lookup and replay return the accepted snapshot. Only the four typed
+// identity fields move. Free text, timestamps and block sources stay historical.
+func readMemberUpdate(row pgx.Row, org, member string, change *MemberChange) (MemberUpdateReceipt, error) {
+	var receipt MemberUpdateReceipt
+	var sameTarget bool
+	var accepted, response []byte
+	var oldOrg, oldMember *string
+	var sourceOrg OrganizationID
+	var sourceMember MemberID
+	var version int16
+	err := row.Scan(&sameTarget, &accepted, &version, &response, &oldOrg, &oldMember, &sourceOrg, &sourceMember)
 	if err != nil {
 		return receipt, storageError(err)
 	}
-	err = json.Unmarshal(response, &receipt)
-	return receipt, err
+	if !sameTarget {
+		if change == nil {
+			return receipt, ErrNotFound
+		}
+		return receipt, ErrConflict
+	}
+	if change != nil {
+		fingerprint, err := memberUpdateHash(version, sourceOrg, sourceMember, *change, oldOrg, oldMember)
+		if err != nil || !bytes.Equal(accepted, fingerprint[:]) {
+			return receipt, ErrConflict
+		}
+	}
+	if err := json.Unmarshal(response, &receipt); err != nil {
+		return MemberUpdateReceipt{}, err
+	}
+	if receipt.OrganizationID != ResourceUUID(sourceOrg.value.Bytes).encodeV1(OrganizationKind) ||
+		receipt.MemberID != ResourceUUID(sourceMember.value.Bytes).encodeV1(MemberKind) ||
+		receipt.Member.OrganizationID != receipt.OrganizationID || receipt.Member.ID != receipt.MemberID {
+		return MemberUpdateReceipt{}, ErrConflict
+	}
+	receipt.OrganizationID, receipt.MemberID = org, member
+	receipt.Member.OrganizationID, receipt.Member.ID = org, member
+	return receipt, nil
 }
 
 // UpdateMemberOnce atomically records the result alongside the update. An exact
@@ -67,26 +108,9 @@ func (store *Store) updateMemberOnce(ctx context.Context, principal Principal, o
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "memberid:member-update:"+updateID); err != nil {
 			return err
 		}
-		var accepted, response []byte
-		var oldOrg, oldMember *string
-		var version int16
-		var sameTarget bool
-		err = tx.QueryRow(ctx, `SELECT request_hash,request_hash_version,response,original_organization_id,original_member_id,
-            organization_id=$2 AND member_id=$3 FROM member_updates WHERE id=$1`, updateID, org, memberKey).Scan(&accepted, &version, &response, &oldOrg, &oldMember, &sameTarget)
-		if err == nil {
-			if !sameTarget {
-				return ErrConflict
-			}
-			fingerprint, err := memberUpdateHash(version, org, memberKey, change, oldOrg, oldMember)
-			if err != nil {
-				return err
-			}
-			if !bytes.Equal(accepted, fingerprint[:]) {
-				return ErrConflict
-			}
-			return json.Unmarshal(response, &receipt)
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
+		row := tx.QueryRow(ctx, memberUpdateQuery, updateID, org, memberKey)
+		receipt, err = readMemberUpdate(row, organizationID, memberID, &change)
+		if !errors.Is(err, ErrNotFound) {
 			return err
 		}
 		fingerprint, err := memberUpdateHash(currentRequestHash, org, memberKey, change, nil, nil)
@@ -105,7 +129,7 @@ func (store *Store) updateMemberOnce(ctx context.Context, principal Principal, o
 		if err := managementEvent(ctx, tx, principal, organizationID, memberID, "member.update", change, previous); err != nil {
 			return err
 		}
-		response, err = json.Marshal(receipt)
+		response, err := json.Marshal(receipt)
 		if err != nil {
 			return err
 		}
