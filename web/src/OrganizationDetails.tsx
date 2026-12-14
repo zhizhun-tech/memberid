@@ -13,6 +13,9 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { RecordIdentifier } from "@/components/directory"
 
+const uuidSlug =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 export type Organization = {
   id: string
   name: string
@@ -164,7 +167,15 @@ export function OrganizationDetails({
                   required
                   pattern="[A-Za-z0-9]+(-[A-Za-z0-9]+)*"
                   maxLength={63}
-                  onChange={(event) => setSlug(event.target.value)}
+                  onChange={(event) => {
+                    const input = event.currentTarget
+                    input.setCustomValidity(
+                      uuidSlug.test(input.value)
+                        ? "组织登录名不能使用 UUID 格式，请换一个名称。"
+                        : ""
+                    )
+                    setSlug(input.value)
+                  }}
                 />
                 <Button
                   type="submit"

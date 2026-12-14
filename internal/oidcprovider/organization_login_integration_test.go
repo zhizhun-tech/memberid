@@ -331,5 +331,7 @@ func TestOrganizationSlugLogin(t *testing.T) {
 	f.status(f.call(browserClient(), "GET", correct, nil, nil), http.StatusBadRequest)
 	f.status(f.call(f.browser, "GET", correct, nil, nil), http.StatusOK)
 	f.status(f.call(f.browser, "GET", "/login/unknown-slug", nil, nil), http.StatusNotFound)
+	// A reserved UUID must not resolve as an alias or as a current public ID.
+	f.status(f.call(f.browser, "GET", "/login/0195b410-7c00-7a12-8b34-123456789abc", nil, nil), http.StatusNotFound)
 	f.status(f.call(f.browser, "POST", "/login/team-one", nil, nil), http.StatusMethodNotAllowed)
 }

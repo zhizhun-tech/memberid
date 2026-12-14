@@ -12,6 +12,54 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
+func TestUUIDSlugBlocksUpgradeBeforeBackup(t *testing.T) {
+	ctx, dsn := t.Context(), baselineDatabase(t)
+	source := recoveryConnection(t, dsn)
+	prepared, err := syntheticBackup(ctx, "", 26)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pgx.BeginFunc(ctx, source, func(tx pgx.Tx) error {
+		return applyDatabaseMigrations(ctx, tx, 26, 51, prepared)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const slug = "01234567-89ab-cdef-0123-456789abcdef"
+	org, err := NewID(OrganizationKind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.Exec(ctx, "INSERT INTO organizations(id,name) VALUES ($1,'Test tenant')", org); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.Exec(ctx, "INSERT INTO organization_login_slugs(slug,organization_id) VALUES($1,$2)", slug, org); err != nil {
+		t.Fatal(err)
+	}
+	closeUpgradeFixture(t, source)
+	check := func(err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "organization_login_slugs.slug: 1") || strings.Contains(err.Error(), slug) {
+			t.Fatalf("expected redacted slug conflict, got %v", err)
+		}
+	}
+	_, err = InspectDatabase(ctx, dsn)
+	check(err)
+	_, err = UpgradeDatabase(ctx, dsn, func(context.Context, string, int) (UpgradePreparation, error) {
+		t.Fatal("backup started with a UUID slug")
+		return UpgradePreparation{}, nil
+	})
+	check(err)
+	source = recoveryConnection(t, dsn)
+	result, err := source.Exec(ctx, "UPDATE organization_login_slugs SET slug='test-team' WHERE organization_id=$1 AND slug=$2", org, slug)
+	if err != nil || result.RowsAffected() != 1 {
+		t.Fatal("source slug changed", err)
+	}
+	closeUpgradeFixture(t, source)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal("upgrade after rename", err)
+	}
+}
+
 func TestLegacyReservationBlocksUpgradeBeforeBackup(t *testing.T) {
 	ctx, dsn := t.Context(), baselineDatabase(t)
 	source := recoveryConnection(t, dsn)

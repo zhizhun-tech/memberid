@@ -31,10 +31,14 @@ func TestOrganizationSlugReservations(t *testing.T) {
 			t.Fatalf("unauthorized first assignment: %v", err)
 		}
 	}
-	for _, slug := range []string{"", "Kelvin", "SYSTEM", " example", "a--b", "a-", "-a", "a/b", "a_b", "团队", "system", strings.Repeat("a", 64)} {
+	for _, slug := range []string{"", "Kelvin", "SYSTEM", " example", "a--b", "a-", "-a", "a/b", "a_b", "团队", "system", strings.Repeat("a", 64),
+		"0195b410-7c00-7a12-8b34-123456789abc", "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE", "00000000-0000-0000-0000-000000000000"} {
 		if err := assign(first.ID, slug); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("assigned invalid slug %q: %v", slug, err)
 		}
+	}
+	if _, err := store.pool.Exec(ctx, "INSERT INTO organization_login_slugs(slug,organization_id) VALUES('12345678-1234-1234-1234-123456789abc',$1)", ParseKey[Organization](first.ID)); err == nil || !strings.Contains(err.Error(), "organization_login_slugs_no_uuid") {
+		t.Fatal("database did not enforce the UUID reservation", err)
 	}
 	if err := assign(store.SystemOrganizationID(), "example"); !errors.Is(err, ErrForbidden) {
 		t.Fatal("system organization accepted an alias", err)
@@ -60,6 +64,9 @@ func TestOrganizationSlugReservations(t *testing.T) {
 	id, err := store.LoginOrganizationIDBySlug(ctx, "example-2")
 	if err != nil || id != first.ID && id != second.ID {
 		t.Fatal(id, err)
+	}
+	if err := service.ChangeOrganizationSlug(ctx, platform, id, "example-2", "00000000-0000-0000-0000-000000000000"); !errors.Is(err, ErrInvalid) {
+		t.Fatal("renamed to a UUID", err)
 	}
 	if err := assign(id, "replacement"); !errors.Is(err, ErrConflict) {
 		t.Fatal("existing organization acquired a second slug", err)
