@@ -111,6 +111,15 @@ func TestDatabaseIDMigrationPlan(t *testing.T) {
 		len(plan.Mappings) == 0 || plan.Review["consoleConfigurationUnchecked"] != 1 || len(plan.Blockers) != 0 {
 		t.Fatal("database-only inventory", err)
 	}
+	if bytes.Contains(output.Bytes(), []byte("uuidVersion")) || bytes.Contains(output.Bytes(), []byte("encoding")) {
+		t.Fatal("unexpected change to default report")
+	}
+	output.Reset()
+	plan = identity.IDMigrationPlan{}
+	if err := run(ctx, append(args, "--extended"), &output, &diagnostic); err != nil || json.Unmarshal(output.Bytes(), &plan) != nil ||
+		len(plan.Mappings) == 0 || plan.Mappings[0].IDMigrationSource == nil || plan.Mappings[0].Action != "rekey" {
+		t.Fatal("extended inventory", err)
+	}
 	dir := t.TempDir()
 	args = append(args, "--directory", dir)
 	output.Reset()
@@ -121,10 +130,24 @@ func TestDatabaseIDMigrationPlan(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "console.json"), data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	plan = identity.IDMigrationPlan{}
-	if err := run(ctx, args, &output, &diagnostic); err == nil || json.Unmarshal(output.Bytes(), &plan) != nil ||
-		plan.Blockers["consoleClientMismatch"] != 1 || strings.Contains(output.String(), "invalid-private-value") {
-		t.Fatal("expected a redacted blocker report and a failing exit status")
+	for _, input := range [][]string{args, append(args, "--extended")} {
+		output.Reset()
+		plan = identity.IDMigrationPlan{}
+		if err := run(ctx, input, &output, &diagnostic); err == nil || json.Unmarshal(output.Bytes(), &plan) != nil ||
+			plan.Blockers["consoleClientMismatch"] != 1 || strings.Contains(output.String(), "invalid-private-value") {
+			t.Fatal("expected a redacted blocker report and a failing exit status")
+		}
+	}
+}
+
+func TestDatabaseIDMigrationPlanRejectsInvalidFlags(t *testing.T) {
+	t.Setenv("MEMBERID_DATABASE_URL", "invalid-database-url")
+	for _, flags := range [][]string{{"--extended", "--extended"}, {"--extended", "--directory"}, {"--directory", "dir", "--directory", "dir"}, {"--other"}} {
+		var output, diagnostic bytes.Buffer
+		args := append([]string{"database", "id-migration-plan"}, flags...)
+		if err := run(t.Context(), args, &output, &diagnostic); err == nil || !strings.Contains(err.Error(), "usage: memberid database id-migration-plan") || output.Len() != 0 {
+			t.Fatal("invalid flags did not produce usage", flags, err)
+		}
 	}
 }
 
