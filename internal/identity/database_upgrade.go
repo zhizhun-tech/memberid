@@ -110,7 +110,12 @@ var resourceCodec string
 var resourceConstraints string
 
 //go:embed migrations/0053_resource_ids.sql
-var upgrade53 string
+var resourceRegistry string
+
+//go:embed migrations/0053_event_references.sql
+var eventReferences string
+
+var upgrade53 = resourceRegistry + "\n" + eventReferences
 
 type DatabasePlan struct {
 	CurrentVersion  int  `json:"currentVersion"`

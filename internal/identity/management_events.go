@@ -70,7 +70,17 @@ func recordManagementEvent(ctx context.Context, tx pgx.Tx, actor managementEvent
 	return err
 }
 
+// ManagementEventLinks contains current navigation targets. The evidence
+// fields beside it retain their original spelling and operation-time names.
+type ManagementEventLinks struct {
+	OrganizationID string `json:"organizationId,omitempty"`
+	MemberID       string `json:"memberId,omitempty"`
+	ApplicationID  string `json:"applicationId,omitempty"`
+	ProviderID     string `json:"providerId,omitempty"`
+}
+
 type ManagementEvent struct {
+	Links          ManagementEventLinks    `json:"links"`
 	ID             int64                   `json:"id"`
 	Actor          string                  `json:"actor"`
 	OrganizationID string                  `json:"organizationId"`
@@ -83,8 +93,20 @@ type ManagementEvent struct {
 }
 
 func (store *Store) ManagementEvents(ctx context.Context, organizationID, memberID string, before int64) ([]ManagementEvent, error) {
-	rows, err := store.pool.Query(ctx, `SELECT id,actor,organization_id,COALESCE(member_id,''),action,changes,snapshot,previous,created_at FROM management_events
- WHERE ($1::uuid IS NULL OR organization_uuid=$1) AND ($2::uuid IS NULL OR member_uuid=$2) AND ($3::bigint=0 OR id<$3) ORDER BY id DESC LIMIT 50`,
+	rows, err := store.pool.Query(ctx, `SELECT e.id,e.actor,e.organization_id,COALESCE(e.member_id,''),e.action,e.changes,e.snapshot,e.previous,e.created_at,
+    o.id,m.id,coalesce(c.client_id,sp.id),p.id
+ FROM management_events e
+ LEFT JOIN organizations o ON o.id=e.organization_uuid
+ LEFT JOIN members m ON m.organization_id=o.id AND m.id=e.member_uuid
+ LEFT JOIN oidc_clients c ON o.id IS NOT NULL AND e.action LIKE 'oidc.application.%' AND c.client_id=e.target_uuid
+    AND (c.owner_organization_id=o.id OR EXISTS (SELECT FROM oidc_application_enablements a WHERE a.client_id=c.client_id AND a.organization_id=o.id))
+ LEFT JOIN saml_service_providers sp ON o.id IS NOT NULL AND e.action LIKE 'saml.serviceProvider.%'
+    AND sp.id=e.target_uuid AND (sp.organization_id=o.id OR (sp.retired_at IS NULL AND EXISTS (
+        SELECT FROM saml_application_enablements a WHERE a.service_provider_id=sp.id AND a.organization_id=o.id)))
+ LEFT JOIN authentication_providers p ON e.action='provider.configure' AND p.organization_id=o.id
+    AND p.id=e.target_uuid AND p.deleted_at IS NULL
+ WHERE ($1::uuid IS NULL OR (e.organization_uuid=$1 AND o.id IS NOT NULL))
+    AND ($2::uuid IS NULL OR e.member_uuid=$2) AND ($3::bigint=0 OR e.id<$3) ORDER BY e.id DESC LIMIT 50`,
 		OptionalKey[Organization](organizationID), OptionalKey[Member](memberID), before)
 	if err != nil {
 		return nil, err
@@ -93,7 +115,9 @@ func (store *Store) ManagementEvents(ctx context.Context, organizationID, member
 	items := []ManagementEvent{}
 	for rows.Next() {
 		var v ManagementEvent
-		if err := rows.Scan(&v.ID, &v.Actor, &v.OrganizationID, &v.MemberID, &v.Action, &v.Changes, &v.Snapshot, &v.Previous, &v.CreatedAt); err != nil {
+		if err := rows.Scan(&v.ID, &v.Actor, &v.OrganizationID, &v.MemberID, &v.Action, &v.Changes, &v.Snapshot, &v.Previous, &v.CreatedAt,
+			ScanOptionalKey[Organization](&v.Links.OrganizationID), ScanOptionalKey[Member](&v.Links.MemberID),
+			ScanOptionalKey[OIDCApplication](&v.Links.ApplicationID), ScanOptionalKey[Provider](&v.Links.ProviderID)); err != nil {
 			return nil, err
 		}
 		items = append(items, v)

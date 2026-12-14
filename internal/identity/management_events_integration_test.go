@@ -130,6 +130,9 @@ func TestProviderHistoryRecordsCredentialRotationWithoutSecrets(t *testing.T) {
 			if err := json.Unmarshal(events[0].Previous, &previous); err != nil {
 				t.Fatal(err)
 			}
+			if events[0].Links.ProviderID != created.ID {
+				t.Fatal("provider navigation lost", events[0].Links)
+			}
 			if changes["credentialsUpdated"] != true || changes["created"] != false || changes["providerId"] != created.ID || previous["displayName"] != input.DisplayName || previous["enabled"] != true {
 				t.Fatal("rotation evidence", previous, changes)
 			}
