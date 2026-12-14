@@ -73,7 +73,7 @@ func PlanApplicationIDs(ctx context.Context, databaseURL string, loadLegacy func
 		}
 		if SchemaVersion >= 52 {
 			for _, key := range keys {
-				if !ValidID(key.OldID, ApplicationKind) {
+				if !validV1ID(key.OldID, ApplicationKind) {
 					return fmt.Errorf("incompatible %s application ID in source inventory, upgrade refused", key.Protocol)
 				}
 			}
@@ -97,7 +97,7 @@ func matchApplicationIDs(keys []applicationKey, manifest []ApplicationIDAssignme
 	for _, row := range manifest {
 		key := applicationKey{row.Protocol, row.OldID}
 		id, exists := assignments[key]
-		if !exists || id != "" || reserved[row.NewID] || !ValidID(row.NewID, ApplicationKind) {
+		if !exists || id != "" || reserved[row.NewID] || !validV1ID(row.NewID, ApplicationKind) {
 			return nil, fmt.Errorf("unknown, duplicate or invalid assignment for %s %q", row.Protocol, row.OldID)
 		}
 		assignments[key] = row.NewID
@@ -116,11 +116,11 @@ func matchApplicationIDs(keys []applicationKey, manifest []ApplicationIDAssignme
 				case "saml":
 					var allocated resourceKey[SAMLServiceProvider]
 					allocated, err = newResourceKey[SAMLServiceProvider]()
-					id = allocated.String()
+					id = ResourceUUID(allocated.value.Bytes).encodeV1(ApplicationKind)
 				case "oidc":
 					var allocated ApplicationID
 					allocated, err = newResourceKey[OIDCApplication]()
-					id = allocated.String()
+					id = ResourceUUID(allocated.value.Bytes).encodeV1(ApplicationKind)
 				default:
 					return nil, ErrInvalid
 				}

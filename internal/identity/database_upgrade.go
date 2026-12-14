@@ -269,7 +269,7 @@ func UpgradeDatabase(ctx context.Context, databaseURL string, prepare func(conte
 		}
 		if SchemaVersion >= 52 && plan.CurrentVersion < 29 {
 			for _, registration := range prepared.OIDCClients {
-				if !validOIDCClientID(registration.Client.ID) {
+				if !validV1ID(registration.Client.ID, ApplicationKind) {
 					return errors.New("incompatible OIDC client ID in legacy client file, upgrade refused")
 				}
 			}

@@ -17,6 +17,24 @@ func NewID(kind Kind) (string, error) {
 	return value.Encode(kind), nil
 }
 
+func TestHistoricalResourceIDCodec(t *testing.T) {
+	raw := ResourceUUID{0x01, 0x95, 0x35, 0xd9, 0x3d, 0xf7, 0x79, 0xfb, 0xb4, 0x66, 0xfa, 0x90, 0x7f, 0xa1, 0x7f, 0x9b}
+	for kind, prefix := range map[Kind]string{
+		OrganizationKind: "org", MemberKind: "mbr", FactorKind: "af",
+		ApplicationKind: "app", ApplicationIdentityKind: "aid", APIResourceKind: "api",
+	} {
+		id := prefix + "_00jsckx0jw4bb31md670kvqht64"
+		if decoded, ok := decodeV1(id, kind); !ok || decoded != raw || raw.encodeV1(kind) != id {
+			t.Fatalf("historical %s ID changed", prefix)
+		}
+	}
+	for _, id := range []string{"mbr_00jsckx0jw4bb31md670kvqht64", "app_00JSCKX0JW4BB31MD670KVQHT64", "019535d9-3df7-79fb-b466-fa907fa17f9b", "app_000000000000000000000000000"} {
+		if validV1ID(id, ApplicationKind) {
+			t.Fatalf("accepted invalid historical ID %q", id)
+		}
+	}
+}
+
 func TestIdentifiers(t *testing.T) {
 	if ValidID("mbr_root", MemberKind) || ValidID("org_system", OrganizationKind) {
 		t.Fatal("accepted legacy identity")

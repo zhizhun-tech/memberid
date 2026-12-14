@@ -47,7 +47,8 @@ func stageInstallationIDs(ctx context.Context, tx pgx.Tx, key []byte) (string, s
 		return "", "", err
 	}
 	// Schema 38 still stores the historical text encoding.
-	org, member := orgKey.String(), memberKey.String()
+	org := ResourceUUID(orgKey.value.Bytes).encodeV1(OrganizationKind)
+	member := ResourceUUID(memberKey.value.Bytes).encodeV1(MemberKind)
 	rows, err := tx.Query(ctx, "SELECT namespace FROM dingtalk_applications WHERE organization_id='org_system' ORDER BY namespace")
 	if err != nil {
 		return "", "", err
