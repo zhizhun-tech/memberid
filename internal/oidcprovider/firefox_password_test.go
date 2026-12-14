@@ -84,9 +84,9 @@ func TestFirefoxPasswordManager(t *testing.T) {
 	if err := f.store.SetAdministrator(ctx, operator, f.member.OrganizationID, f.member.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	page, verifier := f.loginPage("example-web", "openid")
+	page, verifier := f.loginPage(exampleClientID, "openid")
 	page = f.verifyPhone(page)
-	f.status(f.exchange("example-web", f.complete(page, f.member.ID), verifier), 200)
+	f.status(f.exchange(exampleClientID, f.complete(page, f.member.ID), verifier), 200)
 	var grant string
 	if err := f.store.Database().QueryRow(ctx, "SELECT id FROM oidc_grants WHERE data->>'memberId'=$1", f.member.ID).Scan(&grant); err != nil {
 		t.Fatal(err)
