@@ -12,6 +12,74 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
+func TestSchema51UpgradePreservesApplicationWithdrawals(t *testing.T) {
+	ctx, dsn := t.Context(), baselineDatabase(t)
+	source := recoveryConnection(t, dsn)
+	prepared, err := syntheticBackup(ctx, "", 26)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pgx.BeginFunc(ctx, source, func(tx pgx.Tx) error {
+		return applyDatabaseMigrations(ctx, tx, 26, 51, prepared)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	consumer, _ := NewID(OrganizationKind)
+	other, _ := NewID(OrganizationKind)
+	client, _ := NewID(ApplicationKind)
+	sp, _ := NewID(ApplicationKind)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := source.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("INSERT INTO organizations(id,name) VALUES($1,'Consumer'),($2,'Other')", consumer, other)
+	exec(`INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id,published)
+        VALUES($1,'OIDC',true,false,1,jsonb_build_object('client_id',$1::text,'subjectKind','member','organizationId',system_organization_id()),system_organization_id(),true)`, client)
+	exec(`INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,data)
+        VALUES($1,'urn:example:sp',system_organization_id(),1,jsonb_build_object('id',$1::text,'organizationId',system_organization_id(),'enabled',true,'published',true))`, sp)
+	// The latest consumer decision wins. A retained active enrollment
+	// outranks an old withdrawal when its later audit event is missing.
+	exec(`INSERT INTO management_events(actor,organization_id,action,changes) VALUES
+        ('operator',$1,'oidc.application.enablement.update',jsonb_build_object('clientId',$3::text,'enabled',true)),
+        ('operator',$1,'oidc.application.enablement.update',jsonb_build_object('clientId',$3::text,'enabled',false)),
+        ('operator',$1,'saml.serviceProvider.enablement.update',jsonb_build_object('id',$4::text,'enabled',false)),
+        ('operator',$2,'oidc.application.enablement.update',jsonb_build_object('clientId',$3::text,'enabled',false)),
+        ('operator',$2,'oidc.application.enablement.update',jsonb_build_object('clientId',$3::text,'enabled',true)),
+        ('operator',$2,'saml.serviceProvider.enablement.update',jsonb_build_object('id',$4::text,'enabled',false))`, consumer, other, client, sp)
+	exec("INSERT INTO saml_application_enablements(service_provider_id,organization_id) VALUES($1,$2)", sp, other)
+	closeUpgradeFixture(t, source)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	var count int
+	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM application_withdrawals").Scan(&count); err != nil || count != 2 {
+		t.Fatal("unexpected withdrawal count", count, err)
+	}
+	service := NewManagementService(store, nil, nil, 0)
+	for i, tc := range []struct{ org, oidc, saml string }{
+		{consumer, "withdrawn", "withdrawn"},
+		{other, "available", "enabled"},
+	} {
+		m, factor := administratorMember(t, store, tc.org, 81+i)
+		principal := administratorActor(t, store, m, factor).Principal()
+		clients, err := service.OIDCApplicationUses(ctx, principal, tc.org, client)
+		if err != nil || len(clients) != 1 || clients[0].Use != tc.oidc {
+			t.Fatal("OIDC use after upgrade", clients, err)
+		}
+		providers, err := service.SAMLApplicationUses(ctx, principal, tc.org, sp)
+		if err != nil || len(providers) != 1 || providers[0].Use != tc.saml {
+			t.Fatal("SAML use after upgrade", providers, err)
+		}
+	}
+}
+
 func TestUUIDSlugBlocksUpgradeBeforeBackup(t *testing.T) {
 	ctx, dsn := t.Context(), baselineDatabase(t)
 	source := recoveryConnection(t, dsn)

@@ -57,6 +57,9 @@ func TestSAMLConsumerAdminWorkflow(t *testing.T) {
 		t.Fatal(items)
 	}
 	consoleJSON(t, f, server, "PUT", enrollment, csrf, `{"enabled":false}`, 200)
+	if _, err := f.store.Database().Exec(ctx, "DELETE FROM management_events WHERE action='saml.serviceProvider.enablement.update' AND organization_id=$1", consumer.OrganizationID); err != nil {
+		t.Fatal(err)
+	}
 	if got := consoleJSON(t, f, server, "GET", preview, "", "", 200)["use"]; got != "withdrawn" {
 		t.Fatal(got)
 	}

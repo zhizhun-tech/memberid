@@ -46,6 +46,8 @@ The source target is 52. The pending 51 → 52 step adds an empty [API resource 
 
 Grant issuance records direct API resources in `oidc_grant_api_resources` and any delegation in `oidc_grants.delegation_id`. Both references use native UUIDs. Upgrades from frozen schemas leave the resource links empty and the delegation ID null because those versions did not issue API grants. Grant cleanup removes its resource links.
 
+For OIDC and SAML applications the upgrade preserves explicit consumer withdrawals in `application_withdrawals`. It reads the latest retained enablement event by event ID for each organization, protocol and application. A current enrollment takes precedence. Missing history cannot establish a withdrawal. The upgrade leaves audit records intact and creates no enrollment.
+
 The same step adds an empty table for [back-channel logout](oidc.md#back-channel-logout). Existing clients remain opted out. Recovery cleanup removes pending notifications with their restored sessions.
 
 | Source | Target | Result |

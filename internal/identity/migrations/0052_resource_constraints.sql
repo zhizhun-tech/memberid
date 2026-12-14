@@ -100,6 +100,39 @@ FROM oidc_application_enablements e
 JOIN oidc_clients c ON c.client_id=e.client_id AND c.published
 JOIN organizations o ON o.id=e.organization_id;
 
+-- OIDC and SAML share the immutable application ID registry. A withdrawal
+-- records a consumer's choice only. It never authorizes access.
+CREATE TABLE application_withdrawals (
+    organization_id uuid NOT NULL REFERENCES organizations(id),
+    application_id uuid NOT NULL REFERENCES application_ids(id),
+    PRIMARY KEY (organization_id,application_id)
+);
+
+-- Recover the last explicit consumer decision once. A current enrollment
+-- takes precedence if the retained audit history is incomplete.
+WITH decisions AS (
+    SELECT id, organization_id, action, changes->>'enabled' AS enabled,
+        CASE action WHEN 'oidc.application.enablement.update' THEN changes->>'clientId'
+                    ELSE changes->>'id' END AS application_id
+    FROM management_events
+    WHERE action IN ('oidc.application.enablement.update','saml.serviceProvider.enablement.update')
+), latest AS (
+    SELECT DISTINCT ON (organization_id, action, application_id)
+        resource_uuid(organization_id,'org') AS org, resource_uuid(application_id,'app') AS app, action, enabled
+    FROM decisions
+    ORDER BY organization_id, action, application_id, id DESC
+)
+INSERT INTO application_withdrawals(organization_id,application_id)
+SELECT l.org,l.app FROM latest l JOIN organizations o ON o.id=l.org
+WHERE l.enabled='false' AND (
+    (l.action='oidc.application.enablement.update'
+        AND EXISTS (SELECT 1 FROM oidc_clients c WHERE c.client_id=l.app)
+        AND NOT EXISTS (SELECT 1 FROM oidc_application_enablements e WHERE e.client_id=l.app AND e.organization_id=l.org))
+    OR (l.action='saml.serviceProvider.enablement.update'
+        AND EXISTS (SELECT 1 FROM saml_service_providers s WHERE s.id=l.app)
+        AND NOT EXISTS (SELECT 1 FROM saml_application_enablements e WHERE e.service_provider_id=l.app AND e.organization_id=l.org))
+);
+
 -- Scope source IDs to the owner or the lifetime of one enrollment.
 ALTER TABLE oidc_clients ADD COLUMN authentication_policy jsonb;
 ALTER TABLE oidc_application_enablements ADD COLUMN authentication_policy jsonb;

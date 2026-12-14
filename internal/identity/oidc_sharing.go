@@ -26,6 +26,9 @@ func (service *ManagementService) changeOIDCSharing(ctx context.Context, princip
 		if err != nil || !changed {
 			return err
 		}
+		if err := recordEnrollmentChange(ctx, tx, keyOf[Organization](organizationID), keyOf[OIDCApplication](clientID), enabled); err != nil {
+			return err
+		}
 		return managementEvent(ctx, tx, principal, organizationID, "", "oidc.application."+action, map[string]any{
 			"clientId": clientID, "displayName": app.DisplayName, "ownerOrganizationId": app.OwnerOrganizationID, "enabled": enabled,
 		}, map[string]any{"enabled": !enabled})
