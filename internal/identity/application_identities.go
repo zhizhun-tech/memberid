@@ -79,7 +79,7 @@ func (service *ManagementService) setApplicationGrant(ctx context.Context, princ
 			if !id.Valid() {
 				return ErrNotFound
 			}
-			if err := authorizeAll(ctx, tx, principal, roleAssignmentResource.require(actionDelete, org, id.String())); err != nil {
+			if err := authorizeAll(ctx, tx, principal, applicationRoleAssignmentResource.require(actionDelete, org, id.String())); err != nil {
 				return err
 			}
 		}

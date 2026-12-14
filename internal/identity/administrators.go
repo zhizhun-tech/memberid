@@ -91,7 +91,7 @@ func (store *Store) setAdministrator(ctx context.Context, principal Principal, o
 		}
 		requirement := roleAssignmentsResource.require(actionCreate, organizationID)
 		if !enabled {
-			requirement = roleAssignmentResource.require(actionDelete, organizationID, memberID)
+			requirement = memberRoleAssignmentResource.require(actionDelete, organizationID, memberID)
 		}
 		if err := authorizeAll(ctx, tx, principal, requirement); err != nil {
 			return err
