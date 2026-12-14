@@ -229,5 +229,5 @@ func TestPhoneVerificationOperationRollsBackAtomically(t *testing.T) {
 }
 
 func testPhoneSource() PhoneSendSource {
-	return PhoneSendSource{BrowserID: strings.Repeat("b", 43), ClientID: "test-web", Address: netip.MustParseAddr("192.0.2.1")}
+	return PhoneSendSource{BrowserID: strings.Repeat("b", 43), ClientID: "app_00jsckx0jw4bb31md670kvqht64", Address: netip.MustParseAddr("192.0.2.1")}
 }

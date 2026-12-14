@@ -98,6 +98,11 @@ the phone-code key. The limiter adds no raw source IP or browser cookie to the
 database. IPv4-mapped addresses share their IPv4 bucket; IPv6 addresses within a
 /64 share one bucket.
 
+Registered OIDC and SAML applications use their application UUID for the client
+quota. Requests without a client continue to share a separate quota. For the
+rolling hour after an upgrade, sends recorded with the previous client ID
+encoding count toward the same limit until they expire.
+
 ## Verification state
 
 MemberID generates the code using cryptographic randomness. PostgreSQL stores a keyed HMAC bound to the challenge, normalized phone number, and initiating login or account-linking transaction. It never stores the raw code. A code cannot be used by a different transaction.

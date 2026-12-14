@@ -3,11 +3,74 @@
 package identity
 
 import (
+	"crypto/sha256"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
+
+func TestPasswordAttemptWindowTransition(t *testing.T) {
+	store := testStore(t)
+	ctx := t.Context()
+	org, member := organizationAndMember(t, store)
+	other, _ := organizationAndMember(t, store)
+	setPassword := func() {
+		t.Helper()
+		if _, err := store.SetMemberPassword(ctx, OperatorPrincipal(), org.ID, member.ID, "Casey"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setPassword()
+	id := ParseKey[Organization](org.ID)
+	old := sha256.Sum256([]byte(ResourceUUID(id.value.Bytes).encodeV1(OrganizationKind) + "\x00casey"))
+	expires := time.Now().UTC().Add(time.Minute).Truncate(time.Microsecond)
+	seed := func(attempts int) {
+		t.Helper()
+		if _, err := store.pool.Exec(ctx, "INSERT INTO password_attempt_windows(account_hash,attempts,expires_at) VALUES ($1,$2,$3)", old[:], attempts, expires); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed(9)
+	results := make(chan error, 6)
+	for range cap(results) {
+		go func() { results <- store.VerifyPasswordAndApply(ctx, org.ID, "CaSeY", "wrong", nil) }()
+	}
+	admitted := 0
+	for range cap(results) {
+		err := <-results
+		if errors.Is(err, ErrPasswordCredential) {
+			admitted++
+		} else if !errors.Is(err, ErrRateLimited) {
+			t.Fatal(err)
+		}
+	}
+	if admitted != 1 {
+		t.Fatal("expected one remaining attempt", admitted)
+	}
+	current := sha256.Sum256([]byte("password-attempt-v2\x00" + id.canonicalUUID() + "\x00casey"))
+	var moved bool
+	if err := store.pool.QueryRow(ctx, `SELECT count(*)=1 AND bool_and(account_hash=$1 AND attempts=10 AND expires_at=$2)
+		FROM password_attempt_windows WHERE account_hash IN ($1,$3)`, current[:], expires, old[:]).Scan(&moved); err != nil || !moved {
+		t.Fatal("window was split, extended or left on the old key", err)
+	}
+	if err := store.VerifyPasswordAndApply(ctx, other.ID, "casey", "wrong", nil); !errors.Is(err, ErrPasswordCredential) {
+		t.Fatal("another organization shared the limit", err)
+	}
+	setPassword()
+	seed(10)
+	setPassword()
+	if err := store.VerifyPasswordAndApply(ctx, org.ID, "casey", "wrong", nil); !errors.Is(err, ErrPasswordCredential) {
+		t.Fatal("password reset did not clear the limit", err)
+	}
+	setPassword()
+	expires = time.Now().Add(-time.Minute)
+	seed(10)
+	if err := store.VerifyPasswordAndApply(ctx, org.ID, "casey", "wrong", nil); !errors.Is(err, ErrPasswordCredential) {
+		t.Fatal("expired legacy window blocked an attempt", err)
+	}
+}
 
 func TestPasswordUsernameCaseSharesReservationAndAttemptLimit(t *testing.T) {
 	store := testStore(t)
