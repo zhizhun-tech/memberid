@@ -94,26 +94,40 @@ func InspectGrant(ctx context.Context, store *identity.Store, id string) (GrantI
 	return readGrantInfo(store.Database().QueryRow(ctx, "SELECT "+grantInfoColumns+" FROM oidc_grants g JOIN authentication_sessions s ON s.id=g.session_id WHERE g.id=$1", identity.ParseRuntimeUUID(id)))
 }
 
-// An unqualified subject must identify exactly one kind. A future common
-// spelling must never silently widen a filter to both kinds.
-func (filter GrantFilter) subjectKeys() (*identity.MemberID, *identity.FactorID, error) {
+func (filter GrantFilter) subjectKeys(ctx context.Context, db databaseReader) (*identity.MemberID, *identity.FactorID, error) {
 	if filter.SubjectKind != "" && filter.SubjectKind != "member" && filter.SubjectKind != "factor" {
 		return nil, nil, identity.ErrInvalid
 	}
 	if filter.Subject == "" {
 		return nil, nil, nil
 	}
-	member, factor := grantSubjectKeys(filter.Subject)
-	switch filter.SubjectKind {
-	case "member":
-		factor = nil
-	case "factor":
-		member = nil
+	if filter.SubjectKind != "" {
+		return subjectKeys(filter.SubjectKind, filter.Subject)
 	}
-	if (member == nil) == (factor == nil) {
+
+	// An unqualified operator query has no authenticated client policy.
+	// Resolve the candidates against actual identities, independent of the
+	// current page, matching grants, or their eligibility.
+	member, _, memberErr := subjectKeys("member", filter.Subject)
+	_, factor, factorErr := subjectKeys("factor", filter.Subject)
+	if memberErr != nil && factorErr != nil {
 		return nil, nil, identity.ErrInvalid
 	}
-	return member, factor, nil
+	var isMember, isFactor bool
+	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM members WHERE id=$1),
+		EXISTS (SELECT 1 FROM authentication_factors WHERE id=$2)`, member, factor).Scan(&isMember, &isFactor)
+	switch {
+	case err != nil:
+		return nil, nil, err
+	case isMember && isFactor:
+		return nil, nil, identity.ErrInvalid
+	case isMember:
+		return member, nil, nil
+	case isFactor:
+		return nil, factor, nil
+	default:
+		return nil, nil, identity.ErrNotFound
+	}
 }
 
 func ListGrants(ctx context.Context, store *identity.Store, filter GrantFilter) (identity.Page[GrantInfo], error) {
@@ -121,7 +135,13 @@ func ListGrants(ctx context.Context, store *identity.Store, filter GrantFilter) 
 	if filter.Limit < 1 || filter.Limit > 100 || filter.After != "" && !validTokenID(filter.After) {
 		return result, identity.ErrInvalid
 	}
-	member, factor, err := filter.subjectKeys()
+	if filter.ClientID != "" && !identity.ParseKey[identity.OIDCApplication](filter.ClientID).Valid() {
+		return result, identity.ErrInvalid
+	}
+	member, factor, err := filter.subjectKeys(ctx, store.Database())
+	if errors.Is(err, identity.ErrNotFound) {
+		return result, nil
+	}
 	if err != nil {
 		return result, err
 	}

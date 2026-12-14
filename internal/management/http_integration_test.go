@@ -53,9 +53,9 @@ func newFixture(t *testing.T) *fixture {
 	if err = store.SetAdministrator(ctx, op, member.OrganizationID, member.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	data, _ := json.Marshal(map[string]string{"memberId": member.ID, "factorId": factor.ID, "bindingId": binding.ID})
+	data, _ := json.Marshal(map[string]string{"memberId": member.ID, "organizationId": member.OrganizationID, "factorId": factor.ID, "bindingId": binding.ID})
 	var sessionID, grantID string
-	if err = store.Database().QueryRow(ctx, "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES(gen_random_uuid(),$1,'{}',now()+interval '1 hour',now()+interval '2 hours') RETURNING id", member.ID).Scan(&sessionID); err != nil {
+	if err = store.Database().QueryRow(ctx, "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES(gen_random_uuid(),$1,jsonb_build_object('factor',jsonb_build_object('id',$2::text)),now()+interval '1 hour',now()+interval '2 hours') RETURNING id", member.ID, factor.ID).Scan(&sessionID); err != nil {
 		t.Fatal(err)
 	}
 	if err = store.Database().QueryRow(ctx, "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES(gen_random_uuid(),uuidv7(),$1,$2,now()+interval '1 hour',now()+interval '2 hours') RETURNING id", sessionID, data).Scan(&grantID); err != nil {

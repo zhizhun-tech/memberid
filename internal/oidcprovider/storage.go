@@ -25,6 +25,15 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 	if err != nil {
 		return nil, err
 	}
+	if input.IDTokenHint != "" {
+		var hint oidc.IDTokenClaims
+		if _, err := oidc.ParseToken(input.IDTokenHint, &hint); err != nil || hint.Subject != hintSubject || !validHint(&hint, input.ClientID) {
+			return nil, oidc.ErrInvalidRequest()
+		}
+		if _, _, err := subjectKeys(registered.registration.SubjectKind, hintSubject); err != nil {
+			return nil, oidc.ErrInvalidRequest()
+		}
+	}
 	if !registered.permitsRedirect(input.RedirectURI) {
 		return nil, oidc.ErrInvalidRequest()
 	}
@@ -270,7 +279,7 @@ func (s *storage) eligible(ctx context.Context, database databaseReader, g *gran
 		return oidc.ErrInvalidGrant()
 	}
 	if g.MemberID == "" {
-		if registered.registration.SubjectKind != "factor" || g.FactorType != "phone" {
+		if registered.registration.SubjectKind != "factor" || g.FactorType != "phone" || g.OrganizationID != "" || g.BindingID != "" {
 			return oidc.ErrInvalidGrant()
 		}
 		return nil
@@ -470,14 +479,11 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 }
 
 func (s *storage) accessGrant(ctx context.Context, id, subject string) (*grant, error) {
-	var data []byte
-	err := s.service.store.Database().QueryRow(ctx, `SELECT a.data FROM oidc_access_tokens a JOIN oidc_grants g ON g.id=a.grant_id JOIN authentication_sessions s ON s.id=g.session_id
-        WHERE a.id=$1 AND a.expires_at>$2 AND g.expires_at>$2 AND g.revoked_at IS NULL AND s.revoked_at IS NULL AND s.absolute_expires_at>$2`, identity.ParseRuntimeUUID(id), s.service.now()).Scan(&data)
-	if err != nil {
-		return nil, &oidc.Error{ErrorType: "invalid_token"}
-	}
 	result := new(grant)
-	if json.Unmarshal(data, result) != nil || result.GetSubject() != subject {
+	_, err := scanTokenGrant(s.service.store.Database().QueryRow(ctx, accessTokenGrant+`
+        AND t.expires_at>$2 AND g.expires_at>$2 AND g.absolute_expires_at>$2 AND g.revoked_at IS NULL
+        AND s.revoked_at IS NULL AND s.absolute_expires_at>$2`, identity.ParseRuntimeUUID(id), s.service.now()), result)
+	if err != nil || result.GetSubject() != subject {
 		return nil, &oidc.Error{ErrorType: "invalid_token"}
 	}
 	if err := s.eligible(ctx, s.service.store.Database(), result); err != nil {
@@ -608,7 +614,7 @@ func (s *storage) SetIntrospectionFromToken(ctx context.Context, info *oidc.Intr
 		return oidc.ErrServerError()
 	}
 	if source == applicationToken {
-		if _, err := s.service.store.VerifyApplicationToken(ctx, subject, id, clientID); err != nil {
+		if _, _, err := s.service.store.VerifyApplicationToken(ctx, subject, id, clientID); err != nil {
 			return oidc.ErrInvalidGrant()
 		}
 		info.Active = true
@@ -636,18 +642,6 @@ func (s *storage) SetIntrospectionFromToken(ctx context.Context, info *oidc.Intr
 	return nil
 }
 
-// Parse each candidate independently. For a known token the stored grant
-// determines the subject kind, even if both kinds share a public spelling.
-func grantSubjectKeys(subject string) (member *identity.MemberID, factor *identity.FactorID) {
-	if key := identity.ParseKey[identity.Member](subject); key.Valid() {
-		member = &key
-	}
-	if key := identity.ParseKey[identity.Factor](subject); key.Valid() {
-		factor = &key
-	}
-	return member, factor
-}
-
 func (s *storage) RevokeToken(ctx context.Context, id, subject, clientID string) *oidc.Error {
 	// The protocol adapter also calls this for unrecognized input. A bare identifier
 	// is not a verified token and must never reach the revocation mutation.
@@ -672,18 +666,27 @@ func (s *storage) RevokeToken(ctx context.Context, id, subject, clientID string)
 	if source == unknownToken {
 		return nil
 	}
-	member, factor := grantSubjectKeys(subject)
-	if member == nil && factor == nil {
+	registered, err := s.client(ctx, clientID)
+	if err != nil {
+		return oidc.ErrServerError()
+	}
+	member, factor, err := subjectKeys(registered.registration.SubjectKind, subject)
+	if err != nil {
 		return nil
 	}
 	event := authevent.Event{Type: "grant.revoke", Trigger: "clientRevocation", ClientID: clientID, RequestID: authevent.FromContext(ctx).RequestID, Actor: authevent.Actor{Kind: "client", ID: clientID}}
 	var grantID string
 	var data []byte
+	// A delegated access token belongs to the exchange client. Its original
+	// client may revoke the source grant only with its own credential.
+	lookup := "SELECT grant_id FROM oidc_access_tokens WHERE id=$2 AND data->>'delegated' IS DISTINCT FROM 'true'"
+	if source == grantRefreshToken {
+		lookup = "SELECT grant_id FROM oidc_refresh_tokens WHERE id=$2"
+	}
 	err = s.service.store.Database().QueryRow(ctx, `UPDATE oidc_grants SET revoked_at=$3
         WHERE revoked_at IS NULL AND client_id=$1
           AND (member_id=$4 OR (member_id IS NULL AND authentication_factor_id=$5))
-          AND id IN (SELECT grant_id FROM oidc_access_tokens WHERE id=$2
-                     UNION SELECT grant_id FROM oidc_refresh_tokens WHERE id=$2)
+          AND id=(`+lookup+`)
         RETURNING id,data`, identity.ParseKey[identity.OIDCApplication](clientID), identity.ParseRuntimeUUID(id), s.service.now(), member, factor).Scan(&grantID, &data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

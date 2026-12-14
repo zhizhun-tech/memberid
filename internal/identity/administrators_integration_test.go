@@ -327,12 +327,12 @@ func administratorActor(t *testing.T, s *Store, member Member, factor Factor) Ma
 	if err != nil || len(bindings) != 1 {
 		t.Fatal(bindings, err)
 	}
-	data, err := json.Marshal(map[string]string{"memberId": member.ID, "factorId": factor.ID, "bindingId": bindings[0].ID})
+	data, err := json.Marshal(map[string]string{"memberId": member.ID, "organizationId": member.OrganizationID, "factorId": factor.ID, "bindingId": bindings[0].ID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var sessionID, grantID string
-	if err = s.pool.QueryRow(t.Context(), "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES(gen_random_uuid(),$1,'{}',clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours') RETURNING id", member.ID).Scan(&sessionID); err != nil {
+	if err = s.pool.QueryRow(t.Context(), "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES(gen_random_uuid(),$1,jsonb_build_object('factor',jsonb_build_object('id',$2::text)),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours') RETURNING id", member.ID, factor.ID).Scan(&sessionID); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.pool.QueryRow(t.Context(), "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES(gen_random_uuid(),uuidv7(),$1,$2,clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours') RETURNING id", sessionID, data).Scan(&grantID); err != nil {

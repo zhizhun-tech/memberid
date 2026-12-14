@@ -2,7 +2,6 @@ package oidcprovider
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
@@ -104,12 +103,9 @@ func (service *Service) exchangeAPI(r *http.Request) (*delegationResponse, error
 		if _, err := identity.LockOIDCClient(ctx, tx, d.ClientID); err != nil {
 			return oidc.ErrInvalidRequest()
 		}
-		var data []byte
-		if err := tx.QueryRow(ctx, "SELECT data FROM oidc_access_tokens WHERE id=$1", identity.ParseRuntimeUUID(claims.JWTID)).Scan(&data); err != nil {
-			return oidc.ErrInvalidRequest()
-		}
 		var g grant
-		if json.Unmarshal(data, &g) != nil || g.Delegated || g.Delegation == nil || g.Delegation.ID != d.ID ||
+		_, err := scanTokenGrant(tx.QueryRow(ctx, accessTokenGrant, identity.ParseRuntimeUUID(claims.JWTID)), &g)
+		if err != nil || g.Delegated || g.Delegation == nil || g.Delegation.ID != d.ID ||
 			g.MemberID != claims.Subject || g.ClientID != claims.ClientID || g.OrganizationID != claims.OrganizationID ||
 			!slices.Equal(g.Audience, claims.Audience) || strings.Join(g.Scopes, " ") != claims.Scope {
 			return oidc.ErrInvalidRequest()

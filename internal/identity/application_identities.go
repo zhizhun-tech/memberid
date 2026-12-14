@@ -150,19 +150,19 @@ func (p Principal) currentManagementActor(ctx context.Context, db queryer) (Mana
 	return actor, err
 }
 
-func (store *Store) VerifyApplicationToken(ctx context.Context, subject, tokenID, clientID string) (Principal, error) {
+func (store *Store) VerifyApplicationToken(ctx context.Context, subject, tokenID, clientID string) (Principal, string, error) {
 	p := applicationTokenPrincipal(subject, tokenID, clientID)
 	if p.kind != applicationPrincipal {
-		return Principal{}, ErrManagementSession
+		return Principal{}, "", ErrManagementSession
 	}
-	_, admin, err := applicationTokenAuthority(ctx, store.pool, p)
+	org, admin, err := applicationTokenAuthority(ctx, store.pool, p)
 	if err != nil {
-		return Principal{}, err
+		return Principal{}, "", err
 	}
 	if !admin {
 		p.kind = directoryApplicationPrincipal
 	}
-	return p, nil
+	return p, org, nil
 }
 
 func applicationTokenAuthority(ctx context.Context, db queryer, p Principal) (org string, admin bool, err error) {

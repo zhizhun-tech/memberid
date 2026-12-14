@@ -150,6 +150,8 @@ func TestConstrainedDelegation(t *testing.T) {
 		t.Fatal("exchange correlation missing")
 	}
 	exchange(key, delegated, nil, 400, "invalid_request")
+	attempt := a.call(browserClient(), "POST", "/oauth/revoke", url.Values{"token": {delegated}}, map[string]string{"Authorization": basicCredential(exampleClientID, a.secret)})
+	a.status(attempt, 200)
 	inspect := func(access string, active bool) {
 		t.Helper()
 		r := a.call(browserClient(), "POST", "/oauth/introspect", url.Values{"token": {access}}, map[string]string{"Authorization": verifyKey})
