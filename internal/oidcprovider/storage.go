@@ -621,6 +621,19 @@ func (s *storage) SetIntrospectionFromToken(ctx context.Context, info *oidc.Intr
 	info.Scope = g.GetScopes()
 	return nil
 }
+
+// Parse each candidate independently. For a known token the stored grant
+// determines the subject kind, even if both kinds share a public spelling.
+func grantSubjectKeys(subject string) (member *identity.MemberID, factor *identity.FactorID) {
+	if key := identity.ParseKey[identity.Member](subject); key.Valid() {
+		member = &key
+	}
+	if key := identity.ParseKey[identity.Factor](subject); key.Valid() {
+		factor = &key
+	}
+	return member, factor
+}
+
 func (s *storage) RevokeToken(ctx context.Context, id, subject, clientID string) *oidc.Error {
 	// The protocol adapter also calls this for unrecognized input. A bare identifier
 	// is not a verified token and must never reach the revocation mutation.
@@ -645,10 +658,19 @@ func (s *storage) RevokeToken(ctx context.Context, id, subject, clientID string)
 	if source == unknownToken {
 		return nil
 	}
+	member, factor := grantSubjectKeys(subject)
+	if member == nil && factor == nil {
+		return nil
+	}
 	event := authevent.Event{Type: "grant.revoke", Trigger: "clientRevocation", ClientID: clientID, RequestID: authevent.FromContext(ctx).RequestID, Actor: authevent.Actor{Kind: "client", ID: clientID}}
 	var grantID string
 	var data []byte
-	err = s.service.store.Database().QueryRow(ctx, "UPDATE oidc_grants SET revoked_at=$3 WHERE revoked_at IS NULL AND client_id=$1 AND CASE WHEN member_id IS NULL THEN resource_id(authentication_factor_id,'af') ELSE resource_id(member_id,'mbr') END=$4 AND id IN (SELECT grant_id FROM oidc_access_tokens WHERE id=$2 UNION SELECT grant_id FROM oidc_refresh_tokens WHERE id=$2) RETURNING id,data", identity.ParseKey[identity.OIDCApplication](clientID), identity.ParseRuntimeUUID(id), s.service.now(), subject).Scan(&grantID, &data)
+	err = s.service.store.Database().QueryRow(ctx, `UPDATE oidc_grants SET revoked_at=$3
+        WHERE revoked_at IS NULL AND client_id=$1
+          AND (member_id=$4 OR (member_id IS NULL AND authentication_factor_id=$5))
+          AND id IN (SELECT grant_id FROM oidc_access_tokens WHERE id=$2
+                     UNION SELECT grant_id FROM oidc_refresh_tokens WHERE id=$2)
+        RETURNING id,data`, identity.ParseKey[identity.OIDCApplication](clientID), identity.ParseRuntimeUUID(id), s.service.now(), member, factor).Scan(&grantID, &data)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

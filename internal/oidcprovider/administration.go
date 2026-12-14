@@ -103,17 +103,17 @@ func (filter GrantFilter) subjectKeys() (*identity.MemberID, *identity.FactorID,
 	if filter.Subject == "" {
 		return nil, nil, nil
 	}
-	member := identity.ParseKey[identity.Member](filter.Subject)
-	factor := identity.ParseKey[identity.Factor](filter.Subject)
-	matchMember := filter.SubjectKind != "factor" && member.Valid()
-	matchFactor := filter.SubjectKind != "member" && factor.Valid()
-	if matchMember == matchFactor {
+	member, factor := grantSubjectKeys(filter.Subject)
+	switch filter.SubjectKind {
+	case "member":
+		factor = nil
+	case "factor":
+		member = nil
+	}
+	if (member == nil) == (factor == nil) {
 		return nil, nil, identity.ErrInvalid
 	}
-	if matchMember {
-		return &member, nil, nil
-	}
-	return nil, &factor, nil
+	return member, factor, nil
 }
 
 func ListGrants(ctx context.Context, store *identity.Store, filter GrantFilter) (identity.Page[GrantInfo], error) {
