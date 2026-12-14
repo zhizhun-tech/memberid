@@ -182,6 +182,8 @@ This reads `MEMBERID_DATABASE_URL`, reports `currentVersion`, `targetVersion`, `
 
 ### Prepare the application ID cutover (sources 26–31 only)
 
+The source checks, application manifest, intermediate bootstrap IDs and conversion to UUID columns use the original V1 resource ID encoding. A change to the public ID format must leave these upgrade inputs and the historical credential and receipt formats intact.
+
 Schema 32 replaces each OIDC client ID (including the protected console) and each internal SAML SP ID. New registrations use the same generator. Each assignment encodes a fresh UUIDv7 using the MemberID alphabet with a 27-character suffix after `app_`. Assignments are independent of application names, owners and previous IDs.
 
 1. Inventory every relying party and stage its configuration before downtime. Run the following with the current database and matching installation directory. Versions 26–28 also read the legacy client file. Retired and disabled registrations are included.

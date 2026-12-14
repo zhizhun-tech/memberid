@@ -81,8 +81,10 @@ func validateClients(clients []OIDCClient, policy OIDCURLPolicy, registeredRedir
 		if client.SubjectKind != "member" && client.SubjectKind != "factor" {
 			return errors.New("client subjectKind must be member or factor")
 		}
-		if client.OrganizationID != "" && !ValidID(client.OrganizationID, OrganizationKind) && !(legacy && client.OrganizationID == "org_system") {
-			return errors.New("invalid client organization restriction")
+		if org := client.OrganizationID; org != "" {
+			if legacy && org != "org_system" && !validV1ID(org, OrganizationKind) || !legacy && !ValidID(org, OrganizationKind) {
+				return errors.New("invalid client organization restriction")
+			}
 		}
 		if client.ClientCredentials && (client.ManagementAccess || client.ManagementCLI || client.SubjectKind != "member" || legacy || len(client.RedirectURIs) == 0 && (client.Refresh || client.Preauthorized || client.EvidenceScope != "" || len(client.AccountReturnURIs)+len(client.PostLogoutRedirectURIs) != 0)) {
 			return errors.New("invalid client credentials registration")

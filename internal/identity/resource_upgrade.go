@@ -60,7 +60,7 @@ func checkResourceIDs(ctx context.Context, db interface {
 			if version < 38 && (field.kind == MemberKind && value == "mbr_root" || field.kind == OrganizationKind && value == "org_system") {
 				return nil
 			}
-			if !ValidID(value, field.kind) {
+			if !validV1ID(value, field.kind) {
 				invalid++
 			}
 			return nil
@@ -111,15 +111,18 @@ func applyResourceSchema(ctx context.Context, tx pgx.Tx, sql string, key []byte)
 			tenant, label = "tenant_key", "Feishu"
 		}
 		table := kind + "_applications"
-		rows, err := tx.Query(ctx, `SELECT a.organization_id,a.namespace,k.id::text,a.`+tenant+`,a.client_id,a.revision,a.secret_ciphertext
+		rows, err := tx.Query(ctx, `SELECT a.organization_id,a.namespace,resource_uuid(a.organization_id,'org'),k.id,a.`+tenant+`,a.client_id,a.revision,a.secret_ciphertext
  FROM `+table+` a JOIN provider_keys k ON k.old_id=a.namespace AND k.type=$1`, kind)
 		if err != nil {
 			return err
 		}
 		type credential struct {
-			Org, Old, ID, Tenant, Client string
-			Revision                     int64
-			Sealed                       []byte
+			Org, Old       string
+			Organization   OrganizationID
+			Provider       ProviderID
+			Tenant, Client string
+			Revision       int64
+			Sealed         []byte
 		}
 		credentials, err := pgx.CollectRows(rows, pgx.RowToStructByPos[credential])
 		if err != nil {
@@ -130,7 +133,7 @@ func applyResourceSchema(ctx context.Context, tx pgx.Tx, sql string, key []byte)
 			if err != nil {
 				return ErrProviderConfiguration
 			}
-			aad, err := credentialAAD(kind, ParseKey[Organization](c.Org), ParseKey[Provider](c.ID), c.Tenant, c.Client, c.Revision)
+			aad, err := credentialAAD(kind, c.Organization, c.Provider, c.Tenant, c.Client, c.Revision)
 			if err != nil {
 				return err
 			}

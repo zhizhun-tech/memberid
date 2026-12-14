@@ -52,8 +52,8 @@ func (value ResourceUUID) Encode(kind Kind) string {
 	return value.encodeV1(kind)
 }
 
-// encodeV1 also reproduces accepted request inputs through schema 51.
-// Those receipts must keep this spelling if the public format changes.
+// V1 is the text format of the pre-UUID schemas, their upgrade manifests
+// and historical receipts. Keep it stable when the public codec changes.
 func (value ResourceUUID) encodeV1(kind Kind) string {
 	if !knownKind(kind) || !value.valid() {
 		return ""
@@ -75,6 +75,15 @@ func ValidID(id string, kind Kind) bool {
 func (value ResourceUUID) valid() bool { return value[6]>>4 == 7 && value[8]>>6 == 2 }
 
 func DecodeID(id string, kind Kind) (ResourceUUID, bool) {
+	return decodeV1(id, kind)
+}
+
+func validV1ID(id string, kind Kind) bool {
+	_, ok := decodeV1(id, kind)
+	return ok
+}
+
+func decodeV1(id string, kind Kind) (ResourceUUID, bool) {
 	var value ResourceUUID
 	prefix, suffix, ok := strings.Cut(id, "_")
 	if !ok || !knownKind(kind) || prefix != string(kind) || len(suffix) != idWidth {
