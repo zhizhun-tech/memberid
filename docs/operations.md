@@ -183,13 +183,14 @@ These commands use the operator's direct `MEMBERID_DATABASE_URL` access. They do
 ```sh
 memberid grant list --client example --limit 50
 memberid grant list --subject MEMBER_ID --after GRANT_ID --limit 50
+memberid grant list --subject-kind factor --subject FACTOR_ID
 memberid grant inspect --id GRANT_ID
 memberid grant revoke --id GRANT_ID
 ```
 
-Listing returns `items` and an optional `nextAfter` cursor. Filters are exact client and Member/factor subject identifiers; omitting a filter includes all matching records. Page sizes range from 1 through 100. Use `nextAfter` as `--after` for the next page. Pages are ordered by the opaque grant identifier and reflect current stored records, not a snapshot. Periodic cleanup removes expired records; these commands are not a historical audit archive.
+Listing returns `items` and an optional `nextAfter` cursor. Use `--client` and `--subject` for exact identifiers. The optional `--subject-kind` filters by `member` or `factor`, with or without `--subject`. A factor filter only matches grants issued to the factor itself. A Member who used that factor to sign in still has a Member grant. A mismatched kind and ID return an error. Page sizes range from 1 through 100. Use `nextAfter` as `--after` for the next page. Pages are ordered by the opaque grant identifier and reflect current stored records, not a snapshot. Periodic cleanup removes expired records; these commands are not a historical audit archive.
 
-Grant metadata includes the client, subject, organization when applicable, factor, session identifier, original authentication time, original scopes, audience, current inactivity deadline (`expiresAt`), absolute deadline, and grant/session revocation timestamps. It contains no access tokens, Refresh Tokens, browser credentials, or credential verifiers. Treat the identity metadata as private operator data. `originalScopes` describes the initial grant: an individual refresh chain may have narrowed its scopes afterward and cannot regain removed scopes by using this metadata.
+Grant metadata includes the client, `subjectKind`, subject, organization when applicable, factor, session identifier, original authentication time, original scopes, audience, current inactivity deadline (`expiresAt`), absolute deadline, and grant/session revocation timestamps. It contains no access tokens, Refresh Tokens, browser credentials, or credential verifiers. Treat the identity metadata as private operator data. `originalScopes` describes the initial grant: an individual refresh chain may have narrowed its scopes afterward and cannot regain removed scopes by using this metadata.
 
 `state` is `active`, `expired`, or `revoked`. It describes the persisted grant/session lifecycle only. An active record is not a guarantee that its client is still registered or that its Member, organization, factor, and binding remain eligible; actual token use rechecks those policies. Expiry of the separate browser SSO cookie does not by itself expire a still-active refresh grant.
 

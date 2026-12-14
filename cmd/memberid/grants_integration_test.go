@@ -54,12 +54,20 @@ func TestGrantOperatorCommands(t *testing.T) {
 	}
 	execute("grant", "list", "--client", "app_00jsckx0jw4bb31md670kvqht67", "--subject", subject, "--limit", "1")
 	var page identity.Page[oidcprovider.GrantInfo]
-	if err := json.Unmarshal(output.Bytes(), &page); err != nil || len(page.Items) != 1 || page.Items[0].ID != id {
+	if err := json.Unmarshal(output.Bytes(), &page); err != nil || len(page.Items) != 1 || page.Items[0].ID != id || page.Items[0].SubjectKind != "factor" {
 		t.Fatalf("list result: %+v %v", page, err)
+	}
+	execute("grant", "list", "--subject-kind", "factor", "--subject", subject)
+	if err := json.Unmarshal(output.Bytes(), &page); err != nil || len(page.Items) != 1 || page.Items[0].Subject != subject {
+		t.Fatal("qualified factor filter failed", err)
+	}
+	execute("grant", "list", "--subject-kind", "member")
+	if err := json.Unmarshal(output.Bytes(), &page); err != nil || len(page.Items) != 0 {
+		t.Fatal("a factor grant matched the member kind", err)
 	}
 	execute("grant", "inspect", "--id", id)
 	var info oidcprovider.GrantInfo
-	if err := json.Unmarshal(output.Bytes(), &info); err != nil || info.State != "active" {
+	if err := json.Unmarshal(output.Bytes(), &info); err != nil || info.State != "active" || info.SubjectKind != "factor" {
 		t.Fatal("inspect failed", err)
 	}
 	execute("grant", "revoke", "--id", id)
@@ -92,7 +100,10 @@ func TestGrantOperatorCommands(t *testing.T) {
 	if err := json.Unmarshal(output.Bytes(), &info); err != nil || info.State != "revoked" || info.ID != second {
 		t.Fatal("audit outage changed CLI result", err)
 	}
-	for _, args := range [][]string{{"grant"}, {"grant", "unknown"}, {"grant", "inspect"}, {"grant", "revoke", "--client", "app_00jsckx0jw4bb31md670kvqht67"}, {"grant", "list", "--limit", "101"}} {
+	for _, args := range [][]string{
+		{"grant", "list", "--subject-kind", "unknown"},
+		{"grant", "list", "--subject-kind", "member", "--subject", subject},
+		{"grant"}, {"grant", "unknown"}, {"grant", "inspect"}, {"grant", "revoke", "--client", "app_00jsckx0jw4bb31md670kvqht67"}, {"grant", "list", "--limit", "101"}} {
 		if err := run(t.Context(), args, &output, &diagnostic); err == nil {
 			t.Fatalf("invalid command accepted: %v", args)
 		}

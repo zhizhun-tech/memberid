@@ -25,7 +25,7 @@ func TestGrantInspectionAndTargetedRevocation(t *testing.T) {
 	if err != nil || len(list.Items) != 1 || list.NextAfter == "" {
 		t.Fatalf("first grant page: %+v %v", list, err)
 	}
-	last, err := ListGrants(t.Context(), f.store, GrantFilter{ClientID: exampleClientID, Subject: f.member.ID, After: list.NextAfter, Limit: 1})
+	last, err := ListGrants(t.Context(), f.store, GrantFilter{ClientID: exampleClientID, SubjectKind: "member", Subject: f.member.ID, After: list.NextAfter, Limit: 1})
 	if err != nil || len(last.Items) != 1 || last.NextAfter != "" || last.Items[0].ID == list.Items[0].ID {
 		t.Fatalf("last grant page: %+v %v", last, err)
 	}
@@ -49,8 +49,17 @@ func TestGrantInspectionAndTargetedRevocation(t *testing.T) {
 		t.Fatal("invalid grant cursor treated as an empty cursor", err)
 	}
 	before, err := InspectGrant(t.Context(), f.store, id)
-	if err != nil || before.State != "active" || before.Subject != f.member.ID || before.OrganizationID != f.member.OrganizationID || !slices.Contains(before.OriginalScopes, "phone") {
+	if err != nil || before.State != "active" || before.SubjectKind != "member" || before.Subject != f.member.ID || before.OrganizationID != f.member.OrganizationID || !slices.Contains(before.OriginalScopes, "phone") {
 		t.Fatalf("grant inspection: %+v %v", before, err)
+	}
+	for _, filter := range []GrantFilter{
+		{SubjectKind: "factor", Limit: 10},
+		{Subject: before.FactorID, Limit: 10},
+		{SubjectKind: "factor", Subject: before.FactorID, Limit: 10},
+	} {
+		if page, err := ListGrants(t.Context(), f.store, filter); err != nil || len(page.Items) != 0 {
+			t.Fatal("a Member grant matched a factor subject filter", filter, err)
+		}
 	}
 	encoded, err := json.Marshal(before)
 	if err != nil {

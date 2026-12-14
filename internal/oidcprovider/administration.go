@@ -18,6 +18,7 @@ type GrantInfo struct {
 	ID                string     `json:"id"`
 	ClientID          string     `json:"clientId"`
 	SessionID         string     `json:"sessionId"`
+	SubjectKind       string     `json:"subjectKind"`
 	Subject           string     `json:"subject"`
 	OrganizationID    string     `json:"organizationId,omitempty"`
 	FactorID          string     `json:"authenticationFactorId"`
@@ -33,10 +34,11 @@ type GrantInfo struct {
 }
 
 type GrantFilter struct {
-	ClientID string
-	Subject  string
-	After    string
-	Limit    int
+	ClientID    string
+	SubjectKind string
+	Subject     string
+	After       string
+	Limit       int
 }
 
 const grantInfoColumns = `g.id,g.client_id,g.session_id,g.data,g.expires_at,g.absolute_expires_at,g.revoked_at,s.revoked_at,s.absolute_expires_at`
@@ -58,6 +60,10 @@ func readGrantInfo(row pgx.Row) (GrantInfo, error) {
 	}
 	result.grant = stored
 	result.Subject = stored.GetSubject()
+	result.SubjectKind = "factor"
+	if stored.MemberID != "" {
+		result.SubjectKind = "member"
+	}
 	result.OrganizationID = stored.OrganizationID
 	result.FactorID, result.FactorType = stored.FactorID, stored.FactorType
 	result.AuthenticatedAt = stored.AuthTime.UTC()
@@ -88,14 +94,43 @@ func InspectGrant(ctx context.Context, store *identity.Store, id string) (GrantI
 	return readGrantInfo(store.Database().QueryRow(ctx, "SELECT "+grantInfoColumns+" FROM oidc_grants g JOIN authentication_sessions s ON s.id=g.session_id WHERE g.id=$1", identity.ParseRuntimeUUID(id)))
 }
 
+// An unqualified subject must identify exactly one kind. A future common
+// spelling must never silently widen a filter to both kinds.
+func (filter GrantFilter) subjectKeys() (*identity.MemberID, *identity.FactorID, error) {
+	if filter.SubjectKind != "" && filter.SubjectKind != "member" && filter.SubjectKind != "factor" {
+		return nil, nil, identity.ErrInvalid
+	}
+	if filter.Subject == "" {
+		return nil, nil, nil
+	}
+	member := identity.ParseKey[identity.Member](filter.Subject)
+	factor := identity.ParseKey[identity.Factor](filter.Subject)
+	matchMember := filter.SubjectKind != "factor" && member.Valid()
+	matchFactor := filter.SubjectKind != "member" && factor.Valid()
+	if matchMember == matchFactor {
+		return nil, nil, identity.ErrInvalid
+	}
+	if matchMember {
+		return &member, nil, nil
+	}
+	return nil, &factor, nil
+}
+
 func ListGrants(ctx context.Context, store *identity.Store, filter GrantFilter) (identity.Page[GrantInfo], error) {
 	result := identity.Page[GrantInfo]{Items: []GrantInfo{}}
-	if filter.Limit < 1 || filter.Limit > 100 || filter.After != "" && !validTokenID(filter.After) || filter.Subject != "" && !identity.ValidID(filter.Subject, identity.MemberKind) && !identity.ValidID(filter.Subject, identity.FactorKind) {
+	if filter.Limit < 1 || filter.Limit > 100 || filter.After != "" && !validTokenID(filter.After) {
 		return result, identity.ErrInvalid
 	}
+	member, factor, err := filter.subjectKeys()
+	if err != nil {
+		return result, err
+	}
 	rows, err := store.Database().Query(ctx, "SELECT "+grantInfoColumns+` FROM oidc_grants g JOIN authentication_sessions s ON s.id=g.session_id
-        WHERE ($1::uuid IS NULL OR g.client_id=$1) AND ($2='' OR CASE WHEN g.member_id IS NULL THEN resource_id(g.authentication_factor_id,'af') ELSE resource_id(g.member_id,'mbr') END=$2)
-        AND ($3::uuid IS NULL OR g.id>$3) ORDER BY g.id LIMIT $4`, identity.OptionalKey[identity.OIDCApplication](filter.ClientID), filter.Subject, identity.ParseRuntimeUUID(filter.After), filter.Limit+1)
+        WHERE ($1::uuid IS NULL OR g.client_id=$1) AND ($2 <> 'member' OR g.member_id IS NOT NULL)
+        AND ($2 <> 'factor' OR g.member_id IS NULL)
+        AND ($3::uuid IS NULL OR g.member_id=$3)
+        AND ($4::uuid IS NULL OR (g.member_id IS NULL AND g.authentication_factor_id=$4))
+        AND ($5::uuid IS NULL OR g.id>$5) ORDER BY g.id LIMIT $6`, identity.OptionalKey[identity.OIDCApplication](filter.ClientID), filter.SubjectKind, member, factor, identity.ParseRuntimeUUID(filter.After), filter.Limit+1)
 	if err != nil {
 		return result, err
 	}
