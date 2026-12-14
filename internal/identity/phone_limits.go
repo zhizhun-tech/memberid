@@ -47,12 +47,11 @@ type PhoneSendSource struct {
 }
 
 type phoneSendHashes struct {
-	browser, source, client []byte
+	browser, source, client, legacyClient []byte
 }
 
 func (verifier *PhoneVerifier) sendHashes(source PhoneSendSource) (phoneSendHashes, error) {
-	if len(source.BrowserID) != 43 || !validText(source.BrowserID, 43) || len(source.ClientID) > 128 ||
-		(source.ClientID != "" && !validText(source.ClientID, 128)) || !source.Address.IsValid() || source.Address.Zone() != "" {
+	if len(source.BrowserID) != 43 || !validText(source.BrowserID, 43) || !source.Address.IsValid() || source.Address.Zone() != "" {
 		return phoneSendHashes{}, ErrInvalid
 	}
 	address := source.Address.Unmap()
@@ -65,7 +64,20 @@ func (verifier *PhoneVerifier) sendHashes(source PhoneSendSource) (phoneSendHash
 		_, _ = mac.Write([]byte("phone-send\x00" + dimension + "\x00" + value))
 		return mac.Sum(nil)
 	}
-	return phoneSendHashes{hash("browser", source.BrowserID), hash("source", network), hash("client", source.ClientID)}, nil
+	hashes := phoneSendHashes{browser: hash("browser", source.BrowserID), source: hash("source", network)}
+	if source.ClientID == "" {
+		hashes.client = hash("client", "")
+		return hashes, nil
+	}
+	app := ParseKey[OIDCApplication](source.ClientID)
+	if !app.Valid() {
+		return phoneSendHashes{}, ErrInvalid
+	}
+	// OIDC and SAML share the application ID space. Count older sends until
+	// they leave the rolling hour, without changing existing challenges.
+	hashes.client = hash("client-v2", app.canonicalUUID())
+	hashes.legacyClient = hash("client", ResourceUUID(app.value.Bytes).encodeV1(ApplicationKind))
+	return hashes, nil
 }
 
 // The caller holds the installation send lock until the challenge is inserted.
@@ -77,11 +89,11 @@ func (verifier *PhoneVerifier) checkSendLimits(ctx context.Context, tx pgx.Tx, p
 		count(*) FILTER (WHERE binding_hash=$2),
 		count(*) FILTER (WHERE browser_hash=$3),
 		count(*) FILTER (WHERE source_hash=$4),
-		count(*) FILTER (WHERE client_hash=$5),
+		count(*) FILTER (WHERE client_hash IN ($5,$7)),
 		count(*) FILTER (WHERE phone_number=$6),
 		COALESCE(bool_or(phone_number=$6 AND created_at>$1::timestamptz-interval '60 seconds'),false)
 		FROM phone_challenges WHERE created_at>$1::timestamptz-interval '1 hour'`,
-		now, binding, hashes.browser, hashes.source, hashes.client, phone).
+		now, binding, hashes.browser, hashes.source, hashes.client, phone, hashes.legacyClient).
 		Scan(&total, &transaction, &browser, &source, &client, &number, &recent)
 	if err != nil {
 		return err

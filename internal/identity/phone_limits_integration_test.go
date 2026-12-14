@@ -3,6 +3,8 @@
 package identity
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -11,13 +13,51 @@ import (
 	"time"
 )
 
+func TestPhoneSendClientWindowTransition(t *testing.T) {
+	verifier, sender, binding := phoneFixture(t)
+	verifier.limits.Client = 2
+	source := testPhoneSource()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	verifier.now = func() time.Time { return now }
+	send := func(phone string) error {
+		_, err := verifier.Start(t.Context(), binding, phone, source)
+		return err
+	}
+	if err := send("19900000001"); err != nil {
+		t.Fatal(err)
+	}
+	old := hmac.New(sha256.New, verifier.key)
+	old.Write([]byte("phone-send\x00client\x00app_00jsckx0jw4bb31md670kvqht64"))
+	if _, err := verifier.store.pool.Exec(t.Context(), "UPDATE phone_challenges SET client_hash=$1", old.Sum(nil)); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(time.Minute)
+	if err := send("19900000002"); err != nil {
+		t.Fatal("counted a historical send twice", err)
+	}
+	if err := send("19900000003"); !errors.Is(err, ErrRateLimited) {
+		t.Fatal("missed a historical send", err)
+	}
+	now = now.Add(59 * time.Minute)
+	if err := send("19900000003"); err != nil {
+		t.Fatal("historical send did not expire", err)
+	}
+	current := hmac.New(sha256.New, verifier.key)
+	current.Write([]byte("phone-send\x00client-v2\x00" + ParseKey[OIDCApplication](source.ClientID).canonicalUUID()))
+	var oldCount, newCount int
+	if err := verifier.store.pool.QueryRow(t.Context(), `SELECT count(*) FILTER (WHERE client_hash=$1),count(*) FILTER (WHERE client_hash=$2)
+		FROM phone_challenges`, old.Sum(nil), current.Sum(nil)).Scan(&oldCount, &newCount); err != nil || oldCount != 1 || newCount != 2 || sender.calls != 3 {
+		t.Fatal("unexpected send history", oldCount, newCount, err)
+	}
+}
+
 func TestPhoneSendQuotasAcrossNumbersAndRestart(t *testing.T) {
 	for _, dimension := range []string{"transaction", "browser", "source", "client", "installation"} {
 		t.Run(dimension, func(t *testing.T) {
 			verifier, sender, binding := phoneFixture(t)
 			limits := PhoneSendLimits{}
 			source := testPhoneSource()
-			next := PhoneSendSource{BrowserID: strings.Repeat("c", 43), ClientID: "other-web", Address: netip.MustParseAddr("192.0.2.2")}
+			next := PhoneSendSource{BrowserID: strings.Repeat("c", 43), ClientID: "app_00jsckx0jw4bb31md670kvqht65", Address: netip.MustParseAddr("192.0.2.2")}
 			nextBinding := strings.Repeat("y", 43)
 			switch dimension {
 			case "transaction":
@@ -74,7 +114,9 @@ func TestPhoneSendInstallationBudgetIsAtomicAcrossVerifiers(t *testing.T) {
 			if i%2 == 0 {
 				verifier = second
 			}
-			source := PhoneSendSource{BrowserID: fmt.Sprintf("%043d", i), ClientID: fmt.Sprintf("web-%d", i), Address: netip.AddrFrom4([4]byte{192, 0, 2, byte(i + 1)})}
+			source := testPhoneSource()
+			source.BrowserID = fmt.Sprintf("%043d", i)
+			source.Address = netip.AddrFrom4([4]byte{192, 0, 2, byte(i + 1)})
 			_, err := verifier.Start(t.Context(), fmt.Sprintf("%043d", i), fmt.Sprintf("199%08d", i), source)
 			results <- err
 		}()
@@ -158,11 +200,12 @@ func TestPhoneSendAccountClientBucketAndInvalidSource(t *testing.T) {
 	if _, err := verifier.Start(t.Context(), binding, "19900000002", source); !errors.Is(err, ErrRateLimited) {
 		t.Fatal("clientless account pages bypassed shared quota", err)
 	}
-	source.ClientID = "account"
+	source.ClientID = testPhoneSource().ClientID
 	if _, err := verifier.Start(t.Context(), binding, "19900000002", source); err != nil {
 		t.Fatal("clientless bucket collided with a registered client", err)
 	}
-	for _, invalid := range []PhoneSendSource{{}, {BrowserID: source.BrowserID}, {Address: source.Address}} {
+	source.ClientID = "invalid"
+	for _, invalid := range []PhoneSendSource{{}, {BrowserID: source.BrowserID}, {Address: source.Address}, source} {
 		if _, err := verifier.Start(t.Context(), binding, "19900000003", invalid); !errors.Is(err, ErrInvalid) {
 			t.Fatal("accepted incomplete quota context", err)
 		}

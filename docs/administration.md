@@ -60,6 +60,8 @@ An installation operator can provision or rotate an existing Member's password w
 
 MemberID generates passwords from 24 bytes of cryptographic randomness and persists a PBKDF2-HMAC-SHA-256 hash with an independent 16-byte salt and a stored work factor. Sign-in throttles each organization and username to ten attempts in five minutes and bounds concurrent password derivations per process. Passwords and password hashes are excluded from event payloads. Use HTTPS and keep the database, deployment shell, and operator command output protected.
 
+Password attempts use the organization UUID and canonical username. The first attempt after an upgrade moves any existing window to the new key and preserves its count and expiry. A password reset clears either key. Stop the previous service before starting the new version so only one version reserves attempts.
+
 ## Bootstrap and recovery
 
 To provision the first platform administrator through an external provider, initialize the fresh database with `memberid database init` without a password output path. Run `memberid setup identities` to read the generated `organizationId`. Use it as `SYSTEM_ORGANIZATION_ID` below. The command includes `rootMemberId` only if password bootstrap provisioned that Member. Create the intended platform Member explicitly:

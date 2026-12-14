@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const passwordIterations = 600000
@@ -142,15 +143,43 @@ func rotatePassword(ctx context.Context, tx pgx.Tx, principal Principal, organiz
 	if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL AND member_id=$1", ParseKey[Member](memberID)); err != nil {
 		return err
 	}
-	attemptKey := passwordAttemptKey(organizationID, username)
-	if _, err := tx.Exec(ctx, "DELETE FROM password_attempt_windows WHERE account_hash=$1", attemptKey[:]); err != nil {
+	key, legacy := passwordAttemptKeys(ParseKey[Organization](organizationID), username)
+	if _, err := tx.Exec(ctx, "DELETE FROM password_attempt_windows WHERE account_hash IN ($1,$2)", key[:], legacy[:]); err != nil {
 		return err
 	}
 	return managementEvent(ctx, tx, principal, organizationID, memberID, "password.reset", struct{}{}, nil)
 }
 
-func passwordAttemptKey(organizationID, username string) [32]byte {
-	return sha256.Sum256([]byte(organizationID + "\x00" + username))
+func passwordAttemptKeys(org OrganizationID, username string) (current, legacy [sha256.Size]byte) {
+	current = sha256.Sum256([]byte("password-attempt-v2\x00" + org.canonicalUUID() + "\x00" + username))
+	previousID := ResourceUUID(org.value.Bytes).encodeV1(OrganizationKind)
+	legacy = sha256.Sum256([]byte(previousID + "\x00" + username))
+	return current, legacy
+}
+
+func (store *Store) reservePasswordAttempt(ctx context.Context, org OrganizationID, username string) error {
+	key, legacy := passwordAttemptKeys(org, username)
+	// The batch runs in one implicit transaction. Move any pre-upgrade window
+	// before reserving an attempt, preserving its count and original expiry.
+	var batch pgx.Batch
+	batch.Queue("UPDATE password_attempt_windows SET account_hash=$1 WHERE account_hash=$2", key[:], legacy[:])
+	var admitted bool
+	batch.Queue(`INSERT INTO password_attempt_windows(account_hash,attempts,expires_at)
+		VALUES($1,1,clock_timestamp()+interval '5 minutes')
+		ON CONFLICT (account_hash) DO UPDATE SET
+		attempts=CASE WHEN password_attempt_windows.expires_at <= clock_timestamp() THEN 1 ELSE password_attempt_windows.attempts+1 END,
+		expires_at=CASE WHEN password_attempt_windows.expires_at <= clock_timestamp() THEN EXCLUDED.expires_at ELSE password_attempt_windows.expires_at END
+		WHERE password_attempt_windows.expires_at <= clock_timestamp() OR password_attempt_windows.attempts<10`, key[:]).Exec(func(tag pgconn.CommandTag) error {
+		admitted = tag.RowsAffected() == 1
+		return nil
+	})
+	if err := store.pool.SendBatch(ctx, &batch).Close(); err != nil {
+		return err
+	}
+	if !admitted {
+		return ErrRateLimited
+	}
+	return nil
 }
 
 // VerifyPasswordAndApply commits the caller's session changes only while the
@@ -158,27 +187,18 @@ func passwordAttemptKey(organizationID, username string) [32]byte {
 // take an exclusive lock on the same credential.
 func (store *Store) VerifyPasswordAndApply(ctx context.Context, organizationID, username, password string, apply func(pgx.Tx, MemberAdmission) error) error {
 	username = CanonicalLoginName(username)
-	if !ValidID(organizationID, OrganizationKind) || !passwordUsername.MatchString(username) || len(password) == 0 || len(password) > 1024 {
+	org := ParseKey[Organization](organizationID)
+	if !org.Valid() || !passwordUsername.MatchString(username) || len(password) == 0 || len(password) > 1024 {
 		return ErrPasswordCredential
 	}
-	key := passwordAttemptKey(organizationID, username)
-	result, err := store.pool.Exec(ctx, `INSERT INTO password_attempt_windows(account_hash,attempts,expires_at)
-		VALUES($1,1,clock_timestamp()+interval '5 minutes')
-		ON CONFLICT (account_hash) DO UPDATE SET
-		attempts=CASE WHEN password_attempt_windows.expires_at <= clock_timestamp() THEN 1 ELSE password_attempt_windows.attempts+1 END,
-		expires_at=CASE WHEN password_attempt_windows.expires_at <= clock_timestamp() THEN EXCLUDED.expires_at ELSE password_attempt_windows.expires_at END
-		WHERE password_attempt_windows.expires_at <= clock_timestamp() OR password_attempt_windows.attempts<10`, key[:])
-	if err != nil {
+	if err := store.reservePasswordAttempt(ctx, org, username); err != nil {
 		return err
-	}
-	if result.RowsAffected() != 1 {
-		return ErrRateLimited
 	}
 	hash := passwordHash{salt: make([]byte, 16), digest: make([]byte, 32), iterations: passwordIterations}
 	var factorID string
-	err = store.pool.QueryRow(ctx, `SELECT f.id,c.salt,c.digest,c.iterations FROM password_credentials c
+	err := store.pool.QueryRow(ctx, `SELECT f.id,c.salt,c.digest,c.iterations FROM password_credentials c
 		JOIN authentication_factors f ON f.id=c.authentication_factor_id
-		WHERE f.type='password' AND f.organization_id=$1 AND f.subject=$2`, keyOf[Organization](organizationID), username).Scan(ScanKey[Factor](&factorID), &hash.salt, &hash.digest, &hash.iterations)
+		WHERE f.type='password' AND f.organization_id=$1 AND f.subject=$2`, org, username).Scan(ScanKey[Factor](&factorID), &hash.salt, &hash.digest, &hash.iterations)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
@@ -199,7 +219,7 @@ func (store *Store) VerifyPasswordAndApply(ctx context.Context, organizationID, 
 		}
 		var admission MemberAdmission
 		admission.OrganizationID = organizationID
-		err := tx.QueryRow(ctx, "SELECT m.id,b.id::text"+eligibleBindings+" AND o.id=$1 AND f.id=$2 AND f.subject=$3", ParseKey[Organization](organizationID), ParseKey[Factor](factorID), username).Scan(ScanKey[Member](&admission.MemberID), &admission.BindingID)
+		err := tx.QueryRow(ctx, "SELECT m.id,b.id::text"+eligibleBindings+" AND o.id=$1 AND f.id=$2 AND f.subject=$3", org, ParseKey[Factor](factorID), username).Scan(ScanKey[Member](&admission.MemberID), &admission.BindingID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrPasswordCredential
 		}
