@@ -153,6 +153,8 @@ Each URI and every qualified scope must match. Unknown or repeated targets, unma
 
 Redeem the code once for the indicated API. Its access token carries the Member subject, `org_id` and only the authorized API scopes. The ID Token authenticates the Member to the client. A refresh request can select a subset of the API scopes without changing the original approval. A registered API token does not grant UserInfo access.
 
+A grant keeps a UUID reference to each directly approved API and a separate optional reference to its delegation. Resource, approval, client and delegation changes use those links for revocation. Selecting an audience or narrowing a token during refresh leaves the original grant links intact. The saved protocol snapshot retains the permissions and revisions reviewed at issuance.
+
 MemberID checks the approved revisions at interaction, code redemption, renewal and online token validation. Changing a decision or disabling a registration stops affected pending authorizations, invalidates outstanding codes and prevents renewal of affected grants. Reapproval cannot revive them. Members can identify and revoke an individual grant in **My sign-ins**. That ends renewal and online acceptance for that grant. A subsequent authorization requires a new decision under the current consent policy. An API checking only an offline signature and claims may accept an already issued token until expiry. Its own business authorization rules still apply.
 
 ## Combine UserInfo and registered APIs

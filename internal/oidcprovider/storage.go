@@ -429,8 +429,22 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES($1,$2,$3,$4,$5,$6)", identity.ParseRuntimeUUID(issued.ID), identity.ParseKey[identity.OIDCApplication](issued.ClientID), identity.ParseRuntimeUUID(issued.SessionID), data, minimum(now.Add(s.service.grantIdleLifetime), request.AbsoluteExpiry), request.AbsoluteExpiry); err != nil {
+		var delegationID string
+		if issued.Delegation != nil {
+			delegationID = issued.Delegation.ID
+		}
+		grantKey := identity.ParseRuntimeUUID(issued.ID)
+		if _, err := tx.Exec(ctx, `INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at,delegation_id)
+            VALUES($1,$2,$3,$4,$5,$6,$7)`, grantKey, identity.ParseKey[identity.OIDCApplication](issued.ClientID), identity.ParseRuntimeUUID(issued.SessionID),
+			data, minimum(now.Add(s.service.grantIdleLifetime), request.AbsoluteExpiry), request.AbsoluteExpiry, identity.OptionalKey[identity.APIDelegation](delegationID)); err != nil {
 			return err
+		}
+		// Bind the whole grant before narrowing a token to its requested audience.
+		if len(issued.APIAccess) > 0 {
+			if _, err := tx.Exec(ctx, `INSERT INTO oidc_grant_api_resources(grant_id,resource_id)
+                SELECT $1, unnest($2::uuid[])`, grantKey, issued.apiResourceIDs()); err != nil {
+				return err
+			}
 		}
 		var requested []string
 		if request.ExplicitResources && (len(request.APIAccess) > 0 || slices.Contains(request.Audience, s.service.configuration.Issuer+identity.UserInfoPath)) {

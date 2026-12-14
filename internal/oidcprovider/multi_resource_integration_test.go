@@ -132,6 +132,12 @@ func TestMultiResourceAuthorization(t *testing.T) {
 			secret = next
 			form = refresh(secret, target)
 		}
+		var linked int
+		if err := f.store.Database().QueryRow(t.Context(), `SELECT count(*) FROM oidc_grant_api_resources
+            WHERE grant_id=$1 AND resource_id IN ($2,$3)`, identity.ParseRuntimeUUID(grantID),
+			identity.ParseKey[identity.APIResource](first.ID), identity.ParseKey[identity.APIResource](second.ID)).Scan(&linked); err != nil || linked != 2 {
+			t.Fatal("the full authorization did not survive token selection and renewal", linked, err)
+		}
 		// Two simultaneous selections use the same rotating credential.
 		results := make(chan reply, 2)
 		for _, target := range []string{a, b} {
@@ -154,6 +160,12 @@ func TestMultiResourceAuthorization(t *testing.T) {
 		}
 		checkError(post(refresh(winner, userinfo)), "invalid_grant")
 		f.status(f.userinfo(infoToken), 401)
+		if _, err := f.store.Database().Exec(t.Context(), "DELETE FROM oidc_grants WHERE id=$1", identity.ParseRuntimeUUID(grantID)); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.store.Database().QueryRow(t.Context(), "SELECT count(*) FROM oidc_grant_api_resources WHERE grant_id=$1", identity.ParseRuntimeUUID(grantID)).Scan(&linked); err != nil || linked != 0 {
+			t.Fatal("API references survived grant cleanup", linked, err)
+		}
 	}
 	code := authorize()
 	code.Set("resource", userinfo)
@@ -161,6 +173,7 @@ func TestMultiResourceAuthorization(t *testing.T) {
 	f.status(result, 200)
 	tokens := jsonObject(t, result)
 	f.decide(org, second.ID, `[{"authority":"consumer","scopes":[]}]`, 200)
+	f.requireAPIGrantRevoked(tokens["access_token"].(string))
 	f.status(f.userinfo(tokens["access_token"].(string)), 401)
 	checkError(post(refresh(tokens["refresh_token"].(string), a)), "invalid_grant")
 	start, _ := f.authorization(exampleClientID, "openid "+scopes, url.Values{"resource": {a, b, userinfo}, "memberid_organization": {org}})

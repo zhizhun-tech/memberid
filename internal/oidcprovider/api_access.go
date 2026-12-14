@@ -140,20 +140,25 @@ func (g *grant) selectAPIConsumer(ctx context.Context, db databaseReader, org st
 	return nil
 }
 
+func (g *grant) apiResourceIDs() []identity.APIResourceID {
+	ids := make([]identity.APIResourceID, 0, len(g.APIAccess))
+	for id := range g.APIAccess {
+		ids = append(ids, identity.ParseKey[identity.APIResource](id))
+	}
+	return ids
+}
+
 // Lock before the session and grant. Resource changes revoke grants under
 // the corresponding exclusive lock. Decision changes lock the client.
 func (g *grant) lockAPIs(ctx context.Context, tx pgx.Tx) error {
 	if len(g.APIAccess) == 0 {
 		return nil
 	}
-	var ids []string
-	for id := range g.APIAccess {
-		ids = append(ids, id)
-	}
+	ids := g.apiResourceIDs()
 	if g.Delegation != nil {
-		ids = append(ids, g.Delegation.TargetID)
+		ids = append(ids, identity.ParseKey[identity.APIResource](g.Delegation.TargetID))
 	}
-	_, err := tx.Exec(ctx, "SELECT id FROM oauth_api_resources WHERE id =ANY($1::uuid[]) ORDER BY id FOR SHARE", identity.ParseKeys[identity.APIResource](ids))
+	_, err := tx.Exec(ctx, "SELECT id FROM oauth_api_resources WHERE id =ANY($1::uuid[]) ORDER BY id FOR SHARE", ids)
 	return err
 }
 
