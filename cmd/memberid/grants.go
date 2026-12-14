@@ -26,6 +26,7 @@ func manageGrant(ctx context.Context, args []string, stdout, stderr io.Writer) e
 	switch args[0] {
 	case "list":
 		flags.StringVar(&filter.ClientID, "client", "", "filter by exact OIDC client identifier")
+		flags.StringVar(&filter.SubjectKind, "subject-kind", "", "filter by subject kind (member or factor)")
 		flags.StringVar(&filter.Subject, "subject", "", "filter by exact Member or factor subject")
 		flags.StringVar(&filter.After, "after", "", "last grant identifier from the previous page")
 		flags.IntVar(&filter.Limit, "limit", 50, "page size from 1 to 100")
