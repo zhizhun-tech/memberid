@@ -4,8 +4,12 @@ package identity
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -49,7 +53,7 @@ func TestResourceIDTransactions(t *testing.T) {
             SELECT id,id,'oidcApplication' FROM organizations`)
 
 	var id string
-	if err := store.pool.QueryRow(ctx, "SELECT uuidv7()::text").Scan(&id); err != nil {
+	if err := store.pool.QueryRow(ctx, "SELECT gen_random_uuid()::text").Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	const createOrg = "INSERT INTO organizations(id,name) VALUES($1,'New')"
@@ -139,6 +143,26 @@ func TestResourceIDUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	seedNativeInventory(t, source)
+	if _, err := source.pool.Exec(ctx, "UPDATE oauth_api_delegations SET revision=2 WHERE withdrawn; UPDATE oauth_api_resources SET scopes='[{\"name\":\"read\",\"description\":\"Read\"}]'"); err != nil {
+		t.Fatal(err)
+	}
+	var owner OrganizationID
+	var provider ProviderID
+	if err := source.pool.QueryRow(ctx, "SELECT organization_id,provider_id FROM feishu_applications").Scan(&owner, &provider); err != nil {
+		t.Fatal(err)
+	}
+	cipher, err := providerCipher(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aad, err := credentialAAD("feishu", owner, provider, "private-fixture", "private-fixture", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.pool.Exec(ctx, "UPDATE feishu_applications SET secret_ciphertext=$1", cipher.Seal(nil, nil, []byte("fixture"), aad)); err != nil {
+		t.Fatal(err)
+	}
+
 	// Give the inventory's verifier a current lifecycle on the 0.6.0 source.
 	if _, err := source.pool.Exec(ctx, `UPDATE oauth_api_verifiers v
         SET owner_lifecycle=o.lifecycle_revision,consumer_lifecycle=o.lifecycle_revision
@@ -146,6 +170,7 @@ func TestResourceIDUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	source.Close()
+	currentFormat = canonical
 	installation := IDManifestInstallation{Issuer: "https://issuer.example.test", ProtocolKey: bytes.Repeat([]byte{1}, 32)}
 	plan, _, err := PlanIDReassignment(ctx, dsn, installation, "create", nil)
 	if err != nil {
@@ -161,7 +186,18 @@ func TestResourceIDUpgrade(t *testing.T) {
 	fixture := recoveryConnection(t, dsn)
 	dump := recoveryTool(t, fixture, nil, "pg_dump", "--format=custom", "--no-owner", "--no-acl")
 	closeUpgradeFixture(t, fixture)
-	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+	fail := errors.New("injected report write failure")
+	if _, err := UpgradeDatabase(ctx, dsn, func(ctx context.Context, snapshot string, version int) (UpgradePreparation, error) {
+		prep, err := cutoverBackup(installation, plan)(ctx, snapshot, version)
+		prep.Cutover.SaveReport = func([]APIReviewRequired) error { return fail }
+		return prep, err
+	}); !errors.Is(err, fail) {
+		t.Fatal("expected a late rollback", err)
+	}
+	if _, _, err := PlanIDReassignment(ctx, dsn, installation, "verify", plan); err != nil {
+		t.Fatal("source changed after failed upgrade", err)
+	}
+	if _, err := UpgradeDatabase(ctx, dsn, cutoverBackup(installation, plan)); err != nil {
 		t.Fatal(err)
 	}
 	store, err := Open(ctx, dsn)
@@ -169,12 +205,11 @@ func TestResourceIDUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	inventory, err := PlanIDMigration(ctx, dsn, nil, true)
-	if err != nil || inventory.SchemaVersion != 53 || len(inventory.Blockers) != 0 || len(inventory.Mappings) != len(manifest.Mappings)-1 {
-		t.Fatal("unexpected inventory after registration", inventory.SchemaVersion, inventory.Blockers, err)
+	if _, err := store.ResolveOAuthClient(ctx, "_verify.12345678-0000-4000-8000-000000000001"); !errors.Is(err, ErrNotFound) {
+		t.Fatal("old verifier spelling accepted", err)
 	}
-	verifier, err := store.ResolveOAuthClient(ctx, "_verify.12345678-0000-4000-8000-000000000001")
-	if err != nil || verifier.Kind != VerifierClient || inventory.Review["verifierIdentifiers"] != 1 {
+	verifier, err := store.ResolveOAuthClient(ctx, "12345678-0000-4000-8000-000000000001")
+	if err != nil || verifier.Kind != VerifierClient {
 		t.Fatal("lost verifier reservation", err)
 	}
 	resource, org, err := store.AuthenticateAPIVerifier(ctx, verifier, "private-fixture")
@@ -185,7 +220,13 @@ func TestResourceIDUpgrade(t *testing.T) {
 		t.Fatal("reassignment accepted a non-source database")
 	}
 	var n int
-	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM resource_ids WHERE kind <> 'apiVerifier'").Scan(&n); err != nil || n != len(manifest.Mappings) {
+	total := len(manifest.Mappings)
+	for _, m := range manifest.Mappings {
+		if m.UUID != m.TargetUUID {
+			total++
+		}
+	}
+	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM resource_ids WHERE kind <> 'apiVerifier'").Scan(&n); err != nil || n != total {
 		t.Fatal("unexpected reservation count", n, len(manifest.Mappings), err)
 	}
 	for _, row := range manifest.Mappings {
@@ -195,7 +236,12 @@ func TestResourceIDUpgrade(t *testing.T) {
 		}
 		terminal := map[string]bool{"reserved": true, "reservedRoot": true, "retired": true, "sourceDeleted": true, "revoked": true, "withdrawn": true, "deleted": true}[row.State]
 		var ok bool
-		if err := store.pool.QueryRow(ctx, "SELECT kind=$2 AND retired=$3 FROM resource_ids WHERE id=$1", row.UUID, kind, terminal).Scan(&ok); err != nil || !ok {
+		if row.UUID != row.TargetUUID {
+			if err := store.pool.QueryRow(ctx, "SELECT retired AND kind=$2 FROM resource_ids WHERE id=$1", row.UUID, kind).Scan(&ok); err != nil || !ok {
+				t.Fatal("source slot not retired", kind, err)
+			}
+		}
+		if err := store.pool.QueryRow(ctx, "SELECT kind=$2 AND retired=$3 FROM resource_ids WHERE id=$1", row.TargetUUID, kind, terminal).Scan(&ok); err != nil || !ok {
 			t.Fatal("lost source reservation", kind, row.State, err)
 		}
 	}
@@ -214,7 +260,7 @@ func TestResourceIDUpgrade(t *testing.T) {
 	}
 	_, err = store.pool.Exec(ctx, `INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,data)
         SELECT id,'urn:example:recycled',system_organization_id(),1,'{}' FROM resource_ids WHERE kind='reservedApplication'`)
-	requireResourceError(t, err, "23505")
+	requireResourceError(t, err, "23514")
 	if _, err := store.pool.Exec(ctx, `UPDATE management_application_identities SET assigned=true,revision=revision+1;
         UPDATE oauth_api_resources SET enabled=true,revision=revision+1;
         DELETE FROM feishu_applications;
@@ -222,7 +268,7 @@ func TestResourceIDUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := store.pool.QueryRow(ctx, `SELECT count(*) FROM resource_ids WHERE
-        (kind IN ('applicationIdentity','apiResource') AND retired) OR (kind IN ('provider','apiDelegation') AND NOT retired)`).Scan(&n); err != nil || n != 0 {
+        (kind IN ('applicationIdentity','apiResource') AND retired AND uuid_extract_version(id)=4) OR (kind IN ('provider','apiDelegation') AND NOT retired)`).Scan(&n); err != nil || n != 0 {
 		t.Fatal("incorrect retirement", n, err)
 	}
 	restored := testdb.Create(t)
@@ -235,35 +281,42 @@ func TestResourceIDUpgrade(t *testing.T) {
 
 func TestResourceIDConflictAbortsUpgrade(t *testing.T) {
 	for _, tc := range []struct {
-		name, seed, code, retained string
+		name, seed, retained string
 	}{
 		{"cross-kind collision",
 			`INSERT INTO members(id,organization_id,display_name)
              VALUES(system_organization_id(),system_organization_id(),'Collision')`,
-			"23505", "EXISTS(SELECT FROM members WHERE id=system_organization_id())"},
+			"EXISTS(SELECT FROM members WHERE id=system_organization_id())"},
 		{"noncanonical verifier",
 			`INSERT INTO oauth_api_resources(id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision)
              VALUES(uuidv7(),system_organization_id(),'https://api.example.test','API','["read"]',true,1);
              INSERT INTO oauth_api_verifiers(resource_id,organization_id,verifier_id,secret_sha256,revision,resource_revision,owner_lifecycle,consumer_lifecycle)
              SELECT id,system_organization_id(),'_delegate.'||gen_random_uuid(),'fixture',1,1,1,1 FROM oauth_api_resources`,
-			"23514", "EXISTS(SELECT FROM oauth_api_verifiers WHERE starts_with(verifier_id,'_delegate.'))"},
+			"EXISTS(SELECT FROM oauth_api_verifiers WHERE starts_with(verifier_id,'_delegate.'))"},
 		{"missing reservation",
 			`INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,data)
              VALUES(uuidv7(),'urn:example:missing',system_organization_id(),1,'{}');
              DELETE FROM application_ids`,
-			"23514", "EXISTS(SELECT FROM saml_service_providers) AND NOT EXISTS(SELECT FROM application_ids)"},
+			"EXISTS(SELECT FROM saml_service_providers) AND NOT EXISTS(SELECT FROM application_ids)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, source := t.Context(), Schema52Fixture(t)
 			dsn := source.pool.Config().ConnString()
 			source.Close()
+			installation := IDManifestInstallation{Issuer: "https://issuer.example.test", ProtocolKey: bytes.Repeat([]byte{1}, 32)}
+			plan, _, err := PlanIDReassignment(ctx, dsn, installation, "create", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
 			fixture := recoveryConnection(t, dsn)
 			if _, err := fixture.Exec(ctx, tc.seed); err != nil {
 				t.Fatal(err)
 			}
 			closeUpgradeFixture(t, fixture)
-			_, err := UpgradeDatabase(ctx, dsn, syntheticBackup)
-			requireResourceError(t, err, tc.code)
+			_, err = UpgradeDatabase(ctx, dsn, cutoverBackup(installation, plan))
+			if err == nil || !strings.Contains(err.Error(), "resolve blockers") {
+				t.Fatal("expected an inventory blocker", err)
+			}
 			check := recoveryConnection(t, dsn)
 			var intact bool
 			if err := check.QueryRow(ctx, `SELECT version=52 AND to_regclass('resource_ids') IS NULL
@@ -271,5 +324,14 @@ func TestResourceIDConflictAbortsUpgrade(t *testing.T) {
 				t.Fatal("failed upgrade changed source", err)
 			}
 		})
+	}
+}
+
+func cutoverBackup(in IDManifestInstallation, plan []byte) func(context.Context, string, int) (UpgradePreparation, error) {
+	return func(ctx context.Context, snapshot string, version int) (UpgradePreparation, error) {
+		prep, err := syntheticBackup(ctx, snapshot, version)
+		prep.ProviderKey = make([]byte, 32)
+		prep.Cutover = &IDCutover{Installation: in, Manifest: plan, Digest: sha256.Sum256(plan), QuietSince: time.Now().Add(-2 * time.Hour), SaveReport: func([]APIReviewRequired) error { return nil }}
+		return prep, err
 	}
 }

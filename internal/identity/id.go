@@ -7,6 +7,8 @@ import (
 	"math/big"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Kind string
@@ -34,7 +36,10 @@ func validProviderID(id string) bool {
 
 // newResourceUUID selects the allocator for current resource keys.
 func newResourceUUID() (ResourceUUID, error) {
-	return newUUIDv7()
+	if currentFormat == source52 {
+		return newUUIDv7()
+	}
+	return newUUIDv4()
 }
 
 // Schemas 32 and 38 require UUIDv7 even if the live allocation policy changes.
@@ -75,9 +80,15 @@ func newUUIDv7() (ResourceUUID, error) {
 	return value, nil
 }
 
-// Encode preserves the public spelling, including leading zero digits.
+// Encode returns the canonical public representation of a current resource.
 func (value ResourceUUID) Encode(kind Kind) string {
-	return value.encodeV1(kind)
+	if currentFormat == source52 {
+		return value.encodeV1(kind)
+	}
+	if !knownKind(kind) || !value.isUUIDv4() {
+		return ""
+	}
+	return pgtype.UUID{Bytes: value, Valid: true}.String()
 }
 
 // V1 is the text format of the pre-UUID schemas, their upgrade manifests
@@ -100,10 +111,22 @@ func ValidID(id string, kind Kind) bool {
 	return ok
 }
 
+func (value ResourceUUID) isUUIDv4() bool { return value[6]>>4 == 4 && value[8]>>6 == 2 }
+
 func (value ResourceUUID) isUUIDv7() bool { return value[6]>>4 == 7 && value[8]>>6 == 2 }
 
 func DecodeID(id string, kind Kind) (ResourceUUID, bool) {
-	return decodeV1(id, kind)
+	if currentFormat == source52 {
+		return decodeV1(id, kind)
+	}
+	if !knownKind(kind) {
+		return ResourceUUID{}, false
+	}
+	raw := ParseRuntimeUUID(id)
+	if !raw.Valid || !ResourceUUID(raw.Bytes).isUUIDv4() {
+		return ResourceUUID{}, false
+	}
+	return raw.Bytes, true
 }
 
 func validV1ID(id string, kind Kind) bool {
@@ -136,7 +159,7 @@ func knownKind(kind Kind) bool {
 	return kind == OrganizationKind || kind == MemberKind || kind == FactorKind || kind == ApplicationKind || kind == ApplicationIdentityKind || kind == APIResourceKind
 }
 
-// ValidUUID validates the canonical textual shape used by opaque binding and protocol identifiers.
+// ValidUUID checks UUID shape without case or version restrictions for caller keys and slug exclusion.
 func ValidUUID(value string) bool {
 	if len(value) != 36 || value[8] != '-' || value[13] != '-' || value[18] != '-' || value[23] != '-' {
 		return false

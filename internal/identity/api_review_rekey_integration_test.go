@@ -16,6 +16,7 @@ import (
 
 // Exercise the frozen source even after the service schema advances.
 func apiReviewSourceStore(t *testing.T) *Store {
+	useSourceFormat(t)
 	t.Helper()
 	ctx := t.Context()
 	pool, err := pgxpool.New(ctx, baselineDatabase(t))
@@ -117,7 +118,7 @@ func TestAPIReviewRekey(t *testing.T) {
 	}
 
 	input := IDManifestInstallation{Issuer: apiTestIssuer, ProtocolKey: bytes.Repeat([]byte{3}, 32)}
-	run := func(t *testing.T, change string, args ...any) (pgx.Tx, map[string]pgtype.UUID, []apiReviewRequired, error) {
+	run := func(t *testing.T, change string, args ...any) (pgx.Tx, map[string]pgtype.UUID, []APIReviewRequired, error) {
 		t.Helper()
 		tx, err := s.pool.Begin(ctx)
 		if err != nil {

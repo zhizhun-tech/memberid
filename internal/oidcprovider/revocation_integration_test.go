@@ -69,11 +69,10 @@ func TestFactorGrantRevocationRequiresFactorSubject(t *testing.T) {
 	token := jsonObject(t, response)["access_token"].(string)
 	claims := f.signedClaims(token)
 	id, subject := claims["jti"].(string), claims["sub"].(string)
-	raw, ok := identity.DecodeID(subject, identity.FactorKind)
-	if !ok {
+	if !identity.ValidID(subject, identity.FactorKind) {
 		t.Fatal("expected factor subject")
 	}
-	for _, other := range []string{raw.Encode(identity.MemberKind), f.member.ID, "invalid"} {
+	for _, other := range []string{"af_" + subject, f.member.ID, "invalid"} {
 		if err := f.service.storage.RevokeToken(t.Context(), id, other, registrationClientID); err != nil {
 			t.Fatal(err)
 		}

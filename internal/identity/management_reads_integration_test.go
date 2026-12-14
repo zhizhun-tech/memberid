@@ -30,8 +30,8 @@ func TestManagementReadServicesEnforceScope(t *testing.T) {
 		t.Fatal("local navigation repeated an organization past its cursor", last, err)
 	}
 	for _, p := range []Principal{principal, platformPrincipal} {
-		if _, err := service.Organizations(t.Context(), p, target.ID, 1); !errors.Is(err, ErrInvalid) {
-			t.Fatal("accepted a Member as an organization cursor", err)
+		if _, err := service.Organizations(t.Context(), p, "mbr_"+target.ID, 1); !errors.Is(err, ErrInvalid) {
+			t.Fatal("accepted a prefixed organization cursor", err)
 		}
 	}
 	all, err := service.Organizations(t.Context(), platformPrincipal, "", 50)

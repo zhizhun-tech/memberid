@@ -43,7 +43,7 @@ func TestAPIVerifierIntrospection(t *testing.T) {
 		}
 		identifier := out["verifierId"].(string)
 		list := fmt.Sprint(a.manage("GET", path, "", 200))
-		if !strings.HasPrefix(identifier, "_verify.") || !strings.Contains(list, identifier) || strings.Contains(list, secret) {
+		if len(identifier) != 36 || identifier[14] != '4' || !strings.Contains(list, identifier) || strings.Contains(list, secret) {
 			t.Fatal("verifier list lost its public ID or disclosed a secret")
 		}
 		return basicCredential(identifier, secret)

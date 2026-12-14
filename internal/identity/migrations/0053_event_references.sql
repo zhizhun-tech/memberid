@@ -10,6 +10,8 @@ ALTER TABLE management_events
     ALTER COLUMN member_uuid DROP EXPRESSION,
     ADD COLUMN target_uuid uuid;
 
+ALTER FUNCTION resource_uuid(text,text) RENAME TO historical_resource_uuid;
+
 -- Evidence has its own decoder. Never use this for live request parameters.
 CREATE FUNCTION event_reference_uuid(value text, prefix text) RETURNS uuid
 LANGUAGE plpgsql IMMUTABLE STRICT AS $$
@@ -17,7 +19,7 @@ BEGIN
     IF value ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
         RETURN value::uuid;
     END IF;
-    IF prefix<>'' THEN RETURN resource_uuid(value,prefix); END IF;
+    IF prefix<>'' THEN RETURN historical_resource_uuid(value,prefix); END IF;
     RETURN NULL;
 END;
 $$;
@@ -36,7 +38,7 @@ BEGIN
         IF changes->>'clientId'<>changes->>'id' THEN RETURN NULL; END IF;
         app := coalesce(changes->>'clientId',changes->>'id');
     END IF;
-    IF historical THEN RETURN resource_uuid(app,'app'); END IF;
+    IF historical THEN RETURN historical_resource_uuid(app,'app'); END IF;
     RETURN event_reference_uuid(app,'app');
 END;
 $$;

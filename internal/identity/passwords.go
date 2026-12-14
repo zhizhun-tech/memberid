@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const passwordIterations = 600000
@@ -143,40 +142,29 @@ func rotatePassword(ctx context.Context, tx pgx.Tx, principal Principal, organiz
 	if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL AND member_id=$1", ParseKey[Member](memberID)); err != nil {
 		return err
 	}
-	key, legacy := passwordAttemptKeys(ParseKey[Organization](organizationID), username)
-	if _, err := tx.Exec(ctx, "DELETE FROM password_attempt_windows WHERE account_hash IN ($1,$2)", key[:], legacy[:]); err != nil {
+	key := passwordAttemptKey(ParseKey[Organization](organizationID), username)
+	if _, err := tx.Exec(ctx, "DELETE FROM password_attempt_windows WHERE account_hash=$1", key[:]); err != nil {
 		return err
 	}
 	return managementEvent(ctx, tx, principal, organizationID, memberID, "password.reset", struct{}{}, nil)
 }
 
-func passwordAttemptKeys(org OrganizationID, username string) (current, legacy [sha256.Size]byte) {
-	current = sha256.Sum256([]byte("password-attempt-v2\x00" + org.canonicalUUID() + "\x00" + username))
-	previousID := ResourceUUID(org.value.Bytes).encodeV1(OrganizationKind)
-	legacy = sha256.Sum256([]byte(previousID + "\x00" + username))
-	return current, legacy
+func passwordAttemptKey(org OrganizationID, username string) [sha256.Size]byte {
+	return sha256.Sum256([]byte("password-attempt-v2\x00" + org.canonicalUUID() + "\x00" + username))
 }
 
 func (store *Store) reservePasswordAttempt(ctx context.Context, org OrganizationID, username string) error {
-	key, legacy := passwordAttemptKeys(org, username)
-	// The batch runs in one implicit transaction. Move any pre-upgrade window
-	// before reserving an attempt, preserving its count and original expiry.
-	var batch pgx.Batch
-	batch.Queue("UPDATE password_attempt_windows SET account_hash=$1 WHERE account_hash=$2", key[:], legacy[:])
-	var admitted bool
-	batch.Queue(`INSERT INTO password_attempt_windows(account_hash,attempts,expires_at)
+	key := passwordAttemptKey(org, username)
+	tag, err := store.pool.Exec(ctx, `INSERT INTO password_attempt_windows(account_hash,attempts,expires_at)
 		VALUES($1,1,clock_timestamp()+interval '5 minutes')
 		ON CONFLICT (account_hash) DO UPDATE SET
 		attempts=CASE WHEN password_attempt_windows.expires_at <= clock_timestamp() THEN 1 ELSE password_attempt_windows.attempts+1 END,
 		expires_at=CASE WHEN password_attempt_windows.expires_at <= clock_timestamp() THEN EXCLUDED.expires_at ELSE password_attempt_windows.expires_at END
-		WHERE password_attempt_windows.expires_at <= clock_timestamp() OR password_attempt_windows.attempts<10`, key[:]).Exec(func(tag pgconn.CommandTag) error {
-		admitted = tag.RowsAffected() == 1
-		return nil
-	})
-	if err := store.pool.SendBatch(ctx, &batch).Close(); err != nil {
+		WHERE password_attempt_windows.expires_at <= clock_timestamp() OR password_attempt_windows.attempts<10`, key[:])
+	if err != nil {
 		return err
 	}
-	if !admitted {
+	if tag.RowsAffected() != 1 {
 		return ErrRateLimited
 	}
 	return nil

@@ -71,8 +71,8 @@ func TestEligibleMemberIDsBoundedOrganizationSelection(t *testing.T) {
 			t.Fatal("invalid candidates accepted", err)
 		}
 	}
-	if _, err := store.EligibleMemberIDs(t.Context(), member.ID, []string{member.ID}); !errors.Is(err, ErrInvalid) {
-		t.Fatal("wrong organization identifier kind accepted", err)
+	if got, err := store.EligibleMemberIDs(t.Context(), member.ID, []string{member.ID}); err != nil || len(got) != 0 {
+		t.Fatal("a Member UUID resolved as an organization", err)
 	}
 }
 

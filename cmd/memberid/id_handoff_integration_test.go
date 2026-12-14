@@ -11,7 +11,9 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/console"
 	"github.com/zhizhun-tech/memberid/internal/identity"
@@ -74,6 +76,13 @@ func TestDatabaseIDHandoff(t *testing.T) {
 		}
 		return stdout.String()
 	}
+	// Upgrades from older installations can retain a retired verifier.
+	settings, err := config.ReadInstallation(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := filepath.Join(dir, settings.SecretsFile)
+	write(keys, bytes.Replace(read(keys), []byte("{"), []byte(`{"managementSecretSha256":"retired",`), 1))
 	call(true, "create", "--output-file", plan)
 	digest := idDigest(read(plan))
 	invoke := func(ok bool, action string, flags ...string) string {
@@ -143,4 +152,59 @@ func TestDatabaseIDHandoff(t *testing.T) {
 	}
 	invoke(false, "verify-export", exportArgs...)
 	invoke(false, "verify-config", configArgs...)
+
+	// Review the changed source again, then exercise the actual upgrade CLI.
+	plan, stage = path("reviewed"), path("accepted")
+	call(true, "create", "--output-file", plan)
+	digest = idDigest(read(plan))
+	invoke(true, "stage-config", "--stage-directory", stage)
+	staged = filepath.Join(stage, "console.json")
+	stagedClient = read(staged)
+	var target console.Settings
+	if json.Unmarshal(stagedClient, &target) != nil || target.ClientID == app.ClientID {
+		t.Fatal("unchanged console settings")
+	}
+	upgrade := func(backup, pin string) error {
+		t.Helper()
+		args := []string{"database", "upgrade", "--directory", dir, "--backup-directory", path(backup), "--maintenance-confirmed", "--manifest", plan, "--manifest-sha256", pin, "--quiet-since", time.Now().Add(-time.Hour).UTC().Format(time.RFC3339), "--stage-directory", stage}
+		var out, diagnostic bytes.Buffer
+		return run(ctx, args, &out, &diagnostic)
+	}
+	store.Close()
+	if err := upgrade("bad-pin", strings.Repeat("0", 64)); err == nil {
+		t.Fatal("accepted a different digest")
+	}
+	if _, err := os.Stat(path("bad-pin")); !os.IsNotExist(err) {
+		t.Fatal("invalid digest started a backup")
+	}
+	write(staged, live)
+	if err := upgrade("bad-settings", digest); err == nil {
+		t.Fatal("accepted source settings")
+	}
+	write(staged, stagedClient)
+	invoke(true, "verify-config", "--stage-directory", stage)
+	if err := upgrade("backup", digest); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(ctx, []string{"database", "backup-check", "--backup-directory", path("backup")}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(read(active), live) || !bytes.Equal(read(filepath.Join(path("backup"), "installation", "console.json")), live) {
+		t.Fatal("replaced original settings")
+	}
+	var matched bool
+	conn, err := pgx.Connect(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	if err := conn.QueryRow(ctx, "SELECT version=53 AND EXISTS (SELECT FROM oidc_clients WHERE system AND client_id=$1) FROM memberid_schema", target.ClientID).Scan(&matched); err != nil || !matched {
+		t.Fatal("staged settings disagree with upgraded database", err)
+	}
+	if err := conn.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := upgrade("retry", digest); err != nil {
+		t.Fatal("retry", err)
+	}
 }

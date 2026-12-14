@@ -27,7 +27,7 @@ func recoveryData(version int) string {
 	if version < 52 {
 		return recoveryFixture
 	}
-	return strings.NewReplacer(
+	data := strings.NewReplacer(
 		"'mbr_00jsckx0jw4bb31md670kvqht67'", "resource_uuid('mbr_00jsckx0jw4bb31md670kvqht67','mbr')",
 		"'af_00jsckx0jw4bb31md670kvqht68'", "resource_uuid('af_00jsckx0jw4bb31md670kvqht68','af')",
 		"'app_00jsckx0jw4bb31md670kvqht69'", "resource_uuid('app_00jsckx0jw4bb31md670kvqht69','app')",
@@ -38,6 +38,13 @@ func recoveryData(version int) string {
 		"type,namespace", "type,organization_id",
 		"'fixture',organization_id,id,", "'fixture',resource_id(organization_id,'org'),resource_id(id,'mbr'),",
 	).Replace(recoveryFixture)
+	if version == 53 {
+		for i, id := range []string{"mbr_00jsckx0jw4bb31md670kvqht67", "af_00jsckx0jw4bb31md670kvqht68", "app_00jsckx0jw4bb31md670kvqht69", "app_00jsckx0jw4bb31md670kvqht67"} {
+			data = strings.ReplaceAll(data, id, fmt.Sprintf("45550000-0000-4000-8000-%012d", i+1))
+		}
+		data = strings.ReplaceAll(data, "uuidv7()", "gen_random_uuid()")
+	}
+	return data
 }
 
 func recoveryConnection(t *testing.T, dsn string) *pgx.Conn {
@@ -148,12 +155,22 @@ func TestDatabaseUpgradeRecovery(t *testing.T) {
 	for version := 26; version <= SchemaVersion; version++ {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
 			ctx := t.Context()
-			source := recoveryConnection(t, baselineDatabase(t))
+			dsn := baselineDatabase(t)
+			if version == 53 {
+				dsn = testdb.Create(t)
+				if err := Initialize(ctx, dsn); err != nil {
+					t.Fatal(err)
+				}
+			}
+			source := recoveryConnection(t, dsn)
 			prepared, err := syntheticBackup(ctx, "", 26)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if err := pgx.BeginFunc(ctx, source, func(tx pgx.Tx) error {
+				if version == 53 {
+					return nil
+				}
 				return applyDatabaseMigrations(ctx, tx, 26, version, prepared)
 			}); err != nil {
 				t.Fatal(err)

@@ -125,7 +125,7 @@ Authorization: Bearer <access-token>
 ```
 
 ```json
-{"organizationId":"org_00jk3v6rjvrrtmz0p3fgvghhmfs","displayName":"Example Team"}
+{"organizationId":"7160a273-0f93-456d-988f-000000000001","displayName":"Example Team"}
 ```
 
 The endpoint takes no parameters. The Member bound to the grant determines the organization, including for a shared application owned by another organization. A new request after a rename returns the current display name with the same organization ID. Use the verified issuer and organization ID to identify a workspace. The display name is returned only by this API.
@@ -229,15 +229,15 @@ This synthetic decoded payload shows a client authorized to read reports for one
 ```json
 {
   "iss": "https://auth.example.test",
-  "sub": "mbr_00d2b4wx7ht82dpn0jskzs27894",
-  "org_id": "org_00d2b4wx7ht82dpn0jskzs27895",
+  "sub": "7160a273-0f93-456d-988f-000000000002",
+  "org_id": "7160a273-0f93-456d-988f-000000000003",
   "aud": ["https://api.example.test/reports"],
-  "client_id": "app_00d2b4wx7ht82dpn0jskzs27897",
+  "client_id": "7160a273-0f93-456d-988f-000000000004",
   "iat": 1800000000,
   "nbf": 1800000000,
   "exp": 1800000600,
   "jti": "00000000-0000-4000-8000-000000000001",
-  "scope": "api_00d2b4wx7ht82dpn0jskzs27896/read",
+  "scope": "7160a273-0f93-456d-988f-000000000005/read",
   "tokenUse": "access"
 }
 ```
@@ -248,18 +248,18 @@ This synthetic decoded payload shows a client authorized to read reports for one
 2. Use a maintained JOSE library with an RS256-only allowlist. Require a signed compact token with protected `typ` equal to `at+jwt` or `application/at+jwt`. Select one trusted RSA signing key by `kid` and verify the signature. On an unfamiliar key ID, refresh the trusted JWKS with rate limiting. Reject unknown or ambiguous keys. [Retain previous keys during rollover](operations.md#signing-key-material) until all tokens they signed have expired.
 3. Enforce [issuer and audience validation](https://www.rfc-editor.org/rfc/rfc9068.html#section-4). Require exactly one audience matching the configured API URI. Require nonempty `client_id`, a stable Member `sub`, its `org_id` and a unique token identifier `jti`. Require `tokenUse=access` in addition to the protected type. Use `(iss, sub)` as the identity and verify that the organization and client may perform this operation.
 4. Require `iat` and `exp`. Reject future issuance, a future `nbf`, an expired token or a lifetime over 600 seconds. The provider also caps expiry at the original grant deadline. The reference verifier uses no clock tolerance. Synchronize clocks.
-5. Parse `scope` as space-separated exact permissions for this registration. Require the operation's full permission, such as `api_00d2b4wx7ht82dpn0jskzs27896/read`. Do not infer access from the local name alone. Check business permissions separately. Profile, login evidence and management roles are absent.
+5. Parse `scope` as space-separated exact permissions for this registration. Require the operation's full permission, such as `7160a273-0f93-456d-988f-000000000005/read`. Do not infer access from the local name alone. Check business permissions separately. Profile, login evidence and management roles are absent.
 
 The [verification implementation](../internal/oidcprovider/api_jwt.go) and [rollover tests](../internal/oidcprovider/api_jwt_integration_test.go) demonstrate these checks. Offline validation can accept a revoked credential until expiry, at most ten minutes from issuance. The issuing client can use authenticated `POST /oauth/introspect` for current status. Never distribute its secret to other services.
 
 ### OAuth client registrations
 
-The server resolves the presented client ID against the installation's registered IDs, then authenticates the credential for the requested operation. Treat each public ID as opaque and use its complete issued spelling. The pending schema 53 changes preserve the existing wire formats.
+The server resolves the presented client ID against the installation's registered IDs, then authenticates the credential for the requested operation. Treat each public ID as opaque and use its complete issued spelling. Schema 53 uses canonical UUIDv4 client IDs. Update all registrations and stored issuer and subject pairs during the [coordinated outage](database-upgrades.md#apply-the-upgrade). The old client prefixes are invalid, including those for delegation actors and verifier generations.
 
 | Registration | Client identity | Permitted use |
 | --- | --- | --- |
 | OIDC application | Application ID | Grants allowed by its registration. Confidential clients can introspect and revoke their own tokens. |
-| Delegation actor | The delegation ID encoded as the issued `actorClientId` | Token exchange for that approved proposal only. |
+| Delegation actor | The delegation ID returned as `actorClientId` | Token exchange for that approved proposal only. |
 | API verifier | The issued `verifierId` for one credential generation | Introspection for the registered API and consuming organization only. |
 
 A wrong credential class cannot fall back to a different authentication method. Registration alone confers no access. The server checks current policies and credentials separately. The public management CLI retains its authorization code and PKCE flow.

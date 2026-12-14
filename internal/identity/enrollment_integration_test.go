@@ -47,7 +47,7 @@ func TestConcurrentEnrollmentAndImmutableReceipt(t *testing.T) {
 			t.Fatal("replay changed receipt")
 		}
 	}
-	if !ValidID(first.OrganizationID, OrganizationKind) || !ValidID(first.MemberID, MemberKind) || !ValidUUID(first.BindingID) || first.BindingID[14] != '7' || first.FactorID != input.FactorID || first.CreatedAt.IsZero() {
+	if !ValidID(first.OrganizationID, OrganizationKind) || !ValidID(first.MemberID, MemberKind) || !ValidUUID(first.BindingID) || first.BindingID[14] != '4' || first.FactorID != input.FactorID || first.CreatedAt.IsZero() {
 		t.Fatalf("incorrect receipt: %+v", first)
 	}
 	uppercase := input
@@ -220,7 +220,7 @@ func TestConflictingConcurrentEnrollmentsAcceptOneTuple(t *testing.T) {
 }
 
 func TestEnrollmentRetainsPreUpgradeReceipt(t *testing.T) {
-	ctx, store := t.Context(), testStore(t)
+	ctx, store := t.Context(), Schema52Fixture(t)
 	input := enrollmentInput(t, store)
 	if _, err := store.pool.Exec(ctx, "ALTER TABLE organization_enrollments ADD CONSTRAINT injected_failure CHECK (false)"); err != nil {
 		t.Fatal(err)

@@ -115,7 +115,22 @@ var resourceRegistry string
 //go:embed migrations/0053_event_references.sql
 var eventReferences string
 
-var upgrade53 = resourceRegistry + "\n" + eventReferences
+//go:embed migrations/0053_uuid_contract.sql
+var uuidContract string
+
+//go:embed migrations/0053_uuid_checks.sql
+var uuidChecks string
+
+//go:embed migrations/0053_rekey_prepare.sql
+var rekeyPrepare string
+
+//go:embed migrations/0053_rekey_apply.sql
+var rekeyApply string
+
+// The historical decoder is isolated from live, generated UUID projections.
+var registrySchema = strings.Join([]string{resourceRegistry, eventReferences, uuidContract}, "\n")
+var fresh53 = registrySchema + "\n" + uuidChecks
+var upgrade53 = strings.Join([]string{registrySchema, rekeyPrepare, rekeyApply, uuidChecks}, "\n")
 
 type DatabasePlan struct {
 	CurrentVersion  int  `json:"currentVersion"`
@@ -130,6 +145,7 @@ type UpgradeBackup struct {
 }
 
 type UpgradePreparation struct {
+	Cutover        *IDCutover
 	ProviderKey    []byte
 	Backup         UpgradeBackup
 	OIDCClients    []OIDCClientRegistration
@@ -168,7 +184,12 @@ func databasePlan(ctx context.Context, db queryer) (DatabasePlan, error) {
 		return plan, ErrSchemaRequired
 	}
 	plan.Supported = plan.CurrentVersion >= 26 && plan.CurrentVersion <= SchemaVersion
-	plan.UpgradeRequired = plan.CurrentVersion != SchemaVersion
+	// Frozen sources need a stable 52 checkpoint for offline planning. Never
+	// generate a second, unreviewed set of targets during the upgrade.
+	if plan.Supported && plan.CurrentVersion < manifestSchema && SchemaVersion > manifestSchema {
+		plan.TargetVersion = manifestSchema
+	}
+	plan.UpgradeRequired = plan.CurrentVersion != plan.TargetVersion
 	return plan, nil
 }
 
@@ -295,11 +316,11 @@ func UpgradeDatabase(ctx context.Context, databaseURL string, prepare func(conte
 		if err := requireStoppedClients(ctx, tx); err != nil {
 			return err
 		}
-		if err := applyDatabaseMigrations(ctx, tx, plan.CurrentVersion, SchemaVersion, prepared); err != nil {
+		if err := applyDatabaseMigrations(ctx, tx, plan.CurrentVersion, plan.TargetVersion, prepared); err != nil {
 			return err
 		}
 		result.Upgraded, result.UpgradeBackup = true, receipt
-		result.CurrentVersion, result.UpgradeRequired = SchemaVersion, false
+		result.CurrentVersion, result.UpgradeRequired = plan.TargetVersion, false
 		return nil
 	})
 	if err != nil {
@@ -338,6 +359,10 @@ func applyDatabaseMigrations(ctx context.Context, tx pgx.Tx, from, to int, prepa
 		}
 		if migration.to == 52 {
 			if err := applyResourceSchema(ctx, tx, migration.sql, prepared.ProviderKey); err != nil {
+				return err
+			}
+		} else if migration.to == 53 {
+			if err := applyIDCutover(ctx, tx, prepared); err != nil {
 				return err
 			}
 		} else if _, err := tx.Exec(ctx, migration.sql); err != nil {

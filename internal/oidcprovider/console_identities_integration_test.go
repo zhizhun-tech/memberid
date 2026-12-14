@@ -157,7 +157,7 @@ func TestConsoleIdentityCandidatesRequireTheVerifiedPhoneAndAdministrator(t *tes
 		t.Fatal("ineligible identity disclosed", page)
 	}
 	consoleJSON(t, f, server, "GET", "/api/identities?after=invalid", "", "", 400)
-	consoleJSON(t, f, server, "GET", "/api/identities?after="+f.member.OrganizationID, "", "", 400)
+	consoleJSON(t, f, server, "GET", "/api/identities?after=org_"+f.member.OrganizationID, "", "", 400)
 	var current struct{ Items []identity.ConsoleIdentity }
 	raw, _ := json.Marshal(page)
 	if err := json.Unmarshal(raw, &current); err != nil {

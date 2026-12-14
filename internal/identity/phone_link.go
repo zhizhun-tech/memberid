@@ -20,7 +20,7 @@ func LinkPhone(ctx context.Context, tx pgx.Tx, principal Principal, verified Ver
 	if principal.kind != accountPrincipal || target.SourceFactorID != principal.factorID.String() || target.SourceBindingID != principal.bindingID.String() {
 		return ErrForbidden
 	}
-	if !ValidID(target.OrganizationID, OrganizationKind) || !ValidID(target.MemberID, MemberKind) || !ValidID(target.SourceFactorID, FactorKind) || !ValidUUID(target.SourceBindingID) || !ValidID(verified.Factor.ID, FactorKind) || verified.Method != "sms" || verified.Factor.Type != "phone" {
+	if !ValidID(target.OrganizationID, OrganizationKind) || !ValidID(target.MemberID, MemberKind) || !ValidID(target.SourceFactorID, FactorKind) || !ParseKey[Binding](target.SourceBindingID).Valid() || !ValidID(verified.Factor.ID, FactorKind) || verified.Method != "sms" || verified.Factor.Type != "phone" {
 		return ErrInvalid
 	}
 	if err := authorizeAll(ctx, tx, principal, bindingsResource.require(actionCreate, target.OrganizationID, target.MemberID)); err != nil {
@@ -33,7 +33,7 @@ func LinkPhone(ctx context.Context, tx pgx.Tx, principal Principal, verified Ver
 	if err := tx.QueryRow(ctx, "SELECT id FROM authentication_factors WHERE id=$1 AND status='active' FOR SHARE", keyOf[Factor](target.SourceFactorID)).Scan(ScanKey[Factor](&id)); err != nil {
 		return linkEligibilityError(err)
 	}
-	if err := tx.QueryRow(ctx, "SELECT id::text FROM member_auth_factor_bindings WHERE id=$1 AND member_id=$2 AND organization_id=$3 AND authentication_factor_id=$4 AND status='active' FOR SHARE", target.SourceBindingID, ParseKey[Member](target.MemberID), ParseKey[Organization](target.OrganizationID), ParseKey[Factor](target.SourceFactorID)).Scan(&id); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT id::text FROM member_auth_factor_bindings WHERE id=$1 AND member_id=$2 AND organization_id=$3 AND authentication_factor_id=$4 AND status='active' FOR SHARE", ParseKey[Binding](target.SourceBindingID), ParseKey[Member](target.MemberID), ParseKey[Organization](target.OrganizationID), ParseKey[Factor](target.SourceFactorID)).Scan(&id); err != nil {
 		return linkEligibilityError(err)
 	}
 	if err := tx.QueryRow(ctx, "SELECT id FROM members WHERE id=$1 AND organization_id=$2 AND NOT manual_block AND NOT external_departure FOR UPDATE", keyOf[Member](target.MemberID), keyOf[Organization](target.OrganizationID)).Scan(ScanKey[Member](&id)); err != nil {

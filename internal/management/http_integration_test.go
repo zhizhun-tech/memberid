@@ -58,7 +58,7 @@ func newFixture(t *testing.T) *fixture {
 	if err = store.Database().QueryRow(ctx, "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at) VALUES(gen_random_uuid(),$1,jsonb_build_object('factor',jsonb_build_object('id',$2::text)),now()+interval '1 hour',now()+interval '2 hours') RETURNING id", member.ID, factor.ID).Scan(&sessionID); err != nil {
 		t.Fatal(err)
 	}
-	if err = store.Database().QueryRow(ctx, "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES(gen_random_uuid(),uuidv7(),$1,$2,now()+interval '1 hour',now()+interval '2 hours') RETURNING id", sessionID, data).Scan(&grantID); err != nil {
+	if err = store.Database().QueryRow(ctx, "INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at) VALUES(gen_random_uuid(),gen_random_uuid(),$1,$2,now()+interval '1 hour',now()+interval '2 hours') RETURNING id", sessionID, data).Scan(&grantID); err != nil {
 		t.Fatal(err)
 	}
 	f := &fixture{store: store, secret: config.RandomSecret(), memberID: member.ID, grantID: grantID}
@@ -128,7 +128,7 @@ func TestStandaloneCreatesAllocateIdentityIDs(t *testing.T) {
 		{"/v1/organizations", "name", "org_system", identity.OrganizationKind},
 		{"/v1/organizations/" + organization.ID + "/members", "displayName", "mbr_root", identity.MemberKind},
 	} {
-		id := identity.ResourceUUID{6: 0x70, 8: 0x80}.Encode(endpoint.kind)
+		id := identity.ResourceUUID{6: 0x40, 8: 0x80}.Encode(endpoint.kind)
 		for _, explicit := range []any{id, "", endpoint.reserved, nil} {
 			body, err := json.Marshal(map[string]any{endpoint.field: "Rejected", "id": explicit})
 			if err != nil {
@@ -271,14 +271,14 @@ func TestMemberDirectoryCursorUsesKeyOrder(t *testing.T) {
 	f.call(t, "POST", "/v1/organizations", `{"name":"Directory"}`, 201, &org)
 	// Use schema 52 keys with insertion, name, creation and UUID orders all different.
 	_, err := f.store.Database().Exec(t.Context(), `INSERT INTO members(id,organization_id,display_name,created_at) VALUES
- ('bd520533-9999-7cc6-9738-41e277bfbef8',$1,'Bo','2024-03-01'),
- ('f63df833-7ae2-7d50-826c-d3db84ac15c8',$1,'Ali','2024-01-01'),
- ('176588ec-bba6-78b0-9a2d-061b9f095b94',$1,'Cai','2024-02-01')`, identity.ParseKey[identity.Organization](org.ID))
+ ('bd520533-9999-4cc6-9738-41e277bfbef8',$1,'Bo','2024-03-01'),
+ ('f63df833-7ae2-4d50-826c-d3db84ac15c8',$1,'Ali','2024-01-01'),
+ ('176588ec-bba6-48b0-9a2d-061b9f095b94',$1,'Cai','2024-02-01')`, identity.ParseKey[identity.Organization](org.ID))
 	if err != nil {
 		t.Fatal(err)
 	}
 	path := "/v1/organizations/" + org.ID + "/members"
-	f.call(t, "GET", path+"?after="+org.ID, "", 400, nil)
+	f.call(t, "GET", path+"?after=org_"+org.ID, "", 400, nil)
 	var first, last identity.Page[identity.Member]
 	f.call(t, "GET", path+"?limit=2", "", 200, &first)
 	if len(first.Items) != 2 || first.Items[0].DisplayName != "Cai" || first.Items[1].DisplayName != "Bo" || first.NextAfter == "" {

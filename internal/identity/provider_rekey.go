@@ -15,6 +15,10 @@ func rebindProviderCredentials(ctx context.Context, tx pgx.Tx, installation IDMa
 	if err != nil {
 		return err
 	}
+	return applyProviderCredentials(ctx, tx, manifest, providerKey)
+}
+
+func applyProviderCredentials(ctx context.Context, tx pgx.Tx, manifest *idManifest, providerKey []byte) error {
 	cipher, err := providerCipher(providerKey)
 	if err != nil {
 		return ErrProviderConfiguration

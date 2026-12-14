@@ -135,7 +135,7 @@ func TestSAMLSelectedEnrollmentHTTP(t *testing.T) {
 	input.EnrollmentMode = "invalid"
 	write("PUT", path, 400)
 	input.EnrollmentMode = identity.SAMLSelected
-	missing := identity.ResourceUUID{6: 0x70, 8: 0x80}.Encode(identity.OrganizationKind)
+	missing := identity.ResourceUUID{6: 0x40, 8: 0x80}.Encode(identity.OrganizationKind)
 	for _, ids := range [][]string{{b.ID, b.ID}, {owner.ID}, {"alias"}, {missing}} {
 		input.ApprovedOrganizationIDs = ids
 		write("PUT", path, 400)

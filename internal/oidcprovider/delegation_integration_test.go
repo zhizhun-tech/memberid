@@ -51,7 +51,7 @@ func TestConstrainedDelegation(t *testing.T) {
 	}
 	action(org, "approve", 2, 409)
 	actor := action(sourceOwner, "approve", 2, 200)
-	if actor["actorClientId"] != "_delegate."+id || actor["clientId"] != exampleClientID {
+	if actor["actorClientId"] != id || actor["clientId"] != exampleClientID {
 		t.Fatal("actor and original client do not match the approved registrations")
 	}
 	key := basicCredential(actor["actorClientId"].(string), actor["secret"].(string))
@@ -138,7 +138,7 @@ func TestConstrainedDelegation(t *testing.T) {
 	verifier := a.manage("POST", "/api/organizations/"+targetOwner+"/api-resources/"+target.ID+"/verifiers", fmt.Sprintf(`{"operation":"issue","organizationId":%q,"expectedRevision":0,"expectedResourceRevision":1}`, org), 200)
 	verifyKey := basicCredential(verifier["verifierId"].(string), verifier["secret"].(string))
 	exchange(verifyKey, raw, nil, 401, "invalid_client")
-	exchange(basicCredential(id, actor["secret"].(string)), raw, nil, 401, "invalid_client")
+	exchange(basicCredential("_delegate."+id, actor["secret"].(string)), raw, nil, 401, "invalid_client")
 	exchange(basicCredential("_verify."+id, actor["secret"].(string)), raw, nil, 401, "invalid_client")
 	for _, path := range []string{"/oauth/token", "/oauth/introspect", "/oauth/revoke"} {
 		body := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {approved["refresh_token"].(string)}, "token": {raw}}

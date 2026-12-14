@@ -11,7 +11,7 @@ import (
 
 // These source identifiers belong in the protected maintenance report only.
 // A delegation needs a new proposal. A decision needs its named authority.
-type apiReviewRequired struct {
+type APIReviewRequired struct {
 	ResourceID     string `json:"resourceId"`
 	ClientID       string `json:"clientId"`
 	OrganizationID string `json:"organizationId"`
@@ -27,17 +27,21 @@ type apiReviewRekey struct {
 	targets   map[pgtype.UUID]idAssignment
 	consumers map[apiReviewSubject]storedDecision
 	updates   pgx.Batch
-	required  []apiReviewRequired
+	required  []APIReviewRequired
 }
 
 // rekeyAPIReviews runs under the stopped upgrade's maintenance and table
 // locks, before parent keys change. The caller must allow the coordinated
 // FK swap and roll back the whole transaction on any error.
-func rekeyAPIReviews(ctx context.Context, tx pgx.Tx, installation IDManifestInstallation, reviewed []byte) ([]apiReviewRequired, error) {
+func rekeyAPIReviews(ctx context.Context, tx pgx.Tx, installation IDManifestInstallation, reviewed []byte) ([]APIReviewRequired, error) {
 	verified, _, err := matchIDManifest(ctx, tx, installation, "verify", reviewed)
 	if err != nil {
 		return nil, err
 	}
+	return applyAPIReviews(ctx, tx, verified)
+}
+
+func applyAPIReviews(ctx context.Context, tx pgx.Tx, verified *idManifest) ([]APIReviewRequired, error) {
 	r := apiReviewRekey{
 		targets:   make(map[pgtype.UUID]idAssignment),
 		consumers: make(map[apiReviewSubject]storedDecision),
@@ -185,8 +189,8 @@ func (r *apiReviewRekey) decisions(ctx context.Context, tx pgx.Tx) error {
 	return rows.Err()
 }
 
-func (s apiReviewSubject) renewal(authority, delegation string) apiReviewRequired {
-	return apiReviewRequired{ResourceID: s.resource.String(), ClientID: s.client.String(), OrganizationID: s.organization.String(), Authority: authority, DelegationID: delegation}
+func (s apiReviewSubject) renewal(authority, delegation string) APIReviewRequired {
+	return APIReviewRequired{ResourceID: s.resource.String(), ClientID: s.client.String(), OrganizationID: s.organization.String(), Authority: authority, DelegationID: delegation}
 }
 
 func (r *apiReviewRekey) delegations(ctx context.Context, tx pgx.Tx) error {

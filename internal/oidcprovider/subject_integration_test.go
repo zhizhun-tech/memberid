@@ -103,12 +103,8 @@ func TestSubjectRegistrationCollision(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
 	memberAccess := f.tokens()["access_token"].(string)
-	// A different wire encoding cannot register a second subject at the same UUID.
-	key, ok := identity.DecodeID(f.member.ID, identity.MemberKind)
-	if !ok {
-		t.Fatal("invalid fixture Member")
-	}
-	alias := key.Encode(identity.FactorKind)
+	// The registry prevents a second subject at the Member's UUID.
+	alias := f.member.ID
 	_, err := f.store.Database().Exec(ctx, "INSERT INTO authentication_factors(id,type,subject) VALUES($1,'phone','+8619900000002')", identity.ParseKey[identity.Factor](alias))
 	var collision *pgconn.PgError
 	if !errors.As(err, &collision) || collision.Code != "23505" || collision.ConstraintName != "resource_ids_pkey" {
@@ -153,7 +149,10 @@ func TestSubjectRegistrationCollision(t *testing.T) {
 
 func TestSubjectFilterRejectsMalformedClient(t *testing.T) {
 	f := newFixture(t)
-	if _, err := ListGrants(t.Context(), f.store, GrantFilter{ClientID: f.member.ID, Limit: 1}); err != identity.ErrInvalid {
+	if page, err := ListGrants(t.Context(), f.store, GrantFilter{ClientID: f.member.ID, Limit: 1}); err != nil || len(page.Items) != 0 {
+		t.Fatal("Member resolved as a client", err)
+	}
+	if _, err := ListGrants(t.Context(), f.store, GrantFilter{ClientID: "app_" + f.member.ID, Limit: 1}); err != identity.ErrInvalid {
 		t.Fatal("invalid client filter", err)
 	}
 }

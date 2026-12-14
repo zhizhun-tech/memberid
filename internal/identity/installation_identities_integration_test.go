@@ -59,6 +59,7 @@ func TestInstallationReservations(t *testing.T) {
 }
 
 func TestHistoricalInstallationIDs(t *testing.T) {
+	useSourceFormat(t)
 	ctx := t.Context()
 	conn, err := pgx.Connect(ctx, baselineDatabase(t))
 	if err != nil {
@@ -98,6 +99,7 @@ func TestHistoricalInstallationIDs(t *testing.T) {
 }
 
 func TestLegacyRootConflictAndProviderRekey(t *testing.T) {
+	useSourceFormat(t)
 	ctx := t.Context()
 	dsn := baselineDatabase(t)
 	exec := func(query string, args ...any) {
@@ -152,7 +154,7 @@ func TestLegacyRootConflictAndProviderRekey(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	store, err := Open(ctx, dsn)
+	store, err := openSource52(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}

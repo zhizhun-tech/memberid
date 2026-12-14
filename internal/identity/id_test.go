@@ -63,7 +63,7 @@ func TestIdentifiers(t *testing.T) {
 			if ValidID(id, Kind("unknown")) {
 				t.Fatal("accepted unknown identifier kind")
 			}
-			for _, bad := range []string{strings.ToUpper(id), id + "0", string(kind) + "_" + strings.Repeat("z", idWidth), string(kind) + "_" + strings.Repeat("0", idWidth)} {
+			for _, bad := range []string{"A" + id[1:], id + "0", string(kind) + "_" + strings.Repeat("z", idWidth), string(kind) + "_" + strings.Repeat("0", idWidth)} {
 				if ValidID(bad, kind) {
 					t.Fatalf("accepted invalid identifier %q", bad)
 				}
@@ -94,10 +94,10 @@ func TestTypedResourceKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	org := ParseKey[Organization](value.Encode(OrganizationKind))
-	if !org.Valid() || ParseKey[Member](org.String()).Valid() {
-		t.Fatal("resource kind not checked")
+	if !org.Valid() || !ParseKey[Member](org.String()).Valid() {
+		t.Fatal("UUID spelling must not determine resource kind")
 	}
-	if _, err := ParseKey[Member](org.String()).UUIDValue(); err != ErrInvalid {
+	if _, err := ParseKey[Member]("mbr_" + org.String()).UUIDValue(); err != ErrInvalid {
 		t.Fatal("invalid key reached database")
 	}
 	app := ParseKey[OIDCApplication](value.Encode(ApplicationKind))
@@ -110,18 +110,16 @@ func TestTypedResourceKeys(t *testing.T) {
 		t.Fatal("API key changed")
 	}
 	provider := ParseKey[Provider](raw.String())
-	if !provider.Valid() || provider.String() != raw.String() || ParseKey[Provider]("00000000-0000-4000-8000-000000000000").Valid() {
+	if !provider.Valid() || provider.String() != raw.String() {
 		t.Fatal("provider version")
 	}
-	for _, s := range []string{"00000000-0000-0000-0000-000000000000", "00000000-0000-4000-8000-000000000000", provider.String()} {
-		binding := ParseKey[Binding](s)
-		v, err := binding.UUIDValue()
-		if err != nil || !v.Valid || binding.String() != s {
-			t.Fatal("lost binding", s)
+	for _, s := range []string{"00000000-0000-0000-0000-000000000000", "018f1234-5678-7abc-8abc-1234567890ab", "019535D9-3DF7-49FB-B466-FA907FA17F9B", "app_00jsckx0jw4bb31md670kvqht64"} {
+		if ParseKey[Binding](s).Valid() || ParseKey[Provider](s).Valid() || ParseKey[Member](s).Valid() {
+			t.Fatal("accepted noncanonical ID", s)
 		}
-		if err := provider.ScanUUID(v); s != raw.String() && (err != ErrInvalid || provider.Valid()) {
-			t.Fatal("invalid provider retained")
-		}
+	}
+	if err := provider.ScanUUID(ParseRuntimeUUID("018f1234-5678-7abc-8abc-1234567890ab")); err != ErrInvalid || provider.Valid() {
+		t.Fatal("invalid provider retained")
 	}
 }
 
@@ -132,8 +130,8 @@ func checkAllocatedKey[T resource](t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, err := id.UUIDValue()
-	if err != nil || !ResourceUUID(raw.Bytes).isUUIDv7() {
-		t.Fatal("expected a UUIDv7 key", err)
+	if err != nil || !ResourceUUID(raw.Bytes).isUUIDv4() {
+		t.Fatal("expected a UUIDv4 key", err)
 	}
 	var stored resourceKey[T]
 	if err := stored.ScanUUID(raw); err != nil || stored != id || ParseKey[T](stored.String()) != id {

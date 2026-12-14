@@ -170,7 +170,7 @@ func TestIDExportDelegation(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := actor.Configuration
-	if cfg.ActorClient.From != d.ActorClientID() || cfg.ActorSubject.To != direct.Configuration.Resource.To || cfg.Client.To != direct.Configuration.Client.To || cfg.Scopes[0].To != cfg.Resource.To+"/read" || len(cfg.Scopes) != 1 || actor.Accounts[0] != direct.Accounts[0] {
+	if cfg.ActorClient.From != "_delegate."+d.ID || cfg.ActorSubject.To != direct.Configuration.Resource.To || cfg.Client.To != direct.Configuration.Client.To || cfg.Scopes[0].To != cfg.Resource.To+"/read" || len(cfg.Scopes) != 1 || actor.Accounts[0] != direct.Accounts[0] {
 		t.Fatal("incorrect delegated actor or qualified scope")
 	}
 	req.Scopes = []string{"publish"}

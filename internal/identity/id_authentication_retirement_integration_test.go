@@ -19,6 +19,7 @@ import (
 func TestIDAuthenticationRetirement(t *testing.T) {
 	ctx, dsn := t.Context(), baselineDatabase(t)
 	c := recoveryConnection(t, dsn)
+	useSourceFormat(t)
 	password := seedRetirementSource(t, c)
 	const member = "mbr_00jsckx0jw4bb31md670kvqht67"
 	const grant = "00000000-0000-4000-8000-000000000005"
@@ -146,7 +147,13 @@ func TestIDAuthenticationRetirement(t *testing.T) {
 	}
 	closeUpgradeFixture(t, c)
 	// Open only a current-version store, even when the pending schema advances.
-	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+	currentFormat = canonical
+	mapped, err := decodeIDManifest(plan, installation.ProtocolKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	targetMember := mapped.exportIndex().change("member", member).To
+	if _, err := UpgradeDatabase(ctx, dsn, cutoverBackup(installation, plan)); err != nil {
 		t.Fatal(err)
 	}
 	store, err := Open(ctx, dsn)
@@ -165,10 +172,10 @@ func TestIDAuthenticationRetirement(t *testing.T) {
 		fresh = AccountPrincipal(id, a.MemberID, a.Verification.Factor.ID, a.BindingID)
 		return nil
 	})
-	if err != nil || fresh.memberID.String() != member {
+	if err != nil || fresh.memberID.String() != targetMember {
 		t.Fatal("fresh sign-in", err)
 	}
-	if inventory, err := PlanIDMigration(ctx, dsn, nil, true); err != nil || inventory.Review["authenticationSessions"] != 1 {
+	if err := store.pool.QueryRow(ctx, "SELECT count(*)=1 FROM authentication_sessions").Scan(&valid); err != nil || !valid {
 		t.Fatal("expected one new session", err)
 	}
 	store.Close()
@@ -251,9 +258,26 @@ INSERT INTO password_attempt_windows VALUES(sha256('fixture'),10,now());
 UPDATE phone_challenges SET created_at=now()-interval '1 hour',expires_at=now()-interval '55 minutes';
 UPDATE oidc_access_tokens SET expires_at=now();
 INSERT INTO member_updates(id,organization_id,member_id,request_hash,response,created_at,request_hash_version)
- SELECT gen_random_uuid(),organization_id,id,sha256('fixture'),'{"displayName":"Historical"}',now(),2 FROM members;
+ SELECT gen_random_uuid(),organization_id,id,sha256('fixture'),jsonb_build_object('displayName','Historical','organizationId',resource_id(organization_id,'org'),'memberId',resource_id(id,'mbr'),
+ 'member',jsonb_build_object('id',resource_id(id,'mbr'),'organizationId',resource_id(organization_id,'org'))),now(),2 FROM members;
 INSERT INTO authentication_events(event_id,event_type,outcome,occurred_at,data) VALUES('event','login','success',now(),'{}');
 INSERT INTO saml_name_ids(service_provider_id,member_id,value) SELECT s.id,m.id,'permanent' FROM saml_service_providers s CROSS JOIN members m;`); err != nil {
+		t.Fatal(err)
+	}
+	var owner OrganizationID
+	var provider ProviderID
+	if err := c.QueryRow(ctx, "SELECT organization_id,provider_id FROM dingtalk_applications").Scan(&owner, &provider); err != nil {
+		t.Fatal(err)
+	}
+	cipher, err := providerCipher(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	aad, err := credentialAAD("dingtalk", owner, provider, "example", "fixture", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Exec(ctx, "UPDATE dingtalk_applications SET secret_ciphertext=$1", cipher.Seal(nil, nil, []byte("fixture"), aad)); err != nil {
 		t.Fatal(err)
 	}
 	return password

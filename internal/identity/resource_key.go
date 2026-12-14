@@ -1,8 +1,6 @@
 package identity
 
 import (
-	"strings"
-
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -67,20 +65,25 @@ func (key resourceKey[T]) kind() Kind {
 // ParseKey returns an invalid key on malformed input. Both store operations
 // and the pgx encoder reject invalid keys before executing a query.
 func ParseKey[T resource](public string) resourceKey[T] {
+	return parseResource[T](public, currentFormat)
+}
+
+type idFormat int
+
+const (
+	canonical idFormat = iota
+	source52
+)
+
+func parseResource[T resource](public string, format idFormat) resourceKey[T] {
 	var key resourceKey[T]
-	if kind := key.kind(); kind != "" {
-		value, ok := DecodeID(public, kind)
+	if kind := key.kind(); format == source52 && kind != "" {
+		value, ok := decodeV1(public, kind)
 		key.value = pgtype.UUID{Bytes: value, Valid: ok}
 		return key
 	}
-	var raw pgtype.UUID
-	if !ValidUUID(public) || raw.Scan(public) != nil {
-		return key
-	}
-	if _, binding := any(*new(T)).(Binding); !binding && public != strings.ToLower(public) {
-		return key
-	}
-	if err := key.ScanUUID(raw); err != nil {
+	raw := ParseRuntimeUUID(public)
+	if err := key.scan(raw, format); err != nil {
 		return resourceKey[T]{}
 	}
 	return key
@@ -100,8 +103,15 @@ func (key resourceKey[T]) UUIDValue() (pgtype.UUID, error) {
 }
 
 func (key *resourceKey[T]) ScanUUID(value pgtype.UUID) error {
-	_, binding := any(*new(T)).(Binding)
-	if !value.Valid || !binding && !ResourceUUID(value.Bytes).isUUIDv7() {
+	return key.scan(value, currentFormat)
+}
+func (key *resourceKey[T]) scan(value pgtype.UUID, format idFormat) error {
+	ok := ResourceUUID(value.Bytes).isUUIDv4()
+	if format == source52 {
+		_, binding := any(*new(T)).(Binding)
+		ok = binding || ResourceUUID(value.Bytes).isUUIDv7()
+	}
+	if !value.Valid || !ok {
 		*key = resourceKey[T]{}
 		return ErrInvalid
 	}
@@ -116,11 +126,14 @@ func (key resourceKey[T]) canonicalUUID() string {
 }
 
 func (key resourceKey[T]) String() string {
+	return key.format(currentFormat)
+}
+func (key resourceKey[T]) format(format idFormat) string {
 	if !key.Valid() {
 		return ""
 	}
-	if kind := key.kind(); kind != "" {
-		return ResourceUUID(key.value.Bytes).Encode(kind)
+	if kind := key.kind(); format == source52 && kind != "" {
+		return ResourceUUID(key.value.Bytes).encodeV1(kind)
 	}
 	return key.value.String()
 }
@@ -145,15 +158,18 @@ func ParseKeys[T resource](values []string) []resourceKey[T] {
 }
 
 // ScanKey projects a native UUID directly into a public response field.
-func ScanKey[T resource](dest *string) pgtype.UUIDScanner { return keyScanner[T]{dest: dest} }
+func ScanKey[T resource](dest *string) pgtype.UUIDScanner {
+	return keyScanner[T]{format: currentFormat, dest: dest}
+}
 
 // ScanOptionalKey maps a SQL NULL to an absent public field.
 func ScanOptionalKey[T resource](dest *string) pgtype.UUIDScanner {
-	return keyScanner[T]{dest: dest, optional: true}
+	return keyScanner[T]{format: currentFormat, dest: dest, optional: true}
 }
 
 type keyScanner[T resource] struct {
 	dest     *string
+	format   idFormat
 	optional bool
 }
 
@@ -163,10 +179,10 @@ func (s keyScanner[T]) ScanUUID(value pgtype.UUID) error {
 		return nil
 	}
 	var key resourceKey[T]
-	if err := key.ScanUUID(value); err != nil {
+	if err := key.scan(value, s.format); err != nil {
 		return err
 	}
-	*s.dest = key.String()
+	*s.dest = key.format(s.format)
 	return nil
 }
 

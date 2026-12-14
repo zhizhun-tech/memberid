@@ -20,7 +20,7 @@ The repository is being bootstrapped. These guidelines define intended implement
 - Default to a cryptographically random UUIDv4 for new MemberID-assigned UUIDs. Before introducing UUIDv7, document the specific need here with measured evidence and a review of who could learn the embedded creation time. Use explicit timestamps and revisions for ordering.
 - Use distinct Go key types and PostgreSQL `uuid` keys and references. Keep wire encoding separate from storage and generation. Resolve kind from context and registered data. Never infer kind or authority from spelling, UUID version or possession.
 - Reserve each permanent resource ID once and never reassign it. Share it where meaning and lifetime coincide. Give independent records and generations their own IDs, including requests, grants, sessions, tokens, verifier credentials on issuance or rotation, activations and verification or decision revisions.
-- Preserve released IDs and contracts until the [one-time resource ID cutover](docs/identity-model.md#planned-resource-id-cutover). Schema 52 still allocates UUIDv7 resource IDs. Keep frozen upgrade steps on their original rules.
+- Schema 53 uses canonical lowercase hyphenated UUIDv4 resource IDs. Preserve issued IDs after the [one-time reassignment](docs/identity-model.md#planned-resource-id-cutover). Keep legacy decoding confined to frozen upgrades, offline tools and evidence. Reject alternate spellings at live boundaries.
 - Honor caller-provided idempotency keys, upstream identifiers and protocol-defined values according to their own contracts. This policy does not require a surrogate key for every row.
 - Generate secrets with the dedicated cryptographic or protocol mechanism. Possession of a UUID alone must never grant access.
 
