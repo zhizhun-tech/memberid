@@ -19,12 +19,14 @@ type IDMigrationSource struct {
 type IDMigrationEntry struct {
 	ResourceMapping
 	*IDMigrationSource
-	Protocol  string `json:"protocol,omitempty"`
-	State     string `json:"state,omitempty"`
-	Collision bool   `json:"collision,omitempty"`
+	Protocol     string `json:"protocol,omitempty"`
+	State        string `json:"state,omitempty"`
+	SourceSHA256 string `json:"sourceSha256,omitempty"`
+	Collision    bool   `json:"collision,omitempty"`
 }
 
 type IDMigrationPlan struct {
+	verifiers       []string
 	SchemaVersion   int                `json:"schemaVersion"`
 	Mappings        []IDMigrationEntry `json:"mappings"`
 	Blockers        map[string]int64   `json:"blockers"`
@@ -51,33 +53,40 @@ WITH verifier_candidates AS (
     SELECT verifier_id, CASE WHEN pg_input_is_valid(candidate,'uuid') THEN candidate::uuid
         ELSE resource_uuid(candidate,'app') END AS id
     FROM verifier_candidates
-), resources(kind,id,protocol,state,source_type) AS (
-    SELECT 'organization',id,'',status,'' FROM organizations
+), resources(kind,id,protocol,state,source_type,source_context) AS (
+    SELECT 'organization',id,'',status,'',CASE WHEN $4 THEN jsonb_build_array(lifecycle_revision) END FROM organizations
     UNION ALL SELECT 'member',id,'',CASE WHEN $1 AND (manual_block OR external_departure OR ` + feishuDeparture + `)
-        THEN 'blocked' ELSE 'active' END,'' FROM members m
-    UNION ALL SELECT 'authenticationFactor',id,'',status,type FROM authentication_factors
-    UNION ALL SELECT 'applicationIdentity',id,'oidc',CASE WHEN assigned THEN 'assigned' ELSE 'unassigned' END,''
+        THEN 'blocked' ELSE 'active' END,'',CASE WHEN $4 THEN jsonb_build_array(organization_id,eligibility_revision) END FROM members m
+    UNION ALL SELECT 'member',root_member_id,'','reservedRoot','',NULL FROM installation_identities r
+        WHERE $4 AND NOT EXISTS (SELECT FROM members WHERE id=r.root_member_id)
+    UNION ALL SELECT 'authenticationFactor',id,'',status,type,
+        CASE WHEN $4 THEN jsonb_build_array(organization_id,provider_id) END FROM authentication_factors
+    UNION ALL SELECT 'applicationIdentity',id,'oidc',CASE WHEN assigned THEN 'assigned' ELSE 'unassigned' END,'',
+        CASE WHEN $4 THEN jsonb_build_array(organization_id,client_id,revision) END
         FROM management_application_identities
-    UNION ALL SELECT 'apiResource',id,'oauth',CASE WHEN enabled THEN 'enabled' ELSE 'disabled' END,'' FROM oauth_api_resources
-    UNION ALL SELECT 'application',client_id,'oidc','registered','' FROM oidc_clients
-    UNION ALL SELECT 'application',id,'saml',CASE WHEN retired_at IS NULL THEN 'registered' ELSE 'retired' END,''
-        FROM saml_service_providers
-    UNION ALL SELECT 'application',a.id,'','reserved','' FROM application_ids a
+    UNION ALL SELECT 'apiResource',id,'oauth',CASE WHEN enabled THEN 'enabled' ELSE 'disabled' END,'',
+        CASE WHEN $4 THEN jsonb_build_array(owner_organization_id,revision) END FROM oauth_api_resources
+    UNION ALL SELECT 'application',client_id,'oidc','registered','',
+        CASE WHEN $4 THEN jsonb_build_array(owner_organization_id,system,enabled,revision) END FROM oidc_clients
+    UNION ALL SELECT 'application',id,'saml',CASE WHEN retired_at IS NULL THEN 'registered' ELSE 'retired' END,'',
+        CASE WHEN $4 THEN jsonb_build_array(organization_id,revision) END FROM saml_service_providers
+    UNION ALL SELECT 'application',a.id,'','reserved','',NULL FROM application_ids a
         WHERE NOT EXISTS (SELECT FROM oidc_clients WHERE client_id=a.id)
           AND NOT EXISTS (SELECT FROM saml_service_providers WHERE id=a.id)
-    UNION ALL SELECT 'provider',id,'',CASE WHEN deleted_at IS NULL THEN 'registered' ELSE 'deleted' END,type
-        FROM authentication_providers WHERE $1
-    UNION ALL SELECT 'binding',id,'',CASE WHEN source_deleted THEN 'sourceDeleted' ELSE status END,factor_type
-        FROM member_auth_factor_bindings WHERE $1
-    UNION ALL SELECT 'apiDelegation',id,'oauth',CASE WHEN withdrawn THEN 'withdrawn' ELSE 'registered' END,''
-        FROM oauth_api_delegations WHERE $1
+    UNION ALL SELECT 'provider',id,'',CASE WHEN deleted_at IS NULL THEN 'registered' ELSE 'deleted' END,type,
+        CASE WHEN $4 THEN jsonb_build_array(organization_id) END FROM authentication_providers WHERE $1
+    UNION ALL SELECT 'binding',id,'',CASE WHEN source_deleted THEN 'sourceDeleted' ELSE status END,factor_type,
+        CASE WHEN $4 THEN jsonb_build_array(organization_id,member_id,authentication_factor_id,provider_id) END FROM member_auth_factor_bindings WHERE $1
+    UNION ALL SELECT 'apiDelegation',id,'oauth',CASE WHEN withdrawn THEN 'withdrawn' ELSE 'registered' END,'',
+        CASE WHEN $4 THEN jsonb_build_array(organization_id,client_id,source_id,target_id,revision) END FROM oauth_api_delegations WHERE $1
 ), inventory AS (
     SELECT *,false AS invalid_verifier FROM resources
-    UNION ALL SELECT 'verifier',id,'','','',uuid_extract_version(id) IS DISTINCT FROM 4
+    UNION ALL SELECT 'verifier',id,'','','',NULL,uuid_extract_version(id) IS DISTINCT FROM 4
         OR verifier_id IS DISTINCT FROM $2||id::text FROM verifiers
 )
 SELECT kind,coalesce(id::text,''),protocol,state,source_type,uuid_extract_version(id),
-       count(*) OVER (PARTITION BY id)>1,invalid_verifier
+       count(*) OVER (PARTITION BY id)>1,invalid_verifier,
+       coalesce(encode(sha256(convert_to(source_context::text,'UTF8')),'hex'),'')
 FROM inventory ORDER BY id,kind COLLATE "C",protocol COLLATE "C"`
 
 //go:embed id_migration_checks.sql
@@ -86,76 +95,94 @@ var idMigrationChecks string
 // PlanIDMigration reads resource keys and dependencies in one snapshot. It
 // never allocates IDs, consumes protocol state or resolves external accounts.
 func (store *Store) PlanIDMigration(ctx context.Context, console *ConsoleReference) (IDMigrationPlan, error) {
-	return store.planIDMigration(ctx, console, false)
+	return store.planIDMigration(ctx, console, basicInventory)
 }
 
 // PlanExtendedIDMigration includes native resources and verifier conflicts,
 // keeping the original six-kind plan available to existing consumers.
 func (store *Store) PlanExtendedIDMigration(ctx context.Context, console *ConsoleReference) (IDMigrationPlan, error) {
-	return store.planIDMigration(ctx, console, true)
+	return store.planIDMigration(ctx, console, extendedInventory)
 }
 
-func (store *Store) planIDMigration(ctx context.Context, console *ConsoleReference, extended bool) (IDMigrationPlan, error) {
+type inventoryMode int
+
+const (
+	basicInventory inventoryMode = iota
+	extendedInventory
+	manifestInventory
+)
+
+func (store *Store) planIDMigration(ctx context.Context, console *ConsoleReference, mode inventoryMode) (IDMigrationPlan, error) {
 	plan := IDMigrationPlan{SchemaVersion: SchemaVersion, Mappings: []IDMigrationEntry{}}
 	err := pgx.BeginTxFunc(ctx, store.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, idMigrationChecks).Scan(&plan.Blockers, &plan.Review); err != nil {
-			return err
-		}
-		for key, count := range plan.Blockers {
-			if count == 0 {
-				delete(plan.Blockers, key)
-			}
-		}
-		if console == nil {
-			plan.Review["consoleConfigurationUnchecked"] = 1
-		} else if err := plan.checkConsole(ctx, tx, *console); err != nil {
-			return err
-		}
-		rows, err := tx.Query(ctx, resourceInventory, extended, VerifierPrefix, DelegationClientPrefix)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		var lastCollision string
-		for rows.Next() {
-			var entry IDMigrationEntry
-			var source IDMigrationSource
-			var invalidVerifier bool
-			if err := rows.Scan(&entry.Kind, &entry.UUID, &entry.Protocol, &entry.State, &source.SourceType,
-				&source.UUIDVersion, &entry.Collision, &invalidVerifier); err != nil {
-				return err
-			}
-			if entry.Collision && entry.UUID != "" && entry.UUID != lastCollision {
-				plan.Blockers["uuidCollisions"]++
-				lastCollision = entry.UUID
-			}
-			if entry.Kind == "verifier" {
-				plan.Review["verifierIdentifiers"]++
-				if invalidVerifier {
-					plan.Blockers["invalidVerifierIDs"]++
-				}
-				continue
-			}
-			if !entry.mapSource(&source) {
-				plan.Blockers["invalidResourceUUIDs"]++
-				continue
-			}
-			if extended {
-				entry.IDMigrationSource = &source
-				if entry.Kind == "binding" && (source.UUIDVersion == nil || *source.UUIDVersion != 4 && *source.UUIDVersion != 7) {
-					plan.Review["legacyBindingUUIDs"]++
-				}
-			} else if entry.Kind != "application" {
-				entry.Protocol, entry.State = "", ""
-			}
-			plan.Mappings = append(plan.Mappings, entry)
-		}
-		return rows.Err()
+		return plan.readInventory(ctx, tx, console, mode)
 	})
 	if err != nil {
 		return IDMigrationPlan{}, err
 	}
 	return plan, nil
+}
+
+// A manifest also needs protected installation reservations, the identities
+// of occupied verifier slots and a fingerprint of ownership and revisions.
+// Only the inventory fields are returned to the existing report commands.
+func (plan *IDMigrationPlan) readInventory(ctx context.Context, tx pgx.Tx, console *ConsoleReference, mode inventoryMode) error {
+	if err := tx.QueryRow(ctx, idMigrationChecks).Scan(&plan.Blockers, &plan.Review); err != nil {
+		return err
+	}
+	for key, count := range plan.Blockers {
+		if count == 0 {
+			delete(plan.Blockers, key)
+		}
+	}
+	if console == nil {
+		plan.Review["consoleConfigurationUnchecked"] = 1
+	} else if err := plan.checkConsole(ctx, tx, *console); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, resourceInventory, mode != basicInventory, VerifierPrefix, DelegationClientPrefix, mode == manifestInventory)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var lastCollision string
+	for rows.Next() {
+		var entry IDMigrationEntry
+		var source IDMigrationSource
+		var invalidVerifier bool
+		if err := rows.Scan(&entry.Kind, &entry.UUID, &entry.Protocol, &entry.State, &source.SourceType,
+			&source.UUIDVersion, &entry.Collision, &invalidVerifier, &entry.SourceSHA256); err != nil {
+			return err
+		}
+		if entry.Collision && entry.UUID != "" && entry.UUID != lastCollision {
+			plan.Blockers["uuidCollisions"]++
+			lastCollision = entry.UUID
+		}
+		if entry.Kind == "verifier" {
+			plan.Review["verifierIdentifiers"]++
+			if mode == manifestInventory {
+				plan.verifiers = append(plan.verifiers, entry.UUID)
+			}
+			if invalidVerifier {
+				plan.Blockers["invalidVerifierIDs"]++
+			}
+			continue
+		}
+		if !entry.mapSource(&source) {
+			plan.Blockers["invalidResourceUUIDs"]++
+			continue
+		}
+		if mode != basicInventory {
+			entry.IDMigrationSource = &source
+			if entry.Kind == "binding" && (source.UUIDVersion == nil || *source.UUIDVersion != 4 && *source.UUIDVersion != 7) {
+				plan.Review["legacyBindingUUIDs"]++
+			}
+		} else if entry.Kind != "application" {
+			entry.Protocol, entry.State = "", ""
+		}
+		plan.Mappings = append(plan.Mappings, entry)
+	}
+	return rows.Err()
 }
 
 func (entry *IDMigrationEntry) mapSource(source *IDMigrationSource) bool {

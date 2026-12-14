@@ -65,6 +65,38 @@ The original kinds include organization and API enablement, Member blocking, fac
 - `action` is `retain` for an existing UUIDv4 binding or a standalone application reservation. Other resources, including deleted providers and retired SAML registrations, have `rekey`. This describes the intended treatment only. The command never generates replacement IDs or releases old reservations.
 - An application and its client ID share one entry, as do a delegation and its actor client ID. The check includes every non-null verifier ID, even for inactive credentials. `review.verifierIdentifiers` counts these values without exporting them. Malformed, noncanonical or non-v4 verifier IDs increment `blockers.invalidVerifierIDs`. A UUID shared across identities increments `blockers.uuidCollisions` once and marks each affected mapping with `collision: true`. A single marked mapping can conflict with a verifier.
 
+### UUID reassignment manifest
+
+Use the planning build with the database and installation directory that serve the same issuer. The source must be **schema 52**. For schemas 26–51, first follow the [forward upgrade and recovery procedure](database-upgrades.md) with MemberID 0.6.0, including its separate historical application ID step where needed. Verify the upgraded installation before planning. These commands never run an upgrade. The planning build still serves the existing identifiers.
+
+The manifest links identities across systems. Create a private directory outside the installation, restricted to the operator, including its Windows ACL. Keep the manifest, reports and backups encrypted at rest and in transit. Do not publish them, put them in logs or send the complete file to a relying party. Outputs use exclusive creation and mode `0600` where supported. The manifest is authenticated JSON in plaintext. Allow memory proportional to the inventory and file sizes.
+
+```sh
+memberid database id-migration-plan create --directory ./installation \
+  --output-file ./private/plan.json
+memberid database id-migration-plan verify --directory ./installation \
+  --manifest ./private/plan.json --report-file ./private/changes.json
+```
+
+- Run `create` **once**. Each independent creation chooses new random assignments. Save the reviewed file and its printed `manifestSha256` separately. Compare that digest to the result of each successful verification. A different, valid plan for the same installation can have different targets.
+- Use `verify` before staging changes and again after stopping writers. A stale source returns a nonzero exit status. The summary counts added, missing and changed sources and indicates verifier changes. Optional `--report-file` identifies affected resources by kind, original spelling and UUID without printing IDs to the terminal. The initial creation counts all sources as added.
+- If the inventory grew or a lifecycle, ownership, revision or verifier change needs review, inspect the differences. Run `reconcile` explicitly to write a new file, then review its digest and all downstream changes again. Existing assignments stay fixed. A missing source, incompatible identity or occupied target stops reconciliation. Investigate the source and the installation pairing before proceeding. Never drop a reservation to force a match.
+
+```sh
+memberid database id-migration-plan reconcile --directory ./installation \
+  --manifest ./private/plan.json --output-file ./private/revised.json
+memberid database id-migration-plan verify --directory ./installation \
+  --manifest ./private/revised.json
+```
+
+Each command uses a read-only, repeatable-read snapshot and the extended inventory checks. If present, `console.json` must identify a matching console registration. Resolve blockers with the extended report. The planner also includes an unprovisioned root reservation as a `member` with state `reservedRoot`. This reservation does not create an account or grant access.
+
+Version 1 binds the schema, issuer, system organization, root Member reservation and assignments with a purpose-specific HMAC-SHA256 using the installation protocol key. Use the matching installation secrets and preserve the exact file bytes. The database cannot establish which installation directory the operator intended at creation. A restored copy with the same keys, issuer, reservations and source state represents the same installation.
+
+Each mapping binds `kind`, original `id`, original `uuid`, inventory metadata and `targetUuid`. Existing UUIDv4 bindings and standalone application reservations retain their UUID. All other mappings get independent UUIDv4 targets, including historical zero and nonstandard binding sources. No target may reuse another source, reservation, verifier UUID or destination. The manifest records lifecycle states, fingerprints of relevant ownership, participant references and revisions, and a digest of occupied verifier UUIDs. It excludes profile data, credentials, token state and raw documents.
+
+Verification covers this identity inventory. It cannot certify downstream accounts, configuration changes or outstanding sessions. A later cutover must recheck the reviewed file against the source in its own maintenance transaction. This command has no apply mode.
+
 ## Remote management CLI
 
 An installation operator runs this once in the protected deployment environment. Give administrators the returned public client ID, the issuer URL and the private management API origin.

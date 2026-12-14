@@ -50,6 +50,16 @@ func newV1ID(kind Kind) (string, error) {
 	return id, nil
 }
 
+func newUUIDv4() (ResourceUUID, error) {
+	var value ResourceUUID
+	if _, err := rand.Read(value[:]); err != nil {
+		return value, err
+	}
+	value[6] = value[6]&0x0f | 0x40
+	value[8] = value[8]&0x3f | 0x80
+	return value, nil
+}
+
 func newUUIDv7() (ResourceUUID, error) {
 	var value ResourceUUID
 	if _, err := rand.Read(value[:]); err != nil {
