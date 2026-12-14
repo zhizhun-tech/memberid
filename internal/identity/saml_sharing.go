@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -199,7 +200,7 @@ func (service *ManagementService) SAMLApplicationUses(ctx context.Context, princ
 	if err := service.store.authorizeManagementRead(ctx, principal, samlServiceProvidersResource.require(actionList, organizationID)); err != nil {
 		return nil, err
 	}
-	rows, err := service.store.pool.Query(ctx, `SELECT s.id,COALESCE(NULLIF(s.data->>'displayName',''),resource_id(s.id,'app')),o.id,o.name,(s.data->>'enabled')::boolean,
+	rows, err := service.store.pool.Query(ctx, `SELECT s.id,COALESCE(s.data->>'displayName',''),o.id,o.name,(s.data->>'enabled')::boolean,
 		CASE WHEN s.organization_id=$1 THEN 'included' WHEN e.activation_id IS NOT NULL THEN 'enabled'
 		     WHEN EXISTS (SELECT 1 FROM application_withdrawals w
                           WHERE w.organization_id=$1 AND w.application_id=s.id) THEN 'withdrawn' ELSE 'available' END
@@ -209,17 +210,22 @@ func (service *ManagementService) SAMLApplicationUses(ctx context.Context, princ
 		(s.organization_id=$1 OR (s.data @> '{"published":true}' AND ($2::uuid IS NOT NULL OR e.activation_id IS NOT NULL)
 		 AND (COALESCE(s.data->>'enrollmentMode','open')='open' OR
 		      (s.data->>'enrollmentMode'='selected' AND EXISTS (SELECT 1 FROM saml_organization_approvals a
-		        WHERE a.service_provider_id=s.id AND a.organization_id=$1))))) ORDER BY 2,1`, ParseKey[Organization](organizationID), OptionalKey[SAMLServiceProvider](id))
+		        WHERE a.service_provider_id=s.id AND a.organization_id=$1))))) ORDER BY s.id`, ParseKey[Organization](organizationID), OptionalKey[SAMLServiceProvider](id))
 	if err != nil {
 		return nil, err
 	}
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (SAMLApplicationUse, error) {
 		var v SAMLApplicationUse
 		err := row.Scan(ScanKey[SAMLServiceProvider](&v.ApplicationID), &v.DisplayName, ScanKey[Organization](&v.OwnerOrganizationID), &v.OwnerName, &v.Enabled, &v.Use)
+		v.DisplayName = cmp.Or(v.DisplayName, v.ApplicationID)
 		return v, err
 	})
 	if err == nil && id != "" && len(items) == 0 {
 		return nil, ErrNotFound
 	}
+	// Sort the presented names, retaining UUID order for ties.
+	slices.SortStableFunc(items, func(a, b SAMLApplicationUse) int {
+		return cmp.Compare(a.DisplayName, b.DisplayName)
+	})
 	return items, err
 }

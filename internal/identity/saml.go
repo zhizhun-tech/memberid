@@ -91,7 +91,8 @@ func validSAMLServiceProviderID(id string) bool {
 	return ValidID(id, ApplicationKind)
 }
 
-const selectSAMLProvider = "SELECT data" + samlProviderColumns
+// Only the management query supplies the current username organization list.
+const selectSAMLProvider = "SELECT data,NULL::record[]" + samlProviderColumns
 const samlProviderColumns = `,revision,retired_at IS NOT NULL,login_revision,
  ARRAY(SELECT a.organization_id FROM saml_organization_approvals a WHERE a.service_provider_id=s.id ORDER BY a.organization_id)
  FROM saml_service_providers s`
@@ -102,7 +103,11 @@ func readSAMLProvider(row pgx.Row) (SAMLServiceProvider, error) {
 	var revision int64
 	var retired bool
 	var approvals []OrganizationID
-	if err := row.Scan(&data, &revision, &retired, &sp.LoginRevision, &approvals); err != nil {
+	var organizations []struct {
+		ID   OrganizationID
+		Name string
+	}
+	if err := row.Scan(&data, &organizations, &revision, &retired, &sp.LoginRevision, &approvals); err != nil {
 		return sp, storageError(err)
 	}
 	if err := json.Unmarshal(data, &sp); err != nil {
@@ -110,6 +115,10 @@ func readSAMLProvider(row pgx.Row) (SAMLServiceProvider, error) {
 	}
 	sp.Revision, sp.Retired = revision, retired
 	sp.ApprovedOrganizationIDs = publicKeys(approvals)
+	sp.UsernameOrganizations = nil
+	for _, org := range organizations {
+		sp.UsernameOrganizations = append(sp.UsernameOrganizations, SAMLUsernameOrganization{OrganizationID: org.ID.String(), Name: org.Name})
+	}
 	sp.normalizeEnrollment()
 	return sp, nil
 }

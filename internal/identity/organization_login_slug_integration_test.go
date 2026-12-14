@@ -13,6 +13,9 @@ func TestOrganizationSlugReservations(t *testing.T) {
 	first, _ := organizationAndMember(t, store)
 	second, _ := organizationAndMember(t, store)
 	ctx := t.Context()
+	if suffix, err := store.OrganizationLoginSuffix(ctx, first.ID); err != nil || suffix != first.ID {
+		t.Fatal("missing permanent login suffix", suffix, err)
+	}
 	service := NewManagementService(store, nil, nil, 0)
 	admins := map[string]Principal{}
 	for n, org := range []string{first.ID, second.ID, store.SystemOrganizationID()} {

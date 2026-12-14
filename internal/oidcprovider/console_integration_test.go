@@ -402,11 +402,21 @@ func TestConsoleMemberSearchAcrossPagesAndWithinOrganization(t *testing.T) {
 	}
 	assertMembers(url.Values{"q": {"  nEeDle 100% "}, "status": {"blocked"}, "administrator": {"no"}}, targetID)
 	assertMembers(url.Values{"q": {targetID}}, targetID)
+	assertMembers(url.Values{"q": {strings.ToUpper(targetID)}, "administrator": {"no"}}, targetID)
+	assertMembers(url.Values{"q": {strings.ToUpper(targetID[2:])}, "status": {"blocked"}}, targetID)
+	assertMembers(url.Values{"q": {targetID}, "after": {targetID}})
 	assertMembers(url.Values{"q": {targetID}, "status": {"blocked"}}, targetID)
 	assertMembers(url.Values{"q": {"%"}}, targetID)
 	assertMembers(url.Values{"q": {"needle"}, "status": {"active"}})
 	assertMembers(url.Values{"status": {"active"}, "administrator": {"yes"}}, f.member.ID)
 	assertMembers(url.Values{"q": {f.otherMember.ID}})
+	// Matching a full ID must not suppress a separate display-name match.
+	alias := "Reference " + targetID
+	if _, err := f.store.UpdateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, identity.MemberChange{DisplayName: &alias}); err != nil {
+		t.Fatal(err)
+	}
+	assertMembers(url.Values{"q": {strings.ToUpper(targetID)}}, f.member.ID, targetID)
+	assertMembers(url.Values{"q": {targetID}, "after": {f.member.ID}}, targetID)
 	consoleJSON(t, f, server, "GET", base+"?status=disabled", "", "", 400)
 	consoleJSON(t, f, server, "GET", "/api/organizations/"+f.otherMember.OrganizationID+"/members?q=example", "", "", 403)
 }

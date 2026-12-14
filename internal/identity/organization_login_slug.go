@@ -72,10 +72,17 @@ func (service *ManagementService) ChangeOrganizationSlug(ctx context.Context, pr
 
 // OrganizationLoginSuffix returns the current slug or the permanent ID for a password login.
 func (store *Store) OrganizationLoginSuffix(ctx context.Context, id string) (string, error) {
-	var suffix string
-	err := store.pool.QueryRow(ctx, `SELECT COALESCE(s.slug,resource_id(o.id,'org')) FROM organizations o
-		LEFT JOIN organization_login_slugs s ON s.organization_id=o.id WHERE o.id=$1`, keyOf[Organization](id)).Scan(&suffix)
-	return suffix, storageError(err)
+	org := ParseKey[Organization](id)
+	var slug *string
+	err := store.pool.QueryRow(ctx, `SELECT s.slug FROM organizations o
+		LEFT JOIN organization_login_slugs s ON s.organization_id=o.id WHERE o.id=$1`, org).Scan(&slug)
+	if err != nil {
+		return "", storageError(err)
+	}
+	if slug == nil {
+		return org.String(), nil
+	}
+	return *slug, nil
 }
 
 func (store *Store) LoginOrganizationIDBySlug(ctx context.Context, slug string) (string, error) {

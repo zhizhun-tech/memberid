@@ -1,8 +1,11 @@
 package oidcprovider
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -44,20 +47,15 @@ func (service *Service) memberSignIns(r *http.Request, member identity.Member, c
 		UNION SELECT session_id FROM oidc_grants WHERE member_id=$1 AND organization_id=$2
 	)
 	SELECT s.id,(s.verification->>'authenticatedAt')::timestamptz,s.expires_at<=$3,
-		coalesce((` + memberCanEndSession + `),false),g.id,coalesce(c.display_name,nullif(g.data->>'clientName',''),resource_id(g.client_id,'app')),
-        CASE WHEN g.data ? 'apiAccess' THEN concat(resource_id(g.client_id,'app'), ' | ',
-           array_to_string(ARRAY(SELECT jsonb_array_elements_text(g.data->'audience')), ', '), ' | ',
-           array_to_string(ARRAY(SELECT jsonb_array_elements_text(g.data->'scopes')), ' '),
-           CASE WHEN g.data ? 'delegation' THEN concat(' | ',g.data#>>'{delegation,source,resourceUri}',' acting on your behalf at ',
-            g.data#>>'{delegation,target,resourceUri}',' (',array_to_string(ARRAY(SELECT jsonb_array_elements_text(g.data#>'{delegation,targetScopes}')),', '),')') END)
-           ELSE '' END
+		coalesce((` + memberCanEndSession + `),false),g.id,g.client_id,coalesce(c.display_name,g.data->>'clientName',''),
+		CASE WHEN g.data ? 'apiAccess' THEN g.data END
 	FROM owned JOIN authentication_sessions s ON s.id=owned.id
 	LEFT JOIN oidc_grants g ON g.session_id=s.id AND g.member_id=$1 AND g.organization_id=$2
 		AND g.revoked_at IS NULL AND least(g.expires_at,g.absolute_expires_at)>$3
 		AND (s.expires_at>$3 OR EXISTS (SELECT 1 FROM oidc_refresh_tokens t WHERE t.grant_id=g.id AND t.consumed_at IS NULL))
 	LEFT JOIN oidc_clients c ON c.client_id=g.client_id
 	WHERE s.revoked_at IS NULL AND s.absolute_expires_at>$3 AND ((s.account_member_id=$1 AND s.expires_at>$3) OR g.id IS NOT NULL)
-	ORDER BY (s.id=$4) DESC,2 DESC,s.id,6,g.id`
+	ORDER BY (s.id=$4) DESC,2 DESC,s.id,g.id`
 	rows, err := service.store.Database().Query(r.Context(), query, identity.ParseKey[identity.Member](member.ID), identity.ParseKey[identity.Organization](member.OrganizationID), service.now(), identity.ParseRuntimeUUID(current))
 	if err != nil {
 		return nil, err
@@ -67,21 +65,44 @@ func (service *Service) memberSignIns(r *http.Request, member identity.Member, c
 	for rows.Next() {
 		var item memberSignIn
 		var at time.Time
-		var appID, name *string
-		var apiAccess string
-		if err := rows.Scan(&item.ID, &at, &item.Expired, &item.CanEnd, &appID, &name, &apiAccess); err != nil {
+		var grantID *string
+		var clientID, name string
+		var access *signInAccess
+		if err := rows.Scan(&item.ID, &at, &item.Expired, &item.CanEnd, &grantID, identity.ScanOptionalKey[identity.OIDCApplication](&clientID), &name, &access); err != nil {
 			return nil, err
 		}
 		if len(sessions) == 0 || sessions[len(sessions)-1].ID != item.ID {
 			item.Time, item.Current = at.UTC().Format("2006-01-02 15:04:05 UTC"), item.ID == current
 			sessions = append(sessions, item)
 		}
-		if appID != nil {
+		if grantID != nil {
 			last := &sessions[len(sessions)-1]
-			last.Apps = append(last.Apps, signInGrant{*appID, *name, apiAccess})
+			last.Apps = append(last.Apps, signInGrant{*grantID, cmp.Or(name, clientID), access.summary(clientID)})
 		}
 	}
+	for _, session := range sessions {
+		slices.SortStableFunc(session.Apps, func(a, b signInGrant) int { return cmp.Compare(a.Name, b.Name) })
+	}
 	return sessions, rows.Err()
+}
+
+// Preserve the original audiences and scopes shown at issuance. The client ID
+// comes from the grant's UUID column, independently of the stored snapshot.
+type signInAccess struct {
+	Audience   []string                `json:"audience"`
+	Scopes     []string                `json:"scopes"`
+	Delegation *identity.APIDelegation `json:"delegation"`
+}
+
+func (access *signInAccess) summary(clientID string) string {
+	if access == nil {
+		return ""
+	}
+	summary := clientID + " | " + strings.Join(access.Audience, ", ") + " | " + strings.Join(access.Scopes, " ")
+	if d := access.Delegation; d != nil {
+		summary += " | " + d.Source.ResourceURI + " acting on your behalf at " + d.Target.ResourceURI + " (" + strings.Join(d.TargetScopes, ", ") + ")"
+	}
+	return summary
 }
 
 func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {

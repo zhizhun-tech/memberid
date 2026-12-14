@@ -35,14 +35,14 @@ func (input SAMLServiceProviderInput) Registration(organizationID string) SAMLSe
 }
 
 // Include current organization names only in the owning management directory.
-const selectManagedSAMLProvider = `SELECT data || jsonb_build_object('usernameOrganizations', (
-    SELECT jsonb_agg(jsonb_build_object('organizationId', resource_id(o.id,'org'), 'name', o.name)
-        ORDER BY o.id <> s.organization_id, o.name, o.id)
+const selectManagedSAMLProvider = `SELECT data,ARRAY(
+    SELECT ROW(o.id,o.name)
     FROM organizations o WHERE o.id IN (
         SELECT s.organization_id UNION ALL
         SELECT organization_id FROM saml_application_enablements WHERE service_provider_id=s.id
     )
-))` + samlProviderColumns
+    ORDER BY o.id <> s.organization_id, o.name, o.id
+)` + samlProviderColumns
 
 // Organization reads constrain ownership in SQL, including when a caller knows
 // an identifier from another organization. Installation interfaces authenticate separately.

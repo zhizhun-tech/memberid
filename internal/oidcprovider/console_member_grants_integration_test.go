@@ -11,6 +11,46 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
+func TestGrantDisplayNameFallbacks(t *testing.T) {
+	f := newConfiguredFixture(t, true)
+	tokens := f.refreshTokens()
+	_, grantID := f.grantTarget(tokens["refresh_token"].(string))
+	if err := f.store.SetAdministrator(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	server := consoleFixture(t, f)
+	consoleLogin(t, f, server, f.member.ID)
+	path := "/api/organizations/" + f.member.OrganizationID + "/members/" + f.member.ID + "/grants"
+	const removed = "app_00jsckx0jw4bb31md670kvqht64"
+	for _, tc := range []struct{ id, saved, want string }{
+		{exampleClientID, "Previous name", exampleClientID},
+		{removed, "Saved name", "Saved name"},
+		{removed, "", removed},
+	} {
+		if _, err := f.store.Database().Exec(t.Context(), `UPDATE oidc_grants SET client_id=$2,
+			data=data || jsonb_build_object('clientId',$3::text,'clientName',$4::text) WHERE id=$1`,
+			grantID, identity.ParseKey[identity.OIDCApplication](tc.id), tc.id, tc.saved); err != nil {
+			t.Fatal(err)
+		}
+		page := f.signIns()
+		f.status(page, 200)
+		if !strings.Contains(page.body, tc.want) {
+			t.Fatal("missing account grant label", tc.want)
+		}
+		response := consoleJSON(t, f, server, "GET", path, "", "", 200)
+		found := false
+		for _, raw := range response["items"].([]any) {
+			item := raw.(map[string]any)
+			if item["id"] == grantID {
+				found = item["clientId"] == tc.id && item["clientName"] == tc.want
+			}
+		}
+		if !found {
+			t.Fatal("missing management grant label", tc.want)
+		}
+	}
+}
+
 func TestConsoleMemberGrantsAreScopedMetadata(t *testing.T) {
 	f := newConfiguredFixture(t, true)
 	tokens := f.refreshTokens()
