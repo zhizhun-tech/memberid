@@ -17,6 +17,7 @@ func TestManagementOperationMatrix(t *testing.T) {
 	organizationID, _ := NewID(OrganizationKind)
 	foreignOrganizationID, _ := NewID(OrganizationKind)
 	memberID, _ := NewID(MemberKind)
+	applicationIdentityID, _ := NewID(ApplicationIdentityKind)
 	otherMemberID, _ := NewID(MemberKind)
 	otherOrganizationID, _ := NewID(OrganizationKind)
 	const bindingID = "00000000-0000-4000-8000-000000000001"
@@ -52,7 +53,8 @@ func TestManagementOperationMatrix(t *testing.T) {
 			{bindingsResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/bindings", []string{"create", "list"}, []string{"list"}, []string{"create"}},
 			{bindingResource, []string{targetOrganization, memberID, bindingID}, base + "/members/" + memberID + "/bindings/" + bindingID, []string{"delete"}, nil, nil},
 			{roleAssignmentsResource, []string{targetOrganization}, base + "/roleAssignments", []string{"create", "list"}, []string{"create", "list"}, nil},
-			{roleAssignmentResource, []string{targetOrganization, memberID}, base + "/roleAssignments/" + memberID, []string{"delete"}, []string{"delete"}, nil},
+			{memberRoleAssignmentResource, []string{targetOrganization, memberID}, base + "/roleAssignments/members/" + memberID, []string{"delete"}, []string{"delete"}, nil},
+			{applicationRoleAssignmentResource, []string{targetOrganization, applicationIdentityID}, base + "/roleAssignments/applicationIdentities/" + applicationIdentityID, []string{"delete"}, []string{"delete"}, nil},
 			{providersResource, []string{targetOrganization}, base + "/providers", []string{"list"}, []string{"list"}, nil},
 			{samlNameIDResource, []string{targetOrganization, memberID, applicationID}, base + "/members/" + memberID + "/samlNameIds/" + applicationID, []string{"get", "create"}, []string{"get", "create"}, nil},
 			{samlServiceProvidersResource, []string{targetOrganization}, base + "/samlServiceProviders", []string{"create", "list"}, []string{"create", "list"}, nil},
@@ -161,7 +163,9 @@ func TestManagementTargetsRejectMalformedArguments(t *testing.T) {
 		memberResource.require("get", org, "*"),
 		memberResource.require("get", org, "**"),
 		bindingResource.require("delete", org, member, factor),
-		roleAssignmentResource.require("delete", org, "00000000-0000-4000-8000-000000000001"),
+		memberRoleAssignmentResource.require("delete", org, "00000000-0000-4000-8000-000000000001"),
+		applicationRoleAssignmentResource.require("delete", org, member),
+		{Target: "organizations/" + org + "/roleAssignments/" + member, Action: "delete"},
 		providerTypeResource.require("create", org, "unknown"),
 		providerResource.require("update", org, "feishu", "old-source"),
 		organizationOIDCClientResource.require("update", org, "old-client"),
@@ -182,5 +186,26 @@ func TestManagementTargetsRejectMalformedArguments(t *testing.T) {
 	}
 	if err := checkManagementPermissions([]authorization.Permission{permission(memberResource.pattern("", "?"), "get")}, memberResource.require("get", org, member)); !errors.Is(err, ErrInvalid) {
 		t.Fatal("invalid policy arguments granted authority", err)
+	}
+}
+
+func TestRoleAssignmentScopesDistinguishPrincipalKinds(t *testing.T) {
+	org, _ := NewID(OrganizationKind)
+	id, err := newResourceUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	targets := []authorization.Requirement{
+		memberRoleAssignmentResource.require(actionDelete, org, id.Encode(MemberKind)),
+		applicationRoleAssignmentResource.require(actionDelete, org, id.Encode(ApplicationIdentityKind)),
+	}
+	for i, resource := range []managementResource{memberRoleAssignmentResource, applicationRoleAssignmentResource} {
+		allowed := []authorization.Permission{permission(resource.pattern(org, "?"), actionDelete)}
+		if err := checkManagementPermissions(allowed, targets[i]); err != nil {
+			t.Fatal(resource, err)
+		}
+		if err := checkManagementPermissions(allowed, targets[1-i]); !errors.Is(err, ErrForbidden) {
+			t.Fatal("role scope crossed principal kinds", resource, err)
+		}
 	}
 }

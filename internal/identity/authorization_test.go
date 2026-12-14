@@ -21,8 +21,8 @@ func TestManagementWritePermissionBoundaries(t *testing.T) {
 		{base + "/members", "create", true}, {base + "/members/" + member, "update", true},
 		{base + "/members/" + member, "status.update", true},
 		{base + "/members/" + member + "/bindings", "create", false},
-		{base + "/roleAssignments", "create", true}, {base + "/roleAssignments/" + member, "delete", true},
-		{base + "/roleAssignments/" + member, "update", false},
+		{base + "/roleAssignments", "create", true}, {base + "/roleAssignments/members/" + member, "delete", true},
+		{base + "/roleAssignments/members/" + member, "update", false},
 		{"organizations/" + otherOrg + "/members", "create", false},
 	} {
 		err := authorization.Check(permissions, authorization.Requirement{Target: test.target, Action: test.action})
@@ -64,9 +64,9 @@ func TestBuiltInWildcardDepthBoundaries(t *testing.T) {
 		{base + "/members/" + member + "/bindings", "get", false},
 		{base + "/members/" + member + "/bindings", "list", true},
 		{base + "/members/" + member + "/nested/bindings", "list", false},
-		{base + "/roleAssignments/" + member, "delete", true},
+		{base + "/roleAssignments/members/" + member, "delete", true},
 		{base + "/roleAssignments", "delete", false},
-		{base + "/roleAssignments/" + member + "/details", "delete", false},
+		{base + "/roleAssignments/members/" + member + "/details", "delete", false},
 		{base + "/providers/feishu", "create", true},
 		{base + "/providers", "create", false},
 		{base + "/providers/feishu/018e9d2c-5431-77b0-8787-672da18bc650", "create", false},

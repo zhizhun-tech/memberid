@@ -94,7 +94,8 @@ specify HTTP endpoint URLs.
 | `organizations/{organizationId}/members/{memberId}` | One Member itself. |
 | `organizations/{organizationId}/members/{memberId}/*` | That Member and its owned descendants. |
 | `organizations/{organizationId}/roleAssignments` | That organization's role-assignment collection. |
-| `organizations/{organizationId}/roleAssignments/{roleAssignmentId}` | One role assignment in that organization. |
+| `organizations/{organizationId}/roleAssignments/members/{memberId}` | One Member assignment in that organization. |
+| `organizations/{organizationId}/roleAssignments/applicationIdentities/{applicationIdentityId}` | One application identity assignment in that organization. |
 
 The server resolves target paths from authoritative resource ownership. A caller
 cannot put an existing resource under another organization by supplying a
@@ -202,9 +203,9 @@ Scope patterns match complete resource paths by segment:
 | `organizations/?` | Each organization itself. | `organizations`; Member or role-assignment paths. |
 | `organizations/*` | The organization collection itself and all paths below it. | Global resources outside that path. |
 | `organizations/?/roleAssignments` | Each organization's role-assignment collection. | Individual role assignments. |
-| `organizations/?/roleAssignments/?` | Individual role assignments in any organization. | The collection itself or deeper paths. |
+| `organizations/?/roleAssignments/members/?` | Individual Member assignments in any organization. | The collection itself or application identity assignments. |
 | `organizations/?/roleAssignments/*` | Each role-assignment collection and all paths below it. | Member paths or unrelated global resources. |
-| `organizations/{organizationId}/*/roleAssignments` | That organization's role-assignment collection and any registered descendant collection with the same final segment. | Paths ending in an individual assignment ID. |
+| `organizations/{organizationId}/*/roleAssignments` | That organization's role-assignment collection and any registered descendant collection with the same final segment. | Paths ending in a principal ID. |
 
 The zero-segment case is intentional: `organizations/{organizationId}/*` matches
 the organization itself as well as descendants. `?` and `*` are not synonyms;
@@ -250,13 +251,17 @@ For example:
 | Operation | Target path |
 | --- | --- |
 | Create or list role assignments | `organizations/{organizationId}/roleAssignments` |
-| Get or delete one role assignment | `organizations/{organizationId}/roleAssignments/{roleAssignmentId}` |
+| Revoke a Member assignment | `organizations/{organizationId}/roleAssignments/members/{memberId}` |
+| Revoke an application identity assignment | `organizations/{organizationId}/roleAssignments/applicationIdentities/{applicationIdentityId}` |
 
-The permission example above covers both targets because its trailing `*`
+The permission example above covers all three targets because its trailing `*`
 matches the collection itself and its descendants. A selector ending in
-`roleAssignments/?` covers individual assignments but does not authorize
-creation or collection listing. An exact collection selector permits its allowed
-collection operations but does not authorize direct operations on the entries.
+`roleAssignments/members/?` covers only individual Member assignments.
+The principal kind is explicit even when a Member and an application identity
+share a UUID. These are internal permission paths.
+
+An exact collection selector permits its allowed collection operations but does
+not authorize direct operations on the entries.
 In particular, `read` on that exact collection allows `list`; its `get` component
 still requires scope coverage of an individual resource.
 

@@ -120,7 +120,9 @@ comes from stored relationships, not caller-supplied path strings.
 | `M/password` | One Member's local password credential. |
 | `M/email` | One Member's administrator-managed email and provenance; supported actions are `get` and `update`. |
 | `M/bindings`, `M/bindings/{bindingId}` | Explicit Member bindings; no authority over the shared factor or its other bindings. |
-| `O/roleAssignments`, `O/roleAssignments/{roleAssignmentId}` | Administrator assignments. The current store keys them by Member; the Member ID is the internal logical assignment key used for deletion, not a new public ID format or API. |
+| `O/roleAssignments` | Administrator assignment collection for listing and granting access. |
+| `O/roleAssignments/members/{memberId}` | Revoking a Member assignment in O. |
+| `O/roleAssignments/applicationIdentities/{applicationIdentityId}` | Revoking an application identity assignment in O. The service resolves the identity from the organization and client before checking this internal target. |
 | `O/providers` | Combined directory of configured provider applications. |
 | `O/providers/{providerType}` | Typed destination collection, currently `dingtalk` or `feishu`. |
 | `O/providers/{providerType}/{providerId}` | One provider application. Preserve its namespace ID and resolve it with its type and organization. |
@@ -241,7 +243,7 @@ interfaces do not acquire console authentication or delegated Member permissions
 | --- | --- | --- | --- | --- | --- |
 | A1 | Assignment IDs embedded in console Member list/detail | `O/roleAssignments` | `list` | Platform; own organization admin | Console read; this is an explicit requirement in M1/M3. No standalone role-assignment API exists. |
 | A2 | `PUT /api/M/administrator`, `enabled=true`; `administrator grant` CLI | `O/roleAssignments` | `create` | Platform; own organization admin; Operator via CLI | Console write or operator checkpoint; eligible recipient belongs to O; assigned role/scope cannot escape that organization or grant platform authority from an ordinary organization. Existing assignment is an idempotent no-op. |
-| A3 | Same PUT with `enabled=false`; `administrator revoke` CLI | Resolved assignment in `O/roleAssignments/{roleAssignmentId}` | `delete` | Same as A2 | Same checkpoints; preserve last available administrator. Resolve the assignment by organization and Member; retain current no-op behavior if absent. No in-place assignment `update` is defined. |
+| A3 | Same PUT with `enabled=false`; `administrator revoke` CLI | Resolved assignment in `O/roleAssignments/members/{memberId}` | `delete` | Same as A2 | Same checkpoints; preserve last available administrator. Resolve the assignment by organization and Member; retain current no-op behavior if absent. No in-place assignment `update` is defined. |
 | P1 | `GET /api/O/providers`: combined provider directory | `O/providers` | `list` | Platform; own organization admin | Console read; metadata and callback URLs, never client secrets. |
 | P2 | `POST /api/O/providers/{kind}`: configure new provider | `O/providers/{providerType}` | `create` | Platform; own organization admin | Console write after credential verification; enabled organization, valid provider type/identity and revision; initial `enabled` is part of creation. Independent `autoCreateMembers` defaults to false. |
 | P3 | `PUT /api/O/providers/{kind}/{providerId}`: name, automatic Member creation or credential configuration | `O/providers/{providerType}/{providerId}` | `update` | Platform; own organization admin | Console write; immutable type/client/tenant identity; expected revision; verify a supplied secret. Empty secret preserves the old credential. Omitted `autoCreateMembers` preserves the current setting. System admission cannot opt in. |

@@ -35,7 +35,8 @@ const (
 	bindingsResource                         managementResource = memberResource + "/bindings"
 	bindingResource                          managementResource = bindingsResource + "/{bindingId}"
 	roleAssignmentsResource                  managementResource = organizationResource + "/roleAssignments"
-	roleAssignmentResource                   managementResource = roleAssignmentsResource + "/{principalId}"
+	memberRoleAssignmentResource             managementResource = roleAssignmentsResource + "/members/{memberId}"
+	applicationRoleAssignmentResource        managementResource = roleAssignmentsResource + "/applicationIdentities/{applicationIdentityId}"
 	providersResource                        managementResource = organizationResource + "/providers"
 	providerTypeResource                     managementResource = providersResource + "/{providerType}"
 	providerResource                         managementResource = providerTypeResource + "/{providerId}"
@@ -77,7 +78,8 @@ var managementOperations = map[managementResource][]string{
 	bindingsResource:                         {actionList, actionCreate},
 	bindingResource:                          {actionDelete},
 	roleAssignmentsResource:                  {actionCreate, actionList},
-	roleAssignmentResource:                   {actionDelete},
+	memberRoleAssignmentResource:             {actionDelete},
+	applicationRoleAssignmentResource:        {actionDelete},
 	providersResource:                        {actionList},
 	providerTypeResource:                     {actionCreate},
 	providerResource:                         {actionUpdate, actionStatusUpdate, "credential.check", actionDelete},
@@ -171,8 +173,8 @@ func validManagementPart(template, value string) bool {
 	switch template {
 	case "{organizationId}":
 		return ValidID(value, OrganizationKind)
-	case "{principalId}":
-		return ValidID(value, MemberKind) || ValidID(value, ApplicationIdentityKind)
+	case "{applicationIdentityId}":
+		return ValidID(value, ApplicationIdentityKind)
 	case "{memberId}":
 		return ValidID(value, MemberKind)
 	case "{factorId}":
