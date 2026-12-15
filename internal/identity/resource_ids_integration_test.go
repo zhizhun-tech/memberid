@@ -44,7 +44,7 @@ func TestResourceIDTransactions(t *testing.T) {
         FROM resource_ids`)
 	reject("23505", `INSERT INTO members(id,organization_id,display_name)
         SELECT root_member_id,system_organization_id(),'Not root' FROM installation_identities`)
-	reject("23514", `INSERT INTO organizations(id,name,resource_kind) VALUES(uuidv7(),'Wrong kind','member')`)
+	reject("23514", `INSERT INTO organizations(id,display_name,resource_kind) VALUES(uuidv7(),'Wrong kind','member')`)
 	reject("23514", `UPDATE resource_ids SET kind='member' WHERE kind='organization'`)
 	reject("23514", `DELETE FROM resource_ids WHERE retired`)
 	reject("23514", `UPDATE resource_ids SET retired=false WHERE retired`)
@@ -56,7 +56,7 @@ func TestResourceIDTransactions(t *testing.T) {
 	if err := store.pool.QueryRow(ctx, "SELECT gen_random_uuid()::text").Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	const createOrg = "INSERT INTO organizations(id,name) VALUES($1,'New')"
+	const createOrg = "INSERT INTO organizations(id,display_name) VALUES($1,'New')"
 	const createMember = "INSERT INTO members(id,organization_id,display_name) VALUES($1,system_organization_id(),'New')"
 	rollback := errors.New("cancel registration")
 	if err := pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {

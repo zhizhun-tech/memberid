@@ -26,7 +26,7 @@ func (service *ManagementService) OIDCApplicationUses(ctx context.Context, princ
 		return nil, err
 	}
 	rows, err := service.store.pool.Query(ctx, `WITH uses AS (
-		SELECT c.client_id, c.display_name, o.id, o.display_name AS owner_name, c.enabled,
+		SELECT c.client_id, c.display_name, o.id, o.`+currentFormat.organizationNameColumn()+` AS owner_name, c.enabled,
 			CASE WHEN e.client_id IS NOT NULL THEN 'enabled'
 				WHEN c.owner_organization_id=$1 OR c.system THEN 'included'
 				WHEN c.published AND $2::uuid IS NOT NULL AND EXISTS (
