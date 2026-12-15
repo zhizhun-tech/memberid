@@ -301,6 +301,38 @@ func TestSchema53OrganizationDisplayName(t *testing.T) {
 	}
 }
 
+func TestSchema53UpgradePreservesSignInsUntilBlock(t *testing.T) {
+	ctx, dsn := t.Context(), schema53Database(t)
+	source := recoveryConnection(t, dsn)
+	if _, err := source.Exec(ctx, recoveryData(53)); err != nil {
+		t.Fatal(err)
+	}
+	var org, member, session string
+	if err := source.QueryRow(ctx, "SELECT m.organization_id,m.id,s.id FROM members m CROSS JOIN authentication_sessions s").Scan(&org, &member, &session); err != nil {
+		t.Fatal(err)
+	}
+	closeUpgradeFixture(t, source)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := CheckMemberSignIn(ctx, store.pool, member, session); err != nil {
+		t.Fatal("upgrade invalidated existing sign-in", err)
+	}
+	for _, blocked := range []bool{true, false} {
+		if _, err := store.SetManualBlock(ctx, OperatorPrincipal(), org, member, blocked); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := CheckMemberSignIn(ctx, store.pool, member, session); !errors.Is(err, ErrIneligible) {
+		t.Fatal("pre-upgrade sign-in was reusable after unblock", err)
+	}
+}
+
 func TestSchema53UpgradePreservesApplicationGrants(t *testing.T) {
 	ctx, dsn := t.Context(), schema53Database(t)
 	source := recoveryConnection(t, dsn)
@@ -540,7 +572,11 @@ func TestDatabaseUpgradeMaintenanceAndConcurrentAttempts(t *testing.T) {
 	if _, err := UpgradeDatabase(t.Context(), dsn, syntheticBackup); !errors.Is(err, ErrDatabaseBusy) {
 		t.Fatal("legacy client did not block upgrade", err)
 	}
-	legacy.Close(context.Background())
+	database := legacy.Config().Database
+	if err := legacy.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	waitForFixtureDisconnect(t, database, nil)
 	entered, release := make(chan struct{}), make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
@@ -551,7 +587,17 @@ func TestDatabaseUpgradeMaintenanceAndConcurrentAttempts(t *testing.T) {
 		})
 		done <- err
 	}()
-	<-entered
+	select {
+	case <-entered:
+	case err := <-done:
+		t.Fatal("upgrade ended before backup", err)
+	}
+	defer func() {
+		close(release)
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}()
 	if _, err := UpgradeDatabase(t.Context(), dsn, syntheticBackup); !errors.Is(err, ErrDatabaseBusy) {
 		t.Error("concurrent upgrade admitted", err)
 	}
@@ -561,10 +607,9 @@ func TestDatabaseUpgradeMaintenanceAndConcurrentAttempts(t *testing.T) {
 		}
 		t.Error("server opened during maintenance", err)
 	}
-	close(release)
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
+	// Both rejected clients have closed their sockets. Wait until PostgreSQL
+	// sees only the paused upgrade before it checks for other clients again.
+	waitForFixtureClients(t, database, nil, 1)
 }
 
 func TestDatabaseUpgradeUnsupportedAndCancellation(t *testing.T) {

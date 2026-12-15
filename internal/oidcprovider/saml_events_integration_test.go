@@ -12,7 +12,7 @@ import (
 )
 
 func TestSAMLIssuanceEventBoundaries(t *testing.T) {
-	for _, mode := range []string{"success", "session revoked", "session read failed", "rollback", "commit failed", "audit failed", "provider unavailable"} {
+	for _, mode := range []string{"success", "session revoked", "member re-enabled", "session read failed", "rollback", "commit failed", "audit failed", "provider unavailable"} {
 		t.Run(mode, func(t *testing.T) {
 			s := newSAMLIdentityFixture(t)
 			method := "phone"
@@ -24,6 +24,9 @@ func TestSAMLIssuanceEventBoundaries(t *testing.T) {
 			switch mode {
 			case "session revoked":
 				eventSQL(t, s.fixture, "UPDATE authentication_sessions SET revoked_at=clock_timestamp()")
+			case "member re-enabled":
+				s.invalidate("member", method)
+				eventSQL(t, s.fixture, "UPDATE members SET manual_block=false WHERE manual_block")
 			case "session read failed":
 				eventSQL(t, s.fixture, "ALTER TABLE authentication_sessions RENAME TO unavailable_authentication_sessions")
 			case "rollback":
@@ -61,7 +64,7 @@ func TestSAMLIssuanceEventBoundaries(t *testing.T) {
 			if succeeded {
 				outcome, reason = "succeeded", ""
 			}
-			if mode == "session revoked" {
+			if mode == "session revoked" || mode == "member re-enabled" {
 				outcome, reason = "rejected", "ineligible"
 			}
 			if mode == "provider unavailable" {

@@ -38,7 +38,7 @@ func (service *Service) logoutImpact(r *http.Request, selected browserSignIn, or
 		if session.id == selected.id {
 			continue
 		}
-		members, err := service.store.EligibleMembers(r.Context(), session.verified.Factor.ID)
+		members, err := service.store.SessionMembers(r.Context(), session.verified.Factor.ID, session.id)
 		if err != nil {
 			return nil, err
 		}
@@ -50,7 +50,7 @@ func (service *Service) logoutImpact(r *http.Request, selected browserSignIn, or
 			alternatives[m.ID] = append(alternatives[m.ID], label)
 		}
 	}
-	members, err := service.store.EligibleMembers(r.Context(), selected.verified.Factor.ID)
+	members, err := service.store.SessionMembers(r.Context(), selected.verified.Factor.ID, selected.id)
 	if err != nil {
 		return nil, err
 	}

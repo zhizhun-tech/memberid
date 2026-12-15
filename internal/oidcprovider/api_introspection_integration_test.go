@@ -162,6 +162,89 @@ func TestAPIIntrospectionTransitions(t *testing.T) {
 	}
 }
 
+func TestMemberBlockEndsPriorAccess(t *testing.T) {
+	a := newAccessFixture(t)
+	a.updateClient(exampleClientID, func(c *config.Client) {
+		c.Refresh, c.SessionRefresh = false, true
+	})
+	target := a.otherMember
+	api := a.approvedReadAPI()
+	a.decide(target.OrganizationID, api.ID, `[{"authority":"consumer","scopes":["read"]}]`, 200)
+	key := a.verifierFor(api, target.OrganizationID)
+	start := func(m identity.Member) (reply, string) {
+		t.Helper()
+		r, verifier := a.authorization(exampleClientID, "openid "+api.ScopeToken("read"), url.Values{
+			"resource": {api.ResourceURI}, "memberid_organization": {m.OrganizationID},
+		})
+		a.status(r, 302)
+		page := a.call(a.browser, "GET", r.header.Get("Location"), nil, nil)
+		if page.status == 303 {
+			page = a.call(a.browser, "GET", page.header.Get("Location"), nil, nil)
+		}
+		a.status(page, 200)
+		return page, verifier
+	}
+	issue := func(m identity.Member) map[string]any {
+		t.Helper()
+		page, verifier := start(m)
+		result := a.exchange(exampleClientID, a.complete(page, m.ID), verifier)
+		a.status(result, 200)
+		return jsonObject(t, result)
+	}
+	control := issue(a.member)
+	original := issue(target)
+	access, refresh := original["access_token"].(string), original["refresh_token"].(string)
+	session, _ := a.grantTarget(refresh)
+	if other, _ := a.grantTarget(control["refresh_token"].(string)); other != session {
+		t.Fatal("expected two Members sharing one sign-in")
+	}
+	page, verifier := start(target)
+	pending := a.complete(page, target.ID)
+	block := func(value bool) {
+		t.Helper()
+		if _, err := a.store.SetManualBlock(t.Context(), identity.OperatorPrincipal(), target.OrganizationID, target.ID, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(active bool) {
+		t.Helper()
+		if a.introspect(key, access, 200, true)["active"] != active {
+			t.Errorf("expected active=%t for the original access token", active)
+		}
+	}
+	check(true)
+	block(true)
+	check(false)
+	block(false)
+	check(false)
+	a.status(a.refresh(exampleClientID, refresh, ""), 400)
+	a.status(a.exchange(exampleClientID, pending, verifier), 400)
+	a.status(a.refresh(exampleClientID, control["refresh_token"].(string), ""), 200)
+	silent, _ := a.authorization(exampleClientID, "openid", url.Values{
+		"memberid_organization": {target.OrganizationID}, "prompt": {"none"},
+	})
+	a.status(silent, 302)
+	silent = a.call(a.browser, "GET", silent.header.Get("Location"), nil, nil)
+	if silent.status == 303 {
+		silent = a.call(a.browser, "GET", silent.header.Get("Location"), nil, nil)
+	}
+	requireAuthorizationError(t, silent, "login_required")
+	page, verifier = start(target)
+	if !strings.Contains(page.body, `id="phone"`) || strings.Contains(page.body, `name="member"`) {
+		t.Fatal("old sign-in still offered the restored Member")
+	}
+	eventSQL(t, a.fixture, "UPDATE phone_challenges SET created_at=created_at-interval '2 minutes' WHERE consumed_at IS NOT NULL")
+	page = a.verifyPhone(page)
+	result := a.exchange(exampleClientID, a.complete(page, target.ID), verifier)
+	a.status(result, 200)
+	fresh := jsonObject(t, result)
+	block(false)
+	if a.introspect(key, fresh["access_token"].(string), 200, true)["active"] != true {
+		t.Fatal("fresh authorization did not survive a no-op update")
+	}
+	check(false)
+}
+
 func TestAPIRecentAuthentication(t *testing.T) {
 	a := newAccessFixture(t)
 	org := a.member.OrganizationID

@@ -87,7 +87,7 @@ func (service *Service) accountClient(ctx context.Context, db databaseReader, de
 	return err == nil
 }
 func (service *Service) accountMember(r *http.Request, session accountSession, memberID string) (identity.Member, string, error) {
-	members, err := service.store.EligibleMembers(r.Context(), session.verified.Factor.ID)
+	members, err := service.store.SessionMembers(r.Context(), session.verified.Factor.ID, session.id)
 	if err != nil {
 		return identity.Member{}, "", err
 	}
