@@ -1,5 +1,10 @@
 import { DingTalkDirectory } from "@/DingTalkDirectory"
 import { RequestError } from "@/request-error"
+import {
+  watchSession,
+  type Session,
+  type SessionState,
+} from "@/console-session"
 import { MemberGrants } from "@/MemberGrants"
 import {
   MemberBindings,
@@ -143,13 +148,6 @@ import {
 import { describeEvent, type ManagementEvent } from "@/operation-history"
 import { currentLocation, Link, navigate } from "@/navigation"
 
-type Actor = {
-  memberId: string
-  organizationId: string
-  displayName: string
-  platform: boolean
-}
-type Session = { actor: Actor; csrf: string }
 type Member = {
   id: string
   organizationId: string
@@ -221,12 +219,6 @@ const messages: Record<string, string> = {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, { credentials: "same-origin", ...init })
   if (!response.ok) {
-    if (
-      response.status === 401 &&
-      path !== "/api/session" &&
-      !init?.signal?.aborted
-    )
-      window.dispatchEvent(new Event("memberid-sign-in-required"))
     const body = await response.json().catch(() => null)
     throw new RequestError(
       response.status,
@@ -384,10 +376,119 @@ function LoginPage({ children }: { children: ReactNode }) {
 }
 
 export default function App() {
-  const [session, setSession] = useState<Session | null>()
-  const [sessionCheckFailed, setSessionCheckFailed] = useState(false)
-  const [sessionCheckRevision, setSessionCheckRevision] = useState(0)
-  const [sessionExpired, setSessionExpired] = useState(false)
+  const [state, setState] = useState<SessionState>({ status: "checking" })
+  useEffect(() => watchSession(request, setState), [])
+
+  if (state.status === "unavailable")
+    return (
+      <LoginPage>
+        <h1 role="alert">暂时无法检查登录状态</h1>
+        <Button onClick={state.retry}>重试</Button>
+      </LoginPage>
+    )
+
+  if (state.status === "checking") return <CheckingSession />
+  if (state.status === "signedOut") {
+    const sessionExpired = state.expired
+    const code = new URLSearchParams(window.location.search).get("error") ?? ""
+    const returnQuery = new URLSearchParams(window.location.search)
+    returnQuery.delete("error")
+    returnQuery.delete("accountLink")
+    const returnTo =
+      window.location.pathname + (returnQuery.size ? `?${returnQuery}` : "")
+    return (
+      <LoginPage>
+        <div className="identity-mark">
+          <Fingerprint />
+        </div>
+        <h1>{sessionExpired ? "登录已过期" : "MemberID 管理控制台"}</h1>
+        <Button
+          size="lg"
+          render={
+            <a href={`/auth/login?${new URLSearchParams({ returnTo })}`} />
+          }
+          nativeButton={false}
+        >
+          {sessionExpired ? "重新登录" : "使用 MemberID 登录"}
+          <ChevronRight data-icon="inline-end" />
+        </Button>
+        <div className="feedback" role="status">
+          {code && (
+            <Alert variant="destructive">
+              <AlertDescription>
+                {messages[code] ?? messages.login_failed}
+              </AlertDescription>
+            </Alert>
+          )}
+        </div>
+      </LoginPage>
+    )
+  }
+  return (
+    <>
+      <Console session={state.session} />
+      {state.warning && (
+        <ExpiryWarning
+          key={state.warning}
+          warning={state.warning}
+          onContinue={state.continueSession}
+        />
+      )}
+    </>
+  )
+}
+
+function CheckingSession() {
+  return (
+    <LoginPage>
+      <Skeleton className="h-12 w-64" />
+      <p>正在检查登录状态…</p>
+    </LoginPage>
+  )
+}
+
+function ExpiryWarning({
+  warning,
+  onContinue,
+}: {
+  warning: "idle" | "absolute"
+  onContinue: () => Promise<void>
+}) {
+  const [open, setOpen] = useState(true)
+  const [pending, setPending] = useState(false)
+  const idle = warning === "idle"
+  return (
+    <AlertDialog open={open} onOpenChange={setOpen}>
+      <AlertDialogContent data-session-warning>
+        <AlertDialogHeader>
+          <AlertDialogTitle>登录即将过期</AlertDialogTitle>
+          <AlertDialogDescription>
+            {idle
+              ? "登录将在 5 分钟内因未操作而过期。"
+              : "登录将在 5 分钟内达到 24 小时上限。请及时保存更改，过期后需重新登录。"}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{idle ? "返回页面" : "知道了"}</AlertDialogCancel>
+          {idle && (
+            <AlertDialogAction
+              disabled={pending}
+              onClick={() => {
+                setPending(true)
+                void onContinue().finally(() => setPending(false))
+              }}
+            >
+              继续使用
+            </AlertDialogAction>
+          )}
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
+function Console({ session }: { session: Session }) {
+  const { request } = session
   const [location, setLocation] = useState(currentLocation)
   const [revision, setRevision] = useState(0)
   const [data, setData] = useState<Data>({})
@@ -441,7 +542,6 @@ export default function App() {
   const memberQuery = new URLSearchParams({ ...memberFilters, after })
   const memberSearchActive = Object.values(memberFilters).some(Boolean)
   const forbidden =
-    !!session &&
     !!route &&
     !session.actor.platform &&
     !route.root &&
@@ -464,64 +564,17 @@ export default function App() {
       setError("")
       setLocation(next)
     }
-    const expired = () => {
-      setSessionExpired(true)
-      setSession(null)
-    }
-    window.addEventListener("memberid-sign-in-required", expired)
     window.addEventListener("popstate", change)
-    return () => {
-      window.removeEventListener("popstate", change)
-      window.removeEventListener("memberid-sign-in-required", expired)
-    }
+    return () => window.removeEventListener("popstate", change)
   }, [])
 
   useEffect(() => {
-    const abort = new AbortController()
-    request<Session>("/api/session", { signal: abort.signal })
-      .then((value) => {
-        if (!abort.signal.aborted) setSession(value)
-      })
-      .catch((error: unknown) => {
-        if (abort.signal.aborted) return
-        if (error instanceof RequestError && error.status === 401)
-          setSession(null)
-        else setSessionCheckFailed(true)
-      })
-    return () => abort.abort()
-  }, [sessionCheckRevision])
-
-  useEffect(() => {
-    if (!session) return
-    let checking = false
-    const check = async () => {
-      if (document.visibilityState !== "visible" || checking) return
-      checking = true
-      try {
-        const current = await request<Session>("/api/session")
-        if (current.csrf !== session.csrf) window.location.replace("/")
-      } catch (error) {
-        if (error instanceof RequestError && error.status === 401)
-          window.location.replace("/")
-      } finally {
-        checking = false
-      }
-    }
-    window.addEventListener("focus", check)
-    document.addEventListener("visibilitychange", check)
-    return () => {
-      window.removeEventListener("focus", check)
-      document.removeEventListener("visibilitychange", check)
-    }
-  }, [session])
-
-  useEffect(() => {
-    if (session && join && !org) {
+    if (join && !org) {
       navigate(
         { view: appView, org: session.actor.organizationId, join },
         { replace: true }
       )
-    } else if (session && parseRoute(location)?.root) {
+    } else if (parseRoute(location)?.root) {
       navigate(
         session.actor.platform
           ? { view: "organization" }
@@ -532,7 +585,7 @@ export default function App() {
   }, [session, location, join, org, appView])
 
   useEffect(() => {
-    if (!session || !route || route.root || forbidden || (join && !org)) return
+    if (!route || route.root || forbidden || (join && !org)) return
     const abort = new AbortController()
     async function load() {
       setLoading(true)
@@ -742,62 +795,7 @@ export default function App() {
       </LoginPage>
     )
 
-  if (sessionCheckFailed)
-    return (
-      <LoginPage>
-        <h1 role="alert">暂时无法检查登录状态</h1>
-        <Button
-          onClick={() => {
-            setSessionCheckFailed(false)
-            setSessionCheckRevision((value) => value + 1)
-          }}
-        >
-          重试
-        </Button>
-      </LoginPage>
-    )
-
-  if (session === undefined || (session && route.root))
-    return (
-      <LoginPage>
-        <Skeleton className="h-12 w-64" />
-        <p>正在检查登录状态…</p>
-      </LoginPage>
-    )
-  if (!session) {
-    const code = new URLSearchParams(window.location.search).get("error") ?? ""
-    const returnQuery = new URLSearchParams(window.location.search)
-    returnQuery.delete("error")
-    const returnTo =
-      window.location.pathname + (returnQuery.size ? `?${returnQuery}` : "")
-    return (
-      <LoginPage>
-        <div className="identity-mark">
-          <Fingerprint />
-        </div>
-        <h1>{sessionExpired ? "登录已过期" : "MemberID 管理控制台"}</h1>
-        <Button
-          size="lg"
-          render={
-            <a href={`/auth/login?${new URLSearchParams({ returnTo })}`} />
-          }
-          nativeButton={false}
-        >
-          {sessionExpired ? "重新登录" : "使用 MemberID 登录"}
-          <ChevronRight data-icon="inline-end" />
-        </Button>
-        <div className="feedback" role="status">
-          {code && (
-            <Alert variant="destructive">
-              <AlertDescription>
-                {messages[code] ?? messages.login_failed}
-              </AlertDescription>
-            </Alert>
-          )}
-        </div>
-      </LoginPage>
-    )
-  }
+  if (route.root) return <CheckingSession />
 
   const actor = session.actor
   const accessDenied = forbidden || loadFailure === "forbidden"
@@ -813,7 +811,9 @@ export default function App() {
   const base = `/api/organizations/${encodeURIComponent(org)}`
   const switchOrganization = (id: string) =>
     navigate(organizationSwitchRoute(route, id))
-  const scopeName = org ? (data.organization?.displayName ?? "当前组织") : "所有组织"
+  const scopeName = org
+    ? (data.organization?.displayName ?? "当前组织")
+    : "所有组织"
   const breadcrumbs: BreadcrumbItem[] = []
   if (membersView || (events && historyTarget)) {
     breadcrumbs.push({
@@ -972,13 +972,7 @@ export default function App() {
       ]}
       onSignOut={async () => {
         try {
-          await request("/api/logout", {
-            method: "POST",
-            headers: { "X-CSRF-Token": session.csrf },
-          })
-          setSessionExpired(false)
-          setSession(null)
-          navigate("/", { replace: true })
+          await session.signOut()
         } catch (e) {
           setError((e as Error).message)
         }
@@ -986,6 +980,7 @@ export default function App() {
       onChooseIdentity={() => setChoosingIdentity(true)}
       scope={
         <OrganizationSwitcher
+          request={request}
           organizationId={org}
           name={scopeName}
           system={org === systemOrganizationId}
@@ -1260,6 +1255,7 @@ export default function App() {
                         className="w-64"
                       >
                         <OrganizationChoices
+                          request={request}
                           organizationId={org}
                           onSelect={switchOrganization}
                         />
@@ -1975,6 +1971,7 @@ export default function App() {
       </div>
       {action && (
         <ActionDialog
+          request={request}
           key={`${action.path}:${action.title}`}
           action={action}
           csrf={session.csrf}
@@ -1998,6 +1995,7 @@ export default function App() {
 }
 
 function OrganizationSwitcher({
+  request,
   organizationId,
   name,
   system,
@@ -2008,6 +2006,7 @@ function OrganizationSwitcher({
   name: string
   system: boolean
   canSwitch: boolean
+  request: Session["request"]
   onSelect: (id: string) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -2060,6 +2059,7 @@ function OrganizationSwitcher({
             >
               {open && (
                 <OrganizationChoices
+                  request={request}
                   includeAll
                   organizationId={organizationId}
                   onSelect={(id) => {
@@ -2082,12 +2082,14 @@ function OrganizationSwitcher({
 }
 
 function OrganizationChoices({
+  request,
   organizationId,
   includeAll = false,
   onSelect,
 }: {
   organizationId: string
   includeAll?: boolean
+  request: Session["request"]
   onSelect: (id: string) => void
 }) {
   const [after, setAfter] = useState("")
@@ -2108,7 +2110,7 @@ function OrganizationChoices({
         if (!abort.signal.aborted) setError(err.message)
       })
     return () => abort.abort()
-  }, [after, retry])
+  }, [after, retry, request])
 
   const nextAfter = page?.nextAfter
   const goToPage = (cursor: string) => {
@@ -2404,12 +2406,14 @@ function OrganizationPagination({
   )
 }
 function ActionDialog({
+  request,
   action,
   csrf,
   onClose,
   onComplete,
 }: {
   action: Action
+  request: Session["request"]
   csrf: string
   onClose: () => void
   onComplete: (id: string | undefined, submittedFrom: string) => void

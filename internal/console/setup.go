@@ -91,11 +91,8 @@ func New(ctx context.Context, store *identity.Store, installation *config.Loaded
 	s.routes.HandleFunc("GET /api/identities", s.identities)
 	s.routes.HandleFunc("POST /api/identity-switch", s.switchIdentity)
 	s.routes.HandleFunc("POST /api/account-link", s.beginAccountLink)
-	s.routes.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
-		v := r.Context().Value(sessionKey{}).(session)
-		actor, err := s.management.Actor(r.Context(), v.memberID, v.grantID)
-		managementapi.Respond(w, map[string]any{"actor": actor, "csrf": v.csrf}, err)
-	})
+	s.routes.HandleFunc("GET /api/session", s.sessionView)
+	s.routes.HandleFunc("POST /api/session/activity", s.sessionView)
 	managementapi.Register(s.routes, s.management, installation, func(r *http.Request) identity.Principal {
 		return r.Context().Value(sessionKey{}).(session).principal()
 	})

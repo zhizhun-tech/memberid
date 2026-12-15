@@ -4,6 +4,11 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* The console and its portalled dialogs share the same session check. */
+body.session-pending {
+  visibility: hidden;
+}
+
 @theme inline {
     --font-heading: var(--font-sans);
     --font-sans: system-ui, 'Microsoft YaHei', 'PingFang SC', sans-serif;

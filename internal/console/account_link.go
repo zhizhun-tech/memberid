@@ -20,7 +20,7 @@ func (s *Service) beginAccountLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := r.Context().Value(sessionKey{}).(session)
-	actor, err := s.management.Actor(r.Context(), v.memberID, v.grantID)
+	actor, err := s.management.ConsoleActor(r.Context(), v.principal())
 	if err != nil {
 		managementapi.Respond(w, nil, err)
 		return
