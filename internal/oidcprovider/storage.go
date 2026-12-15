@@ -87,6 +87,7 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 	request := &authorizationRequest{ID: newID(), ClientRevision: registered.revision, grant: grant{InteractionID: newID(), ClientID: input.ClientID, ClientName: registered.displayName, Scopes: grantScopes(input.Scopes), Audience: audiences}, Input: *input, HintSubject: hintSubject, Interaction: browserauth.Interaction{BrowserHash: config.SecretHash(browser), CSRF: config.RandomSecret()}}
 	request.Input.IDTokenHint = "" // The OP already validated the hint and supplied its subject.
 	request.ExplicitResources = explicit
+	request.SessionRefresh = registered.registration.SessionRefresh
 	request.APIAccess = access
 	if id, ok := ctx.Value(delegationKey{}).(string); ok {
 		d, err := identity.ActiveDelegation(ctx, s.service.store.Database(), id)
@@ -362,7 +363,7 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		if err != nil {
 			return err
 		}
-		if !request.permitsClient(registered) || withRefresh && !registered.registration.Refresh {
+		if !request.permitsClient(registered) || withRefresh != (request.SessionRefresh || slices.Contains(request.Scopes, oidc.ScopeOfflineAccess)) {
 			return oidc.ErrInvalidGrant()
 		}
 		if err := request.lockAPIs(ctx, tx); err != nil {
@@ -434,6 +435,9 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		issued.ID = grantID
 		// Cap the grant, never the source browser sign-in shared by clients.
 		issued.AbsoluteExpiry = registered.grantDeadline(&issued)
+		if issued.SessionRefresh {
+			issued.AbsoluteExpiry = minimum(issued.AbsoluteExpiry, sessionExpiry)
+		}
 		now = s.service.now()
 		if !issued.AbsoluteExpiry.After(now.Add(idTokenLifetime)) || !sessionExpiry.After(now) {
 			return oidc.ErrInvalidGrant()

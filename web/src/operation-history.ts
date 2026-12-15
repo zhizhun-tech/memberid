@@ -1,5 +1,6 @@
 import { enrollmentModes } from "./saml-service-providers.ts"
 import { routeURL } from "./routes.ts"
+import { renewalLabels, renewalMode } from "./oidc-application-policy.ts"
 
 export type ManagementEvent = {
   id: number
@@ -314,12 +315,20 @@ export function describeEvent(event: ManagementEvent) {
       break
     case "oidc.application.create":
       label = "添加 OIDC 应用"
+      if (renewalMode(changes) !== "disabled")
+        differences.push(renewalLabels[renewalMode(changes)])
       if (typeof changes.grantIdleMinutes === "number")
         differences.push(`授权空闲时限 ${changes.grantIdleMinutes} 分钟`)
       if (typeof changes.grantMaxAgeMinutes === "number")
         differences.push(`授权最长时限 ${changes.grantMaxAgeMinutes} 分钟`)
       break
     case "oidc.application.update": {
+      const oldMode = renewalMode(previous)
+      const newMode = renewalMode(changes)
+      if (oldMode !== newMode) {
+        operations.push("令牌续期")
+        differences.push(`${renewalLabels[oldMode]} → ${renewalLabels[newMode]}`)
+      }
       const minutes = (value: unknown) =>
         typeof value === "number" ? `${value} 分钟` : "默认"
       field("grantIdleMinutes", "授权空闲时限", minutes)

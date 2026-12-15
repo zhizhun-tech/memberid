@@ -333,6 +333,8 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if capabilities.Refresh {
 			metadata.ScopesSupported = append(metadata.ScopesSupported, "offline_access")
+		}
+		if capabilities.Refresh || capabilities.SessionRefresh {
 			metadata.GrantTypesSupported = append(metadata.GrantTypesSupported, oidc.GrantTypeRefreshToken)
 		}
 		if capabilities.Delegation {

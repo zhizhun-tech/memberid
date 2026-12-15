@@ -1,3 +1,17 @@
+export const renewalLabels = {
+  disabled: "不允许续期",
+  session: "仅在本次登录有效期内续期",
+  offline: "经授权后允许离线续期",
+}
+
+export function renewalMode(policy: {
+  refresh?: unknown
+  sessionRefresh?: unknown
+}) {
+  if (policy.sessionRefresh === true) return "session"
+  return policy.refresh === true ? "offline" : "disabled"
+}
+
 function exactApplicationURL(value: string) {
   const authority = /^https?:\/\/([^/?#]+)/.exec(value)?.[1]
   if (!authority || authority.includes("@") || /[\s*#\\]/.test(value)) return

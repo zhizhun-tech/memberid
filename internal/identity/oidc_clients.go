@@ -40,6 +40,7 @@ type OIDCApplication struct {
 	EvidenceScope                    string   `json:"evidenceScope,omitempty"`
 	EvidenceAudience                 string   `json:"evidenceAudience,omitempty"`
 	Refresh                          bool     `json:"refresh"`
+	SessionRefresh                   bool     `json:"sessionRefresh,omitempty"`
 	Enabled                          bool     `json:"enabled"`
 	System                           bool     `json:"system"`
 	Revision                         int64    `json:"revision"`
@@ -80,7 +81,8 @@ func (registration OIDCClientRegistration) Application() OIDCApplication {
 		ClientCredentials: client.ClientCredentials, ClientID: client.ID, DisplayName: registration.DisplayName, Audience: registration.audience(),
 		OwnerOrganizationID:  registration.OwnerOrganizationID,
 		BackchannelLogoutURI: client.BackchannelLogoutURI, BackchannelLogoutSessionRequired: client.BackchannelLogoutSessionRequired,
-		RedirectURIs: append([]string{}, client.RedirectURIs...), PostLogoutRedirectURIs: client.PostLogoutRedirectURIs, Refresh: client.Refresh,
+		RedirectURIs: append([]string{}, client.RedirectURIs...), PostLogoutRedirectURIs: client.PostLogoutRedirectURIs,
+		Refresh: client.Refresh, SessionRefresh: client.SessionRefresh,
 		AccountReturnURIs: client.AccountReturnURIs, Preauthorized: client.Preauthorized,
 		SubjectKind: client.SubjectKind, EvidenceScope: client.EvidenceScope, EvidenceAudience: client.EvidenceAudience,
 		Enabled: registration.Enabled, System: registration.System, Revision: registration.Revision,
@@ -126,19 +128,21 @@ type OIDCClientCapabilities struct {
 	ManagementAccess  bool
 	ManagementCLI     bool
 	Refresh           bool
+	SessionRefresh    bool
 	EvidenceScopes    []string
 }
 
 func (store *Store) OIDCClientCapabilities(ctx context.Context) (OIDCClientCapabilities, error) {
 	var capabilities OIDCClientCapabilities
 	err := store.pool.QueryRow(ctx, `SELECT count(*),COALESCE(bool_or(registration @> '{"clientCredentials":true}'),false),COALESCE(bool_or(system AND registration @> '{"managementAccess":true}'),false),COALESCE(bool_or(system AND registration @> '{"managementCli":true}'),false),COALESCE(bool_or(registration->>'refresh'='true'),false),
+ COALESCE(bool_or(registration @> '{"sessionRefresh":true}'),false),
  COALESCE(array_agg(DISTINCT registration->>'evidenceScope' ORDER BY registration->>'evidenceScope')
  FILTER (WHERE registration->>'evidenceScope' IS NOT NULL),'{}'),
  EXISTS(SELECT 1 FROM oauth_api_delegations d
  JOIN oidc_clients c ON c.client_id=d.client_id JOIN oauth_api_resources s ON s.id=d.source_id JOIN oauth_api_resources t ON t.id=d.target_id
  WHERE NOT d.withdrawn AND c.enabled AND s.enabled AND t.enabled AND d.secret_sha256 IS NOT NULL
  AND d.approved_by @> ARRAY[d.organization_id,c.owner_organization_id,s.owner_organization_id,t.owner_organization_id])
- FROM oidc_clients WHERE enabled`).Scan(&capabilities.ActiveClients, &capabilities.ClientCredentials, &capabilities.ManagementAccess, &capabilities.ManagementCLI, &capabilities.Refresh, &capabilities.EvidenceScopes, &capabilities.Delegation)
+ FROM oidc_clients WHERE enabled`).Scan(&capabilities.ActiveClients, &capabilities.ClientCredentials, &capabilities.ManagementAccess, &capabilities.ManagementCLI, &capabilities.Refresh, &capabilities.SessionRefresh, &capabilities.EvidenceScopes, &capabilities.Delegation)
 	return capabilities, err
 }
 
@@ -208,7 +212,8 @@ func (service *ManagementService) CreateOIDCApplication(ctx context.Context, pri
 			OIDCGrantLimits:   application.OIDCGrantLimits,
 			ClientCredentials: application.ClientCredentials, ID: application.ClientID, SecretSHA256: secretHash, SubjectKind: "member",
 			OrganizationID: ownerID, RedirectURIs: application.RedirectURIs,
-			PostLogoutRedirectURIs: application.PostLogoutRedirectURIs, Refresh: application.Refresh,
+			PostLogoutRedirectURIs: application.PostLogoutRedirectURIs,
+			Refresh:                application.Refresh, SessionRefresh: application.SessionRefresh,
 			AccountReturnURIs: application.AccountReturnURIs, Preauthorized: application.Preauthorized,
 			EvidenceScope: application.EvidenceScope, EvidenceAudience: application.EvidenceAudience,
 		},
@@ -338,13 +343,14 @@ type OIDCApplicationChange struct {
 	EvidenceAudience       *string   `json:"evidenceAudience"`
 	Preauthorized          *bool     `json:"preauthorized"`
 	Refresh                bool      `json:"refresh"`
+	SessionRefresh         *bool     `json:"sessionRefresh"`
 	Enabled                *bool     `json:"enabled"`
 }
 
 func (service *ManagementService) UpdateOIDCApplication(ctx context.Context, principal Principal, ownerID, id string, change OIDCApplicationChange, policy OIDCURLPolicy) (OIDCApplication, error) {
 	action := actionUpdate
 	if change.Enabled != nil {
-		if change.GrantIdleMinutes != nil || change.GrantMaxAgeMinutes != nil || change.ClientCredentials != nil || change.DisplayName != "" || change.Audience != nil || change.RedirectURIs != nil || change.PostLogoutRedirectURIs != nil || change.AccountReturnURIs != nil || change.Preauthorized != nil || change.EvidenceScope != nil || change.EvidenceAudience != nil || change.Refresh {
+		if change.GrantIdleMinutes != nil || change.GrantMaxAgeMinutes != nil || change.ClientCredentials != nil || change.DisplayName != "" || change.Audience != nil || change.RedirectURIs != nil || change.PostLogoutRedirectURIs != nil || change.AccountReturnURIs != nil || change.Preauthorized != nil || change.EvidenceScope != nil || change.EvidenceAudience != nil || change.Refresh || change.SessionRefresh != nil {
 			return OIDCApplication{}, ErrInvalid
 		}
 		action = actionStatusUpdate
@@ -388,6 +394,10 @@ func (service *ManagementService) UpdateOIDCApplication(ctx context.Context, pri
 			}
 		}
 		revoke := client.Refresh && !change.Refresh
+		if change.SessionRefresh != nil {
+			revoke = revoke || client.SessionRefresh && !*change.SessionRefresh
+			client.SessionRefresh = *change.SessionRefresh
+		}
 		registration.DisplayName = change.DisplayName
 		client.RedirectURIs, client.PostLogoutRedirectURIs = change.RedirectURIs, change.PostLogoutRedirectURIs
 		client.Refresh = change.Refresh

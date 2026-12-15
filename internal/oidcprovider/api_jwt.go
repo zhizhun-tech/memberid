@@ -74,12 +74,15 @@ func (service *Service) tokenResponse(ctx context.Context, request op.IDTokenReq
 	if err != nil {
 		return nil, err
 	}
-	if len(g.APIAccess) == 0 || slices.Equal(requestedResources(ctx), []string{service.configuration.Issuer + identity.UserInfoPath}) {
+	apiToken := len(g.APIAccess) > 0 && !slices.Equal(requestedResources(ctx), []string{service.configuration.Issuer + identity.UserInfoPath})
+	// The library's code flow issues refresh tokens only for offline_access.
+	// Keep the actual scopes and use its JWT signer for session renewal.
+	if !apiToken && !g.SessionRefresh {
 		return op.CreateTokenResponse(ctx, request, client, service.protocol, true, code, refresh)
 	}
 	var id, rotated string
 	var expiry time.Time
-	if refresh != "" || slices.Contains(request.GetScopes(), oidc.ScopeOfflineAccess) {
+	if refresh != "" || g.SessionRefresh || slices.Contains(request.GetScopes(), oidc.ScopeOfflineAccess) {
 		id, rotated, expiry, err = service.storage.CreateAccessAndRefreshTokens(ctx, request, refresh)
 	} else {
 		id, expiry, err = service.storage.CreateAccessToken(ctx, request)
@@ -87,9 +90,17 @@ func (service *Service) tokenResponse(ctx context.Context, request op.IDTokenReq
 	if err != nil {
 		return nil, err
 	}
-	// Issuance has narrowed the request to exactly one authorized resource.
+	// Issuance has already applied resource and scope selection.
 	now := service.now()
-	access, err := service.signAPIJWT(g, id, now, expiry)
+	if expiry.Unix() <= now.Unix() {
+		return nil, oidc.ErrServerError()
+	}
+	var access string
+	if apiToken {
+		access, err = service.signAPIJWT(g, id, now, expiry)
+	} else {
+		access, err = op.CreateJWT(ctx, service.configuration.Issuer, request, expiry, id, client, service.storage)
+	}
 	if err != nil {
 		return nil, oidc.ErrServerError()
 	}

@@ -60,7 +60,7 @@ func (c client) GrantTypes() []oidc.GrantType {
 	if c.registration.ClientCredentials {
 		grants = append(grants, oidc.GrantTypeClientCredentials)
 	}
-	if c.registration.Refresh {
+	if c.registration.Refresh || c.registration.SessionRefresh {
 		grants = append(grants, oidc.GrantTypeRefreshToken)
 	}
 	return grants
@@ -167,6 +167,7 @@ type grant struct {
 	Method         string      `json:"method"`
 	AuthTime       time.Time   `json:"authTime"`
 	AbsoluteExpiry time.Time   `json:"absoluteExpiry"`
+	SessionRefresh bool        `json:"sessionRefresh,omitempty"`
 	Scopes         grantScopes `json:"scopes"`
 	Audience       []string    `json:"audience"`
 
@@ -366,7 +367,7 @@ func (request *authorizationRequest) permitsClient(registered client) bool {
 	if revision == 0 {
 		revision = 1 // Pre-upgrade pending requests were created from the imported policy.
 	}
-	return registered.revision == revision && registered.permitsRedirect(request.Input.RedirectURI)
+	return registered.revision == revision && registered.registration.SessionRefresh == request.SessionRefresh && registered.permitsRedirect(request.Input.RedirectURI)
 }
 
 func (s *storage) GetClientByClientID(ctx context.Context, id string) (op.Client, error) {

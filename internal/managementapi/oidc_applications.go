@@ -40,6 +40,7 @@ func (s *operations) registerOIDCApplicationRoutes(installation *config.Loaded) 
 			EvidenceAudience       string   `json:"evidenceAudience"`
 			Preauthorized          bool     `json:"preauthorized"`
 			Refresh                bool     `json:"refresh"`
+			SessionRefresh         bool     `json:"sessionRefresh"`
 		}
 		if !management.DecodeRequest(w, r, &input) {
 			return
@@ -49,7 +50,8 @@ func (s *operations) registerOIDCApplicationRoutes(installation *config.Loaded) 
 			identity.OIDCApplication{
 				OIDCGrantLimits:   identity.OIDCGrantLimits{GrantIdleMinutes: input.GrantIdleMinutes, GrantMaxAgeMinutes: input.GrantMaxAgeMinutes},
 				ClientCredentials: input.ClientCredentials, DisplayName: input.DisplayName, Audience: input.Audience,
-				RedirectURIs: input.RedirectURIs, PostLogoutRedirectURIs: input.PostLogoutRedirectURIs, Refresh: input.Refresh,
+				RedirectURIs: input.RedirectURIs, PostLogoutRedirectURIs: input.PostLogoutRedirectURIs,
+				Refresh: input.Refresh, SessionRefresh: input.SessionRefresh,
 				AccountReturnURIs: input.AccountReturnURIs, Preauthorized: input.Preauthorized,
 				EvidenceScope: input.EvidenceScope, EvidenceAudience: input.EvidenceAudience,
 			}, config.SecretHash(secret), installation.OIDCURLPolicy())
