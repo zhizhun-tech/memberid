@@ -59,7 +59,11 @@ func (service *ManagementService) MemberUpdate(ctx context.Context, p Principal,
 }
 
 func (service *ManagementService) EligibleMemberIDs(ctx context.Context, p Principal, org string, ids []string) ([]string, error) {
-	if err := service.store.authorizeManagementRead(ctx, p, membersResource.require(actionList, org)); err != nil {
+	if p.kind == directoryApplicationPrincipal {
+		if err := service.authorizeMemberDirectory(ctx, p, org); err != nil {
+			return nil, err
+		}
+	} else if err := service.store.authorizeManagementRead(ctx, p, membersResource.require(actionList, org)); err != nil {
 		return nil, err
 	}
 	return service.store.EligibleMemberIDs(ctx, org, ids)

@@ -176,6 +176,13 @@ func TestDatabaseUpgradeAtomicFailureAndRetry(t *testing.T) {
 	if checksum != released52 {
 		t.Fatalf("51 → 52 migration SHA-256 = %s, want %s from 0.6.0", checksum, released52)
 	}
+	const released53 = "77ea56623401dd72136e37cf53d0ad3cb3ffa8a7d9ba243c97d4213377f225c2"
+	if err := store.pool.QueryRow(t.Context(), "SELECT migration_sha256 FROM database_upgrades WHERE from_version=52 AND to_version=53").Scan(&checksum); err != nil {
+		t.Fatal(err)
+	}
+	if checksum != released53 {
+		t.Fatalf("52 → 53 migration SHA-256 = %s, want %s from 0.7.0", checksum, released53)
+	}
 	if err := store.pool.QueryRow(t.Context(), "SELECT name FROM organizations WHERE id=system_organization_id()").Scan(&name); err != nil || name != "retained organization" {
 		t.Fatal(name, err)
 	}
@@ -216,7 +223,7 @@ func TestFrozenIDCutover(t *testing.T) {
 			}
 			waitForFixtureDisconnect(t, database, nil)
 			result, err := UpgradeDatabase(ctx, dsn, cutoverBackup(in, plan))
-			if err != nil || !result.Upgraded || result.CurrentVersion != 53 {
+			if err != nil || !result.Upgraded || result.CurrentVersion != SchemaVersion {
 				t.Fatalf("cutover: %+v %v", result, err)
 			}
 			store, err := Open(ctx, dsn)
@@ -231,6 +238,52 @@ func TestFrozenIDCutover(t *testing.T) {
 			assertFreshSchema(t, store)
 		})
 	}
+}
+
+func TestSchema53UpgradePreservesApplicationGrants(t *testing.T) {
+	ctx, dsn := t.Context(), schema53Database(t)
+	source := recoveryConnection(t, dsn)
+	var id, org, client string
+	if err := source.QueryRow(ctx, `WITH tenant AS (
+		INSERT INTO organizations(id,name) VALUES(gen_random_uuid(),'Consumer') RETURNING id
+	), app AS (
+		INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id)
+		SELECT gen_random_uuid(),'Worker',true,false,1,'{"clientCredentials":true}',id FROM tenant
+		RETURNING client_id,owner_organization_id
+	)
+	INSERT INTO management_application_identities(id,organization_id,client_id,assigned,directory_provisioning,revision)
+	SELECT gen_random_uuid(),owner_organization_id,client_id,true,true,7 FROM app
+	RETURNING id::text,organization_id::text,client_id::text`).Scan(&id, &org, &client); err != nil {
+		t.Fatal(err)
+	}
+	var token string
+	if err := source.QueryRow(ctx, `INSERT INTO management_application_tokens(id,identity_id,identity_revision,expires_at)
+		VALUES(gen_random_uuid(),$1,7,now()+interval '10 minutes') RETURNING id::text`, id).Scan(&token); err != nil {
+		t.Fatal(err)
+	}
+	closeUpgradeFixture(t, source)
+	result, err := UpgradeDatabase(ctx, dsn, syntheticBackup)
+	if err != nil || !result.Upgraded || result.CurrentVersion != SchemaVersion {
+		t.Fatal(result, err)
+	}
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	grant, err := store.AssignedApplicationIdentity(ctx, client, org)
+	if err != nil || grant.ID != id || !grant.Assigned || !grant.DirectoryProvisioning || grant.MemberDirectoryRead {
+		t.Fatalf("unexpected grants after upgrade: %+v %v", grant, err)
+	}
+	principal, target, err := store.VerifyApplicationToken(ctx, id, token, client)
+	if err != nil || target != org || !principal.management() {
+		t.Fatal("existing administrator token lost its assignment", err)
+	}
+	service := NewManagementService(store, nil, nil, 0)
+	if _, err := service.SearchDirectoryMembers(ctx, principal, org, "", "", 10); !errors.Is(err, ErrForbidden) {
+		t.Fatal("upgrade implicitly granted Member directory access", err)
+	}
+	assertFreshSchema(t, store)
 }
 
 func assertFreshSchema(t *testing.T, store *Store) {
@@ -398,7 +451,12 @@ func TestSchema43UpgradePreservesApplicationTokenValidity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	if _, org, err := store.VerifyApplicationToken(ctx, identityID, current, clientID); err != nil || org != store.SystemOrganizationID() {
+	// The schema 52 checkpoint supports the original administrator role.
+	// Check that role directly without consulting later directory grants.
+	actor := func(token string) (ManagementActor, error) {
+		return applicationTokenPrincipal(identityID, token, clientID).currentManagementActor(ctx, store.pool)
+	}
+	if admin, err := actor(current); err != nil || admin.OrganizationID != store.SystemOrganizationID() || !admin.Platform {
 		t.Fatal("previously valid token rejected after upgrade", err)
 	}
 	var granted bool
@@ -406,7 +464,7 @@ func TestSchema43UpgradePreservesApplicationTokenValidity(t *testing.T) {
 		t.Fatal("upgrade granted directory provisioning", err)
 	}
 	for _, token := range []string{staleClient, staleRole} {
-		if _, _, err := store.VerifyApplicationToken(ctx, identityID, token, clientID); !errors.Is(err, ErrManagementSession) {
+		if _, err := actor(token); !errors.Is(err, ErrManagementSession) {
 			t.Fatal("expected previously invalid token to stay invalid after upgrade", err)
 		}
 	}

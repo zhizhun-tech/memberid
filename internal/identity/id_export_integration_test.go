@@ -108,15 +108,8 @@ func TestIDExportIsolation(t *testing.T) {
 
 func TestIDExportApplicationIdentity(t *testing.T) {
 	ctx, s := t.Context(), Schema52Fixture(t)
-	svc := NewManagementService(s, nil, nil, 0)
-	admin := func(n int) (Organization, Principal) {
-		t.Helper()
-		org, _ := organizationAndMember(t, s)
-		member, factor := administratorMember(t, s, org.ID, n)
-		return org, administratorActor(t, s, member, factor).Principal()
-	}
-	org, owner := admin(85)
-	other, consumer := admin(86)
+	org, _ := organizationAndMember(t, s)
+	other, _ := organizationAndMember(t, s)
 	app, err := s.CreateOIDCClient(ctx, OperatorPrincipal(), OIDCClientRegistration{
 		OwnerOrganizationID: org.ID, Published: true,
 		Client: OIDCClient{SubjectKind: "member", ClientCredentials: true, SecretSHA256: strings.Repeat("c", 64), RedirectURIs: []string{"https://app.example.test/callback"}},
@@ -124,18 +117,20 @@ func TestIDExportApplicationIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Bind the synthetic administrator grants to a registered source client.
-	if _, err := s.pool.Exec(ctx, "UPDATE oidc_grants SET client_id=$1", keyOf[OIDCApplication](app.ClientID)); err != nil {
-		t.Fatal(err)
+	// Seed the frozen source directly. Live grant writes require schema 54.
+	grant := func(org string, admin, provisioning bool) ApplicationIdentity {
+		t.Helper()
+		a := ApplicationIdentity{OrganizationID: org, ClientID: app.ClientID, Assigned: admin, DirectoryProvisioning: provisioning}
+		if err := s.pool.QueryRow(ctx, `INSERT INTO management_application_identities(id,organization_id,client_id,assigned,directory_provisioning,revision)
+			VALUES(uuidv7(),$1,$2,$3,$4,1) ON CONFLICT (organization_id,client_id)
+			DO UPDATE SET directory_provisioning=excluded.directory_provisioning,revision=management_application_identities.revision+1
+			RETURNING id`, keyOf[Organization](org), keyOf[OIDCApplication](app.ClientID), admin, provisioning).Scan(ScanKey[ApplicationIdentity](&a.ID)); err != nil {
+			t.Fatal(err)
+		}
+		return a
 	}
-	directory, err := svc.SetDirectoryProvisioning(ctx, owner, org.ID, app.ClientID, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	external, err := svc.SetApplicationAdministrator(ctx, consumer, other.ID, app.ClientID, true)
-	if err != nil {
-		t.Fatal(err)
-	}
+	directory := grant(org.ID, false, true)
+	external := grant(other.ID, true, false)
 	in := IDManifestInstallation{Issuer: apiTestIssuer, ProtocolKey: bytes.Repeat([]byte{7}, 32)}
 	url := s.pool.Config().ConnString()
 	check := func(a ApplicationIdentity, eligible bool) {
@@ -168,19 +163,13 @@ func TestIDExportApplicationIdentity(t *testing.T) {
 	}
 	check(directory, true)
 	check(external, true)
-	if _, err := svc.SetOIDCAudience(ctx, owner, org.ID, app.ClientID, OIDCOwnerOnly, app.Revision); err != nil {
+	if _, err := s.pool.Exec(ctx, "UPDATE oidc_clients SET published=false,revision=revision+1 WHERE client_id=$1", keyOf[OIDCApplication](app.ClientID)); err != nil {
 		t.Fatal(err)
 	}
 	check(external, false)
 	check(directory, true)
-	revoked, err := svc.SetDirectoryProvisioning(ctx, owner, org.ID, app.ClientID, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	check(revoked, false)
-	if _, err := svc.SetDirectoryProvisioning(ctx, owner, org.ID, app.ClientID, true); err != nil {
-		t.Fatal(err)
-	}
+	check(grant(org.ID, false, false), false)
+	grant(org.ID, false, true)
 	status := "disabled"
 	if _, err := s.UpdateOrganization(ctx, OperatorPrincipal(), org.ID, OrganizationChange{Status: &status}); err != nil {
 		t.Fatal(err)

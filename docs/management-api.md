@@ -11,7 +11,7 @@ Administrators on workstations can use the [remote CLI](administration.md#remote
 3. At the discovered token endpoint, authenticate with `client_secret_basic` and exchange the code with the original callback and PKCE verifier. Send the **access token** in `Authorization: Bearer ACCESS_TOKEN` to the private management origin, for example `GET /api/organizations`. The resource identifier in the token names the API independently of its private network address. Protect network connections with HTTPS.
 4. Send JSON mutations to the same paths used by the console. For instance, `POST /api/organizations` accepts `{"name":"Example organization"}`. A platform administrator can also send the [atomic enrollment](#atomic-organization-enrollment) body to `POST /api/organization-enrollments` and retrieve the original receipt with `GET /api/organizations/{organizationId}/enrollment`. These routes return HTTP 200 on success. A replay checks current authority before returning the original receipt.
 
-The private listener verifies the issuer's signature, token type, expiry, intended audience, scope and live grant. The token ID must resolve to a single server-side token record. Its source selects the application or Member verification path, which also checks the subject, client and organization against the stored assignment or grant. Each operation checks current identity eligibility and management role. Ordinary application tokens, ID Tokens, a client secret by itself, and console cookies cannot authenticate this interface. OIDC and SAML sign-in disclose no management role to registered applications.
+The private listener verifies the issuer's signature, token type, expiry, intended audience, scope and live grant. The token ID must resolve to a single server-side token record. Its source selects the application or Member verification path, which also checks the subject, client and organization against the stored assignment or grant. Each operation checks the current role or the specific application grant it requires. Ordinary application tokens, ID Tokens, a client secret by itself, and console cookies cannot authenticate this interface. OIDC and SAML sign-in disclose no management role to registered applications.
 
 The console authenticates the same operations using its server-side session and checks Origin and CSRF on mutations. Login, session, logout, identity switching and account-link navigation remain browser session endpoints. The [operation catalog](management-operation-catalog.md) maps organization and Member operations, providers, application registrations, audit reads and legacy integration workflows to their authorized callers. Database initialization, schema upgrades, signing-key maintenance and local administrator recovery require protected deployment access.
 
@@ -109,7 +109,7 @@ Changes to a decision invalidate dependent decisions, even if the same permissio
 ## Unattended application access
 
 1. Register an ordinary confidential OIDC application with `clientCredentials: true`, or enable **启用客户端凭据授权（Client Credentials）** in its OIDC registration. An operator can also use `memberid client add --directory INSTALLATION --client-credentials --owner-organization ORG_ID --name WORKER`. A backend-only application can omit redirect URIs. An application supporting both flows retains its registered login callbacks. Use `audience: "enrollable"` to make the registration available to other organizations.
-2. A signed-in administrator grants the role with `PUT /api/organizations/ORG_ID/application-identities/CLIENT_ID/administrator` and JSON `{"enabled":true}`. An organization administrator can grant only in their own organization. Only a platform administrator can grant in the system organization. The system organization's assignment grants platform authority. The response includes the stable application identity ID, client ID, organization ID and assignment status. Inspect the record with `GET /api/organizations/ORG_ID/application-identities/CLIENT_ID`. Existing registrations and ordinary Member sign-in grant no application authority.
+2. For full administrative access, a signed-in administrator grants the role with `PUT /api/organizations/ORG_ID/application-identities/CLIENT_ID/administrator` and JSON `{"enabled":true}`. An organization administrator can grant only in their own organization. Only a platform administrator can grant in the system organization. The system organization's assignment grants platform authority. The response includes the stable application identity ID, client ID, organization ID and assignment status. Inspect the record with `GET /api/organizations/ORG_ID/application-identities/CLIENT_ID`. Existing registrations and ordinary Member sign-in grant no application authority.
 3. At the issuer's standard token endpoint, authenticate with the registered client's `client_secret_basic` credential and send these form fields:
 
    ```text
@@ -120,16 +120,45 @@ Changes to a decision invalidate dependent decisions, even if the same permissio
    ```
 
 4. Present the returned access token to the private API in the Authorization header. Its subject is the acting organization's application identity. Each request resolves the token, current assignment, client and organization. The organization administrator role has the same routine resource permissions as a Member holding it. A platform application can perform platform operations. Assigning an application role requires a signed-in Member administrator. The assignment event identifies that Member and subsequent operations identify the application.
-5. Send `{"enabled":false}` to the same assignment path to revoke authority for one organization. Its tokens stop working immediately, and issuance there requires a new role assignment. Reassigning the role preserves the identity ID and requires a fresh token. Other organizations keep their assignments and tokens.
+5. Send `{"enabled":false}` to the same assignment path to revoke authority for one organization. Its tokens stop working immediately. Fresh tokens require at least one remaining grant in that organization. Reassigning the role preserves the identity ID and requires a fresh token. Other organizations keep their assignments and tokens.
 
 Application management access tokens expire within ten minutes. The issuing client can introspect and revoke its own tokens at the standard endpoints.
 
 | Registration change | Effect on application management tokens |
 | --- | --- |
 | Rename the application or edit login redirect URIs | Existing tokens keep their original expiry and permissions. New sign-in requests use the updated redirect URI list. |
-| Disable the application or turn off `client_credentials` | All outstanding tokens for this client are immediately invalid in every organization. Re-enabling the application and grant permits fresh issuance wherever the role is assigned. |
+| Disable the application or turn off `client_credentials` | All outstanding tokens for this client are immediately invalid in every organization. Re-enabling the application and grant permits fresh issuance wherever an application grant is active. |
 | Rotate the client secret | All outstanding tokens for this client are immediately invalid. Only the new secret can obtain fresh tokens. |
 | Change the audience to owner-only | Tokens for external organizations are immediately invalid. Making the application enrollable again requires those callers to obtain fresh tokens. Owner-organization tokens retain their original expiry. |
+
+## Read an organization's Member directory
+
+For a Member picker, register a confidential application as in [unattended application access](#unattended-application-access), step 1. Skip the administrator assignment in step 2. A signed-in Member administrator can grant access for an ordinary organization by sending the following request.
+
+```http
+PUT /api/organizations/ORG_ID/application-identities/CLIENT_ID/member-directory-read
+Content-Type: application/json
+
+{"enabled":true}
+```
+
+The organization and application must be enabled. The organization must own the application or the application must be enrollable. Sign-in and enrollment neither grant nor require directory access. The system organization is excluded. An application cannot grant itself access.
+
+Inspect the response or use `GET /api/organizations/ORG_ID/application-identities/CLIENT_ID`. An identity that has never had a grant returns 404. Check `memberDirectoryRead` independently of `assigned` (administrator) and `directoryProvisioning` (DingTalk). All three default to false. Send `{"enabled":false}` to the same PUT path to revoke only the read grant. Each change is audited and invalidates outstanding tokens for this application in this organization, including when another grant remains. Other organizations keep their tokens. Repeating an unchanged setting leaves tokens valid.
+
+The application's backend obtains and presents an organization-specific management access token as in steps 3 and 4. Use the following paths under `/v1/organizations/ORG_ID` on the private listener. Send JSON requests with `Content-Type: application/json`.
+
+| Operation | Request | Success |
+| --- | --- | --- |
+| Search | `POST /member-directory/search` with `{"query":"Lin","limit":20}` | `{"items":[{"memberId":"MEMBER_ID","displayName":"Lin"}],"nextAfter":"MEMBER_ID"}` |
+| Exact lookup | `GET /member-directory/MEMBER_ID` | `{"memberId":"MEMBER_ID","displayName":"Lin"}`. Missing and out-of-organization IDs both return 404. |
+| Recheck before saving | `POST /member-eligibility` with `{"memberIds":["MEMBER_ID"]}` | `{"eligibleMemberIds":["MEMBER_ID"]}` under the [candidate eligibility rules](#candidate-member-eligibility). |
+
+Search matches a literal case-insensitive substring of the display name or Member ID. The trimmed query accepts up to 128 characters. An omitted or blank query lists the directory. Pages use ascending Member ID order and a `limit` of 1–100 (default 50). For another page, send the same query and the returned `nextAfter` as `after`. The last page omits the cursor. Exact lookups, cursors and eligibility checks require canonical Member IDs.
+
+Names may repeat or change. Keep the selected ID and use it for subsequent lookups. Search and lookup include existing Members regardless of eligibility and return only the two fields shown. They require the explicit read grant. Existing administrators retain access to the separate management records and eligibility operation. The read grant alone provides no access to contact data, factors, external identities, management roles, provisioning, or writes.
+
+Recheck 1–100 distinct IDs before assigning a role. HTTP 200 with `{"eligibleMemberIds":[]}` means none qualified. A failed request leaves eligibility unknown. For example, an invalidated token returns 401, a valid token outside its granted organization returns 403 and invalid input returns 400. Do not save an assignment on a failed check. The check does not validate a login session or subscribe the application to future changes. The application controls picker access and its own role assignments.
 
 ## Check a DingTalk directory source
 
@@ -139,7 +168,7 @@ The response identifies the selected `sourceId` and configuration `revision`. Th
 
 ## Provision a Member from the DingTalk directory
 
-For a dispatch or assignment application, a signed-in Member administrator can grant only directory lookup and provisioning in an ordinary organization. Send `PUT /api/organizations/{organizationId}/application-identities/{clientId}/directory-provisioning` with `{"enabled":true}` for a confidential client enabled for Client Credentials and available in that organization. Do not assign the administrator role to a directory-only caller. Use the same organization, management resource and token request described above. Changing either assignment invalidates outstanding tokens for that application identity. Send `{"enabled":false}` to revoke directory access. An application that still holds a separate management role retains the permissions of that role on a fresh token.
+For a dispatch or assignment application, a signed-in Member administrator can grant only directory lookup and provisioning in an ordinary organization. Send `PUT /api/organizations/{organizationId}/application-identities/{clientId}/directory-provisioning` with `{"enabled":true}` for a confidential client enabled for Client Credentials and available in that organization. Do not assign the administrator role to a directory-only caller. Use the same organization, management resource and token request described above. Changing any application grant invalidates outstanding tokens for that application identity. Send `{"enabled":false}` to revoke directory access. An application that still holds a separate management role retains the permissions of that role on a fresh token.
 
 1. List visible source IDs, display names and public DingTalk application client IDs (`clientId`) with `GET /api/organizations/{organizationId}/dingtalk-directory/sources`. POST `{"query":"Example","offset":0}` to `/api/organizations/{organizationId}/dingtalk-directory/search`. Set `providerId` to the organization's chosen DingTalk provider UUID when multiple sources exist. Use the same source when provisioning. The result contains `items` and, when available, `nextOffset`. Each item has a display name, an employee identifier, optional job number and title, and an opaque `selection` valid for five minutes from search start. Search does not import or create Members.
 2. Let the caller select the intended employee. POST `{"selection":"SELECTION"}` to `/api/organizations/{organizationId}/dingtalk-directory/provision`. MemberID rechecks the internal employee and both provider identifiers using the organization's credentials. A successful response contains `{"memberId":"MEMBER_ID","created":true}`. `created` is true only for the transaction that created the Member. A verified existing binding returns `created: false`. Keep the Member ID for the assignment. Repeated and concurrent requests for the same verified employee return that same ID.
@@ -185,7 +214,7 @@ This is a breaking credential cutover. The standalone `/v1` paths, request bodie
 | Caller or workflow | Credential and required authority |
 | --- | --- |
 | Administrator using the console, workstation CLI or a confidential management client | Sign in as a Member with the applicable management role. Use the private API's dedicated access token for direct HTTP requests. |
-| Scheduled jobs and integration backends | Register a confidential client for Client Credentials and explicitly grant its application identity a management role in each required organization. Request one token for the selected organization. |
+| Scheduled jobs and integration backends | Register a confidential client for Client Credentials. Grant its identity the required access in each organization. Use a directory-only grant when the workflow needs just [Member lookup](#read-an-organizations-member-directory) or [DingTalk provisioning](#provision-a-member-from-the-dingtalk-directory). Request one token for the selected organization. |
 | Organization and Member records, exact binding eligibility, batch Member eligibility, managed email, OIDC, SAML and DingTalk configuration | An organization administrator can manage authorized resources in their own organization. Platform authority is required for organization creation, organization status changes, global factor lookup and direct binding creation or revocation. |
 | Atomic organization enrollment, retry or receipt lookup | A platform administrator can create organizations and reconcile their enrollment receipts using either API representation. |
 | Member update and receipt | The caller needs current Member read authority to inspect a receipt and authority for every requested change to retry the update within the target organization. |
@@ -321,13 +350,13 @@ Eligibility is not proof of a new authentication event and grants no business pe
 
 ### Candidate Member eligibility
 
-Trusted integrations can query `POST /v1/organizations/{organizationId}/member-eligibility` with `{"memberIds":["MEMBER_ID"]}`. Supply 1 through 100 distinct, valid Member IDs. Empty lists, duplicate IDs, malformed IDs, unknown fields, and query parameters are rejected with 400. The response is `{"eligibleMemberIds":["MEMBER_ID"]}` with unique identifiers in ascending order; it is an empty array when none qualify. A missing organization, missing Member, or Member belonging to another organization contributes no result. This is a bounded candidate query, not an unrestricted directory or contact-attribute lookup.
+Trusted integrations can query `POST /v1/organizations/{organizationId}/member-eligibility` with `{"memberIds":["MEMBER_ID"]}`. Supply 1 through 100 distinct, valid Member IDs. Empty lists, duplicate IDs, malformed IDs, unknown fields, and query parameters are rejected with 400. The response is `{"eligibleMemberIds":["MEMBER_ID"]}` with unique identifiers in ascending order; it is an empty array when none qualify. Within an authorized request, a missing organization, missing Member, or Member belonging to another organization contributes no result. A directory grant for another organization does not authorize the request. This is a bounded candidate query, not an unrestricted directory or contact-attribute lookup.
 
 A Member qualifies when at least one of its explicit bindings passes the same stored eligibility rules used by login selection and the specific-binding query: an active binding and factor, an enabled organization, no manual or external-departure block, and an active application with the matching provider ID for a DingTalk or Feishu factor. Multiple usable factors produce one Member ID. A revoked factor binding does not make another independent binding unusable.
 
 The candidates and eligibility gates are evaluated in one SQL statement and therefore share one database snapshot. Separate requests or batches do not share a snapshot or reserve future eligibility. This query performs no fresh upstream provider verification and does not establish an authentication time, authenticate a token's specific factor, or grant application permissions. Resource servers must still verify the presented token and check its explicit binding through `POST /v1/eligibility`. Applications retain their own permission rules and coordination for subsequent changes.
 
-Domain failures return a JSON `error` code with 400 (`invalid_request`), 401 (`unauthorized`), 403 (`ineligible` or `browser_access_denied`), 404 (`not_found`), 409 (`conflict`), 415 (`json_required`), 500 (`internal_error`), or 503 (`provider_unavailable`). Internal database details are not returned. Unknown routes and unsupported methods may use ordinary HTTP errors. For enrollment, follow the receipt and retry rules below.
+Domain failures return a JSON `error` code with 400 (`invalid_request`), 401 (`unauthorized` or `invalid_token`), 403 (`forbidden`, `ineligible` or `browser_access_denied`), 404 (`not_found`), 409 (`conflict`), 415 (`json_required`), 500 (`internal_error`), or 503 (`provider_unavailable`). Internal database details are not returned. Unknown routes and unsupported methods may use ordinary HTTP errors. For enrollment, follow the receipt and retry rules below.
 
 ## Validation and current limits
 

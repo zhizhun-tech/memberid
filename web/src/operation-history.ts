@@ -108,6 +108,12 @@ export function describeEvent(event: ManagementEvent) {
         ? "授予应用钉钉建档权限"
         : "撤销应用钉钉建档权限"
       break
+    case "applicationIdentity.memberDirectoryRead":
+      label = changes.memberDirectoryRead
+        ? "授予应用成员目录只读权限"
+        : "撤销应用成员目录只读权限"
+      if (typeof changes.clientId === "string") differences.push(changes.clientId)
+      break
     case "member.directoryProvision":
       label = "从钉钉通讯录创建成员"
       break

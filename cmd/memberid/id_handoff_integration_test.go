@@ -234,7 +234,7 @@ func TestDatabaseIDHandoff(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer conn.Close(ctx)
-	if err := conn.QueryRow(ctx, "SELECT version=53 AND EXISTS (SELECT FROM oidc_clients WHERE system AND client_id=$1) FROM memberid_schema", target.ClientID).Scan(&matched); err != nil || !matched {
+	if err := conn.QueryRow(ctx, "SELECT version=$2 AND EXISTS (SELECT FROM oidc_clients WHERE system AND client_id=$1) FROM memberid_schema", target.ClientID, identity.SchemaVersion).Scan(&matched); err != nil || !matched {
 		t.Fatal("staged settings disagree with upgraded database", err)
 	}
 	if err := conn.Close(ctx); err != nil {

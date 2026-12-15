@@ -46,7 +46,7 @@ Select focused checks for the affected behavior and preserve the required PR CI 
 
 ### Database changes
 
-Follow the [schema version policy](docs/database-upgrades.md#schema-version-policy). Keep the frozen schema 26 fixture and all steps through 51 intact. Check the latest frozen schema and the pending step on `main` before assigning a number. The first change requiring an upgrade opens the next step. Fold concurrent changes into that step while it is pending and test the combined result in execution order.
+Follow the [schema version policy](docs/database-upgrades.md#schema-version-policy). Keep the frozen schema 26 fixture and all steps through 53 intact. Check the latest frozen schema and the pending step on `main` before assigning a number. The first change requiring an upgrade opens the next step. Fold concurrent changes into that step while it is pending and test the combined result in execution order.
 
 You may set `SchemaVersion` to `N+1` in the first commit that requires a migration, before assigning a service version. Keep editing that step under `N+1` across unversioned commits, PR merges, SHA snapshots, and Alpha releases. None of these events consumes another schema number or freezes the step.
 
