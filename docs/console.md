@@ -95,6 +95,14 @@ The Member grant list and account sign-in page show the current application name
 
 Organization details show an editable name with an explicit Save action and reserved validation, request-error, and success feedback. A successful save updates the displayed organization name without reloading the page. The organization ID remains read-only. Enabled/disabled status and its separate confirmation action are grouped below the profile; only platform administrators can change ordinary organization status, and the disable confirmation retains its sign-in warning.
 
+## Member groups
+
+Open **身份管理 → 成员组**. Platform administrators can choose any organization including the system organization. Organization administrators work in their own ordinary organization. Search by group display name or ID. The group list, roster and Member picker show IDs alongside names to distinguish namesakes.
+
+Create an empty group or select a name to edit its details, add Members or remove them individually. The picker searches only Members of the selected organization who are outside this group. A Member can appear in several groups and keeps those memberships when changing sign-in methods. Membership grants no administrative access and does not change sign-in eligibility.
+
+Review the name, ID, membership count and affected applications before deleting. No applications refer to groups in this version. Cancel leaves the group intact. Confirmation removes only this group and its memberships. If the group changed, refresh and review the impact again. See the [management contract](management-api.md#member-groups) for concurrency and audit details.
+
 ## Self-service login usernames
 
 In **组织资料**, choose **允许成员首次自行设置登录名** and save to let recently authenticated Members choose a first username. New organizations and every organization upgraded to schema 48 start with this option off. Existing usernames remain visible. Review which organizations should allow self-service after the upgrade.
@@ -197,6 +205,9 @@ and Member IDs identify resources; names do not participate in routing.
 | `/organizations/{organizationId}` | Organization details. |
 | `/organizations/{organizationId}/members` | Organization Member directory. |
 | `/organizations/{organizationId}/members/{memberId}` | Member details. |
+| `/groups` | Organization picker for group management (platform administrators). |
+| `/organizations/{organizationId}/groups` | Member groups with optional search and paging. |
+| `/organizations/{organizationId}/groups/{groupId}` | Group details and roster. |
 | `/organizations/{organizationId}/providers` | Organization identity providers. |
 | `/organizations/{organizationId}/events` | Organization operation history. |
 | `/members` | All-organization Member directory (platform administrators). |

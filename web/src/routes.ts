@@ -1,6 +1,7 @@
 export type View =
   | "organization"
   | "members"
+  | "groups"
   | "providers"
   | "api-resources"
   | "oidc-applications"
@@ -12,6 +13,7 @@ export type Route = {
   view?: View
   org?: string
   member?: string
+  group?: string
   q?: string
   status?: string
   administrator?: string
@@ -31,11 +33,16 @@ export function routeURL(route: Route): string {
   else path += `/${view}`
   if (view === "members" && org && member)
     path += `/${encodeURIComponent(member)}`
+  if (view === "groups" && org && route.group)
+    path += `/${encodeURIComponent(route.group)}`
 
   const query = new URLSearchParams()
   if (view === "members" && !member) {
     for (const key of ["q", "status", "administrator", "after"] as const)
       if (route[key]) query.set(key, route[key])
+  } else if (view === "groups" && org) {
+    if (!route.group && route.q) query.set("q", route.q)
+    if (route.after) query.set("after", route.after)
   } else if (view === "oidc-applications") {
     if (route.join) query.set("join", route.join)
     else if (org && route.used) query.set("tab", "used")
@@ -65,13 +72,15 @@ export function parseRoute(location: string) {
       view: "organization" as View,
       org: "",
       member: "",
+      group: "",
       query,
     }
   const match =
-    /^(?:\/(organizations|members|providers|api-resources|oidc-applications|saml-service-providers|events|authentication-events)|\/organizations\/([A-Za-z0-9_-]+)(?:\/(members|providers|api-resources|oidc-applications|saml-service-providers|events|authentication-events)(?:\/([A-Za-z0-9_-]+))?)?)$/.exec(
+    /^(?:\/(organizations|members|groups|providers|api-resources|oidc-applications|saml-service-providers|events|authentication-events)|\/organizations\/([A-Za-z0-9_-]+)(?:\/(members|groups|providers|api-resources|oidc-applications|saml-service-providers|events|authentication-events)(?:\/([A-Za-z0-9_-]+))?)?)$/.exec(
       path
     )
-  if (!match || (match[4] && match[3] !== "members")) return null
+  if (!match || (match[4] && match[3] !== "members" && match[3] !== "groups"))
+    return null
   const view = (match[3] ||
     (match[1] === "organizations" ? "organization" : match[1]) ||
     "organization") as View
@@ -79,7 +88,8 @@ export function parseRoute(location: string) {
     root: false,
     view,
     org: match[2] ?? "",
-    member: match[4] ?? "",
+    member: view === "members" ? (match[4] ?? "") : "",
+    group: view === "groups" ? (match[4] ?? "") : "",
     query,
   }
 }

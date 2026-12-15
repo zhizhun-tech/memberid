@@ -21,6 +21,28 @@ const event: ManagementEvent = {
   },
 }
 
+test("group history distinguishes namesakes and retains links after deletion", () => {
+  const group = {
+    ...event,
+    snapshot: { targetName: "On call" },
+    changes: { id: "group_a", memberCount: 1 },
+  }
+  const added = describeEvent({ ...group, action: "group.member.add" })
+  assert.equal(added.action, "添加组内成员")
+  assert.deepEqual(added.changes, ["成员组 ID group_a", "成员 ID mbr_example"])
+  const deleted = describeEvent({
+    ...group,
+    action: "group.delete",
+    memberId: "",
+  })
+  assert.equal(deleted.targetName, "On call")
+  assert.equal(deleted.targetURL, "/organizations/org_example/groups")
+  assert.deepEqual(deleted.changes, [
+    "成员组 ID group_a",
+    "移除 1 条组内成员关系",
+  ])
+})
+
 test("Member directory read events identify the application and grant change", () => {
   for (const memberDirectoryRead of [true, false]) {
     const view = describeEvent({

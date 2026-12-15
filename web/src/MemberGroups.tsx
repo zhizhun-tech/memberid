@@ -1,0 +1,510 @@
+import { useEffect, useRef, useState } from "react"
+import { Plus } from "lucide-react"
+import {
+  DirectoryResults,
+  DirectoryState,
+  RecordIdentifier,
+} from "@/components/directory"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import { Link, navigate } from "@/navigation"
+import { routeURL } from "@/routes"
+
+type Entry = { id: string; displayName: string }
+type Page<T> = { items: T[]; nextAfter?: string }
+type Group = Entry & {
+  description: string
+  memberCount: number
+  revision: number
+}
+export type GroupDirectory = Page<Group> | (Group & { members: Page<Entry> })
+type Request = <T>(path: string, init?: RequestInit) => Promise<T>
+type Panel = "create" | "edit" | "delete" | "add" | Entry
+
+function isGroup(entry: Entry): entry is Group {
+  return "memberCount" in entry
+}
+
+function Identifier({ id }: { id: string }) {
+  return (
+    <div className="font-mono text-xs break-all text-muted-foreground">
+      {id}
+    </div>
+  )
+}
+
+function Search({
+  placeholder,
+  value = "",
+  submit,
+  pending,
+}: {
+  placeholder: string
+  value?: string
+  submit: (q: string) => void
+  pending?: boolean
+}) {
+  return (
+    <form
+      className="flex min-w-0 gap-2"
+      onSubmit={(event) => {
+        event.preventDefault()
+        submit(String(new FormData(event.currentTarget).get("q")).trim())
+      }}
+    >
+      <Input
+        name="q"
+        aria-label={placeholder}
+        placeholder={placeholder}
+        type="search"
+        maxLength={128}
+        defaultValue={value}
+        className="sm:w-72"
+      />
+      <Button type="submit" variant="outline" disabled={pending}>
+        搜索
+      </Button>
+    </form>
+  )
+}
+
+function MemberPicker({
+  base,
+  request,
+  pending,
+  add,
+}: {
+  base: string
+  request: Request
+  pending: boolean
+  add: (entry: Entry) => void
+}) {
+  const [query, setQuery] = useState({ q: "", after: "" })
+  const [page, setPage] = useState<Page<Entry>>()
+  const [failure, setFailure] = useState("")
+  useEffect(() => {
+    const controller = new AbortController()
+    request<Page<Entry>>(`${base}/candidates?${new URLSearchParams(query)}`, {
+      signal: controller.signal,
+    })
+      .then((data) => {
+        if (!controller.signal.aborted) setPage(data)
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) setFailure(error.message)
+      })
+    return () => controller.abort()
+  }, [base, request, query])
+  function search(q: string, after = "") {
+    setFailure("")
+    setPage(undefined)
+    setQuery({ q, after })
+  }
+  return (
+    <>
+      <Search
+        placeholder="成员名称或 ID"
+        pending={pending}
+        submit={(q) => search(q)}
+      />
+      <div className="h-64 overflow-auto rounded-md border">
+        {failure ? (
+          <p className="p-3 text-sm text-destructive" role="alert">
+            {failure}
+          </p>
+        ) : !page ? (
+          <p className="p-3 text-sm" role="status">
+            正在加载…
+          </p>
+        ) : !page.items.length ? (
+          <p className="p-3 text-sm" role="status">
+            没有匹配的成员
+          </p>
+        ) : (
+          page.items.map((entry) => {
+            return (
+              <div
+                key={entry.id}
+                className="flex items-center justify-between gap-2 border-b p-3 text-sm last:border-0"
+              >
+                <div className="min-w-0 break-all">
+                  {entry.displayName}
+                  <Identifier id={entry.id} />
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() => add(entry)}
+                >
+                  加入
+                </Button>
+              </div>
+            )
+          })
+        )}
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={pending || !query.after}
+          onClick={() => search(query.q)}
+        >
+          第一页
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={pending || !page?.nextAfter}
+          onClick={() => search(query.q, page?.nextAfter)}
+        >
+          下一页
+        </Button>
+      </div>
+    </>
+  )
+}
+
+export function MemberGroups({
+  org,
+  directory,
+  q,
+  after,
+  csrf,
+  request,
+  refresh,
+}: {
+  org: string
+  directory: GroupDirectory
+  q: string
+  after: string
+  csrf: string
+  request: Request
+  refresh: () => void
+}) {
+  const [panel, setPanel] = useState<Panel>()
+  const [error, setError] = useState("")
+  const [pending, setPending] = useState(false)
+  const mutation = useRef<AbortController | undefined>(undefined)
+  useEffect(() => () => mutation.current?.abort(), [])
+  const list = { view: "groups" as const, org }
+  const base = `/api/organizations/${encodeURIComponent(org)}`
+  const group = "members" in directory ? directory : undefined
+  const path = `${base}/groups` + (group ? `/${group.id}` : "")
+  const page = "members" in directory ? directory.members : directory
+  const title =
+    panel === "create"
+      ? "新建成员组"
+      : panel === "edit"
+        ? "编辑成员组"
+        : panel === "delete"
+          ? "删除成员组"
+          : panel === "add"
+            ? "添加成员"
+            : "移出成员组"
+  function open(next?: Panel) {
+    setPanel(next)
+    setError("")
+  }
+  async function save(method: string, body: object, member?: Entry) {
+    if (pending) return
+    const lifetime = new AbortController()
+    mutation.current = lifetime
+    setPending(true)
+    setError("")
+    try {
+      const result = await request<Group | { deleted: true }>(
+        path + (member ? `/members/${member.id}` : ""),
+        {
+          method,
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+          body: JSON.stringify({ revision: group?.revision, ...body }),
+          signal: lifetime.signal,
+        }
+      )
+      if (lifetime.signal.aborted) return
+      open()
+      if ("deleted" in result) navigate(list, { replace: true })
+      else if (!group) navigate({ ...list, group: result.id })
+      else if (member && after) navigate({ ...list, group: group.id })
+      else refresh()
+    } catch (e) {
+      if (!lifetime.signal.aborted)
+        setError(e instanceof Error ? e.message : "操作未完成，请重试。")
+    } finally {
+      setPending(false)
+    }
+  }
+  return (
+    <section
+      aria-label={group ? "成员组详情" : "成员组列表"}
+      className="space-y-4"
+    >
+      {group ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="w-full max-w-sm">
+              <RecordIdentifier value={group.id} label="成员组 ID" />
+            </div>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={() => open("edit")}>
+                编辑成员组
+              </Button>
+              <Button
+                variant="outline"
+                className="text-destructive"
+                onClick={() => open("delete")}
+              >
+                删除成员组
+              </Button>
+            </div>
+          </div>
+          {group.description && (
+            <p className="text-sm break-all">{group.description}</p>
+          )}
+          <div className="flex items-center justify-between gap-2">
+            <h2>组内成员（{group.memberCount}）</h2>
+            <Button onClick={() => open("add")}>
+              <Plus data-icon="inline-start" />
+              添加成员
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap justify-between gap-2">
+          <Search
+            placeholder="成员组名称或 ID"
+            value={q}
+            submit={(q) => navigate({ ...list, q })}
+          />
+          <Button onClick={() => open("create")}>
+            <Plus data-icon="inline-start" />
+            新建成员组
+          </Button>
+        </div>
+      )}
+      <div className="overflow-hidden rounded-md border">
+        <DirectoryResults
+          count={page.items.length}
+          empty={
+            <DirectoryState
+              kind={q || after ? "filtered" : "empty"}
+              title={
+                after
+                  ? "没有更多记录"
+                  : group
+                    ? "组内暂无成员"
+                    : q
+                      ? "没有匹配的成员组"
+                      : "尚未创建成员组"
+              }
+            />
+          }
+        >
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{group ? "成员" : "成员组"}</TableHead>
+                {!group && <TableHead>描述</TableHead>}
+                <TableHead className="text-right">
+                  {group ? "操作" : "成员数"}
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {page.items.map((entry) => (
+                <TableRow key={entry.id}>
+                  <TableCell>
+                    <Link
+                      className="block max-w-sm font-medium break-all whitespace-normal hover:underline"
+                      href={routeURL(
+                        group
+                          ? { view: "members", org, member: entry.id }
+                          : { ...list, group: entry.id }
+                      )}
+                    >
+                      {entry.displayName}
+                    </Link>
+                    <Identifier id={entry.id} />
+                  </TableCell>
+                  {isGroup(entry) ? (
+                    <>
+                      <TableCell
+                        className="max-w-xs truncate"
+                        title={entry.description}
+                      >
+                        {entry.description || "—"}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        {entry.memberCount}
+                      </TableCell>
+                    </>
+                  ) : (
+                    <TableCell className="text-right">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => open(entry)}
+                      >
+                        移出
+                      </Button>
+                    </TableCell>
+                  )}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </DirectoryResults>
+      </div>
+      {(after || page.nextAfter) && (
+        <div className="flex justify-end gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!after}
+            onClick={() => navigate({ ...list, group: group?.id, q })}
+          >
+            第一页
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!page.nextAfter}
+            onClick={() =>
+              navigate({ ...list, group: group?.id, q, after: page.nextAfter })
+            }
+          >
+            下一页
+          </Button>
+        </div>
+      )}
+      <Dialog
+        open={!!panel}
+        onOpenChange={(show) => {
+          if (!show && !pending) open()
+        }}
+      >
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{title}</DialogTitle>
+          </DialogHeader>
+          {group && (
+            <div className="text-sm break-all">
+              {group.displayName}
+              <Identifier id={group.id} />
+            </div>
+          )}
+          {panel === "create" || panel === "edit" ? (
+            <form
+              id="group-fields"
+              onSubmit={(event) => {
+                event.preventDefault()
+                const fields = new FormData(event.currentTarget)
+                void save(group ? "PUT" : "POST", {
+                  displayName: String(fields.get("displayName")).trim(),
+                  description: String(fields.get("description")).trim(),
+                })
+              }}
+            >
+              <FieldGroup>
+                <Field>
+                  <FieldLabel htmlFor="group-name">显示名称</FieldLabel>
+                  <Input
+                    id="group-name"
+                    name="displayName"
+                    required
+                    maxLength={128}
+                    defaultValue={group?.displayName}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="group-description">
+                    描述（可选）
+                  </FieldLabel>
+                  <Input
+                    id="group-description"
+                    name="description"
+                    maxLength={512}
+                    defaultValue={group?.description}
+                  />
+                </Field>
+              </FieldGroup>
+            </form>
+          ) : panel === "add" && group ? (
+            <MemberPicker
+              base={path}
+              request={request}
+              pending={pending}
+              add={(entry) => save("PUT", {}, entry)}
+            />
+          ) : panel === "delete" && group ? (
+            <div className="space-y-2 text-sm">
+              <p>没有受影响的应用。</p>
+              <p>
+                将永久删除此组及 {group.memberCount}{" "}
+                条组内成员关系。成员及其在其他组中的关系将保留。
+              </p>
+            </div>
+          ) : (
+            typeof panel === "object" && (
+              <div className="text-sm break-all">
+                确认移出成员「{panel.displayName}」？
+                <Identifier id={panel.id} />
+              </div>
+            )
+          )}
+          <div role="alert" className="min-h-5 text-sm text-destructive">
+            {error}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" disabled={pending} onClick={() => open()}>
+              取消
+            </Button>
+            {(panel === "create" || panel === "edit") && (
+              <Button type="submit" form="group-fields" disabled={pending}>
+                保存
+              </Button>
+            )}
+            {panel === "delete" && group && (
+              <Button
+                variant="destructive"
+                disabled={pending}
+                onClick={() =>
+                  save("DELETE", { memberCount: group.memberCount })
+                }
+              >
+                确认删除
+              </Button>
+            )}
+            {typeof panel === "object" && (
+              <Button
+                variant="destructive"
+                disabled={pending}
+                onClick={() => save("DELETE", {}, panel)}
+              >
+                确认移出
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </section>
+  )
+}

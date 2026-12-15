@@ -21,6 +21,9 @@ func managementPermissions(actor ManagementActor) []authorization.Permission {
 	return []authorization.Permission{
 		permission(organizationResource.pattern(organizationID), actionGet, actionUpdate),
 		permission(organizationSlugResource.pattern(organizationID), actionCreate),
+		permission(groupsResource.pattern(organizationID), actionList, actionCreate),
+		permission(groupResource.pattern(organizationID, "?"), actionGet, actionUpdate, actionDelete),
+		permission(groupMemberResource.pattern(organizationID, "?", "?"), actionCreate, actionDelete),
 		permission(membersResource.pattern(organizationID), actionList, actionCreate),
 		permission(memberResource.pattern(organizationID, "?"), actionGet, actionUpdate, actionStatusUpdate),
 		permission(memberLoginNameResource.pattern(organizationID, "?"), actionCreate, actionUpdate),

@@ -1,0 +1,272 @@
+package identity
+
+import (
+	"context"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/zhizhun-tech/memberid/internal/authorization"
+)
+
+type MemberGroup struct {
+	ID             string `json:"id"`
+	OrganizationID string `json:"organizationId"`
+	DisplayName    string `json:"displayName"`
+	Description    string `json:"description"`
+	Revision       int64  `json:"revision"`
+	MemberCount    int    `json:"memberCount"`
+}
+
+type GroupMember struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+}
+
+type GroupDetail struct {
+	MemberGroup
+	Members Page[GroupMember] `json:"members"`
+}
+
+const groupColumns = `g.id,g.organization_id,g.display_name,g.description,g.revision,
+ (SELECT count(*) FROM member_group_memberships gm WHERE gm.organization_id=g.organization_id AND gm.group_id=g.id)`
+
+func readGroup(row pgx.Row) (MemberGroup, error) {
+	var g MemberGroup
+	err := row.Scan(ScanKey[MemberGroup](&g.ID), ScanKey[Organization](&g.OrganizationID), &g.DisplayName, &g.Description, &g.Revision, &g.MemberCount)
+	return g, storageError(err)
+}
+
+func (s *ManagementService) Groups(ctx context.Context, p Principal, org, query, after string, limit int) (Page[MemberGroup], error) {
+	page := Page[MemberGroup]{Items: []MemberGroup{}}
+	cursor, ok := directoryCursor[MemberGroup](after, limit)
+	query = strings.TrimSpace(query)
+	if !ok || query != "" && !validText(query, 128) {
+		return page, ErrInvalid
+	}
+	if err := s.store.authorizeManagementRead(ctx, p, groupsResource.require(actionList, org)); err != nil {
+		return page, err
+	}
+	organization := ParseKey[Organization](org)
+	if _, err := s.store.Organization(ctx, organization); err != nil {
+		return page, err
+	}
+	rows, err := s.store.pool.Query(ctx, `SELECT `+groupColumns+` FROM member_groups g
+ WHERE g.organization_id=$1 AND g.id>COALESCE($2,'00000000-0000-0000-0000-000000000000'::uuid)
+ AND ($3='' OR strpos(lower(g.display_name),lower($3))>0 OR strpos(g.id::text,lower($3))>0)
+ ORDER BY g.id LIMIT $4`, organization, cursor, query, limit+1)
+	if err != nil {
+		return page, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		if len(page.Items) == limit {
+			page.NextAfter = page.Items[limit-1].ID
+			break
+		}
+		group, err := readGroup(rows)
+		if err != nil {
+			return page, err
+		}
+		page.Items = append(page.Items, group)
+	}
+	return page, rows.Err()
+}
+
+func (s *ManagementService) Group(ctx context.Context, p Principal, org, id, after string, limit int) (GroupDetail, error) {
+	return s.groupPage(ctx, p, org, id, after, limit, nil)
+}
+
+// Filter before pagination so the picker excludes Members on every roster page.
+func (s *ManagementService) GroupCandidates(ctx context.Context, p Principal, org, id, query, after string, limit int) (Page[GroupMember], error) {
+	query = strings.TrimSpace(query)
+	if query != "" && !validText(query, 128) {
+		return Page[GroupMember]{}, ErrInvalid
+	}
+	detail, err := s.groupPage(ctx, p, org, id, after, limit, &query)
+	return detail.Members, err
+}
+
+func (s *ManagementService) groupPage(ctx context.Context, p Principal, org, id, after string, limit int, candidateQuery *string) (GroupDetail, error) {
+	var detail GroupDetail
+	cursor, ok := directoryCursor[Member](after, limit)
+	if !ok {
+		return detail, ErrInvalid
+	}
+	if err := s.store.authorizeManagementRead(ctx, p, groupResource.require(actionGet, org, id), membersResource.require(actionList, org)); err != nil {
+		return detail, err
+	}
+	organization, group := ParseKey[Organization](org), ParseKey[MemberGroup](id)
+	// The roster and the revision used for confirmation must describe the same snapshot.
+	err := pgx.BeginTxFunc(ctx, s.store.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		g, err := readGroup(tx.QueryRow(ctx, `SELECT `+groupColumns+` FROM member_groups g WHERE g.organization_id=$1 AND g.id=$2`, organization, group))
+		if err != nil {
+			return err
+		}
+		detail.MemberGroup = g
+		detail.Members.Items = []GroupMember{}
+		var rows pgx.Rows
+		if candidateQuery == nil {
+			rows, err = tx.Query(ctx, `SELECT m.id,m.display_name FROM member_group_memberships gm
+ JOIN members m ON m.organization_id=gm.organization_id AND m.id=gm.member_id
+ WHERE gm.organization_id=$1 AND gm.group_id=$2 AND gm.member_id>COALESCE($3,'00000000-0000-0000-0000-000000000000'::uuid)
+ ORDER BY gm.member_id LIMIT $4`, organization, group, cursor, limit+1)
+		} else {
+			rows, err = tx.Query(ctx, `SELECT m.id,m.display_name FROM members m
+ WHERE m.organization_id=$1 AND m.id>COALESCE($3,'00000000-0000-0000-0000-000000000000'::uuid)
+ AND NOT EXISTS(SELECT FROM member_group_memberships gm WHERE gm.organization_id=$1 AND gm.group_id=$2 AND gm.member_id=m.id)
+ AND ($5='' OR strpos(lower(m.display_name),lower($5))>0 OR strpos(m.id::text,lower($5))>0)
+ ORDER BY m.id LIMIT $4`, organization, group, cursor, limit+1, *candidateQuery)
+		}
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			if len(detail.Members.Items) == limit {
+				detail.Members.NextAfter = detail.Members.Items[limit-1].ID
+				break
+			}
+			var member GroupMember
+			if err := rows.Scan(ScanKey[Member](&member.ID), &member.DisplayName); err != nil {
+				return err
+			}
+			detail.Members.Items = append(detail.Members.Items, member)
+		}
+		return rows.Err()
+	})
+	return detail, err
+}
+
+func validGroup(name, description string) bool {
+	return validText(name, 128) && (description == "" || validText(description, 512))
+}
+
+func (s *ManagementService) CreateGroup(ctx context.Context, p Principal, org, name, description string) (MemberGroup, error) {
+	var result MemberGroup
+	if !p.management() {
+		return result, ErrForbidden
+	}
+	if !validGroup(name, description) {
+		return result, ErrInvalid
+	}
+	err := pgx.BeginFunc(ctx, s.store.pool, func(tx pgx.Tx) error {
+		if err := managementLock(ctx, tx); err != nil {
+			return err
+		}
+		if err := authorizeAll(ctx, tx, p, groupsResource.require(actionCreate, org)); err != nil {
+			return err
+		}
+		id, err := newResourceKey[MemberGroup]()
+		if err != nil {
+			return err
+		}
+		result, err = readGroup(tx.QueryRow(ctx, `INSERT INTO member_groups(id,organization_id,display_name,description)
+ SELECT $1,id,$3,$4 FROM organizations WHERE id=$2 RETURNING id,organization_id,display_name,description,revision,0`, id, ParseKey[Organization](org), name, description))
+		if err != nil {
+			return err
+		}
+		return managementEvent(ctx, tx, p, org, "", "group.create", result, nil)
+	})
+	return result, storageError(err)
+}
+
+// Every change to a group or its roster shares one revision. A stale confirmation
+// cannot delete a group whose membership changed, even if its size is unchanged.
+func (s *ManagementService) changeGroup(ctx context.Context, p Principal, org, id string, revision int64, requirement authorization.Requirement, change func(pgx.Tx, OrganizationID, GroupID, MemberGroup) error) error {
+	if !p.management() {
+		return ErrForbidden
+	}
+	if revision < 1 {
+		return ErrInvalid
+	}
+	return storageError(pgx.BeginFunc(ctx, s.store.pool, func(tx pgx.Tx) error {
+		if err := managementLock(ctx, tx); err != nil {
+			return err
+		}
+		if err := authorizeAll(ctx, tx, p, requirement); err != nil {
+			return err
+		}
+		organization, group := ParseKey[Organization](org), ParseKey[MemberGroup](id)
+		current, err := readGroup(tx.QueryRow(ctx, `SELECT `+groupColumns+` FROM member_groups g WHERE g.organization_id=$1 AND g.id=$2 FOR UPDATE`, organization, group))
+		if err != nil {
+			return err
+		}
+		if current.Revision != revision {
+			return ErrConflict
+		}
+		return change(tx, organization, group, current)
+	}))
+}
+
+func (s *ManagementService) UpdateGroup(ctx context.Context, p Principal, org, id string, revision int64, name, description string) (MemberGroup, error) {
+	var result MemberGroup
+	if !validGroup(name, description) {
+		return result, ErrInvalid
+	}
+	err := s.changeGroup(ctx, p, org, id, revision, groupResource.require(actionUpdate, org, id), func(tx pgx.Tx, organization OrganizationID, group GroupID, current MemberGroup) error {
+		result = current
+		if name == current.DisplayName && description == current.Description {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `UPDATE member_groups SET display_name=$3,description=$4,revision=revision+1 WHERE organization_id=$1 AND id=$2`, organization, group, name, description); err != nil {
+			return err
+		}
+		result.DisplayName = name
+		result.Description = description
+		result.Revision++
+		return managementEvent(ctx, tx, p, org, "", "group.update", result, map[string]any{"displayName": current.DisplayName, "description": current.Description})
+	})
+	return result, err
+}
+
+func (s *ManagementService) SetGroupMember(ctx context.Context, p Principal, org, id, memberID string, revision int64, include bool) (MemberGroup, error) {
+	action, event := actionDelete, "group.member.remove"
+	if include {
+		action, event = actionCreate, "group.member.add"
+	}
+	var result MemberGroup
+	err := s.changeGroup(ctx, p, org, id, revision, groupMemberResource.require(action, org, id, memberID), func(tx pgx.Tx, organization OrganizationID, group GroupID, current MemberGroup) error {
+		result = current
+		member := ParseKey[Member](memberID)
+		var present bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM member_group_memberships WHERE organization_id=$1 AND group_id=$2 AND member_id=$3)
+ FROM members WHERE organization_id=$1 AND id=$3`, organization, group, member).Scan(&present); err != nil {
+			return err
+		}
+		if present == include {
+			return nil
+		}
+		sql := `DELETE FROM member_group_memberships WHERE organization_id=$1 AND group_id=$2 AND member_id=$3`
+		if include {
+			sql = `INSERT INTO member_group_memberships(organization_id,group_id,member_id) VALUES($1,$2,$3)`
+			result.MemberCount++
+		} else {
+			result.MemberCount--
+		}
+		if _, err := tx.Exec(ctx, sql, organization, group, member); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE member_groups SET revision=revision+1 WHERE organization_id=$1 AND id=$2`, organization, group); err != nil {
+			return err
+		}
+		result.Revision++
+		return managementEvent(ctx, tx, p, org, memberID, event, result, nil)
+	})
+	return result, err
+}
+
+func (s *ManagementService) DeleteGroup(ctx context.Context, p Principal, org, id string, revision int64, memberCount int) error {
+	if memberCount < 0 {
+		return ErrInvalid
+	}
+	return s.changeGroup(ctx, p, org, id, revision, groupResource.require(actionDelete, org, id), func(tx pgx.Tx, organization OrganizationID, group GroupID, current MemberGroup) error {
+		if current.MemberCount != memberCount {
+			return ErrConflict
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM member_groups WHERE organization_id=$1 AND id=$2`, organization, group); err != nil {
+			return err
+		}
+		return managementEvent(ctx, tx, p, org, "", "group.delete", current, nil)
+	})
+}

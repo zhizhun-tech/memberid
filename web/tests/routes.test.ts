@@ -12,6 +12,9 @@ test("page paths identify resources independently of query parameters", () => {
   for (const [path, view, org, member] of [
     ["/organizations", "organization", "", ""],
     ["/members", "members", "", ""],
+    ["/groups", "groups", "", ""],
+    ["/organizations/org_example/groups", "groups", "org_example", ""],
+    ["/organizations/org_example/groups/group_a", "groups", "org_example", ""],
     ["/api-resources", "api-resources", "", ""],
     [
       "/organizations/org_example/api-resources",
@@ -54,6 +57,28 @@ test("page paths identify resources independently of query parameters", () => {
     assert.equal(routeURL(route), path)
   }
   assert.equal(parseRoute("/")?.root, true)
+})
+
+test("group navigation keeps roster cursors scoped to one group and organization", () => {
+  const list = {
+    view: "groups" as const,
+    org: "org_a",
+    q: "Demo",
+    after: "cursor",
+  }
+  assert.equal(
+    routeURL(list),
+    "/organizations/org_a/groups?q=Demo&after=cursor"
+  )
+  const path = routeURL({ ...list, group: "group_a" })
+  assert.equal(path, "/organizations/org_a/groups/group_a?after=cursor")
+  const page = parseRoute(path)!
+  assert.equal(page.group, "group_a")
+  assert.equal(
+    routeURL(organizationSwitchRoute(page, "org_b")),
+    "/organizations/org_b/groups"
+  )
+  assert.equal(parseRoute("/groups/group_a"), null)
 })
 
 test("OIDC application navigation retains the selected management scope", () => {

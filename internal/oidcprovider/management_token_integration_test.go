@@ -147,10 +147,17 @@ func TestMemberManagementAPI(t *testing.T) {
 	local, _ := authorize(f.member)
 	own := orgs + "/" + f.member.OrganizationID
 	call("GET", own, local, "", 401)
+	call("POST", own+"/groups", local, create, 401)
 	if err := f.store.SetAdministrator(ctx, operator, f.member.OrganizationID, f.member.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	call("GET", own, local, "", 200)
+	group := own + "/groups/" + call("POST", own+"/groups", local, create, 200)["id"].(string)
+	call("GET", orgs+"/"+org+"/groups", local, "", 403)
+	call("PUT", group+"/members/"+f.member.ID, root, `{"revision":1}`, 200)
+	if call("GET", group, local, "", 200)["memberCount"] != float64(1) {
+		t.Fatal("missing Member on private management API")
+	}
 	call("PATCH", own, local, `{"displayName":"Renamed by administrator"}`, 200)
 	call("GET", orgs+"/"+org, local, "", 403)
 	call("POST", orgs, local, `{"displayName":"Denied"}`, 403)
@@ -170,5 +177,8 @@ func TestMemberManagementAPI(t *testing.T) {
 	if err := f.store.SetAdministrator(ctx, operator, f.member.OrganizationID, f.member.ID, false); err != nil {
 		t.Fatal(err)
 	}
+	call("GET", group, local, "", 401)
+	call("DELETE", group, local, `{"revision":2,"memberCount":1}`, 401)
+	call("DELETE", group, root, `{"revision":2,"memberCount":1}`, 200)
 	call("GET", own, local, "", 401)
 }
