@@ -99,9 +99,17 @@ func (w *statusWriter) WriteHeader(status int) {
 	w.ResponseWriter.WriteHeader(status)
 }
 
+// ChallengeRecentAuthentication returns the RFC 9470 challenge for direct clients.
+func ChallengeRecentAuthentication(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_user_authentication", max_age="`+strconv.Itoa(int(identity.ManagementFreshness.Seconds()))+`"`)
+	problem(w, http.StatusUnauthorized, "insufficient_user_authentication")
+}
+
 func respond(w http.ResponseWriter, status int, value any, err error) {
 	if err != nil {
 		switch {
+		case errors.Is(err, identity.ErrRecentAuthentication):
+			ChallengeRecentAuthentication(w)
 		case errors.Is(err, identity.ErrManagementSession):
 			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 			problem(w, http.StatusUnauthorized, "invalid_token")

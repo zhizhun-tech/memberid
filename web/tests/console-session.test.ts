@@ -2,6 +2,11 @@ import assert from "node:assert/strict"
 import { test, type TestContext } from "node:test"
 import { watchSession, type SessionState } from "../src/console-session.ts"
 import { RequestError } from "../src/request-error.ts"
+import {
+  confirmationEvent,
+  confirmAction,
+  type PendingAction,
+} from "../src/confirmation.ts"
 
 const minute = 60_000
 function view(left = 4 * 60, cap = 24 * 60) {
@@ -14,7 +19,10 @@ function view(left = 4 * 60, cap = 24 * 60) {
   }
 }
 
-function page(t: TestContext, response: () => unknown) {
+function page(
+  t: TestContext,
+  response: (path: string, init?: RequestInit) => unknown
+) {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 })
   const classes = new Set<string>()
   const body = {
@@ -47,7 +55,7 @@ function page(t: TestContext, response: () => unknown) {
       calls.push((init?.method ?? "GET") + " " + path)
       if (path === "/api/session/activity")
         assert.equal(new Headers(init?.headers).get("X-CSRF-Token"), "first")
-      return response() as T
+      return response(path, init) as T
     },
     (value) => {
       state = value
@@ -140,6 +148,55 @@ test("an uncertain mutation is never replayed on retry, even after an identity c
     "GET /api/session",
   ])
 })
+
+for (const outcome of ["same", "switched", "expired"]) {
+  test(`confirmation after returning to the ${outcome} session`, async (t) => {
+    let returned = false
+    let confirmed = 0
+    const p = page(t, async (path, init) => {
+      if (path === "/api/session") {
+        if (returned && outcome === "expired")
+          throw new RequestError(401, "Expired", "sign_in_required")
+        if (returned && outcome === "switched")
+          return { ...view(), csrf: "next", actor: { memberId: "bob" } }
+        return view()
+      }
+      const request = await confirmAction(path, init!, {
+        authorizationUrl: "https://issuer.example.test/oauth/authorize",
+        state: "confirm." + "a".repeat(43),
+      })
+      confirmed++
+      return request.body
+    })
+    const first = await p.state()
+    assert.equal(first.status, "active")
+    let action: PendingAction
+    window.addEventListener(confirmationEvent, (event) => {
+      event.preventDefault()
+      action = (event as CustomEvent<PendingAction>).detail
+    })
+    const body = JSON.stringify({ enabled: true })
+    const submit = first.session.request("/api/members/alice/administrator", {
+      method: "PUT",
+      body,
+    })
+    assert.equal(action!.csrf, "first")
+    returned = true
+    p.focus()
+    const current = await p.state()
+    assert.equal(confirmed, 0)
+    action!.finish(true)
+    if (outcome === "same") {
+      assert.equal(current.status, "active")
+      assert.equal(current.session, first.session)
+      assert.equal(await submit, body)
+      assert.equal(confirmed, 1)
+    } else {
+      await assert.rejects(submit, { name: "AbortError" })
+      assert.equal(confirmed, 0)
+    }
+  })
+}
 
 test("after sleep a delayed positive check cannot unlock an expired view", async (t) => {
   const delayed = Promise.withResolvers<ReturnType<typeof view>>()

@@ -15,6 +15,58 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/managementapi"
 )
 
+func TestRefreshedManagementTokenRequiresRecentAuthentication(t *testing.T) {
+	f := newFixture(t)
+	ctx, op := t.Context(), identity.OperatorPrincipal()
+	org := f.member.OrganizationID
+	if err := f.store.SetAdministrator(ctx, op, org, f.member.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	client := config.Client{SecretSHA256: config.SecretHash(f.secret), RedirectURIs: []string{callback}, SubjectKind: "member", ManagementAccess: true, Refresh: true}
+	app, err := f.store.CreateOIDCClient(ctx, op, identity.OIDCClientRegistration{Client: client, OwnerOrganizationID: f.store.SystemOrganizationID(), System: true}, f.service.configuration.OIDCURLPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dingTalk, err := identity.NewDingTalkApplications(f.store, make([]byte, 32), new(testDingTalk))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops := identity.NewManagementService(f.store, dingTalk, nil, 0)
+	api := httptest.NewServer(managementapi.BearerHandler(ops, f.service.configuration, ManagementTokenVerifier(f.service.configuration, f.store)))
+	t.Cleanup(api.Close)
+	auth, verifier := f.authorization(app.ClientID, "openid offline_access "+identity.ManagementScope, url.Values{"resource": {f.server.URL + identity.ManagementResourcePath}})
+	f.status(auth, 302)
+	page := f.selectOrganization(f.call(f.browser, "GET", auth.header.Get("Location"), nil, nil), org)
+	code := f.complete(f.verifyPhone(page), f.member.ID)
+	response := f.exchange(app.ClientID, code, verifier)
+	f.status(response, 200)
+	ageManagementLogin(t, f)
+	refreshed := f.refresh(app.ClientID, jsonObject(t, response)["refresh_token"].(string), "")
+	f.status(refreshed, 200)
+	token := jsonObject(t, refreshed)["access_token"].(string)
+	base := "/api/organizations/" + org
+	f.status(f.call(api.Client(), "GET", api.URL+base, nil, map[string]string{"Authorization": "Bearer " + token}), 200)
+	for path, body := range map[string]string{
+		base + "/members/" + f.member.ID + "/administrator":  `{"enabled":false}`,
+		"/v1/organizations/" + org + "/dingtalk-application": `{"corpId":"example-corp","clientId":"example-client","clientSecret":"synthetic-provider-secret","expectedRevision":0}`,
+	} {
+		req, err := http.NewRequestWithContext(ctx, "PUT", api.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		res, err := api.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != 401 || res.Header.Get("WWW-Authenticate") != `Bearer error="insufficient_user_authentication", max_age="300"` {
+			t.Fatalf("%s with refreshed token got %d instead of a challenge", path, res.StatusCode)
+		}
+	}
+}
+
 func TestMemberManagementAPI(t *testing.T) {
 	f := newFixture(t)
 	ctx, operator := t.Context(), identity.OperatorPrincipal()

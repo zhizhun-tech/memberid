@@ -28,29 +28,39 @@ type ManagementActor struct {
 }
 
 func managementActor(ctx context.Context, db queryer, memberID, grantID string) (ManagementActor, error) {
-	return memberActor(ctx, db, memberID, grantID, "")
+	actor, _, err := memberAuthority(ctx, db, ManagementPrincipal(memberID, grantID), false)
+	return actor, err
 }
 
-func memberActor(ctx context.Context, db queryer, memberID, grantID, consoleSessionHash string) (ManagementActor, error) {
-	var actor ManagementActor
-	err := db.QueryRow(ctx, `SELECT m.id,m.organization_id,m.display_name,m.organization_id=system_organization_id()`+eligibleBindings+`
- AND m.id=$1 AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)
- AND EXISTS(SELECT 1 FROM oidc_grants g JOIN authentication_sessions s ON s.id=g.session_id
- WHERE g.id=$2 AND g.revoked_at IS NULL AND s.revoked_at IS NULL
+const activeMemberGrant = ` FROM oidc_grants g JOIN authentication_sessions s ON s.id=g.session_id
+ WHERE g.revoked_at IS NULL AND s.revoked_at IS NULL
  AND g.expires_at>clock_timestamp() AND g.absolute_expires_at>clock_timestamp()
  AND s.expires_at>clock_timestamp() AND s.absolute_expires_at>clock_timestamp()
  AND g.member_id=m.id AND g.organization_id=m.organization_id AND g.authentication_factor_id=f.id
- AND s.authentication_factor_id=f.id AND g.binding_id=b.id)
+ AND s.authentication_factor_id=f.id AND g.binding_id=b.id`
+
+// Evaluate the role, original grant and any required freshness in one snapshot.
+func memberAuthority(ctx context.Context, db queryer, p Principal, sensitive bool) (ManagementActor, bool, error) {
+	var actor ManagementActor
+	var recent bool
+	freshness := "true"
+	args := []any{p.memberID, ParseRuntimeUUID(p.grantID), p.consoleSessionHash}
+	if sensitive {
+		freshness = recentAuthentication
+		args = append(args, p.confirmationHash, ManagementFreshness)
+	}
+	err := db.QueryRow(ctx, `SELECT m.id,m.organization_id,m.display_name,m.organization_id=system_organization_id(),`+freshness+eligibleBindings+`
+ AND m.id=$1 AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)
+ AND EXISTS(SELECT 1`+activeMemberGrant+` AND g.id=$2)
  AND ($3::text='' OR EXISTS(SELECT 1 FROM console_sessions c
  WHERE c.secret_hash=$3 AND c.member_id=m.id AND c.grant_id=$2
- AND c.expires_at>clock_timestamp() AND c.absolute_expires_at>clock_timestamp()))`,
-		ParseKey[Member](memberID), ParseRuntimeUUID(grantID), consoleSessionHash).
-		Scan(ScanKey[Member](&actor.MemberID), ScanKey[Organization](&actor.OrganizationID), &actor.DisplayName, &actor.Platform)
+ AND c.expires_at>clock_timestamp() AND c.absolute_expires_at>clock_timestamp()))`, args...).
+		Scan(ScanKey[Member](&actor.MemberID), ScanKey[Organization](&actor.OrganizationID), &actor.DisplayName, &actor.Platform, &recent)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return actor, ErrManagementSession
+		return actor, false, ErrManagementSession
 	}
-	actor.GrantID = grantID
-	return actor, err
+	actor.GrantID = p.grantID
+	return actor, recent, err
 }
 
 // All manual eligibility and administrator changes share this lock. External

@@ -149,6 +149,10 @@ func (resource managementResource) path(pattern bool, ids []string) string {
 }
 
 func registeredManagementOperation(requirement authorization.Requirement) bool {
+	return operationResource(requirement) != ""
+}
+
+func operationResource(requirement authorization.Requirement) managementResource {
 	parts := strings.Split(requirement.Target, "/")
 	for resource, actions := range managementOperations {
 		if !slices.Contains(actions, requirement.Action) {
@@ -166,10 +170,10 @@ func registeredManagementOperation(requirement authorization.Requirement) bool {
 			}
 		}
 		if matched {
-			return true
+			return resource
 		}
 	}
-	return false
+	return ""
 }
 
 func validManagementPart(template, value string) bool {

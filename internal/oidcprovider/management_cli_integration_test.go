@@ -53,7 +53,7 @@ func TestManagementCLIAndConsole(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		defer writer.Close()
-		done <- managementcli.Run(ctx, []string{"login", "--session", file, "--issuer", f.server.URL, "--api", api.URL, "--client-id", reg.ClientID}, nil, io.Discard, writer)
+		done <- managementcli.Run(ctx, []string{"login", "--fresh", "--session", file, "--issuer", f.server.URL, "--api", api.URL, "--client-id", reg.ClientID}, nil, io.Discard, writer)
 	}()
 	scanner := bufio.NewScanner(reader)
 	if !scanner.Scan() || !scanner.Scan() {
@@ -62,6 +62,13 @@ func TestManagementCLIAndConsole(t *testing.T) {
 	auth := f.call(f.browser, "GET", scanner.Text(), nil, nil)
 	f.status(auth, 302)
 	page := f.selectOrganization(f.call(f.browser, "GET", auth.header.Get("Location"), nil, nil), f.member.OrganizationID)
+	if !strings.Contains(page.body, `id="phone"`) {
+		t.Fatal("--fresh reused an existing login")
+	}
+	if _, err := f.store.Database().Exec(ctx, "UPDATE phone_challenges SET created_at=created_at-interval '2 minutes' WHERE consumed_at IS NOT NULL"); err != nil {
+		t.Fatal(err)
+	}
+	page = f.verifyPhone(page)
 	accept := f.submit(page.body, "continue", url.Values{"member": {f.member.ID}, "consent": {"yes"}})
 	f.status(accept, 303)
 	redirect := f.call(f.browser, "GET", accept.header.Get("Location"), nil, nil)

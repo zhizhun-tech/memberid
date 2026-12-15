@@ -2090,7 +2090,7 @@
     },
     "responses": {
       "Error": {
-        "description": "400 invalid request; 401 missing or invalid management credential; 403 browser access denied or ineligible factor; 404 record not found; 409 identifier, binding, email uniqueness or revision conflict; 415 JSON required; 500 internal error; 503 provider verification unavailable. Unknown routes and unsupported methods may use ordinary HTTP errors.",
+        "description": "400 indicates an invalid request. 401 indicates a missing or invalid credential or insufficient_user_authentication when a Member configures a DingTalk application without authenticating in the last five minutes. 403 denies browser access or an ineligible factor. 404 indicates a missing record. 409 reports identifier, binding, email uniqueness or revision conflicts. 415 requires JSON. 500 indicates an internal error. 503 indicates unavailable provider verification. Unknown routes and unsupported methods may use ordinary HTTP errors.",
         "content": {
           "application/json": {
             "schema": {

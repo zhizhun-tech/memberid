@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/zhizhun-tech/memberid/internal/authorization"
 )
@@ -65,11 +66,40 @@ func authorizeAll(ctx context.Context, db queryer, principal Principal, requirem
 	if !principal.management() {
 		return ErrForbidden
 	}
-	actor, err := principal.currentManagementActor(ctx, db)
+	var actor ManagementActor
+	var err error
+	recent := true
+	if principal.kind == memberPrincipal && slices.ContainsFunc(requirements, requiresRecentAuthentication) {
+		actor, recent, err = memberAuthority(ctx, db, principal, true)
+	} else {
+		actor, err = principal.currentManagementActor(ctx, db)
+	}
 	if err != nil {
 		return err
 	}
-	return checkManagementPermissions(managementPermissions(actor), requirements...)
+	if err := checkManagementPermissions(managementPermissions(actor), requirements...); err != nil {
+		return err
+	}
+	if !recent {
+		return ErrRecentAuthentication
+	}
+	return nil
+}
+
+// Apply the same policy to every representation of a management operation,
+// including the versioned provider API. Non-mutating checks stay available.
+func requiresRecentAuthentication(r authorization.Requirement) bool {
+	switch operationResource(r) {
+	case roleAssignmentsResource:
+		return r.Action == actionCreate
+	case memberRoleAssignmentResource, applicationRoleAssignmentResource, memberPasswordResource, providerTypeResource:
+		return true
+	case providerResource:
+		return r.Action != "credential.check"
+	case organizationOIDCClientResource, oidcClientResource:
+		return r.Action == "credential.rotate"
+	}
+	return false
 }
 
 func checkManagementPermissions(permissions []authorization.Permission, requirements ...authorization.Requirement) error {

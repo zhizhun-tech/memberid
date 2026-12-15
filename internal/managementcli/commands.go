@@ -44,6 +44,9 @@ func (s session) request(ctx context.Context, method, route string, body io.Read
 			Error string `json:"error"`
 		}
 		_ = json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&problem)
+		if res.StatusCode == http.StatusUnauthorized && problem.Error == "insufficient_user_authentication" {
+			return errors.New("recent authentication required: run remote login --fresh with a new session file and review the operation before submitting again")
+		}
 		return fmt.Errorf("management API returned HTTP %d (%s)", res.StatusCode, problem.Error)
 	}
 	_, err = io.Copy(out, res.Body)

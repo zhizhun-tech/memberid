@@ -123,7 +123,8 @@ activity reporting and recovery. Each RP supplies its own browser backend.
 - For a sensitive action, check recent authentication at the operation.
   The console's [account-link entry](console.md#member-binding-details-and-self-service-entry)
   requests fresh login and checks the same Member and an authentication age
-  under five minutes. Broader coverage requires additional work. Bind any
+  under five minutes. [Sensitive administration changes](console.md#recent-authentication-for-sensitive-changes)
+  also require authentication less than five minutes old. Bind any
   reauthentication to the initiating session, identity and target. Request
   `prompt=login` when fresh proof is needed, verify signed `auth_time`, then
   require confirmation and recheck permission.
@@ -137,8 +138,7 @@ Run each row independently with synthetic identities, controlled time and
 two tabs sharing a session. Use a second browser as an isolation check.
 Assume authentication and local sign-in at 08:00 unless specified. For API
 checks use an otherwise valid token at the time of each event. The matrix
-specifies expected outcomes. General sensitive-action checks remain a target
-for the console.
+specifies expected outcomes.
 
 | Scenario | Timeline | Expected result |
 | --- | --- | --- |

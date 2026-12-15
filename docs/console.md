@@ -398,6 +398,46 @@ From a Member detail page, open the operation history filtered to that Member. T
 
 Successful console changes and administrator CLI operations write atomic events containing the actor Member ID, target IDs, action, changed fields, and timestamp. Events also preserve the actor, organization, and target display names at the time of the write, along with previous editable values for renames, manual blocks, organization status, administrator assignments, system admission, and provider configuration. Later renames do not rewrite these snapshots. Provider events identify the application and record credential updates only as a boolean. Missing historical names or previous values are not inferred from live entities; known submitted values remain visible without an invented before value. A removed manual block is shown as unblocked, not as proof of overall sign-in eligibility. Selected operator update/revocation operations use `installation-operator`. The console summarizes known changes and retains the raw payload for each record. These are management change records, not a complete authentication/security log; failed attempts, provider reconciliation, and historical operations are not reconstructed. No tokens, codes, provider secrets, or admission union IDs are included. Configure database access, backups, and retention for private identity data; automatic management-history retention is not implemented.
 
+## Recent authentication for sensitive changes
+
+The MemberID management service checks that the acting Member authenticated
+less than five minutes ago when authorizing each of these changes.
+
+- Grant or revoke Member and application administrator roles or application directory grants.
+- Issue or reset a Member password.
+- Rotate an OIDC client secret, including through the installation-wide registration view.
+- Create, edit, enable, disable or delete an organization identity provider.
+  This includes changes to credentials and automatic Member creation.
+
+The service checks the original authentication time on the live grant and
+its authentication session. Browsing, ordinary profile changes and provider
+credential checks keep their existing authorization rules. A new access token
+does not restart the five minutes.
+
+If authentication is too old, the console offers **验证身份** in a new tab.
+It requests [OIDC authentication](https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest)
+with `prompt=login`, `max_age=300`, a new state, nonce and S256 PKCE.
+The callback verifies the signed ID Token, issuer, audience, nonce, Member,
+organization and `auth_time` against the original session. Authentication must
+have happened since the challenge started and still be recent. The original
+session, grant and absolute deadline stay in effect.
+
+Return to the initiating tab and review the operation and target. Choose
+**确认提交** to submit once or **取消** to discard the pending operation.
+The callback cannot submit the form. Each tab keeps its own form in memory.
+The server binds the challenge to the original session, organization and a
+keyed digest of the method, request URI and exact body. Neither the redirect
+nor the tab notification contains the form. Keep request bodies, authorization
+URLs and callback queries out of logs.
+
+The server consumes the confirmation once, even if the operation then fails.
+It checks the session, current permissions, live grants, authentication time
+and applicable resource revisions again. An expired or replaced session
+cannot confirm. After confirmation the same session can reuse that live
+authentication for the remainder of its five minutes. If the result is
+uncertain, inspect the target and history before starting another operation.
+See [direct client policy](management-api.md#recent-authentication).
+
 ## Authentication event API
 
 The authorized [authentication-event query API](authentication-events.md#query-api)

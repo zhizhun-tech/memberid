@@ -54,10 +54,11 @@ type session struct {
 	memberID, grantID string
 	csrf, secret      string
 	deadlines         consolestate.Deadlines
+	confirmationHash  string
 }
 
 func (v session) principal() identity.Principal {
-	return identity.ConsolePrincipal(v.memberID, v.grantID, config.SecretHash(v.secret))
+	return identity.ConsolePrincipal(v.memberID, v.grantID, config.SecretHash(v.secret), v.confirmationHash)
 }
 
 func (s *Service) cookieName(kind string) string {
@@ -104,6 +105,10 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, pattern := s.routes.Handler(r)
 		if pattern == "" {
 			http.NotFound(w, r)
+			return
+		}
+		if write && r.Method != http.MethodHead {
+			s.serveMutation(w, r, v)
 			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), sessionKey{}, v))
@@ -169,19 +174,31 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) beginLogin(w http.ResponseWriter, r *http.Request, login consolestate.Login, options ...oauth2.AuthCodeOption) (string, error) {
 	state, browser := config.RandomSecret(), config.RandomSecret()
+	address, err := s.authorizationURL(r, login, state, browser, loginMaxAge, options...)
+	if err != nil {
+		return "", err
+	}
+	s.cookie(w, "login", browser, int(consolestate.LoginLifetime/time.Second))
+	return address, nil
+}
+
+func (s *Service) authorizationURL(r *http.Request, login consolestate.Login, state, browser string, maxAge time.Duration, options ...oauth2.AuthCodeOption) (string, error) {
 	login.Nonce, login.Verifier = config.RandomSecret(), oauth2.GenerateVerifier()
 	if err := s.sessions.BeginLogin(r.Context(), state, browser, login); err != nil {
 		return "", err
 	}
-	s.cookie(w, "login", browser, int(consolestate.LoginLifetime/time.Second))
-	options = append(options, oauth2.S256ChallengeOption(login.Verifier), oauth2.SetAuthURLParam("nonce", login.Nonce), oauth2.SetAuthURLParam("max_age", strconv.Itoa(int(loginMaxAge/time.Second))))
+	options = append(options, oauth2.S256ChallengeOption(login.Verifier), oauth2.SetAuthURLParam("nonce", login.Nonce), oauth2.SetAuthURLParam("max_age", strconv.Itoa(int(maxAge/time.Second))))
 	return s.party.OAuthConfig().AuthCodeURL(state, options...), nil
 }
 
 func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	state, browser := q.Get("state"), s.cookieValue(r, "login")
-	if err != nil || len(state) != 43 || len(browser) != 43 {
+	confirmation := strings.HasPrefix(state, confirmationPrefix)
+	if confirmation {
+		browser = s.cookieValue(r, "session")
+	}
+	if err != nil || len(strings.TrimPrefix(state, confirmationPrefix)) != 43 || len(browser) != 43 {
 		s.loginRecovery(w, consolestate.ErrInvalidLogin, "")
 		return
 	}
@@ -196,7 +213,11 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		s.loginRecovery(w, err, login.ReturnTo)
 		return
 	}
-	verifier, nonce, returnTo := login.Verifier, login.Nonce, login.ReturnTo
+	if confirmation {
+		s.finishConfirmation(w, r, login, q)
+		return
+	}
+	returnTo := login.ReturnTo
 	s.cookie(w, "login", "", -1)
 	failure := "login_failed"
 	var source session
@@ -216,36 +237,17 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		loginFailure(w, r, returnTo, failure)
 		return
 	}
-	tokens, err := rp.CodeExchange[*oidc.IDTokenClaims](context.WithValue(r.Context(), nonceKey{}, nonce), q.Get("code"), s.party, rp.WithCodeVerifier(verifier))
+	claims, grantID, err := s.exchange(r.Context(), login, q.Get("code"))
 	if err != nil {
 		loginFailure(w, r, returnTo, failure)
 		return
 	}
-	claims := tokens.IDTokenClaims
 	linkMember := accountLinkMember(returnTo)
-	if linkMember != "" && (claims.Subject != linkMember || claims.AuthTime.AsTime().After(time.Now()) || !claims.AuthTime.AsTime().Add(5*time.Minute).After(time.Now())) {
+	if linkMember != "" && (claims.Subject != linkMember || claims.AuthTime.AsTime().After(time.Now()) || !claims.AuthTime.AsTime().Add(identity.ManagementFreshness).After(time.Now())) {
 		loginFailure(w, r, returnTo, "login_failed")
 		return
 	}
 	if login.SwitchMemberID != "" && claims.Subject != login.SwitchMemberID {
-		loginFailure(w, r, returnTo, failure)
-		return
-	}
-	// CodeExchange verifies the signed ID Token and its at_hash. Require that
-	// binding before using the access token's identifier to select the exact grant.
-	var access oidc.AccessTokenClaims
-	if claims.AccessTokenHash == "" {
-		loginFailure(w, r, returnTo, failure)
-		return
-	}
-	if _, err = oidc.ParseToken(tokens.AccessToken, &access); err != nil ||
-		access.Issuer != claims.Issuer || access.ClientID != s.clientID || access.Subject != claims.Subject ||
-		!identity.ParseKey[identity.Member](claims.Subject).Valid() {
-		loginFailure(w, r, returnTo, failure)
-		return
-	}
-	grantID, err := s.sessions.Grant(r.Context(), claims.SessionID, s.clientID, claims.Subject, access.JWTID)
-	if err != nil {
 		loginFailure(w, r, returnTo, failure)
 		return
 	}
@@ -290,6 +292,27 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		returnTo = s.issuer + "/account?" + url.Values{"memberId": {linkMember}}.Encode()
 	}
 	http.Redirect(w, r, returnTo, 303)
+}
+
+func (s *Service) exchange(ctx context.Context, login consolestate.Login, code string) (*oidc.IDTokenClaims, string, error) {
+	tokens, err := rp.CodeExchange[*oidc.IDTokenClaims](context.WithValue(ctx, nonceKey{}, login.Nonce), code, s.party, rp.WithCodeVerifier(login.Verifier))
+	if err != nil {
+		return nil, "", err
+	}
+	// CodeExchange verifies the signed ID Token and its at_hash. Require that
+	// binding before using the access token's identifier to select the exact grant.
+	claims := tokens.IDTokenClaims
+	var access oidc.AccessTokenClaims
+	if claims.Issuer != s.issuer || claims.AccessTokenHash == "" {
+		return nil, "", consolestate.ErrInvalidLogin
+	}
+	if _, err = oidc.ParseToken(tokens.AccessToken, &access); err != nil ||
+		access.Issuer != claims.Issuer || access.ClientID != s.clientID || access.Subject != claims.Subject ||
+		!identity.ParseKey[identity.Member](claims.Subject).Valid() {
+		return nil, "", consolestate.ErrInvalidLogin
+	}
+	grantID, err := s.sessions.Grant(ctx, claims.SessionID, s.clientID, claims.Subject, access.JWTID)
+	return claims, grantID, err
 }
 
 func (s *Service) logout(w http.ResponseWriter, r *http.Request) {

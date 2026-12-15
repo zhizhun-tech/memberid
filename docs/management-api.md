@@ -17,6 +17,27 @@ The console authenticates the same operations using its server-side session and 
 
 The self-contained [OpenAPI contract](management.openapi.json) describes the versioned `/v1` request and response schemas. API JSON uses exact lowerCamelCase field names. Unknown, repeated, incorrectly cased, or null request fields are rejected; each request must contain one JSON object of at most 32 KiB with `Content-Type: application/json`.
 
+## Recent authentication
+
+The [protected operations](console.md#recent-authentication-for-sensitive-changes)
+have the same five-minute requirement for Member access tokens on `/api` and
+`/v1`, including `PUT /v1/organizations/{organizationId}/dingtalk-application`.
+The server checks the authentication that issued the grant. Refresh and token
+issuance times cannot satisfy this check independently.
+
+An otherwise authorized request with stale authentication receives HTTP 401,
+the error `insufficient_user_authentication` and the [RFC 9470 challenge](https://www.rfc-editor.org/rfc/rfc9470.html#section-3)
+`WWW-Authenticate: Bearer error="insufficient_user_authentication", max_age="300"`.
+Obtain a new authorization with `prompt=login` and `max_age=300`, verify the
+issuer, signed authentication time, Member and organization, and ask the
+administrator to review and submit again. Direct clients own this interaction.
+The API keeps no pending mutation for Bearer clients. Never replay a failed
+write automatically.
+
+Client Credentials represent an application. They have no Member authentication
+time and remain subject to their own current assignment and permission checks.
+Installation operators retain the [protected recovery path](administration.md#bootstrap-and-recovery).
+
 ## Member groups
 
 The [console](console.md#member-groups) and private listener share the following operations at `/api/organizations/{organizationId}/groups`. Platform administrators can manage any organization, including the system organization. Organization administrators can manage only their own ordinary organization. A directory grant alone gives no group access. Ordinary Members cannot assign themselves.

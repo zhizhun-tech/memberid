@@ -267,6 +267,11 @@ func TestConsoleLoginReturnTargetValidationAndFailure(t *testing.T) {
 
 func consoleJSON(t *testing.T, f *fixture, server *httptest.Server, method, path, csrf, body string, want int) map[string]any {
 	t.Helper()
+	return consoleAction(t, f, server, method, path, csrf, body, "", want)
+}
+
+func consoleAction(t *testing.T, f *fixture, server *httptest.Server, method, path, csrf, body, confirmation string, want int) map[string]any {
+	t.Helper()
 	r, e := http.NewRequest(method, server.URL+path, strings.NewReader(body))
 	if e != nil {
 		t.Fatal(e)
@@ -274,6 +279,9 @@ func consoleJSON(t *testing.T, f *fixture, server *httptest.Server, method, path
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Origin", server.URL)
 	r.Header.Set("X-CSRF-Token", csrf)
+	if confirmation != "" {
+		r.Header.Set("X-Console-Confirmation", confirmation)
+	}
 	response, e := f.browser.Do(r)
 	if e != nil {
 		t.Fatal(e)
@@ -508,7 +516,8 @@ func TestConsoleAllOrganizationMembers(t *testing.T) {
 	}
 }
 
-func TestConsolePlatformLoginAndPersonalAudit(t *testing.T) {
+func consolePlatformFixture(t *testing.T) (*fixture, identity.Member) {
+	t.Helper()
 	f := newFixture(t)
 	m, e := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.store.SystemOrganizationID(), "Platform operator")
 	if e != nil {
@@ -524,6 +533,11 @@ func TestConsolePlatformLoginAndPersonalAudit(t *testing.T) {
 	if e = f.store.SetAdministrator(t.Context(), identity.OperatorPrincipal(), m.OrganizationID, m.ID, true); e != nil {
 		t.Fatal(e)
 	}
+	return f, m
+}
+
+func TestConsolePlatformLoginAndPersonalAudit(t *testing.T) {
+	f, m := consolePlatformFixture(t)
 	server := consoleFixture(t, f)
 	r := consoleLogin(t, f, server, m.ID)
 	if r.header.Get("Location") != "/" {

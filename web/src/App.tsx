@@ -1,4 +1,6 @@
 import { DingTalkDirectory } from "@/DingTalkDirectory"
+import { ConfirmationDialog } from "@/ConfirmationDialog"
+import { confirmAction } from "@/confirmation"
 import { RequestError } from "@/request-error"
 import {
   watchSession,
@@ -209,6 +211,8 @@ const messages: Record<string, string> = {
   username_taken: "该用户名已被本组织中的其他成员使用。",
   email_taken: "该邮箱已被本组织中的其他成员使用。请核对邮箱及成员身份。",
   invalid_csrf: "页面验证已失效，请刷新后重试。",
+  confirmation_invalid: "确认已失效，请重新核对后提交。",
+  login_unavailable: "暂时无法验证身份，请稍后重试。",
   sign_in_required: "登录已过期或管理角色已失效，请重新登录。",
   not_administrator:
     "无法确认当前成员的 MemberID 管理角色，请使用有效的平台管理员或组织管理员身份登录。",
@@ -220,6 +224,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, { credentials: "same-origin", ...init })
   if (!response.ok) {
     const body = await response.json().catch(() => null)
+    if (
+      response.status === 403 &&
+      body?.error === "recent_authentication_required" &&
+      init &&
+      !init.signal?.aborted &&
+      !new Headers(init.headers).has("X-Console-Confirmation")
+    ) {
+      const confirmed = await confirmAction(path, init, body)
+      return request<T>(path, confirmed)
+    }
     throw new RequestError(
       response.status,
       messages[body?.error] ?? "请求未完成，请稍后重试。",
@@ -989,6 +1003,7 @@ function Console({ session }: { session: Session }) {
         />
       }
     >
+      <ConfirmationDialog key={location + session.csrf} csrf={session.csrf} />
       {choosingIdentity && (
         <IdentitySwitch
           memberId={actor.memberId}
