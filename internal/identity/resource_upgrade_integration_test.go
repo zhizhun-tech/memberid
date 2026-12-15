@@ -56,25 +56,8 @@ func TestSchema51UpgradePreservesEventReferences(t *testing.T) {
 		t.Fatal("missing source projections", err)
 	}
 	closeUpgradeFixture(t, checkpoint)
-	currentFormat = canonical
-	installation := IDManifestInstallation{Issuer: "https://issuer.example.test", ProtocolKey: make([]byte, 32)}
-	plan, _, err := PlanIDReassignment(ctx, dsn, installation, "create", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	manifest, err := decodeIDManifest(plan, installation.ProtocolKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	mapped := manifest.exportIndex().change("organization", org).To
-	if _, err := UpgradeDatabase(ctx, dsn, cutoverBackup(installation, plan)); err != nil {
-		t.Fatal(err)
-	}
-	store, err := Open(ctx, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer store.Close()
+	store, index := upgradeResourceFixture(t, dsn)
+	mapped := index.change("organization", org).To
 	admin, factor := administratorMember(t, store, mapped, 81)
 	caller := administratorActor(t, store, admin, factor).Principal()
 	service := NewManagementService(store, nil, nil, time.Hour)
@@ -94,6 +77,32 @@ func TestSchema51UpgradePreservesEventReferences(t *testing.T) {
 		AND EXISTS(SELECT FROM authentication_events WHERE event_id='unknown' AND organization_uuid IS NULL AND data->>'causationId'='unknown')`).Scan(&retained); err != nil || !retained {
 		t.Fatal("unresolved audit evidence lost", err)
 	}
+}
+
+// Check historical invariants at schema 52, then exercise today's management
+// APIs on a fully upgraded installation with its reassigned resource IDs.
+func upgradeResourceFixture(t *testing.T, dsn string) (*Store, exportIndex) {
+	t.Helper()
+	ctx := t.Context()
+	currentFormat = canonical
+	installation := IDManifestInstallation{Issuer: "https://issuer.example.test", ProtocolKey: make([]byte, 32)}
+	plan, _, err := PlanIDReassignment(ctx, dsn, installation, "create", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := decodeIDManifest(plan, installation.ProtocolKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UpgradeDatabase(ctx, dsn, cutoverBackup(installation, plan)); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+	return store, manifest.exportIndex()
 }
 
 func TestSchema51UpgradePreservesApplicationWithdrawals(t *testing.T) {
@@ -138,6 +147,33 @@ func TestSchema51UpgradePreservesApplicationWithdrawals(t *testing.T) {
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
 		t.Fatal(err)
 	}
+	checkWithdrawalCheckpoint(t, dsn, client, sp)
+	store, index := upgradeResourceFixture(t, dsn)
+	consumer = index.change("organization", consumer).To
+	other = index.change("organization", other).To
+	client = index.change("application", client).To
+	sp = index.change("application", sp).To
+	service := NewManagementService(store, nil, nil, 0)
+	for i, tc := range []struct{ org, oidc, saml string }{
+		{consumer, "withdrawn", "withdrawn"},
+		{other, "available", "enabled"},
+	} {
+		m, factor := administratorMember(t, store, tc.org, 81+i)
+		principal := administratorActor(t, store, m, factor).Principal()
+		clients, err := service.OIDCApplicationUses(ctx, principal, tc.org, client)
+		if err != nil || len(clients) != 1 || clients[0].Use != tc.oidc {
+			t.Fatal("OIDC use after upgrade", clients, err)
+		}
+		providers, err := service.SAMLApplicationUses(ctx, principal, tc.org, sp)
+		if err != nil || len(providers) != 1 || providers[0].Use != tc.saml {
+			t.Fatal("SAML use after upgrade", providers, err)
+		}
+	}
+}
+
+func checkWithdrawalCheckpoint(t *testing.T, dsn, client, sp string) {
+	t.Helper()
+	ctx := t.Context()
 	store, err := openSource52(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -170,22 +206,6 @@ func TestSchema51UpgradePreservesApplicationWithdrawals(t *testing.T) {
 	}
 	if _, err := store.pool.Exec(ctx, `UPDATE saml_service_providers SET data=data || '{"organizationId":"duplicate"}' WHERE id=$1`, ParseKey[SAMLServiceProvider](sp)); !isCheckViolation(err) {
 		t.Fatal("SAML registration invariant", err)
-	}
-	service := NewManagementService(store, nil, nil, 0)
-	for i, tc := range []struct{ org, oidc, saml string }{
-		{consumer, "withdrawn", "withdrawn"},
-		{other, "available", "enabled"},
-	} {
-		m, factor := administratorMember(t, store, tc.org, 81+i)
-		principal := administratorActor(t, store, m, factor).Principal()
-		clients, err := service.OIDCApplicationUses(ctx, principal, tc.org, client)
-		if err != nil || len(clients) != 1 || clients[0].Use != tc.oidc {
-			t.Fatal("OIDC use after upgrade", clients, err)
-		}
-		providers, err := service.SAMLApplicationUses(ctx, principal, tc.org, sp)
-		if err != nil || len(providers) != 1 || providers[0].Use != tc.saml {
-			t.Fatal("SAML use after upgrade", providers, err)
-		}
 	}
 }
 
