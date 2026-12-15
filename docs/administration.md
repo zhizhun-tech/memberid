@@ -182,6 +182,8 @@ The remote commands include `organization create`, `member create|block|unblock`
 
 The saved session selects the private API origin. The CLI checks HTTP errors, refuses redirects and performs no local fallback. An organization administrator can manage only their own organization. The server checks current assignments on each operation and records the same Member ID in history as the console.
 
+For [sensitive operations](management-api.md#recent-authentication) the administrator must have authenticated less than five minutes ago. If prompted, repeat the login command with `--fresh` and a new session file. Verify the signed-in Member and target before resubmitting the command. The CLI never repeats the write for you.
+
 Use the protected deployment environment for installation configuration and keys, database initialization and upgrades, backup or recovery, protected client registration, initial administrator setup, and local recovery when no administrator can sign in. The existing operator subcommands use deployment authority. The `remote` commands require only the workstation session and network access.
 
 ## First-time setup

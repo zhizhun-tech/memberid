@@ -98,7 +98,7 @@ func (service *ManagementService) ConfigureDingTalkApplication(ctx context.Conte
 	if !dingtalk.ValidCredentials(input.CorpID, input.ClientID, input.ClientSecret) {
 		return DingTalkApplication{}, ErrInvalid
 	}
-	if err := service.store.authorizeManagementRead(ctx, p, providerWriteRequirements(org, "dingtalk", current.ProviderID, false)...); err != nil {
+	if err := authorizeAll(ctx, service.store.pool, p, providerWriteRequirements(org, "dingtalk", current.ProviderID, false)...); err != nil {
 		return DingTalkApplication{}, err
 	}
 	return service.dingTalk.configure(ctx, p, org, current.ProviderID, ProviderInput{TenantID: input.CorpID, ClientID: input.ClientID, ClientSecret: input.ClientSecret, ExpectedRevision: input.ExpectedRevision}, false)

@@ -117,6 +117,14 @@ Both fresh schema 54 installations and the pending `53 → 54` migration registe
 
 The [group upgrade and recovery test](../internal/identity/groups_integration_test.go) upgrades a populated schema 53 installation, adds a pre-existing Member to a new group, restores a schema 54 backup to a separate database, applies the recovery session cleanup and verifies the same group and Member IDs. Use the normal matching-version recovery procedure for an installation.
 
+### Console confirmations in the pending step
+
+The pending step creates an empty `console_action_confirmations` table
+on upgrade and fresh installation. It binds [pending sensitive changes](console.md#recent-authentication-for-sensitive-changes)
+to a console session and records the grant after successful reauthentication.
+Existing sessions receive no additional authentication evidence. Session
+deletion during recovery also clears the corresponding confirmations.
+
 ## Permanent resource IDs (schema 53)
 
 The upgrade replaces the `application_ids` table with `resource_ids` in the maintenance transaction. The inventory reads the application subset through the `application_ids` view. The upgrade copies each existing key and its kind, including deleted providers, legacy binding UUIDs, withdrawn delegations, the unprovisioned root Member reservation and application IDs without a registration. It preserves the application type restriction on consumer withdrawals. A collision or missing application reservation aborts the transaction. Inspect the [extended inventory](administration.md#extended-schema-52-inventory) on the original schema 52 installation before retrying. Never discard a reservation or merge accounts to resolve a collision.

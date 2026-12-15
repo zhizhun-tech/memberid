@@ -40,6 +40,7 @@ func login(ctx context.Context, args []string, out, errOut io.Writer) error {
 	api := f.String("api", "", "private management HTTPS origin")
 	id := f.String("client-id", "", "protected management CLI client ID")
 	file := f.String("session", "", "new session file in a private directory")
+	fresh := f.Bool("fresh", false, "require fresh authentication for sensitive operations")
 	if err := f.Parse(args); err != nil {
 		return err
 	}
@@ -60,7 +61,11 @@ func login(ctx context.Context, args []string, out, errOut io.Writer) error {
 		Endpoint: oauth2.Endpoint{AuthURL: *issuer + "/oauth/authorize", TokenURL: *issuer + "/oauth/token", AuthStyle: oauth2.AuthStyleInParams}}
 	state, verifier := config.RandomSecret(), oauth2.GenerateVerifier()
 	target := oauth2.SetAuthURLParam("resource", *issuer+identity.ManagementResourcePath)
-	authURL := client.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), target)
+	options := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier), target}
+	if *fresh {
+		options = append(options, oauth2.SetAuthURLParam("prompt", "login"))
+	}
+	authURL := client.AuthCodeURL(state, options...)
 	type callback struct {
 		code   string
 		denied bool

@@ -15,13 +15,14 @@ const (
 // Principal identifies a server-authenticated caller, not a role or permission
 // snapshot. Its zero value grants no access. It is never decoded from HTTP input.
 type Principal struct {
-	kind                        principalKind
-	memberID                    MemberID
-	factorID                    FactorID
-	bindingID                   BindingID
-	applicationID               ApplicationIdentityID
-	clientID                    ApplicationID
-	grantID, sessionID, tokenID string
+	kind                                 principalKind
+	memberID                             MemberID
+	factorID                             FactorID
+	bindingID                            BindingID
+	applicationID                        ApplicationIdentityID
+	clientID                             ApplicationID
+	grantID, sessionID, tokenID          string
+	consoleSessionHash, confirmationHash string
 }
 
 // Principal retains the authenticated identity reference. Authorization resolves
@@ -38,6 +39,17 @@ func ManagementPrincipal(memberID, grantID string) Principal {
 	if !p.memberID.Valid() || grantID == "" {
 		return Principal{}
 	}
+	return p
+}
+
+// ConsolePrincipal adds the local session and optional single-use confirmation
+// to the original grant. Neither can replace its current authority.
+func ConsolePrincipal(memberID, grantID, sessionHash, confirmationHash string) Principal {
+	if sessionHash == "" {
+		return Principal{}
+	}
+	p := ManagementPrincipal(memberID, grantID)
+	p.consoleSessionHash, p.confirmationHash = sessionHash, confirmationHash
 	return p
 }
 

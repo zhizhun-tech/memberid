@@ -269,6 +269,12 @@ func Problem(w http.ResponseWriter, status int, code string) {
 func Respond(w http.ResponseWriter, value any, err error) {
 	if err != nil {
 		switch {
+		case errors.Is(err, identity.ErrRecentAuthentication):
+			if console, ok := w.(interface{ RequestAuthentication() }); ok {
+				console.RequestAuthentication()
+			} else {
+				management.ChallengeRecentAuthentication(w)
+			}
 		case errors.Is(err, identity.ErrManagementSession):
 			Problem(w, 401, "sign_in_required")
 		case errors.Is(err, identity.ErrForbidden), errors.Is(err, identity.ErrIneligible):

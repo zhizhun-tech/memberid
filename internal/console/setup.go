@@ -91,6 +91,7 @@ func New(ctx context.Context, store *identity.Store, installation *config.Loaded
 	s.routes.HandleFunc("GET /api/identities", s.identities)
 	s.routes.HandleFunc("POST /api/identity-switch", s.switchIdentity)
 	s.routes.HandleFunc("POST /api/account-link", s.beginAccountLink)
+	s.routes.HandleFunc("POST /api/cancel-confirmation", s.cancelConfirmation)
 	s.routes.HandleFunc("GET /api/session", func(w http.ResponseWriter, r *http.Request) {
 		v := r.Context().Value(sessionKey{}).(session)
 		actor, err := s.management.Actor(r.Context(), v.memberID, v.grantID)

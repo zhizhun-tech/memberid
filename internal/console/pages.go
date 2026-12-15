@@ -25,7 +25,7 @@ func registerPages(routes *http.ServeMux, static fs.FS, footer []config.FooterIt
 	index, err := consoleIndex(static, footer)
 	routes.Handle("GET /assets/", http.FileServer(http.FS(static)))
 	routes.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.RawPath != "" || !pagePath.MatchString(r.URL.Path) {
+		if r.URL.RawPath != "" || (r.URL.Path != "/auth/confirmation" && !pagePath.MatchString(r.URL.Path)) {
 			http.NotFound(w, r)
 			return
 		}

@@ -35,6 +35,20 @@ CREATE TABLE member_group_memberships (
 );
 CREATE INDEX member_group_memberships_by_member ON member_group_memberships (organization_id,member_id,group_id);
 
+CREATE TABLE console_action_confirmations (
+    state_hash text PRIMARY KEY,
+    session_hash text NOT NULL REFERENCES console_sessions(secret_hash) ON DELETE CASCADE,
+    organization_id uuid NOT NULL REFERENCES organizations(id),
+    action_hash bytea NOT NULL CHECK (octet_length(action_hash) = 32),
+    started_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    expires_at timestamptz NOT NULL,
+    grant_id uuid REFERENCES oidc_grants(id) ON DELETE CASCADE,
+    consumed_at timestamptz,
+    CHECK (consumed_at IS NULL OR grant_id IS NOT NULL)
+);
+CREATE INDEX console_confirmations_by_session ON console_action_confirmations(session_hash,expires_at);
+CREATE INDEX console_confirmations_expiry ON console_action_confirmations(expires_at);
+
 ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
 UPDATE memberid_schema SET version = 54;
 ALTER TABLE memberid_schema ADD CONSTRAINT memberid_schema_version_check CHECK (version = 54);
