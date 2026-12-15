@@ -2,6 +2,9 @@ package identity
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -25,7 +28,37 @@ type GroupMember struct {
 
 type GroupDetail struct {
 	MemberGroup
-	Members Page[GroupMember] `json:"members"`
+	Members     Page[GroupMember] `json:"members"`
+	OIDCClients []AdmissionEntry  `json:"oidcClients"`
+	OIDCImpact  string            `json:"oidcImpact,omitempty"`
+}
+
+// Use one bounded confirmation value even for groups referenced by many
+// applications. The list is ordered by permanent ID, including for namesakes.
+func groupApplications(ctx context.Context, tx pgx.Tx, org OrganizationID, group GroupID, lock bool) ([]AdmissionEntry, string, error) {
+	sql := `SELECT c.client_id,c.display_name FROM oidc_admission_groups a JOIN oidc_clients c USING(client_id)
+ WHERE a.organization_id=$1 AND a.group_id=$2 ORDER BY c.client_id`
+	if lock {
+		sql += " FOR UPDATE OF c"
+	}
+	rows, err := tx.Query(ctx, sql, org, group)
+	if err != nil {
+		return nil, "", err
+	}
+	apps, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (AdmissionEntry, error) {
+		var app AdmissionEntry
+		err := row.Scan(ScanKey[OIDCApplication](&app.ID), &app.DisplayName)
+		return app, err
+	})
+	if err != nil || len(apps) == 0 {
+		return apps, "", err
+	}
+	data, err := json.Marshal(apps)
+	if err != nil {
+		return nil, "", err
+	}
+	sum := sha256.Sum256(data)
+	return apps, hex.EncodeToString(sum[:]), nil
 }
 
 const groupColumns = `g.id,g.organization_id,g.display_name,g.description,g.revision,
@@ -107,6 +140,10 @@ func (s *ManagementService) groupPage(ctx context.Context, p Principal, org, id,
 		detail.Members.Items = []GroupMember{}
 		var rows pgx.Rows
 		if candidateQuery == nil {
+			detail.OIDCClients, detail.OIDCImpact, err = groupApplications(ctx, tx, organization, group, false)
+			if err != nil {
+				return err
+			}
 			rows, err = tx.Query(ctx, `SELECT m.id,m.display_name FROM member_group_memberships gm
  JOIN members m ON m.organization_id=gm.organization_id AND m.id=gm.member_id
  WHERE gm.organization_id=$1 AND gm.group_id=$2 AND gm.member_id>COALESCE($3,'00000000-0000-0000-0000-000000000000'::uuid)
@@ -247,6 +284,17 @@ func (s *ManagementService) SetGroupMember(ctx context.Context, p Principal, org
 		if _, err := tx.Exec(ctx, sql, organization, group, member); err != nil {
 			return err
 		}
+		if !include {
+			apps, _, err := groupApplications(ctx, tx, organization, group, true)
+			if err != nil {
+				return err
+			}
+			for _, app := range apps {
+				if err := revokeLostAdmissions(ctx, tx, organization, ParseKey[OIDCApplication](app.ID), false, []string{memberID}, nil); err != nil {
+					return err
+				}
+			}
+		}
 		if _, err := tx.Exec(ctx, `UPDATE member_groups SET revision=revision+1 WHERE organization_id=$1 AND id=$2`, organization, group); err != nil {
 			return err
 		}
@@ -256,13 +304,37 @@ func (s *ManagementService) SetGroupMember(ctx context.Context, p Principal, org
 	return result, err
 }
 
-func (s *ManagementService) DeleteGroup(ctx context.Context, p Principal, org, id string, revision int64, memberCount int) error {
+func (s *ManagementService) DeleteGroup(ctx context.Context, p Principal, org, id string, revision int64, memberCount int, oidcImpact string) error {
 	if memberCount < 0 {
 		return ErrInvalid
 	}
 	return s.changeGroup(ctx, p, org, id, revision, groupResource.require(actionDelete, org, id), func(tx pgx.Tx, organization OrganizationID, group GroupID, current MemberGroup) error {
 		if current.MemberCount != memberCount {
 			return ErrConflict
+		}
+		apps, impact, err := groupApplications(ctx, tx, organization, group, true)
+		if err != nil {
+			return err
+		}
+		if impact != oidcImpact {
+			return ErrConflict
+		}
+		// Drop only this path, leaving the roster available to identify which
+		// Members need checking until the group itself is deleted.
+		if _, err := tx.Exec(ctx, `DELETE FROM oidc_admission_groups WHERE organization_id=$1 AND group_id=$2`, organization, group); err != nil {
+			return err
+		}
+		for _, app := range apps {
+			client := ParseKey[OIDCApplication](app.ID)
+			if _, err := tx.Exec(ctx, "UPDATE oidc_member_admissions SET revision=revision+1 WHERE organization_id=$1 AND client_id=$2", organization, client); err != nil {
+				return err
+			}
+			if err := revokeLostAdmissions(ctx, tx, organization, client, false, nil, []string{id}); err != nil {
+				return err
+			}
+			if err := managementEvent(ctx, tx, p, org, "", "oidc.application.admission.groupRemoved", map[string]any{"clientId": app.ID, "displayName": app.DisplayName, "groupId": id}, nil); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM member_groups WHERE organization_id=$1 AND id=$2`, organization, group); err != nil {
 			return err

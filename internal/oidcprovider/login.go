@@ -137,6 +137,15 @@ func (service *Service) members(r *http.Request, request *authorizationRequest, 
 			if policy != nil && !policy.Allows(request.Verification.Factor.Type, request.Verification.Factor.ProviderID) {
 				continue
 			}
+			if request.SAML == nil && client.activation != nil {
+				err := identity.CheckOIDCAdmission(r.Context(), service.store.Database(), member.OrganizationID, request.ClientID, member.ID, request.AdmissionRevision)
+				if errors.Is(err, identity.ErrIneligible) {
+					continue
+				}
+				if err != nil {
+					return nil, err
+				}
+			}
 			if organizationID == "" && len(request.APIAccess) > 0 {
 				allowed := true
 				for id := range request.APIAccess {

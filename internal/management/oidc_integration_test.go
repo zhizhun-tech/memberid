@@ -3,6 +3,8 @@
 package management
 
 import (
+	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
@@ -39,6 +41,23 @@ func TestOrdinaryOIDCAudienceAndEnrollment(t *testing.T) {
 	}
 	f.call(t, "PUT", path(owner.ID)+"/audience", `{"expectedRevision":1,"audience":"ownerOnly"}`, 409, nil)
 	f.call(t, "PUT", path(customer.ID)+"/enablement", `{"enabled":true}`, 200, nil)
+	admission := path(customer.ID) + "/member-admission"
+	var original identity.OIDCAdmission
+	f.call(t, "GET", admission, "", 200, &original)
+	if original.Mode != "all" || original.ActivationID == "" {
+		t.Fatal(original)
+	}
+	member, err := f.store.CreateMember(ctx, operator, customer.ID, "Customer Member")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"mode":"selected","revision":1,"activationId":%q,"memberIds":[],"groupIds":[]}`, original.ActivationID)
+	f.call(t, "PUT", admission, body, 200, nil)
+	var ownerPolicy identity.OIDCAdmission
+	f.call(t, "GET", path(owner.ID)+"/member-admission", "", 200, &ownerPolicy)
+	if ownerPolicy.Mode != "all" {
+		t.Fatal("consumer changed owner admission")
+	}
 	defaultPath := "/v1/organizations/" + customer.ID + "/oidc-sign-in-policy"
 	appPath := path(customer.ID) + "/sign-in-policy"
 	var defaults struct {
@@ -64,7 +83,18 @@ func TestOrdinaryOIDCAudienceAndEnrollment(t *testing.T) {
 		t.Fatal("override was not applied", effective)
 	}
 	f.call(t, "PUT", path(customer.ID)+"/enablement", `{"enabled":false}`, 200, nil)
+	f.call(t, "GET", admission, "", 404, nil)
 	f.call(t, "GET", appPath, "", 404, nil)
 	f.call(t, "PUT", appPath, `{"policy":"allow"}`, 404, nil)
+	f.call(t, "PUT", path(customer.ID)+"/enablement", `{"enabled":true}`, 200, nil)
+	f.call(t, "PUT", admission, body, 409, nil)
+	var fresh identity.OIDCAdmission
+	f.call(t, "GET", admission, "", 200, &fresh)
+	if fresh.Mode != "all" || fresh.Revision != 1 || fresh.ActivationID == original.ActivationID {
+		t.Fatal("re-enrollment inherited policy", fresh)
+	}
+	if err := identity.CheckOIDCAdmission(ctx, f.store.Database(), customer.ID, app.ClientID, member.ID, 0); !errors.Is(err, identity.ErrIneligible) {
+		t.Fatal("re-enrollment lost the invalidation of a pending authorization", err)
+	}
 	f.call(t, "PUT", path(owner.ID)+"/status", `{"expectedRevision":2,"enabled":false}`, 200, nil)
 }

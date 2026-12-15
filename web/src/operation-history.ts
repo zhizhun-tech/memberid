@@ -42,6 +42,7 @@ function historyTarget({ action, memberId, links }: ManagementEvent) {
       used:
         action === "oidc.application.enablement.update" ||
         action === "oidc.application.signInPolicy.update" ||
+        action.startsWith("oidc.application.admission.") ||
         action === "oidc.application.authentication.update",
     })
   }
@@ -138,7 +139,8 @@ export function describeEvent(event: ManagementEvent) {
       label = changes.memberDirectoryRead
         ? "授予应用成员目录只读权限"
         : "撤销应用成员目录只读权限"
-      if (typeof changes.clientId === "string") differences.push(changes.clientId)
+      if (typeof changes.clientId === "string")
+        differences.push(changes.clientId)
       break
     case "member.directoryProvision":
       label = "从钉钉通讯录创建成员"
@@ -240,6 +242,30 @@ export function describeEvent(event: ManagementEvent) {
     case "oidc.application.authentication.update":
       label = "修改应用登录方式"
       break
+    case "oidc.application.admission.groupRemoved":
+      label = "移除已删除的准入成员组"
+      differences.push(`成员组 ID ${changes.groupId}`)
+      break
+    case "oidc.application.admission.update":
+      label = "修改应用登录成员范围"
+      field("mode", label, (value) =>
+        value === "all"
+          ? "所有符合条件的成员"
+          : value === "selected"
+            ? "所选成员"
+            : undefined
+      )
+      for (const key of ["memberIds", "groupIds"]) {
+        const oldIds = previous[key],
+          newIds = changes[key]
+        if (!Array.isArray(oldIds) || !Array.isArray(newIds)) continue
+        const kind = key === "memberIds" ? "成员" : "成员组"
+        for (const id of oldIds)
+          if (!newIds.includes(id)) differences.push(`移除${kind} ${id}`)
+        for (const id of newIds)
+          if (!oldIds.includes(id)) differences.push(`添加${kind} ${id}`)
+      }
+      break
     case "oidc.application.signInPolicy.update":
       label = "修改本组织应用登录策略"
       field("policy", label, (value) =>
@@ -327,7 +353,9 @@ export function describeEvent(event: ManagementEvent) {
       const newMode = renewalMode(changes)
       if (oldMode !== newMode) {
         operations.push("令牌续期")
-        differences.push(`${renewalLabels[oldMode]} → ${renewalLabels[newMode]}`)
+        differences.push(
+          `${renewalLabels[oldMode]} → ${renewalLabels[newMode]}`
+        )
       }
       const minutes = (value: unknown) =>
         typeof value === "number" ? `${value} 分钟` : "默认"

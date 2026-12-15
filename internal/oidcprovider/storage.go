@@ -98,6 +98,12 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 		request.Delegation = &d
 	}
 	request.ProviderOrganizationID = registered.registration.OrganizationID
+	if registered.localPolicy {
+		if err := s.service.store.Database().QueryRow(ctx, "SELECT admission_revision FROM oidc_clients WHERE client_id=$1",
+			identity.ParseKey[identity.OIDCApplication](input.ClientID)).Scan(&request.AdmissionRevision); err != nil {
+			return nil, oidc.ErrServerError()
+		}
+	}
 	if registered.localPolicy && request.ProviderOrganizationID != "" {
 		request.EnablementID, err = registered.organizationActivation(ctx, s.service.store.Database(), request.ProviderOrganizationID)
 		if errors.Is(err, identity.ErrIneligible) {
@@ -182,7 +188,7 @@ func (s *storage) SaveAuthCode(ctx context.Context, id, code string) error {
 		if !request.Complete {
 			return oidc.ErrInvalidGrant()
 		}
-		registered, err := s.clientAt(ctx, tx, request.ClientID)
+		registered, err := s.registeredClient(identity.LockOIDCClient(ctx, tx, request.ClientID))
 		if err != nil {
 			return err
 		}
@@ -292,6 +298,9 @@ func (s *storage) eligible(ctx context.Context, database databaseReader, g *gran
 		return grantEligibilityError(err)
 	}
 	if registered.localPolicy {
+		if err := identity.CheckOIDCAdmission(ctx, database, g.OrganizationID, g.ClientID, g.MemberID, g.AdmissionRevision); err != nil {
+			return grantEligibilityError(err)
+		}
 		policy, err := identity.ApplicationAuthentication(ctx, database, false, g.OrganizationID, g.ClientID)
 		if err != nil {
 			return grantEligibilityError(err)

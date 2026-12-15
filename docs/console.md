@@ -101,9 +101,9 @@ Organization details show an editable name with an explicit Save action and rese
 
 Open **身份管理 → 成员组**. Platform administrators can choose any organization including the system organization. Organization administrators work in their own ordinary organization. Search by group display name or ID. The group list, roster and Member picker show IDs alongside names to distinguish namesakes.
 
-Create an empty group or select a name to edit its details, add Members or remove them individually. The picker searches only Members of the selected organization who are outside this group. A Member can appear in several groups and keeps those memberships when changing sign-in methods. Membership grants no administrative access and does not change sign-in eligibility.
+Create an empty group or select a name to edit its details, add Members or remove them individually. The picker searches only Members of the selected organization who are outside this group. A Member can appear in several groups and keeps those memberships when changing sign-in methods. If your organization selects a group for an OIDC application, its Members can qualify through that group. Membership grants no administrative access.
 
-Review the name, ID, membership count and affected applications before deleting. No applications refer to groups in this version. Cancel leaves the group intact. Confirmation removes only this group and its memberships. If the group changed, refresh and review the impact again. See the [management contract](management-api.md#member-groups) for concurrency and audit details.
+Review the name, ID, membership count and affected applications before deleting. Cancel leaves the group intact. Confirmation removes the group, its memberships and its references in OIDC admission lists. Direct selections and other groups remain. An empty restricted list denies everyone. If the group or affected applications changed, refresh and review the impact again. See the [management contract](management-api.md#member-groups) for concurrency and audit details.
 
 ## Self-service login usernames
 
@@ -167,6 +167,8 @@ status before confirming. Opening a link or changing organizations does not
 enroll an organization. Choosing **所有组织** leaves the preview.
 
 Under **本组织使用**, **已接入外部应用的默认登录策略** controls enrolled external apps that inherit their organization's setting. New and upgraded organizations start with **允许使用**. Open an enrolled app and select **使用组织默认**, **允许使用** or **阻止使用**, then select **保存策略**. The directory and detail show the effective result and its source. A local block keeps the enrollment and its share link. Withdrawal removes the enrollment and its override. Owned apps allow local use by default and support a local block independently of their audience. The protected console uses its own access rules.
+
+Open **本组织使用** → **查看** → **登录成员范围** on an owned or enrolled Member OIDC application. Choose **所有符合条件的成员** or **所选成员或成员组**. In the second mode search for Members or groups by name or ID, select entries and choose **保存范围**. An empty selection blocks everyone. Search for a Member and choose **查看准入途径** to inspect direct selection and every qualifying group in the saved rule. The organization, authentication source and Member checks still apply. Withdrawal clears this list. Re-enrollment starts with all eligible Members, so use the organization block while configuring a restricted rollout.
 
 Withdrawing a consumer (`{"enabled":false}`) prevents further authorization and revokes its grants, including refresh and online UserInfo access. Other consumers remain eligible. A new enablement requires fresh authorization. Unpublishing removes all external enablements and revokes their grants. Global application disablement revokes every grant. Offline JWT validation can continue until token expiry, and relying parties control their own sessions.
 
