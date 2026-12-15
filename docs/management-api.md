@@ -427,7 +427,7 @@ An eligibility request contains:
 }
 ```
 
-Replace identifier placeholders with actual returned IDs. `authenticationFactorType` is `phone` or `dingtalk`. A current active factor and binding, enabled organization, and unblocked Member produce `{"eligible": true, "bindingId": "..."}`. A missing relationship, wrong organization or factor type, revoked binding, disabled factor or organization, or blocked Member produces `{"eligible": false}`. Malformed identifiers or unsupported factor types return 400. The lookup evaluates these facts in one database query.
+Replace identifier placeholders with actual returned IDs. `authenticationFactorType` is `phone` or `dingtalk`. An active factor and binding, enabled organization, unblocked Member, eligible method and [current authority evidence](member-lifecycle.md#time-and-detection) where required produce `{"eligible": true, "bindingId": "..."}`. A missing relationship, wrong organization or factor type, revoked binding, disabled factor or organization, unavailable method, expired authority evidence or blocked Member produces `{"eligible": false}`. Malformed identifiers or unsupported factor types return 400. The lookup evaluates these facts in one database query.
 
 Eligibility is not proof of a new authentication event and grants no business permissions. A resource server must separately validate the OIDC access token's signature, issuer, audience, lifetime, and claims, then apply its own authorization policy. The query supplies current identity facts; it cannot retract already issued JWTs from offline verifiers before their short expiry.
 
