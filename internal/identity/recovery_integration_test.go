@@ -79,6 +79,11 @@ func closeUpgradeFixture(t *testing.T, source *pgx.Conn) {
 // are unavailable. Never retry the upgrade or terminate another connection.
 func waitForFixtureDisconnect(t *testing.T, database string, pid *uint32) {
 	t.Helper()
+	waitForFixtureClients(t, database, pid, 0)
+}
+
+func waitForFixtureClients(t *testing.T, database string, pid *uint32, want int) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	observer, err := pgx.Connect(ctx, os.Getenv("MEMBERID_TEST_DATABASE_URL"))
@@ -87,12 +92,12 @@ func waitForFixtureDisconnect(t *testing.T, database string, pid *uint32) {
 	}
 	defer observer.Close(context.Background())
 	for {
-		var present bool
-		if err := observer.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=$1
-		AND ($2::int IS NULL OR pid=$2) AND (backend_type='client backend' OR backend_type IS NULL))`, database, pid).Scan(&present); err != nil {
-			t.Fatal("waiting for upgrade fixture to disconnect", err)
+		var clients int
+		if err := observer.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity WHERE datname=$1
+		AND ($2::int IS NULL OR pid=$2) AND (backend_type='client backend' OR backend_type IS NULL)`, database, pid).Scan(&clients); err != nil {
+			t.Fatalf("waiting for %d upgrade fixture clients: %v", want, err)
 		}
-		if !present {
+		if clients == want {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
