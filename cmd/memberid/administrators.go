@@ -12,11 +12,12 @@ import (
 )
 
 func manageAdministrator(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	if len(args) == 0 || (args[0] != "grant" && args[0] != "revoke") {
-		return errors.New("usage: memberid administrator <grant|revoke> --organization ID --member ID")
+	if len(args) == 0 || (args[0] != "grant" && args[0] != "revoke" && args[0] != "status") {
+		return errors.New("usage: memberid administrator <grant|revoke> --organization ID --member ID | status [--organization ID]")
 	}
 	f := flag.NewFlagSet("administrator", flag.ContinueOnError)
 	f.SetOutput(stderr)
+	confirmation := f.String("confirm-impact", "", "digest from a reviewed access impact")
 	org := f.String("organization", "", "organization identifier")
 	member := f.String("member", "", "existing verified and bound Member identifier")
 	if err := f.Parse(args[1:]); err != nil {
@@ -30,7 +31,20 @@ func manageAdministrator(ctx context.Context, args []string, stdout, stderr io.W
 		return err
 	}
 	defer store.Close()
-	if err = store.SetAdministrator(ctx, identity.OperatorPrincipal(), *org, *member, args[0] == "grant"); err != nil {
+	if args[0] == "status" {
+		if *member != "" || *confirmation != "" {
+			return errors.New("status accepts only --organization")
+		}
+		if *org == "" {
+			*org = store.SystemOrganizationID()
+		}
+		status, err := store.AdministratorStatus(ctx, identity.OperatorPrincipal(), *org)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(stdout).Encode(map[string]any{"organizationId": *org, "administratorStatus": status})
+	}
+	if err = store.SetAdministrator(ctx, identity.OperatorPrincipal().WithImpactConfirmation(*confirmation), *org, *member, args[0] == "grant"); err != nil {
 		return err
 	}
 	return json.NewEncoder(stdout).Encode(map[string]any{"organizationId": *org, "memberId": *member, "administrator": args[0] == "grant"})

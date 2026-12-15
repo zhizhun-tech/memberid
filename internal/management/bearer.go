@@ -12,8 +12,10 @@ type principalKey struct{}
 
 func RequestPrincipal(r *http.Request) identity.Principal {
 	p, _ := r.Context().Value(principalKey{}).(identity.Principal)
-	return p
+	return p.WithImpactConfirmation(r.Header.Get(ImpactHeader))
 }
+
+const ImpactHeader = "MemberID-Confirm-Impact"
 
 // Authenticate identifies the caller before dispatching any private route.
 func Authenticate(next http.Handler, verify func(context.Context, string) (identity.Principal, error)) http.Handler {

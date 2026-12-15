@@ -105,7 +105,23 @@ func ChallengeRecentAuthentication(w http.ResponseWriter) {
 	problem(w, http.StatusUnauthorized, "insufficient_user_authentication")
 }
 
+// WriteImpact handles both management transports without exposing the
+// confirmation digest in logs or generic error strings.
+func WriteImpact(w http.ResponseWriter, err error) bool {
+	var impact *identity.AdministratorImpact
+	if !errors.As(err, &impact) {
+		return false
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusConflict)
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": "administrator_impact_required", "impact": impact})
+	return true
+}
+
 func respond(w http.ResponseWriter, status int, value any, err error) {
+	if WriteImpact(w, err) {
+		return
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, identity.ErrRecentAuthentication):
@@ -127,8 +143,6 @@ func respond(w http.ResponseWriter, status int, value any, err error) {
 			problem(w, http.StatusForbidden, "ineligible")
 		case errors.Is(err, identity.ErrForbidden):
 			problem(w, http.StatusForbidden, "forbidden")
-		case errors.Is(err, identity.ErrLastAdministrator):
-			problem(w, http.StatusConflict, "last_administrator")
 		default:
 			problem(w, http.StatusInternalServerError, "internal_error")
 		}

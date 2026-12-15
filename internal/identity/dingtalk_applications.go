@@ -260,7 +260,7 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 	}
 	var result DingTalkApplication
 	err = pgx.BeginFunc(ctx, applications.store.pool, func(tx pgx.Tx) error {
-		before, err := lockProviderManagement(ctx, tx, principal, organization, exists && current.Enabled && !candidate.Enabled, providerWriteRequirements(organizationID, "dingtalk", current.ProviderID, input.Enabled != nil)...)
+		err := lockProviderManagement(ctx, tx, &principal, organization, current.Provider(), exists && current.Enabled && !candidate.Enabled, providerWriteRequirements(organizationID, "dingtalk", current.ProviderID, input.Enabled != nil)...)
 		if err != nil {
 			return err
 		}
@@ -300,7 +300,7 @@ func (applications *DingTalkApplications) configure(ctx context.Context, princip
 		if err != nil {
 			return err
 		}
-		return finishProviderManagement(ctx, tx, principal, result.OrganizationID, current.Provider(), result.Provider(), exists && secretChanged, before)
+		return finishProviderManagement(ctx, tx, principal, result.OrganizationID, current.Provider(), result.Provider(), exists && secretChanged)
 	})
 	return result, err
 }

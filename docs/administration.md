@@ -252,7 +252,27 @@ For an ordinary organization, use its ID with the same command. Creating a Membe
 
 ## Availability and audit
 
-Manual administrator removal, Member blocking, and binding revocation cannot remove an organization's last currently available administrator. Concurrent manual mutations share a database transaction lock, including immutable Member updates. External departures and confirmed provider revocations remain authoritative even if no administrator remains. Disabling an ordinary organization remains an explicit installation or platform operation.
+Keep at least two platform administrators. Give at least one an independently usable local password and verify it periodically. These are recommendations. An installation can operate without a bootstrap account and can have zero available administrators. An external departure or confirmed provider revocation takes effect immediately, even for the last administrator. Other eligible Members can continue to sign in. MemberID neither elects a replacement nor disables the organization.
+
+An administrator cannot directly revoke their own assignment, even with a backup administrator. Someone else with authority over the assignment must revoke it. Before confirming a [high-risk operation](management-api.md#administrator-access-review), check the affected Members, your own access, remaining administrators and the recovery route. The CLI prints the impact and exits without writing. To approve that exact impact, repeat the command with `--confirm-impact DIGEST`. For remote commands place the option before the operation, as in `memberid remote --session SESSION_FILE --confirm-impact DIGEST administrator revoke --organization ORGANIZATION_ID --member MEMBER_ID`. For local commands place it after `administrator revoke` or `member block`. Review any changed impact again.
+
+### Recover management access
+
+The protected installation CLI requires database access and works without a management session. Run `memberid administrator status` to inspect the system organization or add `--organization ORGANIZATION_ID` for an ordinary organization. Monitor `administratorStatus.available` for zero. The count uses distinct assigned Members with an eligible binding. Multiple methods count once and application identities never count. The check uses stored eligibility and cannot verify live upstream availability or possession of a password.
+
+* For an ordinary organization with no available administrator, a platform administrator can appoint an eligible Member in that organization. If the organization was intentionally disabled, review its status separately.
+* When platform access is lost, verify an eligible system Member and explicitly grant the role. Alternatively, provision a replacement in the protected installation environment. Use the system ID returned by `administrator status` and the new Member ID returned by `member create`. Securely deliver the generated password printed once by `set-password`.
+
+```sh
+memberid member create --organization SYSTEM_ORGANIZATION_ID --name "Recovery administrator"
+memberid member set-password --organization SYSTEM_ORGANIZATION_ID --member MEMBER_ID --username recovery
+memberid administrator grant --organization SYSTEM_ORGANIZATION_ID --member MEMBER_ID
+memberid administrator status
+```
+
+Verify sign-in and the assignment in management history. This works with or without `system/root`. A password reset cannot restore a removed assignment or clear a block. If protected deployment access is also lost, use the deployment owner's infrastructure recovery procedure.
+
+### Audit records
 
 Successful administrator changes, admission preparation, and selected organization/Member updates or binding revocations write atomic management events. Trusted CLI entry points use `installation-operator`; private API mutations use the acting Member ID or application identity ID. Operations accepted before the shared-credential cutover retain `installation-manager`. Management mutation services require an explicit server-created principal. An empty principal is denied, and HTTP input cannot select an installation identity. Rejected operations do not leave success events. Records contain target IDs, action, changed fields, and time; admission union IDs, tokens, codes, and provider secrets are excluded.
 

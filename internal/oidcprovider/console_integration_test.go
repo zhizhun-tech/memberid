@@ -270,7 +270,7 @@ func consoleJSON(t *testing.T, f *fixture, server *httptest.Server, method, path
 	return consoleAction(t, f, server, method, path, csrf, body, "", want)
 }
 
-func consoleAction(t *testing.T, f *fixture, server *httptest.Server, method, path, csrf, body, confirmation string, want int) map[string]any {
+func consoleAction(t *testing.T, f *fixture, server *httptest.Server, method, path, csrf, body, confirmation string, want int, impact ...string) map[string]any {
 	t.Helper()
 	r, e := http.NewRequest(method, server.URL+path, strings.NewReader(body))
 	if e != nil {
@@ -279,6 +279,9 @@ func consoleAction(t *testing.T, f *fixture, server *httptest.Server, method, pa
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Origin", server.URL)
 	r.Header.Set("X-CSRF-Token", csrf)
+	if len(impact) > 0 {
+		r.Header.Set("MemberID-Confirm-Impact", impact[0])
+	}
 	if confirmation != "" {
 		r.Header.Set("X-Console-Confirmation", confirmation)
 	}
@@ -344,7 +347,7 @@ func TestConsoleOIDCOrganizationScopeAndRevocation(t *testing.T) {
 	consoleJSON(t, f, server, "POST", base+"/members", csrf, `{"displayName":"New member","isAdmin":true}`, 400)
 	created := consoleJSON(t, f, server, "POST", base+"/members", csrf, `{"displayName":"New member"}`, 200)
 	consoleJSON(t, f, server, "PUT", base+"/members/"+created["id"].(string)+"/administrator", csrf, `{"enabled":true}`, 403)
-	consoleJSON(t, f, server, "PUT", base+"/members/"+f.member.ID+"/administrator", csrf, `{"enabled":false}`, 409)
+	consoleJSON(t, f, server, "PUT", base+"/members/"+f.member.ID+"/administrator", csrf, `{"enabled":false}`, 403)
 	// Organization administrators can delegate only to an eligible local Member.
 	factor, err := f.store.EnsureFactor(t.Context(), "phone", "", "+8619900000002")
 	if err != nil {
@@ -354,6 +357,7 @@ func TestConsoleOIDCOrganizationScopeAndRevocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	consoleJSON(t, f, server, "PUT", base+"/members/"+created["id"].(string)+"/administrator", csrf, `{"enabled":true}`, 200)
+	consoleJSON(t, f, server, "PUT", base+"/members/"+f.member.ID+"/administrator", csrf, `{"enabled":false}`, 403)
 	consoleJSON(t, f, server, "PUT", base+"/members/"+created["id"].(string)+"/administrator", csrf, `{"enabled":false}`, 200)
 	// External loss of eligibility invalidates an already authenticated console.
 	if _, e := f.store.SetExternalDeparture(t.Context(), f.member.OrganizationID, f.member.ID, true); e != nil {

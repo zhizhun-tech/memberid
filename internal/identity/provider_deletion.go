@@ -8,14 +8,13 @@ import (
 )
 
 type ProviderDeletionImpact struct {
-	OrganizationID         string `json:"organizationId"`
-	OrganizationName       string `json:"organizationName"`
-	ProviderID             string `json:"providerId"`
-	DisplayName            string `json:"displayName"`
-	Revision               int64  `json:"revision"`
-	AffectedMembers        int    `json:"affectedMembers"`
-	LosingLastSignIn       int    `json:"losingLastSignIn"`
-	LosesLastAdministrator bool   `json:"losesLastAdministrator"`
+	OrganizationID   string `json:"organizationId"`
+	OrganizationName string `json:"organizationName"`
+	ProviderID       string `json:"providerId"`
+	DisplayName      string `json:"displayName"`
+	Revision         int64  `json:"revision"`
+	AdministratorImpact
+	LosingLastSignIn int `json:"losingLastSignIn"`
 }
 
 func providerDeletionTable(org, kind, id string) (string, error) {
@@ -34,19 +33,24 @@ func providerDeletionTable(org, kind, id string) (string, error) {
 
 // Bound members can already be blocked or the source can already be disabled.
 // Count only a currently usable, last method as a loss of sign-in.
-func providerDeletionImpact(ctx context.Context, db queryer, table, org, kind, id string) (ProviderDeletionImpact, error) {
+func providerImpact(ctx context.Context, db queryer, p Principal, action, table, org, kind, id string) (ProviderDeletionImpact, error) {
 	impact := ProviderDeletionImpact{OrganizationID: org, ProviderID: id}
+	var evidence string
 	err := db.QueryRow(ctx, `WITH affected AS (
 		SELECT DISTINCT b.member_id FROM member_auth_factor_bindings b JOIN authentication_factors f ON f.id=b.authentication_factor_id
 		WHERE b.organization_id=$1 AND f.type=$2 AND f.provider_id=$3 AND b.status='active'
 	), usable AS (
-		SELECT b.member_id, bool_and(f.type=$2 AND f.provider_id=$3) AS only_source`+eligibleBindings+`
+		SELECT b.member_id, bool_and(f.type=$2 AND f.provider_id IS NOT DISTINCT FROM $3) AS only_source`+eligibleBindings+`
 		AND b.organization_id=$1 AND b.member_id IN (SELECT member_id FROM affected) GROUP BY b.member_id
 	) SELECT o.display_name,a.display_name,a.revision,(SELECT count(*) FROM affected),(SELECT count(*) FROM usable WHERE only_source),
-	  (SELECT coalesce(bool_and(f.type=$2 AND f.provider_id=$3),false)`+availableAdministratorBindings+`)
+	  (SELECT coalesce(string_agg(affected.member_id::text || coalesce(only_source::text,'-'),',' ORDER BY affected.member_id),'') FROM affected LEFT JOIN usable USING(member_id))
 	  FROM `+table+` a JOIN organizations o ON o.id=a.organization_id WHERE o.id=$1 AND a.provider_id=$3`, ParseKey[Organization](org), kind, id).
-		Scan(&impact.OrganizationName, &impact.DisplayName, &impact.Revision, &impact.AffectedMembers, &impact.LosingLastSignIn, &impact.LosesLastAdministrator)
-	return impact, storageError(err)
+		Scan(&impact.OrganizationName, &impact.DisplayName, &impact.Revision, &impact.AffectedMembers, &impact.LosingLastSignIn, &evidence)
+	if err != nil {
+		return impact, storageError(err)
+	}
+	impact.AdministratorImpact, err = p.accessImpact(ctx, db, org, accessLoss{Action: action, Provider: id, Revision: impact.Revision, Affected: impact.AffectedMembers, Evidence: evidence})
+	return impact, err
 }
 
 func (service *ManagementService) PreviewProviderDeletion(ctx context.Context, principal Principal, org, kind, id string) (ProviderDeletionImpact, error) {
@@ -57,7 +61,7 @@ func (service *ManagementService) PreviewProviderDeletion(ctx context.Context, p
 	if err := service.store.authorizeManagementRead(ctx, principal, providerResource.require(actionDelete, org, kind, id)); err != nil {
 		return ProviderDeletionImpact{}, err
 	}
-	return providerDeletionImpact(ctx, service.store.pool, table, org, kind, id)
+	return providerImpact(ctx, service.store.pool, principal, "provider.delete", table, org, kind, id)
 }
 
 func (service *ManagementService) DeleteProvider(ctx context.Context, principal Principal, org, kind, id string, expectedRevision int64, affected, losing int) error {
@@ -82,7 +86,7 @@ func (service *ManagementService) DeleteProvider(ctx context.Context, principal 
 		if err := tx.QueryRow(ctx, "SELECT status FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](org)).Scan(&status); err != nil {
 			return storageError(err)
 		}
-		impact, err := providerDeletionImpact(ctx, tx, table, org, kind, id)
+		impact, err := providerImpact(ctx, tx, principal, "provider.delete", table, org, kind, id)
 		if errors.Is(err, ErrNotFound) {
 			// Only repeat a confirmed deletion of this exact source in this organization.
 			var deleted bool
@@ -104,8 +108,7 @@ func (service *ManagementService) DeleteProvider(ctx context.Context, principal 
 		if expectedRevision != impact.Revision || affected != impact.AffectedMembers || losing != impact.LosingLastSignIn {
 			return ErrConflict
 		}
-		before, err := availableAdministrators(ctx, tx, org)
-		if err != nil {
+		if err := principal.confirmImpact(impact.AdministratorImpact, true); err != nil {
 			return err
 		}
 		// Code exchange takes a shared organization lock. Revoke sessions before
@@ -134,9 +137,6 @@ func (service *ManagementService) DeleteProvider(ctx context.Context, principal 
 			}
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE organization_id=$1 AND provider_id=$2", keyOf[Organization](org), id); err != nil {
-			return err
-		}
-		if err := preserveAdministrators(ctx, tx, org, before); err != nil {
 			return err
 		}
 		return managementEvent(ctx, tx, principal, org, "", "provider.delete", map[string]any{"type": kind, "providerId": id, "displayName": impact.DisplayName, "affectedMembers": affected, "losingLastSignIn": losing}, nil)

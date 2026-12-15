@@ -41,6 +41,7 @@ func (s *Service) serveMutation(w http.ResponseWriter, r *http.Request, v sessio
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	mac := hmac.New(sha256.New, []byte(v.secret))
 	mac.Write([]byte(r.Method + "\x00" + r.URL.RequestURI() + "\x00"))
+	mac.Write([]byte(r.Header.Get(management.ImpactHeader) + "\x00"))
 	mac.Write(body)
 	digest := mac.Sum(nil)
 

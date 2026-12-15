@@ -1,4 +1,10 @@
 import { useState, type FormEvent } from "react"
+import {
+  ImpactRequired,
+  describeImpact,
+  impactHeader,
+  type AdministratorImpact,
+} from "@/administrator-impact"
 import { Plus } from "lucide-react"
 import { DingTalkDirectoryCheck } from "./DingTalkDirectoryCheck"
 import { Alert, AlertDescription } from "@/components/ui/alert"
@@ -261,15 +267,13 @@ export function Providers({
   )
 }
 
-type DeletionImpact = {
+type DeletionImpact = AdministratorImpact & {
   organizationName: string
   organizationId: string
   displayName: string
   providerId: string
   revision: number
-  affectedMembers: number
   losingLastSignIn: number
-  losesLastAdministrator: boolean
 }
 
 function DeleteProvider({
@@ -304,7 +308,11 @@ function DeleteProvider({
       }
       await request(path, {
         method: "DELETE",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        headers: {
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrf,
+          ...impactHeader(impact),
+        },
         body: JSON.stringify({
           expectedRevision: impact.revision,
           affectedMembers: impact.affectedMembers,
@@ -329,15 +337,10 @@ function DeleteProvider({
             从「{impact.organizationName}」永久删除「{impact.displayName}」？
           </p>
           <p>
-            将解除 {impact.affectedMembers} 名成员的绑定，其中{" "}
-            {impact.losingLastSignIn} 名将失去最后一种可用登录方式。
+            {describeImpact(impact)}其中 {impact.losingLastSignIn}{" "}
+            名将失去最后一种可用登录方式。
           </p>
           <p>此身份源保存的凭据将被清除，通过它登录的会话和授权将被撤销。</p>
-          {impact.losesLastAdministrator && (
-            <p>
-              删除后将没有可登录的管理员。请先为一名现有管理员绑定其他可用登录方式，或任命一名可通过其他方式登录的管理员。
-            </p>
-          )}
         </div>
       )}
       <div className="flex gap-2">
@@ -352,7 +355,7 @@ function DeleteProvider({
         )}
         <Button
           variant={impact ? "destructive" : "outline"}
-          disabled={pending || impact?.losesLastAdministrator}
+          disabled={pending}
           onClick={handleDelete}
         >
           {impact ? "确认永久删除" : "删除身份源"}
@@ -387,6 +390,7 @@ function ProviderDialog({
   const [kind, setKind] = useState<Kind>(
     item?.type ?? (system ? "dingtalk" : "feishu")
   )
+  const [impact, setImpact] = useState<AdministratorImpact>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState("")
   const availableTypes = system
@@ -403,7 +407,11 @@ function ProviderDialog({
         `${base}/providers/${kind}${item ? `/${encodeURIComponent(item.id)}` : ""}`,
         {
           method: item ? "PUT" : "POST",
-          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRF-Token": csrf,
+            ...impactHeader(impact),
+          },
           body: JSON.stringify({
             displayName: String(fields.get("displayName")).trim(),
             tenantId: item?.tenantId ?? String(fields.get("tenantId")).trim(),
@@ -417,6 +425,8 @@ function ProviderDialog({
       )
       onComplete()
     } catch (e) {
+      setImpact(e instanceof ImpactRequired ? e.impact : undefined)
+      if (e instanceof ImpactRequired && !impact) return
       setError((e as Error).message)
     } finally {
       setPending(false)
@@ -433,7 +443,11 @@ function ProviderDialog({
         <DialogHeader>
           <DialogTitle>{item ? "编辑身份源" : "添加身份源"}</DialogTitle>
         </DialogHeader>
-        <form onSubmit={submit} className="flex min-h-0 flex-col">
+        <form
+          onSubmit={submit}
+          onChange={() => setImpact(undefined)}
+          className="flex min-h-0 flex-col"
+        >
           <div className="min-h-0 overflow-y-auto px-1 py-1">
             <FieldGroup className="gap-3">
               <Field>
@@ -548,6 +562,11 @@ function ProviderDialog({
               )}
             </div>
           </div>
+          {impact && (
+            <p role="alert" className="text-sm text-destructive">
+              {describeImpact(impact)}
+            </p>
+          )}
           <DialogFooter className="shrink-0">
             <Button
               variant="outline"
@@ -558,7 +577,7 @@ function ProviderDialog({
               取消
             </Button>
             <Button type="submit" disabled={pending}>
-              {pending ? "正在保存…" : "保存"}
+              {pending ? "正在保存…" : impact ? "确认并停用" : "保存"}
             </Button>
           </DialogFooter>
         </form>

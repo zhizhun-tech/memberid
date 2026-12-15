@@ -267,6 +267,9 @@ func Problem(w http.ResponseWriter, status int, code string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
 }
 func Respond(w http.ResponseWriter, value any, err error) {
+	if management.WriteImpact(w, err) {
+		return
+	}
 	if err != nil {
 		switch {
 		case errors.Is(err, identity.ErrRecentAuthentication):
@@ -277,10 +280,10 @@ func Respond(w http.ResponseWriter, value any, err error) {
 			}
 		case errors.Is(err, identity.ErrManagementSession):
 			Problem(w, 401, "sign_in_required")
+		case errors.Is(err, identity.ErrSelfRevocation):
+			Problem(w, 403, "self_revocation")
 		case errors.Is(err, identity.ErrForbidden), errors.Is(err, identity.ErrIneligible):
 			Problem(w, 403, "forbidden")
-		case errors.Is(err, identity.ErrLastAdministrator):
-			Problem(w, 409, "last_administrator")
 		case errors.Is(err, identity.ErrNotFound):
 			Problem(w, 404, "not_found")
 		case errors.Is(err, identity.ErrProviderUnavailable):

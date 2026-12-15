@@ -29,7 +29,7 @@ func (store *Store) organizationPage(ctx context.Context, scope *OrganizationID,
 	if !ok {
 		return page, ErrInvalid
 	}
-	rows, err := store.pool.Query(ctx, "SELECT "+organizationColumns()+` FROM organizations
+	rows, err := store.pool.Query(ctx, "SELECT "+organizationColumns()+`,available,local_password,shared_provider FROM organizations`+statusJoin+`
  WHERE ($1::uuid IS NULL OR id=$1) AND id>COALESCE($2,'00000000-0000-0000-0000-000000000000'::uuid)
  ORDER BY id LIMIT $3`, scope, cursor, limit+1)
 	if err != nil {
@@ -37,7 +37,7 @@ func (store *Store) organizationPage(ctx context.Context, scope *OrganizationID,
 	}
 	defer rows.Close()
 	for rows.Next() {
-		item, err := readOrganization(rows)
+		item, err := store.readManagementOrganization(rows)
 		if err != nil {
 			return page, err
 		}
@@ -166,7 +166,7 @@ func (store *Store) UpdateOrganization(ctx context.Context, principal Principal,
 		if err != nil {
 			return err
 		}
-		result, err = store.updateOrganization(ctx, tx, id, change)
+		result, err = store.updateOrganization(ctx, tx, &principal, id, change)
 		if err != nil {
 			return err
 		}
@@ -175,13 +175,32 @@ func (store *Store) UpdateOrganization(ctx context.Context, principal Principal,
 	return result, err
 }
 
-func (store *Store) updateOrganization(ctx context.Context, database queryer, id string, change OrganizationChange) (Organization, error) {
+func (store *Store) updateOrganization(ctx context.Context, database queryer, principal *Principal, id string, change OrganizationChange) (Organization, error) {
 	if id == store.systemOrganizationID && change.Status != nil && *change.Status != "enabled" {
 		return Organization{}, ErrForbidden
 	}
 	if !ValidID(id, OrganizationKind) || change.DisplayName == nil && change.Status == nil && change.AllowSelfServiceUsername == nil ||
 		change.DisplayName != nil && !validText(*change.DisplayName, 128) || change.Status != nil && *change.Status != "enabled" && *change.Status != "disabled" {
 		return Organization{}, ErrInvalid
+	}
+	if change.Status != nil && *change.Status == "disabled" {
+		var enabled bool
+		loss := accessLoss{Action: "organization.disable"}
+		if err := database.QueryRow(ctx, `SELECT status='enabled', lifecycle_revision FROM organizations WHERE id=$1 FOR UPDATE`, keyOf[Organization](id)).Scan(&enabled, &loss.Revision); err != nil {
+			return Organization{}, storageError(err)
+		}
+		if enabled {
+			if err := database.QueryRow(ctx, `SELECT count(*),coalesce(string_agg(id::text,',' ORDER BY id),'') FROM members WHERE organization_id=$1`, keyOf[Organization](id)).Scan(&loss.Affected, &loss.Evidence); err != nil {
+				return Organization{}, err
+			}
+			impact, err := principal.accessImpact(ctx, database, id, loss)
+			if err != nil {
+				return Organization{}, err
+			}
+			if err := principal.confirmImpact(impact, principal.management() && loss.Affected > 0); err != nil {
+				return Organization{}, err
+			}
+		}
 	}
 	return readOrganization(database.QueryRow(ctx, `UPDATE organizations
  SET `+currentFormat.organizationNameColumn()+`=COALESCE($2,`+currentFormat.organizationNameColumn()+`),status=COALESCE($3,status),
@@ -216,7 +235,7 @@ func (store *Store) UpdateMember(ctx context.Context, principal Principal, organ
 		if err != nil {
 			return err
 		}
-		result, err = updateMember(ctx, tx, organizationID, memberID, change)
+		result, err = updateMember(ctx, tx, &principal, organizationID, memberID, change)
 		if err != nil {
 			return err
 		}
@@ -225,26 +244,30 @@ func (store *Store) UpdateMember(ctx context.Context, principal Principal, organ
 	return result, err
 }
 
-func updateMember(ctx context.Context, database pgx.Tx, organizationID, memberID string, change MemberChange) (Member, error) {
+func updateMember(ctx context.Context, database pgx.Tx, principal *Principal, organizationID, memberID string, change MemberChange) (Member, error) {
 	if !ValidID(organizationID, OrganizationKind) || !ValidID(memberID, MemberKind) || !validMemberChange(change) {
 		return Member{}, ErrInvalid
 	}
 	if err := managementLock(ctx, database); err != nil {
 		return Member{}, err
 	}
-	var availableBefore int
-	if change.ManualBlocked != nil {
-		var err error
-		availableBefore, err = availableAdministrators(ctx, database, organizationID)
-		if err != nil {
-			return Member{}, err
+	if change.ManualBlocked != nil && *change.ManualBlocked {
+		var blocked bool
+		var revision int64
+		if err := database.QueryRow(ctx, "SELECT manual_block,eligibility_revision FROM members WHERE id=$1 AND organization_id=$2 FOR UPDATE", keyOf[Member](memberID), keyOf[Organization](organizationID)).Scan(&blocked, &revision); err != nil {
+			return Member{}, storageError(err)
+		}
+		if !blocked {
+			if err := principal.reviewMemberLoss(ctx, database, organizationID, accessLoss{Action: "member.block", Member: memberID, Revision: revision}); err != nil {
+				return Member{}, err
+			}
 		}
 	}
 	member, err := readMember(database.QueryRow(ctx, "UPDATE members SET display_name=COALESCE($3,display_name),manual_block=COALESCE($4,manual_block),eligibility_revision=eligibility_revision+CASE WHEN $4 IS NOT NULL AND manual_block<>$4 THEN 1 ELSE 0 END,updated_at=clock_timestamp() WHERE id=$1 AND organization_id=$2 RETURNING "+memberColumns, keyOf[Member](memberID), keyOf[Organization](organizationID), change.DisplayName, change.ManualBlocked))
 	if err != nil {
 		return member, err
 	}
-	return member, preserveAdministrators(ctx, database, organizationID, availableBefore)
+	return member, nil
 }
 
 func (store *Store) Bindings(ctx context.Context, organizationID, memberID string) ([]Binding, error) {

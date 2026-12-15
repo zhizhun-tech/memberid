@@ -16,6 +16,7 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/consolestate"
 	"github.com/zhizhun-tech/memberid/internal/identity"
+	"github.com/zhizhun-tech/memberid/internal/management"
 	"github.com/zhizhun-tech/memberid/internal/managementapi"
 	"github.com/zitadel/oidc/v3/pkg/client/rp"
 	"golang.org/x/oauth2"
@@ -95,7 +96,7 @@ func New(ctx context.Context, store *identity.Store, installation *config.Loaded
 	s.routes.HandleFunc("GET /api/session", s.sessionView)
 	s.routes.HandleFunc("POST /api/session/activity", s.sessionView)
 	managementapi.Register(s.routes, s.management, installation, func(r *http.Request) identity.Principal {
-		return r.Context().Value(sessionKey{}).(session).principal()
+		return r.Context().Value(sessionKey{}).(session).principal().WithImpactConfirmation(r.Header.Get(management.ImpactHeader))
 	})
 	static, _ := fs.Sub(assets, "static")
 	registerPages(s.routes, static, s.footer)

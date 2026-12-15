@@ -16,6 +16,8 @@ const (
 // snapshot. Its zero value grants no access. It is never decoded from HTTP input.
 type Principal struct {
 	kind                                 principalKind
+	impactConfirmation                   string
+	reviewedImpact                       *AdministratorImpact
 	memberID                             MemberID
 	factorID                             FactorID
 	bindingID                            BindingID

@@ -260,7 +260,8 @@ func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
 
 	f.browser = adminBrowser
 	disable := `{"displayName":"Renamed Feishu B","clientId":"cli_second","tenantId":"example-tenant","expectedRevision":2,"enabled":false}`
-	consoleJSON(t, f, server, "PUT", base+"/feishu/"+second, csrf, disable, 200)
+	review := consoleJSON(t, f, server, "PUT", base+"/feishu/"+second, csrf, disable, 409)["impact"].(map[string]any)
+	consoleAction(t, f, server, "PUT", base+"/feishu/"+second, csrf, disable, "", 200, review["confirmation"].(string))
 	f.status(f.userinfo(tokensB["access_token"].(string)), 401)
 	enable := strings.NewReplacer(`"expectedRevision":2`, `"expectedRevision":3`, `"enabled":false`, `"enabled":true`).Replace(disable)
 	consoleJSON(t, f, server, "PUT", base+"/feishu/"+second, csrf, enable, 200)
@@ -312,7 +313,8 @@ func verifyExternalSourceDeletion(t *testing.T, f *fixture, server *httptest.Ser
 	}
 	body, _ := json.Marshal(map[string]any{"expectedRevision": impact["revision"], "affectedMembers": 1, "losingLastSignIn": 1})
 	consoleJSON(t, f, server, "DELETE", path, "invalid", string(body), 403)
-	consoleJSON(t, f, server, "DELETE", path, csrf, string(body), 200)
+	consoleJSON(t, f, server, "DELETE", path, csrf, string(body), 409)
+	consoleAction(t, f, server, "DELETE", path, csrf, string(body), "", 200, impact["confirmation"].(string))
 	consoleJSON(t, f, server, "DELETE", path, csrf, string(body), 200)
 	f.status(f.exchange(exampleClientID, c, v), 400)
 	f.status(f.userinfo(tokens["access_token"].(string)), 401)

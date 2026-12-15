@@ -100,8 +100,8 @@ func TestMemberRenameDoesNotReadAdministratorAssignments(t *testing.T) {
 
 	blocked, rejectedName := true, "Rejected rename"
 	_, err = s.UpdateMember(t.Context(), OperatorPrincipal(), org, m.ID, MemberChange{DisplayName: &rejectedName, ManualBlocked: &blocked})
-	if !errors.Is(err, ErrLastAdministrator) {
-		t.Fatal("combined update should preserve the last administrator", err)
+	if !errors.Is(err, ErrImpactRequired) {
+		t.Fatal("combined update requires review", err)
 	}
 	current, err := s.Member(t.Context(), ParseKey[Organization](org), ParseKey[Member](m.ID))
 	if err != nil || current.DisplayName != name || current.Status != m.Status {
@@ -165,17 +165,17 @@ func TestSystemOrganizationAndAdministratorGuards(t *testing.T) {
 		t.Fatal(e)
 	}
 	m, f := administratorMember(t, s, s.SystemOrganizationID(), 1)
-	if e := s.SetAdministrator(t.Context(), OperatorPrincipal(), s.SystemOrganizationID(), m.ID, false); !errors.Is(e, ErrLastAdministrator) {
+	if e := s.SetAdministrator(t.Context(), OperatorPrincipal(), s.SystemOrganizationID(), m.ID, false); !errors.Is(e, ErrImpactRequired) {
 		t.Fatal(e)
 	}
-	if _, e := s.SetManualBlock(t.Context(), OperatorPrincipal(), s.SystemOrganizationID(), m.ID, true); !errors.Is(e, ErrLastAdministrator) {
+	if _, e := s.SetManualBlock(t.Context(), OperatorPrincipal(), s.SystemOrganizationID(), m.ID, true); !errors.Is(e, ErrImpactRequired) {
 		t.Fatal(e)
 	}
-	if e := s.RevokeBinding(t.Context(), OperatorPrincipal(), s.SystemOrganizationID(), m.ID, f.ID); !errors.Is(e, ErrLastAdministrator) {
+	if e := s.RevokeBinding(t.Context(), OperatorPrincipal(), s.SystemOrganizationID(), m.ID, f.ID); !errors.Is(e, ErrImpactRequired) {
 		t.Fatal(e)
 	}
 	blocked := true
-	if _, _, e := s.UpdateMemberOnce(t.Context(), OperatorPrincipal(), s.SystemOrganizationID(), m.ID, "00000000-0000-4000-8000-000000000001", MemberChange{ManualBlocked: &blocked}); !errors.Is(e, ErrLastAdministrator) {
+	if _, _, e := s.UpdateMemberOnce(t.Context(), OperatorPrincipal(), s.SystemOrganizationID(), m.ID, "00000000-0000-4000-8000-000000000001", MemberChange{ManualBlocked: &blocked}); !errors.Is(e, ErrImpactRequired) {
 		t.Fatal(e)
 	}
 	if _, e := s.SetExternalDeparture(t.Context(), s.SystemOrganizationID(), m.ID, true); e != nil {
@@ -196,7 +196,7 @@ func TestSystemOrganizationAndAdministratorGuards(t *testing.T) {
 		e := <-results
 		if e == nil {
 			accepted++
-		} else if errors.Is(e, ErrLastAdministrator) {
+		} else if errors.Is(e, ErrImpactRequired) {
 			rejected++
 		} else {
 			t.Fatal(e)
@@ -242,12 +242,12 @@ func TestConcurrentAdministratorRevocationAndMemberBlock(t *testing.T) {
 
 	var wantAvailable string
 	switch {
-	case revokeErr == nil && errors.Is(blockErr, ErrLastAdministrator):
+	case revokeErr == nil && errors.Is(blockErr, ErrImpactRequired):
 		wantAvailable = b.ID
-	case blockErr == nil && errors.Is(revokeErr, ErrLastAdministrator):
+	case blockErr == nil && errors.Is(revokeErr, ErrImpactRequired):
 		wantAvailable = a.ID
 	default:
-		t.Fatalf("revoke = %v, block = %v; want one success and one last-administrator rejection", revokeErr, blockErr)
+		t.Fatalf("revoke = %v, block = %v; want one success and one impact preview", revokeErr, blockErr)
 	}
 	assigned, err := s.AdministratorIDs(ctx, org.ID)
 	if err != nil || !slices.Contains(assigned, b.ID) || slices.Contains(assigned, a.ID) != (revokeErr != nil) {
@@ -260,6 +260,146 @@ func TestConcurrentAdministratorRevocationAndMemberBlock(t *testing.T) {
 	available, err := s.EligibleMemberIDs(ctx, org.ID, assigned)
 	if err != nil || !slices.Equal(available, []string{wantAvailable}) {
 		t.Fatalf("available administrators = %v, want [%s]: %v", available, wantAvailable, err)
+	}
+}
+
+func TestAdministratorImpactAndRecovery(t *testing.T) {
+	s := testStore(t)
+	ctx, op := t.Context(), OperatorPrincipal()
+	service := NewManagementService(s, nil, nil, 0)
+	org, err := s.CreateOrganization(ctx, op, "Ordinary")
+	if err != nil {
+		t.Fatal(err)
+	}
+	system := s.SystemOrganizationID()
+	platform, pf := administratorMember(t, s, system, 101)
+	local, lf := administratorMember(t, s, org.ID, 102)
+	p := administratorActor(t, s, platform, pf).Principal()
+	l := administratorActor(t, s, local, lf).Principal()
+	for _, tc := range []struct {
+		member Member
+		actor  Principal
+		n      int
+	}{{platform, p, 103}, {local, l, 104}} {
+		refuse := func() {
+			t.Helper()
+			if err := service.SetAdministrator(ctx, tc.actor.WithImpactConfirmation("override"), tc.member.OrganizationID, tc.member.ID, false); !errors.Is(err, ErrSelfRevocation) {
+				t.Fatal("self-revocation", err)
+			}
+		}
+		refuse()
+		other, _ := administratorMember(t, s, tc.member.OrganizationID, tc.n)
+		refuse()
+		if err := service.SetAdministrator(ctx, tc.actor, tc.member.OrganizationID, other.ID, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var impact *AdministratorImpact
+	err = service.SetAdministrator(ctx, p, org.ID, local.ID, false)
+	if !errors.As(err, &impact) || impact.LosesOwnAccess || !impact.LosesLastAdministrator || impact.Recovery != "platform_administrator" {
+		t.Fatal("organization impact", err)
+	}
+	for range 2 {
+		if err := service.SetAdministrator(ctx, p.WithImpactConfirmation(impact.Confirmation), org.ID, local.ID, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(org string, n int) {
+		t.Helper()
+		status, err := s.AdministratorStatus(ctx, op, org)
+		if err != nil || status.Available != n || slices.Contains(status.Warnings, "no_administrator") != (n == 0) {
+			t.Fatal("operator status", status, err)
+		}
+	}
+	check(org.ID, 0)
+	events, err := s.ManagementEvents(ctx, org.ID, local.ID, 0)
+	if err != nil || len(events) != 2 || events[0].Actor != platform.ID || events[0].Snapshot.ConfirmedImpact == nil || !events[0].Snapshot.ConfirmedImpact.LosesLastAdministrator || events[0].Snapshot.ConfirmedImpact.Confirmation != "" {
+		t.Fatal("review audit", events, err)
+	}
+	if _, err := service.Organization(ctx, l, org.ID); !errors.Is(err, ErrForbidden) {
+		t.Fatal("revoked administrator still authorized", err)
+	}
+	if err := service.SetAdministrator(ctx, p, org.ID, local.ID, true); err != nil {
+		t.Fatal("ordinary recovery", err)
+	}
+	check(org.ID, 1)
+
+	blocked := true
+	block := func(actor Principal) error {
+		_, err := service.Manage(ctx, actor, "member.update", system, platform.ID, ManagementChange{ManualBlocked: &blocked})
+		return err
+	}
+	err = block(p)
+	if !errors.As(err, &impact) || !impact.LosesOwnAccess || !impact.LosesLastAdministrator || impact.Recovery != "installation_operator" {
+		t.Fatal("self block", err)
+	}
+	stale := p.WithImpactConfirmation(impact.Confirmation)
+	backup, bf := administratorMember(t, s, system, 105)
+	err = block(stale)
+	if !errors.As(err, &impact) || !impact.LosesOwnAccess || impact.LosesLastAdministrator || impact.RemainingAdministrators != 1 {
+		t.Fatal("stale preview accepted", err)
+	}
+	stale = p.WithImpactConfirmation(impact.Confirmation)
+	if err := s.SetAdministrator(ctx, op, system, backup.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	backup, bf = administratorMember(t, s, system, 106)
+	if err := block(stale); !errors.As(err, &impact) || impact.RemainingAdministrators != 1 {
+		t.Fatal("same-count substitution", err)
+	}
+	if err := block(p.WithImpactConfirmation(impact.Confirmation)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Organization(ctx, p, system); !errors.Is(err, ErrForbidden) {
+		t.Fatal("blocked caller kept access", err)
+	}
+	check(system, 1)
+	err = s.RevokeBinding(ctx, op, system, backup.ID, bf.ID)
+	if !errors.As(err, &impact) || !impact.LosesLastAdministrator || impact.LosesOwnAccess {
+		t.Fatal("last binding", err)
+	}
+	if err := s.RevokeBinding(ctx, op.WithImpactConfirmation(impact.Confirmation), system, backup.ID, bf.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(system, 0)
+	if v, err := service.Organization(ctx, l, org.ID); err != nil || v.AdministratorStatus.Available != 1 {
+		t.Fatal("ordinary organization interrupted", err)
+	}
+}
+
+func TestAdministratorBlockReceiptAndDeparture(t *testing.T) {
+	s := testStore(t)
+	ctx, op := t.Context(), OperatorPrincipal()
+	org := s.SystemOrganizationID()
+	admin, _ := administratorMember(t, s, org, 202)
+	blocked := true
+	update := func(p Principal) (MemberUpdateReceipt, bool, error) {
+		return s.UpdateMemberOnce(ctx, p, org, admin.ID, "00000000-0000-4000-8000-000000000201", MemberChange{ManualBlocked: &blocked})
+	}
+	var preview *AdministratorImpact
+	if _, created, err := update(op); !errors.As(err, &preview) || created {
+		t.Fatal(err)
+	}
+	confirmed := op.WithImpactConfirmation(preview.Confirmation)
+	receipt, created, err := update(confirmed)
+	if err != nil || !created || receipt.Member.Status != "blocked" {
+		t.Fatal(created, err)
+	}
+	if _, err := s.SetManualBlock(ctx, op, org, admin.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	replay, created, err := update(confirmed)
+	if err != nil || created || replay.ID != receipt.ID {
+		t.Fatal("receipt replay", err)
+	}
+	if status, err := s.AdministratorStatus(ctx, op, org); err != nil || status.Available != 1 {
+		t.Fatal("replayed block", status, err)
+	}
+	if _, err := s.SetExternalDeparture(ctx, org, admin.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if status, err := s.AdministratorStatus(ctx, op, org); err != nil || status.Available != 0 {
+		t.Fatal("departure delayed", status, err)
 	}
 }
 
@@ -310,7 +450,18 @@ func TestSystemOrganizationRejectsAutomaticDingTalkAdmission(t *testing.T) {
 	if e != nil || len(ids) != 0 {
 		t.Fatal("verified admission granted management", e)
 	}
-	if e = s.RevokeBinding(t.Context(), OperatorPrincipal(), s.SystemOrganizationID(), m.ID, bound[0].FactorID); e != nil {
+	if err := s.SetAdministrator(t.Context(), OperatorPrincipal(), s.SystemOrganizationID(), m.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	status, err := s.AdministratorStatus(t.Context(), OperatorPrincipal(), s.SystemOrganizationID())
+	if err != nil || !slices.Equal(status.Warnings, []string{"one_platform_administrator", "shared_provider", "no_local_password"}) {
+		t.Fatal(status, err)
+	}
+	var impact *AdministratorImpact
+	if err := s.RevokeBinding(t.Context(), OperatorPrincipal(), s.SystemOrganizationID(), m.ID, bound[0].FactorID); !errors.As(err, &impact) {
+		t.Fatal(err)
+	}
+	if e = s.RevokeBinding(t.Context(), OperatorPrincipal().WithImpactConfirmation(impact.Confirmation), s.SystemOrganizationID(), m.ID, bound[0].FactorID); e != nil {
 		t.Fatal(e)
 	}
 	if e = s.PrepareSystemDingTalkAdmission(t.Context(), OperatorPrincipal(), m.ID, proof.member.UnionID); !errors.Is(e, ErrConflict) {

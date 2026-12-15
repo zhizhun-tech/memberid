@@ -3,6 +3,13 @@ import { ConfirmationDialog } from "@/ConfirmationDialog"
 import { confirmAction } from "@/confirmation"
 import { RequestError } from "@/request-error"
 import {
+  ImpactRequired,
+  describeImpact,
+  impactHeader,
+  administratorWarnings,
+  type AdministratorImpact,
+} from "@/administrator-impact"
+import {
   watchSession,
   type Session,
   type SessionState,
@@ -203,7 +210,7 @@ type Action = {
 }
 const messages: Record<string, string> = {
   forbidden: "没有操作权限，或成员尚未具备可用的登录方式。",
-  last_administrator: "需要保留至少一名可用管理员，请先设置另一名管理员。",
+  self_revocation: "不能撤销自己的管理角色。",
   invalid_request: "请检查填写内容。",
   provider_unavailable: "无法验证应用凭据。请检查应用状态、应用 ID 和密钥。",
   not_found: "记录不存在，请返回列表刷新。",
@@ -224,6 +231,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, { credentials: "same-origin", ...init })
   if (!response.ok) {
     const body = await response.json().catch(() => null)
+    if (
+      response.status === 409 &&
+      body?.error === "administrator_impact_required" &&
+      body.impact?.confirmation
+    )
+      throw new ImpactRequired(body.impact)
     if (
       response.status === 403 &&
       body?.error === "recent_authentication_required" &&
@@ -1245,6 +1258,11 @@ function Console({ session }: { session: Session }) {
           </div>
         ) : (
           <>
+            {administratorWarnings(data.organization?.administratorStatus) && (
+              <p className="text-sm text-destructive" role="status">
+                {administratorWarnings(data.organization?.administratorStatus)}
+              </p>
+            )}
             {(oidcApplications || saml) && org && (
               <ApplicationViews view={appView} org={org} used={usingApps} />
             )}
@@ -1359,6 +1377,11 @@ function Console({ session }: { session: Session }) {
                             </TableCell>
                             <TableCell>
                               {o.status === "enabled" ? "已启用" : "已停用"}
+                              {administratorWarnings(o.administratorStatus) && (
+                                <p className="max-w-sm text-sm whitespace-normal text-destructive">
+                                  {administratorWarnings(o.administratorStatus)}
+                                </p>
+                              )}
                             </TableCell>
                           </TableRow>
                         ))}
@@ -1715,6 +1738,7 @@ function Console({ session }: { session: Session }) {
                     <CardFooter>
                       <Button
                         variant={administrator ? "destructive" : "outline"}
+                        disabled={administrator && actor.memberId === member}
                         onClick={() =>
                           setAction({
                             title: administrator
@@ -1730,7 +1754,11 @@ function Console({ session }: { session: Session }) {
                           })
                         }
                       >
-                        {administrator ? "撤销管理角色" : "授予管理角色"}
+                        {administrator && actor.memberId === member
+                          ? "不能撤销自己的管理角色"
+                          : administrator
+                            ? "撤销管理角色"
+                            : "授予管理角色"}
                       </Button>
                     </CardFooter>
                   </Card>
@@ -2434,6 +2462,7 @@ function ActionDialog({
   onComplete: (id: string | undefined, submittedFrom: string) => void
 }) {
   const [value, setValue] = useState(action.value ?? "")
+  const [impact, setImpact] = useState<AdministratorImpact>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState("")
   const cancelRef = useRef<HTMLButtonElement>(null)
@@ -2460,6 +2489,7 @@ function ActionDialog({
       const result = await request<{ id?: string }>(action.path, {
         method: action.method,
         headers: {
+          ...impactHeader(impact),
           "Content-Type": "application/json",
           "X-CSRF-Token": csrf,
         },
@@ -2469,6 +2499,8 @@ function ActionDialog({
       })
       onComplete(result.id, submittedFrom)
     } catch (err) {
+      setImpact(err instanceof ImpactRequired ? err.impact : undefined)
+      if (err instanceof ImpactRequired && !impact) return
       setError((err as Error).message)
     } finally {
       setPending(false)
@@ -2491,6 +2523,11 @@ function ActionDialog({
               </AlertDialogDescription>
             )}
           </AlertDialogHeader>
+          {impact && (
+            <p role="alert" className="text-sm text-destructive">
+              {describeImpact(impact)}
+            </p>
+          )}
           <div className="form-feedback" role="alert">
             {error}
           </div>
@@ -2503,7 +2540,7 @@ function ActionDialog({
               disabled={pending}
               onClick={() => void submit()}
             >
-              {pending ? "正在保存…" : action.title}
+              {pending ? "正在保存…" : impact ? "确认并继续" : action.title}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

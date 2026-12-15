@@ -32,7 +32,7 @@ The system organization can contain Members without administrator assignments. T
 1. An operator explicitly creates a system Member.
 2. The Member establishes an eligible authentication binding through the documented verification and binding process.
 3. An explicit administrator assignment makes that Member a platform administrator.
-4. If the assignment is later removed, subject to the existing availability safeguards, the Member remains in the system organization without administrative authority.
+4. Removing the assignment leaves the Member in the system organization without administrative authority.
 
 System organization membership alone never grants management access. An ordinary system Member cannot access the administration console as an administrator.
 
@@ -40,7 +40,7 @@ Allowing ordinary system Members does not open system organization registration 
 
 ### No organization administrator role
 
-The first role model does not allow the organization administrator role in the system organization. Platform administrators manage that organization directly.
+The system organization has no organization administrator role. Platform administrators manage it directly and have every organization administrator permission in every ordinary organization.
 
 Its Member identities and authentication configuration underpin platform administration. A separate role that could manage all of those resources would also control important parts of platform administrator access. A more limited system-organization administration role would require its own responsibilities and restrictions, which are not part of this model.
 
@@ -48,7 +48,7 @@ Its Member identities and authentication configuration underpin platform adminis
 
 An administrator assignment does not establish authentication or make an otherwise ineligible Member eligible. Exercising management authority still requires valid authentication and the applicable current organization, Member, factor, binding, and session checks.
 
-Administrator removal and manual identity changes remain subject to the [last-available-administrator safeguards](administration.md#availability-and-audit). External departure and confirmed provider revocation remain authoritative even when they leave no available administrator. Retaining a Member record or an assignment does not preserve usable management access after its eligibility is lost.
+An administrator cannot revoke their own assignment directly. An authorized administrator can remove another Member's assignment, including the last one in an ordinary organization, after [reviewing the impact](administration.md#availability-and-audit) when required. External departure and confirmed provider revocation remain authoritative even when they leave no available administrator. Retaining a Member record or an assignment does not preserve usable management access after its eligibility is lost.
 
 ## Current implementation and further design
 

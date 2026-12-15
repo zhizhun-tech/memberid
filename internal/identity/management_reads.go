@@ -56,7 +56,7 @@ func (service *ManagementService) Organization(ctx context.Context, principal Pr
 		return ManagementOrganization{}, err
 	}
 	var slug string
-	org, err := readOrganization(store.pool.QueryRow(ctx, "SELECT "+organizationColumns()+",COALESCE((SELECT slug FROM organization_login_slugs WHERE organization_id=organizations.id),'') FROM organizations WHERE id=$1", keyOf[Organization](organizationID)), &slug)
+	org, err := store.readManagementOrganization(store.pool.QueryRow(ctx, "SELECT "+organizationColumns()+",available,local_password,shared_provider,COALESCE((SELECT slug FROM organization_login_slugs WHERE organization_id=organizations.id),'') FROM organizations"+statusJoin+"WHERE id=$1", keyOf[Organization](organizationID)), &slug)
 	return ManagementOrganization{Organization: org, Slug: slug}, err
 }
 

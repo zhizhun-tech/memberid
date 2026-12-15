@@ -86,7 +86,7 @@ func TestScopedAuthorizationRevocationBoundary(t *testing.T) {
 	}
 	// The evaluator adds no permission lock and does not invalidate an already
 	// admitted bounded operation. Existing service lifecycle locks remain separate.
-	if _, err := s.updateOrganization(t.Context(), tx, org.ID, OrganizationChange{DisplayName: &name}); err != nil {
+	if _, err := s.updateOrganization(t.Context(), tx, &principal, org.ID, OrganizationChange{DisplayName: &name}); err != nil {
 		t.Fatal(err)
 	}
 	if err := managementEvent(t.Context(), tx, principal, org.ID, "", "organization.update", OrganizationChange{DisplayName: &name}, nil); err != nil {
@@ -193,7 +193,7 @@ func TestScopedAdministratorAssignments(t *testing.T) {
 	if err := NewManagementService(s, nil, nil, 90*24*time.Hour).SetAdministrator(t.Context(), localPrincipal, org.ID, local.ID, true); !errors.Is(err, ErrForbidden) {
 		t.Fatal("revoked principal restored itself", err)
 	}
-	if err := NewManagementService(s, nil, nil, 90*24*time.Hour).SetAdministrator(t.Context(), platformPrincipal, org.ID, recipient.ID, false); !errors.Is(err, ErrLastAdministrator) {
+	if err := NewManagementService(s, nil, nil, 90*24*time.Hour).SetAdministrator(t.Context(), platformPrincipal, org.ID, recipient.ID, false); !errors.Is(err, ErrImpactRequired) {
 		t.Fatal("last administrator", err)
 	}
 	ids, err := s.AdministratorIDs(t.Context(), org.ID)

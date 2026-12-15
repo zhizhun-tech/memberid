@@ -317,7 +317,35 @@ Atomic enrollment allocates both IDs and has its own [retry contract](#atomic-or
 
 Display names are nonblank text of at most 128 Unicode code points without control characters. Changing a name preserves the stable Member subject.
 
-Fresh initialization creates the enabled system organization with a generated organization ID and the login name `system`. Disabling it returns 403. Member blocking and binding revocation preserve the last available administrator (409). The system root password binding is permanent. Password bootstrap assigns its Member a generated ID. Standalone creation and enrollment allocate all organization and Member IDs server-side.
+Fresh initialization creates the enabled system organization with a generated organization ID and the login name `system`. Disabling it returns 403. The system root password binding is permanent. Password bootstrap assigns its Member a generated ID. Standalone creation and enrollment allocate all organization and Member IDs server-side.
+
+#### Administrator access review
+
+**Client migration.** Retire handling of `last_administrator`. A Member's direct attempt to remove their own assignment with `PUT /api/organizations/{organizationId}/members/{memberId}/administrator` returns 403 `self_revocation` regardless of the number of other administrators. No confirmation overrides this rule. Otherwise authorized operations can leave zero available administrators.
+
+When a role removal, manual block (including immutable updates) or binding revocation would end the caller's current management access or remove the last available administrator, the server returns HTTP 409 before committing. The same review applies to disabling a populated organization or a provider with active bindings, and to deleting a provider. The response has this shape.
+
+```json
+{
+  "error": "administrator_impact_required",
+  "impact": {
+    "affectedMembers": 1,
+    "losesOwnAccess": false,
+    "losesLastAdministrator": true,
+    "remainingAdministrators": 0,
+    "recovery": "platform_administrator",
+    "confirmation": "<opaque digest>"
+  }
+}
+```
+
+Show the impact to the caller. Only on explicit approval repeat the same method, path, body and any update ID with `MemberID-Confirm-Impact: <opaque digest>`. Never auto-confirm. The digest binds the actor, operation, target and affected access. It conveys no permission. The transaction rechecks current authority, required authentication freshness and impact under the manual management lock. A changed impact requires another review even if counts are unchanged. A stale resource revision or mismatched deletion count still returns 409 `conflict`. Refresh the resource and preview. Existing receipt and completed-deletion retries remain safe. A committed review is recorded in `snapshot.confirmedImpact` without the digest.
+
+For provider deletion, obtain `confirmation` directly from `GET /api/organizations/{organizationId}/providers/{kind}/{providerId}/deletion-impact`. Send it in the same header with the existing `expectedRevision`, `affectedMembers` and `losingLastSignIn` body fields. Active bindings determine affected Members even for a disabled source. Losing an active management binding can end the current session while leaving another sign-in method available.
+
+Organization list and detail reads include `administratorStatus` with `available`, `warnings` and `recovery`. Advisory warning codes are `no_administrator`, `one_platform_administrator`, `shared_provider` (all available platform administrators rely exclusively on one external identity provider) and `no_local_password`. [Recovery](administration.md#recover-management-access) is by `platform_administrator` for an ordinary organization and `installation_operator` for the platform.
+
+#### Member eligibility and bindings
 
 Every Member lookup or mutation is constrained by its organization. A Member in another organization returns 404. Disabling an organization prevents its Members from passing current eligibility without deleting their identities. Manual unblock preserves an independent external-departure block. An organization's enabled status and the Member's own status are separate facts; inspect eligibility for the complete binding decision.
 
