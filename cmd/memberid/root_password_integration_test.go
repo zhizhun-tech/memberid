@@ -106,4 +106,34 @@ func TestDatabaseInitSavesInitialRootPasswordExclusively(t *testing.T) {
 	if retained, err := os.ReadFile(path); err != nil || !bytes.Equal(retained, contents) {
 		t.Fatal("local reset changed the initial password file", err)
 	}
+	ctx, op := t.Context(), identity.OperatorPrincipal()
+	bindings, err := store.Bindings(ctx, root.OrganizationID, root.ID)
+	if err != nil || len(bindings) != 1 {
+		t.Fatal("bootstrap binding", err)
+	}
+	if err := store.RevokeBinding(ctx, op, root.OrganizationID, root.ID, bindings[0].FactorID); !errors.Is(err, identity.ErrForbidden) {
+		t.Fatal("permanent password", err)
+	}
+	var impact *identity.AdministratorImpact
+	if err := store.SetAdministrator(ctx, op, root.OrganizationID, root.ID, false); !errors.As(err, &impact) {
+		t.Fatal(err)
+	}
+	if err := store.SetAdministrator(ctx, op.WithImpactConfirmation(impact.Confirmation), root.OrganizationID, root.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ResetRootPassword(ctx, op); err != nil {
+		t.Fatal(err)
+	}
+	if admins, err := store.AdministratorIDs(ctx, root.OrganizationID); err != nil || len(admins) != 0 {
+		t.Fatal("password reset restored authority", err)
+	}
+	if _, err := store.SetManualBlock(ctx, op, root.OrganizationID, root.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ResetRootPassword(ctx, op); !errors.Is(err, identity.ErrNotFound) {
+		t.Fatal("blocked bootstrap reset", err)
+	}
+	if err := store.SetAdministrator(ctx, op, root.OrganizationID, root.ID, true); !errors.Is(err, identity.ErrIneligible) {
+		t.Fatal("block was cleared", err)
+	}
 }

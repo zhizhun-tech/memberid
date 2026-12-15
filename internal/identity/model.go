@@ -19,6 +19,7 @@ var (
 )
 
 type Organization struct {
+	AdministratorStatus      *AdministratorStatus `json:"administratorStatus,omitempty"`
 	lifecycleRevision        int64
 	ID                       string    `json:"id"`
 	DisplayName              string    `json:"displayName"`

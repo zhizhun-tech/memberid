@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react"
+import type { AdministratorStatus } from "@/administrator-impact"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -17,6 +18,7 @@ const uuidSlug =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export type Organization = {
+  administratorStatus?: AdministratorStatus
   id: string
   displayName: string
   status: string
@@ -38,7 +40,9 @@ export function OrganizationDetails({
   onChangeSlug: (slug: string) => void
   canChangeStatus: boolean
   save: (
-    change: Partial<Pick<Organization, "displayName" | "allowSelfServiceUsername">>
+    change: Partial<
+      Pick<Organization, "displayName" | "allowSelfServiceUsername">
+    >
   ) => Promise<Organization>
   onSaved: (organization: Organization) => void
   onStatusChange: () => void

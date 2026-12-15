@@ -131,7 +131,7 @@ func (store *Store) updateMemberOnce(ctx context.Context, principal Principal, o
 		if err != nil {
 			return err
 		}
-		member, err := updateMember(ctx, tx, organizationID, memberID, change)
+		member, err := updateMember(ctx, tx, &principal, organizationID, memberID, change)
 		if err != nil {
 			return err
 		}

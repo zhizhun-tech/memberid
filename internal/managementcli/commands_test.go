@@ -22,7 +22,7 @@ func TestRemoteOrganizationCreate(t *testing.T) {
 func TestRemoteMemberRouteUsesArgumentRoles(t *testing.T) {
 	org := identity.ResourceUUID{0: 0xf1, 6: 0x44, 8: 0x80}.Encode(identity.OrganizationKind)
 	member := identity.ResourceUUID{0: 0x12, 6: 0x40, 8: 0x90}.Encode(identity.MemberKind)
-	for _, command := range [][]string{{"member", "block"}, {"administrator", "grant"}} {
+	for _, command := range [][]string{{"member", "block"}, {"administrator", "grant"}, {"administrator", "revoke"}} {
 		run := func(o, m string) (string, error) {
 			args := append(command, "--member", m, "--organization", o)
 			_, route, _, err := operation(args, io.Discard)

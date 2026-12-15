@@ -262,8 +262,8 @@ func (store *Store) revokeBinding(ctx context.Context, principal Principal, orga
 		if err := managementLock(ctx, tx); err != nil {
 			return err
 		}
-		var bindingID, factorType string
-		if err := tx.QueryRow(ctx, "SELECT id::text,factor_type FROM member_auth_factor_bindings WHERE member_id=$1 AND organization_id=$2 AND authentication_factor_id=$3", memberID, organizationID, factorID).Scan(&bindingID, &factorType); err != nil {
+		var bindingID, factorType, status string
+		if err := tx.QueryRow(ctx, "SELECT id::text,factor_type,status FROM member_auth_factor_bindings WHERE member_id=$1 AND organization_id=$2 AND authentication_factor_id=$3 FOR UPDATE", memberID, organizationID, factorID).Scan(&bindingID, &factorType, &status); err != nil {
 			return storageError(err)
 		}
 		if err := authorizeAll(ctx, tx, principal, bindingResource.require(actionDelete, organizationID.String(), memberID.String(), bindingID)); err != nil {
@@ -272,8 +272,10 @@ func (store *Store) revokeBinding(ctx context.Context, principal Principal, orga
 		if memberID.String() == store.rootMemberID && factorType == "password" {
 			return ErrForbidden
 		}
-		before, err := availableAdministrators(ctx, tx, organizationID.String())
-		if err != nil {
+		if status == "revoked" {
+			return nil
+		}
+		if err := principal.reviewMemberLoss(ctx, tx, organizationID.String(), accessLoss{Action: "binding.revoke", Member: memberID.String(), Factor: factorID.String(), Evidence: bindingID}); err != nil {
 			return err
 		}
 		result, err := tx.Exec(ctx, "UPDATE member_auth_factor_bindings SET status='revoked',revoked_at=COALESCE(revoked_at,clock_timestamp()) WHERE member_id=$1 AND organization_id=$2 AND authentication_factor_id=$3", memberID, organizationID, factorID)
@@ -282,9 +284,6 @@ func (store *Store) revokeBinding(ctx context.Context, principal Principal, orga
 		}
 		if result.RowsAffected() != 1 {
 			return ErrNotFound
-		}
-		if err = preserveAdministrators(ctx, tx, organizationID.String(), before); err != nil {
-			return err
 		}
 		return managementEvent(ctx, tx, principal, organizationID.String(), memberID.String(), "binding.revoke", map[string]string{"authenticationFactorId": factorID.String()}, nil)
 	})

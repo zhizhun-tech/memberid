@@ -4,15 +4,21 @@ package oidcprovider
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zhizhun-tech/memberid/internal/managementapi"
+	"github.com/zhizhun-tech/memberid/internal/managementcli"
 )
 
 func TestRefreshedManagementTokenRequiresRecentAuthentication(t *testing.T) {
@@ -137,6 +143,27 @@ func TestMemberManagementAPI(t *testing.T) {
 	ordinary := f.tokens()
 	call("GET", orgs, ordinary["access_token"].(string), "", 401)
 	root, id := authorize(platform)
+	remote := func(token string, args ...string) error {
+		t.Helper()
+		session := filepath.Join(t.TempDir(), "session.json")
+		data, err := json.Marshal(map[string]any{"api": api.URL, "accessToken": token, "expiresAt": time.Now().Add(time.Hour)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(session, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return managementcli.Run(ctx, append([]string{"--session", session}, args...), strings.NewReader(""), io.Discard, io.Discard)
+	}
+	rejectSelf := func(token string, member identity.Member) {
+		t.Helper()
+		err := remote(token, "administrator", "revoke", "--organization", member.OrganizationID, "--member", member.ID)
+		if err == nil || !strings.Contains(err.Error(), "HTTP 403 (self_revocation)") {
+			t.Fatal("remote self revocation", err)
+		}
+	}
+	rejectSelf(root, platform)
+	call("PUT", orgs+"/"+platform.OrganizationID+"/members/"+platform.ID+"/administrator", root, `{"enabled":false}`, 403)
 	call("GET", orgs, id, "", 401)
 	wrongOrg := f.signedClaims(root)
 	wrongOrg["org_id"] = f.member.OrganizationID
@@ -226,6 +253,8 @@ func TestMemberManagementAPI(t *testing.T) {
 	if err := f.store.SetAdministrator(ctx, operator, backup.OrganizationID, backup.ID, true); err != nil {
 		t.Fatal(err)
 	}
+	call("PUT", own+"/members/"+f.member.ID+"/administrator", local, `{"enabled":false}`, 403)
+	rejectSelf(local, f.member)
 	if err := f.store.SetAdministrator(ctx, operator, f.member.OrganizationID, f.member.ID, false); err != nil {
 		t.Fatal(err)
 	}
@@ -233,4 +262,35 @@ func TestMemberManagementAPI(t *testing.T) {
 	call("DELETE", group, local, `{"revision":2,"memberCount":1}`, 401)
 	call("DELETE", group, root, `{"revision":2,"memberCount":1}`, 200)
 	call("GET", own, local, "", 401)
+	// The CLI only repeats a reviewed request on explicit instruction.
+	revoke := []string{"administrator", "revoke", "--organization", backup.OrganizationID, "--member", backup.ID}
+	var impact *identity.AdministratorImpact
+	if err := remote(root, revoke...); !errors.As(err, &impact) || !impact.LosesLastAdministrator || impact.LosesOwnAccess {
+		t.Fatal(err)
+	}
+	if err := remote(root, append([]string{"--confirm-impact", impact.Confirmation}, revoke...)...); err != nil {
+		t.Fatal(err)
+	}
+	if err := remote(root, "administrator", "grant", "--organization", backup.OrganizationID, "--member", backup.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Losing the current binding ends this session even with a second usable method.
+	bindings, err := f.store.Bindings(ctx, platform.OrganizationID, platform.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var passwordFactor string
+	for _, binding := range bindings {
+		if binding.FactorType == "password" {
+			passwordFactor = binding.FactorID
+		}
+	}
+	remove := []string{"request", "DELETE", "/v1/organizations/" + platform.OrganizationID + "/members/" + platform.ID + "/bindings/" + passwordFactor}
+	if err := remote(root, remove...); !errors.As(err, &impact) || !impact.LosesOwnAccess || impact.LosesLastAdministrator || impact.RemainingAdministrators != 1 {
+		t.Fatal("binding impact", err)
+	}
+	if err := remote(root, append([]string{"--confirm-impact", impact.Confirmation}, remove...)...); err != nil {
+		t.Fatal(err)
+	}
+	call("GET", orgs, root, "", 401)
 }

@@ -9,8 +9,7 @@ import (
 )
 
 var (
-	ErrForbidden         = errors.New("management access denied")
-	ErrLastAdministrator = errors.New("the last available administrator must be retained")
+	ErrForbidden = errors.New("management access denied")
 	// ErrManagementSession distinguishes a lost console identity from a valid
 	// administrator lacking permission. It remains an ErrForbidden for callers
 	// that only need to know whether management access was denied.
@@ -73,26 +72,6 @@ func managementLock(ctx context.Context, tx pgx.Tx) error {
 const availableAdministratorBindings = eligibleBindings + ` AND m.organization_id=$1
  AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)`
 
-func availableAdministrators(ctx context.Context, db queryer, organizationID string) (int, error) {
-	var count int
-	err := db.QueryRow(ctx, "SELECT count(DISTINCT m.id)"+availableAdministratorBindings, ParseKey[Organization](organizationID)).Scan(&count)
-	return count, err
-}
-
-func preserveAdministrators(ctx context.Context, tx pgx.Tx, organizationID string, before int) error {
-	if before == 0 {
-		return nil
-	}
-	after, err := availableAdministrators(ctx, tx, organizationID)
-	if err != nil {
-		return err
-	}
-	if after == 0 {
-		return ErrLastAdministrator
-	}
-	return nil
-}
-
 func (store *Store) SetAdministrator(ctx context.Context, principal Principal, organizationID, memberID string, enabled bool) error {
 	if principal.kind != operatorPrincipal {
 		return ErrForbidden
@@ -118,13 +97,21 @@ func (store *Store) setAdministrator(ctx context.Context, principal Principal, o
 		if _, err := readMember(tx.QueryRow(ctx, "SELECT "+memberColumns+" FROM members WHERE id=$1 AND organization_id=$2", keyOf[Member](memberID), keyOf[Organization](organizationID))); err != nil {
 			return err
 		}
-		before, err := availableAdministrators(ctx, tx, organizationID)
-		if err != nil {
-			return err
+		if !enabled && principal.kind == memberPrincipal && principal.memberID == keyOf[Member](memberID) {
+			return ErrSelfRevocation
 		}
+		var err error
 		var previouslyEnabled bool
 		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM administrators WHERE member_id=$1 AND organization_id=$2)", keyOf[Member](memberID), keyOf[Organization](organizationID)).Scan(&previouslyEnabled); err != nil {
 			return err
+		}
+		if !enabled {
+			if !previouslyEnabled {
+				return nil
+			}
+			if err := principal.reviewMemberLoss(ctx, tx, organizationID, accessLoss{Action: "administrator.revoke", Member: memberID}); err != nil {
+				return err
+			}
 		}
 		if enabled {
 			var eligible bool
@@ -139,9 +126,6 @@ func (store *Store) setAdministrator(ctx context.Context, principal Principal, o
 			_, err = tx.Exec(ctx, "DELETE FROM administrators WHERE member_id=$1 AND organization_id=$2", keyOf[Member](memberID), keyOf[Organization](organizationID))
 		}
 		if err != nil {
-			return err
-		}
-		if err = preserveAdministrators(ctx, tx, organizationID, before); err != nil {
 			return err
 		}
 		return managementEvent(ctx, tx, principal, organizationID, memberID, "administrator.update", map[string]bool{"enabled": enabled}, map[string]any{"enabled": previouslyEnabled})
@@ -199,7 +183,7 @@ func (service *ManagementService) Manage(ctx context.Context, principal Principa
 			}
 			organizationID, result = created.ID, created
 		case "organization.update":
-			result, err = service.store.updateOrganization(ctx, tx, organizationID, change.organizationChange())
+			result, err = service.store.updateOrganization(ctx, tx, &principal, organizationID, change.organizationChange())
 		case "member.create":
 			if change.DisplayName == nil {
 				return ErrInvalid
@@ -210,7 +194,7 @@ func (service *ManagementService) Manage(ctx context.Context, principal Principa
 			}
 			memberID, result = created.ID, created
 		case "member.update":
-			result, err = updateMember(ctx, tx, organizationID, memberID, MemberChange{DisplayName: change.DisplayName, ManualBlocked: change.ManualBlocked})
+			result, err = updateMember(ctx, tx, &principal, organizationID, memberID, MemberChange{DisplayName: change.DisplayName, ManualBlocked: change.ManualBlocked})
 		default:
 			return ErrInvalid
 		}

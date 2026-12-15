@@ -145,8 +145,8 @@ this design does not require all writes to serialize with role revocation or
 introduce a global permission lock.
 
 Operation-specific data constraints still need appropriate concurrency control.
-For example, two concurrent administrator removals must not bypass the existing
-[last-available-administrator safeguard](administration.md#availability-and-audit).
+For example, concurrent administrator removals must serialize and recheck
+[access impact and confirmation](administration.md#availability-and-audit).
 Resource ownership, uniqueness, and lifecycle constraints must also remain
 valid when changes are applied. Permission to finish an admitted operation is
 not a guarantee of success if those constraints fail. Existing transactions and

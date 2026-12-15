@@ -111,7 +111,7 @@ func login(ctx context.Context, args []string, out, errOut io.Writer) error {
 			return errors.New("could not obtain a management access token")
 		}
 		s := session{*api, token.AccessToken, token.Expiry}
-		if err := s.request(ctx, "GET", "/api/organizations", nil, io.Discard); err != nil {
+		if err := s.request(ctx, "GET", "/api/organizations", nil, io.Discard, ""); err != nil {
 			return err
 		}
 		data, err := json.Marshal(s)

@@ -78,6 +78,10 @@ func manage(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	flags.SetOutput(stderr)
 	name := flags.String("name", "", "display name")
 	organizationID := flags.String("organization", "", "organization identifier")
+	var confirmation string
+	if args[0] == "member" && args[1] == "block" {
+		flags.StringVar(&confirmation, "confirm-impact", "", "digest from a reviewed access impact")
+	}
 	memberID := flags.String("member", "", "member identifier")
 	if err := flags.Parse(args[2:]); err != nil {
 		return err
@@ -111,7 +115,7 @@ func manage(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 			if *name != "" {
 				return errors.New("member block/unblock accepts --organization and --member")
 			}
-			result, err = store.SetManualBlock(ctx, identity.OperatorPrincipal(), *organizationID, *memberID, args[1] == "block")
+			result, err = store.SetManualBlock(ctx, identity.OperatorPrincipal().WithImpactConfirmation(confirmation), *organizationID, *memberID, args[1] == "block")
 		}
 	default:
 		return errors.New("unknown management command")

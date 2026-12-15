@@ -90,7 +90,7 @@ func TestProviderDeletionImpactAndIsolation(t *testing.T) {
 			if err != nil || !blockedPreview.LosesLastAdministrator {
 				t.Fatal("expected last-administrator warning despite a different organization's administrator", blockedPreview, err)
 			}
-			if err := service.DeleteProvider(ctx, onlyCaller, org.ID, kind, app.ID, clearPreview.Revision, clearPreview.AffectedMembers, clearPreview.LosingLastSignIn); !errors.Is(err, ErrLastAdministrator) {
+			if err := service.DeleteProvider(ctx, onlyCaller, org.ID, kind, app.ID, clearPreview.Revision, clearPreview.AffectedMembers, clearPreview.LosingLastSignIn); !errors.Is(err, ErrImpactRequired) {
 				t.Fatal("an earlier clear preview must not authorize deletion", err)
 			}
 			if err := store.SetAdministrator(ctx, op, org.ID, admin.ID, true); err != nil {
@@ -110,6 +110,11 @@ func TestProviderDeletionImpactAndIsolation(t *testing.T) {
 			input.ExpectedRevision = app.Revision
 			enabled = false
 			disabled, err := service.ConfigureProvider(ctx, caller, org.ID, kind, app.ID, input)
+			var review *AdministratorImpact
+			if !errors.As(err, &review) || review.AffectedMembers != 2 || review.LosesOwnAccess || review.LosesLastAdministrator {
+				t.Fatal("disable impact", err)
+			}
+			disabled, err = service.ConfigureProvider(ctx, caller.WithImpactConfirmation(review.Confirmation), org.ID, kind, app.ID, input)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -132,7 +137,9 @@ func TestProviderDeletionImpactAndIsolation(t *testing.T) {
 				t.Fatal("stale impact", err)
 			}
 			// Complete deletion while a credential update is awaiting its upstream check.
-			check = func() error { return service.DeleteProvider(ctx, caller, org.ID, kind, app.ID, current.Revision, 2, 1) }
+			check = func() error {
+				return service.DeleteProvider(ctx, caller.WithImpactConfirmation(current.Confirmation), org.ID, kind, app.ID, current.Revision, 2, 1)
+			}
 			rotate := original
 			rotate.ExpectedRevision = current.Revision
 			rotate.ClientSecret = "synthetic-replacement-secret"

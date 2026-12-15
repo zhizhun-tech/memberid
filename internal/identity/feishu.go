@@ -140,7 +140,7 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 	}
 	var result feishuApplication
 	err = pgx.BeginFunc(ctx, apps.store.pool, func(tx pgx.Tx) error {
-		before, err := lockProviderManagement(ctx, tx, principal, organization, current.Enabled && !candidate.Enabled, providerWriteRequirements(organizationID, "feishu", providerID, input.Enabled != nil)...)
+		err := lockProviderManagement(ctx, tx, &principal, organization, current.Provider, current.Enabled && !candidate.Enabled, providerWriteRequirements(organizationID, "feishu", providerID, input.Enabled != nil)...)
 		if err != nil {
 			return err
 		}
@@ -161,7 +161,7 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 		if err != nil {
 			return err
 		}
-		return finishProviderManagement(ctx, tx, principal, organizationID, current.Provider, result.Provider, credentialsUpdated, before)
+		return finishProviderManagement(ctx, tx, principal, organizationID, current.Provider, result.Provider, credentialsUpdated)
 	})
 	return result.Provider, err
 }

@@ -113,39 +113,56 @@ func TestProviderSaveAuthorizationAfterVerification(t *testing.T) {
 	}
 }
 
-func TestProviderStatusPreservesLastAdministrator(t *testing.T) {
-	s, apps, org, _ := applicationFixture(t)
-	app, err := apps.Configure(t.Context(), OperatorPrincipal(), org.ID, DingTalkApplicationInput{CorpID: "example-corp", ClientID: "example-client", ClientSecret: "synthetic-provider-secret"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	member, err := s.CreateMember(t.Context(), OperatorPrincipal(), org.ID, "Provider administrator")
-	if err != nil {
-		t.Fatal(err)
-	}
-	factor, err := s.EnsureFactor(t.Context(), "dingtalk", app.ProviderID, "example-union")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.BindFactor(t.Context(), OperatorPrincipal(), org.ID, member.ID, factor.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetAdministrator(t.Context(), OperatorPrincipal(), org.ID, member.ID, true); err != nil {
-		t.Fatal(err)
-	}
-	principal := administratorActor(t, s, member, factor).Principal()
-	enabled := false
-	input := ProviderInput{DisplayName: "Must remain enabled", TenantID: app.CorpID, ClientID: app.ClientID, Enabled: &enabled, ExpectedRevision: app.Revision}
-	if _, err := NewManagementService(s, apps, nil, 90*24*time.Hour).ConfigureProvider(t.Context(), principal, org.ID, "dingtalk", app.ProviderID, input); !errors.Is(err, ErrLastAdministrator) {
-		t.Fatal(err)
-	}
-	service := NewManagementService(s, apps, nil, 0)
-	if err := service.DeleteProvider(t.Context(), principal, org.ID, "dingtalk", app.ProviderID, app.Revision, 1, 1); !errors.Is(err, ErrLastAdministrator) {
-		t.Fatal("delete allowed last administrator loss", err)
-	}
-	current, err := apps.Inspect(t.Context(), org.ID)
-	if err != nil || !current.Enabled || current.Revision != app.Revision || current.DisplayName != app.DisplayName {
-		t.Fatal("denied status update was not atomic", current, err)
+func TestProviderStatusReviewsLastAdministrator(t *testing.T) {
+	for _, action := range []string{"disable", "delete"} {
+		t.Run(action, func(t *testing.T) {
+			s, apps, org, _ := applicationFixture(t)
+			app, err := apps.Configure(t.Context(), OperatorPrincipal(), org.ID, DingTalkApplicationInput{CorpID: "example-corp", ClientID: "example-client", ClientSecret: "synthetic-provider-secret"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			member, err := s.CreateMember(t.Context(), OperatorPrincipal(), org.ID, "Provider administrator")
+			if err != nil {
+				t.Fatal(err)
+			}
+			factor, err := s.EnsureFactor(t.Context(), "dingtalk", app.ProviderID, "example-union")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.BindFactor(t.Context(), OperatorPrincipal(), org.ID, member.ID, factor.ID); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.SetAdministrator(t.Context(), OperatorPrincipal(), org.ID, member.ID, true); err != nil {
+				t.Fatal(err)
+			}
+			principal := administratorActor(t, s, member, factor).Principal()
+			enabled := false
+			input := ProviderInput{DisplayName: "Reviewed change", TenantID: app.CorpID, ClientID: app.ClientID, Enabled: &enabled, ExpectedRevision: app.Revision}
+			var disable, remove *AdministratorImpact
+			if _, err := NewManagementService(s, apps, nil, 90*24*time.Hour).ConfigureProvider(t.Context(), principal, org.ID, "dingtalk", app.ProviderID, input); !errors.As(err, &disable) || !disable.LosesOwnAccess || !disable.LosesLastAdministrator {
+				t.Fatal(err)
+			}
+			service := NewManagementService(s, apps, nil, 0)
+			if err := service.DeleteProvider(t.Context(), principal.WithImpactConfirmation(disable.Confirmation), org.ID, "dingtalk", app.ProviderID, app.Revision, 1, 1); !errors.As(err, &remove) || !remove.LosesLastAdministrator || !remove.LosesOwnAccess {
+				t.Fatal("disable review authorized deletion", err)
+			}
+			current, err := apps.Inspect(t.Context(), org.ID)
+			if err != nil || !current.Enabled || current.Revision != app.Revision || current.DisplayName != app.DisplayName {
+				t.Fatal("denied status update was not atomic", current, err)
+			}
+			if action == "disable" {
+				_, err = service.ConfigureProvider(t.Context(), principal.WithImpactConfirmation(disable.Confirmation), org.ID, "dingtalk", app.ProviderID, input)
+			} else {
+				err = service.DeleteProvider(t.Context(), principal.WithImpactConfirmation(remove.Confirmation), org.ID, "dingtalk", app.ProviderID, app.Revision, 1, 1)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			status, err := s.AdministratorStatus(t.Context(), OperatorPrincipal(), org.ID)
+			if err != nil || status.Available != 0 {
+				t.Fatal(status, err)
+			}
+		})
 	}
 }
 

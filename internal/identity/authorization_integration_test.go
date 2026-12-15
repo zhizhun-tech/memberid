@@ -35,7 +35,16 @@ func TestScopedOrganizationUpdates(t *testing.T) {
 		t.Fatal("organization scope escaped", err)
 	}
 	disabled, enabled := "disabled", "enabled"
-	if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), platformPrincipal, "organization.update", org.ID, "", ManagementChange{Status: &disabled}); err != nil {
+	service := NewManagementService(s, nil, nil, 90*24*time.Hour)
+	disable := func(p Principal) error {
+		_, err := service.Manage(t.Context(), p, "organization.update", org.ID, "", ManagementChange{Status: &disabled})
+		return err
+	}
+	var impact *AdministratorImpact
+	if err := disable(platformPrincipal); !errors.As(err, &impact) || !impact.LosesLastAdministrator || impact.LosesOwnAccess || impact.AffectedMembers != 2 {
+		t.Fatal("missing organization disablement preview", err)
+	}
+	if err := disable(platformPrincipal.WithImpactConfirmation(impact.Confirmation)); err != nil {
 		t.Fatal("platform status permission", err)
 	}
 	if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), platformPrincipal, "organization.update", org.ID, "", ManagementChange{DisplayName: &name, Status: &enabled}); err != nil {
@@ -86,7 +95,7 @@ func TestScopedAuthorizationRevocationBoundary(t *testing.T) {
 	}
 	// The evaluator adds no permission lock and does not invalidate an already
 	// admitted bounded operation. Existing service lifecycle locks remain separate.
-	if _, err := s.updateOrganization(t.Context(), tx, org.ID, OrganizationChange{DisplayName: &name}); err != nil {
+	if _, err := s.updateOrganization(t.Context(), tx, &principal, org.ID, OrganizationChange{DisplayName: &name}); err != nil {
 		t.Fatal(err)
 	}
 	if err := managementEvent(t.Context(), tx, principal, org.ID, "", "organization.update", OrganizationChange{DisplayName: &name}, nil); err != nil {
@@ -193,7 +202,7 @@ func TestScopedAdministratorAssignments(t *testing.T) {
 	if err := NewManagementService(s, nil, nil, 90*24*time.Hour).SetAdministrator(t.Context(), localPrincipal, org.ID, local.ID, true); !errors.Is(err, ErrForbidden) {
 		t.Fatal("revoked principal restored itself", err)
 	}
-	if err := NewManagementService(s, nil, nil, 90*24*time.Hour).SetAdministrator(t.Context(), platformPrincipal, org.ID, recipient.ID, false); !errors.Is(err, ErrLastAdministrator) {
+	if err := NewManagementService(s, nil, nil, 90*24*time.Hour).SetAdministrator(t.Context(), platformPrincipal, org.ID, recipient.ID, false); !errors.Is(err, ErrImpactRequired) {
 		t.Fatal("last administrator", err)
 	}
 	ids, err := s.AdministratorIDs(t.Context(), org.ID)

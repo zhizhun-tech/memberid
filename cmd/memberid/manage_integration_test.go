@@ -5,6 +5,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"slices"
 	"testing"
 
 	"github.com/zhizhun-tech/memberid/internal/identity"
@@ -47,6 +49,55 @@ func TestOperatorCommands(t *testing.T) {
 	if err := run(t.Context(), []string{"database", "init"}, &output, &diagnostic); err != identity.ErrDatabaseNotEmpty {
 		t.Fatalf("reinitialization did not refuse existing data: %v", err)
 	}
+}
+
+func TestAdministratorRecoveryWithoutRoot(t *testing.T) {
+	t.Setenv("MEMBERID_DATABASE_URL", testdb.Create(t))
+	var output, diagnostic bytes.Buffer
+	execute := func(args ...string) {
+		t.Helper()
+		output.Reset()
+		if err := run(t.Context(), args, &output, &diagnostic); err != nil {
+			t.Fatal(args[0], err)
+		}
+	}
+	execute("database", "init")
+	status := func(want int) string {
+		t.Helper()
+		execute("administrator", "status")
+		var v struct {
+			OrganizationID      string
+			AdministratorStatus identity.AdministratorStatus
+		}
+		if err := json.Unmarshal(output.Bytes(), &v); err != nil || v.AdministratorStatus.Available != want || v.AdministratorStatus.Recovery != "installation_operator" || slices.Contains(v.AdministratorStatus.Warnings, "no_administrator") != (want == 0) || slices.Contains(v.AdministratorStatus.Warnings, "no_local_password") {
+			t.Fatal("wrong recovery status", v, err)
+		}
+		return v.OrganizationID
+	}
+	org := status(0)
+	create := func(username string) string {
+		t.Helper()
+		execute("member", "create", "--organization", org, "--name", "Administrator")
+		var member identity.Member
+		if err := json.Unmarshal(output.Bytes(), &member); err != nil {
+			t.Fatal(err)
+		}
+		execute("member", "set-password", "--organization", org, "--member", member.ID, "--username", username)
+		status(0)
+		execute("administrator", "grant", "--organization", org, "--member", member.ID)
+		status(1)
+		return member.ID
+	}
+	first := create("first")
+	args := []string{"member", "block", "--organization", org, "--member", first}
+	var preview *identity.AdministratorImpact
+	if err := run(t.Context(), args, &output, &diagnostic); !errors.As(err, &preview) || !preview.LosesLastAdministrator {
+		t.Fatal("missing preview", err)
+	}
+	status(1)
+	execute(append(args, "--confirm-impact", preview.Confirmation)...)
+	status(0)
+	create("replacement")
 }
 
 func TestExplicitPhoneBindingCommands(t *testing.T) {

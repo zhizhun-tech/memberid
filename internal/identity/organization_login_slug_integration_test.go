@@ -75,7 +75,11 @@ func TestOrganizationSlugReservations(t *testing.T) {
 		t.Fatal("existing organization acquired a second slug", err)
 	}
 	disabled := "disabled"
-	if _, err := store.UpdateOrganization(ctx, OperatorPrincipal(), id, OrganizationChange{Status: &disabled}); err != nil {
+	var impact *AdministratorImpact
+	if _, err := store.UpdateOrganization(ctx, OperatorPrincipal(), id, OrganizationChange{Status: &disabled}); !errors.As(err, &impact) || !impact.LosesLastAdministrator {
+		t.Fatal("missing organization disablement preview", err)
+	}
+	if _, err := store.UpdateOrganization(ctx, OperatorPrincipal().WithImpactConfirmation(impact.Confirmation), id, OrganizationChange{Status: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.LoginOrganizationIDBySlug(ctx, "example-2"); !errors.Is(err, ErrNotFound) {

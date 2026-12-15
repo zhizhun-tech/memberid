@@ -113,37 +113,45 @@ func (store *Store) Providers(ctx context.Context, organizationID string) ([]Pro
 	return items, rows.Err()
 }
 
-func lockProviderManagement(ctx context.Context, tx pgx.Tx, principal Principal, observed Organization, disabling bool, requirements ...authorization.Requirement) (int, error) {
+func lockProviderManagement(ctx context.Context, tx pgx.Tx, principal *Principal, observed Organization, source Provider, disabling bool, requirements ...authorization.Requirement) error {
 	if !principal.management() && !principal.installation() {
-		return 0, ErrForbidden
+		return ErrForbidden
 	}
-	if principal.management() {
+	if principal.management() || disabling {
 		if err := managementLock(ctx, tx); err != nil {
-			return 0, err
+			return err
 		}
 	}
-	if err := authorizeAll(ctx, tx, principal, requirements...); err != nil {
-		return 0, err
+	if err := authorizeAll(ctx, tx, *principal, requirements...); err != nil {
+		return err
 	}
 	current, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns()+" FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](observed.ID)))
 	if err != nil {
-		return 0, err
+		return err
 	}
 	if current.Status != "enabled" || current.lifecycleRevision != observed.lifecycleRevision {
-		return 0, ErrIneligible
+		return ErrIneligible
 	}
 	if disabling {
-		return availableAdministrators(ctx, tx, observed.ID)
+		table, err := providerDeletionTable(observed.ID, source.Type, source.ID)
+		if err != nil {
+			return err
+		}
+		impact, err := providerImpact(ctx, tx, *principal, "provider.disable", table, observed.ID, source.Type, source.ID)
+		if err != nil {
+			return err
+		}
+		if impact.Revision != source.Revision {
+			return ErrConflict
+		}
+		return principal.confirmImpact(impact.AdministratorImpact, impact.AffectedMembers > 0)
 	}
-	return 0, nil
+	return nil
 }
 
-func finishProviderManagement(ctx context.Context, tx pgx.Tx, principal Principal, organizationID string, current, result Provider, credentialsUpdated bool, before int) error {
-	if !principal.management() {
+func finishProviderManagement(ctx context.Context, tx pgx.Tx, principal Principal, organizationID string, current, result Provider, credentialsUpdated bool) error {
+	if !principal.management() && principal.reviewedImpact == nil {
 		return nil
-	}
-	if err := preserveAdministrators(ctx, tx, organizationID, before); err != nil {
-		return err
 	}
 	previous := map[string]any{}
 	if current.Revision > 0 {

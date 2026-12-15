@@ -3,6 +3,13 @@ import { test, type TestContext } from "node:test"
 import { watchSession, type SessionState } from "../src/console-session.ts"
 import { RequestError } from "../src/request-error.ts"
 import {
+  ImpactRequired,
+  impactHeader,
+  describeImpact,
+  administratorWarnings,
+  type AdministratorImpact,
+} from "../src/administrator-impact.ts"
+import {
   confirmationEvent,
   confirmAction,
   type PendingAction,
@@ -147,6 +154,49 @@ test("an uncertain mutation is never replayed on retry, even after an identity c
     "POST /api/members",
     "GET /api/session",
   ])
+})
+
+test("a manual access preview preserves the session and requires a second submission", async (t) => {
+  const impact: AdministratorImpact = {
+    confirmation: "review",
+    affectedMembers: 2,
+    losesOwnAccess: true,
+    losesLastAdministrator: true,
+    remainingAdministrators: 0,
+    recovery: "installation_operator",
+  }
+  const p = page(t, (path, init) => {
+    if (path === "/api/session") return view()
+    const headers = new Headers(init?.headers)
+    if (!headers.has("MemberID-Confirm-Impact"))
+      throw new ImpactRequired(impact)
+    assert.equal(headers.get("MemberID-Confirm-Impact"), impact.confirmation)
+    assert.equal(headers.get("X-CSRF-Token"), "first")
+    return { saved: true }
+  })
+  const first = await p.state()
+  assert.equal(first.status, "active")
+  const submit = (value?: AdministratorImpact) =>
+    first.session.request("/api/organizations/system/providers/dingtalk/id", {
+      method: "PUT",
+      headers: impactHeader(value),
+    })
+  await assert.rejects(submit(), ImpactRequired)
+  assert.equal((await p.state()).status, "active")
+  assert.equal(p.calls.length, 2)
+  assert.match(
+    describeImpact(impact),
+    /2 名成员.*失去当前.*最后一名.*平台管理员.*安装运维/
+  )
+  assert.match(
+    administratorWarnings({
+      available: 0,
+      recovery: "platform_administrator",
+      warnings: ["no_administrator"],
+    }),
+    /平台管理员任命/
+  )
+  assert.deepEqual(await submit(impact), { saved: true })
 })
 
 for (const outcome of ["same", "switched", "expired"]) {

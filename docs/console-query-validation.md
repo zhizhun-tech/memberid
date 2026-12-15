@@ -87,7 +87,7 @@ and before the mutation service starts. Each case rejects the mutation and its
 success audit.
 
 Existing tests cover direct service calls, organization isolation, combined
-scope/action requirements, last-administrator protection, provider revocation
+scope/action requirements, administrator impact review, provider revocation
 during external verification, and completion of an already admitted bounded
 operation. Member-detail tests distinguish a missing Member from an existing
 Member with no bindings and reject forged organization ownership. This work does
