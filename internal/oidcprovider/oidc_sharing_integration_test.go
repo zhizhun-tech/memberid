@@ -59,8 +59,8 @@ func TestOIDCConsumerOnboarding(t *testing.T) {
 		value := consoleJSON(t, f, server, "GET", preview, "", "", 200)
 		fields := 6
 		if want == "enabled" {
-			fields = 8
-			if value["policy"] != "inherit" || value["signInAllowed"] != true {
+			fields = 9
+			if value["policy"] != "inherit" || value["signInAllowed"] != true || value["memberAdmission"] != "all" {
 				t.Fatal("incorrect default policy", value)
 			}
 		}
@@ -73,7 +73,7 @@ func TestOIDCConsumerOnboarding(t *testing.T) {
 			v := item.(map[string]any)
 			if v["clientId"] == id {
 				found = true
-				if len(v) != fields {
+				if len(v) != fields || v["memberAdmission"] != "all" {
 					t.Fatal("unsafe directory fields")
 				}
 			}
