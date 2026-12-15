@@ -16,6 +16,22 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/managementapi"
 )
 
+func (f *fixture) applicationToken(authorization, org string, status int) string {
+	f.t.Helper()
+	form := url.Values{"grant_type": {"client_credentials"}, "memberid_organization": {org}, "scope": {identity.ManagementScope}, "resource": {f.server.URL + identity.ManagementResourcePath}}
+	r := f.call(browserClient(), "POST", "/oauth/token", form, map[string]string{"Authorization": authorization})
+	f.status(r, status)
+	if status != 200 {
+		return ""
+	}
+	v := jsonObject(f.t, r)
+	raw := v["access_token"].(string)
+	if v["id_token"] != nil || v["refresh_token"] != nil || f.signedClaims(raw)["org_id"] != org {
+		f.t.Fatal("unexpected application token response")
+	}
+	return raw
+}
+
 func TestOrganizationApplicationIdentities(t *testing.T) {
 	f := newFixture(t)
 	ctx, op := t.Context(), identity.OperatorPrincipal()
@@ -59,18 +75,7 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 	}
 	token := func(org string, status int) string {
 		t.Helper()
-		form := url.Values{"grant_type": {"client_credentials"}, "memberid_organization": {org}, "scope": {identity.ManagementScope}, "resource": {f.server.URL + identity.ManagementResourcePath}}
-		r := f.call(browserClient(), "POST", "/oauth/token", form, map[string]string{"Authorization": authorization})
-		f.status(r, status)
-		if status != 200 {
-			return ""
-		}
-		v := jsonObject(t, r)
-		raw := v["access_token"].(string)
-		if v["id_token"] != nil || v["refresh_token"] != nil || f.signedClaims(raw)["org_id"] != org {
-			t.Fatal("unexpected application token response")
-		}
-		return raw
+		return f.applicationToken(authorization, org, status)
 	}
 	ops := identity.NewManagementService(f.store, nil, nil, 0)
 	api := httptest.NewServer(managementapi.BearerHandler(ops, f.service.configuration, ManagementTokenVerifier(f.service.configuration, f.store)))

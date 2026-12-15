@@ -41,11 +41,11 @@ func (s *ManagementService) authorizeDirectory(ctx context.Context, db queryer, 
 		return ErrForbidden
 	}
 	if p.kind == directoryApplicationPrincipal {
-		target, _, err := applicationTokenAuthority(ctx, db, p)
+		authority, err := applicationTokenAuthority(ctx, db, p)
 		if err != nil {
 			return err
 		}
-		if org != target {
+		if org != authority.OrganizationID || !authority.DirectoryProvisioning {
 			return ErrForbidden
 		}
 		return nil

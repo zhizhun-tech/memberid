@@ -38,7 +38,7 @@ func recoveryData(version int) string {
 		"type,namespace", "type,organization_id",
 		"'fixture',organization_id,id,", "'fixture',resource_id(organization_id,'org'),resource_id(id,'mbr'),",
 	).Replace(recoveryFixture)
-	if version == 53 {
+	if version >= 53 {
 		data = `INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id)
 			VALUES('app_00jsckx0jw4bb31md670kvqht67','Recovery client',true,false,1,'{}',system_organization_id());
 		` + data
@@ -161,6 +161,22 @@ func checkRecoveredState(t *testing.T, conn *pgx.Conn, cleaned bool) string {
 	return retained
 }
 
+func schema53Database(t *testing.T) string {
+	t.Helper()
+	dsn := testdb.Create(t)
+	conn := recoveryConnection(t, dsn)
+	const installation = `
+		INSERT INTO organizations(id,name) VALUES(gen_random_uuid(),'System organization');
+		INSERT INTO organization_login_slugs(slug,organization_id) SELECT 'system',id FROM organizations;
+		INSERT INTO installation_identities(slug,root_member_id) VALUES('system',gen_random_uuid());
+		INSERT INTO resource_ids(id,kind,retired) SELECT root_member_id,'member',true FROM installation_identities;`
+	if _, err := conn.Exec(t.Context(), schema52+"\n"+fresh53+"\n"+installation); err != nil {
+		t.Fatal(err)
+	}
+	closeUpgradeFixture(t, conn)
+	return dsn
+}
+
 func TestDatabaseUpgradeRecovery(t *testing.T) {
 	script, err := os.ReadFile(filepath.Join("..", "..", "docs", "recovery-sessions.sql"))
 	if err != nil {
@@ -169,12 +185,17 @@ func TestDatabaseUpgradeRecovery(t *testing.T) {
 	for version := 26; version <= SchemaVersion; version++ {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
 			ctx := t.Context()
-			dsn := baselineDatabase(t)
-			if version == 53 {
+			var dsn string
+			switch version {
+			case 53:
+				dsn = schema53Database(t)
+			case SchemaVersion:
 				dsn = testdb.Create(t)
 				if err := Initialize(ctx, dsn); err != nil {
 					t.Fatal(err)
 				}
+			default:
+				dsn = baselineDatabase(t)
 			}
 			source := recoveryConnection(t, dsn)
 			prepared, err := syntheticBackup(ctx, "", 26)
@@ -182,7 +203,7 @@ func TestDatabaseUpgradeRecovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := pgx.BeginFunc(ctx, source, func(tx pgx.Tx) error {
-				if version == 53 {
+				if version >= 53 {
 					return nil
 				}
 				return applyDatabaseMigrations(ctx, tx, 26, version, prepared)

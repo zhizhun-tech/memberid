@@ -3,6 +3,7 @@
 package managementapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -28,34 +29,9 @@ func Register(routes *http.ServeMux, service *identity.ManagementService, instal
 		result, err := service.ApplicationIdentity(r.Context(), principal(r), r.PathValue("organizationId"), r.PathValue("clientId"))
 		Respond(w, result, err)
 	})
-	s.routes.HandleFunc("PUT /api/organizations/{organizationId}/application-identities/{clientId}/administrator", func(w http.ResponseWriter, r *http.Request) {
-		var input struct {
-			Enabled *bool `json:"enabled"`
-		}
-		if !management.DecodeRequest(w, r, &input) {
-			return
-		}
-		if input.Enabled == nil {
-			Problem(w, 400, "invalid_request")
-			return
-		}
-		result, err := service.SetApplicationAdministrator(r.Context(), principal(r), r.PathValue("organizationId"), r.PathValue("clientId"), *input.Enabled)
-		Respond(w, result, err)
-	})
-	s.routes.HandleFunc("PUT /api/organizations/{organizationId}/application-identities/{clientId}/directory-provisioning", func(w http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Enabled *bool `json:"enabled"`
-		}
-		if !management.DecodeRequest(w, r, &in) {
-			return
-		}
-		if in.Enabled == nil {
-			Problem(w, 400, "invalid_request")
-			return
-		}
-		result, err := service.SetDirectoryProvisioning(r.Context(), principal(r), r.PathValue("organizationId"), r.PathValue("clientId"), *in.Enabled)
-		Respond(w, result, err)
-	})
+	s.registerApplicationGrant("administrator", service.SetApplicationAdministrator)
+	s.registerApplicationGrant("directory-provisioning", service.SetDirectoryProvisioning)
+	s.registerApplicationGrant("member-directory-read", service.SetMemberDirectoryRead)
 	s.registerDirectoryProvisioning()
 	s.routes.HandleFunc("POST /api/organization-enrollments", func(w http.ResponseWriter, r *http.Request) {
 		var input identity.OrganizationEnrollment
@@ -99,6 +75,23 @@ func Register(routes *http.ServeMux, service *identity.ManagementService, instal
 	s.registerSAMLIdentityProviderRoute(installation.Issuer)
 	s.registerOIDCApplicationRoutes(installation)
 	s.registerAPIResourceRoutes(installation.Issuer)
+}
+
+func (s *operations) registerApplicationGrant(name string, set func(context.Context, identity.Principal, string, string, bool) (identity.ApplicationIdentity, error)) {
+	s.routes.HandleFunc("PUT /api/organizations/{organizationId}/application-identities/{clientId}/"+name, func(w http.ResponseWriter, r *http.Request) {
+		var input struct {
+			Enabled *bool `json:"enabled"`
+		}
+		if !management.DecodeRequest(w, r, &input) {
+			return
+		}
+		if input.Enabled == nil {
+			Problem(w, 400, "invalid_request")
+			return
+		}
+		result, err := set(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("clientId"), *input.Enabled)
+		Respond(w, result, err)
+	})
 }
 
 func (s *operations) organizations(w http.ResponseWriter, r *http.Request) {

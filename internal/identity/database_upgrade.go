@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const SchemaVersion = 53
+const SchemaVersion = 54
 
 // The two-int key space is separate from existing bigint initialization,
 // administration and worker locks. MID identifies this maintenance namespace.
@@ -126,6 +126,9 @@ var rekeyPrepare string
 
 //go:embed migrations/0053_rekey_apply.sql
 var rekeyApply string
+
+//go:embed migrations/0054_member_directory_read.sql
+var upgrade54 string
 
 // The historical decoder is isolated from live, generated UUID projections.
 var registrySchema = strings.Join([]string{resourceRegistry, eventReferences, uuidContract}, "\n")
@@ -335,6 +338,7 @@ func applyDatabaseMigrations(ctx context.Context, tx pgx.Tx, from, to int, prepa
 		sql      string
 	}{{26, 27, upgrade27}, {27, 28, upgrade28}, {28, 29, upgrade29}, {29, 30, upgrade30}, {30, 31, upgrade31}, {31, 32, upgrade32}, {32, 33, upgrade33}, {33, 34, upgrade34}, {34, 35, upgrade35}, {35, 36, upgrade36}, {36, 37, upgrade37}, {37, 38, upgrade38 + "\n" + installationIdentitySchema}, {38, 39, upgrade39}, {39, 40, upgrade40}, {40, 41, upgrade41}, {41, 42, upgrade42}, {42, 43, upgrade43}, {43, 44, upgrade44}, {44, 45, upgrade45}, {45, 46, upgrade46}, {46, 47, upgrade47}, {47, 48, upgrade48}, {48, 49, upgrade49}, {49, 50, upgrade50}, {50, 51, upgrade51}, {51, 52, strings.Join([]string{upgrade52, resourceCodec, resourceUpgrade, resourceConstraints}, "\n")},
 		{52, 53, upgrade53},
+		{53, 54, upgrade54},
 	} {
 		if migration.from < from || migration.to > to {
 			continue

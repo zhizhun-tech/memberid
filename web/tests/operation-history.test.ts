@@ -21,6 +21,21 @@ const event: ManagementEvent = {
   },
 }
 
+test("Member directory read events identify the application and grant change", () => {
+  for (const memberDirectoryRead of [true, false]) {
+    const view = describeEvent({
+      ...event,
+      action: "applicationIdentity.memberDirectoryRead",
+      changes: { clientId: "example-picker", memberDirectoryRead },
+    })
+    assert.equal(
+      view.action,
+      memberDirectoryRead ? "授予应用成员目录只读权限" : "撤销应用成员目录只读权限",
+    )
+    assert.deepEqual(view.changes, ["example-picker"])
+  }
+})
+
 test("API decisions identify the client, recipient and acting authority", () => {
   const view = describeEvent({
     ...event,

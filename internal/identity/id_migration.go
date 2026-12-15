@@ -39,6 +39,9 @@ type ConsoleReference struct {
 	Origin   string
 }
 
+// Offline planning and export only see the two grants present in schema 52.
+const source52ApplicationGrants = "(i.assigned OR i.directory_provisioning)"
+
 // Verifier IDs occupy the shared namespace without becoming resource mappings.
 // Project native slots into the schema 52 inventory format. Check aliases on
 // legacy sources, but send only UUIDs and validation results to the planner.
@@ -65,7 +68,7 @@ WITH verifier_slots AS (
         WHERE $4 AND NOT EXISTS (SELECT FROM members WHERE id=r.root_member_id)
     UNION ALL SELECT 'authenticationFactor',id,'',status,type,
         CASE WHEN $4 THEN jsonb_build_array(organization_id,provider_id) END FROM authentication_factors
-    UNION ALL SELECT 'applicationIdentity',id,'oidc',CASE WHEN ` + applicationIdentityHasGrant + ` THEN 'assigned' ELSE 'unassigned' END,'',
+    UNION ALL SELECT 'applicationIdentity',id,'oidc',CASE WHEN ` + source52ApplicationGrants + ` THEN 'assigned' ELSE 'unassigned' END,'',
         CASE WHEN $4 THEN jsonb_build_array(organization_id,client_id,revision) END
         FROM management_application_identities i
     UNION ALL SELECT 'apiResource',id,'oauth',CASE WHEN enabled THEN 'enabled' ELSE 'disabled' END,'',

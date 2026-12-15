@@ -192,7 +192,7 @@ func (index exportIndex) accounts(ctx context.Context, tx pgx.Tx, reg OIDCClient
 		if len(req.Subjects) != 1 {
 			return errExport
 		}
-		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1`+activeApplicationIdentity+`
+		err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1`+availableApplicationIdentity+" AND "+source52ApplicationGrants+`
  AND i.client_id=$1 AND i.organization_id=$2 AND i.id=$3)`,
 			client, org, parseResource[ApplicationIdentity](req.Subjects[0], source52)).Scan(&ok)
 	default:
