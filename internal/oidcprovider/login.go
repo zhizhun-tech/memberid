@@ -126,6 +126,23 @@ func (service *Service) members(r *http.Request, request *authorizationRequest, 
 	if err != nil {
 		return nil, err
 	}
+	return service.filterMembers(r, request, client, members)
+}
+
+func (service *Service) submittedMembers(r *http.Request, request *authorizationRequest, client loginPolicy) ([]identity.Member, error) {
+	if request.SAML == nil {
+		return service.members(r, request, client)
+	}
+	// Resolve the submitted Member from the binding first. SAML checks the
+	// sign-in under lock in finishSAML and audits a failed session read there.
+	members, err := service.store.EligibleMembers(r.Context(), request.FactorID)
+	if err != nil {
+		return nil, err
+	}
+	return service.filterMembers(r, request, client, members)
+}
+
+func (service *Service) filterMembers(r *http.Request, request *authorizationRequest, client loginPolicy, members []identity.Member) ([]identity.Member, error) {
 	organizationID := loginOrganizationID(request, client)
 	filtered := members[:0]
 	for _, member := range members {
@@ -587,7 +604,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 				return
 			}
 			if registered.registration.SubjectKind == "member" {
-				members, err := service.members(r, request, registered)
+				members, err := service.submittedMembers(r, request, registered)
 				if err != nil {
 					http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
 					return
