@@ -319,11 +319,26 @@ Platform administrators can use [Member password management](administration.md#o
 
 ## Sessions, requests, and audit
 
-Login state and nonce are browser-bound and single-use, with a five-minute callback lifetime. ID Token issuer, audience, signature, expiry, nonce, and access-token hash are checked using the maintained OIDC relying-party implementation. The verified response is tied to its exact stored grant. The browser receives an opaque HttpOnly SameSite=Lax cookie, Secure with a `__Host-` name on HTTPS; it never receives OIDC bearer credentials or the client secret.
+The browser-bound, single-use login transaction lasts 12 minutes, including the
+provider's 10-minute interaction window and two minutes for redirects. Each
+authorization code is single-use and expires within one minute, at the latest
+when the provider interaction expires. The five-minute authentication check for
+[account linking](#member-binding-details-and-self-service-entry) is independent.
+
+The maintained OIDC relying-party implementation checks ID Token issuer, audience, signature, expiry, nonce, and access-token hash. The console ties the verified response to its exact stored grant. The browser receives an opaque HttpOnly SameSite=Lax cookie, Secure with a `__Host-` name on HTTPS. It never receives OIDC bearer credentials or the client secret.
 
 The console sends `max_age=14400` on OIDC authorization requests. At sign-in, it can reuse an eligible MemberID authentication from the same browser within the past four hours. An older authentication requires fresh verification.
 
-Once established, a console session expires four hours after the last console API request or 24 hours after the original authentication, whichever comes first. Active use can continue past the four-hour sign-in freshness window. Reusing SSO or switching Member identities preserves the original authentication time. Sessions created under an earlier lifetime policy retain their stored absolute deadline and must still be valid on their next request to renew.
+The console currently renews the four-hour idle limit whenever it resolves a
+valid session, including on `GET /api/session`. Even a background check can
+extend it. The [web session contract](web-sessions.md) describes the target
+activity rule and acceptance tests for the console and independent applications.
+
+Active use can continue past the four-hour sign-in freshness window. The session
+ends at the earlier of idle expiry and 24 hours from the original authentication.
+Reusing SSO or switching Member identities preserves that authentication time.
+Sessions created under an earlier policy retain their stored absolute deadline
+and must still be valid on their next request to renew.
 
 The API entry point resolves and renews the opaque console session and passes only its Member and grant references to the operation service. The service checks current administrator assignment, Member/organization/factor/binding eligibility, and grant/SSO revocation and expiry once at its authorization boundary. Reads check before response queries; mutations check inside their transaction. Provider configuration also checks before upstream verification to reject unauthorized external calls, then checks again in the save transaction. The session view resolves its current administrator directly.
 
