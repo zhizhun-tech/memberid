@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Field reports</title>
+<style>
+  :root { font: 16px/1.5 system-ui, sans-serif; color: #172f32; background: #f3f6f5 }
+  body { max-width: 38rem; margin: 10vh auto; padding: 0 1.25rem }
+  header, nav { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem }
+  header { justify-content: space-between; padding-bottom: 1rem; border-bottom: 1px solid #becfcb }
+  main { margin-top: 2rem; padding: 1.5rem; border-radius: 12px; background: white }
+  h1 { margin: 0 0 1rem; font-size: 1.5rem }
+  button, a { font: inherit; color: #075d56; cursor: pointer }
+  button { border: 1px solid #abc8c3; border-radius: 6px; background: white; padding: .5rem .85rem }
+  #publish, #prepare { background: #075d56; color: white; border-color: #075d56 }
+  #message { min-height: 1.5rem }
+  [hidden] { display: none }
+</style>
+<script src="/app.js" defer></script>
+<header>
+  <strong>Field reports</strong>
+  <button id="logout" hidden>Sign out locally</button>
+</header>
+<p id="message" role="status">Checking session…</p>
+<nav>
+  <a id="login" hidden>Sign in with MemberID</a>
+  <button id="retry" hidden>Retry check</button>
+  <button id="activity" hidden>Continue</button>
+</nav>
+<main id="report" hidden>
+  <h1>Spring bird count</h1>
+  <p id="counts"></p>
+  <p id="status"></p>
+  <nav>
+    <button id="prepare" hidden>Publish report…</button>
+    <button id="publish" hidden>Confirm publication</button>
+    <button id="cancel" hidden>Cancel</button>
+  </nav>
+</main>
+</html>
