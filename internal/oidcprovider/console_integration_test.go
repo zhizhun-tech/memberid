@@ -573,6 +573,7 @@ func TestConsoleRejectsOrdinaryMember(t *testing.T) {
 		t.Fatal(r.header)
 	}
 	consoleJSON(t, f, server, "PUT", "/api/organizations/"+f.member.OrganizationID+"/login-slug", "", `{"expectedSlug":"","slug":"denied"}`, 401)
+	consoleJSON(t, f, server, "POST", "/api/organizations/"+f.member.OrganizationID+"/groups", "", `{"displayName":"Denied"}`, 401)
 	consoleJSON(t, f, server, "GET", "/api/session", "", "", 401)
 }
 

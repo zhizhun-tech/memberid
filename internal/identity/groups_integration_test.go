@@ -1,0 +1,205 @@
+//go:build integration
+
+package identity
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/zhizhun-tech/memberid/internal/testdb"
+)
+
+func groupAdmin(t *testing.T, s *Store, org string, n int) Principal {
+	t.Helper()
+	m, f := administratorMember(t, s, org, n)
+	return administratorActor(t, s, m, f).Principal()
+}
+
+func TestGroupMembershipBoundaries(t *testing.T) {
+	ctx, s := t.Context(), testStore(t)
+	api := NewManagementService(s, nil, nil, time.Hour)
+	org, person := organizationAndMember(t, s)
+	other, foreign := organizationAndMember(t, s)
+	local := groupAdmin(t, s, org.ID, 41)
+	platform := groupAdmin(t, s, s.SystemOrganizationID(), 42)
+	if _, err := api.CreateGroup(ctx, platform, s.SystemOrganizationID(), "Operations", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.CreateGroup(ctx, local, other.ID, "Foreign", ""); !errors.Is(err, ErrForbidden) {
+		t.Fatal(err)
+	}
+	g, err := api.CreateGroup(ctx, local, org.ID, "On call", "West")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = api.Group(ctx, platform, other.ID, g.ID, "", 1); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, err = api.SetGroupMember(ctx, platform, org.ID, g.ID, foreign.ID, 1, true); !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if _, err = s.pool.Exec(ctx, "INSERT INTO member_group_memberships VALUES($1,$2,$3)", org.ID, g.ID, foreign.ID); !errors.Is(storageError(err), ErrInvalid) {
+		t.Fatal("foreign Member accepted", err)
+	}
+	if _, err = api.SetGroupMember(ctx, local, org.ID, g.ID, person.ID, 1, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = api.SetGroupMember(ctx, platform, org.ID, g.ID, person.ID, 2, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = api.SetGroupMember(ctx, local, org.ID, g.ID, person.ID, 2, false); err != nil {
+		t.Fatal(err)
+	}
+	if err = api.DeleteGroup(ctx, platform, org.ID, g.ID, 1, 0); !errors.Is(err, ErrConflict) {
+		t.Fatal("stale size-matched deletion", err)
+	}
+	if _, err = api.UpdateGroup(ctx, local, org.ID, g.ID, 3, "Renamed", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err = api.DeleteGroup(ctx, platform, org.ID, g.ID, 4, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.pool.Exec(ctx, "INSERT INTO member_groups(id,organization_id,display_name) VALUES($1,$2,'Reused')", g.ID, org.ID); !errors.Is(storageError(err), ErrConflict) {
+		t.Fatal("reassigned retired group", err)
+	}
+	events, err := s.ManagementEvents(ctx, org.ID, "", 0)
+	if err != nil || len(events) < 5 {
+		t.Fatal(len(events), err)
+	}
+	for i, want := range []string{"group.delete", "group.update", "group.member.remove", "group.member.add", "group.create"} {
+		e := events[i]
+		if e.Action != want || e.Snapshot.TargetName == "" || e.Actor == "" || e.OrganizationID != org.ID || (i == 2 || i == 3) && e.MemberID != person.ID {
+			t.Fatalf("audit %d: %+v", i, e)
+		}
+	}
+	if events[1].Snapshot.TargetName != "Renamed" || events[4].Snapshot.TargetName != "On call" {
+		t.Fatal("historical names changed")
+	}
+}
+
+func TestGroupPagesAndEligibility(t *testing.T) {
+	ctx, s := t.Context(), testStore(t)
+	api := NewManagementService(s, nil, nil, time.Hour)
+	org, person := organizationAndMember(t, s)
+	p := groupAdmin(t, s, org.ID, 46)
+	second, err := s.CreateMember(ctx, OperatorPrincipal(), org.ID, person.DisplayName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	boundPhone(t, s, org.ID, person.ID, "+12025550102")
+	if _, err = s.SetManualBlock(ctx, OperatorPrincipal(), org.ID, person.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		g, err := api.CreateGroup(ctx, p, org.ID, "Testers", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, m := range []Member{person, second} {
+			if _, err = api.SetGroupMember(ctx, p, org.ID, g.ID, m.ID, int64(i+1), true); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if ids, err := s.EligibleMemberIDs(ctx, org.ID, []string{person.ID, second.ID}); err != nil || len(ids) != 0 {
+		t.Fatal("blocked or unbound Member gained eligibility", ids, err)
+	}
+	first, err := api.Groups(ctx, p, org.ID, "test", "", 1)
+	if err != nil || len(first.Items) != 1 || first.NextAfter != first.Items[0].ID {
+		t.Fatal(first, err)
+	}
+	next, err := api.Groups(ctx, p, org.ID, "test", first.NextAfter, 1)
+	if err != nil || len(next.Items) != 1 || next.Items[0].ID <= first.NextAfter || next.NextAfter != "" {
+		t.Fatal(next, err)
+	}
+	if err = api.DeleteGroup(ctx, p, org.ID, first.Items[0].ID, 3, 2); err != nil {
+		t.Fatal(err)
+	}
+	remaining := next.Items[0].ID
+	if candidates, err := api.GroupCandidates(ctx, p, org.ID, remaining, "", "", 1); err != nil || len(candidates.Items) != 1 || candidates.NextAfter != "" || candidates.Items[0].ID == person.ID || candidates.Items[0].ID == second.ID {
+		t.Fatal("picker included an assigned Member", candidates, err)
+	}
+	a, err := api.Group(ctx, p, org.ID, remaining, "", 1)
+	if err != nil || a.MemberCount != 2 || len(a.Members.Items) != 1 || a.Members.NextAfter != a.Members.Items[0].ID {
+		t.Fatal(a, err)
+	}
+	b, err := api.Group(ctx, p, org.ID, remaining, a.Members.NextAfter, 1)
+	if err != nil || len(b.Members.Items) != 1 || b.Members.Items[0].ID <= a.Members.NextAfter || b.Members.NextAfter != "" {
+		t.Fatal(b, err)
+	}
+}
+
+func TestGroupConcurrentChanges(t *testing.T) {
+	ctx, s := t.Context(), testStore(t)
+	api := NewManagementService(s, nil, nil, time.Hour)
+	org, m := organizationAndMember(t, s)
+	p := groupAdmin(t, s, org.ID, 44)
+	g, err := api.CreateGroup(ctx, p, org.ID, "Launch", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 2)
+	go func() { _, err := api.SetGroupMember(ctx, p, org.ID, g.ID, m.ID, 1, true); results <- err }()
+	go func() { _, err := api.UpdateGroup(ctx, p, org.ID, g.ID, 1, "Edit", ""); results <- err }()
+	a, b := <-results, <-results
+	if a != nil {
+		a, b = b, a
+	}
+	if a != nil || !errors.Is(b, ErrConflict) {
+		t.Fatal(a, b)
+	}
+	detail, err := api.Group(ctx, p, org.ID, g.ID, "", 10)
+	if err != nil || detail.Revision != 2 || (detail.DisplayName == "Edit") == (detail.MemberCount == 1) {
+		t.Fatal(detail, err)
+	}
+}
+
+func TestGroupUpgradeAndRecovery(t *testing.T) {
+	ctx, dsn := t.Context(), schema53Database(t)
+	source := recoveryConnection(t, dsn)
+	var org, member string
+	if err := source.QueryRow(ctx, `WITH org AS (INSERT INTO organizations(id,name) VALUES(gen_random_uuid(),'Original') RETURNING id)
+ INSERT INTO members(id,organization_id,display_name) SELECT gen_random_uuid(),id,'Member' FROM org RETURNING organization_id,id`).Scan(&org, &member); err != nil {
+		t.Fatal(err)
+	}
+	closeUpgradeFixture(t, source)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	api := NewManagementService(s, nil, nil, time.Hour)
+	p := groupAdmin(t, s, org, 45)
+	if page, err := api.Groups(ctx, p, org, "", "", 1); err != nil || len(page.Items) != 0 {
+		t.Fatal(page, err)
+	}
+	g, err := api.CreateGroup(ctx, p, org, "Migrated", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = api.SetGroupMember(ctx, p, org, g.ID, member, 1, true); err != nil {
+		t.Fatal(err)
+	}
+	upgraded := recoveryConnection(t, dsn)
+	dump := recoveryTool(t, upgraded, nil, "pg_dump", "--format=custom", "--no-owner", "--no-acl")
+	restored := recoveryConnection(t, testdb.Create(t))
+	recoveryTool(t, restored, dump, "pg_restore", "--exit-on-error", "--no-owner", "--no-acl")
+	script, err := os.ReadFile(filepath.Join("..", "..", "docs", "recovery-sessions.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = restored.Exec(ctx, string(script)); err != nil {
+		t.Fatal(err)
+	}
+	var name string
+	if err = restored.QueryRow(ctx, `SELECT g.display_name FROM member_groups g JOIN member_group_memberships m
+ ON (g.organization_id,g.id)=(m.organization_id,m.group_id) WHERE g.id=$1 AND g.organization_id=$2 AND m.member_id=$3`, g.ID, org, member).Scan(&name); err != nil || name != "Migrated" {
+		t.Fatal(name, err)
+	}
+}

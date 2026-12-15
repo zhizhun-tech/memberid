@@ -33,6 +33,7 @@ func Register(routes *http.ServeMux, service *identity.ManagementService, instal
 	s.registerApplicationGrant("directory-provisioning", service.SetDirectoryProvisioning)
 	s.registerApplicationGrant("member-directory-read", service.SetMemberDirectoryRead)
 	s.registerDirectoryProvisioning()
+	s.registerGroups()
 	s.routes.HandleFunc("POST /api/organization-enrollments", func(w http.ResponseWriter, r *http.Request) {
 		var input identity.OrganizationEnrollment
 		if !management.DecodeRequest(w, r, &input) {

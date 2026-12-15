@@ -86,7 +86,7 @@ The same step adds an empty table for [back-channel logout](oidc.md#back-channel
 | 50 | 52 | Require a valid SAML Username on every registration. Preserve templates, NameIDs and other settings. |
 | 51 | 52 | Convert resource references to PostgreSQL UUIDs, reserve known evidence audiences and start with no back-channel logout associations. |
 | 52 | 54 | Apply the frozen [UUIDv4 cutover](identity-model.md#planned-resource-id-cutover) with the reviewed manifest, retire transient authentication state, add the disabled grant and rename the organization display column. |
-| 53 | 54 | Add the disabled read grant and rename the organization display column. Keep all issued IDs and existing grants. |
+| 53 | 54 | Add the disabled read grant, rename the organization display column and create empty group and membership tables. Keep all issued IDs and existing grants. |
 | 54 | 54 | Return `upgraded: false` without creating a recovery set or generating IDs. |
 | Earlier than 26, later than 54, missing/ambiguous version | 54 | Refuse the upgrade. |
 | 54 | Earlier version | Restore the matching source database, installation, consumer configurations and executable to new destinations. |
@@ -110,6 +110,12 @@ Schema 36 widens the login slug constraint. Before switching binaries, register 
 Schema 37 preserves existing enrollment receipts with a null key and enforces uniqueness for new enrollment keys. Follow the [caller cutover procedure](management-api.md#cut-over-callers-with-pending-enrollments) before reopening provisioning.
 
 Each applied migration records its source and target versions and SQL checksum together with the recovery-set receipt. Registration import, all applied migrations, and the ledger commit in the same transaction. Fresh schema 54 installations have an empty ledger.
+
+### Member groups in the pending step
+
+Both fresh schema 54 installations and the pending `53 → 54` migration register the `memberGroup` resource kind and create `member_groups` and `member_group_memberships`. Existing organizations start without groups. No names, bindings, roles or application settings seed memberships. An earlier unversioned schema 54 snapshot may lack these definitions. Check the candidate provenance before use.
+
+The [group upgrade and recovery test](../internal/identity/groups_integration_test.go) upgrades a populated schema 53 installation, adds a pre-existing Member to a new group, restores a schema 54 backup to a separate database, applies the recovery session cleanup and verifies the same group and Member IDs. Use the normal matching-version recovery procedure for an installation.
 
 ## Permanent resource IDs (schema 53)
 

@@ -27,6 +27,7 @@ export type ManagementEvent = {
 function historyTarget({ action, memberId, links }: ManagementEvent) {
   const { organizationId: org, applicationId, providerId } = links
   if (!org) return
+  if (action.startsWith("group.")) return routeURL({ view: "groups", org })
   if (
     action.startsWith("oauth.resource.") ||
     action.startsWith("oauth.access.")
@@ -84,6 +85,30 @@ export function describeEvent(event: ManagementEvent) {
     typeof value === "boolean" ? (value ? "启用" : "停用") : undefined
   let label = action
   switch (action) {
+    case "group.create":
+    case "group.update":
+    case "group.member.add":
+    case "group.member.remove":
+    case "group.delete":
+      label = {
+        "group.create": "创建成员组",
+        "group.update": "编辑成员组",
+        "group.member.add": "添加组内成员",
+        "group.member.remove": "移出组内成员",
+        "group.delete": "删除成员组",
+      }[action]
+      if (typeof changes.id === "string")
+        differences.push(`成员组 ID ${changes.id}`)
+      if (event.memberId) differences.push(`成员 ID ${event.memberId}`)
+      if (action === "group.update") {
+        field("displayName", "重命名成员组", name)
+        field("description", "修改成员组描述", (value) =>
+          typeof value === "string" ? value || "未设置" : undefined
+        )
+      }
+      if (action === "group.delete" && typeof changes.memberCount === "number")
+        differences.push(`移除 ${changes.memberCount} 条组内成员关系`)
+      break
     case "database.initialize":
       label = "初始化数据库"
       if (typeof changes.schemaVersion === "number")
@@ -428,6 +453,7 @@ export function describeEvent(event: ManagementEvent) {
       ? name(changes.displayName ?? changes.name)
       : action === "member.create" ||
           action === "member.update" ||
+          action.startsWith("group.") ||
           provider ||
           saml ||
           oidc

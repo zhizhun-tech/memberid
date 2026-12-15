@@ -115,6 +115,7 @@ comes from stored relationships, not caller-supplied path strings.
 | `O` | One organization; ordinary properties and status share this target. |
 | `O/loginSlug` | `PUT /api/organizations/{organizationId}/login-slug` compares `expectedSlug` with the current mapping. An empty expected slug selects `create` for a platform administrator or the target organization’s administrator. It cannot replace an existing mapping. Renaming requires `update`, reserved for platform administrators. The system organization is protected. |
 | `O/members`, `M` | Member collection and individual Member. |
+| `O/groups`, `O/groups/{groupId}`, `O/groups/{groupId}/members/{memberId}` | Group collection, one group and one membership. Both participants must belong to O. |
 | `M/loginName` | One Member’s organization-local login username, including a name awaiting its first password. |
 | `M/samlNameIds/{serviceProviderId}` | One enrolled application and one local Member. Signed-in administrators require `get` to inspect and `create` to preallocate. |
 | `M/password` | One Member's local password credential. |
@@ -152,6 +153,7 @@ Member. All administrative entries require current identity/session eligibility.
 | Assign or rename an organization login slug | First assignment or rename in any ordinary organization | First assignment in own organization | No |
 | Enable/disable organization | `status.update` on ordinary `O` | No | No |
 | List/get/create Members | Any organization's collection or Member; global directory | Own organization's collection or Member | Account-page self context only; no management directory |
+| Manage groups and memberships | Any organization, including the system organization | Own ordinary organization | No |
 | Rename Member | `update` on any `M` | `update` on own organization's `M` | No self-service rename interface |
 | Manually block/unblock Member | `status.update` on any `M` | `status.update` on own organization's `M` | No |
 | Read bindings and assignment lists | Any organization | Own organization | No administrative list; only the account flow's necessary source context |
@@ -236,6 +238,17 @@ with the following response differences:
 `memberid organization create`, `member create`, and `member block|unblock`
 expose O4, M4, and M6 to Operator through the operator checkpoint. These
 interfaces do not acquire console authentication or delegated Member permissions.
+
+## Member group operations
+
+The [group contract](management-api.md#member-groups) applies to both management interfaces. Every row requires a platform administrator or the target organization’s administrator. Membership provides no self-service permission. Writes recheck authority and record changes in the same transaction.
+
+| ID | Request under `/api/O` | Required permissions | Checkpoint |
+| --- | --- | --- | --- |
+| G1 | GET or POST `groups` | `list` or `create` on `O/groups` | Scope before listing or creating. |
+| G2 | GET `groups/{groupId}` or `groups/{groupId}/candidates` | `get` on `O/groups/{groupId}` and `list` on `O/members` | Resolve the group and limit both directories to O. |
+| G3 | PUT or DELETE `groups/{groupId}` | `update` or `delete` on `O/groups/{groupId}` | Match revision under lock. Deletion also requires the confirmed membership count. |
+| G4 | PUT or DELETE `groups/{groupId}/members/{memberId}` | `create` or `delete` on `O/groups/{groupId}/members/{memberId}` | Verify both IDs within O and match the group revision. |
 
 ## Assignments, providers, bindings, and audit
 
@@ -334,6 +347,7 @@ linking and failure/rollback through the existing verification workflows.
 
 | Rows | Implementation | Existing automated checks |
 | --- | --- | --- |
+| G1-G4 | [Shared handlers](../internal/managementapi/groups.go), [group service](../internal/identity/groups.go) | [Scope, concurrency and recovery](../internal/identity/groups_integration_test.go), [console and second binding](../internal/oidcprovider/groups_integration_test.go), [private management access](../internal/oidcprovider/management_token_integration_test.go). |
 | O1-O6, M1-M6, E1-E2 | [Shared management handlers](../internal/managementapi/api.go), [protected read services](../internal/identity/management_reads.go), [management queries](../internal/identity/management.go), [transactional mutations and events](../internal/identity/administrators.go) | [Console integration](../internal/oidcprovider/console_integration_test.go): organization scope, global Member directory, filtered pagination, platform audit, ordinary-Member rejection, and next-request revocation. |
 | A1-A3 and availability constraints | [Administrator store](../internal/identity/administrators.go), [administrator CLI](../cmd/memberid/administrators.go) | [Administrator integration](../internal/identity/administrators_integration_test.go): forged actor fields cannot widen scope; system reservation, current grant checks, concurrent last-administrator removal, and system admission. |
 | P1-P4, I1-I2 | [Provider console routes](../internal/managementapi/providers.go), [provider management checks](../internal/identity/providers.go), [DingTalk configuration](../internal/identity/dingtalk_applications.go), [Feishu configuration](../internal/identity/feishu.go) | [Provider console and Feishu integration](../internal/oidcprovider/feishu_integration_test.go), [private DingTalk integration](../internal/management/dingtalk_integration_test.go), [DingTalk CLI integration](../cmd/memberid/dingtalk_integration_test.go). |

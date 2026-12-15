@@ -17,6 +17,8 @@ func TestManagementOperationMatrix(t *testing.T) {
 	organizationID, _ := NewID(OrganizationKind)
 	foreignOrganizationID, _ := NewID(OrganizationKind)
 	memberID, _ := NewID(MemberKind)
+	group, _ := newResourceKey[MemberGroup]()
+	groupID := group.String()
 	applicationIdentityID, _ := NewID(ApplicationIdentityKind)
 	otherMemberID, _ := NewID(MemberKind)
 	otherOrganizationID, _ := NewID(OrganizationKind)
@@ -45,6 +47,9 @@ func TestManagementOperationMatrix(t *testing.T) {
 			{organizationResource, []string{targetOrganization}, base, []string{"get", "update", "status.update"}, []string{"get", "update"}, nil},
 			{organizationSlugResource, []string{targetOrganization}, base + "/loginSlug", []string{"create", "update"}, []string{"create"}, nil},
 			{membersResource, []string{targetOrganization}, base + "/members", []string{"create", "list"}, []string{"create", "list"}, nil},
+			{groupsResource, []string{targetOrganization}, base + "/groups", []string{"create", "list"}, []string{"create", "list"}, nil},
+			{groupResource, []string{targetOrganization, groupID}, base + "/groups/" + groupID, []string{"get", "update", "delete"}, []string{"get", "update", "delete"}, nil},
+			{groupMemberResource, []string{targetOrganization, groupID, memberID}, base + "/groups/" + groupID + "/members/" + memberID, []string{"create", "delete"}, []string{"create", "delete"}, nil},
 			{memberResource, []string{targetOrganization, memberID}, base + "/members/" + memberID, []string{"get", "update", "status.update"}, []string{"get", "update", "status.update"}, []string{"get"}},
 			{memberLoginNameResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/loginName", []string{"create", "update"}, []string{"create", "update"}, []string{"create"}},
 			{memberPasswordResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/password", []string{"create", "update"}, nil, nil},

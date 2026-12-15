@@ -26,6 +26,9 @@ const (
 	organizationsResource                    managementResource = "organizations"
 	organizationResource                     managementResource = organizationsResource + "/{organizationId}"
 	organizationSlugResource                 managementResource = organizationResource + "/loginSlug"
+	groupsResource                           managementResource = organizationResource + "/groups"
+	groupResource                            managementResource = groupsResource + "/{groupId}"
+	groupMemberResource                      managementResource = groupResource + "/members/{memberId}"
 	membersResource                          managementResource = organizationResource + "/members"
 	memberResource                           managementResource = membersResource + "/{memberId}"
 	memberLoginNameResource                  managementResource = memberResource + "/loginName"
@@ -69,6 +72,9 @@ var managementOperations = map[managementResource][]string{
 	organizationsResource:                    {actionCreate, actionList},
 	organizationResource:                     {actionGet, actionUpdate, actionStatusUpdate},
 	organizationSlugResource:                 {actionCreate, actionUpdate},
+	groupsResource:                           {actionList, actionCreate},
+	groupResource:                            {actionGet, actionUpdate, actionDelete},
+	groupMemberResource:                      {actionCreate, actionDelete},
 	membersResource:                          {actionCreate, actionList},
 	memberResource:                           {actionGet, actionUpdate, actionStatusUpdate},
 	memberLoginNameResource:                  {actionCreate, actionUpdate},
@@ -177,6 +183,8 @@ func validManagementPart(template, value string) bool {
 		return ValidID(value, ApplicationIdentityKind)
 	case "{memberId}":
 		return ValidID(value, MemberKind)
+	case "{groupId}":
+		return ParseKey[MemberGroup](value).Valid()
 	case "{factorId}":
 		return ValidID(value, FactorKind)
 	case "{bindingId}":

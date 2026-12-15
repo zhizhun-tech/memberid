@@ -17,6 +17,32 @@ The console authenticates the same operations using its server-side session and 
 
 The self-contained [OpenAPI contract](management.openapi.json) describes the versioned `/v1` request and response schemas. API JSON uses exact lowerCamelCase field names. Unknown, repeated, incorrectly cased, or null request fields are rejected; each request must contain one JSON object of at most 32 KiB with `Content-Type: application/json`.
 
+## Member groups
+
+The [console](console.md#member-groups) and private listener share the following operations at `/api/organizations/{organizationId}/groups`. Platform administrators can manage any organization, including the system organization. Organization administrators can manage only their own ordinary organization. A directory grant alone gives no group access. Ordinary Members cannot assign themselves.
+
+Groups are flat, manual rosters. A Member can belong to any number of groups within the same organization. A group can be empty. Use the permanent UUIDv4 `id` to distinguish groups, even when their display names match. Changing a Member’s sign-in methods preserves membership. Groups confer no management role, bypass no eligibility check and add no claims or attributes to sign-in responses.
+
+The table uses paths relative to the collection. All successes return HTTP 200. A group record contains `id`, `organizationId`, `displayName`, `description`, `revision` and `memberCount`.
+
+| Request | Contract |
+| --- | --- |
+| GET collection | Page of group records. Optional `q` and `after`. |
+| POST collection | Send `{"displayName":"On call","description":"Evening shift"}`. Returns a new group with revision 1 and zero Members. |
+| GET `/{groupId}` | Group record with a `members` page of `{"id":"MEMBER_ID","displayName":"Example"}` entries. Use `after` for subsequent pages. The count and page share a snapshot. |
+| GET `/{groupId}/candidates` | Page of Members outside this group in the same organization, with the same two fields. Optional `q` and `after`. Includes blocked and unbound Members. |
+| PUT `/{groupId}` | Replace the metadata with `{"displayName":"Weekend","description":"","revision":1}`. Returns the current group record. |
+| PUT or DELETE `/{groupId}/members/{memberId}` | Send `{"revision":2}` to add or remove one Member. Returns the current group record. |
+| DELETE `/{groupId}` | Confirm the reviewed impact with `{"revision":3,"memberCount":1}`. Returns `{"deleted":true}`. |
+
+Names require 1–128 characters and some non-whitespace text. A description accepts up to 512 characters with the same text rules or an empty string. Omitting it on create or replacement stores an empty string. Control characters are invalid. Each page has `items` in ascending ID order, up to 50 entries. Pass the optional `nextAfter` as `after` with the same filters. Search matches a literal case-insensitive substring of the name or ID. Trimmed queries allow up to 128 characters.
+
+Read the group before changing it. Every metadata or membership change increments the same revision. At the current revision an unchanged write succeeds without an extra event or increment. Malformed input returns 400. Out-of-scope access returns 403. A missing group or Member in the selected organization returns 404, even for a platform administrator looking up an ID from another organization. An outdated revision or incorrect deletion count returns 409. Reload the group and review the new impact before confirming again.
+
+For deletion, display the group ID, name, Member count and application impact. This version has no application references to groups, so no applications are affected. Cancel by sending no request. Confirmation deletes the group and all its memberships in one transaction, preserving Members and other groups. Creating a namesake starts with a new ID and empty roster. Features that introduce application references must include those references in the preview, concurrency check and transactional cleanup, preserve direct selections and keep an empty restricted selection closed.
+
+The same transaction records `group.create`, `group.update`, `group.member.add`, `group.member.remove` or `group.delete` with the actor, organization and group record. Membership events identify the Member. Edits retain previous metadata and deletion retains the final name, ID and count.
+
 ## OAuth API resources
 
 In **应用接入 → API 资源**, select the owning organization and register the API. Open its name to inspect its ID, URI and copyable permission names, edit its details or change its status. The same operations are available on the private management listener. Use the management access token described above or an authorized application identity. Organization administrators can act only for their own organization. Platform administrators select the organization explicitly. The console uses its normal session and CSRF checks.
