@@ -607,10 +607,37 @@ func TestConsoleSessionDeadlines(t *testing.T) {
 		}
 	}
 	checkDeadlines("sign-in", f.member.ID)
-	if _, err := db.Exec(ctx, "UPDATE console_sessions SET expires_at=now()+interval '10 minutes'"); err != nil {
+	var before time.Time
+	if err := db.QueryRow(ctx, "UPDATE console_sessions SET expires_at=now()+interval '10 minutes' RETURNING expires_at").Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)
+	view := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)
+	csrf := view["csrf"].(string)
+	consoleJSON(t, f, server, "GET", "/api/organizations", "", "", 200)
+	consoleJSON(t, f, server, "POST", "/api/session/activity", "wrong", "", 403)
+	f.status(f.call(f.browser, "POST", server.URL+"/api/session/activity", nil, map[string]string{
+		"Origin": "https://other.example", "X-CSRF-Token": csrf,
+	}), 403)
+	var after time.Time
+	if err := db.QueryRow(ctx, "SELECT expires_at FROM console_sessions").Scan(&after); err != nil || !before.Equal(after) {
+		t.Fatal("observation or denied activity moved the idle deadline", err)
+	}
+	deadline := func(view map[string]any, name string) time.Time {
+		t.Helper()
+		value, err := time.Parse(time.RFC3339Nano, view[name].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	if !deadline(view, "expiresAt").Equal(before) || !deadline(view, "serverTime").Before(before) {
+		t.Fatal("session view did not report the stored deadline against server time")
+	}
+	renewed := consoleJSON(t, f, server, "POST", "/api/session/activity", csrf, "", 200)
+	if renewed["csrf"] != csrf || renewed["absoluteExpiresAt"] != view["absoluteExpiresAt"] ||
+		deadline(renewed, "expiresAt").Sub(deadline(renewed, "serverTime")) != 4*time.Hour {
+		t.Fatal("activity did not renew just the idle deadline")
+	}
 	checkDeadlines("renewal", f.member.ID)
 
 	callback := authorizeConsoleSwitch(t, f, startConsoleSwitch(t, f, server, f.otherMember.ID))
@@ -620,10 +647,22 @@ func TestConsoleSessionDeadlines(t *testing.T) {
 	if _, err := db.Exec(ctx, "UPDATE console_sessions SET absolute_expires_at=now()+interval '1 hour', expires_at=now()+interval '10 minutes'"); err != nil {
 		t.Fatal(err)
 	}
-	consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)
+	consoleJSON(t, f, server, "POST", "/api/session/activity", csrf, "", 403)
+	consoleJSON(t, f, server, "GET", "/api/organizations", csrf, "", 403)
+	view = consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)
+	renewed = consoleJSON(t, f, server, "POST", "/api/session/activity", view["csrf"].(string), "", 200)
+	if renewed["expiresAt"] != renewed["absoluteExpiresAt"] || renewed["absoluteExpiresAt"] != view["absoluteExpiresAt"] {
+		t.Fatal("wrong deadline at the absolute cap")
+	}
 	var capped bool
 	if err := db.QueryRow(ctx, "SELECT expires_at=absolute_expires_at FROM console_sessions").Scan(&capped); err != nil || !capped {
 		t.Fatal("renewal did not stop at the stored absolute deadline", err)
+	}
+	callback = authorizeConsoleSwitch(t, f, startConsoleSwitch(t, f, server, f.member.ID))
+	f.status(f.call(f.browser, "GET", callback, nil, nil), 303)
+	switched := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)
+	if switched["absoluteExpiresAt"] != renewed["absoluteExpiresAt"] || switched["csrf"] == renewed["csrf"] {
+		t.Fatal("switch did not rotate the session while preserving its shorter stored cap")
 	}
 }
 
@@ -664,6 +703,7 @@ func TestConsoleInvalidatesExistingSession(t *testing.T) {
 					t.Fatal("invalid session returned data or lost the login response", value)
 				}
 			}
+			consoleJSON(t, f, server, "POST", "/api/session/activity", csrf, "", 401)
 			consoleJSON(t, f, server, "PATCH", base, csrf, `{"displayName":"Must not change"}`, 401)
 			consoleJSON(t, f, server, "POST", base+"/members", csrf, `{"displayName":"Must not exist"}`, 401)
 			consoleJSON(t, f, server, "PUT", base+"/members/"+f.member.ID+"/administrator", csrf, `{"enabled":false}`, 401)
@@ -702,11 +742,87 @@ func TestConsoleInvalidatesExistingSession(t *testing.T) {
 	}
 }
 
+func TestConsoleSessionActivityAfterLockWait(t *testing.T) {
+	f, server := consoleSwitchFixture(t)
+	ctx, db := t.Context(), f.store.Database()
+	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, "SELECT 1 FROM console_sessions FOR UPDATE"); err != nil {
+		t.Fatal(err)
+	}
+	// Another replica observes the active session, then queues behind the
+	// exclusive lock. Move the deadline to the boundary before it resumes.
+	done := make(chan reply, 1)
+	go func() {
+		done <- f.call(f.browser, "POST", server.URL+"/api/session/activity", nil, map[string]string{
+			"Origin": server.URL, "X-CSRF-Token": csrf,
+		})
+	}()
+	start := time.Now()
+	for {
+		var waiting bool
+		if err := db.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock')").Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		if time.Since(start) > 5*time.Second {
+			t.Fatal("activity did not wait for session lock")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := tx.Exec(ctx, "UPDATE console_sessions SET expires_at=clock_timestamp()"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.status(<-done, 401)
+	consoleJSON(t, f, server, "GET", "/api/session", "", "", 401)
+}
+
+func TestConsoleSessionLookupRecovery(t *testing.T) {
+	f, server := consoleSwitchFixture(t)
+	ctx, db := t.Context(), f.store.Database()
+	view := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)
+	if _, err := db.Exec(ctx, "ALTER TABLE console_sessions RENAME TO unavailable_sessions"); err != nil {
+		t.Fatal(err)
+	}
+	outage := consoleJSON(t, f, server, "GET", "/api/session", "", "", 503)
+	if len(outage) != 1 || outage["error"] != "session_unavailable" {
+		t.Fatal("unconfirmed session leaked data or required login")
+	}
+	if _, err := db.Exec(ctx, "ALTER TABLE unavailable_sessions RENAME TO console_sessions"); err != nil {
+		t.Fatal(err)
+	}
+	retry := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)
+	if retry["csrf"] != view["csrf"] || retry["expiresAt"] != view["expiresAt"] {
+		t.Fatal("retry replaced or renewed the session")
+	}
+}
+
 type consoleRequestReader func([]byte) (int, error)
 
 func (read consoleRequestReader) Read(p []byte) (int, error) { return read(p) }
 
 func TestConsoleChecksAuthorityAfterSessionResolution(t *testing.T) {
+	for name, change := range map[string]string{
+		"role loss": "DELETE FROM administrators WHERE member_id=resource_uuid($1,'mbr')",
+		"expiry":    "UPDATE console_sessions SET expires_at=clock_timestamp() WHERE member_id=resource_uuid($1,'mbr')",
+		"logout":    "DELETE FROM console_sessions WHERE member_id=resource_uuid($1,'mbr')",
+	} {
+		t.Run(name, func(t *testing.T) {
+			testConsoleDelayedMutation(t, change)
+		})
+	}
+}
+
+func testConsoleDelayedMutation(t *testing.T, change string) {
 	f := newFixture(t)
 	if err := f.store.SetAdministrator(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, true); err != nil {
 		t.Fatal(err)
@@ -720,7 +836,7 @@ func TestConsoleChecksAuthorityAfterSessionResolution(t *testing.T) {
 		if !revoked {
 			// Body decoding follows cookie resolution and precedes the service
 			// transaction. Simulate a concurrent authoritative revocation here.
-			if _, err := f.store.Database().Exec(t.Context(), "DELETE FROM administrators WHERE member_id=resource_uuid($1,'mbr')", f.member.ID); err != nil {
+			if _, err := f.store.Database().Exec(t.Context(), change, f.member.ID); err != nil {
 				t.Fatal(err)
 			}
 			revoked = true

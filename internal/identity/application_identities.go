@@ -160,7 +160,8 @@ func (store *Store) IssueApplicationToken(ctx context.Context, id, clientID, ver
 
 func (p Principal) currentManagementActor(ctx context.Context, db queryer) (ManagementActor, error) {
 	if p.kind == memberPrincipal {
-		return managementActor(ctx, db, p.memberID.String(), p.grantID)
+		actor, _, err := memberAuthority(ctx, db, p, false)
+		return actor, err
 	}
 	var actor ManagementActor
 	if p.kind != applicationPrincipal {

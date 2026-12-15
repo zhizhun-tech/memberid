@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"embed"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -52,6 +53,7 @@ type sessionKey struct{}
 type session struct {
 	memberID, grantID string
 	csrf, secret      string
+	deadlines         consolestate.Deadlines
 	confirmationHash  string
 }
 
@@ -86,10 +88,15 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/api/") {
 		v, err := s.session(r)
 		if err != nil {
-			managementapi.Problem(w, 401, "sign_in_required")
+			sessionProblem(w, err)
 			return
 		}
-		if r.Method != http.MethodGet && (r.Header.Get("Origin") != s.origin || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-CSRF-Token")), []byte(v.csrf)) != 1) {
+		// The UI also pins its reads to the session that opened the page.
+		token := r.Header.Get("X-CSRF-Token")
+		write := r.Method != http.MethodGet
+		wrongOrigin := write && r.Header.Get("Origin") != s.origin
+		wrongSession := (write || token != "") && subtle.ConstantTimeCompare([]byte(token), []byte(v.csrf)) != 1
+		if wrongOrigin || wrongSession {
 			managementapi.Problem(w, 403, "invalid_csrf")
 			return
 		}
@@ -100,7 +107,7 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if write && r.Method != http.MethodHead {
 			s.serveMutation(w, r, v)
 			return
 		}
@@ -112,13 +119,39 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *Service) session(r *http.Request) (session, error) {
 	v := session{secret: s.cookieValue(r, "session")}
 	if len(v.secret) != 43 {
-		return v, identity.ErrForbidden
+		return v, identity.ErrManagementSession
 	}
 	stored, err := s.sessions.Session(r.Context(), v.secret)
 	v.memberID, v.grantID, v.csrf = stored.MemberID, stored.GrantID, stored.CSRF
+	v.deadlines = stored.Deadlines
 	// The cookie identifies the caller. Resource services resolve current
 	// administrator authority once, at the operation's authorization boundary.
 	return v, err
+}
+
+func sessionProblem(w http.ResponseWriter, err error) {
+	if errors.Is(err, identity.ErrManagementSession) {
+		managementapi.Problem(w, 401, "sign_in_required")
+		return
+	}
+	managementapi.Problem(w, 503, "session_unavailable")
+}
+
+func (s *Service) sessionView(w http.ResponseWriter, r *http.Request) {
+	v := r.Context().Value(sessionKey{}).(session)
+	actor, err := s.management.ConsoleActor(r.Context(), v.principal())
+	if err == nil && r.Method == http.MethodPost {
+		v.deadlines, err = s.sessions.RecordActivity(r.Context(), v.secret)
+	}
+	if err != nil {
+		sessionProblem(w, err)
+		return
+	}
+	managementapi.Respond(w, struct {
+		Actor identity.ManagementActor `json:"actor"`
+		CSRF  string                   `json:"csrf"`
+		consolestate.Deadlines
+	}{actor, v.csrf, v.deadlines}, nil)
 }
 
 func (s *Service) login(w http.ResponseWriter, r *http.Request) {

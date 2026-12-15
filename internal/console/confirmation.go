@@ -72,7 +72,7 @@ func (m *mutationResponse) RequestAuthentication() {
 		managementapi.Problem(m, 409, "confirmation_invalid")
 		return
 	}
-	actor, err := s.management.Actor(r.Context(), v.memberID, v.grantID)
+	actor, err := s.management.ConsoleActor(r.Context(), v.principal())
 	if err != nil {
 		managementapi.Respond(m, nil, err)
 		return
@@ -114,7 +114,7 @@ func (s *Service) verifyConfirmation(r *http.Request, login consolestate.Login, 
 	if err != nil || config.SecretHash(v.secret) != login.SourceSessionHash {
 		return consolestate.ErrInvalidLogin
 	}
-	actor, err := s.management.Actor(r.Context(), v.memberID, v.grantID)
+	actor, err := s.management.ConsoleActor(r.Context(), v.principal())
 	if err != nil {
 		return err
 	}

@@ -79,8 +79,10 @@ grants, reset authentication time, or extend the original authentication deadlin
 Success returns to the new Member's console home with a full page load, clearing
 the previous identity's forms and cached data. Failure does not replace the previous
 session and returns to its stored page with an error. Browser tabs share the
-console cookie: a tab checks the current session on focus or becoming visible
-and reloads at the new identity's home when the session changed. Old forms cannot
+console cookie. Tabs send same-origin notifications without credentials or
+profile data. Each tab checks the server when notified of a login change,
+on focus or visibility return, and on page restoration. A new session opens
+the new identity's home. Old forms cannot
 write with the previous CSRF value, and the replaced session is no longer usable.
 
 ## Console navigation and directories
@@ -333,10 +335,32 @@ The maintained OIDC relying-party implementation checks ID Token issuer, audienc
 
 The console sends `max_age=14400` on OIDC authorization requests. At sign-in, it can reuse an eligible MemberID authentication from the same browser within the past four hours. An older authentication requires fresh verification.
 
-The console currently renews the four-hour idle limit whenever it resolves a
-valid session, including on `GET /api/session`. Even a background check can
-extend it. The [web session contract](web-sessions.md) describes the target
-activity rule and acceptance tests for the console and independent applications.
+The four-hour idle period starts at local sign-in. Ordinary API requests,
+`GET /api/session`, focus changes and periodic checks leave both deadlines
+unchanged. The UI sends `POST /api/session/activity` on trusted foreground
+clicks, editing and keyboard interaction. It groups bursts by reporting at
+most once every 15 seconds, with no trailing timer. The server uses the time
+of the accepted report. This console-only operation requires a live session,
+current administrator authority, exact Origin and CSRF. It takes no client
+timestamp and issues no tokens. The server checks both deadlines after
+acquiring the session lock and rejects activity at or after either deadline.
+
+Both session endpoints return `actor`, `csrf`, `serverTime`, `expiresAt` and
+`absoluteExpiresAt`. Times use RFC 3339 and `expiresAt` is the earlier deadline.
+The browser uses the server's remaining time, accounts for request delay and
+checks the visible page at least once per minute while timers run normally.
+In the final five minutes an alert offers **继续使用** for idle expiry. This
+explicit action bypasses the activity throttle. At the absolute cap the alert
+warns the user to save changes and offers no extension.
+
+Hiding a tab shields its content and dialogs until a successful check on
+return. Background checks preserve an active form for the same session.
+Protected reads carry the page's CSRF value too, so another tab's new
+cookie cannot load data into the old page. Logout, expiry or identity
+replacement discards forms and invalidates outstanding requests. A network
+failure or `503 session_unavailable` hides protected data and offers **重试**
+to check the session again. Neither retry nor sign-in repeats a mutation.
+See the [web session contract](web-sessions.md) for example timelines.
 
 Active use can continue past the four-hour sign-in freshness window. The session
 ends at the earlier of idle expiry and 24 hours from the original authentication.
@@ -344,7 +368,13 @@ Reusing SSO or switching Member identities preserves that authentication time.
 Sessions created under an earlier policy retain their stored absolute deadline
 and must still be valid on their next request to renew.
 
-The API entry point resolves and renews the opaque console session and passes only its Member and grant references to the operation service. The service checks current administrator assignment, Member/organization/factor/binding eligibility, and grant/SSO revocation and expiry once at its authorization boundary. Reads check before response queries; mutations check inside their transaction. Provider configuration also checks before upstream verification to reject unauthorized external calls, then checks again in the save transaction. The session view resolves its current administrator directly.
+The API entry point resolves the opaque console session and passes the session
+hash, Member and grant references to the operation service. The service checks
+the same local session and its deadlines alongside the current administrator
+assignment, identity eligibility and grant/SSO validity. Reads check before
+response queries and mutations check inside their transaction. Provider
+configuration also checks before upstream verification and again in the save
+transaction. The session view resolves its current administrator directly.
 
 Mutations require the exact configured Origin and a session-bound CSRF header. For management operations and the session view, a lost administrator assignment or invalid source identity/grant/session returns `401 sign_in_required`; an eligible administrator without the requested permission receives `403 forbidden`. Request-shape, CSRF, and route validation can reject a request before service authorization. No authority is cached across requests. Revocation takes effect at subsequent authorization checks; a completed earlier response is not recalled. Provider directory changes apply once verified and recorded by the existing reconciliation/stream machinery.
 

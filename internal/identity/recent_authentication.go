@@ -13,10 +13,7 @@ var ErrRecentAuthentication = fmt.Errorf("%w: recent authentication required", E
 // of presence may also come from a confirmed login in the same live session.
 // Require the specific confirmation on a resumed request, even if another tab
 // has since confirmed a different operation.
-const recentAuthentication = `($3='' OR EXISTS (
- SELECT 1 FROM console_sessions c WHERE c.secret_hash=$3 AND c.member_id=$1 AND c.grant_id=$2
- AND least(c.expires_at,c.absolute_expires_at)>clock_timestamp()
-)) AND EXISTS (SELECT 1` + eligibleBindings + `
+const recentAuthentication = `EXISTS (SELECT 1` + eligibleBindings + `
  AND m.id=$1 AND EXISTS (SELECT 1` + activeMemberGrant + `
  AND g.id IN (
    SELECT $2::uuid WHERE $4=''

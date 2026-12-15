@@ -44,14 +44,18 @@ func memberAuthority(ctx context.Context, db queryer, p Principal, sensitive boo
 	var actor ManagementActor
 	var recent bool
 	freshness := "true"
-	args := []any{p.memberID, ParseRuntimeUUID(p.grantID)}
+	args := []any{p.memberID, ParseRuntimeUUID(p.grantID), p.consoleSessionHash}
 	if sensitive {
 		freshness = recentAuthentication
-		args = append(args, p.consoleSessionHash, p.confirmationHash, ManagementFreshness)
+		args = append(args, p.confirmationHash, ManagementFreshness)
 	}
 	err := db.QueryRow(ctx, `SELECT m.id,m.organization_id,m.display_name,m.organization_id=system_organization_id(),`+freshness+eligibleBindings+`
  AND m.id=$1 AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)
- AND EXISTS(SELECT 1`+activeMemberGrant+` AND g.id=$2)`, args...).Scan(ScanKey[Member](&actor.MemberID), ScanKey[Organization](&actor.OrganizationID), &actor.DisplayName, &actor.Platform, &recent)
+ AND EXISTS(SELECT 1`+activeMemberGrant+` AND g.id=$2)
+ AND ($3::text='' OR EXISTS(SELECT 1 FROM console_sessions c
+ WHERE c.secret_hash=$3 AND c.member_id=m.id AND c.grant_id=$2
+ AND c.expires_at>clock_timestamp() AND c.absolute_expires_at>clock_timestamp()))`, args...).
+		Scan(ScanKey[Member](&actor.MemberID), ScanKey[Organization](&actor.OrganizationID), &actor.DisplayName, &actor.Platform, &recent)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return actor, false, ErrManagementSession
 	}

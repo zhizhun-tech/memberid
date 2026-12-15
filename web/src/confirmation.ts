@@ -68,6 +68,7 @@ export async function confirmAction(
     }).catch(() => {})
     throw new RequestError(409, "操作已取消。", "confirmation_cancelled")
   }
+  init.signal?.throwIfAborted()
   headers.set("X-Console-Confirmation", challenge.state)
   return { ...init, headers }
 }

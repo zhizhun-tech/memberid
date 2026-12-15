@@ -164,7 +164,8 @@ invariants.
   bounded login/session methods in `consolestate.Store`. The private listener uses the same operation handlers and management service for Member requests.
 - The console authenticates through OIDC and gives the browser an opaque
   server-side session cookie. Request entry resolves the cookie to Member/grant
-  references. Resource services read current administrator assignments, identity
+  references and the local session hash. Resource services check the same live
+  local session and read current administrator assignments, identity
   eligibility, and grant/session validity at the operation boundary, before read
   response queries or inside mutation transactions. They do not repeat that read
   at request entry or cache it across requests. Provider configuration retains

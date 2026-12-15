@@ -11,7 +11,7 @@ without a separate proxy service or access to MemberID storage.
 | State | Owner and purpose | Current MemberID limits |
 | --- | --- | --- |
 | Browser SSO | The issuer recognizes a browser sign-in and checks whether it can authenticate a Member for this client. | Seven-day browser lifetime. The console requests `max_age=14400`, so reuse at sign-in requires an eligible authentication at most four hours old. |
-| Local session | The RP maps an opaque cookie to the signed-in Member and the RP's own session state. | The console allows four hours idle, capped at 24 hours from the original authentication. Today resolving the session renews idle time, even on a background session check. |
+| Local session | The RP maps an opaque cookie to the signed-in Member and the RP's own session state. | The console allows four hours idle, capped at 24 hours from the original authentication. Only explicit foreground activity renews the idle time. |
 | Client grant | The issuer records delegated access for a client, subject and approved scopes and resources. | By default, seven days from creation or last successful refresh, capped at 365 days from authentication. [Per-client limits](oidc.md#per-client-grant-limits) can shorten either window. Page views and introspection cannot extend it. |
 | Resource access token | The intended API accepts a Bearer credential for a particular resource and permissions. | At most ten minutes. Issuance, use and rotation give no evidence of user presence. |
 
@@ -85,15 +85,15 @@ clients with approved `offline_access` can currently use
 [`grant_type=refresh_token`](oidc.md#standard-refresh) at `/oauth/token`.
 Serialize rotation per grant across tabs and replicas, save the replacement
 securely and start a new authorization after an ambiguous result. Never
-replay the old token. Per-client shorter grant limits and interactive
-renewal without offline access require additional issuer support. No private
+replay the old token. Interactive renewal without offline access requires
+additional issuer support. No private
 renewal endpoint or iframe is part of this contract.
 
 ## Local session rules
 
-The following are acceptance requirements for RPs. In particular, the console
-still needs to separate observation from activity and handle temporary session
-lookup failures separately from expiry.
+The following are acceptance requirements for RPs. See the [console's local
+session handling](console.md#sessions-requests-and-audit) for an example of
+activity reporting and recovery. Each RP supplies its own browser backend.
 
 - Use server time. Set the initial activity time at local sign-in and the
   absolute deadline at the original `auth_time` plus 24 hours. Before serving
@@ -137,8 +137,7 @@ Run each row independently with synthetic identities, controlled time and
 two tabs sharing a session. Use a second browser as an isolation check.
 Assume authentication and local sign-in at 08:00 unless specified. For API
 checks use an otherwise valid token at the time of each event. The matrix
-specifies expected outcomes. Activity-only renewal and consistent outage
-handling remain targets for the console.
+specifies expected outcomes.
 
 | Scenario | Timeline | Expected result |
 | --- | --- | --- |
@@ -159,7 +158,9 @@ The [console handler](../internal/console/http.go), [session store](../internal/
 and [provider interaction](../internal/browserauth/interaction.go) define the
 reference timings. In the [console integration tests](../internal/oidcprovider/console_integration_test.go),
 `TestConsoleLoginWindow` checks the delayed callback and login expiry,
-`TestConsoleSessionDeadlines` checks today's session-read renewal, identity
-switch and absolute cap, and `TestConsoleInvalidatesExistingSession` checks
-expiry and loss of authority. Run them with the
+`TestConsoleSessionDeadlines` checks passive reads, explicit activity, identity
+switch and the absolute cap. `TestConsoleSessionActivityAfterLockWait` and
+`TestConsoleSessionLookupRecovery` exercise concurrent expiry and temporary
+failure. `TestConsoleInvalidatesExistingSession` checks expiry and loss of
+authority. Run them with the
 [isolated PostgreSQL procedure](../CONTRIBUTING.md#postgresql-integration-tests).
