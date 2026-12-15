@@ -127,12 +127,12 @@ func (s *operations) mutate(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case org == "":
 		var v struct {
-			Name *string `json:"name"`
+			DisplayName *string `json:"displayName"`
 		}
 		if !management.DecodeRequest(w, r, &v) {
 			return
 		}
-		change.Name = v.Name
+		change.DisplayName = v.DisplayName
 		action = "organization.create"
 	case id != "":
 		var v identity.MemberChange
@@ -156,7 +156,7 @@ func (s *operations) mutate(w http.ResponseWriter, r *http.Request) {
 		if !management.DecodeRequest(w, r, &v) {
 			return
 		}
-		change.Name = v.Name
+		change.DisplayName = v.DisplayName
 		change.Status = v.Status
 		change.AllowSelfServiceUsername = v.AllowSelfServiceUsername
 		action = "organization.update"

@@ -112,7 +112,7 @@ func (f *fixture) call(t *testing.T, method, path, body string, want int, target
 func (f *fixture) provision(t *testing.T) (identity.Organization, identity.Member) {
 	t.Helper()
 	var organization identity.Organization
-	f.call(t, "POST", "/v1/organizations", `{"name":"Example organization"}`, 201, &organization)
+	f.call(t, "POST", "/v1/organizations", `{"displayName":"Example organization"}`, 201, &organization)
 	var member identity.Member
 	f.call(t, "POST", "/v1/organizations/"+organization.ID+"/members", `{"displayName":"Example member"}`, 201, &member)
 	return organization, member
@@ -128,7 +128,7 @@ func TestStandaloneCreatesAllocateIdentityIDs(t *testing.T) {
 		path, field, reserved string
 		kind                  identity.Kind
 	}{
-		{"/v1/organizations", "name", "org_system", identity.OrganizationKind},
+		{"/v1/organizations", "displayName", "org_system", identity.OrganizationKind},
 		{"/v1/organizations/" + organization.ID + "/members", "displayName", "mbr_root", identity.MemberKind},
 	} {
 		id := identity.ResourceUUID{6: 0x40, 8: 0x80}.Encode(endpoint.kind)
@@ -160,7 +160,7 @@ func TestManagementAuthenticationAndListenerSeparation(t *testing.T) {
 		{"Authorization": "Basic " + f.secret}, {"Cookie": "memberid_session=" + f.secret},
 		{"Authorization": "Bearer " + f.secret, "Origin": "https://client.example.invalid"},
 	} {
-		request, _ := http.NewRequest("POST", f.server.URL+"/v1/organizations", strings.NewReader(`{"name":"Unauthorized"}`))
+		request, _ := http.NewRequest("POST", f.server.URL+"/v1/organizations", strings.NewReader(`{"displayName":"Unauthorized"}`))
 		for name, value := range headers {
 			request.Header.Set(name, value)
 		}
@@ -191,7 +191,7 @@ func TestManagementAuthenticationAndListenerSeparation(t *testing.T) {
 	f.call(t, "GET", "/v1/organizations?limit=1&limit=2", "", 400, nil)
 	f.call(t, "GET", "/v1/organizations?unknown=value", "", 400, nil)
 	f.call(t, "GET", "/v1/organizations?after=bad", "", 400, nil)
-	f.call(t, "POST", "/v1/organizations", `{"name":"a","Name":"b"}`, 400, nil)
+	f.call(t, "POST", "/v1/organizations", `{"displayName":"a","DisplayName":"b"}`, 400, nil)
 }
 
 func TestManagementOrganizationIsolationAndEligibility(t *testing.T) {
@@ -271,7 +271,7 @@ func TestManagementOrganizationIsolationAndEligibility(t *testing.T) {
 func TestMemberDirectoryCursorUsesKeyOrder(t *testing.T) {
 	f := newFixture(t)
 	var org identity.Organization
-	f.call(t, "POST", "/v1/organizations", `{"name":"Directory"}`, 201, &org)
+	f.call(t, "POST", "/v1/organizations", `{"displayName":"Directory"}`, 201, &org)
 	// Use schema 52 keys with insertion, name, creation and UUID orders all different.
 	_, err := f.store.Database().Exec(t.Context(), `INSERT INTO members(id,organization_id,display_name,created_at) VALUES
  ('bd520533-9999-4cc6-9738-41e277bfbef8',$1,'Bo','2024-03-01'),

@@ -14,7 +14,7 @@ import (
 
 type SAMLUsernameOrganization struct {
 	OrganizationID string `json:"organizationId"`
-	Name           string `json:"name"`
+	DisplayName    string `json:"displayName"`
 }
 
 type SAMLUsernameTemplates map[string]string

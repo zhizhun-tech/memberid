@@ -36,12 +36,12 @@ func (input SAMLServiceProviderInput) Registration(organizationID string) SAMLSe
 
 // Include current organization names only in the owning management directory.
 const selectManagedSAMLProvider = `SELECT data,ARRAY(
-    SELECT ROW(o.id,o.name)
+    SELECT ROW(o.id,o.display_name)
     FROM organizations o WHERE o.id IN (
         SELECT s.organization_id UNION ALL
         SELECT organization_id FROM saml_application_enablements WHERE service_provider_id=s.id
     )
-    ORDER BY o.id <> s.organization_id, o.name, o.id
+    ORDER BY o.id <> s.organization_id, o.display_name, o.id
 )` + samlProviderColumns
 
 // Organization reads constrain ownership in SQL, including when a caller knows

@@ -159,7 +159,7 @@ func TestConsoleUsernamePolicy(t *testing.T) {
 	consoleJSON(t, f, server, "PATCH", "/api/organizations/"+f.otherMember.OrganizationID, csrf, enable, 403)
 	consoleJSON(t, f, server, "PATCH", base, csrf, `{"allowSelfServiceUsername":true,"status":"enabled"}`, 403)
 	consoleJSON(t, f, server, "PATCH", base, csrf, enable, 200)
-	if consoleJSON(t, f, server, "PATCH", base, csrf, `{"name":"Renamed organization"}`, 200)["allowSelfServiceUsername"] != true {
+	if consoleJSON(t, f, server, "PATCH", base, csrf, `{"displayName":"Renamed organization"}`, 200)["allowSelfServiceUsername"] != true {
 		t.Fatal("rename lost policy")
 	}
 	consoleJSON(t, f, server, "PATCH", base, csrf, `{"allowSelfServiceUsername":false}`, 200)

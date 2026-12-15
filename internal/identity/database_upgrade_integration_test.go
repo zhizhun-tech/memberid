@@ -183,7 +183,7 @@ func TestDatabaseUpgradeAtomicFailureAndRetry(t *testing.T) {
 	if checksum != released53 {
 		t.Fatalf("52 → 53 migration SHA-256 = %s, want %s from 0.7.0", checksum, released53)
 	}
-	if err := store.pool.QueryRow(t.Context(), "SELECT name FROM organizations WHERE id=system_organization_id()").Scan(&name); err != nil || name != "retained organization" {
+	if err := store.pool.QueryRow(t.Context(), "SELECT display_name FROM organizations WHERE id=system_organization_id()").Scan(&name); err != nil || name != "retained organization" {
 		t.Fatal(name, err)
 	}
 	assertFreshSchema(t, store)
@@ -237,6 +237,67 @@ func TestFrozenIDCutover(t *testing.T) {
 			}
 			assertFreshSchema(t, store)
 		})
+	}
+}
+
+func TestSchema53OrganizationDisplayName(t *testing.T) {
+	ctx, dsn := t.Context(), schema53Database(t)
+	source := recoveryConnection(t, dsn)
+	const key = "00000000-0000-4000-8000-000000000125"
+	const factor = "00000000-0000-4000-8000-000000000126"
+	// Reproduce the released hash independently of the current request type.
+	digest := sha256.Sum256([]byte(fmt.Sprintf(`["MemberID enrollment v2",%q,"Original",%q]`, key, factor)))
+	var receipt EnrollmentReceipt
+	err := source.QueryRow(ctx, `WITH tenant AS (
+        INSERT INTO organizations(id,name) VALUES(gen_random_uuid(),'Later') RETURNING id
+    ), person AS (
+        INSERT INTO members(id,organization_id,display_name) SELECT gen_random_uuid(),id,'Member' FROM tenant RETURNING id,organization_id
+    ), phone AS (
+        INSERT INTO authentication_factors(id,type,subject) VALUES($1,'phone','+12025550123') RETURNING id
+    ), binding AS (
+        INSERT INTO member_auth_factor_bindings(id,member_id,organization_id,authentication_factor_id,factor_type)
+        SELECT gen_random_uuid(),person.id,person.organization_id,phone.id,'phone' FROM person,phone RETURNING *
+    )
+    INSERT INTO organization_enrollments(organization_id,member_id,binding_id,authentication_factor_id,request_hash,created_at,idempotency_key,request_hash_version)
+    SELECT organization_id,member_id,id,authentication_factor_id,$2,clock_timestamp(),$3,2 FROM binding
+    RETURNING organization_id,member_id,binding_id,authentication_factor_id,created_at`, factor, digest[:], key).
+		Scan(&receipt.OrganizationID, &receipt.MemberID, &receipt.BindingID, &receipt.FactorID, &receipt.CreatedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt.CreatedAt = receipt.CreatedAt.UTC()
+	if _, err := source.Exec(ctx, `INSERT INTO organization_login_slugs(slug,organization_id) VALUES('example-team',$1)`, receipt.OrganizationID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.Exec(ctx, `INSERT INTO management_events(actor,organization_id,action,changes,previous)
+        VALUES('installation-operator',$1,'organization.update','{"name":"Later"}','{"name":"Original"}')`, receipt.OrganizationID); err != nil {
+		t.Fatal(err)
+	}
+	closeUpgradeFixture(t, source)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	input := OrganizationEnrollment{IdempotencyKey: key, DisplayName: "Original", FactorID: factor}
+	if got, err := store.EnrollOrganization(ctx, OperatorPrincipal(), input); err != nil || got != receipt {
+		t.Fatalf("replay: %+v %v", got, err)
+	}
+	input.DisplayName = "Later"
+	if _, err := store.EnrollOrganization(ctx, OperatorPrincipal(), input); !errors.Is(err, ErrConflict) {
+		t.Fatal("changed enrollment accepted", err)
+	}
+	var preserved bool
+	err = store.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM organizations)=2 AND EXISTS (
+        SELECT FROM organizations o JOIN organization_login_slugs l ON l.organization_id=o.id
+        JOIN management_events e ON e.organization_uuid=o.id
+        WHERE o.id=$1 AND o.display_name='Later' AND l.slug='example-team'
+        AND e.changes='{"name":"Later"}' AND e.previous='{"name":"Original"}')`, receipt.OrganizationID).Scan(&preserved)
+	if err != nil || !preserved {
+		t.Fatal("upgrade or replay changed the organization or historical evidence", err)
 	}
 }
 
@@ -918,7 +979,7 @@ func TestSchema51RequestReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	input := OrganizationEnrollment{IdempotencyKey: key, Name: "First", FactorID: factor}
+	input := OrganizationEnrollment{IdempotencyKey: key, DisplayName: "First", FactorID: factor}
 	receipt, err := store.EnrollOrganization(ctx, OperatorPrincipal(), input)
 	if err != nil || receipt.OrganizationID != org || receipt.MemberID != member || receipt.BindingID != binding {
 		t.Fatal("lost original enrollment", err)

@@ -51,7 +51,7 @@ export function APIResources({
   csrf,
 }: {
   items: APIResource[]
-  owner: { id: string; name: string }
+  owner: { id: string; displayName: string }
   request: <T>(path: string, init?: RequestInit) => Promise<T>
   csrf: string
 }) {
@@ -190,7 +190,7 @@ export function APIResources({
               <FieldGroup>
                 <Field>
                   <FieldLabel>所属组织</FieldLabel>
-                  {owner.name}
+                  {owner.displayName}
                 </Field>
                 <Field>
                   <FieldLabel>资源 ID</FieldLabel>

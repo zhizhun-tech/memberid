@@ -41,7 +41,7 @@ func (applications *DingTalkApplications) SynchronizeSource(ctx context.Context,
 func (applications *DingTalkApplications) recordAuthorization(ctx context.Context, observed DingTalkApplication, lifecycle int64, status string) (DingTalkApplication, error) {
 	var result DingTalkApplication
 	err := pgx.BeginFunc(ctx, applications.store.pool, func(tx pgx.Tx) error {
-		organization, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](observed.OrganizationID)))
+		organization, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns()+" FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](observed.OrganizationID)))
 		if err != nil {
 			return err
 		}

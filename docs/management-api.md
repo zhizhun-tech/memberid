@@ -9,7 +9,7 @@ Administrators on workstations can use the [remote CLI](administration.md#remote
 1. In the protected deployment environment, register a confidential Member client with `memberid client add --directory INSTALLATION --system --management-access --redirect https://admin-client.example.test/callback`. Deliver its generated client ID and secret to the client backend. The protected registration permits requesting management access. It assigns no management role.
 2. Start the [Authorization Code flow with S256 PKCE](oidc.md). Include the registered callback, state, nonce, `scope=openid memberid.management` and `resource=ISSUER/management`. Replace `ISSUER` with the exact configured issuer. The administrator signs in as a specific Member.
 3. At the discovered token endpoint, authenticate with `client_secret_basic` and exchange the code with the original callback and PKCE verifier. Send the **access token** in `Authorization: Bearer ACCESS_TOKEN` to the private management origin, for example `GET /api/organizations`. The resource identifier in the token names the API independently of its private network address. Protect network connections with HTTPS.
-4. Send JSON mutations to the same paths used by the console. For instance, `POST /api/organizations` accepts `{"name":"Example organization"}`. A platform administrator can also send the [atomic enrollment](#atomic-organization-enrollment) body to `POST /api/organization-enrollments` and retrieve the original receipt with `GET /api/organizations/{organizationId}/enrollment`. These routes return HTTP 200 on success. A replay checks current authority before returning the original receipt.
+4. Send JSON mutations to the same paths used by the console. For instance, `POST /api/organizations` accepts `{"displayName":"Example organization"}`. A platform administrator can also send the [atomic enrollment](#atomic-organization-enrollment) body to `POST /api/organization-enrollments` and retrieve the original receipt with `GET /api/organizations/{organizationId}/enrollment`. These routes return HTTP 200 on success. A replay checks current authority before returning the original receipt.
 
 The private listener verifies the issuer's signature, token type, expiry, intended audience, scope and live grant. The token ID must resolve to a single server-side token record. Its source selects the application or Member verification path, which also checks the subject, client and organization against the stored assignment or grant. Each operation checks the current role or the specific application grant it requires. Ordinary application tokens, ID Tokens, a client secret by itself, and console cookies cannot authenticate this interface. OIDC and SAML sign-in disclose no management role to registered applications.
 
@@ -231,9 +231,17 @@ The executable cutover rehearsal uses two ordinary binaries against an isolated 
 
 ## Identity operations
 
+### Organization display name migration
+
+Schema 54 introduces a breaking management API change. On both `/api` and `/v1`, send `{"displayName":"Example Team"}` in place of `{"name":"Example Team"}`. Update organization creation, edits, atomic enrollment and saved request bodies. Sending `name`, even alongside `displayName`, returns HTTP 400. Read `displayName` on organization records in create, update, detail and list responses, including nested `usernameOrganizations[]` entries in SAML registrations. The current-organization endpoint already uses `displayName`.
+
+Before upgrading, pause management writers and save outstanding enrollment requests. For a retry after a 53 to 54 upgrade, change only the key `name` to `displayName` in the [enrollment body](#atomic-organization-enrollment). Reuse the original `idempotencyKey`, original display name and `authenticationFactorId`, even if the organization has since been renamed. A previously accepted request returns its original receipt without changing the current name. Reusing the key with another value returns 409. When crossing earlier schema boundaries, also follow the [upgrade steps](database-upgrades.md#support-matrix) for binding and factor IDs.
+
+Upgrade remote CLI clients with the service. The `--name` flag stays the same. Audit records retain the field names written at the time of each operation. The organization login slug, OAuth scope names and protocol claims keep their existing meanings.
+
 ### Organization and Member ID allocation
 
-MemberID allocates the ID for each standalone create. Send `name` for an organization or `displayName` for a Member. The Member creation path identifies the existing parent organization. An explicit `id`, including an empty or null value, returns 400 `invalid_request`. This change preserves stored IDs, references and OIDC subjects. See the [ID formats](identity-model.md#identifiers).
+MemberID allocates the ID for each standalone create. Send `displayName` for either an organization or a Member. The Member creation path identifies the existing parent organization. An explicit `id`, including an empty or null value, returns 400 `invalid_request`. This change preserves stored IDs, references and OIDC subjects. See the [ID formats](identity-model.md#identifiers).
 
 Callers that previously preallocated IDs must omit that field and persist the ID returned in the 201 response before creating dependent records. If the response is lost, reconcile the outcome with the operator before retrying. A repeated standalone POST can create a second identity. Display names are nonunique.
 
@@ -243,10 +251,10 @@ Atomic enrollment allocates both IDs and has its own [retry contract](#atomic-or
 
 | Method and path | Input or result |
 | --- | --- |
-| `POST /v1/organizations` | Required `name`. Returns the Organization and allocated `id` with status 201. |
+| `POST /v1/organizations` | Required `displayName`. Returns the Organization and allocated `id` with status 201. |
 | `GET /v1/organizations` | Paged organization identities. |
 | `GET /v1/organizations/{organizationId}` | One Organization. |
-| `PATCH /v1/organizations/{organizationId}` | At least one of `name` or `status` (`enabled` or `disabled`). |
+| `PATCH /v1/organizations/{organizationId}` | At least one of `displayName` or `status` (`enabled` or `disabled`). |
 | `POST /v1/organizations/{organizationId}/members` | Required `displayName`. Returns the Member and allocated `id` with status 201. |
 | `GET /v1/organizations/{organizationId}/members` | Paged Members in exactly that organization, including blocked Members. |
 | `GET /v1/organizations/{organizationId}/members/{memberId}` | One Member in the specified organization. |
@@ -299,7 +307,7 @@ POST and PUT accept optional `displayName`, `entityId`, `acsUrl`, optional `name
 
 Use `ownerOnly`, `selected` or `open` for `enrollmentMode`. In selected mode send the complete `approvedOrganizationIds` array of unique, existing external organization IDs. An omitted or empty array approves nobody. Other modes reject nonempty lists. Only the owner’s authorized managers and installation operators can inspect or replace the list. A share link or consumer enrollment grants no access to the owner’s registration. The [sharing rules](saml.md#sharing-a-registration) apply to all interfaces.
 
-Directory and detail reads include read-only `usernameOrganizations` entries with `organizationId` and `name` for the owner and enrolled organizations. Send the complete `usernameTemplates` map keyed by those IDs on replacement. Preserve it when changing unrelated fields. Missing or empty maps clear all mappings and block sign-in under the default policy. Blank entries are removed. A nonempty rule for an unenrolled organization, duplicate key, null value or unsupported template returns 400. See [syntax and signed examples](saml.md#username-mapping). An unchanged rule for a consumer removed by the same update is dropped automatically.
+Directory and detail reads include read-only `usernameOrganizations` entries with `organizationId` and `displayName` for the owner and enrolled organizations. Send the complete `usernameTemplates` map keyed by those IDs on replacement. Preserve it when changing unrelated fields. Missing or empty maps clear all mappings and block sign-in under the default policy. Blank entries are removed. A nonempty rule for an unenrolled organization, duplicate key, null value or unsupported template returns 400. See [syntax and signed examples](saml.md#username-mapping). An unchanged rule for a consumer removed by the same update is dropped automatically.
 
 The registration returns `allowMissingUsername`. Omission on POST or PUT means false. Only explicit true permits sign-in without a valid mapped username. Preserve the inspected value when editing other settings. The policy covers every enrolled organization and the owner. Changes are audited and invalidate pending sign-ins. See the [schema 51 cutover](database-upgrades.md#saml-username-cutover-schema-51).
 
@@ -371,7 +379,7 @@ A platform administrator can create an organization, its first Member and an exp
 ```json
 {
   "idempotencyKey": "00000000-0000-4000-8000-000000000001",
-  "name": "Example organization",
+  "displayName": "Example organization",
   "authenticationFactorId": "VERIFIED_PHONE_FACTOR_ID"
 }
 ```

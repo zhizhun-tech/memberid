@@ -186,7 +186,7 @@ func TestEventReferenceMixedHistory(t *testing.T) {
 	filter := AuthenticationEventFilter{MemberID: member.ID, ClientID: app, Limit: 1}
 	for i, want := range []authevent.Event{old, current} {
 		page, err := service.AuthenticationEvents(ctx, local, org.ID, filter)
-		if err != nil || len(page.Items) != 1 || page.OrganizationNames[want.OrganizationID] != org.Name || (page.NextAfter != "") != (i == 0) {
+		if err != nil || len(page.Items) != 1 || page.OrganizationNames[want.OrganizationID] != org.DisplayName || (page.NextAfter != "") != (i == 0) {
 			t.Fatal("mixed history page", page, err)
 		}
 		got := page.Items[0]

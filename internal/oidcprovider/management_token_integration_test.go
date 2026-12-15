@@ -57,7 +57,7 @@ func TestMemberManagementAPI(t *testing.T) {
 			t.Fatalf("%s %s: HTTP %d, want %d", method, path, res.StatusCode, status)
 		}
 		var result map[string]any
-		if status == 200 {
+		if status == 200 || status == 201 {
 			if err := json.NewDecoder(res.Body).Decode(&result); err != nil {
 				t.Fatal(err)
 			}
@@ -89,8 +89,50 @@ func TestMemberManagementAPI(t *testing.T) {
 	wrongOrg := f.signedClaims(root)
 	wrongOrg["org_id"] = f.member.OrganizationID
 	call("GET", orgs, f.signClaims(wrongOrg), "", 401)
-	call("POST", orgs, root, `{"name":"Managed organization"}`, 200)
-	enrollment := `{"idempotencyKey":"` + newID() + `","name":"Enrolled organization","authenticationFactorId":"` + factor.ID + `"}`
+	checkName := func(record map[string]any, want string) string {
+		t.Helper()
+		if _, legacy := record["name"]; legacy || record["displayName"] != want {
+			t.Fatalf("unexpected organization representation: %v", record)
+		}
+		return record["id"].(string)
+	}
+	const create = `{"displayName":"Same name"}`
+	first := checkName(call("POST", orgs, root, create, 200), "Same name")
+	second := checkName(call("POST", "/v1/organizations", root, create, 201), "Same name")
+	if first == second {
+		t.Fatal("organization names must not identify an organization")
+	}
+	checkName(call("PATCH", orgs+"/"+first, root, `{"displayName":"Renamed"}`, 200), "Renamed")
+	checkName(call("GET", "/v1/organizations/"+second, root, "", 200), "Same name")
+	checkName(call("PATCH", "/v1/organizations/"+first, root, `{"displayName":"Updated"}`, 200), "Updated")
+	for _, prefix := range []string{"/api", "/v1"} {
+		path := prefix + "/organizations"
+		before := call("GET", path, root, "", 200)["items"].([]any)
+		for _, fields := range []string{`"name":"Legacy"`, `"displayName":"New","name":"Old"`} {
+			call("POST", path, root, "{"+fields+"}", 400)
+			call("PATCH", path+"/"+first, root, "{"+fields+"}", 400)
+			call("POST", prefix+"/organization-enrollments", root, `{"idempotencyKey":"`+newID()+`","authenticationFactorId":"`+factor.ID+`",`+fields+"}", 400)
+		}
+		after := call("GET", path, root, "", 200)["items"].([]any)
+		if len(after) != len(before) {
+			t.Fatal("rejected request changed the directory")
+		}
+		want := map[string]string{first: "Updated", second: "Same name"}
+		for _, entry := range after {
+			row := entry.(map[string]any)
+			if name, ok := want[row["id"].(string)]; ok {
+				id := checkName(row, name)
+				if checkName(call("GET", path+"/"+id, root, "", 200), name) != id {
+					t.Fatal("wrong organization in detail response")
+				}
+				delete(want, id)
+			}
+		}
+		if len(want) != 0 {
+			t.Fatal("missing organizations in directory", want)
+		}
+	}
+	enrollment := `{"idempotencyKey":"` + newID() + `","displayName":"Enrolled organization","authenticationFactorId":"` + factor.ID + `"}`
 	const enroll = "/api/organization-enrollments"
 	receipt := call("POST", enroll, root, enrollment, 200)
 	org := receipt["organizationId"].(string)
@@ -109,9 +151,9 @@ func TestMemberManagementAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	call("GET", own, local, "", 200)
-	call("PATCH", own, local, `{"name":"Renamed by administrator"}`, 200)
+	call("PATCH", own, local, `{"displayName":"Renamed by administrator"}`, 200)
 	call("GET", orgs+"/"+org, local, "", 403)
-	call("POST", orgs, local, `{"name":"Denied"}`, 403)
+	call("POST", orgs, local, `{"displayName":"Denied"}`, 403)
 	call("POST", enroll, local, enrollment, 403)
 	call("GET", orgs+"/"+org+"/enrollment", local, "", 403)
 	// Retain another eligible administrator while removing this Member's role.

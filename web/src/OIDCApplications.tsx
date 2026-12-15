@@ -75,7 +75,7 @@ export type OIDCApplicationDirectory = {
   organizations: Organization[]
 }
 
-type Organization = { id: string; name: string }
+type Organization = { id: string; displayName: string }
 type Mutation = { application: OIDCApplication; clientSecret?: string }
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>
 type Panel =
@@ -117,7 +117,7 @@ export function OIDCApplications({
   const [error, setError] = useState("")
   const organizationName = (id?: string) =>
     id
-      ? (organizations.find((organization) => organization.id === id)?.name ??
+      ? (organizations.find((organization) => organization.id === id)?.displayName ??
         id)
       : "所有组织"
   const open = (next?: Panel) => {

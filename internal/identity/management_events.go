@@ -43,10 +43,10 @@ func recordManagementEvent(ctx context.Context, tx pgx.Tx, actor managementEvent
 		return err
 	}
 	var snapshot ManagementEventSnapshot
-	if err := tx.QueryRow(ctx, `SELECT o.name,CASE WHEN $4 IN ('provider.configure','provider.delete') THEN $5::jsonb->>'displayName'
+	if err := tx.QueryRow(ctx, `SELECT o.`+currentFormat.organizationNameColumn()+`,CASE WHEN $4 IN ('provider.configure','provider.delete') THEN $5::jsonb->>'displayName'
  WHEN $4 LIKE 'saml.serviceProvider.%' THEN COALESCE(NULLIF($5::jsonb->>'displayName',''),$5::jsonb->>'id')
  WHEN $4 LIKE 'oidc.application.%' OR $4 LIKE 'oauth.resource.%' OR $4 LIKE 'oauth.access.%' THEN $5::jsonb->>'displayName'
- ELSE COALESCE(m.display_name,o.name) END,COALESCE(a.display_name,ac.display_name,'')
+ ELSE COALESCE(m.display_name,o.`+currentFormat.organizationNameColumn()+`) END,COALESCE(a.display_name,ac.display_name,'')
  FROM organizations o
  LEFT JOIN members m ON m.id=$2 AND m.organization_id=o.id
  LEFT JOIN members a ON a.id=$3
@@ -137,8 +137,8 @@ func managementPrevious(ctx context.Context, tx pgx.Tx, organizationID, memberID
 	if action == "organization.update" {
 		var name, status string
 		var allowed bool
-		err := tx.QueryRow(ctx, "SELECT name,status,allow_self_service_username FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](organizationID)).Scan(&name, &status, &allowed)
-		return map[string]any{"name": name, "status": status, "allowSelfServiceUsername": allowed}, storageError(err)
+		err := tx.QueryRow(ctx, "SELECT "+currentFormat.organizationNameColumn()+",status,allow_self_service_username FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](organizationID)).Scan(&name, &status, &allowed)
+		return map[string]any{"displayName": name, "status": status, "allowSelfServiceUsername": allowed}, storageError(err)
 	}
 	var name string
 	var blocked bool

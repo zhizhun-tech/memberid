@@ -18,7 +18,7 @@ const uuidSlug =
 
 export type Organization = {
   id: string
-  name: string
+  displayName: string
   status: string
   allowSelfServiceUsername: boolean
   slug?: string
@@ -38,17 +38,17 @@ export function OrganizationDetails({
   onChangeSlug: (slug: string) => void
   canChangeStatus: boolean
   save: (
-    change: Partial<Pick<Organization, "name" | "allowSelfServiceUsername">>
+    change: Partial<Pick<Organization, "displayName" | "allowSelfServiceUsername">>
   ) => Promise<Organization>
   onSaved: (organization: Organization) => void
   onStatusChange: () => void
 }) {
   const [slug, setSlug] = useState(organization.slug ?? "")
-  const [name, setName] = useState(organization.name)
+  const [name, setName] = useState(organization.displayName)
   const [policy, setPolicy] = useState<boolean>()
   const allowSelfServiceUsername =
     policy ?? organization.allowSelfServiceUsername
-  const nameChanged = name !== organization.name
+  const nameChanged = name !== organization.displayName
   const policyChanged =
     allowSelfServiceUsername !== organization.allowSelfServiceUsername
   const unchanged = !nameChanged && !policyChanged
@@ -72,11 +72,11 @@ export function OrganizationDetails({
     setPending(true)
     try {
       const updated = await save({
-        ...(nameChanged && { name }),
+        ...(nameChanged && { displayName: name }),
         ...(policyChanged && { allowSelfServiceUsername }),
       })
       setPolicy(undefined)
-      setName(updated.name)
+      setName(updated.displayName)
       onSaved(updated)
       setSaved(true)
     } catch (error) {

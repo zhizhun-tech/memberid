@@ -15,7 +15,7 @@ func TestEnrollmentManagementContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := identity.OrganizationEnrollment{IdempotencyKey: "00000000-0000-4000-8000-000000000010", FactorID: factor.ID, Name: "Example organization"}
+	input := identity.OrganizationEnrollment{IdempotencyKey: "00000000-0000-4000-8000-000000000010", FactorID: factor.ID, DisplayName: "Example organization"}
 	body, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
@@ -30,7 +30,7 @@ func TestEnrollmentManagementContract(t *testing.T) {
 	if second != first {
 		t.Fatal("HTTP receipt lookup differs")
 	}
-	input.Name = "Conflicting name"
+	input.DisplayName = "Conflicting name"
 	body, err = json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)

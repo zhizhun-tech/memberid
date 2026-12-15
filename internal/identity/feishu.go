@@ -275,7 +275,7 @@ func (apps *FeishuApplications) checkAuthorization(ctx context.Context, app feis
 		return nil
 	}
 	return pgx.BeginFunc(ctx, apps.store.pool, func(tx pgx.Tx) error {
-		org, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](app.organizationID)))
+		org, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns()+" FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](app.organizationID)))
 		if err != nil {
 			return err
 		}
@@ -352,7 +352,7 @@ func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof Feis
 	if proof.applications != apps || proof.authenticatedAt.IsZero() || proof.authenticatedAt.After(time.Now()) || !proof.authenticatedAt.Add(5*time.Minute).After(time.Now()) || login.OrganizationID == apps.store.systemOrganizationID {
 		return MemberAdmission{}, ErrIneligible
 	}
-	org, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](login.OrganizationID)))
+	org, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns()+" FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](login.OrganizationID)))
 	if err != nil {
 		return MemberAdmission{}, err
 	}

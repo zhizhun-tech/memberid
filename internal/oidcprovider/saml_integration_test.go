@@ -59,7 +59,7 @@ func TestSAMLOrganizationAttributeAfterRename(t *testing.T) {
 	}
 	check()
 	name := "Renamed organization"
-	if _, err := f.store.UpdateOrganization(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, identity.OrganizationChange{Name: &name}); err != nil {
+	if _, err := f.store.UpdateOrganization(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, identity.OrganizationChange{DisplayName: &name}); err != nil {
 		t.Fatal(err)
 	}
 	check()
@@ -222,7 +222,7 @@ func TestSAMLUsernameAfterPhoneSignIn(t *testing.T) {
 	configure("team-{username}.dev")
 	rename("alex", "casey")
 	name := "Renamed organization"
-	if _, err := f.store.UpdateOrganization(ctx, operator, m.OrganizationID, identity.OrganizationChange{Name: &name}); err != nil {
+	if _, err := f.store.UpdateOrganization(ctx, operator, m.OrganizationID, identity.OrganizationChange{DisplayName: &name}); err != nil {
 		t.Fatal(err)
 	}
 	check("team-casey.dev")

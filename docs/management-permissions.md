@@ -158,7 +158,7 @@ status fields; this distinction introduces no `status.read` operation.
 
 For an update, derive the required actions from the explicitly submitted mutable
 fields, even when a submitted value equals its current value. An organization
-request containing both `name` and `status` requires both `update` and
+request containing both `displayName` and `status` requires both `update` and
 `status.update` on that organization. A Member request containing `displayName`
 and `manualBlocked` has the analogous requirements. Every required target/action
 pair must be allowed; reject the whole operation if any pair is denied. Each

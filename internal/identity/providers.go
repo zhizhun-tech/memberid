@@ -125,7 +125,7 @@ func lockProviderManagement(ctx context.Context, tx pgx.Tx, principal Principal,
 	if err := authorizeAll(ctx, tx, principal, requirements...); err != nil {
 		return 0, err
 	}
-	current, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](observed.ID)))
+	current, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns()+" FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](observed.ID)))
 	if err != nil {
 		return 0, err
 	}

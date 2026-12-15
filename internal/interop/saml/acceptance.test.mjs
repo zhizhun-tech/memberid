@@ -1358,7 +1358,7 @@ test(
         );
         const newBody = {
           idempotencyKey: randomUUID(),
-          name: "Keyed enrollment",
+          displayName: "Keyed enrollment",
           authenticationFactorId: currentReceipt.authenticationFactorId,
         };
         const accepted = await management(enrollmentRoute, newBody);

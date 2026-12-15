@@ -16,7 +16,7 @@ func insertOrganization(ctx context.Context, db queryer, name string) (Organizat
 	if err != nil {
 		return Organization{}, err
 	}
-	return readOrganization(db.QueryRow(ctx, "INSERT INTO organizations(id,name) VALUES($1,$2) RETURNING "+organizationColumns, id, name))
+	return readOrganization(db.QueryRow(ctx, "INSERT INTO organizations(id,"+currentFormat.organizationNameColumn()+") VALUES($1,$2) RETURNING "+organizationColumns(), id, name))
 }
 
 func insertMember(ctx context.Context, db queryer, org OrganizationID, name string) (Member, error) {

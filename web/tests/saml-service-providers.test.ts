@@ -46,7 +46,7 @@ test("registration edits preserve an explicit legacy NameID format", () => {
     enrollmentMode: "selected",
     approvedOrganizationIds: ["org_b", "org_c"],
     usernameTemplates: { org_b: "partner-{username}" },
-    usernameOrganizations: [{ organizationId: "org_b", name: "Partner" }],
+    usernameOrganizations: [{ organizationId: "org_b", displayName: "Partner" }],
   }
   assert.deepEqual(
     registrationInput(item).usernameTemplates,
@@ -69,8 +69,8 @@ test("registration edits preserve an explicit legacy NameID format", () => {
 
 test("username mapping status follows visible rows, edits and clearing", () => {
   const orgs = [
-    { organizationId: "org_a", name: "Team" },
-    { organizationId: "org_b", name: "Team" },
+    { organizationId: "org_a", displayName: "Team" },
+    { organizationId: "org_b", displayName: "Team" },
   ]
   const saved = { org_b: "partner-{username}" }
   const current = usernameMapping(orgs, saved)

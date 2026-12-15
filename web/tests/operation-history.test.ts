@@ -36,6 +36,20 @@ test("Member directory read events identify the application and grant change", (
   }
 })
 
+test("organization renames retain the recorded names across the displayName migration", () => {
+  for (const key of ["name", "displayName"]) {
+    const view = describeEvent({
+      ...event,
+      action: "organization.update",
+      changes: { [key]: "Example B" },
+      previous: { [key]: "Example A" },
+      snapshot: {},
+    })
+    assert.deepEqual(view.changes, ["Example A → Example B"])
+    assert.equal(view.targetName, "Example B")
+  }
+})
+
 test("API decisions identify the client, recipient and acting authority", () => {
   const view = describeEvent({
     ...event,

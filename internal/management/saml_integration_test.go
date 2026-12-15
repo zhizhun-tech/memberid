@@ -63,7 +63,7 @@ func TestSAMLUsernameTemplatesHTTP(t *testing.T) {
 	input.UsernameTemplates[b.ID] = "partner-{username}"
 	input.AllowMissingUsername = true
 	write("PUT", path, 200)
-	if got := read(); !got.AllowMissingUsername || len(got.UsernameOrganizations) != 2 || got.UsernameOrganizations[1].OrganizationID != b.ID || got.UsernameOrganizations[1].Name != b.Name || got.UsernameTemplates[b.ID] != "partner-{username}" {
+	if got := read(); !got.AllowMissingUsername || len(got.UsernameOrganizations) != 2 || got.UsernameOrganizations[1].OrganizationID != b.ID || got.UsernameOrganizations[1].DisplayName != b.DisplayName || got.UsernameTemplates[b.ID] != "partner-{username}" {
 		t.Fatal(got)
 	}
 	history, err := f.store.ManagementEvents(ctx, owner.ID, "", 0)

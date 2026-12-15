@@ -793,7 +793,7 @@ export default function App() {
   const base = `/api/organizations/${encodeURIComponent(org)}`
   const switchOrganization = (id: string) =>
     navigate(organizationSwitchRoute(route, id))
-  const scopeName = org ? (data.organization?.name ?? "当前组织") : "所有组织"
+  const scopeName = org ? (data.organization?.displayName ?? "当前组织") : "所有组织"
   const breadcrumbs: BreadcrumbItem[] = []
   if (membersView || (events && historyTarget)) {
     breadcrumbs.push({
@@ -858,7 +858,7 @@ export default function App() {
       path: isOrganization ? "/api/organizations" : `${base}/members`,
       method: "POST",
       body: {},
-      field: isOrganization ? "name" : "displayName",
+      field: "displayName",
       openCreated: (id) =>
         navigate(
           isOrganization
@@ -997,7 +997,7 @@ export default function App() {
                         ? member
                           ? (selected?.displayName ?? "成员详情")
                           : "成员"
-                        : (data.organization?.name ?? "组织")}
+                        : (data.organization?.displayName ?? "组织")}
           </h1>
         </div>
         <div className="actions">
@@ -1296,13 +1296,13 @@ export default function App() {
                               <div className="flex items-center gap-2">
                                 <Link
                                   className="block max-w-64 truncate font-medium hover:underline"
-                                  title={o.name}
+                                  title={o.displayName}
                                   href={routeURL({
                                     view: activeView,
                                     org: o.id,
                                   })}
                                 >
-                                  {o.name}
+                                  {o.displayName}
                                 </Link>
                                 {o.id === systemOrganizationId && (
                                   <Badge variant="outline">系统</Badge>
@@ -2100,8 +2100,8 @@ function OrganizationChoices({
                   <span className="flex size-6 shrink-0 items-center justify-center rounded-md border">
                     <Building2 aria-hidden="true" />
                   </span>
-                  <span className="truncate" title={organization.name}>
-                    {organization.name}
+                  <span className="truncate" title={organization.displayName}>
+                    {organization.displayName}
                   </span>
                   {organization.status !== "enabled" && (
                     <Badge variant="secondary">已停用</Badge>

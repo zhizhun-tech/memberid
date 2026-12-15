@@ -45,7 +45,7 @@ export function APIAccess({
   request,
   csrf,
 }: {
-  owner: { id: string; name: string }
+  owner: { id: string; displayName: string }
   request: <T>(path: string, init?: RequestInit) => Promise<T>
   csrf: string
 }) {
@@ -129,7 +129,7 @@ export function APIAccess({
       >
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>API 授权 · {owner.name}</DialogTitle>
+            <DialogTitle>API 授权 · {owner.displayName}</DialogTitle>
           </DialogHeader>
           <form onSubmit={submit}>
             {!review ? (

@@ -18,27 +18,27 @@ func TestScopedOrganizationUpdates(t *testing.T) {
 	principal := administratorActor(t, s, local, factor).Principal()
 	platformPrincipal := administratorActor(t, s, platform, platformFactor).Principal()
 	name := "Allowed name"
-	if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), principal, "organization.update", org.ID, "", ManagementChange{Name: &name}); err != nil {
+	if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), principal, "organization.update", org.ID, "", ManagementChange{DisplayName: &name}); err != nil {
 		t.Fatal(err)
 	}
 	for _, status := range []string{"enabled", "disabled"} {
 		deniedName := "Must not be written"
-		if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), principal, "organization.update", org.ID, "", ManagementChange{Name: &deniedName, Status: &status}); !errors.Is(err, ErrForbidden) {
+		if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), principal, "organization.update", org.ID, "", ManagementChange{DisplayName: &deniedName, Status: &status}); !errors.Is(err, ErrForbidden) {
 			t.Fatal("mixed update did not require status authority", status, err)
 		}
 		current, err := s.Organization(t.Context(), ParseKey[Organization](org.ID))
-		if err != nil || current.Name != name || current.Status != "enabled" {
+		if err != nil || current.DisplayName != name || current.Status != "enabled" {
 			t.Fatal("denied combined update had an effect", current, err)
 		}
 	}
-	if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), principal, "organization.update", s.SystemOrganizationID(), "", ManagementChange{Name: &name}); !errors.Is(err, ErrForbidden) {
+	if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), principal, "organization.update", s.SystemOrganizationID(), "", ManagementChange{DisplayName: &name}); !errors.Is(err, ErrForbidden) {
 		t.Fatal("organization scope escaped", err)
 	}
 	disabled, enabled := "disabled", "enabled"
 	if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), platformPrincipal, "organization.update", org.ID, "", ManagementChange{Status: &disabled}); err != nil {
 		t.Fatal("platform status permission", err)
 	}
-	if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), platformPrincipal, "organization.update", org.ID, "", ManagementChange{Name: &name, Status: &enabled}); err != nil {
+	if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), platformPrincipal, "organization.update", org.ID, "", ManagementChange{DisplayName: &name, Status: &enabled}); err != nil {
 		t.Fatal("platform combined permission", err)
 	}
 	if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), platformPrincipal, "organization.update", s.SystemOrganizationID(), "", ManagementChange{Status: &disabled}); !errors.Is(err, ErrForbidden) {
@@ -69,7 +69,7 @@ func TestScopedAuthorizationRevocationBoundary(t *testing.T) {
 	administratorMember(t, s, org.ID, 52)
 	principal := administratorActor(t, s, member, factor).Principal()
 	name := "Authorized before revocation"
-	requirements, err := organizationUpdateRequirements(org.ID, OrganizationChange{Name: &name})
+	requirements, err := organizationUpdateRequirements(org.ID, OrganizationChange{DisplayName: &name})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,10 +86,10 @@ func TestScopedAuthorizationRevocationBoundary(t *testing.T) {
 	}
 	// The evaluator adds no permission lock and does not invalidate an already
 	// admitted bounded operation. Existing service lifecycle locks remain separate.
-	if _, err := s.updateOrganization(t.Context(), tx, org.ID, OrganizationChange{Name: &name}); err != nil {
+	if _, err := s.updateOrganization(t.Context(), tx, org.ID, OrganizationChange{DisplayName: &name}); err != nil {
 		t.Fatal(err)
 	}
-	if err := managementEvent(t.Context(), tx, principal, org.ID, "", "organization.update", OrganizationChange{Name: &name}, nil); err != nil {
+	if err := managementEvent(t.Context(), tx, principal, org.ID, "", "organization.update", OrganizationChange{DisplayName: &name}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Commit(t.Context()); err != nil {
@@ -98,11 +98,11 @@ func TestScopedAuthorizationRevocationBoundary(t *testing.T) {
 	if err := authorizeAll(t.Context(), s.pool, principal, requirements...); !errors.Is(err, ErrForbidden) {
 		t.Fatal("new decision retained revoked authority", err)
 	}
-	if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), principal, "organization.update", org.ID, "", ManagementChange{Name: &name}); !errors.Is(err, ErrForbidden) {
+	if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), principal, "organization.update", org.ID, "", ManagementChange{DisplayName: &name}); !errors.Is(err, ErrForbidden) {
 		t.Fatal("next service operation retained revoked authority", err)
 	}
 	current, err := s.Organization(t.Context(), ParseKey[Organization](org.ID))
-	if err != nil || current.Name != name {
+	if err != nil || current.DisplayName != name {
 		t.Fatal("admitted operation did not complete", current, err)
 	}
 }
@@ -143,7 +143,7 @@ func TestScopedManagementWrites(t *testing.T) {
 	if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), localPrincipal, "member.update", org.ID, otherMember.ID, ManagementChange{DisplayName: &name}); !errors.Is(err, ErrNotFound) {
 		t.Fatal("forged ownership", err)
 	}
-	if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), platformPrincipal, "organization.create", "", "", ManagementChange{Name: &name}); err != nil {
+	if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), platformPrincipal, "organization.create", "", "", ManagementChange{DisplayName: &name}); err != nil {
 		t.Fatal(err)
 	}
 	result, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), platformPrincipal, "member.create", s.SystemOrganizationID(), "", ManagementChange{DisplayName: &name})

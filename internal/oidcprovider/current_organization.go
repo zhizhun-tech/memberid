@@ -67,5 +67,5 @@ func (service *Service) currentOrganization(w http.ResponseWriter, r *http.Reque
 	_ = json.NewEncoder(w).Encode(struct {
 		OrganizationID string `json:"organizationId"`
 		DisplayName    string `json:"displayName"`
-	}{org.ID, org.Name})
+	}{org.ID, org.DisplayName})
 }

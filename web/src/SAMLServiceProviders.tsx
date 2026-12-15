@@ -305,7 +305,7 @@ export function SAMLServiceProviders({
             <UsernameMapping
               mapping={usernameMapping(
                 viewing.usernameOrganizations ?? [
-                  { organizationId, name: "归属组织" },
+                  { organizationId, displayName: "归属组织" },
                 ],
                 viewing.usernameTemplates,
                 viewing.usernameTemplates,
@@ -393,13 +393,13 @@ function UsernameMapping({
           {mapping.changed && <Badge variant="outline">未保存</Badge>}
         </span>
       </FieldLegend>
-      {mapping.rows.map(({ organizationId, name, value, invalid, status }) => {
+      {mapping.rows.map(({ organizationId, displayName, value, invalid, status }) => {
         const id = "saml-username-" + organizationId
         return (
           <Field key={organizationId} data-invalid={invalid} className="gap-1">
             <div className="flex items-center justify-between gap-2">
               <FieldLabel htmlFor={id} className="min-w-0 break-all">
-                {name}
+                {displayName}
               </FieldLabel>
               <Badge
                 id={id + "-status"}
@@ -463,7 +463,7 @@ function RegistrationDialog({
   )
   const [templates, setTemplates] = useState(item?.usernameTemplates ?? {})
   const organizations = (
-    item?.usernameOrganizations ?? [{ organizationId, name: "归属组织" }]
+    item?.usernameOrganizations ?? [{ organizationId, displayName: "归属组织" }]
   ).filter(
     (org) =>
       org.organizationId === organizationId ||

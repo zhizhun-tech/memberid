@@ -58,7 +58,7 @@ func TestAuthenticationEventQueryIsolationProjectionAndRetention(t *testing.T) {
 	if err != nil || len(page.Items) != 6 {
 		t.Fatal(page, err)
 	}
-	if len(page.OrganizationNames) != 1 || page.OrganizationNames[org.ID] != org.Name {
+	if len(page.OrganizationNames) != 1 || page.OrganizationNames[org.ID] != org.DisplayName {
 		t.Fatal("organization names escaped the authorized page", page.OrganizationNames)
 	}
 	for _, event := range page.Items {
@@ -81,11 +81,11 @@ func TestAuthenticationEventQueryIsolationProjectionAndRetention(t *testing.T) {
 	if err != nil || len(all.Items) != 9 {
 		t.Fatal(all, err)
 	}
-	if len(all.OrganizationNames) != 3 || all.OrganizationNames[other.ID] != other.Name || all.OrganizationNames[s.SystemOrganizationID()] == "" {
+	if len(all.OrganizationNames) != 3 || all.OrganizationNames[other.ID] != other.DisplayName || all.OrganizationNames[s.SystemOrganizationID()] == "" {
 		t.Fatal("missing organization display names", all.OrganizationNames)
 	}
 	renamed := "Renamed organization"
-	if _, err := s.UpdateOrganization(t.Context(), OperatorPrincipal(), org.ID, OrganizationChange{Name: &renamed}); err != nil {
+	if _, err := s.UpdateOrganization(t.Context(), OperatorPrincipal(), org.ID, OrganizationChange{DisplayName: &renamed}); err != nil {
 		t.Fatal(err)
 	}
 	current, err := service.AuthenticationEvents(t.Context(), local, org.ID, filter)

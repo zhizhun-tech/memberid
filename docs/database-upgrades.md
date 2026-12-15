@@ -51,7 +51,7 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 
 ## Support matrix
 
-The source target is **54**. The pending `53 → 54` step adds the [read-only Member directory grant](management-api.md#read-an-organizations-member-directory). It defaults to false for every existing application identity and preserves its ID, revision, administrator role, DingTalk provisioning grant and tokens. The table shows the next checkpoint. Keep production installations on a numbered release while this step is pending.
+The source target is **54**. The pending `53 → 54` step adds the [read-only Member directory grant](management-api.md#read-an-organizations-member-directory). It defaults to false for every existing application identity and preserves its ID, revision, administrator role, DingTalk provisioning grant and tokens. The same step renames `organizations.name` to `organizations.display_name` in place. It preserves values (including duplicates), IDs, login slugs, enrollment receipts and audit history. [Migrate management clients and pending requests](management-api.md#organization-display-name-migration) before resuming writes. The table shows the next checkpoint. Keep production installations on a numbered release while this step is pending.
 
 The frozen `51 → 52` step adds an empty [API resource registry](management-api.md#oauth-api-resources), an empty [API approval table](management-api.md#api-access-decisions), an empty [resource verifier table](management-api.md#resource-verifiers) and an empty [delegation table](management-api.md#api-delegations). It reserves evidence audiences from current client registrations and their recorded history. It preserves existing clients, grants, consent and sessions. No client receives API access. Before reopening traffic, check the resource list and an existing resource-indicator client. For recovery, restore the matching pre-upgrade set as described below.
 
@@ -85,8 +85,8 @@ The same step adds an empty table for [back-channel logout](oidc.md#back-channel
 | 49 | 52 | Preserve existing SAML registrations with username release disabled. Validate the optional template map without rewriting registrations. |
 | 50 | 52 | Require a valid SAML Username on every registration. Preserve templates, NameIDs and other settings. |
 | 51 | 52 | Convert resource references to PostgreSQL UUIDs, reserve known evidence audiences and start with no back-channel logout associations. |
-| 52 | 54 | Apply the frozen [UUIDv4 cutover](identity-model.md#planned-resource-id-cutover) with the reviewed manifest, retire transient authentication state and add the disabled grant. |
-| 53 | 54 | Add the disabled read grant. Keep all issued IDs and existing grants. |
+| 52 | 54 | Apply the frozen [UUIDv4 cutover](identity-model.md#planned-resource-id-cutover) with the reviewed manifest, retire transient authentication state, add the disabled grant and rename the organization display column. |
+| 53 | 54 | Add the disabled read grant and rename the organization display column. Keep all issued IDs and existing grants. |
 | 54 | 54 | Return `upgraded: false` without creating a recovery set or generating IDs. |
 | Earlier than 26, later than 54, missing/ambiguous version | 54 | Refuse the upgrade. |
 | 54 | Earlier version | Restore the matching source database, installation, consumer configurations and executable to new destinations. |

@@ -1,11 +1,23 @@
 package managementcli
 
 import (
+	"encoding/json"
 	"io"
 	"testing"
 
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
+
+func TestRemoteOrganizationCreate(t *testing.T) {
+	method, route, body, err := operation([]string{"organization", "create", "--name", "Example"}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(body)
+	if err != nil || method != "POST" || route != "/api/organizations" || string(data) != `{"displayName":"Example"}` {
+		t.Fatal(method, route, string(data), err)
+	}
+}
 
 func TestRemoteMemberRouteUsesArgumentRoles(t *testing.T) {
 	org := identity.ResourceUUID{0: 0xf1, 6: 0x44, 8: 0x80}.Encode(identity.OrganizationKind)

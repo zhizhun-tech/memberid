@@ -105,8 +105,8 @@ func readSAMLProvider(row pgx.Row) (SAMLServiceProvider, error) {
 	var retired bool
 	var approvals []OrganizationID
 	var organizations []struct {
-		ID   OrganizationID
-		Name string
+		ID          OrganizationID
+		DisplayName string
 	}
 	var templates []struct {
 		ID       OrganizationID
@@ -131,7 +131,7 @@ func readSAMLProvider(row pgx.Row) (SAMLServiceProvider, error) {
 	}
 	sp.UsernameOrganizations = nil
 	for _, org := range organizations {
-		sp.UsernameOrganizations = append(sp.UsernameOrganizations, SAMLUsernameOrganization{OrganizationID: org.ID.String(), Name: org.Name})
+		sp.UsernameOrganizations = append(sp.UsernameOrganizations, SAMLUsernameOrganization{OrganizationID: org.ID.String(), DisplayName: org.DisplayName})
 	}
 	sp.normalizeEnrollment()
 	return sp, nil

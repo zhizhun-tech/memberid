@@ -34,7 +34,7 @@ func (directory *DingTalkDirectory) acceptDirectoryEvent(ctx context.Context, st
 	canonical, _ := json.Marshal(event)
 	digest := sha256.Sum256(canonical)
 	return pgx.BeginFunc(ctx, directory.applications.store.pool, func(tx pgx.Tx) error {
-		organization, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](stream.OrganizationID)))
+		organization, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns()+" FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](stream.OrganizationID)))
 		if err != nil {
 			return err
 		}

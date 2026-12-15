@@ -89,7 +89,7 @@ const authenticationEventClientName = `COALESCE(NULLIF(e.data->>'clientName','')
 const authenticationEventColumns = `e.event_id,e.event_type,e.outcome,e.organization_id,e.member_id,e.client_id,e.interaction_id,e.request_id,e.occurred_at,e.recorded_at,e.data,` + authenticationEventClientName + `,
  ($1::uuid IS NULL OR EXISTS(SELECT 1 FROM authentication_events cause WHERE cause.event_id=e.data->>'causationId' AND cause.organization_uuid=$1 AND cause.occurred_at>$2)),
  EXISTS(SELECT FROM members m WHERE m.id=e.member_uuid AND m.organization_id=e.organization_uuid),
- COALESCE(o.name,'')`
+ COALESCE(o.display_name,'')`
 const authenticationEventWhere = ` FROM authentication_events e LEFT JOIN organizations o ON o.id=e.organization_uuid
  WHERE ($1::uuid IS NULL OR (e.organization_uuid=$1 AND o.id IS NOT NULL)) AND e.occurred_at>$2`
 

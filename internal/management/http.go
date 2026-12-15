@@ -209,12 +209,12 @@ func pageRequest(w http.ResponseWriter, r *http.Request) (string, int, bool) {
 
 func (h *Handler) createOrganization(w http.ResponseWriter, r *http.Request) {
 	var input struct {
-		Name string `json:"name"`
+		DisplayName string `json:"displayName"`
 	}
 	if !decode(w, r, &input) {
 		return
 	}
-	value, err := h.service.Manage(r.Context(), RequestPrincipal(r), "organization.create", "", "", identity.ManagementChange{Name: &input.Name})
+	value, err := h.service.Manage(r.Context(), RequestPrincipal(r), "organization.create", "", "", identity.ManagementChange{DisplayName: &input.DisplayName})
 	respond(w, http.StatusCreated, value, err)
 }
 func (h *Handler) updateOrganization(w http.ResponseWriter, r *http.Request) {
@@ -222,7 +222,7 @@ func (h *Handler) updateOrganization(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	value, err := h.service.Manage(r.Context(), RequestPrincipal(r), "organization.update", r.PathValue("organizationId"), "", identity.ManagementChange{Name: input.Name, Status: input.Status, AllowSelfServiceUsername: input.AllowSelfServiceUsername})
+	value, err := h.service.Manage(r.Context(), RequestPrincipal(r), "organization.update", r.PathValue("organizationId"), "", identity.ManagementChange{DisplayName: input.DisplayName, Status: input.Status, AllowSelfServiceUsername: input.AllowSelfServiceUsername})
 	respond(w, http.StatusOK, value, err)
 }
 func (h *Handler) organizations(w http.ResponseWriter, r *http.Request) {

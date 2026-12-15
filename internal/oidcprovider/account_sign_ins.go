@@ -148,7 +148,7 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Sign-ins temporarily unavailable", 503)
 		return
 	}
-	view.Name, view.OrgID, view.OrgName = member.DisplayName, org.ID, org.Name
+	view.Name, view.OrgID, view.OrgName = member.DisplayName, org.ID, org.DisplayName
 	principal := identity.AccountPrincipal(session.id, member.ID, session.verified.Factor.ID, binding)
 	view.OtherMembers, err = service.store.OtherAccountSessionMembers(r.Context(), principal, org.ID)
 	if err != nil {

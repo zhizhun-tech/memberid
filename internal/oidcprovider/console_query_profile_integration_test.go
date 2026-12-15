@@ -71,9 +71,9 @@ func TestConsoleQueryProfile(t *testing.T) {
 		{"member detail", "GET", base + "/members/" + f.member.ID, "", 5},
 		{"providers", "GET", base + "/providers", "", 4},
 		{"events", "GET", "/api/events", "", 3},
-		{"create organization", "POST", "/api/organizations", `{"name":"Profile organization"}`, 6},
+		{"create organization", "POST", "/api/organizations", `{"displayName":"Profile organization"}`, 6},
 		{"create member", "POST", base + "/members", `{"displayName":"Profile member"}`, 6},
-		{"update organization", "PATCH", base, `{"name":"Profile organization"}`, 8},
+		{"update organization", "PATCH", base, `{"displayName":"Profile organization"}`, 8},
 		{"update member", "PATCH", base + "/members/" + f.member.ID, `{"displayName":"Profile member"}`, 11},
 	}
 	count := func() int64 {

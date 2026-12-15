@@ -30,7 +30,7 @@ func TestManagementWritePermissionBoundaries(t *testing.T) {
 			t.Errorf("%s %s: %v", test.action, test.target, err)
 		}
 	}
-	name, blocked := "Example", false
+	name, status, blocked := "Example", "enabled", false
 	requirements, err := memberUpdateRequirements(org, member, MemberChange{DisplayName: &name, ManualBlocked: &blocked})
 	if err != nil {
 		t.Fatal(err)
@@ -39,7 +39,7 @@ func TestManagementWritePermissionBoundaries(t *testing.T) {
 		t.Fatal("explicit unchanged status did not require status.update", err)
 	}
 	for _, action := range []string{"organization.create", "organization.update", "member.create", "member.update", "unknown"} {
-		if _, err := managementWriteRequirements(action, org, member, ManagementChange{Name: &name, DisplayName: &name, ManualBlocked: &blocked}); !errors.Is(err, ErrInvalid) {
+		if _, err := managementWriteRequirements(action, org, member, ManagementChange{Status: &status, DisplayName: &name, ManualBlocked: &blocked}); !errors.Is(err, ErrInvalid) {
 			t.Fatal("unsupported fields accepted", action, err)
 		}
 	}

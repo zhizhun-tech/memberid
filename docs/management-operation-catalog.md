@@ -193,7 +193,7 @@ and `M`. Source and test references are indexed by row ID below.
 | O2 | Same route: organization admin navigation | Own `O` | `get` | Organization admin | Console read; existing code reads one organization and wraps it as a list. This is not a grant to browse the root collection. |
 | O3 | `GET /api/O`: organization detail | `O` | `get` | Platform; own organization admin | Console read; resolve actual organization. |
 | O4 | `POST /api/organizations`: create | `organizations` | `create` | Platform | Console write; reserved system ID cannot be created; initial enabled state is server-generated. |
-| O5 | `PATCH /api/O` with `name` or `allowSelfServiceUsername` | `O` | `update` | Platform; own organization admin | Console write; valid name; identity remains stable. |
+| O5 | `PATCH /api/O` with `displayName` or `allowSelfServiceUsername` | `O` | `update` | Platform; own organization admin | Console write; valid name; identity remains stable. |
 | O6 | Same PATCH with `status` | `O` | `status.update` | Platform | Console write; cannot disable system organization. Combining an O5 field with `status` requires O5 and O6. |
 | M1 | `GET /api/O/members`: Member directory | `O/members`; `O/roleAssignments` | `list` on both | Platform; own organization admin | Console read; filter before pagination; current response includes a separate organization-wide `administratorIds` list. |
 | M2 | `GET /api/members`: global Member directory | `memberDirectory` | `list` | Platform | Console read; defined rows include organization name and administrator flag, not arbitrary related objects. |
