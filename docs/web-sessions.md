@@ -6,6 +6,9 @@ backend at one HTTPS origin. The issuer and resource APIs can have different
 origins. The application can host the callback and session store itself
 without a separate proxy service or access to MemberID storage.
 
+[Run the web session example](web-session-example.md) against a disposable
+installation to exercise these rules with a registered API and two tabs.
+
 ## Session and token lifetimes
 
 | State | Owner and purpose | Current MemberID limits |

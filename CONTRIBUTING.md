@@ -25,6 +25,10 @@ useDefault = true
 
 See [native local development](docs/local-development.md) for first-time setup, temporary feature deployments and cleanup, and the persistent local preview.
 
+Run `go test ./examples/web-session` for the relying party's HTTP acceptance tests.
+For registration, `go run ./examples/web-session "$REPORTS_DIR"`, browser checks and cleanup,
+follow the [web session example](docs/web-session-example.md).
+
 ## Checks
 
 See the [CI operating guide](docs/ci.md) for PR timing, nightly failure handling, and release verification.
