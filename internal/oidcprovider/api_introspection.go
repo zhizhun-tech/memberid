@@ -2,6 +2,7 @@ package oidcprovider
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -13,10 +14,43 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/op"
 )
 
-func (service *Service) introspectAPI(w http.ResponseWriter, r *http.Request, client identity.OAuthClient, secret string) {
-	resource, org, err := service.store.AuthenticateAPIVerifier(r.Context(), client, config.SecretHash(secret))
+// The provider's default handler maps every storage error to active:false.
+// Use its client authentication and JWT verification, but preserve outages.
+func (service *Service) introspectClient(w http.ResponseWriter, r *http.Request) {
+	raw, clientID, err := op.ParseTokenIntrospectionRequest(r, service.protocol)
+	if errors.Is(err, oidc.ErrServerError()) {
+		op.RequestError(w, r, oidc.ErrServerError(), nil)
+		return
+	}
 	if err != nil {
 		op.RequestError(w, r, oidc.ErrInvalidClient(), nil)
+		return
+	}
+	if raw == "" || r.PostForm.Has("memberid_auth_time") {
+		op.RequestError(w, r, oidc.ErrInvalidRequest(), nil)
+		return
+	}
+	ctx := op.ContextWithIssuer(r.Context(), service.configuration.Issuer)
+	claims, err := op.VerifyAccessToken[*organizationAccessClaims](ctx, raw, service.protocol.AccessTokenVerifier(ctx))
+	var info oidc.IntrospectionResponse
+	if err == nil && claims.TokenUse == "access" && claims.ClientID == clientID {
+		err = service.storage.SetIntrospectionFromToken(ctx, &info, claims.JWTID, claims.Subject, clientID)
+		if errors.Is(err, oidc.ErrServerError()) {
+			op.RequestError(w, r, err, nil)
+			return
+		}
+	}
+	oidchttp.MarshalJSON(w, &info)
+}
+
+func (service *Service) introspectAPI(w http.ResponseWriter, r *http.Request, client identity.OAuthClient, secret string) {
+	resource, org, err := service.store.AuthenticateAPIVerifier(r.Context(), client, config.SecretHash(secret))
+	if errors.Is(err, identity.ErrNotFound) {
+		op.RequestError(w, r, oidc.ErrInvalidClient(), nil)
+		return
+	}
+	if err != nil {
+		op.RequestError(w, r, oidc.ErrServerError(), nil)
 		return
 	}
 	raw := r.PostForm.Get("token")
@@ -24,7 +58,16 @@ func (service *Service) introspectAPI(w http.ResponseWriter, r *http.Request, cl
 		op.RequestError(w, r, oidc.ErrInvalidRequest().WithDescription("token is required"), nil)
 		return
 	}
-	c, err := service.activeAPIClaims(r.Context(), raw, resource, org)
+	withTime := r.PostForm.Has("memberid_auth_time")
+	if withTime && r.PostForm.Get("memberid_auth_time") != "true" {
+		op.RequestError(w, r, oidc.ErrInvalidRequest(), nil)
+		return
+	}
+	c, authTime, err := service.activeAPIClaims(r.Context(), raw, resource, org)
+	if errors.Is(err, oidc.ErrServerError()) {
+		op.RequestError(w, r, err, nil)
+		return
+	}
 	if err != nil {
 		oidchttp.MarshalJSON(w, map[string]bool{"active": false})
 		return
@@ -37,26 +80,32 @@ func (service *Service) introspectAPI(w http.ResponseWriter, r *http.Request, cl
 		info["act"] = c.Actor
 		info["original_client_id"] = c.OriginalClientID
 	}
+	if withTime {
+		info["auth_time"] = authTime
+	}
 	oidchttp.MarshalJSON(w, info)
 }
 
-func (service *Service) activeAPIClaims(ctx context.Context, raw string, resource identity.APIResource, org string) (*apiAccessClaims, error) {
+func (service *Service) activeAPIClaims(ctx context.Context, raw string, resource identity.APIResource, org string) (*apiAccessClaims, int64, error) {
 	c, err := verifyAPIJWT(raw, service.configuration.Issuer, service.configuration.JWKS(), resource, service.now())
 	if err != nil || c.OrganizationID != org {
-		return nil, errAPIJWT
+		return nil, 0, errAPIJWT
 	}
 	g, err := service.storage.accessGrant(ctx, c.JWTID, c.Subject)
-	if err != nil || g.OrganizationID != org ||
+	if err != nil {
+		return nil, 0, err
+	}
+	if g.OrganizationID != org || g.AuthTime.Unix() <= 0 || g.AuthTime.Unix() > c.IssuedAt.AsTime().Unix() ||
 		!slices.Equal(g.Audience, c.Audience) || strings.Join(g.Scopes, " ") != c.Scope {
-		return nil, errAPIJWT
+		return nil, 0, errAPIJWT
 	}
 	if g.Delegated {
 		d := g.Delegation
 		if d == nil || c.Actor == nil || d.SourceID != c.Actor.Subject || d.TargetID != resource.ID || d.ActorClientID() != c.ClientID || g.ClientID != c.OriginalClientID {
-			return nil, errAPIJWT
+			return nil, 0, errAPIJWT
 		}
 	} else if c.Actor != nil || g.ClientID != c.ClientID || g.APIAccess[resource.ID].URI != resource.ResourceURI {
-		return nil, errAPIJWT
+		return nil, 0, errAPIJWT
 	}
-	return c, nil
+	return c, g.AuthTime.Unix(), nil
 }

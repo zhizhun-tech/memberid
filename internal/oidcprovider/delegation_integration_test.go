@@ -177,6 +177,11 @@ func TestConstrainedDelegation(t *testing.T) {
 	}
 	inspect(delegated, true)
 	inspect(raw, false)
+	evidence := a.introspect(verifyKey, delegated, 200, true)
+	if evidence["auth_time"] == nil || evidence["auth_time"] != a.signedClaims(approved["id_token"].(string))["auth_time"] ||
+		evidence["client_id"] != actor["actorClientId"] || evidence["original_client_id"] != exampleClientID {
+		t.Fatal("delegation changed the initiating authentication or actor")
+	}
 	// A signed token must name this grant's client and actor. Even another
 	// registered application or a valid verifier cannot substitute for them.
 	for name, value := range map[string]any{

@@ -209,6 +209,7 @@ func TestSessionRefreshAPIApprovals(t *testing.T) {
 	denied, _ := request()
 	requireAuthorizationError(t, denied, "invalid_target")
 	f.decide(org, api.ID, `[{"authority":"resource","scopes":["read"]},{"authority":"client","scopes":["read"]},{"authority":"consumer","scopes":["read"]}]`, 200)
+	key := f.verifierFor(api, org)
 	r, verifier := request()
 	f.status(r, 302)
 	page := f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
@@ -245,7 +246,16 @@ func TestSessionRefreshAPIApprovals(t *testing.T) {
 	if newID["auth_time"] != oldID["auth_time"] || newID["sid"] != oldID["sid"] || newID["nonce"] != nil {
 		t.Fatal("rotation changed the source sign-in")
 	}
+	access := next["access_token"].(string)
+	evidence := f.introspect(key, access, 200, true)
+	if evidence["auth_time"] != oldID["auth_time"] || evidence["auth_time"] == nil ||
+		claims.IssuedAt.AsTime().Unix()-int64(evidence["auth_time"].(float64)) < 600 {
+		t.Fatal("new access token hid stale authentication")
+	}
 	f.decide(org, api.ID, `[{"authority":"consumer","scopes":[]}]`, 200)
+	if info := f.introspect(key, access, 200, true); info["active"] != false || len(info) != 1 {
+		t.Fatal("withdrawal left authentication evidence available")
+	}
 	f.requireAPIGrantRevoked(next["access_token"].(string))
 	f.invalidRefresh(exampleClientID, next["refresh_token"].(string))
 }

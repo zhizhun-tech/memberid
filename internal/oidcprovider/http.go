@@ -147,6 +147,8 @@ func (service *Service) routeBasicClient(w http.ResponseWriter, r *http.Request)
 	}
 	exchange := r.URL.Path == "/oauth/token" && r.PostForm.Get("grant_type") == string(oidc.GrantTypeTokenExchange)
 	switch {
+	case client.Kind == identity.ApplicationClient && r.URL.Path == "/oauth/introspect":
+		service.introspectClient(w, r)
 	case client.Kind == identity.ApplicationClient && !exchange:
 		return false
 	case client.Kind == identity.DelegationClient && exchange:
