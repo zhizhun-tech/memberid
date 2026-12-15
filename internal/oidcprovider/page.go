@@ -108,7 +108,7 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 			http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		choices = append(choices, memberChoice{member.ID, organization.Name + " — " + member.DisplayName})
+		choices = append(choices, memberChoice{member.ID, organization.DisplayName + " — " + member.DisplayName})
 	}
 	verified := request.Verification != nil
 	if !verified && request.phonePending() && request.ChallengeID == "" && message == "" {
@@ -152,7 +152,7 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 					http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
 					return
 				}
-				label = org.Name + " — " + m.DisplayName
+				label = org.DisplayName + " — " + m.DisplayName
 			}
 			index = len(data.SignIns)
 			groups[m.ID] = index
@@ -224,7 +224,7 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 			http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		data.ProviderOrganizationName = organization.Name
+		data.ProviderOrganizationName = organization.DisplayName
 		if !verified && data.ProviderEnabled && organization.Status == "enabled" {
 			providers, err := service.store.Providers(ctx, organization.ID)
 			if err != nil {

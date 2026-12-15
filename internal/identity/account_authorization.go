@@ -56,14 +56,14 @@ func (store *Store) OtherAccountSessionMembers(ctx context.Context, principal Pr
 	if err := store.AuthorizeAccountView(ctx, principal, organizationID); err != nil {
 		return nil, err
 	}
-	rows, err := store.pool.Query(ctx, "SELECT m.id,m.display_name,o.id,o.name"+eligibleBindings+`
+	rows, err := store.pool.Query(ctx, "SELECT m.id,m.display_name,o.id,o.display_name"+eligibleBindings+`
 		AND f.id=$1 AND m.id<>$2 AND EXISTS (
 			SELECT 1 FROM authentication_sessions s JOIN oidc_grants g ON g.session_id=s.id
 			WHERE s.id=$3 AND s.account_member_id=$2 AND s.revoked_at IS NULL
 			AND least(s.expires_at,s.absolute_expires_at)>clock_timestamp()
 			AND g.member_id=m.id AND g.organization_id=o.id
 			AND g.binding_id=b.id)
-		ORDER BY o.name,m.display_name,m.id`, principal.factorID, principal.memberID, ParseRuntimeUUID(principal.sessionID))
+		ORDER BY o.display_name,m.display_name,m.id`, principal.factorID, principal.memberID, ParseRuntimeUUID(principal.sessionID))
 	if err != nil {
 		return nil, err
 	}

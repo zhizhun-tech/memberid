@@ -91,7 +91,7 @@ func TestProviderSaveAuthorizationAfterVerification(t *testing.T) {
 					if err := json.Unmarshal(event.Previous, &previous); err != nil {
 						t.Fatal(err)
 					}
-					if event.Snapshot.ActorName != local.DisplayName || event.Snapshot.OrganizationName != org.Name || event.Snapshot.TargetName != changes["displayName"] {
+					if event.Snapshot.ActorName != local.DisplayName || event.Snapshot.OrganizationName != org.DisplayName || event.Snapshot.TargetName != changes["displayName"] {
 						t.Fatal("provider snapshot", event)
 					}
 					if changes["created"] == false && (previous["displayName"] != created.DisplayName || previous["enabled"] != true || changes["enabled"] != false || previous["autoCreateMembers"] != false || changes["autoCreateMembers"] != true) {

@@ -2124,7 +2124,7 @@
           "id": {
             "$ref": "#/components/schemas/OrganizationID"
           },
-          "name": {
+          "displayName": {
             "type": "string",
             "minLength": 1,
             "maxLength": 128
@@ -2151,7 +2151,7 @@
         },
         "required": [
           "id",
-          "name",
+          "displayName",
           "allowSelfServiceUsername",
           "status",
           "createdAt",
@@ -2332,21 +2332,21 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "name": {
+          "displayName": {
             "type": "string",
             "minLength": 1,
             "maxLength": 128
           }
         },
         "required": [
-          "name"
+          "displayName"
         ]
       },
       "UpdateOrganization": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "name": {
+          "displayName": {
             "type": "string",
             "minLength": 1,
             "maxLength": 128
@@ -2524,7 +2524,7 @@
             "format": "uuid",
             "description": "Installation-wide enrollment key. Persist before sending and reuse for every retry."
           },
-          "name": {
+          "displayName": {
             "type": "string",
             "minLength": 1,
             "maxLength": 128
@@ -2535,7 +2535,7 @@
         },
         "required": [
           "idempotencyKey",
-          "name",
+          "displayName",
           "authenticationFactorId"
         ]
       },
@@ -3011,13 +3011,13 @@
               "type": "object",
               "required": [
                 "organizationId",
-                "name"
+                "displayName"
               ],
               "properties": {
                 "organizationId": {
                   "$ref": "#/components/schemas/OrganizationID"
                 },
-                "name": {
+                "displayName": {
                   "type": "string"
                 }
               }

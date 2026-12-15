@@ -37,7 +37,7 @@ func TestReceiptRekey(t *testing.T) {
 			}
 			if version == 1 {
 				e := sha256.Sum256([]byte(fmt.Sprintf(`{"idempotencyKey":%q,"name":%q,"bindingId":%q,"authenticationFactorId":%q}`,
-					input.IdempotencyKey, input.Name, enrolled.BindingID, input.FactorID)))
+					input.IdempotencyKey, input.DisplayName, enrolled.BindingID, input.FactorID)))
 				u := sha256.Sum256([]byte(fmt.Sprintf(`{"organizationId":%q,"memberId":%q,"change":{"displayName":%q,"manualBlocked":false}}`,
 					enrolled.OrganizationID, enrolled.MemberID, name)))
 				if _, err := s.pool.Exec(ctx, "UPDATE organization_enrollments SET request_hash_version=1,request_hash=$1", e[:]); err != nil {
@@ -51,7 +51,7 @@ func TestReceiptRekey(t *testing.T) {
 			if _, err := s.UpdateMember(ctx, OperatorPrincipal(), enrolled.OrganizationID, enrolled.MemberID, MemberChange{DisplayName: &later, ManualBlocked: &blocked}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.UpdateOrganization(ctx, OperatorPrincipal(), enrolled.OrganizationID, OrganizationChange{Name: &later}); err != nil {
+			if _, err := s.UpdateOrganization(ctx, OperatorPrincipal(), enrolled.OrganizationID, OrganizationChange{DisplayName: &later}); err != nil {
 				t.Fatal(err)
 			}
 			if err := s.RevokeBinding(ctx, OperatorPrincipal(), enrolled.OrganizationID, enrolled.MemberID, enrolled.FactorID); err != nil {
@@ -134,7 +134,7 @@ func TestReceiptReplayRequiresCurrentAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	const key = "abcd0000-abcd-4abc-8abc-000000000001"
-	change := MemberChange{DisplayName: &input.Name}
+	change := MemberChange{DisplayName: &input.DisplayName}
 	if _, created, err := service.UpdateMemberOnce(ctx, p, e.OrganizationID, e.MemberID, key, change); err != nil || !created {
 		t.Fatal("update", err)
 	}
@@ -183,7 +183,7 @@ func checkRekeyedReceipts(t *testing.T, tx pgx.Tx, m *idManifest, input Organiza
 	if result != target || result.verifyEnrollment(retry, digest, v, factor, binding) != nil {
 		return errors.New("lost accepted enrollment")
 	}
-	for _, bad := range []OrganizationEnrollment{input, {input.IdempotencyKey, "Later", retry.FactorID}, {input.IdempotencyKey, input.Name, target.MemberID}} {
+	for _, bad := range []OrganizationEnrollment{input, {input.IdempotencyKey, "Later", retry.FactorID}, {input.IdempotencyKey, input.DisplayName, target.MemberID}} {
 		if !errors.Is(result.verifyEnrollment(bad, digest, v, factor, binding), ErrConflict) {
 			return errors.New("accepted changed enrollment")
 		}

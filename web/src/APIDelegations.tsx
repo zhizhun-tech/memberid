@@ -42,7 +42,7 @@ export function APIDelegations({
   request,
   csrf,
 }: {
-  owner: { id: string; name: string }
+  owner: { id: string; displayName: string }
   request: <T>(path: string, init?: RequestInit) => Promise<T>
   csrf: string
 }) {
@@ -128,7 +128,7 @@ export function APIDelegations({
       >
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>API 委托 · {owner.name}</DialogTitle>
+            <DialogTitle>API 委托 · {owner.displayName}</DialogTitle>
           </DialogHeader>
           {policy?.secret && policy.actorClientId ? (
             <>

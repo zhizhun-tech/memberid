@@ -26,7 +26,7 @@ func TestManagementEventSnapshotsSurviveRenaming(t *testing.T) {
 		t.Fatal(events, err)
 	}
 	event := events[0]
-	expected := ManagementEventSnapshot{ActorName: administrator.DisplayName, OrganizationName: org.Name, TargetName: name}
+	expected := ManagementEventSnapshot{ActorName: administrator.DisplayName, OrganizationName: org.DisplayName, TargetName: name}
 	if event.Snapshot != expected {
 		t.Fatal("missing operation-time names", event.Snapshot)
 	}
@@ -38,8 +38,24 @@ func TestManagementEventSnapshotsSurviveRenaming(t *testing.T) {
 		t.Fatal("incorrect previous values", previous)
 	}
 	later := "Later name"
-	if _, err := s.UpdateOrganization(t.Context(), OperatorPrincipal(), org.ID, OrganizationChange{Name: &later}); err != nil {
+	if _, err := s.UpdateOrganization(t.Context(), OperatorPrincipal(), org.ID, OrganizationChange{DisplayName: &later}); err != nil {
 		t.Fatal(err)
+	}
+	renames, err := s.ManagementEvents(t.Context(), org.ID, "", 0)
+	if err != nil || len(renames) == 0 || renames[0].Action != "organization.update" {
+		t.Fatal("missing organization rename", err)
+	}
+	for _, field := range []struct {
+		data json.RawMessage
+		want string
+	}{{renames[0].Previous, org.DisplayName}, {renames[0].Changes, later}} {
+		var values map[string]any
+		if err := json.Unmarshal(field.data, &values); err != nil {
+			t.Fatal(err)
+		}
+		if _, old := values["name"]; old || values["displayName"] != field.want {
+			t.Fatal("unexpected organization audit fields", values)
+		}
 	}
 	for _, target := range []Member{member, administrator} {
 		if _, err := s.UpdateMember(t.Context(), OperatorPrincipal(), target.OrganizationID, target.ID, MemberChange{DisplayName: &later}); err != nil {

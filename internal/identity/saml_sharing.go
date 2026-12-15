@@ -204,7 +204,7 @@ func (service *ManagementService) SAMLApplicationUses(ctx context.Context, princ
 	if err := service.store.authorizeManagementRead(ctx, principal, samlServiceProvidersResource.require(actionList, organizationID)); err != nil {
 		return nil, err
 	}
-	rows, err := service.store.pool.Query(ctx, `SELECT s.id,COALESCE(s.data->>'displayName',''),o.id,o.name,(s.data->>'enabled')::boolean,
+	rows, err := service.store.pool.Query(ctx, `SELECT s.id,COALESCE(s.data->>'displayName',''),o.id,o.`+currentFormat.organizationNameColumn()+`,(s.data->>'enabled')::boolean,
 		CASE WHEN s.organization_id=$1 THEN 'included' WHEN e.activation_id IS NOT NULL THEN 'enabled'
 		     WHEN EXISTS (SELECT 1 FROM application_withdrawals w
                           WHERE w.organization_id=$1 AND w.application_id=s.id) THEN 'withdrawn' ELSE 'available' END

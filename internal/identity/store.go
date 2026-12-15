@@ -6,7 +6,18 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const organizationColumns = "id,name,status,created_at,updated_at,lifecycle_revision,allow_self_service_username"
+// The offline schema 52 exporter and its fixtures read the original column.
+func (format idFormat) organizationNameColumn() string {
+	if format == source52 {
+		return "name"
+	}
+	return "display_name"
+}
+
+func organizationColumns() string {
+	return "id," + currentFormat.organizationNameColumn() + ",status,created_at,updated_at,lifecycle_revision,allow_self_service_username"
+}
+
 const memberColumns = "id,organization_id,display_name,manual_block,(external_departure OR " + feishuMemberDeparture + "),created_at,updated_at"
 const factorColumns = "id,type,organization_id,provider_id,subject,status,created_at,updated_at"
 const bindingColumns = "id,member_id,organization_id,authentication_factor_id,factor_type,status,created_at,revoked_at"
@@ -14,7 +25,7 @@ const bindingColumns = "id,member_id,organization_id,authentication_factor_id,fa
 func readOrganization(row pgx.Row, extra ...any) (Organization, error) {
 	var organization Organization
 	var key OrganizationID
-	fields := []any{&key, &organization.Name, &organization.Status, &organization.CreatedAt, &organization.UpdatedAt, &organization.lifecycleRevision, &organization.AllowSelfServiceUsername}
+	fields := []any{&key, &organization.DisplayName, &organization.Status, &organization.CreatedAt, &organization.UpdatedAt, &organization.lifecycleRevision, &organization.AllowSelfServiceUsername}
 	err := row.Scan(append(fields, extra...)...)
 	organization.ID = key.String()
 	organization.CreatedAt = organization.CreatedAt.UTC()
@@ -100,7 +111,7 @@ func (store *Store) Organization(ctx context.Context, id OrganizationID) (Organi
 	if !id.Valid() {
 		return Organization{}, ErrInvalid
 	}
-	return readOrganization(store.pool.QueryRow(ctx, "SELECT "+organizationColumns+" FROM organizations WHERE id=$1", id))
+	return readOrganization(store.pool.QueryRow(ctx, "SELECT "+organizationColumns()+" FROM organizations WHERE id=$1", id))
 }
 
 func (store *Store) CreateMember(ctx context.Context, principal Principal, organizationID, name string) (Member, error) {

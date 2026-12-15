@@ -128,7 +128,8 @@ export function describeEvent(event: ManagementEvent) {
     case "organization.update":
       label = "更新组织"
       field("allowSelfServiceUsername", "允许成员首次自行设置登录名", enabled)
-      field("name", "重命名", name)
+      // Entries written before schema 54 retain their original keys.
+      field("displayName" in changes ? "displayName" : "name", "重命名", name)
       field(
         "status",
         changes.status === "enabled" ? "启用组织" : "停用组织",
@@ -424,7 +425,7 @@ export function describeEvent(event: ManagementEvent) {
       : undefined
   const recordedName =
     action === "organization.create" || action === "organization.update"
-      ? name(changes.name)
+      ? name(changes.displayName ?? changes.name)
       : action === "member.create" ||
           action === "member.update" ||
           provider ||

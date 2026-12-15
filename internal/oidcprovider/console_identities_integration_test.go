@@ -92,7 +92,7 @@ func TestConsolePhoneIdentitySwitchPreservesIndependentAuthority(t *testing.T) {
 				foreign = f.otherMember.OrganizationID
 			}
 			consoleJSON(t, f, server, "GET", "/api/organizations/"+foreign, "", "", 403)
-			consoleJSON(t, f, server, "PATCH", "/api/organizations/"+foreign, next["csrf"].(string), `{"name":"Must not change"}`, 403)
+			consoleJSON(t, f, server, "PATCH", "/api/organizations/"+foreign, next["csrf"].(string), `{"displayName":"Must not change"}`, 403)
 		} else {
 			consoleJSON(t, f, server, "GET", "/api/organizations/"+f.otherMember.OrganizationID, "", "", 200)
 		}

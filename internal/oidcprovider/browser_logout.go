@@ -63,7 +63,7 @@ func (service *Service) logoutImpact(r *http.Request, selected browserSignIn, or
 		if err != nil {
 			return nil, err
 		}
-		labels[m.ID] = organization.Name + " — " + m.DisplayName
+		labels[m.ID] = organization.DisplayName + " — " + m.DisplayName
 		impact.Members = append(impact.Members, logoutMember{labels[m.ID], strings.Join(alternatives[m.ID], ", ")})
 	}
 	rows, err := service.store.Database().Query(r.Context(), `SELECT coalesce(c.display_name,g.data->>'clientName',''),

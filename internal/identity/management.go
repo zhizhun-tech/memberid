@@ -29,7 +29,7 @@ func (store *Store) organizationPage(ctx context.Context, scope *OrganizationID,
 	if !ok {
 		return page, ErrInvalid
 	}
-	rows, err := store.pool.Query(ctx, "SELECT "+organizationColumns+` FROM organizations
+	rows, err := store.pool.Query(ctx, "SELECT "+organizationColumns()+` FROM organizations
  WHERE ($1::uuid IS NULL OR id=$1) AND id>COALESCE($2,'00000000-0000-0000-0000-000000000000'::uuid)
  ORDER BY id LIMIT $3`, scope, cursor, limit+1)
 	if err != nil {
@@ -114,7 +114,7 @@ func (store *Store) memberDirectory(ctx context.Context, organizationID, after s
 	}
 	rows, err := store.pool.Query(ctx, `SELECT
  m.id,m.organization_id,m.display_name,m.manual_block,(m.external_departure OR `+feishuDeparture+`),m.created_at,m.updated_at,
- o.name,a.member_id IS NOT NULL
+ o.display_name,a.member_id IS NOT NULL
  FROM members m JOIN organizations o ON o.id=m.organization_id
  LEFT JOIN administrators a ON a.organization_id=m.organization_id AND a.member_id=m.id
  WHERE ($1::uuid IS NULL OR m.organization_id=$1) AND m.id>COALESCE($2,'00000000-0000-0000-0000-000000000000'::uuid)
@@ -142,7 +142,7 @@ func (store *Store) memberDirectory(ctx context.Context, organizationID, after s
 
 type OrganizationChange struct {
 	AllowSelfServiceUsername *bool   `json:"allowSelfServiceUsername"`
-	Name                     *string `json:"name"`
+	DisplayName              *string `json:"displayName"`
 	Status                   *string `json:"status"`
 }
 
@@ -179,15 +179,15 @@ func (store *Store) updateOrganization(ctx context.Context, database queryer, id
 	if id == store.systemOrganizationID && change.Status != nil && *change.Status != "enabled" {
 		return Organization{}, ErrForbidden
 	}
-	if !ValidID(id, OrganizationKind) || change.Name == nil && change.Status == nil && change.AllowSelfServiceUsername == nil ||
-		change.Name != nil && !validText(*change.Name, 128) || change.Status != nil && *change.Status != "enabled" && *change.Status != "disabled" {
+	if !ValidID(id, OrganizationKind) || change.DisplayName == nil && change.Status == nil && change.AllowSelfServiceUsername == nil ||
+		change.DisplayName != nil && !validText(*change.DisplayName, 128) || change.Status != nil && *change.Status != "enabled" && *change.Status != "disabled" {
 		return Organization{}, ErrInvalid
 	}
 	return readOrganization(database.QueryRow(ctx, `UPDATE organizations
- SET name=COALESCE($2,name),status=COALESCE($3,status),
+ SET `+currentFormat.organizationNameColumn()+`=COALESCE($2,`+currentFormat.organizationNameColumn()+`),status=COALESCE($3,status),
  allow_self_service_username=COALESCE($4,allow_self_service_username),
  lifecycle_revision=lifecycle_revision+CASE WHEN $3 IS NOT NULL AND status<>$3 THEN 1 ELSE 0 END,
- updated_at=clock_timestamp() WHERE id=$1 RETURNING `+organizationColumns, keyOf[Organization](id), change.Name, change.Status, change.AllowSelfServiceUsername))
+ updated_at=clock_timestamp() WHERE id=$1 RETURNING `+organizationColumns(), keyOf[Organization](id), change.DisplayName, change.Status, change.AllowSelfServiceUsername))
 }
 
 type MemberChange struct {

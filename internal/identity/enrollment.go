@@ -12,7 +12,7 @@ import (
 
 type OrganizationEnrollment struct {
 	IdempotencyKey string `json:"idempotencyKey"`
-	Name           string `json:"name"`
+	DisplayName    string `json:"displayName"`
 	FactorID       string `json:"authenticationFactorId"`
 }
 
@@ -54,7 +54,7 @@ func (store *Store) EnrollOrganization(ctx context.Context, principal Principal,
 func (store *Store) enrollOrganization(ctx context.Context, principal Principal, input OrganizationEnrollment) (EnrollmentReceipt, error) {
 	var receipt EnrollmentReceipt
 	factorID := ParseKey[Factor](input.FactorID)
-	if !ValidUUID(input.IdempotencyKey) || !factorID.Valid() || !validText(input.Name, 128) {
+	if !ValidUUID(input.IdempotencyKey) || !factorID.Valid() || !validText(input.DisplayName, 128) {
 		return receipt, ErrInvalid
 	}
 	input.IdempotencyKey = strings.ToLower(input.IdempotencyKey)
@@ -84,7 +84,7 @@ func (store *Store) enrollOrganization(ctx context.Context, principal Principal,
 		if !errors.Is(err, ErrNotFound) {
 			return err
 		}
-		fingerprint, err := enrollmentHash(currentRequestHash, input.IdempotencyKey, input.Name, factorID, "")
+		fingerprint, err := enrollmentHash(currentRequestHash, input.IdempotencyKey, input.DisplayName, factorID, "")
 		if err != nil {
 			return err
 		}
@@ -95,7 +95,7 @@ func (store *Store) enrollOrganization(ctx context.Context, principal Principal,
 		if factor.Status != "active" || factor.Type != "phone" {
 			return ErrIneligible
 		}
-		org, err := insertOrganization(ctx, tx, input.Name)
+		org, err := insertOrganization(ctx, tx, input.DisplayName)
 		if err != nil {
 			return err
 		}
@@ -127,7 +127,7 @@ func (receipt EnrollmentReceipt) verifyEnrollment(input OrganizationEnrollment, 
 	if receipt.FactorID != input.FactorID {
 		return ErrConflict
 	}
-	fingerprint, err := enrollmentHash(version, input.IdempotencyKey, input.Name, sourceFactor, sourceBinding)
+	fingerprint, err := enrollmentHash(version, input.IdempotencyKey, input.DisplayName, sourceFactor, sourceBinding)
 	if err != nil || !bytes.Equal(accepted, fingerprint[:]) {
 		return ErrConflict
 	}

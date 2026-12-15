@@ -171,10 +171,10 @@ func (service *ManagementService) Manage(ctx context.Context, principal Principa
 		}
 		switch action {
 		case "organization.create":
-			if change.Name == nil {
+			if change.DisplayName == nil {
 				return ErrInvalid
 			}
-			created, createErr := insertOrganization(ctx, tx, *change.Name)
+			created, createErr := insertOrganization(ctx, tx, *change.DisplayName)
 			if createErr != nil {
 				return createErr
 			}
@@ -205,12 +205,11 @@ func (service *ManagementService) Manage(ctx context.Context, principal Principa
 
 type ManagementChange struct {
 	AllowSelfServiceUsername *bool   `json:"allowSelfServiceUsername,omitempty"`
-	Name                     *string `json:"name,omitempty"`
 	Status                   *string `json:"status,omitempty"`
 	DisplayName              *string `json:"displayName,omitempty"`
 	ManualBlocked            *bool   `json:"manualBlocked,omitempty"`
 }
 
 func (change ManagementChange) organizationChange() OrganizationChange {
-	return OrganizationChange{Name: change.Name, Status: change.Status, AllowSelfServiceUsername: change.AllowSelfServiceUsername}
+	return OrganizationChange{DisplayName: change.DisplayName, Status: change.Status, AllowSelfServiceUsername: change.AllowSelfServiceUsername}
 }

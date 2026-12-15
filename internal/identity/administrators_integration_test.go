@@ -27,7 +27,7 @@ func TestAdministratorActorScopeAndRevocation(t *testing.T) {
 		t.Fatal("incorrect administrator scope")
 	}
 	name := "Renamed organization"
-	change := ManagementChange{Name: &name}
+	change := ManagementChange{DisplayName: &name}
 	if _, err = NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), localActor.Principal(), "organization.update", org.ID, "", change); err != nil {
 		t.Fatal("own organization update", err)
 	}

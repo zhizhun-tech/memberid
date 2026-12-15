@@ -236,7 +236,7 @@ func (service *Service) renderPhoneAccount(w http.ResponseWriter, r *http.Reques
 	if !service.accountClient(r.Context(), service.store.Database(), request.accountDetails) {
 		request.ClientID, request.ReturnURI = "", ""
 	}
-	data := phoneAccountPageData{Request: request, Member: member.DisplayName, Organization: organization.Name, Message: message, Nonce: config.RandomSecret(), ReopenURI: accountAddress(request.accountDetails), CanSend: available && fresh && !occupied && request.State == "ready", CanVerify: available && fresh && !occupied && request.State == "pending" && request.ChallengeID != "", CanCancel: available && (request.State == "pending" || request.State == "consumed"), NumberLocked: request.State != "ready" || occupied || !fresh}
+	data := phoneAccountPageData{Request: request, Member: member.DisplayName, Organization: organization.DisplayName, Message: message, Nonce: config.RandomSecret(), ReopenURI: accountAddress(request.accountDetails), CanSend: available && fresh && !occupied && request.State == "ready", CanVerify: available && fresh && !occupied && request.State == "pending" && request.ChallengeID != "", CanCancel: available && (request.State == "pending" || request.State == "consumed"), NumberLocked: request.State != "ready" || occupied || !fresh}
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+data.Nonce+"'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	data.Footer = service.configuration.Footer.Items
 	writeHTMLPage(w, phoneAccountPage, data)

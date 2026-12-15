@@ -329,10 +329,10 @@ func TestConsoleOIDCOrganizationScopeAndRevocation(t *testing.T) {
 	consoleJSON(t, f, server, "GET", "/api/organizations/"+f.store.SystemOrganizationID(), "", "", 403)
 	consoleJSON(t, f, server, "GET", "/api/events?organizationId="+f.otherMember.OrganizationID, "", "", 403)
 	consoleJSON(t, f, server, "GET", "/api/members", "", "", 403)
-	consoleJSON(t, f, server, "POST", "/api/organizations", csrf, `{"name":"Forbidden"}`, 403)
-	consoleJSON(t, f, server, "PATCH", base, "invalid", `{"name":"Rejected"}`, 403)
+	consoleJSON(t, f, server, "POST", "/api/organizations", csrf, `{"displayName":"Forbidden"}`, 403)
+	consoleJSON(t, f, server, "PATCH", base, "invalid", `{"displayName":"Rejected"}`, 403)
 	consoleJSON(t, f, server, "PATCH", base, csrf, `{"status":"disabled"}`, 403)
-	consoleJSON(t, f, server, "PATCH", base, csrf, `{"name":"Renamed"}`, 200)
+	consoleJSON(t, f, server, "PATCH", base, csrf, `{"displayName":"Renamed"}`, 200)
 	consoleJSON(t, f, server, "POST", base+"/members", csrf, `{"displayName":"New member","isAdmin":true}`, 400)
 	created := consoleJSON(t, f, server, "POST", base+"/members", csrf, `{"displayName":"New member"}`, 200)
 	consoleJSON(t, f, server, "PUT", base+"/members/"+created["id"].(string)+"/administrator", csrf, `{"enabled":true}`, 403)
@@ -535,7 +535,7 @@ func TestConsolePlatformLoginAndPersonalAudit(t *testing.T) {
 		t.Fatal("platform scope missing")
 	}
 	consoleJSON(t, f, server, "PATCH", "/api/organizations/"+f.store.SystemOrganizationID(), csrf, `{"status":"disabled"}`, 403)
-	created := consoleJSON(t, f, server, "POST", "/api/organizations", csrf, `{"name":"Created by operator"}`, 200)
+	created := consoleJSON(t, f, server, "POST", "/api/organizations", csrf, `{"displayName":"Created by operator"}`, 200)
 	target := created["id"].(string)
 	eventsPath := "/api/events?organizationId=" + target
 	events := consoleJSON(t, f, server, "GET", eventsPath, "", "", 200)
@@ -649,7 +649,7 @@ func TestConsoleInvalidatesExistingSession(t *testing.T) {
 					t.Fatal("invalid session returned data or lost the login response", value)
 				}
 			}
-			consoleJSON(t, f, server, "PATCH", base, csrf, `{"name":"Must not change"}`, 401)
+			consoleJSON(t, f, server, "PATCH", base, csrf, `{"displayName":"Must not change"}`, 401)
 			consoleJSON(t, f, server, "POST", base+"/members", csrf, `{"displayName":"Must not exist"}`, 401)
 			consoleJSON(t, f, server, "PUT", base+"/members/"+f.member.ID+"/administrator", csrf, `{"enabled":false}`, 401)
 			consoleJSON(t, f, server, "POST", base+"/providers/feishu", csrf, `{"displayName":"Must not exist","tenantId":"example-tenant","clientId":"cli_example","clientSecret":"synthetic-provider-secret","enabled":true}`, 401)
@@ -676,7 +676,7 @@ func TestConsoleInvalidatesExistingSession(t *testing.T) {
 				f.status(f.call(stale, "POST", server.URL+"/api/logout", nil, headers), 401)
 			}
 			organization, err := f.store.Organization(t.Context(), identity.ParseKey[identity.Organization](f.member.OrganizationID))
-			if err != nil || organization.Name != "Example Team" {
+			if err != nil || organization.DisplayName != "Example Team" {
 				t.Fatal("invalid session changed the organization", organization, err)
 			}
 			events, err := f.store.ManagementEvents(t.Context(), f.member.OrganizationID, "", 0)
@@ -699,7 +699,7 @@ func TestConsoleChecksAuthorityAfterSessionResolution(t *testing.T) {
 	server := consoleFixture(t, f)
 	consoleLogin(t, f, server, f.member.ID)
 	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
-	payload := strings.NewReader(`{"name":"Must not change"}`)
+	payload := strings.NewReader(`{"displayName":"Must not change"}`)
 	revoked := false
 	request := httptest.NewRequest("PATCH", server.URL+"/api/organizations/"+f.member.OrganizationID, consoleRequestReader(func(p []byte) (int, error) {
 		if !revoked {
@@ -724,7 +724,7 @@ func TestConsoleChecksAuthorityAfterSessionResolution(t *testing.T) {
 		t.Fatal("operation reused earlier authority", revoked, response.Code, response.Body.String())
 	}
 	organization, err := f.store.Organization(t.Context(), identity.ParseKey[identity.Organization](f.member.OrganizationID))
-	if err != nil || organization.Name != "Example Team" {
+	if err != nil || organization.DisplayName != "Example Team" {
 		t.Fatal(organization, err)
 	}
 	events, err := f.store.ManagementEvents(t.Context(), f.member.OrganizationID, "", 0)

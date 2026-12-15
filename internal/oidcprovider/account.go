@@ -481,7 +481,7 @@ func (service *Service) renderAccount(w http.ResponseWriter, r *http.Request, re
 		request.ReturnURI = ""
 		request.ClientID = ""
 	}
-	data := accountPageData{OccupiedProviders: occupiedProviders, ProviderLabel: label, Request: request, Member: member.DisplayName, Organization: organization.Name, Message: message, Nonce: config.RandomSecret(), ReopenURI: accountAddress(request.accountDetails), CanLink: available && request.State == "ready" && fresh && !occupied, CanCancel: available && (request.State == "pending" || request.State == "consumed")}
+	data := accountPageData{OccupiedProviders: occupiedProviders, ProviderLabel: label, Request: request, Member: member.DisplayName, Organization: organization.DisplayName, Message: message, Nonce: config.RandomSecret(), ReopenURI: accountAddress(request.accountDetails), CanLink: available && request.State == "ready" && fresh && !occupied, CanCancel: available && (request.State == "pending" || request.State == "consumed")}
 	providers, err := service.store.Providers(r.Context(), member.OrganizationID)
 	if err != nil {
 		http.Error(w, "Account management temporarily unavailable", 503)

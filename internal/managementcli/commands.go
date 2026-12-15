@@ -99,7 +99,7 @@ func operation(args []string, errOut io.Writer) (method, route string, payload a
 	var name, org, member string
 	switch args[0] + " " + args[1] {
 	case "organization create":
-		f.StringVar(&name, "name", "", "organization name")
+		f.StringVar(&name, "name", "", "organization display name")
 	case "member create":
 		f.StringVar(&org, "organization", "", "organization ID")
 		f.StringVar(&name, "name", "", "Member display name")
@@ -117,7 +117,7 @@ func operation(args []string, errOut io.Writer) (method, route string, payload a
 		return "", "", nil, errors.New("invalid or missing management command arguments")
 	}
 	if args[0] == "organization" {
-		return "POST", "/api/organizations", map[string]string{"name": name}, nil
+		return "POST", "/api/organizations", map[string]string{"displayName": name}, nil
 	}
 	members := "/api/organizations/" + org + "/members"
 	if args[1] == "create" {

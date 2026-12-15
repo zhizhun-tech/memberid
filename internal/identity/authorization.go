@@ -106,19 +106,19 @@ func managementWriteRequirements(action, organizationID, memberID string, change
 	}
 	switch action {
 	case "organization.create":
-		if organizationID == "" && memberID == "" && change.Name != nil && validText(*change.Name, 128) && change.Status == nil && change.DisplayName == nil && change.ManualBlocked == nil {
+		if organizationID == "" && memberID == "" && change.DisplayName != nil && validText(*change.DisplayName, 128) && change.Status == nil && change.ManualBlocked == nil {
 			return []authorization.Requirement{organizationsResource.require(actionCreate)}, nil
 		}
 	case "organization.update":
-		if memberID == "" && change.DisplayName == nil && change.ManualBlocked == nil {
+		if memberID == "" && change.ManualBlocked == nil {
 			return organizationUpdateRequirements(organizationID, change.organizationChange())
 		}
 	case "member.create":
-		if ValidID(organizationID, OrganizationKind) && memberID == "" && change.DisplayName != nil && validText(*change.DisplayName, 128) && change.Name == nil && change.Status == nil && change.ManualBlocked == nil {
+		if ValidID(organizationID, OrganizationKind) && memberID == "" && change.DisplayName != nil && validText(*change.DisplayName, 128) && change.Status == nil && change.ManualBlocked == nil {
 			return []authorization.Requirement{membersResource.require(actionCreate, organizationID)}, nil
 		}
 	case "member.update":
-		if change.Name == nil && change.Status == nil {
+		if change.Status == nil {
 			return memberUpdateRequirements(organizationID, memberID, MemberChange{DisplayName: change.DisplayName, ManualBlocked: change.ManualBlocked})
 		}
 	}
@@ -126,11 +126,11 @@ func managementWriteRequirements(action, organizationID, memberID string, change
 }
 
 func organizationUpdateRequirements(organizationID string, change OrganizationChange) ([]authorization.Requirement, error) {
-	if !ValidID(organizationID, OrganizationKind) || change.Name == nil && change.Status == nil && change.AllowSelfServiceUsername == nil {
+	if !ValidID(organizationID, OrganizationKind) || change.DisplayName == nil && change.Status == nil && change.AllowSelfServiceUsername == nil {
 		return nil, ErrInvalid
 	}
 	var requirements []authorization.Requirement
-	if change.Name != nil || change.AllowSelfServiceUsername != nil {
+	if change.DisplayName != nil || change.AllowSelfServiceUsername != nil {
 		requirements = append(requirements, organizationResource.require(actionUpdate, organizationID))
 	}
 	if change.Status != nil {

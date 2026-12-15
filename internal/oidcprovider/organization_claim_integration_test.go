@@ -138,7 +138,7 @@ func TestMemberTokenOrganization(t *testing.T) {
 	check(original, c, optional)
 	checkOrganization(original, c, "Second Team")
 	name := "Renamed consumer"
-	if _, err = f.store.UpdateOrganization(ctx, op, c.OrganizationID, identity.OrganizationChange{Name: &name}); err != nil {
+	if _, err = f.store.UpdateOrganization(ctx, op, c.OrganizationID, identity.OrganizationChange{DisplayName: &name}); err != nil {
 		t.Fatal(err)
 	}
 	checkOrganization(original, c, name)

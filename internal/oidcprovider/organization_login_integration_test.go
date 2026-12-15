@@ -298,7 +298,7 @@ func TestOrganizationSlugLogin(t *testing.T) {
 	}
 	f.openDirectLogin(alias("Team-One", "?returnTo=https://example.invalid", path))
 	name := "Renamed team"
-	if _, err := f.store.UpdateOrganization(t.Context(), identity.OperatorPrincipal(), id, identity.OrganizationChange{Name: &name}); err != nil {
+	if _, err := f.store.UpdateOrganization(t.Context(), identity.OperatorPrincipal(), id, identity.OrganizationChange{DisplayName: &name}); err != nil {
 		t.Fatal(err)
 	}
 	app, err := apps.Inspect(t.Context(), id)

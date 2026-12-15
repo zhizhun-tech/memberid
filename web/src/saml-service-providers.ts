@@ -29,7 +29,7 @@ export function enrollmentWarning(
   return ""
 }
 
-export type UsernameOrganization = { organizationId: string; name: string }
+export type UsernameOrganization = { organizationId: string; displayName: string }
 
 export function usernameMapping(
   organizations: UsernameOrganization[],
@@ -38,7 +38,7 @@ export function usernameMapping(
   requireUsername = true
 ) {
   const templates: Record<string, string> = {}
-  const rows = organizations.map(({ organizationId, name }) => {
+  const rows = organizations.map(({ organizationId, displayName }) => {
     const value = draft[organizationId] ?? ""
     const invalid =
       !!value &&
@@ -49,7 +49,7 @@ export function usernameMapping(
     if (value) templates[organizationId] = value
     return {
       organizationId,
-      name,
+      displayName,
       value,
       invalid,
       status: invalid

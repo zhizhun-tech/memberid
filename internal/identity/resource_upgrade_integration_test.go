@@ -325,7 +325,7 @@ func TestNativeResourceKeysAndOwnership(t *testing.T) {
 			t.Fatalf("expected SQLSTATE %s, got %v", code, err)
 		}
 	}
-	reject("23514", "INSERT INTO organizations(id,name) VALUES(uuidv7(),'Wrong version')")
+	reject("23514", "INSERT INTO organizations(id,display_name) VALUES(uuidv7(),'Wrong version')")
 	reject("23514", "INSERT INTO resource_ids(id,kind,retired) VALUES('00000000-0000-7000-0000-000000000000','reservedApplication',true)")
 	reject("23514", "INSERT INTO authentication_factors(id,type,organization_id,subject) VALUES(gen_random_uuid(),'phone',$1,'+12025550110')", keyOf[Organization](org.ID))
 	var factor resourceKey[Factor]

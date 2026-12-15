@@ -196,7 +196,7 @@ export function ApplicationUses({
   refresh,
 }: {
   view: ApplicationView
-  org: { id: string; name: string }
+  org: { id: string; displayName: string }
   allowEnrolledExternal?: boolean
   items?: ApplicationUse[]
   preview?: ApplicationUse | null
@@ -343,7 +343,7 @@ export function ApplicationUses({
         kind="empty"
         title={
           consumerPicker
-            ? `此应用未对「${org.name}」开放`
+            ? `此应用未对「${org.displayName}」开放`
             : "此应用未对本组织开放，请联系发布组织确认共享设置。"
         }
         action={consumerPicker}
@@ -360,7 +360,7 @@ export function ApplicationUses({
           <dd>{preview.ownerName}</dd>
           <dt>当前使用组织</dt>
           <dd>
-            {org.name}{" "}
+            {org.displayName}{" "}
             <span className="break-all text-muted-foreground">({org.id})</span>
             {consumerPicker && <div className="mt-2">{consumerPicker}</div>}
           </dd>
@@ -432,11 +432,11 @@ export function ApplicationUses({
             <AlertDialogDescription>
               {withdrawing
                 ? view === "saml-service-providers"
-                  ? `「${org.name}」的成员将无法发起新的应用登录。应用内已有会话由应用管理。`
-                  : `「${org.name}」的成员将无法登录或续期，其现有授权会被撤销。其他组织可继续使用。`
+                  ? `「${org.displayName}」的成员将无法发起新的应用登录。应用内已有会话由应用管理。`
+                  : `「${org.displayName}」的成员将无法登录或续期，其现有授权会被撤销。其他组织可继续使用。`
                 : allowEnrolledExternal === false
                   ? "接入后将继承本组织的默认阻止策略。"
-                  : `允许「${org.name}」的成员登录「${preview.displayName}」。`}
+                  : `允许「${org.displayName}」的成员登录「${preview.displayName}」。`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {error && (

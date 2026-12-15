@@ -18,7 +18,7 @@ func enrollmentInput(t *testing.T, store *Store) OrganizationEnrollment {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return OrganizationEnrollment{IdempotencyKey: "abcd0000-abcd-4abc-8abc-000000000099", Name: "Example organization", FactorID: factor.ID}
+	return OrganizationEnrollment{IdempotencyKey: "abcd0000-abcd-4abc-8abc-000000000099", DisplayName: "Example organization", FactorID: factor.ID}
 }
 
 func TestConcurrentEnrollmentAndImmutableReceipt(t *testing.T) {
@@ -71,7 +71,7 @@ func TestConcurrentEnrollmentAndImmutableReceipt(t *testing.T) {
 		t.Fatal(err)
 	}
 	renamed := "Renamed organization"
-	if _, err := store.UpdateOrganization(t.Context(), OperatorPrincipal(), first.OrganizationID, OrganizationChange{Name: &renamed}); err != nil {
+	if _, err := store.UpdateOrganization(t.Context(), OperatorPrincipal(), first.OrganizationID, OrganizationChange{DisplayName: &renamed}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.pool.Exec(t.Context(), "UPDATE authentication_factors SET status='disabled' WHERE id=resource_uuid($1,'af')", input.FactorID); err != nil {
@@ -90,7 +90,7 @@ func TestConcurrentEnrollmentAndImmutableReceipt(t *testing.T) {
 		t.Fatal("receipt lookup changed accepted identity", err)
 	}
 	for _, change := range []func(*OrganizationEnrollment){
-		func(v *OrganizationEnrollment) { v.Name = "Different organization" },
+		func(v *OrganizationEnrollment) { v.DisplayName = "Different organization" },
 		func(v *OrganizationEnrollment) { v.FactorID, _ = NewID(FactorKind) },
 	} {
 		different := input
@@ -162,8 +162,8 @@ func TestEnrollmentInputValidation(t *testing.T) {
 	store := testStore(t)
 	input := enrollmentInput(t, store)
 	for _, change := range []func(*OrganizationEnrollment){
-		func(v *OrganizationEnrollment) { v.Name = " " },
-		func(v *OrganizationEnrollment) { v.Name = strings.Repeat("x", 129) },
+		func(v *OrganizationEnrollment) { v.DisplayName = " " },
+		func(v *OrganizationEnrollment) { v.DisplayName = strings.Repeat("x", 129) },
 		func(v *OrganizationEnrollment) { v.IdempotencyKey = "" },
 		func(v *OrganizationEnrollment) { v.IdempotencyKey = "malformed" },
 	} {
@@ -179,7 +179,7 @@ func TestConflictingConcurrentEnrollmentsAcceptOneTuple(t *testing.T) {
 	store := testStore(t)
 	first := enrollmentInput(t, store)
 	second := first
-	second.Name = "Another organization"
+	second.DisplayName = "Another organization"
 	start := make(chan struct{})
 	type outcome struct {
 		receipt EnrollmentReceipt
@@ -229,7 +229,7 @@ func TestEnrollmentRetainsPreUpgradeReceipt(t *testing.T) {
 		t.Fatal("enrollment unexpectedly committed")
 	}
 	var count int
-	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM organizations WHERE name=$1", input.Name).Scan(&count); err != nil || count != 0 {
+	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM organizations WHERE name=$1", input.DisplayName).Scan(&count); err != nil || count != 0 {
 		t.Fatal("partial organization persisted", err)
 	}
 	if _, err := store.pool.Exec(ctx, "ALTER TABLE organization_enrollments DROP CONSTRAINT injected_failure"); err != nil {
@@ -245,12 +245,12 @@ func TestEnrollmentRetainsPreUpgradeReceipt(t *testing.T) {
 	if err := store.pool.QueryRow(ctx, "SELECT request_hash_version,authentication_factor_id::text,request_hash FROM organization_enrollments WHERE idempotency_key=$1", input.IdempotencyKey).Scan(&version, &rawFactor, &accepted); err != nil {
 		t.Fatal(err)
 	}
-	expected := sha256.Sum256([]byte(fmt.Sprintf(`["MemberID enrollment v2",%q,%q,%q]`, input.IdempotencyKey, input.Name, rawFactor)))
+	expected := sha256.Sum256([]byte(fmt.Sprintf(`["MemberID enrollment v2",%q,%q,%q]`, input.IdempotencyKey, input.DisplayName, rawFactor)))
 	if version != 2 || !bytes.Equal(accepted, expected[:]) {
 		t.Fatal("enrollment digest must use the native factor UUID")
 	}
 	// Preserve the exact schema 51 JSON field order used for the immutable digest.
-	old := fmt.Sprintf(`{"idempotencyKey":%q,"name":%q,"bindingId":%q,"authenticationFactorId":%q}`, input.IdempotencyKey, input.Name, first.BindingID, input.FactorID)
+	old := fmt.Sprintf(`{"idempotencyKey":%q,"name":%q,"bindingId":%q,"authenticationFactorId":%q}`, input.IdempotencyKey, input.DisplayName, first.BindingID, input.FactorID)
 	digest := sha256.Sum256([]byte(old))
 	if _, err := store.pool.Exec(ctx, "UPDATE organization_enrollments SET request_hash=$2 WHERE idempotency_key=$1", input.IdempotencyKey, digest[:]); err != nil {
 		t.Fatal(err)
@@ -264,7 +264,7 @@ func TestEnrollmentRetainsPreUpgradeReceipt(t *testing.T) {
 	if replay, err := store.EnrollOrganization(ctx, OperatorPrincipal(), input); err != nil || replay != first {
 		t.Fatal("old receipt was lost", err)
 	}
-	input.Name = "Different"
+	input.DisplayName = "Different"
 	if _, err := store.EnrollOrganization(ctx, OperatorPrincipal(), input); !errors.Is(err, ErrConflict) {
 		t.Fatal("changed retry was accepted", err)
 	}

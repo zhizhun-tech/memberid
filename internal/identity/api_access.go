@@ -74,8 +74,8 @@ func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourc
 		applicationID:   parseResource[OIDCApplication](clientID, format),
 		consumerID:      consumer,
 	}
-	err := db.QueryRow(ctx, `SELECT r.display_name,r.resource_uri,r.scopes,r.revision,ro.id,ro.name,ro.lifecycle_revision,
-  c.display_name,c.revision,co.id,co.name,co.lifecycle_revision,
+	err := db.QueryRow(ctx, `SELECT r.display_name,r.resource_uri,r.scopes,r.revision,ro.id,ro.`+format.organizationNameColumn()+`,ro.lifecycle_revision,
+  c.display_name,c.revision,co.id,co.`+format.organizationNameColumn()+`,co.lifecycle_revision,
   coalesce(o.lifecycle_revision,0),coalesce(e.allowed,false) AND o.status='enabled',coalesce(e.activation_id::text,''),
   coalesce(to_jsonb(rd),'{}'),coalesce(to_jsonb(cd),'{}'),coalesce(to_jsonb(ud),'{}')
  FROM oauth_api_resources r JOIN organizations ro ON ro.id=r.owner_organization_id
