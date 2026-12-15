@@ -488,6 +488,10 @@ An ordinary Member application admits its owner unless that organization blocks 
 
 MemberID checks admission during login, authorization code exchange, refresh and UserInfo. Blocking a previously allowed app invalidates pending authorizations bound to that organization and revokes its grants for that app. Restoring eligibility requires fresh authorization. Other organizations keep their existing grants. APIs validating an issued JWT offline can continue accepting it until expiry. Relying applications manage their own sessions and permissions.
 
+Each organization using an ordinary Member client can also [restrict sign-in to selected Members and groups](management-api.md#oidc-member-admission). This local restriction is independent of what the publisher allows. Both interactive choices and silent authorization enforce the rule. MemberID checks again at code issuance, exchange, refresh and UserInfo. A direct selection or any selected group suffices. A remaining path preserves the authorization. Losing the final path invalidates in-flight requests and codes for that Member and revokes the affected grants, even if eligibility is restored before the next request. Start a new authorization after restoration. MemberID SSO, other clients and other organizations are unaffected.
+
+The restriction discloses no group IDs, membership lists or management roles to clients. It grants no directory access or application permissions. Factor-only clients and protected system registrations retain their own rules.
+
 ## Authentication method restrictions
 
 Ordinary Member clients also enforce the [application authentication policy](management-api.md#application-authentication-methods). Existing clients allow every method by default. Only the factor actually used to authenticate can satisfy a restriction. A disallowed browser session requires a new eligible sign-in. Silent authorization cannot switch methods. Code issuance, redemption, refresh and online grant checks re-evaluate the current policy. Other applications keep their own policies. Previously issued tokens validated offline remain subject to their normal expiry.

@@ -115,6 +115,8 @@ Each applied migration records its source and target versions and SQL checksum t
 
 Both fresh schema 54 installations and the pending `53 → 54` migration register the `memberGroup` resource kind and create `member_groups` and `member_group_memberships`. Existing organizations start without groups. No names, bindings, roles or application settings seed memberships. An earlier unversioned schema 54 snapshot may lack these definitions. Check the candidate provenance before use.
 
+The pending step also adds the per-client admission counter, organization-scoped OIDC Member policies, direct and group selections and the last loss revision per affected Member. Existing uses start unrestricted by this additional check, with counter zero and no selections or loss records. Existing sign-in restrictions, subjects, grants and sessions are unchanged by migration. Check an existing registration and enrollment with [Member admission](management-api.md#oidc-member-admission) before reopening traffic. Recovery from a schema 53 backup uses the schema 53 executable and its matching installation. A schema 54 restore retains the saved rules and group references through session cleanup.
+
 The [group upgrade and recovery test](../internal/identity/groups_integration_test.go) upgrades a populated schema 53 installation, adds a pre-existing Member to a new group, restores a schema 54 backup to a separate database, applies the recovery session cleanup and verifies the same group and Member IDs. Use the normal matching-version recovery procedure for an installation.
 
 ### Console confirmations in the pending step

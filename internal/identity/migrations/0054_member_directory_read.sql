@@ -35,6 +35,51 @@ CREATE TABLE member_group_memberships (
 );
 CREATE INDEX member_group_memberships_by_member ON member_group_memberships (organization_id,member_id,group_id);
 
+-- A missing policy allows all eligible Members. A selected policy can have
+-- zero paths, including after the last selected group is removed.
+CREATE TABLE oidc_member_admissions (
+    organization_id uuid NOT NULL REFERENCES organizations(id),
+    client_id uuid NOT NULL REFERENCES oidc_clients(client_id),
+    selected boolean NOT NULL,
+    revision bigint NOT NULL CHECK (revision > 1),
+    PRIMARY KEY (organization_id,client_id)
+);
+CREATE TABLE oidc_admission_members (
+    organization_id uuid NOT NULL,
+    client_id uuid NOT NULL,
+    member_id uuid NOT NULL,
+    PRIMARY KEY (organization_id,client_id,member_id),
+    FOREIGN KEY (organization_id,client_id) REFERENCES oidc_member_admissions ON DELETE CASCADE,
+    FOREIGN KEY (member_id,organization_id) REFERENCES members(id,organization_id)
+);
+CREATE TABLE oidc_admission_groups (
+    organization_id uuid NOT NULL,
+    client_id uuid NOT NULL,
+    group_id uuid NOT NULL,
+    PRIMARY KEY (organization_id,client_id,group_id),
+    FOREIGN KEY (organization_id,client_id) REFERENCES oidc_member_admissions ON DELETE CASCADE,
+    FOREIGN KEY (organization_id,group_id) REFERENCES member_groups(organization_id,id)
+);
+CREATE INDEX oidc_admission_groups_by_group ON oidc_admission_groups(organization_id,group_id);
+CREATE VIEW oidc_admission_paths AS
+    SELECT organization_id,client_id,member_id,NULL::uuid AS group_id FROM oidc_admission_members
+    UNION ALL
+    SELECT a.organization_id,a.client_id,m.member_id,a.group_id FROM oidc_admission_groups a
+    JOIN member_group_memberships m USING (organization_id,group_id);
+
+-- Browser-held requests can predate the choice of organization or Member.
+-- Only a loss for the eventual subject invalidates an older request.
+-- Keep that marker independent of the roster, which withdrawal clears.
+ALTER TABLE oidc_clients ADD COLUMN admission_revision bigint NOT NULL DEFAULT 0;
+CREATE TABLE oidc_admission_losses (
+    organization_id uuid NOT NULL,
+    client_id uuid NOT NULL REFERENCES oidc_clients(client_id),
+    member_id uuid NOT NULL,
+    revision bigint NOT NULL CHECK (revision > 0),
+    PRIMARY KEY (organization_id,client_id,member_id),
+    FOREIGN KEY (member_id,organization_id) REFERENCES members(id,organization_id)
+);
+
 CREATE TABLE console_action_confirmations (
     state_hash text PRIMARY KEY,
     session_hash text NOT NULL REFERENCES console_sessions(secret_hash) ON DELETE CASCADE,

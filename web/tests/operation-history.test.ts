@@ -43,6 +43,17 @@ test("OIDC history shows a grant limit edit and a reset to issuer policy", () =>
   assert.deepEqual(view.changes, ["240 分钟 → 60 分钟", "1440 分钟 → 默认"])
 })
 
+test("OIDC admission history distinguishes direct and group paths", () => {
+  const view = describeEvent({
+    ...event,
+    action: "oidc.application.admission.update",
+    previous: { mode: "selected", memberIds: ["m"], groupIds: ["one"] },
+    changes: { mode: "selected", memberIds: [], groupIds: ["one", "two"] },
+  })
+  assert.equal(view.action, "修改应用登录成员范围")
+  assert.deepEqual(view.changes, ["移除成员 m", "添加成员组 two"])
+})
+
 test("group history distinguishes namesakes and retains links after deletion", () => {
   const group = {
     ...event,

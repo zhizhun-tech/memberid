@@ -53,13 +53,13 @@ func TestGroupMembershipBoundaries(t *testing.T) {
 	if _, err = api.SetGroupMember(ctx, local, org.ID, g.ID, person.ID, 2, false); err != nil {
 		t.Fatal(err)
 	}
-	if err = api.DeleteGroup(ctx, platform, org.ID, g.ID, 1, 0); !errors.Is(err, ErrConflict) {
+	if err = api.DeleteGroup(ctx, platform, org.ID, g.ID, 1, 0, ""); !errors.Is(err, ErrConflict) {
 		t.Fatal("stale size-matched deletion", err)
 	}
 	if _, err = api.UpdateGroup(ctx, local, org.ID, g.ID, 3, "Renamed", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err = api.DeleteGroup(ctx, platform, org.ID, g.ID, 4, 0); err != nil {
+	if err = api.DeleteGroup(ctx, platform, org.ID, g.ID, 4, 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.pool.Exec(ctx, "INSERT INTO member_groups(id,organization_id,display_name) VALUES($1,$2,'Reused')", g.ID, org.ID); !errors.Is(storageError(err), ErrConflict) {
@@ -115,7 +115,7 @@ func TestGroupPagesAndEligibility(t *testing.T) {
 	if err != nil || len(next.Items) != 1 || next.Items[0].ID <= first.NextAfter || next.NextAfter != "" {
 		t.Fatal(next, err)
 	}
-	if err = api.DeleteGroup(ctx, p, org.ID, first.Items[0].ID, 3, 2); err != nil {
+	if err = api.DeleteGroup(ctx, p, org.ID, first.Items[0].ID, 3, 2, ""); err != nil {
 		t.Fatal(err)
 	}
 	remaining := next.Items[0].ID
@@ -165,6 +165,12 @@ func TestGroupUpgradeAndRecovery(t *testing.T) {
  INSERT INTO members(id,organization_id,display_name) SELECT gen_random_uuid(),id,'Member' FROM org RETURNING organization_id,id`).Scan(&org, &member); err != nil {
 		t.Fatal(err)
 	}
+	var client string
+	if err := source.QueryRow(ctx, `INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id,login_organization_id)
+ VALUES(gen_random_uuid(),'Existing',true,false,1,'{"subjectKind":"member","redirect_uris":["https://example.test/callback"]}',$1,$1)
+ RETURNING client_id`, org).Scan(&client); err != nil {
+		t.Fatal(err)
+	}
 	closeUpgradeFixture(t, source)
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
 		t.Fatal(err)
@@ -176,6 +182,12 @@ func TestGroupUpgradeAndRecovery(t *testing.T) {
 	defer s.Close()
 	api := NewManagementService(s, nil, nil, time.Hour)
 	p := groupAdmin(t, s, org, 45)
+	if before, err := api.OIDCMemberAdmission(ctx, p, org, client, nil); err != nil || before.Mode != "all" || before.Revision != 1 {
+		t.Fatal(before, err)
+	}
+	if err := CheckOIDCAdmission(ctx, s.pool, org, client, member, 0); err != nil {
+		t.Fatal(err)
+	}
 	if page, err := api.Groups(ctx, p, org, "", "", 1); err != nil || len(page.Items) != 0 {
 		t.Fatal(page, err)
 	}
@@ -184,6 +196,10 @@ func TestGroupUpgradeAndRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err = api.SetGroupMember(ctx, p, org, g.ID, member, 1, true); err != nil {
+		t.Fatal(err)
+	}
+	change := &OIDCAdmissionChange{Mode: "selected", Revision: 1, MemberIDs: []string{}, GroupIDs: []string{g.ID}}
+	if _, err := api.OIDCMemberAdmission(ctx, p, org, client, change); err != nil {
 		t.Fatal(err)
 	}
 	upgraded := recoveryConnection(t, dsn)
@@ -201,5 +217,12 @@ func TestGroupUpgradeAndRecovery(t *testing.T) {
 	if err = restored.QueryRow(ctx, `SELECT g.display_name FROM member_groups g JOIN member_group_memberships m
  ON (g.organization_id,g.id)=(m.organization_id,m.group_id) WHERE g.id=$1 AND g.organization_id=$2 AND m.member_id=$3`, g.ID, org, member).Scan(&name); err != nil || name != "Migrated" {
 		t.Fatal(name, err)
+	}
+	policy, _, err := readOIDCAdmission(ctx, restored, ParseKey[Organization](org), ParseKey[OIDCApplication](client))
+	if err != nil || policy.Mode != "selected" || len(policy.Groups) != 1 || policy.Groups[0].ID != g.ID {
+		t.Fatal(policy, err)
+	}
+	if err := CheckOIDCAdmission(ctx, restored, org, client, member, 0); err != nil {
+		t.Fatal(err)
 	}
 }

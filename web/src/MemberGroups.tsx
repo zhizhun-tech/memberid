@@ -31,6 +31,8 @@ type Page<T> = { items: T[]; nextAfter?: string }
 type Group = Entry & {
   description: string
   memberCount: number
+  oidcClients?: Entry[]
+  oidcImpact?: string
   revision: number
 }
 export type GroupDirectory = Page<Group> | (Group & { members: Page<Entry> })
@@ -456,7 +458,23 @@ export function MemberGroups({
             />
           ) : panel === "delete" && group ? (
             <div className="space-y-2 text-sm">
-              <p>没有受影响的应用。</p>
+              {group.oidcClients?.length ? (
+                <>
+                  <p>
+                    以下应用将移除此组。失去最后一条准入途径的成员将立即失去登录和续期资格。
+                  </p>
+                  <ul className="max-h-44 space-y-2 overflow-auto">
+                    {group.oidcClients.map((app) => (
+                      <li key={app.id} className="break-all">
+                        {app.displayName}
+                        <Identifier id={app.id} />
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <p>没有受影响的应用。</p>
+              )}
               <p>
                 将永久删除此组及 {group.memberCount}{" "}
                 条组内成员关系。成员及其在其他组中的关系将保留。
@@ -487,7 +505,10 @@ export function MemberGroups({
                 variant="destructive"
                 disabled={pending}
                 onClick={() =>
-                  save("DELETE", { memberCount: group.memberCount })
+                  save("DELETE", {
+                    memberCount: group.memberCount,
+                    oidcImpact: group.oidcImpact,
+                  })
                 }
               >
                 确认删除

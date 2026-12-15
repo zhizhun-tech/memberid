@@ -88,8 +88,9 @@ func (s *operations) writeGroup(w http.ResponseWriter, r *http.Request) {
 		Respond(w, result, err)
 	case r.Method == http.MethodDelete:
 		var input struct {
-			Revision    int64 `json:"revision"`
-			MemberCount *int  `json:"memberCount"`
+			Revision    int64  `json:"revision"`
+			MemberCount *int   `json:"memberCount"`
+			OIDCImpact  string `json:"oidcImpact"`
 		}
 		if !management.DecodeRequest(w, r, &input) {
 			return
@@ -98,7 +99,7 @@ func (s *operations) writeGroup(w http.ResponseWriter, r *http.Request) {
 			Respond(w, nil, identity.ErrInvalid)
 			return
 		}
-		err := s.management.DeleteGroup(ctx, p, org, id, input.Revision, *input.MemberCount)
+		err := s.management.DeleteGroup(ctx, p, org, id, input.Revision, *input.MemberCount, input.OIDCImpact)
 		Respond(w, map[string]bool{"deleted": true}, err)
 	default:
 		var input struct {

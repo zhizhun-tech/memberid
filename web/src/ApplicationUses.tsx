@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { AuthenticationPolicy } from "./AuthenticationPolicy"
+import { OIDCAdmission } from "./OIDCAdmission"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel, FieldSet, FieldLegend } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -46,6 +47,7 @@ export type ApplicationUse = (
   enabled: boolean
   policy?: "inherit" | "allow" | "block"
   signInAllowed?: boolean
+  memberAdmission?: "selected" | "all"
   use: "included" | "enabled" | "available" | "withdrawn"
 }
 
@@ -114,7 +116,10 @@ function policyResult(app: ApplicationUse) {
         ? "自有应用默认策略"
         : "组织默认策略"
       : "应用单独设置"
-  return (app.signInAllowed ? "当前允许，来自" : "当前阻止，来自") + source
+  if (!app.signInAllowed) return "当前阻止，来自" + source
+  return app.memberAdmission === "selected"
+    ? source + "允许，仅限所选成员"
+    : "当前允许，来自" + source
 }
 
 function SignInPolicyForm({
@@ -374,6 +379,16 @@ export function ApplicationUses({
           )}
         </dl>
         {policyForm(preview)}
+        {view === "oidc-applications" && preview.memberAdmission && (
+          <OIDCAdmission
+            key={org.id + "/" + applicationID(preview)}
+            base={`/api/organizations/${org.id}`}
+            clientId={applicationID(preview)}
+            csrf={csrf}
+            request={request}
+            refresh={refresh}
+          />
+        )}
         {(preview.use === "enabled" || preview.use === "included") &&
           (view === "saml-service-providers" || preview.policy) && (
             <AuthenticationPolicy
@@ -433,7 +448,7 @@ export function ApplicationUses({
               {withdrawing
                 ? view === "saml-service-providers"
                   ? `「${org.displayName}」的成员将无法发起新的应用登录。应用内已有会话由应用管理。`
-                  : `「${org.displayName}」的成员将无法登录或续期，其现有授权会被撤销。其他组织可继续使用。`
+                  : `「${org.displayName}」的成员将无法登录或续期，其现有授权会被撤销。解除接入将清除成员范围，重新接入时默认允许所有符合条件的成员。其他组织可继续使用。`
                 : allowEnrolledExternal === false
                   ? "接入后将继承本组织的默认阻止策略。"
                   : `允许「${org.displayName}」的成员登录「${preview.displayName}」。`}
