@@ -25,10 +25,14 @@ func (store *Store) eligibleMembers(ctx context.Context, factorID, sessionID str
 	if !ValidID(factorID, FactorKind) {
 		return nil, ErrInvalid
 	}
-	rows, err := store.pool.Query(ctx, "SELECT m.id,m.organization_id,m.display_name,m.manual_block,m.external_departure,m.created_at,m.updated_at"+eligibleBindings+`
-		AND f.id=$1 AND ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM authentication_sessions s
-			WHERE s.id=$2 AND s.authentication_factor_id=f.id AND s.sign_in_order>=m.sign_in_floor))
-		ORDER BY m.organization_id,m.id`, ParseKey[Factor](factorID), ParseRuntimeUUID(sessionID))
+	query := "SELECT m.id,m.organization_id,m.display_name,m.manual_block,m.external_departure,m.created_at,m.updated_at" + eligibleBindings + " AND f.id=$1"
+	args := []any{ParseKey[Factor](factorID)}
+	if sessionID != "" {
+		query += ` AND EXISTS (SELECT 1 FROM authentication_sessions s
+			WHERE s.id=$2 AND s.authentication_factor_id=f.id AND s.sign_in_order>=m.sign_in_floor)`
+		args = append(args, ParseRuntimeUUID(sessionID))
+	}
+	rows, err := store.pool.Query(ctx, query+" ORDER BY m.organization_id,m.id", args...)
 	if err != nil {
 		return nil, err
 	}

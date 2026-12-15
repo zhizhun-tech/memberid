@@ -251,34 +251,19 @@ func updateMember(ctx context.Context, database pgx.Tx, principal *Principal, or
 	if err := managementLock(ctx, database); err != nil {
 		return Member{}, err
 	}
-	blockChanged := false
-	if change.ManualBlocked != nil {
+	if change.ManualBlocked != nil && *change.ManualBlocked {
 		var blocked bool
 		var revision int64
 		if err := database.QueryRow(ctx, "SELECT manual_block,eligibility_revision FROM members WHERE id=$1 AND organization_id=$2 FOR UPDATE", keyOf[Member](memberID), keyOf[Organization](organizationID)).Scan(&blocked, &revision); err != nil {
 			return Member{}, storageError(err)
 		}
-		blockChanged = blocked != *change.ManualBlocked
-		if blockChanged && *change.ManualBlocked {
+		if !blocked {
 			if err := principal.reviewMemberLoss(ctx, database, organizationID, accessLoss{Action: "member.block", Member: memberID, Revision: revision}); err != nil {
 				return Member{}, err
 			}
 		}
 	}
-	// Never revoke the whole sign-in. A shared factor can also authenticate
-	// independent Members. Advance the floor on unblock as well so sign-ins
-	// made for those Members during the block cannot be reused here.
-	if blockChanged {
-		if _, err := database.Exec(ctx, `UPDATE oidc_grants SET revoked_at=clock_timestamp()
-			WHERE member_id=$1 AND revoked_at IS NULL`, keyOf[Member](memberID)); err != nil {
-			return Member{}, err
-		}
-	}
-	member, err := readMember(database.QueryRow(ctx, `UPDATE members SET display_name=COALESCE($3,display_name),
-		manual_block=COALESCE($4,manual_block),eligibility_revision=eligibility_revision+CASE WHEN $5 THEN 1 ELSE 0 END,
-		sign_in_floor=CASE WHEN $5 THEN nextval('authentication_order') ELSE sign_in_floor END,
-		updated_at=clock_timestamp() WHERE id=$1 AND organization_id=$2 RETURNING `+memberColumns,
-		keyOf[Member](memberID), keyOf[Organization](organizationID), change.DisplayName, change.ManualBlocked, blockChanged))
+	member, err := readMember(database.QueryRow(ctx, "UPDATE members SET display_name=COALESCE($3,display_name),manual_block=COALESCE($4,manual_block),eligibility_revision=eligibility_revision+CASE WHEN $4 IS NOT NULL AND manual_block<>$4 THEN 1 ELSE 0 END,updated_at=clock_timestamp() WHERE id=$1 AND organization_id=$2 RETURNING "+memberColumns, keyOf[Member](memberID), keyOf[Organization](organizationID), change.DisplayName, change.ManualBlocked))
 	if err != nil {
 		return member, err
 	}

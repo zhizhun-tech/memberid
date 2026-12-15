@@ -102,6 +102,20 @@ ALTER TABLE members ADD COLUMN sign_in_floor bigint NOT NULL DEFAULT 0;
 ALTER TABLE authentication_sessions ADD COLUMN sign_in_order bigint NOT NULL DEFAULT 0;
 ALTER TABLE authentication_sessions ALTER COLUMN sign_in_order SET DEFAULT nextval('authentication_order');
 
+-- A shared sign-in can still serve other Members. Invalidate just this
+-- Member's grants and require a newer sign-in, including on unblock.
+CREATE FUNCTION revoke_member_access_on_block_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE oidc_grants SET revoked_at=clock_timestamp()
+        WHERE member_id=OLD.id AND revoked_at IS NULL;
+    NEW.sign_in_floor := nextval('authentication_order');
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER revoke_member_access_on_block_change BEFORE UPDATE OF manual_block ON members
+    FOR EACH ROW WHEN (OLD.manual_block IS DISTINCT FROM NEW.manual_block)
+    EXECUTE FUNCTION revoke_member_access_on_block_change();
+
 ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
 UPDATE memberid_schema SET version = 54;
 ALTER TABLE memberid_schema ADD CONSTRAINT memberid_schema_version_check CHECK (version = 54);
