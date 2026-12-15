@@ -129,6 +129,7 @@ import {
 import { SAMLServiceProviders } from "@/SAMLServiceProviders"
 import { MemberPassword } from "@/MemberPassword"
 import { MemberEmail, type ManagedEmail } from "@/MemberEmail"
+import { MemberLifecycle, type Lifecycle } from "@/MemberLifecycle"
 import { IdentitySwitch } from "@/IdentitySwitch"
 import { OrganizationDetails, type Organization } from "@/OrganizationDetails"
 import { APIResources, type APIResource } from "@/APIResources"
@@ -178,6 +179,7 @@ type Detail = {
   loginUsername?: string
   passwordUsername?: string
   email: ManagedEmail
+  lifecycle: Lifecycle
 }
 type Data = {
   organizations?: Page<Organization>
@@ -1709,6 +1711,25 @@ function Console({ session }: { session: Session }) {
                   </CardFooter>
                 </Card>
                 <div className="grid gap-4">
+                  <MemberLifecycle
+                    key={member + "/" + data.detail.lifecycle.revision}
+                    state={data.detail.lifecycle}
+                    readOnly={actor.memberId === member}
+                    save={(body, apply) =>
+                      request(
+                        `${base}/members/${member}/lifecycle${apply ? "" : "/preview"}`,
+                        {
+                          method: apply ? "PUT" : "POST",
+                          headers: {
+                            "Content-Type": "application/json",
+                            "X-CSRF-Token": session.csrf,
+                          },
+                          body: JSON.stringify(body),
+                        }
+                      )
+                    }
+                    onComplete={refresh}
+                  />
                   <MemberEmail
                     key={member}
                     email={data.detail.email}

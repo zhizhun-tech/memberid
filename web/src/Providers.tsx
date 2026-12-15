@@ -52,6 +52,7 @@ type Provider = {
   clientId: string
   enabled: boolean
   autoCreateMembers: boolean
+  autoReactivateMembers: boolean
   authorizationStatus: string
   revision: number
   createdAt: string
@@ -201,6 +202,8 @@ export function Providers({
                   <dd>{viewing.autoCreateMembers ? "已开启" : "已关闭"}</dd>
                 </>
               )}
+              <dt>复职核实后自动解除离职限制</dt>
+              <dd>{viewing.autoReactivateMembers ? "已开启" : "已关闭"}</dd>
               <dt>应用 ID</dt>
               <dd>
                 <RecordIdentifier value={viewing.clientId} label="应用 ID" />
@@ -338,8 +341,14 @@ function DeleteProvider({
           </p>
           <p>
             {describeImpact(impact)}其中 {impact.losingLastSignIn}{" "}
-            名将失去最后一种可用登录方式。
+            名将无法登录。
           </p>
+          {!!impact.managedMembers && (
+            <p>
+              由该身份源管理的 {impact.managedMembers} 名成员将转为 MemberID
+              自管并保持封禁，需管理员手动解除。
+            </p>
+          )}
           <p>此身份源保存的凭据将被清除，通过它登录的会话和授权将被撤销。</p>
         </div>
       )}
@@ -419,6 +428,7 @@ function ProviderDialog({
             clientSecret: fields.get("clientSecret"),
             enabled: fields.has("enabled"),
             autoCreateMembers: fields.has("autoCreateMembers"),
+            autoReactivateMembers: fields.has("autoReactivateMembers"),
             expectedRevision: item?.revision ?? 0,
           }),
         }
@@ -553,6 +563,19 @@ function ProviderDialog({
                   </FieldLabel>
                 </Field>
               )}
+              <Field orientation="horizontal" data-disabled={pending}>
+                <Checkbox
+                  id="provider-reactivate-members"
+                  name="autoReactivateMembers"
+                  nativeButton
+                  render={<button type="button" />}
+                  defaultChecked={item?.autoReactivateMembers ?? false}
+                  disabled={pending}
+                />
+                <FieldLabel htmlFor="provider-reactivate-members">
+                  复职核实后自动解除离职限制
+                </FieldLabel>
+              </Field>
             </FieldGroup>
             <div className="form-feedback" role="status" aria-live="polite">
               {error && (
@@ -565,6 +588,12 @@ function ProviderDialog({
           {impact && (
             <p role="alert" className="text-sm text-destructive">
               {describeImpact(impact)}
+              {!!impact.managedMembers && (
+                <>
+                  由该身份源管理的 {impact.managedMembers}{" "}
+                  名成员将暂停所有登录方式，重新启用后需再次核实在职状态。
+                </>
+              )}
             </p>
           )}
           <DialogFooter className="shrink-0">

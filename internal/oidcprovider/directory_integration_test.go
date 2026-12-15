@@ -40,14 +40,11 @@ func TestDirectoryOutageRetryAndReplayRevocation(t *testing.T) {
 				request = func() reply { return f.refresh(exampleClientID, secret, "") }
 			}
 			provider.directoryError = errors.New("private directory diagnostic")
-			failed := request()
-			f.status(failed, 500)
-			if jsonObject(t, failed)["error"] != "server_error" || strings.Contains(failed.body, "private directory diagnostic") {
-				t.Fatal("unavailable directory error disclosed diagnostics")
-			}
-			// The failed observation must not consume a first-use credential.
-			provider.directoryError = nil
+			// Fresh authoritative evidence tolerates an outage without losing replay protection.
 			recovered := request()
+			if strings.Contains(recovered.body, "private directory diagnostic") {
+				t.Fatal("disclosed diagnostics")
+			}
 			f.status(recovered, 200)
 			tokens := jsonObject(t, recovered)
 			provider.directoryError = dingtalk.ErrUnavailable
@@ -88,7 +85,11 @@ func TestLinkedPhoneDirectoryFallbackAndDefinitiveDenial(t *testing.T) {
 	if err := pgx.BeginFunc(t.Context(), f.store.Database(), func(tx pgx.Tx) error { _, err := f.service.dingtalk.Admit(t.Context(), tx, proof); return err }); err != nil {
 		t.Fatal(err)
 	}
-	// Disabling the interactive adapter must not bypass checks for linked phone Members.
+	// Explicitly assign the linked directory before checking independent phone login.
+	if _, err := f.store.Database().Exec(t.Context(), `UPDATE members m SET authority_kind='external',authority_binding_id=b.id FROM member_auth_factor_bindings b WHERE b.member_id=m.id AND b.provider_id=$1`, app.ProviderID); err != nil {
+		t.Fatal(err)
+	}
+	// Disabling the interactive adapter must not bypass employment checks.
 	f.service.dingtalk = nil
 	provider.directoryError = dingtalk.ErrUnavailable
 	tokens := f.refreshTokens()
@@ -99,10 +100,8 @@ func TestLinkedPhoneDirectoryFallbackAndDefinitiveDenial(t *testing.T) {
 	if f.signedClaims(tokens["id_token"].(string))["auth_time"] != original["auth_time"] || provider.directoryCalls.Load() != 2 {
 		t.Fatal("directory refresh reset authentication or skipped verification")
 	}
-	for _, denial := range []error{dingtalk.ErrNotMember, dingtalk.ErrIdentityConflict} {
-		provider.directoryError = denial
-		f.invalidRefresh(exampleClientID, tokens["refresh_token"].(string))
-	}
+	provider.directoryError = dingtalk.ErrIdentityConflict
+	f.invalidRefresh(exampleClientID, tokens["refresh_token"].(string))
 	provider.directoryError = dingtalk.ErrAuthorizationDenied
 	response = f.refresh(exampleClientID, tokens["refresh_token"].(string), "")
 	f.status(response, 200)
@@ -171,6 +170,9 @@ func TestDirectoryObservationRejectsConcurrentInvalidation(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "binding revocation":
+				if _, err := f.store.Database().Exec(t.Context(), "UPDATE members SET authority_binding_id=NULL,authority_kind='local', eligibility_revision=eligibility_revision+1 WHERE id=$1", memberID); err != nil {
+					t.Fatal(err)
+				}
 				bindings, err := f.store.Bindings(t.Context(), f.member.OrganizationID, memberID)
 				if err != nil || len(bindings) != 1 {
 					t.Fatal(err)

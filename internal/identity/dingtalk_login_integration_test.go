@@ -103,14 +103,37 @@ func TestBoundMemberCutover(t *testing.T) {
 		}
 		return members[0], v.Factor.ID
 	}
-	app, err := applications(source).Configure(ctx, OperatorPrincipal(), org.ID, input)
+	// Seed the frozen schema with its original credential envelope and binding.
+	provider, err := newResourceKey[Provider]()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := source.pool.Exec(ctx, "UPDATE dingtalk_applications SET auto_create_members=true WHERE provider_id=$1", app.ProviderID); err != nil {
+	aad, err := credentialAAD("dingtalk", ParseKey[Organization](org.ID), provider, input.CorpID, input.ClientID, 1)
+	if err != nil {
 		t.Fatal(err)
 	}
-	member, factor := login(source, org.ID)
+	ciphertext := applications(source).cipher.Seal(nil, nil, []byte(input.ClientSecret), aad)
+	if _, err = source.pool.Exec(ctx, `INSERT INTO dingtalk_applications(organization_id,provider_id,corp_id,client_id,revision,secret_ciphertext,auto_create_members)
+    VALUES($1,$2,$3,$4,1,$5,true)`, ParseKey[Organization](org.ID), provider, input.CorpID, input.ClientID, ciphertext); err != nil {
+		t.Fatal(err)
+	}
+	var member Member
+	member.OrganizationID = org.ID
+	if err = source.pool.QueryRow(ctx, `INSERT INTO members(id,organization_id,display_name) VALUES(uuidv7(),$1,'Example person') RETURNING id`, ParseKey[Organization](org.ID)).Scan(ScanKey[Member](&member.ID)); err != nil {
+		t.Fatal(err)
+	}
+	f, err := source.EnsureFactor(ctx, "dingtalk", provider.String(), "example-union")
+	if err != nil {
+		t.Fatal(err)
+	}
+	factor := f.ID
+	if _, err = source.BindFactor(ctx, OperatorPrincipal(), org.ID, member.ID, factor); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = source.pool.Exec(ctx, `INSERT INTO dingtalk_identities(member_id,organization_id,provider_id,union_id,external_member_id,verified_at)
+    VALUES($1,$2,$3,'example-union','example-employee',now())`, ParseKey[Member](member.ID), ParseKey[Organization](org.ID), provider); err != nil {
+		t.Fatal(err)
+	}
 	const update = "abcd0000-abcd-4abc-8abc-000000000001"
 	name := "Updated person"
 	change := MemberChange{DisplayName: &name}
@@ -175,6 +198,9 @@ func TestBoundMemberCutover(t *testing.T) {
 
 func TestDingTalkAdmissionPreservesIdentityAndIndependentBlocks(t *testing.T) {
 	store, _, verifier, app := verifierFixture(t)
+	if _, err := store.pool.Exec(t.Context(), "UPDATE dingtalk_applications SET auto_reactivate_members=true WHERE provider_id=$1", app.ProviderID); err != nil {
+		t.Fatal(err)
+	}
 	verified, err := admitLogin(t.Context(), verifier, verifiedLogin(t, verifier, app))
 	if err != nil {
 		t.Fatal(err)
@@ -206,6 +232,12 @@ func TestDingTalkAdmissionPreservesIdentityAndIndependentBlocks(t *testing.T) {
 	current, err := store.Member(t.Context(), ParseKey[Organization](app.OrganizationID), ParseKey[Member](member.ID))
 	if err != nil || current.Status != "active" {
 		t.Fatal("verified return lost identity", err)
+	}
+	if err := store.RevokeBinding(t.Context(), OperatorPrincipal(), app.OrganizationID, member.ID, verified.Factor.ID); !errors.Is(err, ErrConflict) {
+		t.Fatal("unlinked current authority", err)
+	}
+	if _, err := store.pool.Exec(t.Context(), "UPDATE members SET authority_binding_id=NULL,authority_kind='local', eligibility_revision=eligibility_revision+1 WHERE id=$1", member.ID); err != nil {
+		t.Fatal(err)
 	}
 	if err := store.RevokeBinding(t.Context(), OperatorPrincipal(), app.OrganizationID, member.ID, verified.Factor.ID); err != nil {
 		t.Fatal(err)

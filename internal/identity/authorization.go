@@ -28,6 +28,7 @@ func managementPermissions(actor ManagementActor) []authorization.Permission {
 		permission(membersResource.pattern(organizationID), actionList, actionCreate),
 		permission(memberResource.pattern(organizationID, "?"), actionGet, actionUpdate, actionStatusUpdate),
 		permission(memberLoginNameResource.pattern(organizationID, "?"), actionCreate, actionUpdate),
+		permission(memberLifecycleResource.pattern(organizationID, "?"), actionGet, actionUpdate),
 		permission(memberEmailResource.pattern(organizationID, "?"), actionGet, actionUpdate),
 		permission(memberGrantsResource.pattern(organizationID, "?"), actionList),
 		permission(bindingsResource.pattern(organizationID, "?"), actionList),
@@ -90,6 +91,8 @@ func authorizeAll(ctx context.Context, db queryer, principal Principal, requirem
 // including the versioned provider API. Non-mutating checks stay available.
 func requiresRecentAuthentication(r authorization.Requirement) bool {
 	switch operationResource(r) {
+	case memberLifecycleResource:
+		return r.Action == actionUpdate
 	case roleAssignmentsResource:
 		return r.Action == actionCreate
 	case memberRoleAssignmentResource, applicationRoleAssignmentResource, memberPasswordResource, providerTypeResource:

@@ -128,7 +128,12 @@ var rekeyPrepare string
 var rekeyApply string
 
 //go:embed migrations/0054_member_directory_read.sql
-var upgrade54 string
+var directory54 string
+
+//go:embed migrations/0054_member_lifecycle.sql
+var lifecycle54 string
+
+var upgrade54 = directory54 + "\n" + lifecycle54
 
 // The historical decoder is isolated from live, generated UUID projections.
 var registrySchema = strings.Join([]string{resourceRegistry, eventReferences, uuidContract}, "\n")

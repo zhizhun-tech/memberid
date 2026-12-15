@@ -3,6 +3,7 @@ import { DingTalkDirectory } from "../src/DingTalkDirectory"
 import { RequestError } from "../src/request-error"
 import { Providers } from "../src/Providers"
 import { AuthenticationPolicy } from "../src/AuthenticationPolicy"
+import { MemberLifecycle, type Lifecycle } from "../src/MemberLifecycle"
 
 const root = createRoot(document.getElementById("root")!)
 const tick = () => new Promise<void>((done) => setTimeout(done, 10))
@@ -303,6 +304,7 @@ async function exerciseCheck() {
             clientId: "app",
             enabled: true,
             autoCreateMembers: false,
+            autoReactivateMembers: false,
             authorizationStatus: "active",
             revision: 1,
             createdAt: checkedAt,
@@ -445,10 +447,90 @@ async function exercisePolicy() {
     throw new Error("wrong source identity")
 }
 
+async function exerciseCorrection() {
+  const state: Lifecycle = {
+    revision: 5,
+    creationSource: "external",
+    authority: "binding",
+    departureId: "departure",
+    manualBlock: true,
+    departed: true,
+    formerAdministrator: true,
+    sources: [
+      {
+        type: "dingtalk",
+        displayName: "Primary",
+        bindingId: "binding",
+        providerId: "provider",
+        enabled: true,
+        departed: false,
+        current: true,
+      },
+    ],
+    groups: [{ id: "group", displayName: "Engineering" }],
+    applications: [{ id: "client", displayName: "Other" }],
+    skippedGroups: 1,
+    skippedApplications: 0,
+  }
+  let saved = false
+  let previews = 0
+  root.render(
+    <MemberLifecycle
+      state={state}
+      readOnly={false}
+      save={async (input, apply) => {
+        if (
+          input.action !== "correct" ||
+          input.groupIds?.join() !== "group" ||
+          input.clientIds?.length !== 0 ||
+          input.confirmation !== (apply ? "review" : undefined)
+        )
+          throw new Error("unexpected recovery selection")
+        if (!apply) previews++
+        return {
+          ...state,
+          confirmation: "review",
+          admissionAfter: [{ id: "allowed", displayName: "Current roster" }],
+        }
+      }}
+      onComplete={() => {
+        saved = true
+      }}
+    />
+  )
+  await until(() => !!button("处理离职限制"), "show lifecycle card")
+  button("处理离职限制")!.click()
+  const option = (name: string) =>
+    [...document.querySelectorAll("label")]
+      .find((l) => l.textContent?.includes(name))
+      ?.querySelector("input")
+  await until(() => !!option("纠正误判"), "offer explicit correction")
+  option("纠正误判")!.click()
+  await until(() => !!option("Engineering"), "show surviving choices")
+  if (option("Engineering")!.checked || option("Other")!.checked)
+    throw new Error("no automatic restoration")
+  option("Engineering")!.click()
+  button("预览影响")!.click()
+  await until(() => !!button("确认执行"), "confirm only after review")
+  const review = document.querySelector("[role=dialog]")!.textContent!
+  if (
+    saved ||
+    previews !== 1 ||
+    !review.includes("Current roster") ||
+    !review.includes("人工封禁将继续生效") ||
+    !review.includes("重新任命") ||
+    !option("Engineering")!.disabled
+  )
+    throw new Error("incomplete or mutable recovery review")
+  button("确认执行")!.click()
+  await until(() => saved, "commit reviewed selections")
+}
+
 void (async () => {
   for (const count of [2, 1, 0]) await exercise(count)
   await exerciseCheck()
   await exercisePolicy()
+  await exerciseCorrection()
   document.body.dataset.verdict = "passed"
 })().catch((error: Error) => {
   document.body.dataset.verdict = error.message

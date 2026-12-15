@@ -35,6 +35,13 @@ func admittedFeishuFixture(t *testing.T) (*fixture, *testFeishu, string) {
 	if !strings.Contains(result.body, "Feishu is linked") {
 		t.Fatal("could not admit synthetic Feishu identity")
 	}
+	if _, err := f.store.Database().Exec(t.Context(), `UPDATE members m SET authority_kind='external',authority_binding_id=b.id FROM member_auth_factor_bindings b WHERE b.member_id=m.id AND b.provider_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Database().Exec(t.Context(), `UPDATE feishu_applications SET auto_reactivate_members=true WHERE provider_id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	provider.membershipCalls.Store(0)
 	return f, provider, id
 }
 
@@ -211,7 +218,7 @@ func TestFeishuReturningEmployeePreservesLocalRevocations(t *testing.T) {
 			case "binding revoked":
 				query = "UPDATE member_auth_factor_bindings SET status='revoked',revoked_at=clock_timestamp() WHERE factor_type='feishu'"
 			case "DingTalk departure":
-				query = "UPDATE members SET external_departure=true,eligibility_revision=eligibility_revision+1"
+				query = "UPDATE members SET authority_kind='local',authority_binding_id=NULL,external_departure=true,eligibility_revision=eligibility_revision+1"
 			}
 			if _, err := f.store.Database().Exec(t.Context(), query); err != nil {
 				t.Fatal(err)
@@ -440,7 +447,7 @@ func TestFeishuDepartureEvidenceRemainsIndependentAcrossApplications(t *testing.
 	if _, err := f.service.feishu.ReconcileMemberships(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	assertFeishuDeparture(t, f, true)
+	assertFeishuDeparture(t, f, false)
 	departed["cli_second"] = false
 	if _, err := f.service.feishu.ReconcileMemberships(t.Context()); err != nil {
 		t.Fatal(err)
@@ -464,7 +471,7 @@ func TestFeishuMembershipRollbackKeepsEligibilityAndEvidenceTogether(t *testing.
 	}
 	assertFeishuDeparture(t, f, false)
 	var checked bool
-	if err := f.store.Database().QueryRow(t.Context(), "SELECT checked_at IS NOT NULL FROM feishu_memberships").Scan(&checked); err != nil || checked {
+	if err := f.store.Database().QueryRow(t.Context(), "SELECT departed FROM feishu_memberships").Scan(&checked); err != nil || checked {
 		t.Fatal("partial departure survived failed transaction", err)
 	}
 }

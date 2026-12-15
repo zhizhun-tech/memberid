@@ -2078,6 +2078,138 @@
           }
         }
       }
+    },
+    "/v1/organizations/{organizationId}/members/{memberId}/lifecycle": {
+      "get": {
+        "operationId": "getMemberLifecycle",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OrganizationID"
+            }
+          },
+          {
+            "name": "memberId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MemberID"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Binding-specific authority, evidence and surviving restoration choices.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberLifecycle"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "changeMemberLifecycle",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OrganizationID"
+            }
+          },
+          {
+            "name": "memberId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MemberID"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LifecycleChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Apply the reviewed change conditionally. Returns the review as accepted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LifecycleReview"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/v1/organizations/{organizationId}/members/{memberId}/lifecycle/preview": {
+      "post": {
+        "operationId": "previewMemberLifecycle",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OrganizationID"
+            }
+          },
+          {
+            "name": "memberId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MemberID"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LifecycleChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Review the proposed change with recent administrator authentication.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LifecycleReview"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2657,6 +2789,9 @@
           },
           "providerId": {
             "$ref": "#/components/schemas/ResourceID"
+          },
+          "autoReactivateMembers": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -2672,7 +2807,8 @@
           "authorizationStatus",
           "authorizationRevision",
           "authorizationVerifiedAt",
-          "providerId"
+          "providerId",
+          "autoReactivateMembers"
         ]
       },
       "MemberUpdateReceipt": {
@@ -3230,6 +3366,240 @@
             "type": "boolean"
           }
         }
+      },
+      "LifecycleChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Assign local or one verified binding. Rehire closes recovery. Correction requires both selection arrays. Supply confirmation only on PUT.",
+        "properties": {
+          "action": {
+            "enum": [
+              "assign",
+              "rehire",
+              "correct"
+            ]
+          },
+          "authority": {
+            "type": "string"
+          },
+          "groupIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResourceID"
+            }
+          },
+          "clientIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResourceID"
+            }
+          },
+          "confirmation": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "EmploymentSource": {
+        "type": "object",
+        "properties": {
+          "bindingId": {
+            "$ref": "#/components/schemas/ResourceID"
+          },
+          "providerId": {
+            "$ref": "#/components/schemas/ResourceID"
+          },
+          "type": {
+            "enum": [
+              "feishu",
+              "dingtalk"
+            ]
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "confirmedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "departed": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "bindingId",
+          "providerId",
+          "type",
+          "displayName",
+          "confirmedAt",
+          "current",
+          "departed",
+          "enabled"
+        ]
+      },
+      "RecoverySelection": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/ResourceID"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "applications": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/ResourceID"
+                },
+                "displayName": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "displayName"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "displayName",
+          "revision"
+        ]
+      },
+      "MemberLifecycle": {
+        "type": "object",
+        "properties": {
+          "authority": {
+            "type": "string"
+          },
+          "creationSource": {
+            "enum": [
+              "unknown",
+              "local",
+              "external"
+            ]
+          },
+          "creationProviderId": {
+            "$ref": "#/components/schemas/ResourceID"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "manualBlock": {
+            "type": "boolean"
+          },
+          "departed": {
+            "type": "boolean"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmploymentSource"
+            }
+          },
+          "departureId": {
+            "$ref": "#/components/schemas/ResourceID"
+          },
+          "formerAdministrator": {
+            "type": "boolean"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecoverySelection"
+            }
+          },
+          "applications": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecoverySelection"
+            }
+          },
+          "skippedGroups": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "skippedApplications": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "authority",
+          "creationSource",
+          "revision",
+          "manualBlock",
+          "departed",
+          "sources",
+          "formerAdministrator",
+          "groups",
+          "applications",
+          "skippedGroups",
+          "skippedApplications"
+        ]
+      },
+      "LifecycleReview": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MemberLifecycle"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "change": {
+                "type": "object",
+                "description": "Proposed action and selection, including null for omitted arrays."
+              },
+              "confirmation": {
+                "type": "string"
+              },
+              "admissionAfter": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "$ref": "#/components/schemas/ResourceID"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "displayName"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "change",
+              "confirmation",
+              "admissionAfter"
+            ]
+          }
+        ]
       }
     }
   }
