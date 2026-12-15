@@ -90,6 +90,33 @@ Start a new authorization when renewal is unavailable or its outcome is
 unknown. Never replay the old token. Approved offline access remains a
 separate policy.
 
+## Changes in access
+
+Check the local session and application permissions when serving protected
+data or committing an action. A web backend that depends on a grant checks
+current access on each request, even with a valid local cookie. An issuing
+client can introspect its own access token. Each independent resource API
+uses its own [verifier](oidc.md#resource-server-introspection) and checks the
+presented token. Never cache an earlier authorization decision across requests.
+
+| Change | Next online check and RP action | Back-channel logout |
+| --- | --- | --- |
+| Member blocked or authenticating binding lost | Deny affected access. Discard dependent views and pending actions. | None |
+| Organization disabled | Deny access. A verifier for a disabled owner or consuming organization loses its credentials (HTTP 401). Re-establish verifier authority before resuming checks. | None |
+| Grant revoked or required API approval withdrawn | Affected tokens are inactive. End access through that grant. Other grants remain independent. | None |
+| Client disabled | Its API tokens are inactive. Its own credentials can no longer authenticate. | None |
+| RP sign-out | End the local session immediately and revoke its interactive grant. A local cookie change alone has no issuer effect. | None |
+| **End this sign-in** or confirmed issuer logout | Deny the selected sign-in's grants before delivery. Preserve independent sign-ins for the same Member. | Enqueued for participating RPs on that sign-in |
+| Cancelled logout | No change to grants or sessions. | None |
+| Verifier timeout, invalid response, authentication error or outage | Withhold protected data and writes. Keep the existing deadlines. Retry a read only after verification recovers. | No signal of token status |
+
+A valid `active:false` result denies that token. It can also mean token
+expiry, so it does not prove global sign-out. A missing decision never
+authorizes access. Process [signed logout notifications](oidc.md#match-and-invalidate-a-session)
+idempotently, matching issuer, client, subject and `sid` even after a later
+sign-in. Delivery is best effort. Offline-only JWT validation can accept a
+revoked token until its signed expiry, up to ten minutes from issuance.
+
 ## Local session rules
 
 The following are acceptance requirements for RPs. See the [console's local
@@ -125,12 +152,14 @@ activity reporting and recovery. Each RP supplies its own browser backend.
   requests fresh login and checks the same Member and an authentication age
   under five minutes. [Sensitive administration changes](console.md#recent-authentication-for-sensitive-changes)
   also require authentication less than five minutes old. Bind any
-  reauthentication to the initiating session, identity and target. Request
-  `prompt=login` when fresh proof is needed, verify signed `auth_time`, then
-  require confirmation and recheck permission.
-  A registered API cannot infer freshness from `iat` or the current verifier
-  response. It needs trusted authentication-time evidence before allowing
-  an operation that requires it.
+  reauthentication to the initiating session, issuer, Member, organization,
+  client, resource and intended action. Retain the target and form data
+  locally. Cancel on error, expiry, user cancellation or any mismatch.
+  Verify the signed `auth_time` and require deliberate confirmation after
+  return. Recheck permission and consume the pending action once. Keep the
+  original session deadline. A resource API can [request authentication
+  time and challenge stale access](oidc.md#recent-authentication-at-a-resource-api)
+  independently of the browser session.
 
 ## Acceptance matrix
 

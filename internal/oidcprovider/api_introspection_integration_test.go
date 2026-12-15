@@ -11,11 +11,205 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
 func basicCredential(id, secret string) string {
 	return "Basic " + base64.StdEncoding.EncodeToString([]byte(id+":"+secret))
+}
+
+func (a *accessFixture) approvedReadAPI() identity.APIResource {
+	a.t.Helper()
+	org := a.member.OrganizationID
+	api := a.register(org, "https://reports.example.test")
+	a.decide(org, api.ID, `[{"authority":"resource","scopes":["read"]},{"authority":"client","scopes":["read"]},{"authority":"consumer","scopes":["read"]}]`, 200)
+	return api
+}
+
+func (a *accessFixture) verifierFor(api identity.APIResource, consumer string) string {
+	a.t.Helper()
+	result := a.manage("POST", "/api/organizations/"+api.OwnerOrganizationID+"/api-resources/"+api.ID+"/verifiers",
+		fmt.Sprintf(`{"operation":"issue","organizationId":%q,"expectedResourceRevision":%d,"expectedRevision":0}`, consumer, api.Revision), 200)
+	return basicCredential(result["verifierId"].(string), result["secret"].(string))
+}
+
+func (a *accessFixture) introspect(key, token string, status int, withTime bool) map[string]any {
+	a.t.Helper()
+	form := url.Values{"token": {token}}
+	if withTime {
+		form.Set("memberid_auth_time", "true")
+	}
+	r := a.call(browserClient(), "POST", "/oauth/introspect", form, map[string]string{"Authorization": key})
+	if r.status != status || r.header.Get("Cache-Control") != "no-store" {
+		a.t.Fatalf("introspection status %d, expected %d and no-store", r.status, status)
+	}
+	return jsonObject(a.t, r)
+}
+
+func TestIntrospectionUnavailable(t *testing.T) {
+	a := newAccessFixture(t)
+	api := a.approvedReadAPI()
+	key := a.verifierFor(api, a.member.OrganizationID)
+	code, verifier := a.apiCode(a.member, api.ScopeToken("read"), api.ResourceURI)
+	access := jsonObject(t, a.exchange(exampleClientID, code, verifier))["access_token"].(string)
+	client := basicCredential(exampleClientID, a.secret)
+	eventSQL(t, a.fixture, "ALTER TABLE oauth_api_verifiers RENAME TO unavailable")
+	if info := a.introspect(key, access, 500, true); info["error"] != "server_error" {
+		t.Fatal("verifier storage failure reported as a credential decision")
+	}
+	eventSQL(t, a.fixture, "ALTER TABLE unavailable RENAME TO oauth_api_verifiers")
+	for _, table := range []string{"oidc_access_tokens", "authentication_factors"} {
+		eventSQL(t, a.fixture, "ALTER TABLE "+table+" RENAME TO unavailable")
+		for _, credential := range []string{key, client} {
+			info := a.introspect(credential, access, 500, credential == key)
+			if info["error"] != "server_error" || info["active"] != nil || info["auth_time"] != nil {
+				t.Fatal("storage failure returned a token decision")
+			}
+		}
+		eventSQL(t, a.fixture, "ALTER TABLE unavailable RENAME TO "+table)
+		for _, credential := range []string{key, client} {
+			if a.introspect(credential, access, 200, credential == key)["active"] != true {
+				t.Fatal("verification did not recover")
+			}
+		}
+	}
+}
+
+func TestAPIIntrospectionTransitions(t *testing.T) {
+	for _, change := range []string{"block", "binding", "organization", "client", "sign-in", "logout"} {
+		t.Run(change, func(t *testing.T) {
+			a := newAccessFixture(t)
+			ctx, operator := t.Context(), identity.OperatorPrincipal()
+			a.updateClient(exampleClientID, func(c *config.Client) { c.BackchannelLogoutURI = "https://example.com/logout" })
+			api := a.approvedReadAPI()
+			member := a.member
+			if change == "block" || change == "binding" || change == "organization" {
+				member = a.otherMember
+				a.decide(member.OrganizationID, api.ID, `[{"authority":"consumer","scopes":["read"]}]`, 200)
+			}
+			org := member.OrganizationID
+			key := a.verifierFor(api, org)
+			if change == "sign-in" {
+				// The setup browser shares SSO with the console administrator.
+				// End only a separate sign-in owned by this Member.
+				a.browser = browserClient()
+				eventSQL(t, a.fixture, "UPDATE phone_challenges SET created_at=created_at-interval '2 minutes' WHERE consumed_at IS NOT NULL")
+			}
+			code, proof := a.apiCode(member, api.ScopeToken("read"), api.ResourceURI)
+			issued := a.exchange(exampleClientID, code, proof)
+			a.status(issued, 200)
+			tokens := jsonObject(t, issued)
+			access := tokens["access_token"].(string)
+			if a.introspect(key, access, 200, true)["active"] != true {
+				t.Fatal("expected current access")
+			}
+			var err error
+			switch change {
+			case "block":
+				_, err = a.store.SetManualBlock(ctx, operator, org, member.ID, true)
+			case "binding":
+				factor, e := a.store.PhoneFactor(ctx, "+8619900000001")
+				if e != nil {
+					t.Fatal(e)
+				}
+				err = a.store.RevokeBinding(ctx, operator, org, member.ID, factor.ID)
+			case "organization":
+				disabled := "disabled"
+				_, err = a.store.UpdateOrganization(ctx, operator, org, identity.OrganizationChange{Status: &disabled})
+			case "client":
+				reg, e := a.store.OIDCClient(ctx, exampleClientID)
+				if e != nil {
+					t.Fatal(e)
+				}
+				a.manage("PATCH", "/api/oidc-applications/"+exampleClientID, fmt.Sprintf(`{"expectedRevision":%d,"enabled":false}`, reg.Revision), 200)
+			case "sign-in":
+				session, _ := a.grantTarget(tokens["refresh_token"].(string))
+				a.status(a.revokeFromPage(a.signIns(), session, ""), 200)
+			case "logout":
+				page := a.call(a.browser, "GET", "/oauth/logout", nil, nil)
+				a.status(a.logoutConfirmation(page, "cancel"), 200)
+				if a.introspect(key, access, 200, true)["active"] != true {
+					t.Fatal("cancellation invalidated access")
+				}
+				a.status(a.logoutConfirmation(page, "confirm"), 302)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Check before any logout delivery. Disabling the organization
+			// also retires its verifier, so only the client can query the grant.
+			if change == "organization" {
+				a.introspect(key, access, 401, true)
+				if a.introspect(basicCredential(exampleClientID, a.secret), access, 200, false)["active"] != false {
+					t.Fatal("disabled organization retained access")
+				}
+			} else if info := a.introspect(key, access, 200, true); info["active"] != false || len(info) != 1 {
+				t.Fatal("old authorization or authentication evidence survived")
+			}
+			batch, err := a.service.claimLogouts(ctx, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if change == "sign-in" || change == "logout" {
+				if len(batch) != 1 || batch[0].sid != a.signedClaims(tokens["id_token"].(string))["sid"] || batch[0].subject != member.ID {
+					t.Fatal("missing or misdirected logout")
+				}
+			} else if len(batch) != 0 {
+				t.Fatal("eligibility change sent a logout notification")
+			}
+		})
+	}
+}
+
+func TestAPIRecentAuthentication(t *testing.T) {
+	a := newAccessFixture(t)
+	org := a.member.OrganizationID
+	api := a.approvedReadAPI()
+	key := a.verifierFor(api, org)
+	ageManagementLogin(t, a.fixture)
+	code, proof := a.apiCode(a.member, api.ScopeToken("read"), api.ResourceURI)
+	original := jsonObject(t, a.exchange(exampleClientID, code, proof))
+	access := original["access_token"].(string)
+	old := a.introspect(key, access, 200, true)["auth_time"].(float64)
+	if a.service.now().Unix()-int64(old) < 300 {
+		t.Fatal("SSO reuse reset authentication age")
+	}
+	start := func(age string) (reply, string) {
+		t.Helper()
+		r, verifier := a.authorization(exampleClientID, "openid "+api.ScopeToken("read"), url.Values{
+			"memberid_organization": {org}, "resource": {api.ResourceURI}, "max_age": {age},
+		})
+		a.status(r, 302)
+		page := a.call(a.browser, "GET", r.header.Get("Location"), nil, nil)
+		if page.status == 303 {
+			page = a.call(a.browser, "GET", page.header.Get("Location"), nil, nil)
+		}
+		a.status(page, 200)
+		if !strings.Contains(page.body, `id="phone"`) {
+			t.Fatal("expected fresh authentication")
+		}
+		return page, verifier
+	}
+	page, verifier := start("60")
+	eventSQL(t, a.fixture, "UPDATE phone_challenges SET created_at=created_at-interval '2 minutes' WHERE consumed_at IS NOT NULL")
+	fresh := a.exchange(exampleClientID, a.complete(a.verifyPhone(page), a.member.ID), verifier)
+	a.status(fresh, 200)
+	tokens := jsonObject(t, fresh)
+	id := a.signedClaims(tokens["id_token"].(string))
+	info := a.introspect(key, tokens["access_token"].(string), 200, true)
+	if info["auth_time"] != id["auth_time"] || info["auth_time"].(float64) <= old ||
+		info["sub"] != a.member.ID || info["org_id"] != org || info["client_id"] != exampleClientID {
+		t.Fatal("fresh proof did not match the new authorization")
+	}
+	if a.introspect(key, access, 200, true)["auth_time"] != old {
+		t.Fatal("fresh sign-in changed an independent grant")
+	}
+	// Even when the issuer clock exactly equals the authentication time,
+	// max_age=0 requires interaction just like prompt=login.
+	now := time.Unix(int64(info["auth_time"].(float64)), 0)
+	a.service.now = func() time.Time { return now }
+	start("0")
 }
 
 func TestAPIVerifierIntrospection(t *testing.T) {
@@ -63,14 +257,10 @@ func TestAPIVerifierIntrospection(t *testing.T) {
 	}
 	inspect := func(key, raw string, status int, active bool) map[string]any {
 		t.Helper()
-		res := a.call(browserClient(), "POST", "/oauth/introspect", url.Values{"token": {raw}}, map[string]string{"Authorization": key})
-		if res.status != status || res.header.Get("Cache-Control") != "no-store" {
-			t.Fatalf("introspection status %d, expected %d and no-store", res.status, status)
-		}
+		info := a.introspect(key, raw, status, false)
 		if status != 200 {
 			return nil
 		}
-		info := jsonObject(t, res)
 		if info["active"] != active || !active && len(info) != 1 {
 			t.Fatal("wrong activity or excess disclosure")
 		}
@@ -85,6 +275,27 @@ func TestAPIVerifierIntrospection(t *testing.T) {
 	info := inspect(first, raw, 200, true)
 	if len(info) != 8 || info["sub"] != a.member.ID || info["client_id"] != exampleClientID || info["org_id"] != org || info["scope"] != r.ScopeToken("read") || !slices.Equal(info["aud"].([]any), []any{r.ResourceURI}) || info["exp"] == nil || info["iss"] != a.server.URL {
 		t.Fatal("wrong verifier metadata")
+	}
+	evidence := a.introspect(first, raw, 200, true)
+	if len(evidence) != 9 || evidence["auth_time"] == nil || evidence["auth_time"] != a.signedClaims(grant["id_token"].(string))["auth_time"] {
+		t.Fatal("missing or excessive authentication evidence")
+	}
+	for _, key := range []string{second, foreign} {
+		if got := a.introspect(key, raw, 200, true); got["active"] != false || len(got) != 1 {
+			t.Fatal("authentication time escaped the intended API or organization")
+		}
+	}
+	for field, wrong := range map[string]string{"sub": a.otherMember.ID, "client_id": secondClientID, "org_id": other, "aud": b.ResourceURI} {
+		claims := a.signedClaims(raw)
+		claims[field] = wrong
+		if got := a.introspect(first, a.signClaimsWithType(claims, "at+jwt"), 200, true); got["active"] != false || len(got) != 1 {
+			t.Fatalf("released authentication evidence for mismatched %s", field)
+		}
+	}
+	a.introspect(client, raw, 400, true)
+	for _, value := range []string{"", "1", "false"} {
+		result := a.call(browserClient(), "POST", "/oauth/introspect", url.Values{"token": {raw}, "memberid_auth_time": {value}}, map[string]string{"Authorization": first})
+		a.status(result, 400)
 	}
 	inspect(second, raw, 200, false)
 	inspect(foreign, raw, 200, false)

@@ -270,9 +270,27 @@ A wrong credential class cannot fall back to a different authentication method. 
 
 For a current decision, send an [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662.html#section-2) request to the discovered `introspection_endpoint` over authenticated TLS. Use HTTP Basic with a [verifier ID and secret](management-api.md#resource-verifiers) and a form body containing `token`. The optional `token_type_hint` grants no authority. Keep headers, bodies and raw tokens out of logs, traces and diagnostics. Do not send credentials in the URL or from a browser.
 
-A valid verifier receives `{"active":false}` for any unknown, expired, revoked or unrelated token, including an ID Token, Refresh Token, UserInfo token or a token for another API or organization. Bad verifier credentials return HTTP 401. For ordinary access tokens, a positive response includes only `active`, `iss`, `sub`, `org_id`, `client_id`, `aud` (a single-element array), `scope` (space separated) and `exp` (Unix seconds). Check all bindings and required scopes for the operation. Apply local business authorization to the Member.
+A valid verifier receives `{"active":false}` for any unknown, expired, revoked or unrelated token, including an ID Token, Refresh Token, UserInfo token or a token for another API or organization. Bad verifier credentials return HTTP 401. By default, a positive response for an ordinary API token includes only `active`, `iss`, `sub`, `org_id`, `client_id`, `aud` (a single-element array), `scope` (space separated) and `exp` (Unix seconds). Check all bindings and required scopes for the operation. Apply local business authorization to the Member.
 
 MemberID verifies the signed API token, live access record, session, grant, identity eligibility and current organization and client approvals. A verifier never grants the right to obtain or revoke tokens. The online profile has a **zero-second cache window**. Require a fresh positive response for every protected request. Deny access on timeouts, an unavailable endpoint, authentication failure, malformed responses or any other uncertainty. Do not silently fall back to offline validation.
+
+For both issuing clients and resource verifiers, a failed database lookup during verification returns HTTP 500 `server_error`. HTTP 401 challenges the caller's credentials. Neither result decides whether the presented token is active. See [handling changes in access](web-sessions.md#changes-in-access) for enforcement and recovery.
+
+### Recent authentication at a resource API
+
+When an operation requires recent authentication, the intended API can include the MemberID form parameter `memberid_auth_time=true` in the same introspection request. Omit it otherwise. Other values and requests for this field using an application's credentials return HTTP 400. A successful check adds only [`auth_time` (RFC 9470 §6.2)](https://www.rfc-editor.org/rfc/rfc9470.html#section-6.2), the original user authentication time in Unix seconds. SSO reuse, rotation and token exchange preserve that time. The registered API JWT stays unchanged. An inactive response contains no evidence.
+
+Use the result only for the token just checked. Match the configured issuer, exact API audience, expected client, organization and subject, expiry and required scopes. For [delegated access](#constrained-service-delegation), also require the permitted actor and initiating application. Reject missing, malformed or future authentication times. Never substitute token issuance time or accept an ID Token supplied by the caller.
+
+For example, for an operation requiring authentication **less than five minutes ago**, an otherwise authorized token with `now - auth_time >= 300` requires a [step-up challenge](https://www.rfc-editor.org/rfc/rfc9470.html#section-3) before any write.
+
+```http
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Bearer error="insufficient_user_authentication", max_age="300"
+Cache-Control: no-store
+```
+
+The client starts a new code flow with S256 PKCE, a new state and nonce, the same resource and required scopes, and [`max_age`](https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest) in seconds. Use `prompt=login` or `max_age=0` to force fresh authentication, including at the exact age boundary. Validate the returned ID Token and its signed `auth_time`. Follow the [pending action rules](web-sessions.md#local-session-rules) before submitting with the new API access token. The API checks that token online and applies the age limit and its current permissions at the operation itself.
 
 ### Migration from generic JWTs
 

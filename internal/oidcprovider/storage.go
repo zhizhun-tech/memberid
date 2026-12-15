@@ -493,11 +493,17 @@ func (s *storage) accessGrant(ctx context.Context, id, subject string) (*grant, 
 	_, err := scanTokenGrant(s.service.store.Database().QueryRow(ctx, accessTokenGrant+`
         AND t.expires_at>$2 AND g.expires_at>$2 AND g.absolute_expires_at>$2 AND g.revoked_at IS NULL
         AND s.revoked_at IS NULL AND s.absolute_expires_at>$2`, identity.ParseRuntimeUUID(id), s.service.now()), result)
-	if err != nil || result.GetSubject() != subject {
+	if err == nil && result.GetSubject() != subject {
 		return nil, &oidc.Error{ErrorType: "invalid_token"}
 	}
-	if err := s.eligible(ctx, s.service.store.Database(), result); err != nil {
-		return nil, &oidc.Error{ErrorType: "invalid_token"}
+	if err == nil {
+		err = s.eligible(ctx, s.service.store.Database(), result)
+	}
+	if err != nil {
+		if errors.Is(grantEligibilityError(err), oidc.ErrInvalidGrant()) || errors.Is(err, oidc.ErrInvalidClient()) {
+			return nil, &oidc.Error{ErrorType: "invalid_token"}
+		}
+		return nil, oidc.ErrServerError()
 	}
 	return result, nil
 }
@@ -625,7 +631,10 @@ func (s *storage) SetIntrospectionFromToken(ctx context.Context, info *oidc.Intr
 	}
 	if source == applicationToken {
 		if _, _, err := s.service.store.VerifyApplicationToken(ctx, subject, id, clientID); err != nil {
-			return oidc.ErrInvalidGrant()
+			if errors.Is(err, identity.ErrManagementSession) {
+				return oidc.ErrInvalidGrant()
+			}
+			return oidc.ErrServerError()
 		}
 		info.Active = true
 		info.Subject = subject

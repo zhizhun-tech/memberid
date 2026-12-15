@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/zhizhun-tech/memberid/internal/identity"
@@ -44,8 +43,12 @@ func (service *Service) reuseSignIn(r *http.Request, request *authorizationReque
 	if registered.grantMaxAge > 0 && !verified.AuthenticatedAt.Add(registered.grantMaxAge).After(service.now().Add(idTokenLifetime)) {
 		return false
 	}
-	if request.SAML == nil && request.Input.MaxAge != nil && service.now().Sub(verified.AuthenticatedAt) > time.Duration(*request.Input.MaxAge)*time.Second {
-		return false
+	if maxAge := request.Input.MaxAge; request.SAML == nil && maxAge != nil {
+		age := service.now().Sub(verified.AuthenticatedAt)
+		// OIDC Core 3.1.2.1 equates zero with prompt=login, even within the same second.
+		if *maxAge == 0 || age < 0 || age.Seconds() > float64(*maxAge) {
+			return false
+		}
 	}
 	if request.ClientID == "" && !service.freshAccountSession(accountSession{verified: verified}) {
 		return false
