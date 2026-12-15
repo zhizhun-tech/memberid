@@ -17,6 +17,14 @@ type ConsoleIdentity struct {
 	Platform         bool   `json:"platform"`
 }
 
+// ConsoleActor checks both the initiating local session and its grant.
+func (service *ManagementService) ConsoleActor(ctx context.Context, principal Principal) (ManagementActor, error) {
+	if principal.consoleSessionHash == "" {
+		return ManagementActor{}, ErrManagementSession
+	}
+	return service.store.managementReadActor(ctx, principal)
+}
+
 func (service *ManagementService) consolePhoneSource(ctx context.Context, principal Principal) (factorID, sessionID string, err error) {
 	if _, err = service.store.managementReadActor(ctx, principal); err != nil {
 		return

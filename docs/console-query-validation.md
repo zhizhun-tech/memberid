@@ -29,9 +29,11 @@ and 100 sequential measured requests. Grant, revoke and Provider creation are
 measured once to preserve their state transitions. The two ordinary organizations
 have eligible backup administrators, so the administrator-preservation checks run.
 
-Statistics are scoped to that test database. Counts include explicit session
-renewal, authorization, response queries, mutation statements, advisory-lock
-queries and audit insertion. They exclude the profiling queries themselves and
+Statistics are scoped to that test database. Counts include session lookup,
+authorization, response queries, mutation statements, advisory-lock
+queries and audit insertion. The profile does not send activity reports.
+The historical measurements below included idle renewal in the lookup.
+The counts exclude the profiling queries themselves and
 `BEGIN`, `COMMIT`, and `ROLLBACK`. These are SQL call counts, not an accounting of
 database-internal constraint checks or physical network packets. The profile
 fails if an operation exceeds its recorded SQL budget; timing has no pass/fail
@@ -80,8 +82,9 @@ organizations, source factors/bindings, grants, SSO sessions and console expiry
 through resource reads and writes as well as the session view. They retain
 `401 sign_in_required` for lost management identity and `403 forbidden` for a
 current administrator lacking resource permission. A request-body fixture revokes
-the assignment after cookie resolution and before the mutation service starts;
-the mutation and its success audit are rejected.
+the assignment, expires the local session or deletes it after cookie resolution
+and before the mutation service starts. Each case rejects the mutation and its
+success audit.
 
 Existing tests cover direct service calls, organization isolation, combined
 scope/action requirements, last-administrator protection, provider revocation

@@ -22,6 +22,7 @@ type Principal struct {
 	applicationID               ApplicationIdentityID
 	clientID                    ApplicationID
 	grantID, sessionID, tokenID string
+	consoleSessionHash          string
 }
 
 // Principal retains the authenticated identity reference. Authorization resolves
@@ -38,6 +39,17 @@ func ManagementPrincipal(memberID, grantID string) Principal {
 	if !p.memberID.Valid() || grantID == "" {
 		return Principal{}
 	}
+	return p
+}
+
+// ConsolePrincipal binds operation authorization to the exact local session
+// resolved at request entry, including while a mutation's body is in flight.
+func ConsolePrincipal(memberID, grantID, sessionHash string) Principal {
+	if sessionHash == "" {
+		return Principal{}
+	}
+	p := ManagementPrincipal(memberID, grantID)
+	p.consoleSessionHash = sessionHash
 	return p
 }
 

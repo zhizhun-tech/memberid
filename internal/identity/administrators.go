@@ -28,6 +28,10 @@ type ManagementActor struct {
 }
 
 func managementActor(ctx context.Context, db queryer, memberID, grantID string) (ManagementActor, error) {
+	return memberActor(ctx, db, memberID, grantID, "")
+}
+
+func memberActor(ctx context.Context, db queryer, memberID, grantID, consoleSessionHash string) (ManagementActor, error) {
 	var actor ManagementActor
 	err := db.QueryRow(ctx, `SELECT m.id,m.organization_id,m.display_name,m.organization_id=system_organization_id()`+eligibleBindings+`
  AND m.id=$1 AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)
@@ -36,7 +40,12 @@ func managementActor(ctx context.Context, db queryer, memberID, grantID string) 
  AND g.expires_at>clock_timestamp() AND g.absolute_expires_at>clock_timestamp()
  AND s.expires_at>clock_timestamp() AND s.absolute_expires_at>clock_timestamp()
  AND g.member_id=m.id AND g.organization_id=m.organization_id AND g.authentication_factor_id=f.id
- AND s.authentication_factor_id=f.id AND g.binding_id=b.id)`, ParseKey[Member](memberID), ParseRuntimeUUID(grantID)).Scan(ScanKey[Member](&actor.MemberID), ScanKey[Organization](&actor.OrganizationID), &actor.DisplayName, &actor.Platform)
+ AND s.authentication_factor_id=f.id AND g.binding_id=b.id)
+ AND ($3::text='' OR EXISTS(SELECT 1 FROM console_sessions c
+ WHERE c.secret_hash=$3 AND c.member_id=m.id AND c.grant_id=$2
+ AND c.expires_at>clock_timestamp() AND c.absolute_expires_at>clock_timestamp()))`,
+		ParseKey[Member](memberID), ParseRuntimeUUID(grantID), consoleSessionHash).
+		Scan(ScanKey[Member](&actor.MemberID), ScanKey[Organization](&actor.OrganizationID), &actor.DisplayName, &actor.Platform)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return actor, ErrManagementSession
 	}
