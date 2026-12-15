@@ -84,13 +84,16 @@ func (f *fixture) handler(d *identity.DingTalkApplications) http.Handler {
 	})
 }
 
-func (f *fixture) call(t *testing.T, method, path, body string, want int, target any) {
+func (f *fixture) call(t *testing.T, method, path, body string, want int, target any, confirmation ...string) {
 	t.Helper()
 	request, err := http.NewRequest(method, f.server.URL+path, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
 	request.Header.Set("Authorization", "Bearer "+f.secret)
+	if len(confirmation) > 0 {
+		request.Header.Set(ImpactHeader, confirmation[0])
+	}
 	request.Header.Set("Content-Type", "application/json")
 	response, err := f.server.Client().Do(request)
 	if err != nil {
@@ -243,7 +246,15 @@ func TestManagementOrganizationIsolationAndEligibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(true)
-	f.call(t, "PATCH", "/v1/organizations/"+first.ID, `{"status":"disabled"}`, 200, nil)
+	var preview struct {
+		Impact identity.AdministratorImpact `json:"impact"`
+	}
+	f.call(t, "PATCH", "/v1/organizations/"+first.ID, `{"status":"disabled"}`, 409, &preview)
+	if preview.Impact.AffectedMembers != 1 || preview.Impact.LosesLastAdministrator || preview.Impact.Confirmation == "" {
+		t.Fatal("incorrect organization disablement preview", preview)
+	}
+	check(true)
+	f.call(t, "PATCH", "/v1/organizations/"+first.ID, `{"status":"disabled"}`, 200, nil, preview.Impact.Confirmation)
 	check(false)
 	f.call(t, "PATCH", "/v1/organizations/"+first.ID, `{"status":"enabled"}`, 200, nil)
 	check(true)

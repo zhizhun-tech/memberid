@@ -35,7 +35,16 @@ func TestScopedOrganizationUpdates(t *testing.T) {
 		t.Fatal("organization scope escaped", err)
 	}
 	disabled, enabled := "disabled", "enabled"
-	if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), platformPrincipal, "organization.update", org.ID, "", ManagementChange{Status: &disabled}); err != nil {
+	service := NewManagementService(s, nil, nil, 90*24*time.Hour)
+	disable := func(p Principal) error {
+		_, err := service.Manage(t.Context(), p, "organization.update", org.ID, "", ManagementChange{Status: &disabled})
+		return err
+	}
+	var impact *AdministratorImpact
+	if err := disable(platformPrincipal); !errors.As(err, &impact) || !impact.LosesLastAdministrator || impact.LosesOwnAccess || impact.AffectedMembers != 2 {
+		t.Fatal("missing organization disablement preview", err)
+	}
+	if err := disable(platformPrincipal.WithImpactConfirmation(impact.Confirmation)); err != nil {
 		t.Fatal("platform status permission", err)
 	}
 	if _, err := NewManagementService(s, nil, nil, 90*24*time.Hour).Manage(t.Context(), platformPrincipal, "organization.update", org.ID, "", ManagementChange{DisplayName: &name, Status: &enabled}); err != nil {
