@@ -392,6 +392,12 @@ For example, set `grantIdleMinutes` to 240 and `grantMaxAgeMinutes` to 1440. A M
 
 Changing either stored setting, including resetting it or relaxing a limit, revokes the client's existing user grants atomically with the registration edit. The client must start a new authorization. Stale codes and revoked refresh tokens cannot revive a grant. Online checks reject the old grant immediately after commit. Offline JWT verification can continue until the signed expiry. Other clients keep their own deadlines.
 
+### Manual Member blocks
+
+Manually blocking a Member revokes that Member's OIDC grants in the same transaction. Unblocking restores eligibility for fresh authentication. A sign-in established before or during the block cannot authorize that Member again. Pending codes, old refresh tokens and silent authorization cannot restore access. Other Members can keep using their own grants and the same shared sign-in. Repeating an unchanged block setting has no additional effect.
+
+Use online validation for immediate enforcement. A relying party that only verifies a signed access token locally may continue accepting it until expiry. A manual block does not send a logout notification.
+
 ## Back-channel logout
 
 [OpenID Connect Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html) lets an issuer ask a web relying party (RP) to end a local session over HTTPS. Discovery publishes `backchannel_logout_supported: true` and `backchannel_logout_session_supported: true`. Registration is optional. A local sign-out at an RP clears that application's session. To end the issuer session as well, use the RP-initiated logout flow above.

@@ -61,12 +61,26 @@ func (service *Service) reuseSignIn(r *http.Request, request *authorizationReque
 		return false
 	}
 	if factor.Type != "phone" {
-		members, err := service.store.EligibleMembers(r.Context(), factor.ID)
+		members, err := service.store.SessionMembers(r.Context(), factor.ID, session.id)
 		if err != nil || len(members) == 0 {
 			return false
 		}
 	}
 	organizationID := loginOrganizationID(request, registered)
+	// The no-choice fallback can display a verified account with no binding.
+	// A pre-block sign-in must offer fresh authentication instead.
+	if organizationID != "" && registered.registration.SubjectKind == "member" {
+		var stale bool
+		err := service.store.Database().QueryRow(r.Context(), `SELECT EXISTS (
+			SELECT FROM authentication_sessions s
+			JOIN member_auth_factor_bindings b ON b.authentication_factor_id=s.authentication_factor_id
+			JOIN members m ON m.id=b.member_id
+			WHERE s.id=$1 AND b.organization_id=$2 AND b.status='active' AND s.sign_in_order<m.sign_in_floor)`,
+			identity.ParseRuntimeUUID(session.id), identity.ParseKey[identity.Organization](organizationID)).Scan(&stale)
+		if err != nil || stale {
+			return false
+		}
+	}
 	policy, err := registered.authentication(r.Context(), service.store.Database(), request, organizationID)
 	if err != nil || policy != nil && !policy.Allows(factor.Type, factor.ProviderID) {
 		return false
@@ -108,7 +122,7 @@ func (service *Service) members(r *http.Request, request *authorizationRequest, 
 	if request.Verification == nil || client.registration.SubjectKind == "factor" {
 		return nil, nil
 	}
-	members, err := service.store.EligibleMembers(r.Context(), request.FactorID)
+	members, err := service.store.SessionMembers(r.Context(), request.FactorID, request.SessionID)
 	if err != nil {
 		return nil, err
 	}

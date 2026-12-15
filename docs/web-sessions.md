@@ -104,7 +104,8 @@ presented token. Never cache an earlier authorization decision across requests.
 
 | Change | Next online check and RP action | Back-channel logout |
 | --- | --- | --- |
-| Member blocked or authenticating binding lost | Deny affected access. Discard dependent views and pending actions. | None |
+| Member manually blocked | Deny affected access and discard dependent views and pending actions. Require fresh authentication after unblock. Other Members sharing a sign-in keep their access. | None |
+| Authenticating binding lost | Deny affected access. Discard dependent views and pending actions. | None |
 | Organization disabled | Deny access. A verifier for a disabled owner or consuming organization loses its credentials (HTTP 401). Re-establish verifier authority before resuming checks. | None |
 | Grant revoked or required API approval withdrawn | Affected tokens are inactive. End access through that grant. Other grants remain independent. | None |
 | Client disabled | Its API tokens are inactive. Its own credentials can no longer authenticate. | None |

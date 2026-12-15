@@ -94,6 +94,14 @@ CREATE TABLE console_action_confirmations (
 CREATE INDEX console_confirmations_by_session ON console_action_confirmations(session_hash,expires_at);
 CREATE INDEX console_confirmations_expiry ON console_action_confirmations(expires_at);
 
+-- A sign-in can serve several Members. Order new sign-ins and manual
+-- eligibility changes without relying on wall clocks or rounded auth_time.
+-- Pre-upgrade rows compare equal until the first change for that Member.
+CREATE SEQUENCE authentication_order;
+ALTER TABLE members ADD COLUMN sign_in_floor bigint NOT NULL DEFAULT 0;
+ALTER TABLE authentication_sessions ADD COLUMN sign_in_order bigint NOT NULL DEFAULT 0;
+ALTER TABLE authentication_sessions ALTER COLUMN sign_in_order SET DEFAULT nextval('authentication_order');
+
 ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
 UPDATE memberid_schema SET version = 54;
 ALTER TABLE memberid_schema ADD CONSTRAINT memberid_schema_version_check CHECK (version = 54);

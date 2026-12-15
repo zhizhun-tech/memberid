@@ -10,10 +10,25 @@ import (
 func (store *Store) Database() *pgxpool.Pool { return store.pool }
 
 func (store *Store) EligibleMembers(ctx context.Context, factorID string) ([]Member, error) {
+	return store.eligibleMembers(ctx, factorID, "")
+}
+
+// SessionMembers limits a shared sign-in to its still eligible Members.
+func (store *Store) SessionMembers(ctx context.Context, factorID, sessionID string) ([]Member, error) {
+	if !ParseRuntimeUUID(sessionID).Valid {
+		return nil, ErrInvalid
+	}
+	return store.eligibleMembers(ctx, factorID, sessionID)
+}
+
+func (store *Store) eligibleMembers(ctx context.Context, factorID, sessionID string) ([]Member, error) {
 	if !ValidID(factorID, FactorKind) {
 		return nil, ErrInvalid
 	}
-	rows, err := store.pool.Query(ctx, "SELECT m.id,m.organization_id,m.display_name,m.manual_block,m.external_departure,m.created_at,m.updated_at"+eligibleBindings+" AND f.id=$1 ORDER BY m.organization_id,m.id", ParseKey[Factor](factorID))
+	rows, err := store.pool.Query(ctx, "SELECT m.id,m.organization_id,m.display_name,m.manual_block,m.external_departure,m.created_at,m.updated_at"+eligibleBindings+`
+		AND f.id=$1 AND ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM authentication_sessions s
+			WHERE s.id=$2 AND s.authentication_factor_id=f.id AND s.sign_in_order>=m.sign_in_floor))
+		ORDER BY m.organization_id,m.id`, ParseKey[Factor](factorID), ParseRuntimeUUID(sessionID))
 	if err != nil {
 		return nil, err
 	}
@@ -37,6 +52,20 @@ func MemberEvidence(ctx context.Context, database queryer, factorID, memberID, o
 	var bindingID string
 	err := database.QueryRow(ctx, "SELECT b.id::text"+eligibleBindings+" AND b.authentication_factor_id=$1 AND b.member_id=$2 AND b.organization_id=$3", ParseKey[Factor](factorID), ParseKey[Member](memberID), ParseKey[Organization](organizationID)).Scan(&bindingID)
 	return bindingID, storageError(err)
+}
+
+// CheckMemberSignIn also applies to interactions and codes created before a block.
+func CheckMemberSignIn(ctx context.Context, database queryer, memberID, sessionID string) error {
+	var valid bool
+	if err := database.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM members m, authentication_sessions s
+		WHERE m.id=$1 AND s.id=$2 AND s.sign_in_order>=m.sign_in_floor)`,
+		ParseKey[Member](memberID), ParseRuntimeUUID(sessionID)).Scan(&valid); err != nil {
+		return err
+	}
+	if !valid {
+		return ErrIneligible
+	}
+	return nil
 }
 
 // PhoneFactor finds existing verification evidence; it does not provision or verify it.

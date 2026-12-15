@@ -309,6 +309,9 @@ func (s *storage) eligible(ctx context.Context, database databaseReader, g *gran
 			return oidc.ErrInvalidGrant()
 		}
 	}
+	if err := identity.CheckMemberSignIn(ctx, database, g.MemberID, g.SessionID); err != nil {
+		return grantEligibilityError(err)
+	}
 	binding, err := identity.MemberEvidence(ctx, database, g.FactorID, g.MemberID, g.OrganizationID)
 	if err != nil {
 		return grantEligibilityError(err)
@@ -425,6 +428,15 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		}
 		if err := s.lockMemberOrganization(ctx, tx, &request.grant); err != nil {
 			return err
+		}
+		// Lock the Member after its organization, then check eligibility in
+		// a fresh snapshot. A concurrent block must see and revoke any grant
+		// we issue first. Renewal already locks the grant itself.
+		if request.MemberID != "" {
+			var memberID string
+			if err := tx.QueryRow(ctx, "SELECT id FROM members WHERE id=$1 FOR SHARE", identity.ParseKey[identity.Member](request.MemberID)).Scan(&memberID); err != nil {
+				return grantEligibilityError(err)
+			}
 		}
 		if err := s.eligible(ctx, tx, &request.grant); err != nil {
 			return err

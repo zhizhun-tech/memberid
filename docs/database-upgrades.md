@@ -119,6 +119,12 @@ The pending step also adds the per-client admission counter, organization-scoped
 
 The [group upgrade and recovery test](../internal/identity/groups_integration_test.go) upgrades a populated schema 53 installation, adds a pre-existing Member to a new group, restores a schema 54 backup to a separate database, applies the recovery session cleanup and verifies the same group and Member IDs. Use the normal matching-version recovery procedure for an installation.
 
+### Member sign-ins in the pending step
+
+The pending schema 54 step orders new sign-ins and manual block transitions with one database sequence. Existing sign-ins and Members start at order zero. A manual block or unblock advances only the affected Member's minimum acceptable sign-in order. Existing sign-ins for other Members remain usable, including those sharing a verification. Preserve the sequence with the database during backup and recovery.
+
+The upgrade cannot reconstruct block cycles completed before upgrading. Revoke any suspect grants and sign-ins from that period separately. A Member still blocked at upgrade will require fresh authentication when unblocked. Verify with a test Member and a second unaffected account. Use the matching schema 53 backup and executable for pre-upgrade recovery.
+
 ### Console confirmations in the pending step
 
 The pending step creates an empty `console_action_confirmations` table

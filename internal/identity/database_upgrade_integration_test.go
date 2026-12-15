@@ -301,6 +301,38 @@ func TestSchema53OrganizationDisplayName(t *testing.T) {
 	}
 }
 
+func TestSchema53UpgradePreservesSignInsUntilBlock(t *testing.T) {
+	ctx, dsn := t.Context(), schema53Database(t)
+	source := recoveryConnection(t, dsn)
+	if _, err := source.Exec(ctx, recoveryData(53)); err != nil {
+		t.Fatal(err)
+	}
+	var org, member, session string
+	if err := source.QueryRow(ctx, "SELECT m.organization_id,m.id,s.id FROM members m CROSS JOIN authentication_sessions s").Scan(&org, &member, &session); err != nil {
+		t.Fatal(err)
+	}
+	closeUpgradeFixture(t, source)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := CheckMemberSignIn(ctx, store.pool, member, session); err != nil {
+		t.Fatal("upgrade invalidated existing sign-in", err)
+	}
+	for _, blocked := range []bool{true, false} {
+		if _, err := store.SetManualBlock(ctx, OperatorPrincipal(), org, member, blocked); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := CheckMemberSignIn(ctx, store.pool, member, session); !errors.Is(err, ErrIneligible) {
+		t.Fatal("pre-upgrade sign-in was reusable after unblock", err)
+	}
+}
+
 func TestSchema53UpgradePreservesApplicationGrants(t *testing.T) {
 	ctx, dsn := t.Context(), schema53Database(t)
 	source := recoveryConnection(t, dsn)

@@ -169,6 +169,9 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 			if err != nil {
 				return err
 			}
+			if err := identity.CheckMemberSignIn(r.Context(), tx, request.MemberID, request.SessionID); err != nil {
+				return err
+			}
 			if request.BindingID != "" && binding != request.BindingID {
 				return identity.ErrIneligible
 			}
