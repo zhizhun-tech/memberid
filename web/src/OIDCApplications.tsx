@@ -36,6 +36,8 @@ import {
   evidencePolicyError,
   isExactApplicationURL,
   isLoginRedirectAllowed,
+  renewalLabels,
+  renewalMode,
 } from "@/oidc-application-policy"
 import { Input } from "@/components/ui/input"
 import {
@@ -62,6 +64,7 @@ export type OIDCApplication = {
   evidenceScope?: string
   evidenceAudience?: string
   refresh: boolean
+  sessionRefresh?: boolean
   grantIdleMinutes?: number
   grantMaxAgeMinutes?: number
   enabled: boolean
@@ -322,8 +325,8 @@ export function OIDCApplications({
                 />
               )}
               <ReadField
-                label="Refresh Token"
-                value={panel.application.refresh ? "允许" : "不允许"}
+                label="令牌续期"
+                value={renewalLabels[renewalMode(panel.application)]}
               />
               {panel.application.redirectUris.length > 0 && (
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -555,7 +558,7 @@ function ApplicationForm({
   onSave: (input: object) => void
 }) {
   const [clientCredentials, setClientCredentials] = useState(application?.clientCredentials ?? false)
-  const [refresh, setRefresh] = useState(application?.refresh ?? false)
+  const renewal = renewalMode(application ?? {})
   const [preauthorized, setPreauthorized] = useState(
     application?.preauthorized ?? false
   )
@@ -572,6 +575,10 @@ function ApplicationForm({
         .map((value) => value.trim())
         .filter(Boolean)
     const redirectUris = uris("redirectUris")
+    if (!redirectUris.length && field("renewal") !== "disabled") {
+      setValidationError("启用令牌续期需要登录回调地址。")
+      return
+    }
     const grantIdleMinutes = Number(field("grantIdleMinutes"))
     const grantMaxAgeMinutes = Number(field("grantMaxAgeMinutes"))
     if (!redirectUris.length && (grantIdleMinutes || grantMaxAgeMinutes)) {
@@ -635,7 +642,8 @@ function ApplicationForm({
       accountReturnUris,
       ...(memberPolicy ? { evidenceScope, evidenceAudience } : {}),
       ...(platform ? { preauthorized } : {}),
-      refresh,
+      refresh: field("renewal") === "offline",
+      sessionRefresh: field("renewal") === "session",
     })
   }
   const feedback = validationError || error
@@ -780,13 +788,20 @@ function ApplicationForm({
                 </AlertDescription>
               </Alert>
             )}
-            <Field orientation="horizontal">
-              <Checkbox
+            <Field>
+              <FieldLabel htmlFor="oidc-refresh">令牌续期</FieldLabel>
+              <select
                 id="oidc-refresh"
-                checked={refresh}
-                onCheckedChange={setRefresh}
-              />
-              <FieldLabel htmlFor="oidc-refresh">允许 Refresh Token</FieldLabel>
+                name="renewal"
+                defaultValue={renewal}
+                className="h-8 w-full rounded-lg border border-input bg-background px-2.5 text-sm"
+              >
+                <option value="disabled">{renewalLabels.disabled}</option>
+                {application?.subjectKind !== "factor" && (
+                  <option value="session">{renewalLabels.session}</option>
+                )}
+                <option value="offline">{renewalLabels.offline}</option>
+              </select>
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
@@ -820,7 +835,9 @@ function ApplicationForm({
             </div>
             {application && (
               <FieldDescription>
-                修改任一时限会撤销此应用已有的用户授权，需要重新授权。
+                {renewal === "disabled"
+                  ? "修改任一时限会撤销此应用已有的用户授权，需要重新授权。"
+                  : "更改续期方式或修改任一时限会撤销此应用已有的用户授权，需要重新授权。"}
               </FieldDescription>
             )}
           </FieldGroup>

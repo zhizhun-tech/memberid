@@ -38,6 +38,9 @@ func (service *Service) loadSession(r *http.Request, request *authorizationReque
 
 func (service *Service) reuseSignIn(r *http.Request, request *authorizationRequest, registered loginPolicy, session browserSignIn) bool {
 	verified := session.verified
+	if request.SessionRefresh && !session.expires.After(service.now().Add(idTokenLifetime)) {
+		return false
+	}
 	if registered.grantMaxAge > 0 && !verified.AuthenticatedAt.Add(registered.grantMaxAge).After(service.now().Add(idTokenLifetime)) {
 		return false
 	}

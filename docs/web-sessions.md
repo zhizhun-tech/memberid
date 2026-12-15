@@ -79,15 +79,16 @@ positive result and local permission. [Offline JWT verification](oidc.md#resourc
 checks type, signature and claims but may accept a revoked token until expiry.
 Never use it as a fallback for an unavailable online check.
 
-**Renewal today.** When a required access token expires and refresh is
-unavailable, start a new authorization. Only refresh-enabled
-clients with approved `offline_access` can currently use
+**Renewal during use.** Register a confidential Member web client with
+`sessionRefresh=true` and omit `offline_access`. When foreground work needs
+a new access token, check the local session and use
 [`grant_type=refresh_token`](oidc.md#standard-refresh) at `/oauth/token`.
-Serialize rotation per grant across tabs and replicas, save the replacement
-securely and start a new authorization after an ambiguous result. Never
-replay the old token. Interactive renewal without offline access requires
-additional issuer support. No private
-renewal endpoint or iframe is part of this contract.
+The issuer caps this grant at the original sign-in's expiry. The RP enforces
+user activity and revokes the grant on local sign-out. Serialize rotation
+per grant across tabs and replicas and save the replacement on the backend.
+Start a new authorization when renewal is unavailable or its outcome is
+unknown. Never replay the old token. Approved offline access remains a
+separate policy.
 
 ## Local session rules
 

@@ -5,6 +5,31 @@ import (
 	"testing"
 )
 
+func TestSessionRefreshRegistration(t *testing.T) {
+	web := OIDCClient{ID: "019535d9-3df7-49fb-b466-fa907fa17f9b", SubjectKind: "member", SecretSHA256: strings.Repeat("a", 64),
+		RedirectURIs: []string{"https://app.example.test/callback"}, SessionRefresh: true}
+	if err := ValidateOIDCClients([]OIDCClient{web}, OIDCURLPolicy{}); err != nil {
+		t.Fatal(err)
+	}
+	for name, modify := range map[string]func(*OIDCClient){
+		"offline": func(c *OIDCClient) { c.Refresh = true },
+		"machine": func(c *OIDCClient) { c.ClientCredentials, c.RedirectURIs = true, nil },
+		"public CLI": func(c *OIDCClient) {
+			c.ManagementCLI, c.ManagementAccess, c.SecretSHA256 = true, true, ""
+			c.RedirectURIs = []string{ManagementCLIRedirect}
+		},
+		"factor": func(c *OIDCClient) {
+			c.SubjectKind, c.EvidenceScope, c.EvidenceAudience = "factor", "evidence", "https://api.example.test"
+		},
+	} {
+		client := web
+		modify(&client)
+		if ValidateOIDCClients([]OIDCClient{client}, OIDCURLPolicy{}) == nil {
+			t.Errorf("accepted session renewal for %s", name)
+		}
+	}
+}
+
 func TestOIDCGrantLimits(t *testing.T) {
 	client := OIDCClient{ID: "019535d9-3df7-49fb-b466-fa907fa17f9b", SubjectKind: "member", SecretSHA256: strings.Repeat("a", 64),
 		RedirectURIs: []string{"https://app.example.test/callback"}}

@@ -21,6 +21,17 @@ const event: ManagementEvent = {
   },
 }
 
+test("OIDC history distinguishes session, offline and disabled renewal", () => {
+  const change = { ...event, action: "oidc.application.update" }
+  const session = { sessionRefresh: true, refresh: false }
+  const view = describeEvent({ ...change, previous: { refresh: true }, changes: session })
+  assert.equal(view.action, "令牌续期")
+  assert.deepEqual(view.changes, ["经授权后允许离线续期 → 仅在本次登录有效期内续期"])
+  assert.deepEqual(describeEvent({ ...change, previous: session }).changes, [
+    "仅在本次登录有效期内续期 → 不允许续期",
+  ])
+})
+
 test("OIDC history shows a grant limit edit and a reset to issuer policy", () => {
   const view = describeEvent({
     ...event,

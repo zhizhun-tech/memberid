@@ -289,7 +289,8 @@ func TestOrganizationAdministratorManagesOwnedOIDCApplication(t *testing.T) {
 	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
 	base := "/api/organizations/" + owner + "/oidc-applications"
 	foreign := "/api/organizations/" + other + "/oidc-applications"
-	create := `{"displayName":"Local application","redirectUris":["https://example.test/callback"],"grantIdleMinutes":240,"grantMaxAgeMinutes":1440}`
+	create := `{"displayName":"Local application","redirectUris":["https://example.test/callback"],"grantIdleMinutes":240,"grantMaxAgeMinutes":1440,"sessionRefresh":true}`
+	consoleJSON(t, f, server, "POST", base, csrf, strings.TrimSuffix(create, "}")+`,"refresh":true}`, 400)
 	consoleJSON(t, f, server, "POST", base, csrf, strings.Replace(create, "240", "1.5", 1), 400)
 	consoleJSON(t, f, server, "POST", base, csrf, strings.Replace(create, "240", "10081", 1), 400)
 	consoleJSON(t, f, server, "POST", foreign, csrf, create, 403)
@@ -303,6 +304,9 @@ func TestOrganizationAdministratorManagesOwnedOIDCApplication(t *testing.T) {
 	created := consoleJSON(t, f, server, "POST", base, csrf, create, 200)
 	app := created["application"].(map[string]any)
 	id := app["clientId"].(string)
+	if app["sessionRefresh"] != true || app["refresh"] != false {
+		t.Fatal("expected session-only renewal")
+	}
 	if app["grantIdleMinutes"] != float64(240) || app["grantMaxAgeMinutes"] != float64(1440) {
 		t.Fatal("missing registration limits")
 	}
@@ -310,12 +314,16 @@ func TestOrganizationAdministratorManagesOwnedOIDCApplication(t *testing.T) {
 		t.Fatal("registration did not use the assigned ID and authorized owner")
 	}
 	item := base + "/" + id
-	update := `{"expectedRevision":1,"displayName":"Updated","redirectUris":["https://example.test/new-callback"],"refresh":true,"grantIdleMinutes":60}`
+	update := `{"expectedRevision":1,"displayName":"Updated","redirectUris":["https://example.test/new-callback"],"sessionRefresh":false,"refresh":true,"grantIdleMinutes":60}`
+	consoleJSON(t, f, server, "PATCH", item, csrf, `{"expectedRevision":1,"enabled":false,"sessionRefresh":false}`, 400)
 	consoleJSON(t, f, server, "PATCH", item, csrf, `{"expectedRevision":1,"enabled":false,"grantIdleMinutes":60}`, 400)
 	for _, policy := range []string{`"preauthorized":true`, `"evidenceScope":"member:evidence","evidenceAudience":"https://api.example.test"`} {
 		consoleJSON(t, f, server, "PATCH", item, csrf, strings.TrimSuffix(update, "}")+","+policy+"}", 403)
 	}
 	edited := consoleJSON(t, f, server, "PATCH", item, csrf, update, 200)["application"].(map[string]any)
+	if edited["sessionRefresh"] == true || edited["refresh"] != true {
+		t.Fatal("expected offline policy after edit")
+	}
 	if edited["grantIdleMinutes"] != float64(60) || edited["grantMaxAgeMinutes"] != float64(1440) {
 		t.Fatal("grant limit edit lost the unmodified maximum age")
 	}

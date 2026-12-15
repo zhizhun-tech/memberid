@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -48,8 +47,8 @@ func (s *storage) TokenRequestByRefreshToken(ctx context.Context, secret string)
 func (s *storage) CreateAccessAndRefreshTokens(ctx context.Context, input op.TokenRequest, secret string) (string, string, time.Time, error) {
 	switch request := input.(type) {
 	case *authorizationRequest:
-		registered, err := s.client(ctx, request.ClientID)
-		if err != nil || !registered.registration.Refresh || !slices.Contains(request.Scopes, "offline_access") || secret != "" {
+		// Code redemption checks the policy under the client lock.
+		if secret != "" {
 			return "", "", time.Time{}, oidc.ErrInvalidGrant()
 		}
 		return s.createCodeTokens(ctx, request, true)
@@ -89,18 +88,22 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		if err != nil {
 			return err
 		}
-		if !registered.registration.Refresh {
+		// An offline family may have downscoped away offline_access. Keep
+		// the original renewal mode independent of current token scopes.
+		if request.SessionRefresh != registered.registration.SessionRefresh || !request.SessionRefresh && !registered.registration.Refresh {
 			return oidc.ErrInvalidGrant()
 		}
 		if err := request.lockAPIs(ctx, tx); err != nil {
 			return err
 		}
 		var sessionID string
-		// A refresh does not depend on a browser cookie or the browser SSO idle deadline.
 		// Lock sessions before grants, matching code issuance and RP-initiated logout.
-		var sessionDeadline time.Time
-		if err := tx.QueryRow(ctx, "SELECT id,absolute_expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL FOR UPDATE", identity.ParseRuntimeUUID(request.SessionID)).Scan(&sessionID, &sessionDeadline); err != nil {
+		var sessionDeadline, signInExpiry time.Time
+		if err := tx.QueryRow(ctx, "SELECT id,absolute_expires_at,expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL FOR UPDATE", identity.ParseRuntimeUUID(request.SessionID)).Scan(&sessionID, &sessionDeadline, &signInExpiry); err != nil {
 			return grantEligibilityError(err)
+		}
+		if request.SessionRefresh {
+			sessionDeadline = minimum(sessionDeadline, signInExpiry)
 		}
 		var grantID string
 		var idle, absolute time.Time

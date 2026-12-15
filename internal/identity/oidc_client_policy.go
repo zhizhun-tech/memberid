@@ -67,6 +67,7 @@ type OIDCClient struct {
 	EvidenceScope                    string   `json:"evidenceScope,omitempty"`
 	EvidenceAudience                 string   `json:"evidenceAudience,omitempty"`
 	Refresh                          bool     `json:"refresh,omitempty"`
+	SessionRefresh                   bool     `json:"sessionRefresh,omitempty"`
 	Preauthorized                    bool     `json:"preauthorized,omitempty"`
 }
 
@@ -103,6 +104,9 @@ func validateClients(clients []OIDCClient, policy OIDCURLPolicy, registeredRedir
 		seen[client.ID] = true
 		if !client.OIDCGrantLimits.Valid() || (legacy || len(client.RedirectURIs) == 0) && client.OIDCGrantLimits != (OIDCGrantLimits{}) {
 			return errors.New("invalid OIDC grant limits for this registration")
+		}
+		if client.SessionRefresh && (legacy || client.Refresh || client.ManagementCLI || client.SubjectKind != "member" || len(client.RedirectURIs) == 0) {
+			return errors.New("session refresh requires a confidential Member web client without offline access")
 		}
 		if client.BackchannelLogoutURI != "" {
 			if legacy || client.ManagementCLI || len(client.RedirectURIs) == 0 || !ValidBackchannelLogoutURI(client.BackchannelLogoutURI) {
