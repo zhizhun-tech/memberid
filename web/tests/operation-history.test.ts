@@ -21,6 +21,17 @@ const event: ManagementEvent = {
   },
 }
 
+test("OIDC history shows a grant limit edit and a reset to issuer policy", () => {
+  const view = describeEvent({
+    ...event,
+    action: "oidc.application.update",
+    previous: { grantIdleMinutes: 240, grantMaxAgeMinutes: 1440 },
+    changes: { grantIdleMinutes: 60 },
+  })
+  assert.equal(view.action, "授权空闲时限、授权最长时限")
+  assert.deepEqual(view.changes, ["240 分钟 → 60 分钟", "1440 分钟 → 默认"])
+})
+
 test("group history distinguishes namesakes and retains links after deletion", () => {
   const group = {
     ...event,

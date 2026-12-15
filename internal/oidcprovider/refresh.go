@@ -78,9 +78,8 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 	if !sameSecret(request.secretHash, config.SecretHash(secret)) {
 		return "", "", time.Time{}, oidc.ErrInvalidGrant()
 	}
-	now := s.service.now()
 	accessID, nextSecret := newID(), config.RandomSecret()
-	expiry := minimum(now.Add(accessLifetime), request.AbsoluteExpiry)
+	var expiry time.Time
 	replayed, revoked, commitReady := false, false, false
 	var reuse authevent.Event
 	observation, observationErr := s.observeDirectory(ctx, &request.grant)
@@ -99,16 +98,23 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		var sessionID string
 		// A refresh does not depend on a browser cookie or the browser SSO idle deadline.
 		// Lock sessions before grants, matching code issuance and RP-initiated logout.
-		if err := tx.QueryRow(ctx, "SELECT id FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL AND absolute_expires_at>$2 FOR UPDATE", identity.ParseRuntimeUUID(request.SessionID), now).Scan(&sessionID); err != nil {
+		var sessionDeadline time.Time
+		if err := tx.QueryRow(ctx, "SELECT id,absolute_expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL FOR UPDATE", identity.ParseRuntimeUUID(request.SessionID)).Scan(&sessionID, &sessionDeadline); err != nil {
 			return grantEligibilityError(err)
 		}
 		var grantID string
-		if err := tx.QueryRow(ctx, "SELECT id FROM oidc_grants WHERE id=$1 AND client_id=$2 AND session_id=$3 AND revoked_at IS NULL AND expires_at>$4 AND absolute_expires_at>$4 FOR UPDATE", identity.ParseRuntimeUUID(request.ID), identity.ParseKey[identity.OIDCApplication](request.ClientID), identity.ParseRuntimeUUID(sessionID), now).Scan(&grantID); err != nil {
+		var idle, absolute time.Time
+		if err := tx.QueryRow(ctx, "SELECT id,expires_at,absolute_expires_at FROM oidc_grants WHERE id=$1 AND client_id=$2 AND session_id=$3 AND revoked_at IS NULL FOR UPDATE", identity.ParseRuntimeUUID(request.ID), identity.ParseKey[identity.OIDCApplication](request.ClientID), identity.ParseRuntimeUUID(sessionID)).Scan(&grantID, &idle, &absolute); err != nil {
 			return grantEligibilityError(err)
 		}
 		var consumed *time.Time
 		if err := tx.QueryRow(ctx, "SELECT consumed_at FROM oidc_refresh_tokens WHERE id=$1 AND grant_id=$2 AND secret_hash=$3 FOR UPDATE", identity.ParseRuntimeUUID(request.tokenID), identity.ParseRuntimeUUID(grantID), request.secretHash).Scan(&consumed); err != nil {
 			return grantEligibilityError(err)
+		}
+		now := s.service.now()
+		request.AbsoluteExpiry = minimum(registered.grantDeadline(&request.grant), minimum(absolute, sessionDeadline))
+		if !idle.After(now) || !request.AbsoluteExpiry.After(now) {
+			return oidc.ErrInvalidGrant()
 		}
 		if consumed != nil {
 			replayed = true
@@ -120,9 +126,6 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 			revoked, commitReady = changed.RowsAffected() == 1, err == nil
 			return err
 		}
-		if !request.AbsoluteExpiry.After(now.Add(5 * time.Minute)) {
-			return oidc.ErrInvalidGrant()
-		}
 		if err := s.validateDirectory(ctx, tx, observation, observationErr); err != nil {
 			return err
 		}
@@ -132,10 +135,17 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		if err := s.eligible(ctx, tx, &request.grant); err != nil {
 			return err
 		}
+		// Directory and row locks may have outlasted the old idle window.
+		now = s.service.now()
+		if !idle.After(now) || !request.AbsoluteExpiry.After(now.Add(idTokenLifetime)) {
+			return oidc.ErrInvalidGrant()
+		}
+		deadline := minimum(now.Add(registered.registration.GrantIdle()), request.AbsoluteExpiry)
+		expiry = minimum(now.Add(accessLifetime), deadline)
 		if _, err := tx.Exec(ctx, "UPDATE oidc_refresh_tokens SET consumed_at=$2 WHERE id=$1", identity.ParseRuntimeUUID(request.tokenID), now); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET expires_at=$2 WHERE id=$1", identity.ParseRuntimeUUID(grantID), minimum(now.Add(s.service.grantIdleLifetime), request.AbsoluteExpiry)); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET expires_at=$2 WHERE id=$1", identity.ParseRuntimeUUID(grantID), deadline); err != nil {
 			return err
 		}
 		accessGrant, err = registered.accessForResource(s.service.configuration.Issuer, request.grant, requestedResources(ctx), request.requestedScopes)

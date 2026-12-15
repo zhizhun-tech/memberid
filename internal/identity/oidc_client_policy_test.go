@@ -5,6 +5,29 @@ import (
 	"testing"
 )
 
+func TestOIDCGrantLimits(t *testing.T) {
+	client := OIDCClient{ID: "019535d9-3df7-49fb-b466-fa907fa17f9b", SubjectKind: "member", SecretSHA256: strings.Repeat("a", 64),
+		RedirectURIs: []string{"https://app.example.test/callback"}}
+	validate := func(limits OIDCGrantLimits) error {
+		client.OIDCGrantLimits = limits
+		return ValidateOIDCClients([]OIDCClient{client}, OIDCURLPolicy{})
+	}
+	for _, limits := range []OIDCGrantLimits{{}, {6, 6}, {240, 1440}, {10080, 525600}, {0, 60}, {6, 0}} {
+		if err := validate(limits); err != nil {
+			t.Errorf("rejected %+v: %v", limits, err)
+		}
+	}
+	for _, limits := range []OIDCGrantLimits{{-1, 0}, {5, 0}, {0, -1}, {0, 5}, {10081, 0}, {0, 525601}} {
+		if validate(limits) == nil {
+			t.Errorf("accepted %+v", limits)
+		}
+	}
+	client.ClientCredentials, client.RedirectURIs = true, nil
+	if validate(OIDCGrantLimits{GrantIdleMinutes: 240}) == nil {
+		t.Fatal("machine-only client accepted interactive grant limits")
+	}
+}
+
 func TestBackchannelLogoutRegistration(t *testing.T) {
 	client := OIDCClient{ID: "019535d9-3df7-49fb-b466-fa907fa17f9b", SubjectKind: "member", SecretSHA256: strings.Repeat("a", 64),
 		RedirectURIs: []string{"https://app.example.test/callback"}, BackchannelLogoutSessionRequired: true}

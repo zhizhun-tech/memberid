@@ -185,7 +185,7 @@ func (s *storage) SaveAuthCode(ctx context.Context, id, code string) error {
 		if err != nil {
 			return err
 		}
-		if !request.permitsClient(registered) {
+		if !request.permitsClient(registered) || !registered.grantDeadline(&request.grant).After(s.service.now().Add(idTokenLifetime)) {
 			return oidc.ErrInvalidGrant()
 		}
 		if err := s.lockMemberOrganization(ctx, tx, &request.grant); err != nil {
@@ -351,11 +351,6 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 	if request.SAML != nil || !request.Complete {
 		return "", "", time.Time{}, oidc.ErrInvalidGrant()
 	}
-	now := s.service.now()
-	if !request.AbsoluteExpiry.After(now.Add(5 * time.Minute)) {
-		return "", "", time.Time{}, oidc.ErrInvalidGrant()
-	}
-	expiry = minimum(now.Add(accessLifetime), request.AbsoluteExpiry)
 	tokenID := newID()
 	refreshSecret := ""
 	if withRefresh {
@@ -375,10 +370,13 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		}
 		var sessionID string
 		var sessionExpiry time.Time
-		if err := tx.QueryRow(ctx, "SELECT id,expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2 FOR UPDATE", identity.ParseRuntimeUUID(request.SessionID), now).Scan(&sessionID, &sessionExpiry); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id,expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2 FOR UPDATE", identity.ParseRuntimeUUID(request.SessionID), s.service.now()).Scan(&sessionID, &sessionExpiry); err != nil {
 			return grantEligibilityError(err)
 		}
-		expiry = minimum(expiry, sessionExpiry)
+		now := s.service.now()
+		if !sessionExpiry.After(now) {
+			return oidc.ErrInvalidGrant()
+		}
 		grantID := newID()
 		consumed, err := tx.Exec(ctx, `UPDATE authentication_requests SET consumed_at=$2,grant_id=$3
 			WHERE id=$1 AND consumed_at IS NULL AND code_hash IS NOT NULL AND expires_at>$2`,
@@ -434,6 +432,14 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		}
 		issued := request.grant
 		issued.ID = grantID
+		// Cap the grant, never the source browser sign-in shared by clients.
+		issued.AbsoluteExpiry = registered.grantDeadline(&issued)
+		now = s.service.now()
+		if !issued.AbsoluteExpiry.After(now.Add(idTokenLifetime)) || !sessionExpiry.After(now) {
+			return oidc.ErrInvalidGrant()
+		}
+		deadline := minimum(now.Add(registered.registration.GrantIdle()), issued.AbsoluteExpiry)
+		expiry = minimum(minimum(now.Add(accessLifetime), deadline), sessionExpiry)
 		data, err := json.Marshal(&issued)
 		if err != nil {
 			return err
@@ -445,7 +451,7 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		grantKey := identity.ParseRuntimeUUID(issued.ID)
 		if _, err := tx.Exec(ctx, `INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at,delegation_id)
             VALUES($1,$2,$3,$4,$5,$6,$7)`, grantKey, identity.ParseKey[identity.OIDCApplication](issued.ClientID), identity.ParseRuntimeUUID(issued.SessionID),
-			data, minimum(now.Add(s.service.grantIdleLifetime), request.AbsoluteExpiry), request.AbsoluteExpiry, identity.OptionalKey[identity.APIDelegation](delegationID)); err != nil {
+			data, deadline, issued.AbsoluteExpiry, identity.OptionalKey[identity.APIDelegation](delegationID)); err != nil {
 			return err
 		}
 		// Bind the whole grant before narrowing a token to its requested audience.

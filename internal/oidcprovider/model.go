@@ -25,6 +25,7 @@ import (
 
 const accessLifetime = 10 * time.Minute
 const maximumLifetime = 365 * 24 * time.Hour
+const idTokenLifetime = 5 * time.Minute
 
 type client struct {
 	registration config.Client
@@ -84,8 +85,12 @@ func (c client) LoginURL(id string) string {
 	return organizationLoginURL(c.registration.OrganizationID, id)
 }
 func (c client) AccessTokenType() op.AccessTokenType { return op.AccessTokenTypeJWT }
-func (c client) IDTokenLifetime() time.Duration      { return 5 * time.Minute }
-func (c client) DevMode() bool                       { return false }
+func (c client) IDTokenLifetime() time.Duration      { return idTokenLifetime }
+
+func (c client) grantDeadline(g *grant) time.Time {
+	return minimum(g.AbsoluteExpiry, g.AuthTime.Add(c.registration.GrantMaxAge()))
+}
+func (c client) DevMode() bool { return false }
 func (c client) RestrictAdditionalIdTokenScopes() func([]string) []string {
 	return func(scopes []string) []string {
 		// A refreshed ID Token retains core session claims even when access scopes narrow.
@@ -295,7 +300,7 @@ func (s *storage) registeredClient(registration identity.OIDCClientRegistration,
 		return client{}, oidc.ErrServerError()
 	}
 	registration.Client.ManagementAccess = registration.System && registration.Client.SubjectKind == "member" && registration.Client.ManagementAccess
-	if registration.Client.ManagementCLI && !registration.Client.ManagementAccess {
+	if !registration.Client.OIDCGrantLimits.Valid() || registration.Client.ManagementCLI && !registration.Client.ManagementAccess {
 		return client{}, oidc.ErrInvalidClient()
 	}
 	localPolicy := !registration.System && registration.Client.SubjectKind == "member"

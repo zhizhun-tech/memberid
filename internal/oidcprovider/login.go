@@ -38,6 +38,9 @@ func (service *Service) loadSession(r *http.Request, request *authorizationReque
 
 func (service *Service) reuseSignIn(r *http.Request, request *authorizationRequest, registered loginPolicy, session browserSignIn) bool {
 	verified := session.verified
+	if registered.grantMaxAge > 0 && !verified.AuthenticatedAt.Add(registered.grantMaxAge).After(service.now().Add(idTokenLifetime)) {
+		return false
+	}
 	if request.SAML == nil && request.Input.MaxAge != nil && service.now().Sub(verified.AuthenticatedAt) > time.Duration(*request.Input.MaxAge)*time.Second {
 		return false
 	}
@@ -157,7 +160,7 @@ func (service *Service) finish(w http.ResponseWriter, r *http.Request, request *
 		service.loginError(w, r, request, "login_required")
 		return nil
 	}
-	if !request.AbsoluteExpiry.After(service.now().Add(5 * time.Minute)) {
+	if !request.AbsoluteExpiry.After(service.now().Add(idTokenLifetime)) {
 		return oidc.ErrInvalidGrant()
 	}
 	if err := service.storage.eligible(r.Context(), service.store.Database(), &request.grant); err != nil {

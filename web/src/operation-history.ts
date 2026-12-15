@@ -314,8 +314,16 @@ export function describeEvent(event: ManagementEvent) {
       break
     case "oidc.application.create":
       label = "添加 OIDC 应用"
+      if (typeof changes.grantIdleMinutes === "number")
+        differences.push(`授权空闲时限 ${changes.grantIdleMinutes} 分钟`)
+      if (typeof changes.grantMaxAgeMinutes === "number")
+        differences.push(`授权最长时限 ${changes.grantMaxAgeMinutes} 分钟`)
       break
-    case "oidc.application.update":
+    case "oidc.application.update": {
+      const minutes = (value: unknown) =>
+        typeof value === "number" ? `${value} 分钟` : "默认"
+      field("grantIdleMinutes", "授权空闲时限", minutes)
+      field("grantMaxAgeMinutes", "授权最长时限", minutes)
       label = "编辑 OIDC 应用"
       field("allowOrganizationScope", "更新登录组织 ID 读取权限", enabled)
       field("preauthorized", "更新授权确认策略", (value) =>
@@ -331,6 +339,7 @@ export function describeEvent(event: ManagementEvent) {
       )
         operations.push("更新账号绑定返回地址")
       break
+    }
     case "oidc.application.status.update":
       label = changes.enabled ? "启用 OIDC 应用" : "停用 OIDC 应用"
       field("enabled", label, enabled)

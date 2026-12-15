@@ -334,7 +334,7 @@ Current organization, Member, factor, and binding eligibility is checked during 
 
 ## Lifetimes, revocation, and logout
 
-Authorization transactions expire after ten minutes. Access tokens last at most ten minutes and never outlive the original authentication deadline. ID Tokens last five minutes. Browser SSO lasts seven days. A client grant expires after seven days without a successful refresh and cannot extend past 365 days from the original authentication. Ordinary page requests and token introspection do not extend either deadline. These are MemberID policies, not durations mandated by OIDC.
+Authorization transactions expire after ten minutes. Access tokens last at most ten minutes, capped by the grant's current deadline. ID Tokens last five minutes. Browser SSO lasts seven days. By default a client grant expires after seven days without a successful refresh and cannot extend past 365 days from the original authentication. A [registration can shorten either window](#per-client-grant-limits). Ordinary page requests and token introspection do not extend either deadline. MemberID defines these durations.
 
 Session credentials, authorization-code values, and random Refresh Token credentials are retained only as hashes. Authorization, session, grant, and token records persist in PostgreSQL, and expired records are cleaned periodically. A server restart does not require a new login when its configuration, keys, database, and browser cookies are retained. Protect the database, private keys, provider credentials, client secrets, and backups.
 
@@ -356,6 +356,23 @@ records, not confirmation that the client received the response. Explicit client
 revocation, browser logout, and operator grant revocation use the same independent
 event writer. A shared-session logout records platform session context and each
 actually revoked organization grant; an idempotent no-op adds no state-change event.
+
+### Per-client grant limits
+
+Use the [console](console.md#oidc-applications) or [operator CLI](operations.md#register-confidential-clients) to set whole minutes on a client with a login redirect. The settings apply to Authorization Code grants, including offline access. They do not enable refresh, change consent, alter browser SSO or local RP sessions, or apply to client credentials tokens.
+
+| Registration field | Accepted override | Default when omitted or zero at creation |
+| --- | --- | --- |
+| `grantIdleMinutes` | 6–10080 | 10080 (7 days) |
+| `grantMaxAgeMinutes` | 6–525600 | 525600 (365 days) |
+
+The earlier deadline wins, even when the idle window is longer than the maximum age. The six-minute minimum leaves room for a five-minute ID Token. A negative, fractional or out-of-range value is invalid. The issuer accepts no lifetime override in a token request.
+
+The idle window starts at code redemption. Only a successful refresh replaces it. The absolute deadline starts at the original authentication, including when a client reuses SSO. At either deadline the grant is expired. With five minutes or less left before the absolute deadline, SSO reuse for this client, code issuance, redemption and rotation require fresh authentication. Access tokens issued on redemption or rotation cannot outlive either grant limit, even if a later refresh extends the idle deadline.
+
+For example, set `grantIdleMinutes` to 240 and `grantMaxAgeMinutes` to 1440. A Member authenticates at 08:00 and authorizes this client at 09:00. The grant expires at 13:00 without refresh. A refresh at 12:45 moves that deadline to 16:45. Further rotation cannot move the 08:00 deadline the next day. The RP must still [check its own user activity](web-sessions.md#local-session-rules). In particular, the console currently requests no refresh token, so local activity alone cannot renew its underlying grant.
+
+Changing either stored setting, including resetting it or relaxing a limit, revokes the client's existing user grants atomically with the registration edit. The client must start a new authorization. Stale codes and revoked refresh tokens cannot revive a grant. Online checks reject the old grant immediately after commit. Offline JWT verification can continue until the signed expiry. Other clients keep their own deadlines.
 
 ## Back-channel logout
 
