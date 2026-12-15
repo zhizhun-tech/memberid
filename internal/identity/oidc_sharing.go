@@ -50,7 +50,7 @@ func (service *ManagementService) SetOIDCAudience(ctx context.Context, principal
 	if revision < 1 {
 		return OIDCApplication{}, ErrInvalid
 	}
-	return service.store.changeOIDCClient(ctx, principal, ownerID, clientID, revision, actionUpdate, func(app *OIDCClientRegistration) (bool, error) {
+	return service.store.changeOIDCClient(ctx, principal, ownerID, clientID, revision, actionUpdate, false, func(app *OIDCClientRegistration) (bool, error) {
 		return false, app.setAudience(audience)
 	})
 }

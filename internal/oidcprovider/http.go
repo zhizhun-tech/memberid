@@ -37,7 +37,6 @@ type Service struct {
 	directStarts  directLoginQuota
 
 	browserSSOLifetime time.Duration
-	grantIdleLifetime  time.Duration
 }
 
 type browserKey struct{}
@@ -56,7 +55,6 @@ func New(configuration *config.Loaded, store *identity.Store, phone *identity.Ph
 		configuration: configuration, store: store, phone: phone, dingtalk: dingtalk, feishu: feishu, directory: directory,
 		now: time.Now, passwordWork: make(chan struct{}, 4),
 		browserSSOLifetime: 7 * 24 * time.Hour,
-		grantIdleLifetime:  7 * 24 * time.Hour,
 	}
 	service.storage = &storage{service: service}
 	if configuration.SAML != nil && configuration.SAML.Enabled {

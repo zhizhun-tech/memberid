@@ -62,6 +62,8 @@ export type OIDCApplication = {
   evidenceScope?: string
   evidenceAudience?: string
   refresh: boolean
+  grantIdleMinutes?: number
+  grantMaxAgeMinutes?: number
   enabled: boolean
   system: boolean
   revision: number
@@ -323,6 +325,26 @@ export function OIDCApplications({
                 label="Refresh Token"
                 value={panel.application.refresh ? "允许" : "不允许"}
               />
+              {panel.application.redirectUris.length > 0 && (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <ReadField
+                    label="授权空闲时限"
+                    value={
+                      panel.application.grantIdleMinutes
+                        ? `${panel.application.grantIdleMinutes} 分钟`
+                        : "默认（7 天）"
+                    }
+                  />
+                  <ReadField
+                    label="授权最长时限（自认证起）"
+                    value={
+                      panel.application.grantMaxAgeMinutes
+                        ? `${panel.application.grantMaxAgeMinutes} 分钟`
+                        : "默认（365 天）"
+                    }
+                  />
+                </div>
+              )}
               <ReadField
                 label="身份类型"
                 value={
@@ -550,6 +572,12 @@ function ApplicationForm({
         .map((value) => value.trim())
         .filter(Boolean)
     const redirectUris = uris("redirectUris")
+    const grantIdleMinutes = Number(field("grantIdleMinutes"))
+    const grantMaxAgeMinutes = Number(field("grantMaxAgeMinutes"))
+    if (!redirectUris.length && (grantIdleMinutes || grantMaxAgeMinutes)) {
+      setValidationError("设置授权时限需要登录回调地址。")
+      return
+    }
     const postLogoutRedirectUris = uris("postLogoutRedirectUris")
     const accountReturnUris = uris("accountReturnUris")
     if (
@@ -600,6 +628,8 @@ function ApplicationForm({
         ? { audience: field("audience") }
         : {}),
       clientCredentials,
+      grantIdleMinutes,
+      grantMaxAgeMinutes,
       redirectUris,
       postLogoutRedirectUris,
       accountReturnUris,
@@ -758,6 +788,41 @@ function ApplicationForm({
               />
               <FieldLabel htmlFor="oidc-refresh">允许 Refresh Token</FieldLabel>
             </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field>
+                <FieldLabel htmlFor="oidc-grant-idle">
+                  授权空闲时限（分钟）
+                </FieldLabel>
+                <Input
+                  id="oidc-grant-idle"
+                  name="grantIdleMinutes"
+                  type="number"
+                  min={6}
+                  max={10080}
+                  placeholder="默认 10080"
+                  defaultValue={application?.grantIdleMinutes}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="oidc-grant-age">
+                  自认证起最长授权（分钟）
+                </FieldLabel>
+                <Input
+                  id="oidc-grant-age"
+                  name="grantMaxAgeMinutes"
+                  type="number"
+                  min={6}
+                  max={525600}
+                  placeholder="默认 525600"
+                  defaultValue={application?.grantMaxAgeMinutes}
+                />
+              </Field>
+            </div>
+            {application && (
+              <FieldDescription>
+                修改任一时限会撤销此应用已有的用户授权，需要重新授权。
+              </FieldDescription>
+            )}
           </FieldGroup>
           <div className="form-feedback" role="status" aria-live="polite">
             {feedback && (

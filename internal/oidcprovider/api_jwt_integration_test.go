@@ -17,6 +17,14 @@ import (
 
 func TestRegisteredAPIJWT(t *testing.T) {
 	f := newAccessFixture(t)
+	reg, err := f.store.OIDCClient(t.Context(), exampleClientID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.SetOIDCGrantLimits(t.Context(), identity.OperatorPrincipal(), exampleClientID, reg.Revision,
+		identity.OIDCGrantLimits{GrantIdleMinutes: 6}); err != nil {
+		t.Fatal(err)
+	}
 	owner, other := f.member.OrganizationID, f.otherMember.OrganizationID
 	r := f.register(owner, "https://reports.example.test/v1")
 	f.decide(owner, r.ID, `[{"authority":"resource","scopes":["read"]},{"authority":"client","scopes":["read"]},{"authority":"consumer","scopes":["read"]}]`, 200)
@@ -36,6 +44,9 @@ func TestRegisteredAPIJWT(t *testing.T) {
 			t.Fatal("incorrect API authority")
 		}
 		claims := f.signedClaims(raw)
+		if clientID == exampleClientID && (claims["exp"].(float64)-claims["iat"].(float64) > 360 || tokens["expires_in"].(float64) > 360) {
+			t.Fatal("API credential outlived the six-minute idle window")
+		}
 		for key := range claims {
 			if !slices.Contains([]string{"iss", "sub", "client_id", "org_id", "aud", "iat", "jti", "nbf", "exp", "scope", "tokenUse"}, key) {
 				t.Fatal("unexpected claim", key)

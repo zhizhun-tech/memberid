@@ -289,7 +289,9 @@ func TestOrganizationAdministratorManagesOwnedOIDCApplication(t *testing.T) {
 	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
 	base := "/api/organizations/" + owner + "/oidc-applications"
 	foreign := "/api/organizations/" + other + "/oidc-applications"
-	create := `{"displayName":"Local application","redirectUris":["https://example.test/callback"]}`
+	create := `{"displayName":"Local application","redirectUris":["https://example.test/callback"],"grantIdleMinutes":240,"grantMaxAgeMinutes":1440}`
+	consoleJSON(t, f, server, "POST", base, csrf, strings.Replace(create, "240", "1.5", 1), 400)
+	consoleJSON(t, f, server, "POST", base, csrf, strings.Replace(create, "240", "10081", 1), 400)
 	consoleJSON(t, f, server, "POST", foreign, csrf, create, 403)
 	consoleJSON(t, f, server, "POST", "/api/oidc-applications", csrf, create, 403)
 	consoleJSON(t, f, server, "POST", base, csrf, strings.TrimSuffix(create, "}")+`,"ownerOrganizationId":"org_system"}`, 400)
@@ -301,15 +303,28 @@ func TestOrganizationAdministratorManagesOwnedOIDCApplication(t *testing.T) {
 	created := consoleJSON(t, f, server, "POST", base, csrf, create, 200)
 	app := created["application"].(map[string]any)
 	id := app["clientId"].(string)
+	if app["grantIdleMinutes"] != float64(240) || app["grantMaxAgeMinutes"] != float64(1440) {
+		t.Fatal("missing registration limits")
+	}
 	if !identity.ValidID(id, identity.ApplicationKind) || app["ownerOrganizationId"] != owner || app["audience"] != "ownerOnly" {
 		t.Fatal("registration did not use the assigned ID and authorized owner")
 	}
 	item := base + "/" + id
-	update := `{"expectedRevision":1,"displayName":"Updated","redirectUris":["https://example.test/new-callback"],"refresh":true}`
+	update := `{"expectedRevision":1,"displayName":"Updated","redirectUris":["https://example.test/new-callback"],"refresh":true,"grantIdleMinutes":60}`
+	consoleJSON(t, f, server, "PATCH", item, csrf, `{"expectedRevision":1,"enabled":false,"grantIdleMinutes":60}`, 400)
 	for _, policy := range []string{`"preauthorized":true`, `"evidenceScope":"member:evidence","evidenceAudience":"https://api.example.test"`} {
 		consoleJSON(t, f, server, "PATCH", item, csrf, strings.TrimSuffix(update, "}")+","+policy+"}", 403)
 	}
 	edited := consoleJSON(t, f, server, "PATCH", item, csrf, update, 200)["application"].(map[string]any)
+	if edited["grantIdleMinutes"] != float64(60) || edited["grantMaxAgeMinutes"] != float64(1440) {
+		t.Fatal("grant limit edit lost the unmodified maximum age")
+	}
+	consoleJSON(t, f, server, "PATCH", item, csrf, update, 409)
+	var before, after int
+	if err := f.store.Database().QueryRow(ctx, `SELECT (previous->>'grantIdleMinutes')::int,(changes->>'grantIdleMinutes')::int
+		FROM management_events WHERE action='oidc.application.update' AND changes->>'clientId'=$1`, id).Scan(&before, &after); err != nil || before != 240 || after != 60 {
+		t.Fatal("missing grant limit audit history", err)
+	}
 	if edited["audience"] != "ownerOnly" || edited["redirectUris"].([]any)[0] != "https://example.test/new-callback" {
 		t.Fatal("callback update did not preserve owner-only admission")
 	}

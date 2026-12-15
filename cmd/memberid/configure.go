@@ -20,7 +20,7 @@ func (values *repeatedFlag) Set(value string) error { *values = append(*values, 
 
 func configure(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) < 2 {
-		return errors.New("usage: memberid config <init|check|export-jwks> | client <add|rotate-secret|set-audience|set-backchannel-logout>")
+		return errors.New("usage: memberid config <init|check|export-jwks> | client <add|show|rotate-secret|set-audience|set-backchannel-logout|set-grant-limits>")
 	}
 	flags := flag.NewFlagSet(args[0]+" "+args[1], flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -77,7 +77,7 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		}
 		return json.NewEncoder(stdout).Encode(map[string]any{"valid": true, "issuer": loaded.Issuer, "keyId": loaded.KeyID, "phoneEnabled": phone != nil})
 	case "client":
-		if args[1] != "add" && args[1] != "rotate-secret" && args[1] != "set-audience" && args[1] != "set-backchannel-logout" {
+		if args[1] != "add" && args[1] != "show" && args[1] != "rotate-secret" && args[1] != "set-audience" && args[1] != "set-backchannel-logout" && args[1] != "set-grant-limits" {
 			return errors.New("unknown client operation")
 		}
 		var client identity.OIDCClient
@@ -87,8 +87,16 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		if args[1] == "add" || args[1] == "set-audience" {
 			flags.StringVar(&audience, "audience", "", "ordinary Member application audience: ownerOnly or enrollable")
 		}
-		if args[1] == "set-audience" || args[1] == "set-backchannel-logout" {
+		if args[1] == "set-audience" || args[1] == "set-backchannel-logout" || args[1] == "set-grant-limits" {
 			flags.Int64Var(&expectedRevision, "expected-revision", 0, "current registration revision")
+		}
+		if args[1] == "add" || args[1] == "set-grant-limits" {
+			initial := 0
+			if args[1] == "set-grant-limits" {
+				initial = -1 // Require explicit replacement of both limits, including a reset.
+			}
+			flags.IntVar(&client.GrantIdleMinutes, "grant-idle-minutes", initial, "grant inactivity in minutes (6-10080, 0 for issuer default)")
+			flags.IntVar(&client.GrantMaxAgeMinutes, "grant-max-age-minutes", initial, "grant age from authentication in minutes (6-525600, 0 for issuer default)")
 		}
 		if args[1] != "add" {
 			flags.StringVar(&client.ID, "id", "", "assigned client identifier")
@@ -125,7 +133,7 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 			return err
 		}
 		if *directory == "" || (args[1] != "add" && client.ID == "") || flags.NArg() != 0 {
-			return errors.New("provide --directory and, for rotate-secret, --id; positional arguments are not accepted")
+			return errors.New("provide --directory and, except for add, --id; positional arguments are not accepted")
 		}
 		secret := config.RandomSecret()
 		client.SecretSHA256 = config.SecretHash(secret)
@@ -148,6 +156,23 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		}
 		defer store.Close()
 		principal := identity.OperatorPrincipal()
+		if args[1] == "show" {
+			reg, err := store.OIDCClient(ctx, client.ID)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(stdout).Encode(reg.Application())
+		}
+		if args[1] == "set-grant-limits" {
+			if expectedRevision < 1 || client.GrantIdleMinutes < 0 || client.GrantMaxAgeMinutes < 0 {
+				return errors.New("provide --expected-revision, --grant-idle-minutes and --grant-max-age-minutes")
+			}
+			app, err := store.SetOIDCGrantLimits(ctx, principal, client.ID, expectedRevision, client.OIDCGrantLimits)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(stdout).Encode(app)
+		}
 		if args[1] == "set-backchannel-logout" {
 			if disableLogout == (client.BackchannelLogoutURI != "") || expectedRevision < 1 {
 				return errors.New("provide --expected-revision and either --backchannel-logout-uri or --disable")

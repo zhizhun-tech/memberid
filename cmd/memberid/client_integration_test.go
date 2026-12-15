@@ -74,6 +74,27 @@ func TestConfigurationCommands(t *testing.T) {
 	if err != nil || loaded.Client.BackchannelLogoutURI != "" || loaded.Client.BackchannelLogoutSessionRequired || !loaded.Client.Refresh {
 		t.Fatal("removing back-channel logout changed other settings or failed")
 	}
+	execute("client", "add", "--directory", directory, "--system", "--name", "Console", "--redirect", "https://console.example.invalid/callback",
+		"--grant-idle-minutes", "240", "--grant-max-age-minutes", "1440")
+	var console map[string]string
+	if err := json.Unmarshal(stdout.Bytes(), &console); err != nil {
+		t.Fatal(err)
+	}
+	execute("client", "show", "--directory", directory, "--id", console["client_id"])
+	var system identity.OIDCApplication
+	if json.Unmarshal(stdout.Bytes(), &system) != nil || !system.System || system.GrantIdleMinutes != 240 || system.GrantMaxAgeMinutes != 1440 ||
+		strings.Contains(stdout.String(), config.SecretHash(console["client_secret"])) || strings.Contains(stdout.String(), console["client_secret"]) {
+		t.Fatal("invalid console client projection")
+	}
+	set := []string{"client", "set-grant-limits", "--directory", directory, "--id", console["client_id"], "--expected-revision", "1", "--grant-idle-minutes", "0"}
+	if err := run(t.Context(), set, &stdout, &stderr); err == nil {
+		t.Fatal("omitted maximum age silently reset the registration")
+	}
+	execute(append(set, "--grant-max-age-minutes", "0")...)
+	loaded, err = store.OIDCClient(t.Context(), console["client_id"])
+	if err != nil || loaded.Revision != 2 || !loaded.System || loaded.Client.OIDCGrantLimits != (identity.OIDCGrantLimits{}) {
+		t.Fatal("operator could not reset the protected client's limits", err)
+	}
 	execute("config", "check", "--directory", directory)
 	if strings.Contains(stdout.String(), next["client_secret"]) {
 		t.Fatal("validation leaked client credential")

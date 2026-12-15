@@ -123,6 +123,16 @@ The [MemberID account linking page](account-linking.md) uses `--account-return` 
 
 The installation operator can set `--owner-organization ORGANIZATION_ID` on `client add`. It defaults to the generated system organization ID and is fixed at registration. Protected system clients require that owner. The owning organization manages its ordinary Member registrations and chooses their audience.
 
+To shorten an interactive client's [grant limits](oidc.md#per-client-grant-limits), add `--grant-idle-minutes 240 --grant-max-age-minutes 1440` to `client add`. For an existing registration, including a protected console client, read the current revision and replace both settings explicitly. Use zero for either issuer default. A change revokes all current user grants for this client, including offline grants. Check the effect on sign-in before applying it.
+
+```sh
+memberid client show --directory DIR --id "$CLIENT_ID"
+memberid client set-grant-limits --directory DIR --id "$CLIENT_ID" \
+  --expected-revision REVISION --grant-idle-minutes 240 --grant-max-age-minutes 1440
+```
+
+Both operations return the administrator view without credential material. An outdated revision fails without changing the registration. The optional settings use the existing registration JSON and grant deadline columns. There is no additional migration or data conversion. Existing clients retain their prior defaults. Upgrade all serving and registration-writing processes before configuring limits, since older executables do not enforce or preserve these fields. Follow the [same-version recovery procedure](database-upgrades.md#recover-an-unusable-deployment) with the matching configuration and keys.
+
 For a temporary organization-specific suspension, select the application under **本组织使用** and save **阻止使用**. The app stays enrolled and MemberID revokes only that organization's grants for it. The `client set-audience` CLI command changes which organizations can enroll the registration. To automate a local suspension or change the default for enrolled external apps, use the [private sign-in policy endpoints](management-api.md#ordinary-member-oidc-applications).
 
 Clients default to independent Member subjects. Ordinary Member registrations default to `--audience ownerOnly`. Use `--audience enrollable` to allow explicit external enrollment. To change this later, run `memberid client set-audience --directory DIR --id CLIENT_ID --expected-revision REVISION --audience ownerOnly`. Read the current revision from the application details or the private audience endpoint. Returning to owner-only removes external enrollments and revokes their grants. An explicit `--subject factor` policy represents a verified authentication factor without asserting organization membership; it requires both `--evidence-scope` and `--evidence-audience` and cannot select an organization. Ordinary Member clients cannot accidentally become factor clients.

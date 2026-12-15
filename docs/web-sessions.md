@@ -12,7 +12,7 @@ without a separate proxy service or access to MemberID storage.
 | --- | --- | --- |
 | Browser SSO | The issuer recognizes a browser sign-in and checks whether it can authenticate a Member for this client. | Seven-day browser lifetime. The console requests `max_age=14400`, so reuse at sign-in requires an eligible authentication at most four hours old. |
 | Local session | The RP maps an opaque cookie to the signed-in Member and the RP's own session state. | The console allows four hours idle, capped at 24 hours from the original authentication. Today resolving the session renews idle time, even on a background session check. |
-| Client grant | The issuer records delegated access for a client, subject and approved scopes and resources. | Seven days from creation or last successful refresh, capped at 365 days from authentication. Page views and introspection cannot extend it. |
+| Client grant | The issuer records delegated access for a client, subject and approved scopes and resources. | By default, seven days from creation or last successful refresh, capped at 365 days from authentication. [Per-client limits](oidc.md#per-client-grant-limits) can shorten either window. Page views and introspection cannot extend it. |
 | Resource access token | The intended API accepts a Bearer credential for a particular resource and permissions. | At most ten minutes. Issuance, use and rotation give no evidence of user presence. |
 
 These are separate clocks. The four-hour sign-in check does not interrupt an
