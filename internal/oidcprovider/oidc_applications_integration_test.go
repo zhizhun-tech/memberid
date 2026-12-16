@@ -393,6 +393,7 @@ func TestOIDCApplicationPolicyManagement(t *testing.T) {
 	const audience = "https://api.example.test"
 	payload := fmt.Sprintf(`{"displayName":"Policy application","redirectUris":[%q],"accountReturnUris":["https://app.example.invalid/account"],"preauthorized":true,"refresh":true,"evidenceScope":%q,"evidenceAudience":%q}`, callback, scope, audience)
 	scoped := "/api/organizations/" + f.member.OrganizationID + "/oidc-applications"
+	consoleJSON(t, f, server, "POST", scoped, csrf, strings.Replace(payload, scope, "groups", 1), 400)
 	scopedApp := consoleJSON(t, f, server, "POST", scoped, csrf, payload, 200)["application"].(map[string]any)
 	if scopedApp["evidenceScope"] != scope || scopedApp["evidenceAudience"] != audience || scopedApp["ownerOrganizationId"] != f.member.OrganizationID {
 		t.Fatal("platform policy missing on a scoped registration")
@@ -459,6 +460,8 @@ func TestOIDCApplicationPolicyManagement(t *testing.T) {
 	update["accountReturnUris"] = []string{}
 	update["evidenceScope"] = scope
 	send(400) // Both policy fields must be supplied on edit.
+	update["evidenceScope"], update["evidenceAudience"] = "groups", audience
+	send(400)
 	update["evidenceScope"], update["evidenceAudience"] = "profile", audience
 	send(400)
 	update["evidenceScope"] = scope

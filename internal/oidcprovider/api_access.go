@@ -98,7 +98,7 @@ func (s *storage) bindAPI(ctx context.Context, c client, scopes, targets []strin
 
 func userInfoScope(scope string) bool {
 	switch scope {
-	case "openid", "profile", "email", "phone":
+	case "openid", "profile", "email", "phone", "groups":
 		return true
 	}
 	return false

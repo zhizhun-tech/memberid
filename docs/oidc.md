@@ -93,6 +93,24 @@ A separately registered `subjectKind=factor` client may receive a verified phone
 
 During online verification, the token record must be unambiguous. Its client, Member, organization, authentication factor and session must agree with the grant and the verified sign-in. A Member grant identifies the same Member across allowed authentication methods. A factor grant has no Member or organization. An application using client credentials has its own [management identity](management-api.md) in each organization.
 
+## Group memberships through UserInfo
+
+Every ordinary interactive Member client can request `scope=openid groups`. Existing registrations need no new option. Discovery lists `groups` as both a scope and a claim. Normal consent applies, including `prompt=consent` for preauthorized applications. The consent screen describes group membership without naming groups. The using organization controls its [visibility list](management-api.md#oidc-group-visibility) independently of sign-in admission and directory permissions.
+
+Use the access token at the discovered UserInfo endpoint. An authorized response can contain the following fields.
+
+```json
+{"sub":"2d741074-198d-4625-92db-57ab58927651","groups":["08ebc57a-1588-4bea-9783-54ffad5d0ecf"]}
+```
+
+- An omitted `groups` claim means no group disclosure. This includes missing scope, an access token narrowed on refresh and factor-only subjects.
+- An empty array means the lookup succeeded and the Member has no visible memberships. A nonempty array contains every matching permanent group UUID. Treat it as a set. Names, rosters and MemberID management roles are private.
+- A lookup failure returns HTTP 503. Retry later and withhold access that requires a verified membership. Invalid or revoked access tokens return HTTP 401.
+
+MemberID reads the current intersection on every request. Membership changes and visibility changes in either direction apply to an existing valid grant on its next lookup, without renewed consent. A visibility change cannot grant a missing scope. Group renames preserve IDs. Deleting and recreating a group produces a new ID. Applications decide their own permissions, session limits and cache lifetimes.
+
+The membership array is absent from ID Tokens and access tokens. The access token's scope string can contain `groups`. With explicit resources, include the exact UserInfo endpoint in the authorization and select it for the UserInfo token. A separate token for a registered API cannot read UserInfo. Request custom authentication evidence separately. Old evidence authorizations require a [new authorization after upgrade](database-upgrades.md#reserved-groups-scope).
+
 ## Member organization in ID and access tokens
 
 Request `openid` to sign in a Member. The signed ID token and access token each carry `org_id`, the immutable organization ID of the Member identified by `sub`. Both values come from the grant, including when a shared application belongs to another organization. Two Members of one organization share its `org_id` and have distinct subjects. A person using separate Members of different organizations receives distinct subjects and organization IDs. A valid refresh retains the same organization even after optional scopes are dropped or the organization is renamed. Factor-only tokens omit `org_id`. UserInfo continues to return the requested profile claims.
@@ -163,7 +181,7 @@ MemberID checks the approved revisions at interaction, code redemption, renewal 
 
 ## Combine UserInfo and registered APIs
 
-Use the exact `userinfo_endpoint` from discovery as a [resource indicator](https://www.rfc-editor.org/rfc/rfc8707.html#section-2.1) to select UserInfo. With explicit resources, `openid` still requests an ID Token. It does not implicitly add a UserInfo audience. Include the UserInfo resource to request `profile`, `phone` or `email` under the [identity release rules](#login-and-independent-subjects). The normal identity consent policy also applies. The following decoded fields request UserInfo and two APIs in one authorization.
+Use the exact `userinfo_endpoint` from discovery as a [resource indicator](https://www.rfc-editor.org/rfc/rfc8707.html#section-2.1) to select UserInfo. With explicit resources, `openid` still requests an ID Token. It does not implicitly add a UserInfo audience. Include the UserInfo resource to request `profile`, `phone`, `email` or [`groups`](#group-memberships-through-userinfo) under the [identity release rules](#login-and-independent-subjects). The normal identity consent policy also applies. The following decoded fields request UserInfo and two APIs in one authorization.
 
 ```text
 scope=openid profile offline_access {reportsId}/read {reportsId}/publish {archiveId}/read

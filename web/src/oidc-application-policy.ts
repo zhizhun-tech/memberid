@@ -67,6 +67,7 @@ export function evidencePolicyError(
       "address",
       "offline_access",
       "organization.read",
+      "groups",
       "memberid.organization",
     ].includes(scope)
   )

@@ -174,6 +174,8 @@ Withdrawing a consumer (`{"enabled":false}`) prevents further authorization and 
 
 Member applications receive the signing-in Member’s organization ID as `org_id` in both the ID token and the access token. See [Member organization in ID and access tokens](oidc.md#member-organization-in-id-and-access-tokens).
 
+In **本组织使用** → **查看** → **应用可见成员组**, search by name or ID, select up to 500 groups and choose **保存可见范围**. An empty list discloses no groups. Existing `groups` grants see the change on the next UserInfo request. Use **登录成员范围** separately to control admission. Deletion previews distinguish both uses. The `groups` scope is reserved for [UserInfo](oidc.md#group-memberships-through-userinfo).
+
 To release identity evidence, enter a custom scope such as `member:evidence` and an exact resource audience such as `https://api.example.test`. When the client requests that scope, the access token for that audience carries the organization, Member and binding IDs along with authentication factor ID, type, method and times. An ordinary login without the evidence scope uses the UserInfo audience. The recipient must validate the token and decide its own resource permissions. See [access-token claims](oidc.md#token-validation-and-eligibility).
 
 Send `evidenceScope` and `evidenceAudience` together when editing the policy. Omitting both preserves the existing pair. Two empty strings remove it. Omitted account-return and consent fields also retain their values. Changing or removing an existing pair revokes grants containing its old scope. An already issued JWT may still be accepted offline until expiry. Updates require the current revision, and the management history records policy changes.

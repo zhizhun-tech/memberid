@@ -59,6 +59,17 @@ test("OIDC and SAML admission history distinguishes direct and group paths", () 
   }
 })
 
+test("visibility changes are distinct from admission", () => {
+  const view = describeEvent({
+    ...event,
+    action: "oidc.application.groupVisibility.update",
+    previous: { groupIds: ["old"] },
+    changes: { groupIds: ["current"] },
+  })
+  assert.equal(view.action, "修改应用可见成员组")
+  assert.deepEqual(view.changes, ["移除成员组 old", "添加成员组 current"])
+})
+
 test("group history distinguishes namesakes and retains links after deletion", () => {
   const group = {
     ...event,

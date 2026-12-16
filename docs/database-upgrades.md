@@ -119,6 +119,19 @@ The pending step also adds the OIDC admission counter, SAML enrollment ordering,
 
 The [group upgrade and recovery test](../internal/identity/groups_integration_test.go) upgrades a populated schema 53 installation, adds a pre-existing Member to a new group, restores a schema 54 backup to a separate database, applies the recovery session cleanup and verifies the same group and Member IDs. Use the normal matching-version recovery procedure for an installation.
 
+### Reserved groups scope
+
+Schema 54 starts every OIDC group visibility list empty. The exact scope `groups` is reserved for UserInfo. The database check and upgrade inspect all stored client registrations, including disabled clients. The upgrade repeats the check under table locks before applying any migration. For schemas 26–28 the installation registry is checked during backup preparation. An installation without a conflict needs no extra step.
+
+If a conflict is reported, keep the existing version and use the listed client IDs to plan the rename.
+
+1. Take a consistent recovery backup. Choose a distinct custom scope such as `member:evidence`. Update affected clients and evidence consumers to request and validate that scope for the existing audience.
+2. On the existing release edit the Member application's evidence policy in the [console](console.md#oidc-applications). Supply both the new `evidenceScope` and the unchanged `evidenceAudience`. For a file-based registry update the source installation before taking a new upgrade backup.
+3. If the old release has no editor for the registration, such as a factor-only client on schema 53, schedule offline maintenance. With the service stopped, use a reviewed transaction on the backed-up schema 53 installation. Restrict it to the reported client ID and the exact old scope. Update `oidc_clients.registration` with `jsonb_set(registration,'{evidenceScope}','"member:evidence"')`, increment `revision` and revoke that client's remaining grants by setting `oidc_grants.revoked_at`. Verify the changed row and its audience before committing. Preserve the client ID and secret.
+4. Verify the evidence flow on the existing release. Run the database check again and retry the upgrade with a new backup destination. If recovery is needed, [restore the matching installation and database](#recover-an-unusable-deployment).
+
+No automatic rename is performed. A new authorization is required for UserInfo group access. Older pending requests, codes, tokens and refresh grants containing the same scope name cannot authorize membership disclosure.
+
 ### Member sign-ins in the pending step
 
 The pending schema 54 step orders new sign-ins and manual block transitions with one database sequence. Existing sign-ins and Members start at order zero. A manual block or unblock advances only the affected Member's minimum acceptable sign-in order. Existing sign-ins for other Members remain usable, including those sharing a verification. Preserve the sequence with the database during backup and recovery.

@@ -14,6 +14,7 @@ test("Member evidence requires a custom scope and exact resource audience togeth
   assert.equal(evidencePolicyError("member.evidence", resource, false), "")
   for (const [name, audience] of [
     [scope, ""],
+    ["groups", resource],
     ["", resource],
     ["profile", resource],
     ["organization.read", resource],

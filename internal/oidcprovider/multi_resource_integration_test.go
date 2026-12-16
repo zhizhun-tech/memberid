@@ -23,7 +23,7 @@ func TestMultiResourceAuthorization(t *testing.T) {
 	const approval = `[{"authority":"resource","scopes":["read","write"]},{"authority":"client","scopes":["read","write"]},{"authority":"consumer","scopes":["read","write"]}]`
 	f.decide(org, first.ID, approval, 200)
 	f.decide(org, second.ID, approval, 200)
-	scopes := "profile phone " + read + " " + write + " " + archive
+	scopes := "profile phone groups " + read + " " + write + " " + archive
 	for _, tc := range []struct {
 		scope   string
 		targets []string
@@ -77,7 +77,7 @@ func TestMultiResourceAuthorization(t *testing.T) {
 			}
 			checkError(post(form), "invalid_scope")
 			form.Del("scope")
-			expected := map[string]string{a: read + " " + write, b: archive, userinfo: "openid profile phone"}[target]
+			expected := map[string]string{a: read + " " + write, b: archive, userinfo: "openid profile phone groups"}[target]
 			if target == a && session == "" {
 				expected = read
 				form.Set("scope", expected)
@@ -94,13 +94,13 @@ func TestMultiResourceAuthorization(t *testing.T) {
 			if !slices.Equal(claims["aud"].([]any), []any{target}) || claims["org_id"] != org || claims["sub"] != f.member.ID || claims["scope"] != expected || tokens["scope"] != expected {
 				t.Fatalf("unexpected subject, recipient or scope for %s (%v, %v)", target, claims["scope"], tokens["scope"])
 			}
-			for _, key := range []string{"name", "preferred_username", "phone_number", "authentication", "bindingId", "memberId", "amr", "auth_time"} {
+			for _, key := range []string{"groups", "name", "preferred_username", "phone_number", "authentication", "bindingId", "memberId", "amr", "auth_time"} {
 				if _, ok := claims[key]; ok {
 					t.Fatalf("unexpected access claim %s", key)
 				}
 			}
 			id := f.signedClaims(tokens["id_token"].(string))
-			if id["org_id"] != org || id["sub"] != f.member.ID || id["sid"] == nil || id["azp"] != exampleClientID {
+			if id["groups"] != nil || id["org_id"] != org || id["sub"] != f.member.ID || id["sid"] == nil || id["azp"] != exampleClientID {
 				t.Fatal("lost ID token identity")
 			}
 			info := f.userinfo(raw)
@@ -110,7 +110,7 @@ func TestMultiResourceAuthorization(t *testing.T) {
 				infoToken = raw
 				f.status(info, 200)
 				profile := jsonObject(t, info)
-				if profile["sub"] != f.member.ID || (profile["name"] != nil) != (expected != "openid") || (profile["phone_number"] != nil) != (expected != "openid") {
+				if (profile["groups"] != nil) != (expected != "openid") || profile["sub"] != f.member.ID || (profile["name"] != nil) != (expected != "openid") || (profile["phone_number"] != nil) != (expected != "openid") {
 					t.Fatal("incorrect UserInfo disclosure")
 				}
 			}

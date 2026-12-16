@@ -53,6 +53,20 @@ func RegisterOIDCSignInPolicies(routes *http.ServeMux, prefix string, service *i
 			result(w, value, err)
 		})
 	}
+	visibility := prefix + "/organizations/{organizationId}/oidc-applications/{clientId}/group-visibility"
+	handleVisibility := func(w http.ResponseWriter, r *http.Request) {
+		var input *identity.GroupVisibilityChange
+		if r.Method == http.MethodPut {
+			input = new(identity.GroupVisibilityChange)
+			if !DecodeRequest(w, r, input) {
+				return
+			}
+		}
+		value, err := service.OIDCGroupVisibility(r.Context(), principal(r), r.PathValue("organizationId"), r.PathValue("clientId"), input)
+		result(w, value, err)
+	}
+	routes.HandleFunc("GET "+visibility, handleVisibility)
+	routes.HandleFunc("PUT "+visibility, handleVisibility)
 	defaultPath := prefix + "/organizations/{organizationId}/oidc-sign-in-policy"
 	appPath := prefix + "/organizations/{organizationId}/oidc-applications/{clientId}/sign-in-policy"
 	routes.HandleFunc("GET "+defaultPath, func(w http.ResponseWriter, r *http.Request) {

@@ -26,25 +26,37 @@ type GroupMember struct {
 	DisplayName string `json:"displayName"`
 }
 
+type GroupApplication struct {
+	AdmissionEntry
+	Admission  bool `json:"admission"`
+	Visibility bool `json:"visibility"`
+}
+
 type GroupDetail struct {
 	MemberGroup
-	Members           Page[GroupMember] `json:"members"`
-	Applications      []AdmissionEntry  `json:"applications"`
-	ApplicationImpact string            `json:"applicationImpact,omitempty"`
+	Members           Page[GroupMember]  `json:"members"`
+	Applications      []GroupApplication `json:"applications"`
+	ApplicationImpact string             `json:"applicationImpact,omitempty"`
 }
 
 // Use one bounded confirmation value even for groups referenced by many
 // applications. The list is ordered by permanent ID, including for namesakes.
-func groupApplications(ctx context.Context, tx pgx.Tx, org OrganizationID, group GroupID, lock bool) ([]AdmissionEntry, string, error) {
-	sql := `SELECT c.client_id,c.display_name,c.protocol FROM admission_groups a JOIN admission_uses c USING(organization_id,client_id)
- WHERE a.organization_id=$1 AND a.group_id=$2 ORDER BY c.client_id`
+func groupApplications(ctx context.Context, tx pgx.Tx, org OrganizationID, group GroupID, lock bool) ([]GroupApplication, string, error) {
+	sql := `SELECT refs.client_id,coalesce(c.display_name,nullif(s.data->>'displayName',''),refs.client_id::text),
+ CASE WHEN s.id IS NOT NULL THEN 'saml' ELSE 'oidc' END,refs.admission,refs.visibility
+ FROM (SELECT client_id,a.group_id IS NOT NULL AS admission,v.group_id IS NOT NULL AS visibility
+ FROM admission_groups a FULL JOIN oidc_visible_groups v USING(organization_id,client_id,group_id)
+ WHERE organization_id=$1 AND group_id=$2) refs
+ LEFT JOIN oidc_clients c ON refs.client_id=c.client_id
+ LEFT JOIN saml_service_providers s ON refs.client_id=s.id
+ ORDER BY refs.client_id`
 	rows, err := tx.Query(ctx, sql, org, group)
 	if err != nil {
 		return nil, "", err
 	}
-	apps, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (AdmissionEntry, error) {
-		var app AdmissionEntry
-		err := row.Scan(ScanKey[OIDCApplication](&app.ID), &app.DisplayName, &app.Protocol)
+	apps, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (GroupApplication, error) {
+		var app GroupApplication
+		err := row.Scan(ScanKey[OIDCApplication](&app.ID), &app.DisplayName, &app.Protocol, &app.Admission, &app.Visibility)
 		return app, err
 	})
 	if err != nil || len(apps) == 0 {
@@ -52,6 +64,9 @@ func groupApplications(ctx context.Context, tx pgx.Tx, org OrganizationID, group
 	}
 	if lock {
 		for _, app := range apps {
+			if !app.Admission {
+				continue
+			}
 			if err := lockAdmissionApplication(ctx, tx, ParseKey[OIDCApplication](app.ID), app.Protocol); err != nil {
 				return nil, "", err
 			}
@@ -294,6 +309,9 @@ func (s *ManagementService) SetGroupMember(ctx context.Context, p Principal, org
 				return err
 			}
 			for _, app := range apps {
+				if !app.Admission {
+					continue
+				}
 				if err := revokeLostAdmissions(ctx, tx, organization, ParseKey[OIDCApplication](app.ID), false, []string{memberID}, nil); err != nil {
 					return err
 				}
@@ -328,8 +346,22 @@ func (s *ManagementService) DeleteGroup(ctx context.Context, p Principal, org, i
 		if _, err := tx.Exec(ctx, `DELETE FROM admission_groups WHERE organization_id=$1 AND group_id=$2`, organization, group); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, "DELETE FROM oidc_visible_groups WHERE organization_id=$1 AND group_id=$2", organization, group); err != nil {
+			return err
+		}
 		for _, app := range apps {
 			client := ParseKey[OIDCApplication](app.ID)
+			if app.Visibility {
+				if _, err := tx.Exec(ctx, "UPDATE oidc_group_visibility SET revision=revision+1 WHERE organization_id=$1 AND client_id=$2", organization, client); err != nil {
+					return err
+				}
+				if err := managementEvent(ctx, tx, p, org, "", "oidc.application.groupVisibility.groupRemoved", map[string]any{"clientId": app.ID, "displayName": app.DisplayName, "groupId": id}, nil); err != nil {
+					return err
+				}
+			}
+			if !app.Admission {
+				continue
+			}
 			if _, err := tx.Exec(ctx, "UPDATE member_admissions SET revision=revision+1 WHERE organization_id=$1 AND client_id=$2", organization, client); err != nil {
 				return err
 			}

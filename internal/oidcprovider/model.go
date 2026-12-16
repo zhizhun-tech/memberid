@@ -112,6 +112,9 @@ func (c client) IsScopeAllowed(scope string) bool {
 	if scope == identity.ManagementScope && c.registration.ManagementAccess {
 		return true
 	}
+	if scope == "groups" {
+		return c.localPolicy && len(c.registration.RedirectURIs) > 0
+	}
 	if scope == organizationReadScope {
 		return c.registration.SubjectKind == "member"
 	}
@@ -124,6 +127,9 @@ func (c client) accessAudiences(issuer string, scopes []string) ([]string, error
 	}
 	userinfo := issuer + identity.UserInfoPath
 	withEvidence := c.registration.EvidenceScope != "" && slices.Contains(scopes, c.registration.EvidenceScope)
+	if withEvidence && slices.Contains(scopes, "groups") {
+		return nil, oidc.ErrInvalidScope().WithDescription("Request groups for UserInfo separately from authentication evidence")
+	}
 	if slices.Contains(scopes, organizationReadScope) {
 		if withEvidence {
 			return nil, oidc.ErrInvalidScope().WithDescription("Specify both resources to authorize organization.read and authentication evidence together")
@@ -170,6 +176,10 @@ type grant struct {
 	SessionRefresh bool        `json:"sessionRefresh,omitempty"`
 	Scopes         grantScopes `json:"scopes"`
 	Audience       []string    `json:"audience"`
+
+	// Earlier versions allowed "groups" as a custom evidence scope. Only
+	// a new UserInfo authorization can give the scope its directory meaning.
+	UserInfoGroups bool `json:"userInfoGroups,omitempty"`
 
 	// Preserve the client revision captured at the start of authorization.
 	AdmissionRevision int64 `json:"admissionRevision,omitempty"`
@@ -366,6 +376,9 @@ func (c client) permitsRedirect(raw string) bool {
 }
 
 func (request *authorizationRequest) permitsClient(registered client) bool {
+	if !request.UserInfoGroups && slices.Contains(request.Scopes, "groups") {
+		return false
+	}
 	revision := request.ClientRevision
 	if revision == 0 {
 		revision = 1 // Pre-upgrade pending requests were created from the imported policy.

@@ -80,7 +80,7 @@ func New(configuration *config.Loaded, store *identity.Store, phone *identity.Ph
 	if configuration.IssuerValidation.AllowLoopbackHTTP {
 		options = append(options, op.WithAllowInsecure())
 	}
-	provider, err := op.NewProvider(&op.Config{CryptoKey: key, CodeMethodS256: true, BackChannelLogoutSupported: true, BackChannelLogoutSessionSupported: true, GrantTypeRefreshToken: true, SupportedScopes: []string{"openid", "profile", "email", "phone", "offline_access"}, SupportedClaims: []string{"iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "amr", "at_hash", "c_hash", "client_id", "azp", "sid", "name", "preferred_username", "phone_number", "phone_number_verified", "org_id"}, DefaultLogoutRedirectURI: configuration.Issuer + "/signed-out"}, service.storage, op.StaticIssuer(configuration.Issuer), options...)
+	provider, err := op.NewProvider(&op.Config{CryptoKey: key, CodeMethodS256: true, BackChannelLogoutSupported: true, BackChannelLogoutSessionSupported: true, GrantTypeRefreshToken: true, SupportedScopes: []string{"openid", "profile", "email", "phone", "groups", "offline_access"}, SupportedClaims: []string{"iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "amr", "at_hash", "c_hash", "client_id", "azp", "sid", "name", "preferred_username", "phone_number", "phone_number_verified", "org_id", "groups"}, DefaultLogoutRedirectURI: configuration.Issuer + "/signed-out"}, service.storage, op.StaticIssuer(configuration.Issuer), options...)
 	if err != nil {
 		return nil, err
 	}
@@ -108,11 +108,20 @@ func (service *Service) cookieValue(r *http.Request, kind string) string {
 // launchOrganizationKey carries the optional OIDC extension into validated request creation.
 type launchOrganizationKey struct{}
 
-type userinfoWriter struct{ http.ResponseWriter }
+// The protocol library maps all storage errors to 403. Preserve a
+// temporary lookup failure separately from an invalid bearer token.
+type userinfoStatusKey struct{}
+type userinfoWriter struct {
+	http.ResponseWriter
+	unavailable bool
+}
 
-func (w userinfoWriter) WriteHeader(status int) {
+func (w *userinfoWriter) WriteHeader(status int) {
 	if status == http.StatusForbidden {
 		status = http.StatusUnauthorized
+		if w.unavailable {
+			status = http.StatusServiceUnavailable
+		}
 	}
 	if status == http.StatusUnauthorized {
 		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
@@ -326,7 +335,7 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "OIDC client registry unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		metadata.ScopesSupported = append([]string{"openid", "profile", "email", "phone", organizationReadScope}, capabilities.EvidenceScopes...)
+		metadata.ScopesSupported = append([]string{"openid", "profile", "email", "phone", "groups", organizationReadScope}, capabilities.EvidenceScopes...)
 		if capabilities.ClientCredentials {
 			metadata.GrantTypesSupported = append(metadata.GrantTypesSupported, oidc.GrantTypeClientCredentials)
 		}
@@ -410,7 +419,9 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/oauth/userinfo" {
-		w = userinfoWriter{w}
+		writer := &userinfoWriter{ResponseWriter: w}
+		r = r.WithContext(context.WithValue(r.Context(), userinfoStatusKey{}, writer))
+		w = writer
 	}
 	service.protocol.ServeHTTP(w, r)
 }
