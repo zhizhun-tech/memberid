@@ -30,8 +30,8 @@ func (a *accessFixture) approvedReadAPI() identity.APIResource {
 func (a *accessFixture) verifierFor(api identity.APIResource, consumer string) string {
 	a.t.Helper()
 	result := a.manage("POST", "/api/organizations/"+api.OwnerOrganizationID+"/api-resources/"+api.ID+"/verifiers",
-		fmt.Sprintf(`{"operation":"issue","organizationId":%q,"expectedResourceRevision":%d,"expectedRevision":0}`, consumer, api.Revision), 200)
-	return basicCredential(result["verifierId"].(string), result["secret"].(string))
+		fmt.Sprintf(`{"operation":"issue","displayName":"Reader","organizationIds":[%q],"expectedResourceRevision":%d,"expectedRevision":0}`, consumer, api.Revision), 200)
+	return basicCredential(result["credentialId"].(string), result["secret"].(string))
 }
 
 func (a *accessFixture) introspect(key, token string, status int, withTime bool) map[string]any {
@@ -295,6 +295,67 @@ func TestAPIRecentAuthentication(t *testing.T) {
 	start("0")
 }
 
+func TestAPIVerifierScopes(t *testing.T) {
+	a := newAccessFixture(t)
+	api := a.approvedReadAPI()
+	org, other := a.member.OrganizationID, a.otherMember.OrganizationID
+	path := "/api/organizations/" + org + "/api-resources/" + api.ID + "/verifiers"
+	issue := func(scope string, status int) map[string]any {
+		return a.manage("POST", path, `{"operation":"issue","displayName":"Reports","expectedResourceRevision":1,`+scope+"}", status)
+	}
+	for _, scope := range []string{`"organizationIds":[]`, `"organizationIds":["bad"]`, fmt.Sprintf(`"organizationIds":[%q,%q]`, org, org), fmt.Sprintf(`"allOrganizations":true,"organizationIds":[%q]`, org)} {
+		issue(scope, 400)
+	}
+	key := func(v map[string]any) string {
+		return basicCredential(v["credentialId"].(string), v["secret"].(string))
+	}
+	broad := issue(`"allOrganizations":true`, 200)
+	regional := issue(fmt.Sprintf(`"organizationIds":[%q,%q]`, org, other), 200)
+	dedicated := a.verifierFor(api, org)
+	independent := a.verifierFor(api, org)
+	a.decide(other, api.ID, `[{"authority":"consumer","scopes":["read"]}]`, 200)
+	token := func(m identity.Member) string {
+		code, proof := a.apiCode(m, api.ScopeToken("read"), api.ResourceURI)
+		res := a.exchange(exampleClientID, code, proof)
+		a.status(res, 200)
+		return jsonObject(t, res)["access_token"].(string)
+	}
+	first, second := token(a.member), token(a.otherMember)
+	check := func(k, raw, expected string) {
+		t.Helper()
+		got := a.introspect(k, raw, 200, true)
+		if expected == "" {
+			if got["active"] != false || len(got) != 1 {
+				t.Fatal("unexpected disclosure")
+			}
+		} else if got["active"] != true || got["org_id"] != expected || got["auth_time"] == nil {
+			t.Fatal("missing authorization")
+		}
+	}
+	for _, k := range []string{key(broad), key(regional), dedicated, independent} {
+		check(k, first, org)
+	}
+	for _, k := range []string{key(broad), key(regional)} {
+		check(k, second, other)
+	}
+	check(dedicated, second, "")
+	check(independent, second, "")
+	narrow := fmt.Sprintf(`{"operation":"update","displayName":"North","id":%q,"organizationIds":[%q],"expectedRevision":1,"expectedResourceRevision":1}`, regional["id"], other)
+	out := a.manage("POST", path, narrow, 200)
+	if out["id"] != regional["id"] || out["credentialId"] != regional["credentialId"] || out["displayName"] != "North" || out["secret"] != nil {
+		t.Fatal("scope edit changed credential or lost name")
+	}
+	a.manage("POST", path, narrow, 409)
+	check(key(regional), first, "")
+	check(key(regional), second, other)
+	a.manage("POST", path, fmt.Sprintf(`{"operation":"revoke","id":%q,"expectedRevision":2,"expectedResourceRevision":1}`, regional["id"]), 200)
+	a.introspect(key(regional), second, 401, false)
+	check(key(broad), second, other)
+	a.decide(other, api.ID, `[{"authority":"consumer","scopes":[]}]`, 200)
+	check(key(broad), second, "")
+	check(key(broad), first, org)
+}
+
 func TestAPIVerifierIntrospection(t *testing.T) {
 	a := newAccessFixture(t)
 	org, other := a.member.OrganizationID, a.otherMember.OrganizationID
@@ -304,21 +365,28 @@ func TestAPIVerifierIntrospection(t *testing.T) {
 		a.decide(org, resource.ID, `[{"authority":"resource","scopes":["read"]},{"authority":"client","scopes":["read"]},{"authority":"consumer","scopes":["read"]}]`, 200)
 		a.decide(other, resource.ID, `[{"authority":"consumer","scopes":["read"]}]`, 200)
 	}
+	ids := map[string]string{}
 	change := func(resource identity.APIResource, consumer, operation string, revision, status int) string {
 		t.Helper()
 		path := "/api/organizations/" + org + "/api-resources/" + resource.ID + "/verifiers"
-		out := a.manage("POST", path, fmt.Sprintf(`{"operation":%q,"organizationId":%q,"expectedResourceRevision":1,"expectedRevision":%d}`, operation, consumer, revision), status)
+		key := resource.ID + consumer
+		selector := fmt.Sprintf(`"displayName":"Deployment","organizationIds":[%q]`, consumer)
+		if ids[key] != "" {
+			selector = fmt.Sprintf(`"id":%q`, ids[key])
+		}
+		out := a.manage("POST", path, fmt.Sprintf(`{"operation":%q,%s,"expectedResourceRevision":1,"expectedRevision":%d}`, operation, selector, revision), status)
 		if status != 200 || operation == "revoke" {
-			if out["secret"] != nil || out["verifierId"] != nil || out["current"] == true {
+			if out["secret"] != nil || out["credentialId"] != nil || out["current"] == true {
 				t.Fatal("unexpected credential")
 			}
 			return ""
 		}
 		secret := out["secret"].(string)
-		if out["revision"] != float64(revision+1) || out["organizationId"] != consumer || out["current"] != true || secret == "" {
+		ids[key] = out["id"].(string)
+		if out["revision"] != float64(revision+1) || out["organizationIds"].([]any)[0] != consumer || out["current"] != true || secret == "" {
 			t.Fatal("incorrect verifier")
 		}
-		identifier := out["verifierId"].(string)
+		identifier := out["credentialId"].(string)
 		list := fmt.Sprint(a.manage("GET", path, "", 200))
 		if len(identifier) != 36 || identifier[14] != '4' || !strings.Contains(list, identifier) || strings.Contains(list, secret) {
 			t.Fatal("verifier list lost its public ID or disclosed a secret")
@@ -326,7 +394,7 @@ func TestAPIVerifierIntrospection(t *testing.T) {
 		return basicCredential(identifier, secret)
 	}
 	first := change(r, org, "issue", 0, 200)
-	change(r, org, "issue", 0, 409)
+	change(r, org, "issue", 2, 409)
 	second := change(b, org, "issue", 0, 200)
 	foreign := change(r, other, "issue", 0, 200)
 	tokens := func(member identity.Member, resource identity.APIResource) map[string]any {

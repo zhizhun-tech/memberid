@@ -354,11 +354,24 @@ export function describeEvent(event: ManagementEvent) {
       differences.push(String(changes.delegationId), String(changes.consumerId))
       break
     case "oauth.resource.verifier.issue":
+    case "oauth.resource.verifier.update":
     case "oauth.resource.verifier.revoke":
       label = action.endsWith(".issue")
         ? "签发令牌查询凭据"
-        : "撤销令牌查询凭据"
-      differences.push(String(changes.consumerId))
+        : action.endsWith(".update")
+          ? "修改令牌验证器"
+          : "撤销令牌验证器"
+      if (changes.verifierId) {
+        differences.push(String(changes.verifierId))
+        if (changes.allOrganizations)
+          differences.push("所有当前及未来授权的组织")
+        else if (Array.isArray(changes.organizationIds))
+          differences.push(changes.organizationIds.join("、"))
+        if (changes.previousCredentialId)
+          differences.push("原凭据 " + String(changes.previousCredentialId))
+        if (changes.credentialId)
+          differences.push("凭据 " + String(changes.credentialId))
+      } else differences.push(String(changes.consumerId))
       break
     case "oauth.resource.create":
     case "oauth.resource.update":

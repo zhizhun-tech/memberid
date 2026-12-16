@@ -2,9 +2,15 @@
 
 Schema 26 is the first supported baseline. Upgrades are explicit operator operations during a maintenance window. Ordinary startup and `database check` never initialize, migrate, reset or downgrade a database.
 
+## API verifier upgrade
+
+Schema 55 assigns each previous verifier slot a permanent ID. Its initial name is the consuming organization ID. The migration preserves the exact single selection, revision, API and organization lifecycle snapshots, credential ID and digest. Revoked slots stay revoked and stale credentials stay invalid. No installation opts into broader coverage on upgrade.
+
+Stop writers and retain the matching database, configuration, keys and executable before upgrading. Compare each migrated selection with the source, exercise existing Basic credentials, check revoked and out-of-scope access, and migrate [management clients](management-api.md#resource-verifiers). For recovery restore the pre-upgrade set into a separate installation with its matching executable. Reconcile rotations and revocations since backup before restoring service.
+
 ## Schema version policy
 
-Stable release `0.7.0` froze schema 53. MemberID supports forward upgrades from **every schema from 26 through 53**, including intermediate versions, and from every subsequent frozen schema. This includes schemas first shipped in a Beta or RC, even if the series never reaches a stable release. Preserve the schema 26 fixture, the ordered steps through 53, and their checksums. An older installation follows all outstanding steps in order up to the selected target.
+Stable release `0.8.0` froze schema 54. MemberID supports forward upgrades from **every schema from 26 through 54**, including intermediate versions, and from every subsequent frozen schema. This includes schemas first shipped in a Beta or RC, even if the series never reaches a stable release. Preserve the schema 26 fixture, the ordered steps through 53, and their checksums. An older installation follows all outstanding steps in order up to the selected target.
 
 Track three values independently. The executable's `SchemaVersion` declares its target. A numbered service release other than Alpha freezes the definition and migration history it ships. Each database records its applied version in `memberid_schema` only when initialization or upgrade commits successfully. A tag, image rollout, or failed service check cannot change that record.
 

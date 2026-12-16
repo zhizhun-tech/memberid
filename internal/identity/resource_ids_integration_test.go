@@ -269,8 +269,9 @@ func TestResourceIDUpgrade(t *testing.T) {
 	if err != nil || verifier.Kind != VerifierClient {
 		t.Fatal("lost verifier reservation", err)
 	}
-	resource, org, err := store.AuthenticateAPIVerifier(ctx, verifier, "private-fixture")
-	if err != nil || org != store.SystemOrganizationID() || resource.ResourceURI != "https://source.example.test" {
+	resource, err := store.AuthenticateAPIVerifier(ctx, verifier, "private-fixture")
+	covered, coverErr := store.VerifierCovers(ctx, verifier, store.SystemOrganizationID())
+	if err != nil || !covered || coverErr != nil || resource.ResourceURI != "https://source.example.test" {
 		t.Fatal("upgrade changed verifier authority", err)
 	}
 	if _, _, err := PlanIDReassignment(ctx, dsn, installation, "verify", plan); err == nil {
@@ -283,7 +284,7 @@ func TestResourceIDUpgrade(t *testing.T) {
 			total++
 		}
 	}
-	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM resource_ids WHERE kind <> 'apiVerifier'").Scan(&n); err != nil || n != total {
+	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM resource_ids WHERE kind NOT IN ('apiVerifier','apiVerifierPolicy')").Scan(&n); err != nil || n != total {
 		t.Fatal("unexpected reservation count", n, len(manifest.Mappings), err)
 	}
 	for _, row := range manifest.Mappings {
