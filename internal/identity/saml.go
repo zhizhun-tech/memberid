@@ -309,9 +309,12 @@ func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Pri
 		if err := sp.replaceApprovals(ctx, tx, key); err != nil {
 			return storageError(err)
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM member_admissions a WHERE client_id=$1 AND NOT EXISTS
+		// Only an existing registration can lose an enrollment.
+		if current.Revision > 0 {
+			if _, err := tx.Exec(ctx, `DELETE FROM member_admissions a WHERE client_id=$1 AND NOT EXISTS
  (SELECT FROM admission_uses u WHERE u.client_id=a.client_id AND u.organization_id=a.organization_id)`, key); err != nil {
-			return err
+				return err
+			}
 		}
 		if err := sp.replaceUsernameTemplates(ctx, tx, key); err != nil {
 			return storageError(err)
