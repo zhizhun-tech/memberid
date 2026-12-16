@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/zhizhun-tech/memberid/internal/testdb"
 )
 
 const apiTestIssuer = "https://issuer.example.test"
@@ -91,7 +92,7 @@ func TestAPIVerifierAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	hash := strings.Repeat("a", 64)
-	change := APIVerifierChange{OrganizationID: other.ID, Operation: "issue", ExpectedResourceRevision: 1}
+	change := APIVerifierChange{DisplayName: "Dedicated", OrganizationIDs: []string{other.ID}, Operation: "issue", ExpectedResourceRevision: 1}
 	for _, p := range []Principal{b, OperatorPrincipal()} {
 		if _, err := service.SetAPIVerifier(ctx, p, owner.ID, r.ID, change, hash); !errors.Is(err, ErrForbidden) {
 			t.Fatal("unauthorized issuance", err)
@@ -107,11 +108,11 @@ func TestAPIVerifierAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := s.ResolveOAuthClient(ctx, issued.VerifierID)
+	client, err := s.ResolveOAuthClient(ctx, issued.CredentialID)
 	if err != nil || client.Kind != VerifierClient {
 		t.Fatal("verifier registration", err)
 	}
-	if _, _, err = s.AuthenticateAPIVerifier(ctx, client, strings.Repeat("b", 64)); !errors.Is(err, ErrNotFound) {
+	if _, err = s.AuthenticateAPIVerifier(ctx, client, strings.Repeat("b", 64)); !errors.Is(err, ErrNotFound) {
 		t.Fatal("wrong key accepted")
 	}
 	// A generation cannot be relabeled as a different kind of client or
@@ -125,35 +126,141 @@ func TestAPIVerifierAuthority(t *testing.T) {
 	requireResourceError(t, err, "23505")
 	_, err = s.pool.Exec(ctx, "UPDATE oauth_api_verifiers SET secret_sha256='changed'")
 	requireResourceError(t, err, "23514")
-	change.ExpectedRevision = issued.Revision
+	change = APIVerifierChange{ID: issued.ID, Operation: "issue", ExpectedRevision: issued.Revision, ExpectedResourceRevision: 1}
 	rotated, err := service.SetAPIVerifier(ctx, a, owner.ID, r.ID, change, hash)
-	if err != nil || rotated.VerifierID == issued.VerifierID {
+	if err != nil || rotated.CredentialID == issued.CredentialID {
 		t.Fatal("rotation did not allocate a fresh ID", err)
 	}
-	if _, err := s.ResolveOAuthClient(ctx, issued.VerifierID); !errors.Is(err, ErrNotFound) {
+	if _, err := s.ResolveOAuthClient(ctx, issued.CredentialID); !errors.Is(err, ErrNotFound) {
 		t.Fatal("rotation retained the old registration", err)
 	}
-	if _, _, err := s.AuthenticateAPIVerifier(ctx, client, hash); !errors.Is(err, ErrNotFound) {
+	if _, err := s.AuthenticateAPIVerifier(ctx, client, hash); !errors.Is(err, ErrNotFound) {
 		t.Fatal("rotation retained a previously resolved client", err)
 	}
-	_, err = s.pool.Exec(ctx, "UPDATE oauth_api_verifiers SET verifier_id=$1", client.id)
+	_, err = s.pool.Exec(ctx, "INSERT INTO oauth_api_verifiers(policy_id,verifier_id,secret_sha256) SELECT policy_id,$1,secret_sha256 FROM oauth_api_verifiers", client.id)
 	requireResourceError(t, err, "23505")
-	client, err = s.ResolveOAuthClient(ctx, rotated.VerifierID)
+	client, err = s.ResolveOAuthClient(ctx, rotated.CredentialID)
 	if err != nil || client.Kind != VerifierClient || client.id.Bytes[6]>>4 != 4 {
 		t.Fatal("failed collision did not preserve the new registration", err)
 	}
-	if _, _, err := s.AuthenticateAPIVerifier(ctx, client, hash); err != nil {
+	if _, err := s.AuthenticateAPIVerifier(ctx, client, hash); err != nil {
 		t.Fatal("new verifier unusable after rollback", err)
 	}
 	history, err := s.ManagementEvents(ctx, owner.ID, "", 0)
 	if err != nil || len(history) == 0 || history[0].Action != "oauth.resource.verifier.issue" || strings.Contains(string(history[0].Changes), hash) {
 		t.Fatal("unsafe or missing audit entry")
 	}
+	shared, err := service.SetAPIVerifier(ctx, a, owner.ID, r.ID, APIVerifierChange{Operation: "issue", DisplayName: "Regional", OrganizationIDs: []string{owner.ID, other.ID}, ExpectedResourceRevision: 1}, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	regional, err := s.ResolveOAuthClient(ctx, shared.CredentialID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []string{"disabled", "enabled"} {
+		actor := OperatorPrincipal()
+		if state == "disabled" {
+			var impact *AdministratorImpact
+			if _, err := s.UpdateOrganization(ctx, actor, other.ID, OrganizationChange{Status: &state}); !errors.As(err, &impact) || !impact.LosesLastAdministrator {
+				t.Fatal("expected impact review", err)
+			}
+			actor = actor.WithImpactConfirmation(impact.Confirmation)
+		}
+		if _, err := s.UpdateOrganization(ctx, actor, other.ID, OrganizationChange{Status: &state}); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := s.VerifierCovers(ctx, regional, other.ID); err != nil || ok {
+			t.Fatal("invalidated coverage", err)
+		}
+		if ok, err := s.VerifierCovers(ctx, regional, owner.ID); err != nil || !ok {
+			t.Fatal("unaffected coverage", err)
+		}
+		if _, err := s.AuthenticateAPIVerifier(ctx, client, hash); !errors.Is(err, ErrNotFound) {
+			t.Fatal("single-organization credential survived invalidation", err)
+		}
+	}
 	if _, err := service.UpdateAPIResource(ctx, a, owner.ID, r.ID, APIResourceChange{ExpectedRevision: 1, DisplayName: "Updated", Scopes: input.Scopes}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = s.AuthenticateAPIVerifier(ctx, client, hash); !errors.Is(err, ErrNotFound) {
+	if _, err = s.AuthenticateAPIVerifier(ctx, regional, hash); !errors.Is(err, ErrNotFound) {
 		t.Fatal("stale verifier")
+	}
+}
+
+func TestAPIVerifierUpgradeAndRecovery(t *testing.T) {
+	ctx, dsn := t.Context(), schema53Database(t)
+	source := recoveryConnection(t, dsn)
+	if _, err := source.Exec(ctx, upgrade54); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.Exec(ctx, `
+ INSERT INTO organizations(id,display_name) VALUES(gen_random_uuid(),'Revoked'),(gen_random_uuid(),'Invalidated');
+ INSERT INTO oauth_api_resources(id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision)
+ VALUES(gen_random_uuid(),system_organization_id(),'https://reports.example.test','Reports','[{"name":"read","description":"Read"}]',true,1);
+ INSERT INTO oauth_api_verifiers(resource_id,organization_id,verifier_id,secret_sha256,revision,resource_revision,owner_lifecycle,consumer_lifecycle)
+ SELECT r.id,c.id,CASE WHEN c.display_name<>'Revoked' THEN gen_random_uuid() END,
+ CASE WHEN c.display_name<>'Revoked' THEN repeat('a',64) END,4,1,o.lifecycle_revision,
+ c.lifecycle_revision+CASE WHEN c.display_name='Invalidated' THEN 1 ELSE 0 END
+ FROM oauth_api_resources r JOIN organizations o ON o.id=r.owner_organization_id CROSS JOIN organizations c`); err != nil {
+		t.Fatal(err)
+	}
+	var org, id, key, stale string
+	if err := source.QueryRow(ctx, `SELECT organization_id,resource_id,verifier_id,(SELECT verifier_id FROM oauth_api_verifiers WHERE consumer_lifecycle>0 AND verifier_id IS NOT NULL AND organization_id<>system_organization_id())
+ FROM oauth_api_verifiers WHERE organization_id=system_organization_id()`).Scan(&org, &id, &key, &stale); err != nil {
+		t.Fatal(err)
+	}
+	backup := recoveryTool(t, source, nil, "pg_dump", "--format=custom", "--no-owner", "--no-acl")
+	closeUpgradeFixture(t, source)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	var current, revoked, invalid int
+	policyRows, err := store.pool.Query(ctx, verifierQuery, keyOf[Organization](org), keyOf[APIResource](id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	policies, err := pgx.CollectRows(policyRows, func(row pgx.CollectableRow) (APIVerifier, error) { return scanVerifier(row) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range policies {
+		if v.Revision != 4 || v.AllOrganizations || len(v.OrganizationIDs) != 1 || v.ID == v.CredentialID {
+			t.Fatal("lost policy state")
+		}
+		switch {
+		case v.Revoked && !v.Current && v.CredentialID == "":
+			revoked++
+		case !v.Current && v.CredentialID == stale:
+			invalid++
+		case v.Current && v.CredentialID == key && v.OrganizationIDs[0] == org:
+			current++
+		}
+	}
+	if current != 1 || revoked != 1 || invalid != 1 {
+		t.Fatal(current, revoked, invalid)
+	}
+	for _, credential := range []string{key, stale} {
+		client, err := store.ResolveOAuthClient(ctx, credential)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = store.AuthenticateAPIVerifier(ctx, client, strings.Repeat("a", 64))
+		if credential == key && err != nil || credential == stale && !errors.Is(err, ErrNotFound) {
+			t.Fatal("changed verifier eligibility", err)
+		}
+	}
+	restored := recoveryConnection(t, testdb.Create(t))
+	recoveryTool(t, restored, backup, "pg_restore", "--exit-on-error", "--no-owner", "--no-acl")
+	var count int
+	if err := restored.QueryRow(ctx, `SELECT count(*) FROM oauth_api_verifiers WHERE (SELECT version FROM memberid_schema)=54 AND
+ (verifier_id IS NULL OR (verifier_id IN ($1,$2) AND secret_sha256=repeat('a',64)))`, key, stale).Scan(&count); err != nil || count != 3 {
+		t.Fatal("source backup", count, err)
 	}
 }
 

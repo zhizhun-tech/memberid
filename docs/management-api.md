@@ -115,11 +115,22 @@ Any participating organization can permanently withdraw the route. To change the
 
 ## Resource verifiers
 
-Open an owned API in the console and select **令牌查询凭据**. Enter the exact consuming organization ID or select a previous entry. Only a signed-in Member authorized to administer the resource owner can issue, rotate or revoke the [introspection credential](oidc.md#resource-server-introspection). One credential covers one registered API and one consuming organization. This operation grants no application access. Every query requires a still-approved client grant for that organization.
+Open an owned API and choose **令牌查询凭据**. Only a signed-in Member with the resource owner's management permission can manage verifiers. Create a named verifier for each independently operated deployment. Two may cover the same organization. Start with the smallest explicit list. Selecting **所有当前及未来授权的组织** also covers future consumers, so a compromised credential has a wider impact. Each request still needs a valid token and live authorization for its exact organization, application and API.
 
-Use `/api/organizations/{organizationId}/api-resources/{resourceId}/verifiers`. GET returns `items` with consuming `organizationId`, `revision`, `current` and, unless revoked, `verifierId`. This lists the owner's own credential records, independent of consumer decisions. POST takes `organizationId` (the consumer), `expectedResourceRevision`, `expectedRevision` (0 for a new pair, otherwise the current credential revision) and `operation`. Use `issue` to generate a new ID and secret or `revoke` to clear them. Stale writes return 409.
+Use GET and POST on `/api/organizations/{organizationId}/api-resources/{resourceId}/verifiers` with the **owner** organization in the path. GET returns `items`. Each record has a stable `id`, `displayName`, `revision`, `allOrganizations`, `organizationIds`, `invalidOrganizationIds`, `current`, `revoked` and a `credentialId` while issued. Current indicates usable configuration, independent of client approvals. The list never enumerates consumers of a broad verifier.
 
-The issue response adds a one-time `secret`. Store it in the server's secret manager. Rotation immediately replaces the old pair. A new API revision or disabling either organization invalidates the credential even after re-enablement. Reissue after review. MemberID stores only a digest of the random secret. History identifies the resource, consumer and revision.
+Use a descriptive deployment name. Names need not be unique.
+
+```json
+{"operation":"issue","displayName":"Reports East","organizationIds":["CONSUMER_UUID"],"expectedResourceRevision":1,"expectedRevision":0}
+```
+
+- Send 1–128 characters for the name and distinct enabled organization IDs. For broad coverage explicitly send `"allOrganizations":true` with an empty list.
+- For every existing verifier include its stable `id` and the latest resource and verifier revisions. Use `update` with the full name and scope to edit them without rotating. Use `issue` with no scope or name to replace the credential immediately, or `revoke` to retire the verifier permanently. A stale write returns 409. Reload and review before acting again.
+- Store the one-time `secret` with the returned `credentialId` for [introspection](oidc.md#resource-server-introspection). Only a digest is retained. After an uncertain response inspect the list before issuing another credential.
+- A resource revision change or owner disablement invalidates all its verifiers. Create replacements after review. A disabled consumer invalidates its individual selection even after re-enablement. Remove invalid selections before saving and review any new selection separately. Other consumers retain their own access. All-organization coverage still requires fresh grants after invalidation.
+
+**Management API migration from 0.8.0.** Replace the singular `organizationId` in create requests with `organizationIds` and supply a name. Use GET to find the migrated record by its previous credential ID (formerly `verifierId`, now `credentialId`). Address later changes by `id`. Never select by organization alone. Existing Basic credentials and the introspection request are unchanged.
 
 ## API access decisions
 

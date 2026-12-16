@@ -63,7 +63,7 @@ a convenience for this empty installation only.
    `publish` as resource owner, client owner and consuming organization.
    Leave **免个人确认（仅在线访问）** unchecked.
 4. Open the resource and **令牌查询凭据**. [Issue a verifier](management-api.md#resource-verifiers)
-   for the same organization. Save its ID and one-time secret separately from
+   named `Reports` for the same organization. Put its **credential ID** (`credentialId`) in the example's `verifierId` field. Keep it and the one-time secret separately from
    the client credentials.
 
 Create `config.json` in the private `$REPORTS_DIR` directory alongside
@@ -79,7 +79,7 @@ Replace the placeholders locally. Never print or commit the completed file.
   "clientId": "<application ID>",
   "clientSecret": "<application secret>",
   "resourceId": "<resource ID>",
-  "verifierId": "<verifier ID>",
+  "verifierId": "<credential ID>",
   "verifierSecret": "<verifier secret>"
 }
 ```

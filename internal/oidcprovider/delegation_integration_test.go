@@ -135,8 +135,8 @@ func TestConstrainedDelegation(t *testing.T) {
 	exchange(key, raw, url.Values{"actor_token": {"invalid"}}, 400, "invalid_request")
 	exchange(key, approved["id_token"].(string), nil, 400, "invalid_request")
 	exchange(key, approved["refresh_token"].(string), nil, 400, "invalid_request")
-	verifier := a.manage("POST", "/api/organizations/"+targetOwner+"/api-resources/"+target.ID+"/verifiers", fmt.Sprintf(`{"operation":"issue","organizationId":%q,"expectedRevision":0,"expectedResourceRevision":1}`, org), 200)
-	verifyKey := basicCredential(verifier["verifierId"].(string), verifier["secret"].(string))
+	verifier := a.manage("POST", "/api/organizations/"+targetOwner+"/api-resources/"+target.ID+"/verifiers", fmt.Sprintf(`{"operation":"issue","displayName":"Target","organizationIds":[%q],"expectedRevision":0,"expectedResourceRevision":1}`, org), 200)
+	verifyKey := basicCredential(verifier["credentialId"].(string), verifier["secret"].(string))
 	exchange(verifyKey, raw, nil, 401, "invalid_client")
 	exchange(basicCredential("_delegate."+id, actor["secret"].(string)), raw, nil, 401, "invalid_client")
 	exchange(basicCredential("_verify."+id, actor["secret"].(string)), raw, nil, 401, "invalid_client")
@@ -185,7 +185,7 @@ func TestConstrainedDelegation(t *testing.T) {
 	// A signed token must name this grant's client and actor. Even another
 	// registered application or a valid verifier cannot substitute for them.
 	for name, value := range map[string]any{
-		"client_id": verifier["verifierId"], "original_client_id": secondClientID,
+		"client_id": verifier["credentialId"], "original_client_id": secondClientID,
 		"act": map[string]any{"iss": a.server.URL, "sub": target.ID},
 	} {
 		wrong := a.signedClaims(delegated)

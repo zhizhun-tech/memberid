@@ -2,9 +2,15 @@
 
 Schema 26 is the first supported baseline. Upgrades are explicit operator operations during a maintenance window. Ordinary startup and `database check` never initialize, migrate, reset or downgrade a database.
 
+## API verifier upgrade
+
+Schema 55 assigns each previous verifier slot a permanent ID. Its initial name is the consuming organization ID. The migration preserves the exact single selection, revision, API and organization lifecycle snapshots, credential ID and digest. Revoked slots stay revoked and stale credentials stay invalid. No installation opts into broader coverage on upgrade.
+
+Stop writers and retain the matching database, configuration, keys and executable before upgrading. Compare each migrated selection with the source, exercise existing Basic credentials, check revoked and out-of-scope access, and migrate [management clients](management-api.md#resource-verifiers). For recovery restore the pre-upgrade set into a separate installation with its matching executable. Reconcile rotations and revocations since backup before restoring service.
+
 ## Schema version policy
 
-Stable release `0.7.0` froze schema 53. MemberID supports forward upgrades from **every schema from 26 through 53**, including intermediate versions, and from every subsequent frozen schema. This includes schemas first shipped in a Beta or RC, even if the series never reaches a stable release. Preserve the schema 26 fixture, the ordered steps through 53, and their checksums. An older installation follows all outstanding steps in order up to the selected target.
+Stable release `0.8.0` froze schema 54. MemberID supports forward upgrades from **every schema from 26 through 54**, including intermediate versions, and from every subsequent frozen schema. This includes schemas first shipped in a Beta or RC, even if the series never reaches a stable release. Preserve the schema 26 fixture, the ordered steps through 53, and their checksums. An older installation follows all outstanding steps in order up to the selected target.
 
 Track three values independently. The executable's `SchemaVersion` declares its target. A numbered service release other than Alpha freezes the definition and migration history it ships. Each database records its applied version in `memberid_schema` only when initialization or upgrade commits successfully. A tag, image rollout, or failed service check cannot change that record.
 
@@ -51,7 +57,7 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 
 ## Support matrix
 
-The source target is **54**. The step adds [Member authority and departure recovery](member-lifecycle.md#upgrading) without changing issued identities. The pending `53 → 54` step adds the [read-only Member directory grant](management-api.md#read-an-organizations-member-directory). It defaults to false for every existing application identity and preserves its ID, revision, administrator role, DingTalk provisioning grant and tokens. The same step renames `organizations.name` to `organizations.display_name` in place. It preserves values (including duplicates), IDs, login slugs, enrollment receipts and audit history. [Migrate management clients and pending requests](management-api.md#organization-display-name-migration) before resuming writes. The table shows the next checkpoint. Keep production installations on a numbered release while this step is pending.
+The source target is **55**. The pending `54 → 55` step adds [named API verifiers](#api-verifier-upgrade). Schema 54 added [Member authority and departure recovery](member-lifecycle.md#upgrading) without changing issued identities. The frozen `53 → 54` step adds the [read-only Member directory grant](management-api.md#read-an-organizations-member-directory). It defaults to false for every existing application identity and preserves its ID, revision, administrator role, DingTalk provisioning grant and tokens. The same step renames `organizations.name` to `organizations.display_name` in place. It preserves values (including duplicates), IDs, login slugs, enrollment receipts and audit history. [Migrate management clients and pending requests](management-api.md#organization-display-name-migration) before resuming writes. The table shows the next checkpoint. Keep production installations on a numbered release while this step is pending.
 
 The frozen `51 → 52` step adds an empty [API resource registry](management-api.md#oauth-api-resources), an empty [API approval table](management-api.md#api-access-decisions), an empty [resource verifier table](management-api.md#resource-verifiers) and an empty [delegation table](management-api.md#api-delegations). It reserves evidence audiences from current client registrations and their recorded history. It preserves existing clients, grants, consent and sessions. No client receives API access. Before reopening traffic, check the resource list and an existing resource-indicator client. For recovery, restore the matching pre-upgrade set as described below.
 
@@ -63,7 +69,7 @@ The same step adds an empty table for [back-channel logout](oidc.md#back-channel
 
 | Source | Target | Result |
 | --- | --- | --- |
-| Empty database | 54 | Explicit initialization and generated IDs for all new registrations. |
+| Empty database | 55 | Explicit initialization and generated IDs for all new registrations. |
 | 26–31 | 52 | Apply each outstanding version in one transaction with a matching recovery set and reviewed application ID manifest. |
 | 32 | 52 | Preserve application IDs. Apply sharing and the audience cutover with a recovery set. |
 | 33 | 52 | Validate the opt-in organization disclosure policy. Existing registrations remain opted out. |
@@ -85,11 +91,12 @@ The same step adds an empty table for [back-channel logout](oidc.md#back-channel
 | 49 | 52 | Preserve existing SAML registrations with username release disabled. Validate the optional template map without rewriting registrations. |
 | 50 | 52 | Require a valid SAML Username on every registration. Preserve templates, NameIDs and other settings. |
 | 51 | 52 | Convert resource references to PostgreSQL UUIDs, reserve known evidence audiences and start with no back-channel logout associations. |
-| 52 | 54 | Apply the frozen [UUIDv4 cutover](identity-model.md#planned-resource-id-cutover) with the reviewed manifest, retire transient authentication state, add the disabled grant and rename the organization display column. |
-| 53 | 54 | Add the disabled read grant, rename the organization display column and create empty group and membership tables. Keep all issued IDs and existing grants. |
-| 54 | 54 | Return `upgraded: false` without creating a recovery set or generating IDs. |
-| Earlier than 26, later than 54, missing/ambiguous version | 54 | Refuse the upgrade. |
-| 54 | Earlier version | Restore the matching source database, installation, consumer configurations and executable to new destinations. |
+| 52 | 55 | Apply the frozen [UUIDv4 cutover](identity-model.md#planned-resource-id-cutover) with the reviewed manifest, retire transient authentication state, add the disabled grant and rename the organization display column. |
+| 53 | 55 | Add the disabled read grant, rename the organization display column and create empty group and membership tables. Keep all issued IDs and existing grants. |
+| 54 | 55 | Migrate each API verifier to its own policy with the original consumer and credential state. |
+| 55 | 55 | Return `upgraded: false` without creating a recovery set or generating IDs. |
+| Earlier than 26, later than 55, missing/ambiguous version | 55 | Refuse the upgrade. |
+| 55 | Earlier version | Restore the matching source database, installation, consumer configurations and executable to new destinations. |
 
 The schema 26 baseline executable is the ordinary distribution built from commit `a7c3ebed19d4cfb7196108f80c6360fc9449f882`. The schema 27 baseline is the distribution built from `2e6881ef0190b4fbf9cc9ed84edd3fe9c6a55902`. Schema 27 introduced the `database_upgrades` ledger. Schema 28 adds `feishu_memberships`, seeding pending checks for existing Feishu bindings without inferring employment state.
 
@@ -109,15 +116,15 @@ Schema 36 widens the login slug constraint. Before switching binaries, register 
 
 Schema 37 preserves existing enrollment receipts with a null key and enforces uniqueness for new enrollment keys. Follow the [caller cutover procedure](management-api.md#cut-over-callers-with-pending-enrollments) before reopening provisioning.
 
-Each applied migration records its source and target versions and SQL checksum together with the recovery-set receipt. Registration import, all applied migrations, and the ledger commit in the same transaction. Fresh schema 54 installations have an empty ledger.
+Each applied migration records its source and target versions and SQL checksum together with the recovery-set receipt. Registration import, all applied migrations, and the ledger commit in the same transaction. Fresh schema 55 installations have an empty ledger.
 
 ### Member groups in the pending step
 
-Both fresh schema 54 installations and the pending `53 → 54` migration register the `memberGroup` resource kind and create `member_groups` and `member_group_memberships`. Existing organizations start without groups. No names, bindings, roles or application settings seed memberships. An earlier unversioned schema 54 snapshot may lack these definitions. Check the candidate provenance before use.
+Both fresh schema 54 installations and the frozen `53 → 54` migration register the `memberGroup` resource kind and create `member_groups` and `member_group_memberships`. Existing organizations start without groups. No names, bindings, roles or application settings seed memberships. An earlier unversioned schema 54 snapshot may lack these definitions. Check the candidate provenance before use.
 
-The pending step also adds the OIDC admission counter, SAML enrollment ordering, organization-scoped OIDC and SAML Member policies, direct and group selections and the last loss revision per affected Member. Existing uses start unrestricted by this additional check, with counter zero and no selections or loss records. Existing sign-in restrictions, subjects, grants and sessions are unchanged by migration. Check an existing registration and enrollment with [Member admission](management-api.md#oidc-and-saml-member-admission) before reopening traffic. Recovery from a schema 53 backup uses the schema 53 executable and its matching installation. A schema 54 restore retains the saved rules and group references through session cleanup.
+Schema 54 also adds the OIDC admission counter, SAML enrollment ordering, organization-scoped OIDC and SAML Member policies, direct and group selections and the last loss revision per affected Member. Existing uses start unrestricted by this additional check, with counter zero and no selections or loss records. Existing sign-in restrictions, subjects, grants and sessions are unchanged by migration. Check an existing registration and enrollment with [Member admission](management-api.md#oidc-and-saml-member-admission) before reopening traffic. Recovery from a schema 53 backup uses the schema 53 executable and its matching installation. A schema 54 restore retains the saved rules and group references through session cleanup.
 
-The [group upgrade and recovery test](../internal/identity/groups_integration_test.go) upgrades a populated schema 53 installation, adds a pre-existing Member to a new group, restores a schema 54 backup to a separate database, applies the recovery session cleanup and verifies the same group and Member IDs. Use the normal matching-version recovery procedure for an installation.
+The [group upgrade and recovery test](../internal/identity/groups_integration_test.go) upgrades a populated schema 53 installation, adds a pre-existing Member to a new group, restores a current-schema backup to a separate database, applies the recovery session cleanup and verifies the same group and Member IDs. Use the normal matching-version recovery procedure for an installation.
 
 ### Reserved groups scope
 
@@ -134,7 +141,7 @@ No automatic rename is performed. A new authorization is required for UserInfo g
 
 ### Member sign-ins in the pending step
 
-The pending schema 54 step orders new sign-ins and manual block transitions with one database sequence. Existing sign-ins and Members start at order zero. A manual block or unblock advances only the affected Member's minimum acceptable sign-in order. Existing sign-ins for other Members remain usable, including those sharing a verification. Preserve the sequence with the database during backup and recovery.
+The frozen schema 54 step orders new sign-ins and manual block transitions with one database sequence. Existing sign-ins and Members start at order zero. A manual block or unblock advances only the affected Member's minimum acceptable sign-in order. Existing sign-ins for other Members remain usable, including those sharing a verification. Preserve the sequence with the database during backup and recovery.
 
 The upgrade cannot reconstruct block cycles completed before upgrading. Revoke any suspect grants and sign-ins from that period separately. A Member still blocked at upgrade will require fresh authentication when unblocked. Verify with a test Member and a second unaffected account. Use the matching schema 53 backup and executable for pre-upgrade recovery.
 
@@ -205,7 +212,7 @@ Upgrade the management service, console and CLI together. Refresh saved provider
 
 1. Before maintenance, inventory applications with `memberid saml sp list --directory ./installation`. On schemas 26–49 every application lacks templates. On schemas 50 and 51 run [the legacy inventory](saml-username-preflight-legacy.sql). On schema 52 run [the current inventory](saml-username-preflight.sql) with an authorized PostgreSQL client. It lists missing rules and potentially affected Member IDs for owners and enrolled organizations, including disabled applications and blocked Members. Protect the output. Review it with each application owner. A missing rule affects the entire organization, including future enrollments.
 2. On schema 50 prepare [username templates](saml.md#username-mapping) in advance. Ask organization administrators to assign missing Member login names. Check downstream naming conflicts separately. Adding a rule can start releasing usernames immediately. Coordinate the timing with the service provider.
-3. Pause SAML traffic, follow the maintenance procedure below and upgrade. Before reopening sign-in, run the inventory on schemas 51 through 54. For each affected registration, inspect the current JSON with `memberid saml sp inspect`, preserve the revision and other settings, then apply the complete mapping or explicitly set `"allowMissingUsername": true` with `memberid saml sp apply`. The latter retains optional release for that application. Update clients that replace registrations to preserve the new field. Repeat the inventory and verify a fresh login for each participating organization, including an existing NameID. Restart pending logins after policy edits.
+3. Pause SAML traffic, follow the maintenance procedure below and upgrade. Before reopening sign-in, run the inventory on schemas 51 through 55. For each affected registration, inspect the current JSON with `memberid saml sp inspect`, preserve the revision and other settings, then apply the complete mapping or explicitly set `"allowMissingUsername": true` with `memberid saml sp apply`. The latter retains optional release for that application. Update clients that replace registrations to preserve the new field. Repeat the inventory and verify a fresh login for each participating organization, including an existing NameID. Restart pending logins after policy edits.
 
 ## Organization sign-in policies (schema 40)
 
@@ -266,18 +273,18 @@ Schema 32 replaces each OIDC client ID (including the protected console) and eac
 
 ### Apply the upgrade
 
-**From schema 53 (0.7.0)**, stop all services and writers, disable automatic restarts and keep traffic closed. Prepare a new protected backup destination outside the installation. Preserve the source executable. No ID manifest, authentication retirement or paired configuration change is needed.
+**From schema 53 (0.7.0) or 54 (0.8.0)**, stop all services and writers, disable automatic restarts and keep traffic closed. Prepare a new protected backup destination outside the installation. Preserve the source executable. No ID manifest, authentication retirement or paired configuration change is needed.
 
 ```sh
 memberid database upgrade --directory ./installation \
-  --backup-directory ./protected-backups/before-schema-54 --maintenance-confirmed
-memberid database backup-check --backup-directory ./protected-backups/before-schema-54
+  --backup-directory ./protected-backups/before-schema-55 --maintenance-confirmed
+memberid database backup-check --backup-directory ./protected-backups/before-schema-55
 memberid database check
 ```
 
-Verify version 54 and check [Member authority, preserved restrictions and provider switches](member-lifecycle.md#upgrading). The automatic migration requires no operator mapping. Check an existing application identity. Its `memberDirectoryRead` flag should be false and its previous assignments should be unchanged. Test sign-in and existing application access before reopening traffic. If recovery is required, [restore the schema 53 database and installation together](#recover-an-unusable-deployment) using the source executable. Skip the UUID cutover instructions below.
+Verify version 55 and [the migrated verifiers](#api-verifier-upgrade). For a schema 53 source also check [Member authority, preserved restrictions and provider switches](member-lifecycle.md#upgrading). The automatic migration requires no operator mapping. Check that application identities retain their assignments and directory grants. Only a source before schema 54 initializes `memberDirectoryRead` to false. Test sign-in and existing application access before reopening traffic. If recovery is required, [restore the source database and installation together](#recover-an-unusable-deployment) using the source executable. Skip the UUID cutover instructions below.
 
-**For sources through schema 52, the following steps include the breaking change in schema 53.** Keep the same issuer. All clients must move together. Start with schema 52. Sources 26–51 first follow the historical steps to 52 with 0.6.0, including the application ID manifest for 26–31. The new upgrade tool also stops those sources at 52 for planning. Verify that checkpoint with 0.6.0 before continuing. Back it up separately. Startup with this executable requires 54.
+**For sources through schema 52, the following steps include the breaking change in schema 53.** Keep the same issuer. All clients must move together. Start with schema 52. Sources 26–51 first follow the historical steps to 52 with 0.6.0, including the application ID manifest for 26–31. The new upgrade tool also stops those sources at 52 for planning. Verify that checkpoint with 0.6.0 before continuing. Back it up separately. Startup with this executable requires 55.
 
 1. Create and verify the [reassignment manifest](administration.md#uuid-reassignment-manifest). Retain the independently recorded SHA-256. Export only the mappings each consumer needs. Stage and verify paired settings. Review existing accounts by issuer and subject, all client IDs, organizations, scopes, API verifier generations, delegation actors, login URLs and stored resource references. Never match accounts by profile fields.
 2. Follow [authentication retirement](#authentication-state-at-the-resource-id-cutover) before running the command. Record the conservative final issuance time including clock uncertainty and client leeway as an RFC3339 timestamp in QUIET_SINCE. Drain logout and wait for token and rate-limit windows. Back up downstream data and settings and stop traffic. [Recheck the manifest, every consumer export and any paired console settings](administration.md#coordinate-the-outage) after all writers stop. Resolve conflicts on the source before upgrading.
@@ -310,7 +317,7 @@ The backup destination must be new and outside the installation. Existing destin
 
 - `database.dump`: a complete custom-format `pg_dump` archive, without ownership/ACL commands. Global database roles, tablespaces, external service settings and secrets outside the installation are not included; provision those separately on recovery.
 - `installation/`: the complete protected directory, including the issuer/client configuration, SAML signing material, OIDC keys, protocol/provider secrets and management credentials. Symlinks and special files are rejected. Copied files are made owner-only on Unix and their contents flushed.
-- `manifest.json`: the source schema (26 through 53), a random recovery-set ID, creation time and SHA-256 checksums for every file. Written last after verifying the copy and that source files did not change during backup. This detects damage/mixed sets, not a malicious operator able to rewrite both files and manifest.
+- `manifest.json`: the source schema (26 through 54), a random recovery-set ID, creation time and SHA-256 checksums for every file. Written last after verifying the copy and that source files did not change during backup. This detects damage/mixed sets, not a malicious operator able to rewrite both files and manifest.
 
 The command creates the archive while holding PostgreSQL SHARE locks over the public tables, excluding writes while allowing `pg_dump` to read. It then takes an exclusive version-table lock, rechecks stopped clients and applies the migration and ledger atomically. A shared maintenance lock on current MemberID database connections prevents a new current-version process from starting during upgrade. The final version-table lock also prevents a late schema 26 process from reading the old version and starting after commit. These checks complement the required maintenance window; they do not coordinate arbitrary external SQL tools, filesystem writers or deployment controllers. See [PostgreSQL locking](https://www.postgresql.org/docs/18/explicit-locking.html) and [pg_dump](https://www.postgresql.org/docs/18/app-pgdump.html).
 
@@ -330,7 +337,7 @@ The offline check requires at least one readable PEM certificate, just like cons
 - Preflight or backup failure commits no database changes. An incomplete recovery directory may remain for inspection; it is not a completed backup without a valid manifest. Choose a new destination on a new attempt. Never delete the source to make initialization or upgrade pass.
 - Concurrent upgrades fail promptly on the database advisory lock. No process is terminated automatically. Locks are released with the connection/transaction; there is no stale filesystem lock to remove.
 - A SQL error or interruption before commit rolls back the DDL, ledger and version together. Keep the source offline, inspect it and correct the cause before retrying.
-- A connection failure around commit is an uncertain response, not proof of rollback. Run `upgrade-plan` and `database check` after the first connection has ended. Schema 54 means the complete transaction committed. For sources before 52, verify the separate schema 52 checkpoint first. Inspect `database_upgrades` and verify the recorded recovery set. Repeating `upgrade` at schema 54 returns a no-op without touching its backup destination. An unchanged source version (26 through 53) means retry the supported upgrade with a new recovery destination. Never attempt a reverse SQL script.
+- A connection failure around commit is an uncertain response, not proof of rollback. Run `upgrade-plan` and `database check` after the first connection has ended. Schema 55 means the complete transaction committed. For sources before 52, verify the separate schema 52 checkpoint first. Inspect `database_upgrades` and verify the recorded recovery set. Repeating `upgrade` at schema 55 returns a no-op without touching its backup destination. An unchanged source version (26 through 54) means retry the supported upgrade with a new recovery destination. Never attempt a reverse SQL script.
 - Filesystem or storage failure can invalidate a backup independently of the database transaction. Verify and protect the complete recovery set; the workflow is not a distributed transaction between PostgreSQL and backup storage, a continuous backup service or protection against losing both copies on one disk.
 
 ```sh
@@ -405,7 +412,7 @@ On 2026-12-02 a Windows amd64 HTTPS rehearsal upgraded a populated schema 41 dat
 
 The PostgreSQL recovery test creates a populated source at each version from the frozen baseline through the executable's current schema. It dumps each source, restores it into a new database and runs the operator's recovery SQL there. Required PR checks select this test for migration, schema and recovery-script changes. The packaged rehearsals below additionally verify fresh sign-in with specific matching baseline executables.
 
-PostgreSQL integration tests additionally preserve populated schema 27 Feishu identities and seed unknown membership observations. They cover backup refusal, active legacy clients, competing upgrades, blocked current-version startup, cancellation, SQL failure after DDL starts, rollback, retry, unsupported versions, and catalog equivalence between a migrated and freshly initialized schema 54. Recovery-set tests reject changed, missing and extra files.
+PostgreSQL integration tests additionally preserve populated schema 27 Feishu identities and seed unknown membership observations. They cover backup refusal, active legacy clients, competing upgrades, blocked current-version startup, cancellation, SQL failure after DDL starts, rollback, retry, unsupported versions, and catalog equivalence between a migrated and freshly initialized schema 55. Recovery-set tests reject changed, missing and extra files.
 
 The installation cutover fixture runs the schema 37 and current packages against isolated PostgreSQL. Set `MEMBERID_SCHEMA37_PACKAGE` and `MEMBERID_UPGRADE_PACKAGE` to their absolute distribution directories, then run `node --test internal/interop/installation/cutover.test.mjs` from the repository root. It completes a fresh root sign-in to the protected console and a separate OIDC client before upgrade, after upgrade and after restoring the source installation. It verifies each ID token and checks the relying party's local account and permissions after explicit relinking. The fixture uses loopback HTTP with a private test configuration.
 

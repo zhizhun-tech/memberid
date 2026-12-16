@@ -44,7 +44,7 @@ func (service *Service) introspectClient(w http.ResponseWriter, r *http.Request)
 }
 
 func (service *Service) introspectAPI(w http.ResponseWriter, r *http.Request, client identity.OAuthClient, secret string) {
-	resource, org, err := service.store.AuthenticateAPIVerifier(r.Context(), client, config.SecretHash(secret))
+	resource, err := service.store.AuthenticateAPIVerifier(r.Context(), client, config.SecretHash(secret))
 	if errors.Is(err, identity.ErrNotFound) {
 		op.RequestError(w, r, oidc.ErrInvalidClient(), nil)
 		return
@@ -63,7 +63,7 @@ func (service *Service) introspectAPI(w http.ResponseWriter, r *http.Request, cl
 		op.RequestError(w, r, oidc.ErrInvalidRequest(), nil)
 		return
 	}
-	c, authTime, err := service.activeAPIClaims(r.Context(), raw, resource, org)
+	c, authTime, err := service.activeAPIClaims(r.Context(), raw, resource)
 	if errors.Is(err, oidc.ErrServerError()) {
 		op.RequestError(w, r, err, nil)
 		return
@@ -72,8 +72,17 @@ func (service *Service) introspectAPI(w http.ResponseWriter, r *http.Request, cl
 		oidchttp.MarshalJSON(w, map[string]bool{"active": false})
 		return
 	}
+	covered, err := service.store.VerifierCovers(r.Context(), client, c.OrganizationID)
+	if err != nil {
+		op.RequestError(w, r, oidc.ErrServerError(), nil)
+		return
+	}
+	if !covered {
+		oidchttp.MarshalJSON(w, map[string]bool{"active": false})
+		return
+	}
 	info := map[string]any{
-		"active": true, "iss": c.Issuer, "sub": c.Subject, "org_id": org, "client_id": c.ClientID,
+		"active": true, "iss": c.Issuer, "sub": c.Subject, "org_id": c.OrganizationID, "client_id": c.ClientID,
 		"aud": c.Audience, "scope": c.Scope, "exp": c.Expiration.AsTime().Unix(),
 	}
 	if c.Actor != nil {
@@ -86,16 +95,16 @@ func (service *Service) introspectAPI(w http.ResponseWriter, r *http.Request, cl
 	oidchttp.MarshalJSON(w, info)
 }
 
-func (service *Service) activeAPIClaims(ctx context.Context, raw string, resource identity.APIResource, org string) (*apiAccessClaims, int64, error) {
+func (service *Service) activeAPIClaims(ctx context.Context, raw string, resource identity.APIResource) (*apiAccessClaims, int64, error) {
 	c, err := verifyAPIJWT(raw, service.configuration.Issuer, service.configuration.JWKS(), resource, service.now())
-	if err != nil || c.OrganizationID != org {
+	if err != nil || !identity.ParseKey[identity.Organization](c.OrganizationID).Valid() {
 		return nil, 0, errAPIJWT
 	}
 	g, err := service.storage.accessGrant(ctx, c.JWTID, c.Subject)
 	if err != nil {
 		return nil, 0, err
 	}
-	if g.OrganizationID != org || g.AuthTime.Unix() <= 0 || g.AuthTime.Unix() > c.IssuedAt.AsTime().Unix() ||
+	if g.OrganizationID != c.OrganizationID || g.AuthTime.Unix() <= 0 || g.AuthTime.Unix() > c.IssuedAt.AsTime().Unix() ||
 		!slices.Equal(g.Audience, c.Audience) || strings.Join(g.Scopes, " ") != c.Scope {
 		return nil, 0, errAPIJWT
 	}
