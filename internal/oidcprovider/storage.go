@@ -86,6 +86,7 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 	}
 	request := &authorizationRequest{ID: newID(), ClientRevision: registered.revision, grant: grant{InteractionID: newID(), ClientID: input.ClientID, ClientName: registered.displayName, Scopes: grantScopes(input.Scopes), Audience: audiences}, Input: *input, HintSubject: hintSubject, Interaction: browserauth.Interaction{BrowserHash: config.SecretHash(browser), CSRF: config.RandomSecret()}}
 	request.Input.IDTokenHint = "" // The OP already validated the hint and supplied its subject.
+	request.UserInfoGroups = slices.Contains(input.Scopes, "groups")
 	request.ExplicitResources = explicit
 	request.SessionRefresh = registered.registration.SessionRefresh
 	request.APIAccess = access
@@ -259,6 +260,9 @@ func (s *storage) eligible(ctx context.Context, database databaseReader, g *gran
 	registered, err := s.clientAt(ctx, database, g.ClientID)
 	if err != nil {
 		return err
+	}
+	if slices.Contains(g.Scopes, "groups") && !g.UserInfoGroups {
+		return oidc.ErrInvalidGrant()
 	}
 	for _, scope := range g.Scopes {
 		if scope == "offline_access" && registered.registration.Refresh {
@@ -605,6 +609,16 @@ func (s *storage) SetUserinfoFromToken(ctx context.Context, info *oidc.UserInfo,
 	}
 	if g.ExplicitResources && !slices.Contains(g.Audience, s.service.configuration.Issuer+"/oauth/userinfo") {
 		return &oidc.Error{ErrorType: "invalid_token"}
+	}
+	if g.MemberID != "" && g.UserInfoGroups && slices.Contains(g.Scopes, "groups") && slices.Contains(g.Audience, s.service.configuration.Issuer+identity.UserInfoPath) {
+		ids, err := s.service.store.VisibleGroupIDs(ctx, g.OrganizationID, g.ClientID, g.MemberID)
+		if err != nil {
+			if writer, ok := ctx.Value(userinfoStatusKey{}).(*userinfoWriter); ok {
+				writer.unavailable = true
+			}
+			return oidc.ErrServerError()
+		}
+		info.AppendClaims("groups", ids)
 	}
 	return s.userinfo(ctx, info, g, g.Scopes)
 }

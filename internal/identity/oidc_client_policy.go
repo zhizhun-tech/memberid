@@ -88,6 +88,15 @@ func ValidateOIDCClients(clients []OIDCClient, policy OIDCURLPolicy) error {
 
 // ValidateLegacyOIDCClients checks the source configuration during an explicit upgrade.
 func ValidateLegacyOIDCClients(clients []OIDCClient, allowLoopback bool) error {
+	var conflicts []string
+	for _, client := range clients {
+		if client.EvidenceScope == "groups" {
+			conflicts = append(conflicts, client.ID)
+		}
+	}
+	if err := groupScopeConflict(conflicts); err != nil {
+		return err
+	}
 	return validateClients(clients, OIDCURLPolicy{AllowLoopbackHTTPForOtherURLs: allowLoopback}, nil, true)
 }
 
@@ -154,7 +163,7 @@ func validateClients(clients []OIDCClient, policy OIDCURLPolicy, registeredRedir
 			return errors.New("evidence scope and audience must be configured together")
 		}
 		if client.EvidenceScope != "" {
-			if !evidenceScope.MatchString(client.EvidenceScope) || strings.Contains(" openid profile email phone address offline_access organization.read memberid.organization ", " "+client.EvidenceScope+" ") {
+			if !evidenceScope.MatchString(client.EvidenceScope) || strings.Contains(" openid profile email phone groups address offline_access organization.read memberid.organization ", " "+client.EvidenceScope+" ") {
 				return errors.New("evidence scope must be a distinct custom scope")
 			}
 			audience, err := ParseExactURL(client.EvidenceAudience, policy.AllowLoopbackHTTPForOtherURLs)

@@ -47,6 +47,14 @@ func TestOrdinaryOIDCAudienceAndEnrollment(t *testing.T) {
 	if original.Mode != "all" || original.ActivationID == "" {
 		t.Fatal(original)
 	}
+	visibility := path(customer.ID) + "/group-visibility"
+	var list identity.GroupVisibility
+	f.call(t, "GET", visibility, "", 200, &list)
+	if list.ActivationID != original.ActivationID || len(list.Groups) != 0 {
+		t.Fatal(list)
+	}
+	save := fmt.Sprintf(`{"revision":1,"activationId":%q,"groupIds":[]}`, list.ActivationID)
+	f.call(t, "PUT", visibility, save, 200, nil)
 	member, err := f.store.CreateMember(ctx, operator, customer.ID, "Customer Member")
 	if err != nil {
 		t.Fatal(err)
@@ -84,10 +92,12 @@ func TestOrdinaryOIDCAudienceAndEnrollment(t *testing.T) {
 	}
 	f.call(t, "PUT", path(customer.ID)+"/enablement", `{"enabled":false}`, 200, nil)
 	f.call(t, "GET", admission, "", 404, nil)
+	f.call(t, "GET", visibility, "", 404, nil)
 	f.call(t, "GET", appPath, "", 404, nil)
 	f.call(t, "PUT", appPath, `{"policy":"allow"}`, 404, nil)
 	f.call(t, "PUT", path(customer.ID)+"/enablement", `{"enabled":true}`, 200, nil)
 	f.call(t, "PUT", admission, body, 409, nil)
+	f.call(t, "PUT", visibility, save, 409, nil)
 	var fresh identity.AdmissionPolicy
 	f.call(t, "GET", admission, "", 200, &fresh)
 	if fresh.Mode != "all" || fresh.Revision != 1 || fresh.ActivationID == original.ActivationID {

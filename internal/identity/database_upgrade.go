@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -201,6 +202,26 @@ func databasePlan(ctx context.Context, db queryer) (DatabasePlan, error) {
 	return plan, nil
 }
 
+func groupScopeConflict(ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return fmt.Errorf("OIDC clients %q use the reserved groups evidenceScope. Rename the custom scope on the existing version, update its consumers and retry the upgrade", ids)
+}
+
+// Check the source registry before any migration, including disabled clients.
+// Schemas 26–28 supply their registry through the installation backup.
+func checkGroupScope(ctx context.Context, db queryer, version int) error {
+	if version < 29 || version >= 54 {
+		return nil
+	}
+	var ids []string
+	if err := db.QueryRow(ctx, "SELECT ARRAY(SELECT client_id::text FROM oidc_clients WHERE registration->>'evidenceScope'='groups' ORDER BY client_id)").Scan(&ids); err != nil {
+		return err
+	}
+	return groupScopeConflict(ids)
+}
+
 // InspectDatabase reads the version without initializing or modifying the database.
 func InspectDatabase(ctx context.Context, databaseURL string) (DatabasePlan, error) {
 	c, err := maintenanceConnection(ctx, databaseURL)
@@ -218,6 +239,9 @@ func InspectDatabase(ctx context.Context, databaseURL string) (DatabasePlan, err
 	plan, err := databasePlan(ctx, c)
 	if err == nil && SchemaVersion >= 52 {
 		err = checkResourceIDs(ctx, c, plan.CurrentVersion)
+	}
+	if err == nil && plan.UpgradeRequired {
+		err = checkGroupScope(ctx, c, plan.CurrentVersion)
 	}
 	return plan, err
 }
@@ -296,6 +320,9 @@ func UpgradeDatabase(ctx context.Context, databaseURL string, prepare func(conte
 				return err
 			}
 		}
+		if err := checkGroupScope(ctx, tx, plan.CurrentVersion); err != nil {
+			return err
+		}
 		var snapshot string
 		if err := tx.QueryRow(ctx, "SELECT pg_export_snapshot()").Scan(&snapshot); err != nil {
 			return err
@@ -305,10 +332,17 @@ func UpgradeDatabase(ctx context.Context, databaseURL string, prepare func(conte
 			return err
 		}
 		if SchemaVersion >= 52 && plan.CurrentVersion < 29 {
+			var conflicts []string
 			for _, registration := range prepared.OIDCClients {
+				if registration.Client.EvidenceScope == "groups" {
+					conflicts = append(conflicts, registration.Client.ID)
+				}
 				if !validV1ID(registration.Client.ID, ApplicationKind) {
 					return errors.New("incompatible OIDC client ID in legacy client file, upgrade refused")
 				}
+			}
+			if err := groupScopeConflict(conflicts); err != nil {
+				return err
 			}
 		}
 		receipt := prepared.Backup

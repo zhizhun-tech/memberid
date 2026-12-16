@@ -43,6 +43,7 @@ function historyTarget({ action, memberId, links }: ManagementEvent) {
         action === "oidc.application.enablement.update" ||
         action === "oidc.application.signInPolicy.update" ||
         action.startsWith("oidc.application.admission.") ||
+        action.startsWith("oidc.application.groupVisibility.") ||
         action === "oidc.application.authentication.update",
     })
   }
@@ -267,14 +268,22 @@ export function describeEvent(event: ManagementEvent) {
     case "oidc.application.authentication.update":
       label = "修改应用登录方式"
       break
+    case "oidc.application.groupVisibility.groupRemoved":
+      label = "从应用可见范围移除已删除的成员组"
+      differences.push("成员组 ID " + changes.groupId)
+      break
     case "saml.serviceProvider.admission.groupRemoved":
     case "oidc.application.admission.groupRemoved":
       label = "移除已删除的准入成员组"
       differences.push(`成员组 ID ${changes.groupId}`)
       break
+    case "oidc.application.groupVisibility.update":
     case "saml.serviceProvider.admission.update":
     case "oidc.application.admission.update":
-      label = "修改应用登录成员范围"
+      label =
+        action === "oidc.application.groupVisibility.update"
+          ? "修改应用可见成员组"
+          : "修改应用登录成员范围"
       field("mode", label, (value) =>
         value === "all"
           ? "所有符合条件的成员"

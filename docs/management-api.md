@@ -60,7 +60,7 @@ Names require 1–128 characters and some non-whitespace text. A description acc
 
 Read the group before changing it. Every metadata or membership change increments the same revision. At the current revision an unchanged write succeeds without an extra event or increment. Malformed input returns 400. Out-of-scope access returns 403. A missing group or Member in the selected organization returns 404, even for a platform administrator looking up an ID from another organization. An outdated revision or incorrect deletion count returns 409. Reload the group and review the new impact before confirming again.
 
-For deletion, display the group ID, name, Member count and the detail's `applications` array of affected application IDs, display names and protocols (`oidc` or `saml`). Include the returned `applicationImpact` string in DELETE whenever present. Missing or mismatched confirmation for a referenced group returns 409, including changes to the application list since preview. Cancel by sending no request. Confirmation atomically removes this group, its memberships and the group's admission references. Each affected policy advances its revision and records an event. Direct selections and other groups remain. An empty restricted list stays closed. Creating a namesake starts with a new ID and empty roster.
+For deletion, display the group ID, name, Member count and the detail's `applications` array of affected application IDs, display names and protocols (`oidc` or `saml`). Each application appears once. The `admission` and `visibility` flags identify which references will be removed. A visibility-only reference has no effect on sign-in. Include the returned `applicationImpact` string in DELETE whenever present. Missing or mismatched confirmation for a referenced group returns 409, including changes to the application list since preview. Cancel by sending no request. Confirmation atomically removes this group, its memberships and all admission and visibility references. Each affected policy advances its revision and records an event. Direct selections and other groups remain. An empty restricted list stays closed. Creating a namesake starts with a new ID and empty roster.
 
 The same transaction records `group.create`, `group.update`, `group.member.add`, `group.member.remove` or `group.delete` with the actor, organization and group record. Membership events identify the Member. Edits retain previous metadata and deletion retains the final name, ID and count.
 
@@ -499,6 +499,20 @@ Send the complete policy. Both method lists must be nonempty and unique. Allowed
 Use `/v1/organizations/{organizationId}/oidc-applications/{clientId}` with a named management access token. On the owner path, `GET /audience` returns `clientId`, `ownerOrganizationId`, `audience` and `revision`. `PUT /audience` accepts `{"audience":"enrollable","expectedRevision":1}`; `ownerOnly` withdraws all external enrollments and grants. `PUT /status` accepts `enabled` and `expectedRevision` to change global registration status. A stale revision returns 409. On the consumer organization path, `PUT /enablement` accepts `{"enabled":true}` to enroll or `{"enabled":false}` to withdraw. The console applies the same operations using its organization administrator session and CSRF checks.
 
 Read or replace the organization's external-app default with `GET` or `PUT /v1/organizations/{organizationId}/oidc-sign-in-policy`. The JSON body and response contain `allowEnrolledExternal` (boolean). Use `GET` or `PUT /v1/organizations/{organizationId}/oidc-applications/{clientId}/sign-in-policy` for an owned or enrolled ordinary Member app. Send `{"policy":"inherit"}`, `{"policy":"block"}`, or (enrolled apps only) `{"policy":"allow"}`. The write returns the selected policy. The read also returns `signInAllowed` with the effective result including global status. An unenrolled external app returns 404. Repeated writes of the same value have no additional effect.
+
+## OIDC group visibility
+
+Use GET and PUT on `/v1/organizations/{organizationId}/oidc-applications/{clientId}/group-visibility` or the corresponding console `/api` path. A platform administrator or the using organization's administrator may manage the list for an owned or enrolled interactive Member client. Each organization has an independent list. The publisher cannot read another organization's selections by virtue of ownership.
+
+GET returns `revision`, `activationId` and `groups`, with an `id` and `displayName` per selected group. Echo the revision and activation ID with the complete replacement list on PUT. The following example clears a list whose activation ID is empty.
+
+```json
+{"revision":2,"activationId":"","groupIds":[]}
+```
+
+Select up to 500 distinct permanent group IDs from the using organization. New groups require explicit selection. New uses and upgrades start with an empty list. The limit applies only to a visibility list. Withdrawal clears the consumer's selections, while temporary disablement preserves them. Invalid, oversized or duplicate lists return 400, foreign or missing groups return 404, unauthorized requests return 403 and stale edits return 409. Errors leave the list unchanged. Changes and deletion cleanup appear in management history.
+
+This list only filters [UserInfo memberships](oidc.md#group-memberships-through-userinfo). Admission and directory access are independent.
 
 ## OIDC and SAML Member admission
 

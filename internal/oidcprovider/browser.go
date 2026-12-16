@@ -89,6 +89,8 @@ func (service *Service) loginPolicy(ctx context.Context, request *authorizationR
 		if len(request.APIAccess) > 0 {
 			for _, scope := range request.Scopes {
 				switch scope {
+				case "groups":
+					consentScopes = append(consentScopes, "groups")
 				case "profile":
 					consentScopes = append(consentScopes, "profile (display name and stable username)")
 				case "phone":
@@ -98,6 +100,9 @@ func (service *Service) loginPolicy(ctx context.Context, request *authorizationR
 				}
 			}
 		}
+	}
+	if i := slices.Index(consentScopes, "groups"); i >= 0 {
+		consentScopes[i] = "groups (your group memberships visible to this application, IDs only)"
 	}
 	if i := slices.Index(consentScopes, identity.ManagementScope); c.ManagementAccess && i >= 0 {
 		consentScopes[i] = "manage MemberID using your current management role (" + service.configuration.Issuer + identity.ManagementResourcePath + ")"

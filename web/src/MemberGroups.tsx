@@ -31,7 +31,7 @@ type Page<T> = { items: T[]; nextAfter?: string }
 type Group = Entry & {
   description: string
   memberCount: number
-  applications?: Entry[]
+  applications?: (Entry & { admission: boolean; visibility: boolean })[]
   applicationImpact?: string
   revision: number
 }
@@ -461,13 +461,25 @@ export function MemberGroups({
               {group.applications?.length ? (
                 <>
                   <p>
-                    以下应用将移除此组。失去最后一条准入途径的成员将无法再登录这些应用。已有
-                    SAML 应用会话由应用管理。
+                    以下应用将移除此组。
+                    {group.applications.some((app) => app.admission) &&
+                      "失去最后一条准入途径的成员将无法再登录相应应用。"}
+                    {group.applications.some(
+                      (app) => app.protocol === "saml"
+                    ) && "已有 SAML 应用会话由应用管理。"}
+                    {group.applications.some((app) => app.visibility) &&
+                      "下次查询时，应用将不再收到此组 ID。"}
                   </p>
                   <ul className="max-h-44 space-y-2 overflow-auto">
                     {group.applications.map((app) => (
                       <li key={app.id} className="break-all">
-                        {app.protocol?.toUpperCase()} {app.displayName}
+                        {app.protocol?.toUpperCase()} {app.displayName} ·{" "}
+                        {[
+                          app.admission && "登录准入",
+                          app.visibility && "分组披露",
+                        ]
+                          .filter(Boolean)
+                          .join("、")}
                         <Identifier id={app.id} />
                       </li>
                     ))}

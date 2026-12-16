@@ -96,6 +96,24 @@ CREATE TABLE admission_losses (
     FOREIGN KEY (member_id,organization_id) REFERENCES members(id,organization_id)
 );
 
+-- Group visibility has an independent lifetime and revision. An empty
+-- list discloses no memberships and has no effect on sign-in admission.
+CREATE TABLE oidc_group_visibility (
+    organization_id uuid NOT NULL REFERENCES organizations(id),
+    client_id uuid NOT NULL REFERENCES oidc_clients(client_id),
+    revision bigint NOT NULL CHECK (revision > 1),
+    PRIMARY KEY (organization_id,client_id)
+);
+CREATE TABLE oidc_visible_groups (
+    organization_id uuid NOT NULL,
+    client_id uuid NOT NULL,
+    group_id uuid NOT NULL,
+    PRIMARY KEY (organization_id,client_id,group_id),
+    FOREIGN KEY (organization_id,client_id) REFERENCES oidc_group_visibility ON DELETE CASCADE,
+    FOREIGN KEY (organization_id,group_id) REFERENCES member_groups(organization_id,id)
+);
+CREATE INDEX oidc_visible_groups_by_group ON oidc_visible_groups(organization_id,group_id);
+
 CREATE TABLE console_action_confirmations (
     state_hash text PRIMARY KEY,
     session_hash text NOT NULL REFERENCES console_sessions(secret_hash) ON DELETE CASCADE,

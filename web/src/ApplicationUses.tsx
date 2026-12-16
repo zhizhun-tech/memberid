@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { AuthenticationPolicy } from "./AuthenticationPolicy"
+import { GroupVisibility } from "./GroupVisibility"
 import { ApplicationAdmission } from "./ApplicationAdmission"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel, FieldSet, FieldLegend } from "@/components/ui/field"
@@ -392,6 +393,15 @@ export function ApplicationUses({
             csrf={csrf}
             request={request}
             refresh={refresh}
+          />
+        )}
+        {view === "oidc-applications" && preview.memberAdmission && (
+          <GroupVisibility
+            key={"visibility/" + org.id + "/" + applicationID(preview)}
+            base={"/api/organizations/" + org.id}
+            clientId={applicationID(preview)}
+            csrf={csrf}
+            request={request}
           />
         )}
         {(preview.use === "enabled" || preview.use === "included") &&

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -183,6 +184,45 @@ func TestSAMLConcurrentAdmissionEdits(t *testing.T) {
 	}
 }
 
+func TestGroupsEvidenceUpgradeConflict(t *testing.T) {
+	ctx, dsn := t.Context(), schema53Database(t)
+	db := recoveryConnection(t, dsn)
+	var conflicting []string
+	if err := db.QueryRow(ctx, `WITH org AS (INSERT INTO organizations(id,name) VALUES(gen_random_uuid(),'Example') RETURNING id),
+ clients AS (INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id,login_organization_id)
+ SELECT gen_random_uuid(),'Conflicting',enabled,false,1,'{"subjectKind":"member","redirect_uris":["https://example.test/callback"],"evidenceScope":"groups","evidenceAudience":"https://example.test/api"}',org.id,org.id
+ FROM org CROSS JOIN (VALUES (true),(false)) AS flags(enabled) RETURNING client_id)
+ SELECT array_agg(client_id::text) FROM clients`).Scan(&conflicting); err != nil || len(conflicting) != 2 {
+		t.Fatal(err)
+	}
+	closeUpgradeFixture(t, db)
+	assertConflict := func(err error) {
+		t.Helper()
+		for _, part := range append(conflicting, "groups", "evidenceScope", "existing version", "consumers", "retry") {
+			if err == nil || !strings.Contains(err.Error(), part) {
+				t.Fatal("incomplete remediation", err)
+			}
+		}
+	}
+	_, err := InspectDatabase(ctx, dsn)
+	assertConflict(err)
+	_, err = UpgradeDatabase(ctx, dsn, syntheticBackup)
+	assertConflict(err)
+	db = recoveryConnection(t, dsn)
+	var unchanged bool
+	if err := db.QueryRow(ctx, `SELECT version=53 AND to_regclass('member_groups') IS NULL AND
+ (SELECT count(*) FROM oidc_clients WHERE registration->>'evidenceScope'='groups')=2 FROM memberid_schema`).Scan(&unchanged); err != nil || !unchanged {
+		t.Fatal("partial upgrade", err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE oidc_clients SET registration=jsonb_set(registration,'{evidenceScope}','"custom:groups"')`); err != nil {
+		t.Fatal(err)
+	}
+	closeUpgradeFixture(t, db)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestGroupUpgradeAndRecovery(t *testing.T) {
 	ctx, dsn := t.Context(), schema53Database(t)
 	source := recoveryConnection(t, dsn)
@@ -212,6 +252,9 @@ func TestGroupUpgradeAndRecovery(t *testing.T) {
 	defer s.Close()
 	api := NewManagementService(s, nil, nil, time.Hour)
 	p := groupAdmin(t, s, org, 45)
+	if v, err := api.OIDCGroupVisibility(ctx, p, org, client, nil); err != nil || len(v.Groups) != 0 || v.Revision != 1 {
+		t.Fatal(v, err)
+	}
 	if before, err := api.ApplicationAdmission(ctx, p, "saml", org, sp, nil); err != nil || before.Mode != "all" || before.Revision != 1 {
 		t.Fatal(before, err)
 	}
@@ -238,6 +281,22 @@ func TestGroupUpgradeAndRecovery(t *testing.T) {
 	if _, err := api.ApplicationAdmission(ctx, p, "saml", org, sp, change); err != nil {
 		t.Fatal(err)
 	}
+	before, err := api.OIDCGroupVisibility(ctx, p, org, client, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.OIDCGroupVisibility(ctx, p, org, client, &GroupVisibilityChange{Revision: before.Revision, ActivationID: before.ActivationID, GroupIDs: []string{g.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := api.Group(ctx, p, org, g.ID, "", 10)
+	if err != nil || len(detail.Applications) != 2 {
+		t.Fatal(detail, err)
+	}
+	for _, app := range detail.Applications {
+		if !app.Admission || app.Visibility != (app.ID == client) {
+			t.Fatal(app)
+		}
+	}
 	upgraded := recoveryConnection(t, dsn)
 	dump := recoveryTool(t, upgraded, nil, "pg_dump", "--format=custom", "--no-owner", "--no-acl")
 	restored := recoveryConnection(t, testdb.Create(t))
@@ -253,6 +312,10 @@ func TestGroupUpgradeAndRecovery(t *testing.T) {
 	if err = restored.QueryRow(ctx, `SELECT g.display_name FROM member_groups g JOIN member_group_memberships m
  ON (g.organization_id,g.id)=(m.organization_id,m.group_id) WHERE g.id=$1 AND g.organization_id=$2 AND m.member_id=$3`, g.ID, org, member).Scan(&name); err != nil || name != "Migrated" {
 		t.Fatal(name, err)
+	}
+	visibility, _, err := readGroupVisibility(ctx, restored, ParseKey[Organization](org), ParseKey[OIDCApplication](client))
+	if err != nil || len(visibility.Groups) != 1 || visibility.Groups[0].ID != g.ID {
+		t.Fatal(visibility, err)
 	}
 	samlPolicy, _, err := readAdmissionPolicy(ctx, restored, "saml", ParseKey[Organization](org), ParseKey[OIDCApplication](sp))
 	if err != nil || samlPolicy.Mode != "selected" || len(samlPolicy.Groups) != 1 || samlPolicy.Groups[0].ID != g.ID {
