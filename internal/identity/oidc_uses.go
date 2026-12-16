@@ -38,7 +38,7 @@ func (service *ManagementService) OIDCApplicationUses(ctx context.Context, princ
 		FROM oidc_clients c JOIN organizations o ON o.id=c.owner_organization_id
 		LEFT JOIN oidc_application_enablements e ON e.client_id=c.client_id AND e.organization_id=$1
 		LEFT JOIN oidc_organization_application_policies p ON p.client_id=c.client_id AND p.organization_id=$1
-		LEFT JOIN oidc_member_admissions a ON a.client_id=c.client_id AND a.organization_id=$1
+		LEFT JOIN member_admissions a ON a.client_id=c.client_id AND a.organization_id=$1
 		WHERE c.registration->>'subjectKind'='member' AND ($2::uuid IS NULL OR c.client_id=$2)
 	) SELECT * FROM uses WHERE use IS NOT NULL AND ($2::uuid IS NOT NULL OR use<>'available') ORDER BY display_name,client_id`, ParseKey[Organization](organizationID), OptionalKey[OIDCApplication](clientID))
 	if err != nil {

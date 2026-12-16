@@ -103,7 +103,7 @@ Open **身份管理 → 成员组**. Platform administrators can choose any orga
 
 Create an empty group or select a name to edit its details, add Members or remove them individually. The picker searches only Members of the selected organization who are outside this group. A Member can appear in several groups and keeps those memberships when changing sign-in methods. If your organization selects a group for an OIDC application, its Members can qualify through that group. Membership grants no administrative access.
 
-Review the name, ID, membership count and affected applications before deleting. Cancel leaves the group intact. Confirmation removes the group, its memberships and its references in OIDC admission lists. Direct selections and other groups remain. An empty restricted list denies everyone. If the group or affected applications changed, refresh and review the impact again. See the [management contract](management-api.md#member-groups) for concurrency and audit details.
+Review the name, ID, membership count and affected applications before deleting. Cancel leaves the group intact. Confirmation removes the group, its memberships and its references in OIDC and SAML admission lists. Direct selections and other groups remain. An empty restricted list denies everyone. If the group or affected applications changed, refresh and review the impact again. See the [management contract](management-api.md#member-groups) for concurrency and audit details.
 
 ## Self-service login usernames
 
@@ -183,6 +183,8 @@ The installation operator creates protected system clients (`--system`) and fact
 The create and rotate dialogs return the new secret once. Rotation immediately replaces the old verifier. Disabling a registration blocks fresh authorization, code exchange and renewal, and revokes its current MemberID grants. Re-enabling requires a new authorization. The application's own session and offline JWT expiration continue to follow the relying party's policy. New registration events record the management owner and acting administrator, including platform administrators acting on an organization's application. Historical entries retain their original attribution. Secret values and verifiers are excluded.
 
 ## SAML applications
+
+Open **本组织使用** → **查看** → **登录成员范围** to choose all eligible Members or specific Members and groups. Use **查看准入途径** to check the saved selections. A restricted empty list denies everyone. Changes apply to new assertions, including pending requests. Existing application sessions remain under the service provider’s control. See [SAML Member admission](saml.md#member-admission).
 
 Choose an organization, then open **SAML 应用**. Platform administrators can select any organization; organization administrators remain in their own organization. Ordinary Members cannot access this directory or its API. The all-organization entry is an organization picker, not an aggregate of foreign trust policies.
 

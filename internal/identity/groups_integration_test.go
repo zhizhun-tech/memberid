@@ -157,6 +157,32 @@ func TestGroupConcurrentChanges(t *testing.T) {
 	}
 }
 
+func TestSAMLConcurrentAdmissionEdits(t *testing.T) {
+	ctx, s := t.Context(), testStore(t)
+	api := NewManagementService(s, nil, nil, time.Hour)
+	org, m := organizationAndMember(t, s)
+	admin := groupAdmin(t, s, org.ID, 46)
+	sp := nameIDProvider(t, s, org.ID, "concurrent", "")
+	results := make(chan error, 2)
+	for _, members := range [][]string{{}, {m.ID}} {
+		go func() {
+			_, err := api.ApplicationAdmission(ctx, admin, "saml", org.ID, sp.ID, &AdmissionChange{Mode: "selected", Revision: 1, MemberIDs: members, GroupIDs: []string{}})
+			results <- err
+		}()
+	}
+	a, b := <-results, <-results
+	if a != nil {
+		a, b = b, a
+	}
+	if a != nil || !errors.Is(b, ErrConflict) {
+		t.Fatal(a, b)
+	}
+	current, err := api.ApplicationAdmission(ctx, admin, "saml", org.ID, sp.ID, nil)
+	if err != nil || current.Revision != 2 || current.Mode != "selected" {
+		t.Fatal(current, err)
+	}
+}
+
 func TestGroupUpgradeAndRecovery(t *testing.T) {
 	ctx, dsn := t.Context(), schema53Database(t)
 	source := recoveryConnection(t, dsn)
@@ -171,6 +197,10 @@ func TestGroupUpgradeAndRecovery(t *testing.T) {
  RETURNING client_id`, org).Scan(&client); err != nil {
 		t.Fatal(err)
 	}
+	var sp string
+	if err := source.QueryRow(ctx, "INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,login_revision,data) VALUES(gen_random_uuid(),'urn:existing',$1,1,1,'{\"enabled\":true}') RETURNING id", org).Scan(&sp); err != nil {
+		t.Fatal(err)
+	}
 	closeUpgradeFixture(t, source)
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
 		t.Fatal(err)
@@ -182,10 +212,13 @@ func TestGroupUpgradeAndRecovery(t *testing.T) {
 	defer s.Close()
 	api := NewManagementService(s, nil, nil, time.Hour)
 	p := groupAdmin(t, s, org, 45)
-	if before, err := api.OIDCMemberAdmission(ctx, p, org, client, nil); err != nil || before.Mode != "all" || before.Revision != 1 {
+	if before, err := api.ApplicationAdmission(ctx, p, "saml", org, sp, nil); err != nil || before.Mode != "all" || before.Revision != 1 {
 		t.Fatal(before, err)
 	}
-	if err := CheckOIDCAdmission(ctx, s.pool, org, client, member, 0); err != nil {
+	if before, err := api.ApplicationAdmission(ctx, p, "oidc", org, client, nil); err != nil || before.Mode != "all" || before.Revision != 1 {
+		t.Fatal(before, err)
+	}
+	if err := CheckMemberAdmission(ctx, s.pool, org, client, member, 0); err != nil {
 		t.Fatal(err)
 	}
 	if page, err := api.Groups(ctx, p, org, "", "", 1); err != nil || len(page.Items) != 0 {
@@ -198,8 +231,11 @@ func TestGroupUpgradeAndRecovery(t *testing.T) {
 	if _, err = api.SetGroupMember(ctx, p, org, g.ID, member, 1, true); err != nil {
 		t.Fatal(err)
 	}
-	change := &OIDCAdmissionChange{Mode: "selected", Revision: 1, MemberIDs: []string{}, GroupIDs: []string{g.ID}}
-	if _, err := api.OIDCMemberAdmission(ctx, p, org, client, change); err != nil {
+	change := &AdmissionChange{Mode: "selected", Revision: 1, MemberIDs: []string{}, GroupIDs: []string{g.ID}}
+	if _, err := api.ApplicationAdmission(ctx, p, "oidc", org, client, change); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.ApplicationAdmission(ctx, p, "saml", org, sp, change); err != nil {
 		t.Fatal(err)
 	}
 	upgraded := recoveryConnection(t, dsn)
@@ -218,11 +254,15 @@ func TestGroupUpgradeAndRecovery(t *testing.T) {
  ON (g.organization_id,g.id)=(m.organization_id,m.group_id) WHERE g.id=$1 AND g.organization_id=$2 AND m.member_id=$3`, g.ID, org, member).Scan(&name); err != nil || name != "Migrated" {
 		t.Fatal(name, err)
 	}
-	policy, _, err := readOIDCAdmission(ctx, restored, ParseKey[Organization](org), ParseKey[OIDCApplication](client))
+	samlPolicy, _, err := readAdmissionPolicy(ctx, restored, "saml", ParseKey[Organization](org), ParseKey[OIDCApplication](sp))
+	if err != nil || samlPolicy.Mode != "selected" || len(samlPolicy.Groups) != 1 || samlPolicy.Groups[0].ID != g.ID {
+		t.Fatal(samlPolicy, err)
+	}
+	policy, _, err := readAdmissionPolicy(ctx, restored, "oidc", ParseKey[Organization](org), ParseKey[OIDCApplication](client))
 	if err != nil || policy.Mode != "selected" || len(policy.Groups) != 1 || policy.Groups[0].ID != g.ID {
 		t.Fatal(policy, err)
 	}
-	if err := CheckOIDCAdmission(ctx, restored, org, client, member, 0); err != nil {
+	if err := CheckMemberAdmission(ctx, restored, org, client, member, 0); err != nil {
 		t.Fatal(err)
 	}
 }

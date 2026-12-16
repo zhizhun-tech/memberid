@@ -97,7 +97,7 @@ func departMember(ctx context.Context, tx pgx.Tx, member, org, binding string) e
 	tag, err := tx.Exec(ctx, `INSERT INTO member_departures(member_id,organization_id,binding_id,administrator,group_count,application_count)
  SELECT $1,$2,$3,EXISTS(SELECT FROM administrators WHERE member_id=$1),
  (SELECT count(*) FROM member_group_memberships WHERE member_id=$1),
- (SELECT count(*) FROM oidc_admission_members WHERE member_id=$1) ON CONFLICT(member_id) DO NOTHING`, member, org, binding)
+ (SELECT count(*) FROM admission_members WHERE member_id=$1) ON CONFLICT(member_id) DO NOTHING`, member, org, binding)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}
@@ -108,10 +108,10 @@ func departMember(ctx context.Context, tx pgx.Tx, member, org, binding string) e
 		`WITH removed AS (DELETE FROM member_group_memberships WHERE member_id=$1 RETURNING *)
  INSERT INTO departed_group_memberships(member_id,organization_id,group_id) SELECT member_id,organization_id,group_id FROM removed`,
 		`UPDATE member_groups SET revision=revision+1 WHERE id IN (SELECT group_id FROM departed_group_memberships WHERE member_id=$1)`,
-		`WITH removed AS (DELETE FROM oidc_admission_members WHERE member_id=$1 RETURNING *)
+		`WITH removed AS (DELETE FROM admission_members WHERE member_id=$1 RETURNING *)
  INSERT INTO departed_application_admissions(member_id,organization_id,client_id,activation_id)
- SELECT member_id,organization_id,client_id,p.activation_id FROM removed JOIN oidc_organization_application_policies p USING(organization_id,client_id)`,
-		`UPDATE oidc_member_admissions a SET revision=revision+1 FROM departed_application_admissions d
+ SELECT member_id,organization_id,client_id,p.activation_id FROM removed JOIN admission_uses p USING(organization_id,client_id)`,
+		`UPDATE member_admissions a SET revision=revision+1 FROM departed_application_admissions d
  WHERE d.member_id=$1 AND d.organization_id=a.organization_id AND d.client_id=a.client_id`,
 		`DELETE FROM administrators WHERE member_id=$1`,
 	} {

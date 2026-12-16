@@ -39,7 +39,7 @@ func TestOIDCMemberAdmission(t *testing.T) {
 	}
 	change := func(rev int, mode string, members, groups []string, status int) map[string]any {
 		t.Helper()
-		data, err := json.Marshal(identity.OIDCAdmissionChange{Mode: mode, Revision: int64(rev), ActivationID: before["activationId"].(string), MemberIDs: members, GroupIDs: groups})
+		data, err := json.Marshal(identity.AdmissionChange{Mode: mode, Revision: int64(rev), ActivationID: before["activationId"].(string), MemberIDs: members, GroupIDs: groups})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -154,11 +154,11 @@ func TestOIDCMemberAdmission(t *testing.T) {
 		t.Helper()
 		group := base + "/groups/" + id
 		preview := call("GET", group, "", 200)
-		if apps := preview["oidcClients"].([]any); len(apps) != 1 || apps[0].(map[string]any)["id"] != exampleClientID {
+		if apps := preview["applications"].([]any); len(apps) != 1 || apps[0].(map[string]any)["id"] != exampleClientID {
 			t.Fatal(preview)
 		}
 		call("DELETE", group, fmt.Sprintf(`{"revision":%d,"memberCount":%d}`, rev, count), 409)
-		call("DELETE", group, fmt.Sprintf(`{"revision":%d,"memberCount":%d,"oidcImpact":%q}`, rev, count, preview["oidcImpact"]), 200)
+		call("DELETE", group, fmt.Sprintf(`{"revision":%d,"memberCount":%d,"applicationImpact":%q}`, rev, count, preview["applicationImpact"]), 200)
 	}
 	remove(g1, 3, 0)
 	f.status(f.userinfo(access), 200)

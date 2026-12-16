@@ -110,5 +110,5 @@ CREATE TABLE departed_application_admissions (
     activation_id uuid,
     PRIMARY KEY (member_id,client_id),
     FOREIGN KEY (member_id,organization_id) REFERENCES member_departures(member_id,organization_id) ON DELETE CASCADE,
-    FOREIGN KEY (organization_id,client_id) REFERENCES oidc_member_admissions ON DELETE CASCADE
+    FOREIGN KEY (organization_id,client_id) REFERENCES member_admissions ON DELETE CASCADE
 );

@@ -52,6 +52,7 @@ function historyTarget({ action, memberId, links }: ManagementEvent) {
       org,
       view: "saml-service-providers",
       ...(action === "saml.serviceProvider.enablement.update" ||
+      action.startsWith("saml.serviceProvider.admission.") ||
       action === "saml.serviceProvider.authentication.update"
         ? { join: applicationId }
         : { serviceProvider: applicationId }),
@@ -266,10 +267,12 @@ export function describeEvent(event: ManagementEvent) {
     case "oidc.application.authentication.update":
       label = "修改应用登录方式"
       break
+    case "saml.serviceProvider.admission.groupRemoved":
     case "oidc.application.admission.groupRemoved":
       label = "移除已删除的准入成员组"
       differences.push(`成员组 ID ${changes.groupId}`)
       break
+    case "saml.serviceProvider.admission.update":
     case "oidc.application.admission.update":
       label = "修改应用登录成员范围"
       field("mode", label, (value) =>

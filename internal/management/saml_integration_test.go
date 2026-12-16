@@ -131,6 +131,25 @@ func TestSAMLSelectedEnrollmentHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	admission := "/v1/organizations/" + b.ID + "/saml-service-providers/" + sp.ID + "/member-admission"
+	data, err := json.Marshal(identity.AdmissionChange{Mode: "selected", Revision: 1, ActivationID: activation, MemberIDs: []string{}, GroupIDs: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.call(t, "PUT", admission, string(data), 200, nil)
+	var policy identity.AdmissionPolicy
+	f.call(t, "GET", path+"/member-admission", "", 200, &policy)
+	if policy.Mode != "all" {
+		t.Fatal(policy)
+	}
+	input.Enabled = false
+	write("PUT", path, 200)
+	f.call(t, "GET", admission, "", 200, &policy)
+	if policy.Mode != "selected" {
+		t.Fatal(policy)
+	}
+	input.Enabled = true
+	write("PUT", path, 200)
 	input.Published = false
 	input.EnrollmentMode = "invalid"
 	write("PUT", path, 400)
@@ -169,6 +188,15 @@ func TestSAMLSelectedEnrollmentHTTP(t *testing.T) {
 	write("PUT", path, 200)
 	if _, err := sp.OrganizationActivation(ctx, f.store.Database(), b.ID); !errors.Is(err, identity.ErrIneligible) {
 		t.Fatal("republication restored B", err)
+	}
+	f.call(t, "GET", admission, "", 404, nil)
+	if err := f.store.SetSAMLEnablement(ctx, operator, b.ID, sp.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	f.call(t, "PUT", admission, string(data), 409, nil)
+	f.call(t, "GET", admission, "", 200, &policy)
+	if policy.Mode != "all" || policy.ActivationID == activation {
+		t.Fatal(policy)
 	}
 	history, err := f.store.ManagementEvents(ctx, owner.ID, "", 0)
 	if err != nil {

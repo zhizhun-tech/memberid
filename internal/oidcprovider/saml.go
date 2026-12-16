@@ -45,6 +45,10 @@ func (service *Service) samlSSO(w http.ResponseWriter, r *http.Request, provider
 		http.Error(w, "Invalid SAML request", 400)
 		return
 	}
+	if err := service.store.Database().QueryRow(r.Context(), "SELECT nextval('authentication_order')").Scan(&txn.AdmissionOrder); err != nil {
+		http.Error(w, "SAML unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	browser, _ := r.Context().Value(browserKey{}).(string)
 	newBrowser := len(browser) != 43
 	if newBrowser {
@@ -170,6 +174,9 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 				return err
 			}
 			if err := identity.CheckMemberSignIn(r.Context(), tx, request.MemberID, request.SessionID); err != nil {
+				return err
+			}
+			if err := identity.CheckSAMLAdmission(r.Context(), tx, request.OrganizationID, sp.ID, request.MemberID, request.SAML.AdmissionOrder); err != nil {
 				return err
 			}
 			if request.BindingID != "" && binding != request.BindingID {

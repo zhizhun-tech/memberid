@@ -42,7 +42,7 @@ func TestOrdinaryOIDCAudienceAndEnrollment(t *testing.T) {
 	f.call(t, "PUT", path(owner.ID)+"/audience", `{"expectedRevision":1,"audience":"ownerOnly"}`, 409, nil)
 	f.call(t, "PUT", path(customer.ID)+"/enablement", `{"enabled":true}`, 200, nil)
 	admission := path(customer.ID) + "/member-admission"
-	var original identity.OIDCAdmission
+	var original identity.AdmissionPolicy
 	f.call(t, "GET", admission, "", 200, &original)
 	if original.Mode != "all" || original.ActivationID == "" {
 		t.Fatal(original)
@@ -53,7 +53,7 @@ func TestOrdinaryOIDCAudienceAndEnrollment(t *testing.T) {
 	}
 	body := fmt.Sprintf(`{"mode":"selected","revision":1,"activationId":%q,"memberIds":[],"groupIds":[]}`, original.ActivationID)
 	f.call(t, "PUT", admission, body, 200, nil)
-	var ownerPolicy identity.OIDCAdmission
+	var ownerPolicy identity.AdmissionPolicy
 	f.call(t, "GET", path(owner.ID)+"/member-admission", "", 200, &ownerPolicy)
 	if ownerPolicy.Mode != "all" {
 		t.Fatal("consumer changed owner admission")
@@ -88,12 +88,12 @@ func TestOrdinaryOIDCAudienceAndEnrollment(t *testing.T) {
 	f.call(t, "PUT", appPath, `{"policy":"allow"}`, 404, nil)
 	f.call(t, "PUT", path(customer.ID)+"/enablement", `{"enabled":true}`, 200, nil)
 	f.call(t, "PUT", admission, body, 409, nil)
-	var fresh identity.OIDCAdmission
+	var fresh identity.AdmissionPolicy
 	f.call(t, "GET", admission, "", 200, &fresh)
 	if fresh.Mode != "all" || fresh.Revision != 1 || fresh.ActivationID == original.ActivationID {
 		t.Fatal("re-enrollment inherited policy", fresh)
 	}
-	if err := identity.CheckOIDCAdmission(ctx, f.store.Database(), customer.ID, app.ClientID, member.ID, 0); !errors.Is(err, identity.ErrIneligible) {
+	if err := identity.CheckMemberAdmission(ctx, f.store.Database(), customer.ID, app.ClientID, member.ID, 0); !errors.Is(err, identity.ErrIneligible) {
 		t.Fatal("re-enrollment lost the invalidation of a pending authorization", err)
 	}
 	f.call(t, "PUT", path(owner.ID)+"/status", `{"expectedRevision":2,"enabled":false}`, 200, nil)

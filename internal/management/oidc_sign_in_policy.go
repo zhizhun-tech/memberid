@@ -30,27 +30,31 @@ func RegisterOIDCSignInPolicies(routes *http.ServeMux, prefix string, service *i
 		}
 		routes.HandleFunc("GET "+path, handle)
 		routes.HandleFunc("PUT "+path, handle)
+		protocol := "oidc"
+		if collection == "saml-service-providers" {
+			protocol = "saml"
+		}
+		admission := prefix + "/organizations/{organizationId}/" + collection + "/{applicationId}/member-admission"
+		handle = func(w http.ResponseWriter, r *http.Request) {
+			var input *identity.AdmissionChange
+			if r.Method == http.MethodPut {
+				input = new(identity.AdmissionChange)
+				if !DecodeRequest(w, r, input) {
+					return
+				}
+			}
+			value, err := service.ApplicationAdmission(r.Context(), principal(r), protocol, r.PathValue("organizationId"), r.PathValue("applicationId"), input)
+			result(w, value, err)
+		}
+		routes.HandleFunc("GET "+admission, handle)
+		routes.HandleFunc("PUT "+admission, handle)
+		routes.HandleFunc("GET "+admission+"/members/{memberId}", func(w http.ResponseWriter, r *http.Request) {
+			value, err := service.ApplicationAdmissionMatch(r.Context(), principal(r), protocol, r.PathValue("organizationId"), r.PathValue("applicationId"), r.PathValue("memberId"))
+			result(w, value, err)
+		})
 	}
 	defaultPath := prefix + "/organizations/{organizationId}/oidc-sign-in-policy"
 	appPath := prefix + "/organizations/{organizationId}/oidc-applications/{clientId}/sign-in-policy"
-	admission := prefix + "/organizations/{organizationId}/oidc-applications/{clientId}/member-admission"
-	handle := func(w http.ResponseWriter, r *http.Request) {
-		var input *identity.OIDCAdmissionChange
-		if r.Method == http.MethodPut {
-			input = new(identity.OIDCAdmissionChange)
-			if !DecodeRequest(w, r, input) {
-				return
-			}
-		}
-		value, err := service.OIDCMemberAdmission(r.Context(), principal(r), r.PathValue("organizationId"), r.PathValue("clientId"), input)
-		result(w, value, err)
-	}
-	routes.HandleFunc("GET "+admission, handle)
-	routes.HandleFunc("PUT "+admission, handle)
-	routes.HandleFunc("GET "+admission+"/members/{memberId}", func(w http.ResponseWriter, r *http.Request) {
-		value, err := service.OIDCMemberMatch(r.Context(), principal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.PathValue("memberId"))
-		result(w, value, err)
-	})
 	routes.HandleFunc("GET "+defaultPath, func(w http.ResponseWriter, r *http.Request) {
 		allowed, err := service.OIDCSignInDefault(r.Context(), principal(r), r.PathValue("organizationId"))
 		result(w, map[string]bool{"allowEnrolledExternal": allowed}, err)
