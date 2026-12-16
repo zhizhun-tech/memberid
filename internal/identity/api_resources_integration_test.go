@@ -188,6 +188,110 @@ func TestAPIVerifierAuthority(t *testing.T) {
 	}
 }
 
+func TestAPIVerifierRotationDeadlineAndConflicts(t *testing.T) {
+	ctx, s := t.Context(), testStore(t)
+	service := NewManagementService(s, nil, nil, 0)
+	owner, _ := organizationAndMember(t, s)
+	member, factor := administratorMember(t, s, owner.ID, 78)
+	admin := administratorActor(t, s, member, factor).Principal()
+	api, err := service.CreateAPIResource(ctx, admin, owner.ID, apiTestIssuer, apiTestInput("https://rotation.example.test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := strings.Repeat("b", 64)
+	issued, err := service.SetAPIVerifier(ctx, admin, owner.ID, api.ID, APIVerifierChange{Operation: "issue", ExpectedResourceRevision: 1, DisplayName: "Rotation", OrganizationIDs: []string{owner.ID}}, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := s.ResolveOAuthClient(ctx, issued.CredentialID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := func(op string, rev int64) (APIVerifier, error) {
+		in := APIVerifierChange{ID: issued.ID, Operation: op, ExpectedRevision: rev, ExpectedResourceRevision: 1}
+		var digest string
+		if op == "stage" {
+			in.OverlapMinutes = 1440
+			digest = hash
+		}
+		return service.SetAPIVerifier(ctx, admin, owner.ID, api.ID, in, digest)
+	}
+	results := make(chan error, 2)
+	for range 2 {
+		go func() { _, err := change("stage", 1); results <- err }()
+	}
+	first, second := <-results, <-results
+	if first != nil {
+		first, second = second, first
+	}
+	if first != nil || !errors.Is(second, ErrConflict) {
+		t.Fatal("concurrent rotation", first, second)
+	}
+	read := func() APIVerifier {
+		t.Helper()
+		items, err := service.APIVerifiers(ctx, admin, owner.ID, api.ID)
+		if err != nil || len(items) != 1 {
+			t.Fatal("list after race", err)
+		}
+		return items[0]
+	}
+	pair := read()
+	if pair.Revision != 2 || pair.PreviousCredentialID != issued.CredentialID || !pair.Overlapping {
+		t.Fatal("wrong generations")
+	}
+	history, err := s.ManagementEvents(ctx, owner.ID, "", 0)
+	if err != nil || len(history) == 0 || history[0].Action != "oauth.resource.verifier.stage" {
+		t.Fatal("missing stage event", err)
+	}
+	audit := string(history[0].Changes)
+	if !strings.Contains(audit, issued.ID) || !strings.Contains(audit, issued.CredentialID) || !strings.Contains(audit, pair.CredentialID) || strings.Contains(audit, hash) {
+		t.Fatal("incomplete or unsafe rotation audit")
+	}
+	current, err := s.ResolveOAuthClient(ctx, pair.CredentialID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.AuthenticateAPIVerifier(ctx, old, hash); err != nil {
+		t.Fatal(err)
+	}
+	// Move the deadline to database time without sleeping or depending on the host clock.
+	if _, err = s.pool.Exec(ctx, "UPDATE oauth_api_verifiers SET retire_at=clock_timestamp() WHERE verifier_id=$1", old.id); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.VerifierCovers(ctx, old, owner.ID); err != nil || ok {
+		t.Fatal("expired during validation", err)
+	}
+	if _, err = s.AuthenticateAPIVerifier(ctx, old, hash); !errors.Is(err, ErrNotFound) {
+		t.Fatal("expired authentication", err)
+	}
+	for _, op := range []string{"finish", "cancel"} {
+		if _, err = change(op, 2); !errors.Is(err, ErrConflict) {
+			t.Fatal("stale deadline operation", op, err)
+		}
+	}
+	if v := read(); v.Overlapping || v.Revision != 2 || v.CredentialID != pair.CredentialID {
+		t.Fatal("deadline or rollback")
+	}
+	if _, err = s.AuthenticateAPIVerifier(ctx, current, hash); err != nil {
+		t.Fatal("partial rollback", err)
+	}
+	pending, err := change("stage", 2)
+	if err != nil || pending.PreviousCredentialID != pair.CredentialID {
+		t.Fatal("next rotation", err)
+	}
+	if _, err = change("revoke", 3); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"cancel", "stage"} {
+		if _, err = change(op, 4); !errors.Is(err, ErrConflict) {
+			t.Fatal("revived after revocation", err)
+		}
+	}
+	if _, err = s.AuthenticateAPIVerifier(ctx, current, hash); !errors.Is(err, ErrNotFound) {
+		t.Fatal("revoked verifier", err)
+	}
+}
+
 func TestAPIVerifierUpgradeAndRecovery(t *testing.T) {
 	ctx, dsn := t.Context(), schema53Database(t)
 	source := recoveryConnection(t, dsn)

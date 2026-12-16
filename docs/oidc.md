@@ -286,7 +286,9 @@ A wrong credential class cannot fall back to a different authentication method. 
 
 ### Resource server introspection
 
-For a current decision, send an [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662.html#section-2) request to the discovered `introspection_endpoint` over authenticated TLS. Use HTTP Basic with a [verifier ID and secret](management-api.md#resource-verifiers) and a form body containing `token`. The optional `token_type_hint` grants no authority. Keep headers, bodies and raw tokens out of logs, traces and diagnostics. Do not send credentials in the URL or from a browser.
+For a current decision, send an [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662.html#section-2) request to the discovered `introspection_endpoint` over authenticated TLS. Use HTTP Basic with a [credential ID and secret](management-api.md#resource-verifiers) and a form body containing `token`. The optional `token_type_hint` grants no authority. Keep headers, bodies and raw tokens out of logs, traces and diagnostics. Do not send credentials in the URL or from a browser.
+
+During [staged rotation](management-api.md#rotating-introspection-credentials) each replica sends one matching ID and secret pair. Both pairs inherit edits to the same verifier immediately. The old pair stops authenticating at the deadline or earlier retirement. Keep the stable management ID out of Basic authentication.
 
 A valid verifier receives `{"active":false}` for any unknown, expired, revoked or unrelated token, including an ID Token, Refresh Token, UserInfo token or a token for another API or an organization outside the verifier's scope. MemberID derives the organization from the verified token and checks current coverage and grant bindings on every request. Bad verifier credentials return HTTP 401. By default, a positive response for an ordinary API token includes only `active`, `iss`, `sub`, `org_id`, `client_id`, `aud` (a single-element array), `scope` (space separated) and `exp` (Unix seconds). Check all bindings and required scopes for the operation. Apply local business authorization to the Member.
 

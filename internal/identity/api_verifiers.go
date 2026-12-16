@@ -3,21 +3,27 @@ package identity
 import (
 	"context"
 	"crypto/subtle"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
 
 // The permanent management ID is never an OAuth credential.
 type APIVerifier struct {
-	ID                     string   `json:"id"`
-	DisplayName            string   `json:"displayName"`
-	AllOrganizations       bool     `json:"allOrganizations"`
-	OrganizationIDs        []string `json:"organizationIds"`
-	InvalidOrganizationIDs []string `json:"invalidOrganizationIds"`
-	Revision               int64    `json:"revision"`
-	Current                bool     `json:"current"`
-	Revoked                bool     `json:"revoked"`
-	CredentialID           string   `json:"credentialId,omitempty"`
+	ID                     string     `json:"id"`
+	DisplayName            string     `json:"displayName"`
+	AllOrganizations       bool       `json:"allOrganizations"`
+	OrganizationIDs        []string   `json:"organizationIds"`
+	InvalidOrganizationIDs []string   `json:"invalidOrganizationIds"`
+	Revision               int64      `json:"revision"`
+	Current                bool       `json:"current"`
+	Revoked                bool       `json:"revoked"`
+	CredentialID           string     `json:"credentialId,omitempty"`
+	LastUsedAt             *time.Time `json:"lastUsedAt,omitempty"`
+	PreviousCredentialID   string     `json:"previousCredentialId,omitempty"`
+	PreviousLastUsedAt     *time.Time `json:"previousLastUsedAt,omitempty"`
+	RetireAt               *time.Time `json:"retireAt,omitempty"`
+	Overlapping            bool       `json:"overlapping"`
 }
 
 type VerifierCredential struct{}
@@ -30,6 +36,8 @@ type APIVerifierChange struct {
 	ExpectedResourceRevision int64    `json:"expectedResourceRevision"`
 	ExpectedRevision         int64    `json:"expectedRevision"`
 	Operation                string   `json:"operation"`
+	OverlapMinutes           int      `json:"overlapMinutes"`
+	CredentialID             string   `json:"credentialId"`
 }
 
 const verifierFrom = ` FROM oauth_api_verifier_policies p
@@ -42,16 +50,19 @@ const currentVerifier = `NOT p.revoked AND r.enabled AND r.revision=p.resource_r
 const currentConsumer = `c.status='enabled' AND c.lifecycle_revision=s.consumer_lifecycle`
 
 const verifierQuery = `SELECT p.id,p.display_name,p.all_organizations,p.revision,p.revoked,
- ` + currentVerifier + `,coalesce(v.verifier_id::text,''),
+ ` + currentVerifier + `,coalesce(v.verifier_id::text,''),v.last_used_at,
+ coalesce(prev.verifier_id::text,''),prev.last_used_at,prev.retire_at,coalesce(prev.retire_at>clock_timestamp(),false),
  ARRAY(SELECT organization_id::text FROM oauth_api_verifier_organizations WHERE policy_id=p.id ORDER BY organization_id),
  ARRAY(SELECT c.id::text FROM oauth_api_verifier_organizations s JOIN organizations c ON c.id=s.organization_id
  WHERE s.policy_id=p.id AND NOT (` + currentConsumer + `) ORDER BY c.id)` + verifierFrom + `
- LEFT JOIN oauth_api_verifiers v ON v.policy_id=p.id
+ LEFT JOIN oauth_api_verifiers v ON v.policy_id=p.id AND v.retire_at IS NULL
+ LEFT JOIN oauth_api_verifiers prev ON prev.policy_id=p.id AND prev.retire_at IS NOT NULL
  WHERE r.owner_organization_id=$1 AND r.id=$2`
 
 func scanVerifier(row pgx.Row) (APIVerifier, error) {
 	var v APIVerifier
-	err := row.Scan(ScanKey[APIVerifier](&v.ID), &v.DisplayName, &v.AllOrganizations, &v.Revision, &v.Revoked, &v.Current, &v.CredentialID, &v.OrganizationIDs, &v.InvalidOrganizationIDs)
+	err := row.Scan(ScanKey[APIVerifier](&v.ID), &v.DisplayName, &v.AllOrganizations, &v.Revision, &v.Revoked, &v.Current, &v.CredentialID, &v.LastUsedAt,
+		&v.PreviousCredentialID, &v.PreviousLastUsedAt, &v.RetireAt, &v.Overlapping, &v.OrganizationIDs, &v.InvalidOrganizationIDs)
 	v.Current = v.Current && (v.AllOrganizations || len(v.OrganizationIDs) > len(v.InvalidOrganizationIDs))
 	return v, err
 }
@@ -76,11 +87,30 @@ func (in APIVerifierChange) valid(hash string) bool {
 		(!create && (!ParseKey[APIVerifier](in.ID).Valid() || in.ExpectedRevision < 1)) {
 		return false
 	}
-	if in.Operation == "issue" {
+	switch in.Operation {
+	case "issue", "stage":
 		if !validOIDCSecretHash(hash) {
 			return false
 		}
-	} else if hash != "" || (in.Operation != "update" && in.Operation != "revoke") {
+	case "update", "finish", "cancel", "revokeCredential", "revoke":
+		if hash != "" {
+			return false
+		}
+	default:
+		return false
+	}
+	if in.Operation == "stage" {
+		if in.OverlapMinutes < 1 || in.OverlapMinutes > 1440 {
+			return false
+		}
+	} else if in.OverlapMinutes != 0 {
+		return false
+	}
+	if in.Operation == "revokeCredential" {
+		if !ParseKey[VerifierCredential](in.CredentialID).Valid() {
+			return false
+		}
+	} else if in.CredentialID != "" {
 		return false
 	}
 	if create || in.Operation == "update" {
@@ -114,7 +144,8 @@ func (service *ManagementService) SetAPIVerifier(ctx context.Context, principal 
 		if err != nil {
 			return storageError(err)
 		}
-		if revision != in.ExpectedResourceRevision || (!enabled && in.Operation != "revoke") {
+		revoking := in.Operation == "revoke" || in.Operation == "revokeCredential"
+		if revision != in.ExpectedResourceRevision || (!enabled && !revoking) {
 			return ErrConflict
 		}
 		create := in.ID == ""
@@ -132,7 +163,7 @@ func (service *ManagementService) SetAPIVerifier(ctx context.Context, principal 
 			if err != nil {
 				return storageError(err)
 			}
-			if before.Revision != in.ExpectedRevision || before.Revoked || (!before.Current && in.Operation != "revoke") {
+			if before.Revision != in.ExpectedRevision || before.Revoked || (!before.Current && !revoking) {
 				return ErrConflict
 			}
 			if in.Operation == "update" {
@@ -149,19 +180,8 @@ func (service *ManagementService) SetAPIVerifier(ctx context.Context, principal 
 				return err
 			}
 		}
-		if in.Operation != "update" {
-			if _, err := tx.Exec(ctx, "DELETE FROM oauth_api_verifiers WHERE policy_id=$1", policy); err != nil {
-				return err
-			}
-			if in.Operation == "issue" {
-				credential, err := newResourceKey[VerifierCredential]()
-				if err != nil {
-					return err
-				}
-				if _, err = tx.Exec(ctx, "INSERT INTO oauth_api_verifiers(policy_id,verifier_id,secret_sha256) VALUES($1,$2,$3)", policy, credential, hash); err != nil {
-					return err
-				}
-			}
+		if err := changeCredentials(ctx, tx, policy, before, in, hash); err != nil {
+			return err
 		}
 		out, err = scanVerifier(tx.QueryRow(ctx, verifierQuery+" AND p.id=$3", org, resource, policy))
 		if err != nil {
@@ -170,6 +190,8 @@ func (service *ManagementService) SetAPIVerifier(ctx context.Context, principal 
 		return managementEvent(ctx, tx, principal, owner, "", "oauth.resource.verifier."+in.Operation, map[string]any{
 			"resourceId": id, "verifierId": out.ID, "displayName": out.DisplayName, "revision": out.Revision,
 			"credentialId": out.CredentialID, "previousCredentialId": before.CredentialID,
+			"retiringCredentialId": out.PreviousCredentialID, "previousRetiringCredentialId": before.PreviousCredentialID,
+			"retireAt": out.RetireAt, "previousRetireAt": before.RetireAt, "revokedCredentialId": in.CredentialID,
 			"allOrganizations": out.AllOrganizations, "organizationIds": out.OrganizationIDs,
 			"previousAllOrganizations": before.AllOrganizations, "previousOrganizationIds": before.OrganizationIDs,
 		}, nil)
@@ -178,6 +200,62 @@ func (service *ManagementService) SetAPIVerifier(ctx context.Context, principal 
 		return APIVerifier{}, err
 	}
 	return out, nil
+}
+
+// Management writes are serialized and revision checked. Recheck the
+// deadline in the mutation so waiting for a row lock cannot revive a key.
+func changeCredentials(ctx context.Context, tx pgx.Tx, policy resourceKey[APIVerifier], before APIVerifier, in APIVerifierChange, hash string) error {
+	one := func(query string, args ...any) error {
+		tag, err := tx.Exec(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() != 1 {
+			return ErrConflict
+		}
+		return nil
+	}
+	switch in.Operation {
+	case "update":
+		return nil
+	case "revoke":
+		_, err := tx.Exec(ctx, "DELETE FROM oauth_api_verifiers WHERE policy_id=$1", policy)
+		return err
+	case "revokeCredential":
+		return one(`DELETE FROM oauth_api_verifiers WHERE policy_id=$1 AND verifier_id=$2
+   AND (retire_at IS NULL OR retire_at>clock_timestamp())`, policy, keyOf[VerifierCredential](in.CredentialID))
+	case "finish":
+		return one("DELETE FROM oauth_api_verifiers WHERE policy_id=$1 AND retire_at>clock_timestamp()", policy)
+	case "cancel":
+		if err := one("DELETE FROM oauth_api_verifiers WHERE policy_id=$1 AND retire_at IS NULL", policy); err != nil {
+			return err
+		}
+		return one("UPDATE oauth_api_verifiers SET retire_at=NULL WHERE policy_id=$1 AND retire_at>clock_timestamp()", policy)
+	case "stage", "issue":
+		if before.Overlapping && before.CredentialID != "" {
+			return ErrConflict
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM oauth_api_verifiers WHERE policy_id=$1 AND retire_at<=clock_timestamp()", policy); err != nil {
+			return err
+		}
+		if in.Operation == "stage" {
+			if err := one(`UPDATE oauth_api_verifiers SET retire_at=clock_timestamp()+$2::int*interval '1 minute'
+    WHERE policy_id=$1 AND retire_at IS NULL`, policy, in.OverlapMinutes); err != nil {
+				return err
+			}
+		} else if before.CredentialID != "" {
+			if err := one("DELETE FROM oauth_api_verifiers WHERE policy_id=$1 AND retire_at IS NULL", policy); err != nil {
+				return err
+			}
+		}
+		credential, err := newResourceKey[VerifierCredential]()
+		if err != nil {
+			return err
+		}
+		return one("INSERT INTO oauth_api_verifiers(policy_id,verifier_id,secret_sha256) VALUES($1,$2,$3)", policy, credential, hash)
+	default:
+		return ErrInvalid
+	}
 }
 
 // Keep the original lifecycle of retained selections. Editing a name or
@@ -207,7 +285,7 @@ func setVerifierScope(ctx context.Context, tx pgx.Tx, policy resourceKey[APIVeri
 }
 
 const verifierAuthFrom = verifierFrom + ` JOIN oauth_api_verifiers v ON v.policy_id=p.id
- WHERE v.verifier_id=$1 AND ` + currentVerifier + ` AND (p.all_organizations OR EXISTS (
+ WHERE v.verifier_id=$1 AND (v.retire_at IS NULL OR v.retire_at>clock_timestamp()) AND ` + currentVerifier + ` AND (p.all_organizations OR EXISTS (
  SELECT FROM oauth_api_verifier_organizations s JOIN organizations c ON c.id=s.organization_id
  WHERE s.policy_id=p.id AND ` + currentConsumer
 
@@ -222,6 +300,16 @@ func (store *Store) AuthenticateAPIVerifier(ctx context.Context, client OAuthCli
 		return APIResource{}, storageError(err)
 	}
 	if subtle.ConstantTimeCompare([]byte(hash), []byte(expected)) != 1 {
+		return APIResource{}, ErrNotFound
+	}
+	// Count successful Basic authentication even for an inactive token.
+	// A retiring credential may have expired or been removed during verification.
+	tag, err := store.pool.Exec(ctx, `UPDATE oauth_api_verifiers SET last_used_at=clock_timestamp()
+ WHERE verifier_id=$1 AND (retire_at IS NULL OR retire_at>clock_timestamp())`, client.id)
+	if err != nil {
+		return APIResource{}, err
+	}
+	if tag.RowsAffected() != 1 {
 		return APIResource{}, ErrNotFound
 	}
 	return r, nil
