@@ -20,15 +20,6 @@ func (fn directoryDingTalkFunc) VerifyMember(ctx context.Context, corp, client, 
 }
 
 func TestDirectoryDistinguishesOutageFromContradiction(t *testing.T) {
-	store, apps, verifier, app := verifierFixture(t)
-	verified, err := admitLogin(t.Context(), verifier, verifiedLogin(t, verifier, app))
-	if err != nil {
-		t.Fatal(err)
-	}
-	members, err := store.EligibleMembers(t.Context(), verified.Factor.ID)
-	if err != nil || len(members) != 1 {
-		t.Fatal(err)
-	}
 	for _, test := range []struct {
 		name, factor      string
 		providerErr, want error
@@ -37,13 +28,22 @@ func TestDirectoryDistinguishesOutageFromContradiction(t *testing.T) {
 		{name: "verified DingTalk", factor: "dingtalk"},
 		{name: "verified phone", factor: "phone"},
 		{name: "phone outage", factor: "phone", providerErr: dingtalk.ErrUnavailable},
-		{name: "DingTalk outage", factor: "dingtalk", providerErr: dingtalk.ErrUnavailable, want: ErrProviderUnavailable},
+		{name: "DingTalk outage", factor: "dingtalk", providerErr: dingtalk.ErrUnavailable},
 		{name: "external contact phone", factor: "phone", providerErr: dingtalk.ErrNotMember, want: ErrIneligible},
 		{name: "external contact DingTalk", factor: "dingtalk", providerErr: dingtalk.ErrNotMember, want: ErrIneligible},
 		{name: "conflicting identity", factor: "phone", providerErr: dingtalk.ErrIdentityConflict, want: ErrIneligible},
 		{name: "changed employee", factor: "phone", employee: "different-employee", want: ErrConflict},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			store, apps, verifier, app := verifierFixture(t)
+			verified, err := admitLogin(t.Context(), verifier, verifiedLogin(t, verifier, app))
+			if err != nil {
+				t.Fatal(err)
+			}
+			members, err := store.EligibleMembers(t.Context(), verified.Factor.ID)
+			if err != nil || len(members) != 1 {
+				t.Fatal(err)
+			}
 			calls := 0
 			directory, err := NewDingTalkDirectory(apps, directoryDingTalkFunc(func(ctx context.Context, corp, client, secret, union string) (dingtalk.Member, error) {
 				calls++

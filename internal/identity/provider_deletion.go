@@ -32,24 +32,27 @@ func providerDeletionTable(org, kind, id string) (string, error) {
 }
 
 // Bound members can already be blocked or the source can already be disabled.
-// Count only a currently usable, last method as a loss of sign-in.
+// An authority can suspend all methods even when the Member has alternatives.
 func providerImpact(ctx context.Context, db queryer, p Principal, action, table, org, kind, id string) (ProviderDeletionImpact, error) {
 	impact := ProviderDeletionImpact{OrganizationID: org, ProviderID: id}
 	var evidence string
+	var managed int
 	err := db.QueryRow(ctx, `WITH affected AS (
-		SELECT DISTINCT b.member_id FROM member_auth_factor_bindings b JOIN authentication_factors f ON f.id=b.authentication_factor_id
+		SELECT DISTINCT b.member_id, COALESCE(m.authority_binding_id=b.id,false) AS authoritative FROM member_auth_factor_bindings b JOIN members m ON m.id=b.member_id JOIN authentication_factors f ON f.id=b.authentication_factor_id
 		WHERE b.organization_id=$1 AND f.type=$2 AND f.provider_id=$3 AND b.status='active'
 	), usable AS (
-		SELECT b.member_id, bool_and(f.type=$2 AND f.provider_id IS NOT DISTINCT FROM $3) AS only_source`+eligibleBindings+`
+		SELECT b.member_id, bool_or(b.id=m.authority_binding_id AND f.provider_id=$3) OR bool_and(f.type=$2 AND f.provider_id IS NOT DISTINCT FROM $3) AS only_source`+eligibleBindings+`
 		AND b.organization_id=$1 AND b.member_id IN (SELECT member_id FROM affected) GROUP BY b.member_id
-	) SELECT o.display_name,a.display_name,a.revision,(SELECT count(*) FROM affected),(SELECT count(*) FROM usable WHERE only_source),
-	  (SELECT coalesce(string_agg(affected.member_id::text || coalesce(only_source::text,'-'),',' ORDER BY affected.member_id),'') FROM affected LEFT JOIN usable USING(member_id))
+	) SELECT o.display_name,a.display_name,a.revision,(SELECT count(*) FROM affected),(SELECT count(*) FROM affected WHERE authoritative),
+        (SELECT count(*) FROM usable u JOIN affected a USING(member_id) WHERE only_source OR a.authoritative),
+	  (SELECT coalesce(string_agg(affected.member_id::text || authoritative::text || coalesce(only_source::text,'-'),',' ORDER BY affected.member_id),'') FROM affected LEFT JOIN usable USING(member_id))
 	  FROM `+table+` a JOIN organizations o ON o.id=a.organization_id WHERE o.id=$1 AND a.provider_id=$3`, ParseKey[Organization](org), kind, id).
-		Scan(&impact.OrganizationName, &impact.DisplayName, &impact.Revision, &impact.AffectedMembers, &impact.LosingLastSignIn, &evidence)
+		Scan(&impact.OrganizationName, &impact.DisplayName, &impact.Revision, &impact.AffectedMembers, &managed, &impact.LosingLastSignIn, &evidence)
 	if err != nil {
 		return impact, storageError(err)
 	}
 	impact.AdministratorImpact, err = p.accessImpact(ctx, db, org, accessLoss{Action: action, Provider: id, Revision: impact.Revision, Affected: impact.AffectedMembers, Evidence: evidence})
+	impact.ManagedMembers = managed
 	return impact, err
 }
 
@@ -111,6 +114,9 @@ func (service *ManagementService) DeleteProvider(ctx context.Context, principal 
 		if err := principal.confirmImpact(impact.AdministratorImpact, true); err != nil {
 			return err
 		}
+		if err := detachAuthorities(ctx, tx, org, id); err != nil {
+			return err
+		}
 		// Code exchange takes a shared organization lock. Revoke sessions before
 		// their grants so an in-flight refresh cannot leave a usable successor.
 		if _, err := tx.Exec(ctx, `UPDATE authentication_sessions s SET revoked_at=now() FROM authentication_factors f
@@ -139,6 +145,6 @@ func (service *ManagementService) DeleteProvider(ctx context.Context, principal 
 		if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE organization_id=$1 AND provider_id=$2", keyOf[Organization](org), id); err != nil {
 			return err
 		}
-		return managementEvent(ctx, tx, principal, org, "", "provider.delete", map[string]any{"type": kind, "providerId": id, "displayName": impact.DisplayName, "affectedMembers": affected, "losingLastSignIn": losing}, nil)
+		return managementEvent(ctx, tx, principal, org, "", "provider.delete", map[string]any{"type": kind, "providerId": id, "displayName": impact.DisplayName, "affectedMembers": affected, "losingLastSignIn": losing, "managedMembers": impact.ManagedMembers}, nil)
 	})
 }

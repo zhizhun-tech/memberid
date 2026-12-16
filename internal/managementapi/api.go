@@ -61,6 +61,17 @@ func Register(routes *http.ServeMux, service *identity.ManagementService, instal
 	s.routes.HandleFunc("GET /api/organizations/{organizationId}/members/{memberId}/grants", s.memberGrants)
 	s.routes.HandleFunc("PATCH /api/organizations/{organizationId}/members/{memberId}", s.mutate)
 	s.routes.HandleFunc("PUT /api/organizations/{organizationId}/members/{memberId}/email", s.putMemberEmail)
+	const lifecycle = "/api/organizations/{organizationId}/members/{memberId}/lifecycle"
+	changeLifecycle := func(w http.ResponseWriter, r *http.Request) {
+		var input identity.LifecycleChange
+		if !management.DecodeRequest(w, r, &input) {
+			return
+		}
+		value, err := s.management.ChangeLifecycle(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("memberId"), input, r.Method == http.MethodPut)
+		Respond(w, value, err)
+	}
+	s.routes.HandleFunc("POST "+lifecycle+"/preview", changeLifecycle)
+	s.routes.HandleFunc("PUT "+lifecycle, changeLifecycle)
 	s.routes.HandleFunc("PUT /api/organizations/{organizationId}/members/{memberId}/administrator", s.administrator)
 	s.routes.HandleFunc("POST /api/organizations/{organizationId}/members/{memberId}/password", s.createMemberPassword)
 	s.routes.HandleFunc("PATCH /api/organizations/{organizationId}/members/{memberId}/password", s.changeMemberLoginName)

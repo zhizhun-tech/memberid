@@ -123,8 +123,17 @@ func (directory *DingTalkDirectory) reconcileMember(ctx context.Context, app Din
 	if !departed && (member.UnionID != snapshot.unionID || member.UserID != snapshot.employeeID) {
 		return false, ErrConflict
 	}
+	return departed, directory.persistObservation(ctx, app, memberID, snapshot, member, departed)
+}
+
+func (directory *DingTalkDirectory) persistObservation(ctx context.Context, app DingTalkCredentials, memberID string, snapshot directorySnapshot, member dingtalk.Member, departed bool) error {
 	observedAt := directory.now()
-	err = pgx.BeginFunc(ctx, directory.applications.store.pool, func(tx pgx.Tx) error {
+	return pgx.BeginFunc(ctx, directory.applications.store.pool, func(tx pgx.Tx) error {
+		if departed {
+			if err := managementLock(ctx, tx); err != nil {
+				return err
+			}
+		}
 		// Keep the admission lock order. Provider I/O has already completed.
 		for _, lock := range []struct {
 			query string
@@ -149,12 +158,14 @@ func (directory *DingTalkDirectory) reconcileMember(ctx context.Context, app Din
 		if current != snapshot || !observedAt.Add(time.Minute).After(directory.now()) {
 			return ErrConflict
 		}
-		if _, err := tx.Exec(ctx, `UPDATE members SET external_departure=$2,eligibility_revision=eligibility_revision+1,
- updated_at=CASE WHEN external_departure<>$2 THEN clock_timestamp() ELSE updated_at END WHERE id=$1`, keyOf[Member](memberID), departed); err != nil {
+		if err := recordEmployment(ctx, tx, snapshot.bindingID, observedAt, departed, false); err != nil {
 			return err
 		}
 		if departed {
-			return nil
+			// An in-flight sign-in does not know its binding until provider I/O
+			// completes. Fence those proofs just as an accepted leave event does.
+			_, err = tx.Exec(ctx, "UPDATE dingtalk_applications SET directory_revision=directory_revision+1 WHERE provider_id=$1", app.ProviderID)
+			return err
 		}
 		var departments []byte
 		if member.DepartmentIDs != nil {
@@ -166,5 +177,4 @@ func (directory *DingTalkDirectory) reconcileMember(ctx context.Context, app Din
 		_, err = tx.Exec(ctx, "UPDATE dingtalk_identities SET department_ids=COALESCE($2::jsonb,department_ids),verified_at=$3 WHERE member_id=$1", keyOf[Member](memberID), departments, observedAt)
 		return err
 	})
-	return departed, err
 }

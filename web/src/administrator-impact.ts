@@ -9,6 +9,7 @@ export type AdministratorStatus = {
 export type AdministratorImpact = {
   confirmation: string
   affectedMembers: number
+  managedMembers?: number
   losesOwnAccess: boolean
   losesLastAdministrator: boolean
   remainingAdministrators: number

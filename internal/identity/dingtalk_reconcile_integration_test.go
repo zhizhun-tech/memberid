@@ -33,6 +33,9 @@ func reconciliationFixture(t *testing.T) (*Store, *DingTalkApplications, *DingTa
 
 func TestReconcilePreservesManualBlockAndIndependentIdentity(t *testing.T) {
 	store, _, directory, _, app, member := reconciliationFixture(t)
+	if _, err := store.pool.Exec(t.Context(), "UPDATE dingtalk_applications SET auto_reactivate_members=true WHERE provider_id=$1", app.ProviderID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := store.SetManualBlock(t.Context(), OperatorPrincipal(), app.OrganizationID, member.ID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -114,6 +117,9 @@ func TestReconcileRejectsChangesDuringProviderIO(t *testing.T) {
 						t.Fatal(err)
 					}
 				case "binding":
+					if _, err := store.pool.Exec(t.Context(), "UPDATE members SET authority_binding_id=NULL,authority_kind='local', eligibility_revision=eligibility_revision+1 WHERE id=$1", member.ID); err != nil {
+						t.Fatal(err)
+					}
 					bindings, err := store.Bindings(t.Context(), app.OrganizationID, member.ID)
 					if err != nil || len(bindings) != 1 {
 						t.Fatal(err)

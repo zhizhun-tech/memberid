@@ -375,14 +375,28 @@ func TestSAMLDirectoryFailurePolicy(t *testing.T) {
 			if result := s.completeSAML(samlPage(t, s.fixture, s.sp)); strings.Contains(result.body, "SAMLResponse") {
 				t.Fatal("provider contradiction or outage admitted directory identity")
 			}
-			result := s.completeSAML(s.authenticate("phone"))
-			if mode == "not a member" {
-				if strings.Contains(result.body, "SAMLResponse") {
-					t.Fatal("definitive departure ignored for linked phone")
-				}
-			} else {
-				verifySAMLResponse(t, s.fixture, s.sp, result)
-			}
+			// This Member was created locally. A secondary departure
+			// retires DingTalk access while the phone remains eligible.
+			verifySAMLResponse(t, s.fixture, s.sp, s.completeSAML(s.authenticate("phone")))
 		})
+	}
+}
+
+func TestSAMLAuthoritativeDepartureDeniesLinkedPhone(t *testing.T) {
+	s := newSAMLIdentityFixture(t)
+	verifySAMLResponse(t, s.fixture, s.sp, s.completeSAML(s.authenticate("dingtalk")))
+	tag, err := s.store.Database().Exec(t.Context(), `UPDATE members m SET authority_kind='external',authority_binding_id=b.id
+ FROM member_auth_factor_bindings b WHERE m.id=$1 AND b.member_id=m.id AND b.provider_id=$2`, s.member.ID, s.providers["dingtalk"])
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatal("assign verified authority", err)
+	}
+	page := s.authenticate("phone")
+	s.ding.directoryError = dingtalk.ErrNotMember
+	if result := s.completeSAML(page); strings.Contains(result.body, "SAMLResponse") {
+		t.Fatal("issued an assertion after authoritative departure")
+	}
+	var departed bool
+	if err := s.store.Database().QueryRow(t.Context(), "SELECT external_departure FROM members WHERE id=$1", s.member.ID).Scan(&departed); err != nil || !departed {
+		t.Fatal("authoritative departure was not recorded", err)
 	}
 }

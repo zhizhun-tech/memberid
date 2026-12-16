@@ -97,6 +97,7 @@ func TestCompositeMemberReadRequiresEveryComponent(t *testing.T) {
 		permission(base+"/members/"+member, "get"),
 		permission(base+"/members/"+member+"/bindings", "list"),
 		permission(base+"/members/"+member+"/email", "get"),
+		permission(base+"/members/"+member+"/lifecycle", "get"),
 		permission(base+"/roleAssignments", "list"),
 	}
 	if err := checkManagementPermissions(permissions, requirements...); err != nil {

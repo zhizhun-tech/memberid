@@ -9,17 +9,30 @@ import (
 
 // eligibleBindings selects stored identity facts in the statement's snapshot.
 // It neither verifies a new provider authentication nor grants application access.
-const eligibleBindings = ` FROM member_auth_factor_bindings b
+const bindingEligibility = ` FROM member_auth_factor_bindings b
  JOIN members m ON m.id=b.member_id AND m.organization_id=b.organization_id
  JOIN organizations o ON o.id=m.organization_id
  JOIN authentication_factors f ON f.id=b.authentication_factor_id
  WHERE b.status='active' AND f.status='active' AND o.status='enabled'
- AND NOT m.manual_block AND NOT m.external_departure AND NOT ` + feishuDeparture + `
- AND (f.type<>'dingtalk' OR EXISTS(SELECT 1 FROM dingtalk_applications da
+ AND NOT m.manual_block AND NOT m.external_departure`
+const employmentEligibility = ` AND NOT b.employment_departed
+ AND (m.authority_binding_id IS NULL OR EXISTS (
+    SELECT FROM member_employment e WHERE e.binding_id=m.authority_binding_id AND e.current_employment))
+`
+const factorEligibility = ` AND (f.type<>'dingtalk' OR EXISTS(SELECT 1 FROM dingtalk_applications da
  WHERE da.organization_id=o.id AND da.provider_id=f.provider_id AND da.enabled AND da.authorization_status='active'))
  AND (f.type<>'feishu' OR EXISTS(SELECT 1 FROM feishu_applications fa
  WHERE fa.organization_id=o.id AND fa.provider_id=f.provider_id AND fa.enabled AND fa.authorization_status='active'))
  AND (f.type<>'password' OR (f.organization_id=o.id AND EXISTS(SELECT 1 FROM password_credentials c WHERE c.authentication_factor_id=f.id)))`
+const eligibleBindings = bindingEligibility + employmentEligibility + factorEligibility
+
+// Only synthetic pre-cutover fixtures run these operations with source52.
+func (format idFormat) eligibleBindings() string {
+	if format == source52 {
+		return bindingEligibility + " AND NOT " + feishuDeparture + factorEligibility
+	}
+	return eligibleBindings
+}
 
 type Eligibility struct {
 	Eligible  bool   `json:"eligible"`

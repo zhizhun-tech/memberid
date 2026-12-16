@@ -13,17 +13,17 @@ const FeishuMembershipBatchSize = 100
 const FeishuMembershipInterval = time.Minute
 
 type feishuMembershipSnapshot struct {
-	organizationID, providerID, memberID, bindingID, bindingStatus                string
-	factorID, factorStatus, openID, tenantKey, clientID                           string
-	organizationRevision, memberRevision, providerRevision, authorizationRevision int64
-	enabled                                                                       bool
-	authorizationStatus                                                           string
+	organizationID, providerID, memberID, bindingID, bindingStatus                                    string
+	factorID, factorStatus, openID, tenantKey, clientID                                               string
+	employmentRevision, organizationRevision, memberRevision, providerRevision, authorizationRevision int64
+	enabled                                                                                           bool
+	authorizationStatus                                                                               string
 }
 
 func readFeishuMembership(ctx context.Context, db queryer, bindingID string, lock bool) (feishuMembershipSnapshot, error) {
 	var value feishuMembershipSnapshot
 	query := `SELECT o.id,a.provider_id,m.id,b.id::text,b.status,f.id,f.status,f.subject,a.tenant_key,a.client_id,
- o.lifecycle_revision,m.eligibility_revision,a.revision,a.authorization_revision,a.enabled,a.authorization_status
+ b.employment_revision,o.lifecycle_revision,m.eligibility_revision,a.revision,a.authorization_revision,a.enabled,a.authorization_status
  FROM member_auth_factor_bindings b
  JOIN members m ON m.id=b.member_id AND m.organization_id=b.organization_id
  JOIN organizations o ON o.id=m.organization_id
@@ -35,19 +35,14 @@ func readFeishuMembership(ctx context.Context, db queryer, bindingID string, loc
 	}
 	err := db.QueryRow(ctx, query, bindingID).Scan(ScanKey[Organization](&value.organizationID), &value.providerID, ScanKey[Member](&value.memberID), &value.bindingID, &value.bindingStatus,
 		ScanKey[Factor](&value.factorID), &value.factorStatus, &value.openID, &value.tenantKey, &value.clientID,
-		&value.organizationRevision, &value.memberRevision, &value.providerRevision, &value.authorizationRevision, &value.enabled, &value.authorizationStatus)
+		&value.employmentRevision, &value.organizationRevision, &value.memberRevision, &value.providerRevision, &value.authorizationRevision, &value.enabled, &value.authorizationStatus)
 	return value, storageError(err)
 }
 
-// Each provider retains its own departure evidence, including after source
-// disablement or binding revocation. Another source cannot erase that evidence.
+// Frozen pre-54 departure predicate used only by the offline exporter.
 const feishuDeparture = `EXISTS(SELECT 1 FROM feishu_memberships fm
  JOIN member_auth_factor_bindings fb ON fb.id=fm.binding_id
  WHERE fb.member_id=m.id AND fb.factor_type='feishu' AND fm.departed)`
-
-const feishuMemberDeparture = `EXISTS(SELECT 1 FROM feishu_memberships fm
- JOIN member_auth_factor_bindings fb ON fb.id=fm.binding_id
- WHERE fb.member_id=members.id AND fb.factor_type='feishu' AND fm.departed)`
 
 func (apps *FeishuApplications) observeMembership(ctx context.Context, snapshot feishuMembershipSnapshot) (feishuMembershipSnapshot, bool, error) {
 	if !snapshot.enabled || snapshot.authorizationStatus != "active" || snapshot.factorStatus != "active" || snapshot.organizationID == apps.store.systemOrganizationID {
@@ -84,6 +79,11 @@ func (apps *FeishuApplications) observeMembership(ctx context.Context, snapshot 
 	}
 	observedAt := time.Now().UTC()
 	err = pgx.BeginFunc(ctx, apps.store.pool, func(tx pgx.Tx) error {
+		if departed {
+			if err := managementLock(ctx, tx); err != nil {
+				return err
+			}
+		}
 		var id string
 		if err := tx.QueryRow(ctx, "SELECT id FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](snapshot.organizationID)).Scan(ScanKey[Organization](&id)); err != nil {
 			return storageError(err)
@@ -95,18 +95,14 @@ func (apps *FeishuApplications) observeMembership(ctx context.Context, snapshot 
 		if current != snapshot || !observedAt.Add(time.Minute).After(time.Now()) {
 			return ErrConflict
 		}
-		var previous bool
-		if err := tx.QueryRow(ctx, "SELECT departed FROM feishu_memberships WHERE binding_id=$1 FOR UPDATE", snapshot.bindingID).Scan(&previous); err != nil {
-			return err
-		}
 		if _, err := tx.Exec(ctx, `UPDATE feishu_memberships SET departed=$2,checked_at=$3 WHERE binding_id=$1`, snapshot.bindingID, departed, observedAt); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE members SET eligibility_revision=eligibility_revision+1,updated_at=CASE WHEN $2 THEN clock_timestamp() ELSE updated_at END WHERE id=$1", ParseKey[Member](snapshot.memberID), previous != departed); err != nil {
+		if err := recordEmployment(ctx, tx, snapshot.bindingID, observedAt, departed, false); err != nil {
 			return err
 		}
-		snapshot.memberRevision++
-		return nil
+		snapshot, err = readFeishuMembership(ctx, tx, snapshot.bindingID, false)
+		return err
 	})
 	return snapshot, departed, err
 }
@@ -134,7 +130,7 @@ func (apps *FeishuApplications) ReconcileMemberships(ctx context.Context) (Feish
  JOIN organizations o ON o.id=b.organization_id AND o.status='enabled'
  JOIN feishu_applications a ON a.organization_id=o.id AND a.provider_id=f.provider_id AND a.enabled AND a.authorization_status='active'
  LEFT JOIN feishu_memberships fm ON fm.binding_id=b.id
- WHERE b.factor_type='feishu'
+ WHERE b.factor_type='feishu' AND b.status='active'
  ORDER BY fm.attempted_at NULLS FIRST,b.id LIMIT $1`, FeishuMembershipBatchSize)
 	if err != nil {
 		return result, err

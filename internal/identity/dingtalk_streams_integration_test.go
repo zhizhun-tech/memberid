@@ -143,6 +143,9 @@ func TestStreamSupervisorTracksConfigurationAndOrganizationLifecycle(t *testing.
 
 func TestStreamReconnectAndPositiveEventsRequestFreshDirectoryChecks(t *testing.T) {
 	store, _, directory, _, app, member := reconciliationFixture(t)
+	if _, err := store.pool.Exec(t.Context(), "UPDATE dingtalk_applications SET auto_reactivate_members=true WHERE provider_id=$1", app.ProviderID); err != nil {
+		t.Fatal(err)
+	}
 	provider := &fakeStreamProvider{DingTalkDirectoryProvider: directory.provider, calls: make(chan streamInvocation, 10), connected: true}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -155,12 +158,12 @@ func TestStreamReconnectAndPositiveEventsRequestFreshDirectoryChecks(t *testing.
 	revision := func() int64 {
 		t.Helper()
 		var value int64
-		if err := store.pool.QueryRow(t.Context(), "SELECT eligibility_revision FROM members WHERE id=resource_uuid($1,'mbr')", member.ID).Scan(&value); err != nil {
+		if err := store.pool.QueryRow(t.Context(), "SELECT employment_revision FROM member_auth_factor_bindings WHERE member_id=resource_uuid($1,'mbr')", member.ID).Scan(&value); err != nil {
 			t.Fatal(err)
 		}
 		return value
 	}
-	eventuallyStream(t, func() bool { return revision() > 0 })
+	eventuallyStream(t, func() bool { return revision() > 1 })
 	born := time.Now().UnixMilli()
 	leave := directoryEvent(app, "leave", "user_leave_org", born)
 	if err := first.consume(t.Context(), leave); err != nil {
@@ -181,7 +184,7 @@ func TestStreamReconnectAndPositiveEventsRequestFreshDirectoryChecks(t *testing.
 	if err := first.consume(t.Context(), positive); err != nil {
 		t.Fatal(err)
 	}
-	eventuallyStream(t, func() bool { return revision() >= baseline+2 })
+	eventuallyStream(t, func() bool { return revision() > baseline })
 	if err := store.pool.QueryRow(t.Context(), "SELECT external_departure FROM members WHERE id=resource_uuid($1,'mbr')", member.ID).Scan(&departed); err != nil || departed {
 		t.Fatal("fresh return not applied", err)
 	}

@@ -3,33 +3,43 @@ package identity
 import (
 	"context"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/zhizhun-tech/memberid/internal/authorization"
 )
 
+func providerReadColumns(columns string) string {
+	if currentFormat == source52 {
+		return strings.TrimSuffix(columns, "auto_reactivate_members") + "false"
+	}
+	return columns
+}
+
 type Provider struct {
-	ID                  string    `json:"id"`
-	Type                string    `json:"type"`
-	DisplayName         string    `json:"displayName"`
-	TenantID            string    `json:"tenantId"`
-	ClientID            string    `json:"clientId"`
-	Enabled             bool      `json:"enabled"`
-	AutoCreateMembers   bool      `json:"autoCreateMembers"`
-	AuthorizationStatus string    `json:"authorizationStatus"`
-	Revision            int64     `json:"revision"`
-	CreatedAt           time.Time `json:"createdAt"`
+	ID                    string    `json:"id"`
+	Type                  string    `json:"type"`
+	DisplayName           string    `json:"displayName"`
+	TenantID              string    `json:"tenantId"`
+	ClientID              string    `json:"clientId"`
+	Enabled               bool      `json:"enabled"`
+	AutoCreateMembers     bool      `json:"autoCreateMembers"`
+	AutoReactivateMembers bool      `json:"autoReactivateMembers"`
+	AuthorizationStatus   string    `json:"authorizationStatus"`
+	Revision              int64     `json:"revision"`
+	CreatedAt             time.Time `json:"createdAt"`
 }
 
 type ProviderInput struct {
-	DisplayName       string `json:"displayName"`
-	TenantID          string `json:"tenantId"`
-	ClientID          string `json:"clientId"`
-	ClientSecret      string `json:"clientSecret"`
-	Enabled           *bool  `json:"enabled"`
-	AutoCreateMembers *bool  `json:"autoCreateMembers"`
-	ExpectedRevision  int64  `json:"expectedRevision"`
+	DisplayName           string `json:"displayName"`
+	TenantID              string `json:"tenantId"`
+	ClientID              string `json:"clientId"`
+	ClientSecret          string `json:"clientSecret"`
+	Enabled               *bool  `json:"enabled"`
+	AutoCreateMembers     *bool  `json:"autoCreateMembers"`
+	AutoReactivateMembers *bool  `json:"autoReactivateMembers"`
+	ExpectedRevision      int64  `json:"expectedRevision"`
 }
 
 func (service *ManagementService) ConfigureProvider(ctx context.Context, principal Principal, organizationID, kind, id string, input ProviderInput) (Provider, error) {
@@ -75,7 +85,7 @@ func validProviderInput(organizationID, providerID string, input ProviderInput, 
 }
 
 func (app DingTalkApplication) Provider() Provider {
-	return Provider{app.ProviderID, "dingtalk", app.DisplayName, app.CorpID, app.ClientID, app.Enabled, app.AutoCreateMembers, app.AuthorizationStatus, app.Revision, app.CreatedAt}
+	return Provider{app.ProviderID, "dingtalk", app.DisplayName, app.CorpID, app.ClientID, app.Enabled, app.AutoCreateMembers, app.AutoReactivateMembers, app.AuthorizationStatus, app.Revision, app.CreatedAt}
 }
 
 func (service *ManagementService) Providers(ctx context.Context, principal Principal, organizationID string) ([]Provider, error) {
@@ -90,12 +100,12 @@ func (store *Store) Providers(ctx context.Context, organizationID string) ([]Pro
 	if _, err := store.Organization(ctx, ParseKey[Organization](organizationID)); err != nil {
 		return nil, err
 	}
-	rows, err := store.pool.Query(ctx, `SELECT provider_id,type,display_name,tenant_id,client_id,enabled,auto_create_members,authorization_status,revision,created_at
+	rows, err := store.pool.Query(ctx, `SELECT provider_id,type,display_name,tenant_id,client_id,enabled,auto_create_members,auto_reactivate_members,authorization_status,revision,created_at
  FROM (
- SELECT provider_id,'dingtalk' AS type,display_name,corp_id AS tenant_id,client_id,enabled,auto_create_members,authorization_status,revision,created_at
+ SELECT provider_id,'dingtalk' AS type,display_name,corp_id AS tenant_id,client_id,enabled,auto_create_members,auto_reactivate_members,authorization_status,revision,created_at
  FROM dingtalk_applications WHERE organization_id=$1
  UNION ALL
- SELECT provider_id,'feishu',display_name,tenant_key,client_id,enabled,auto_create_members,authorization_status,revision,created_at
+ SELECT provider_id,'feishu',display_name,tenant_key,client_id,enabled,auto_create_members,auto_reactivate_members,authorization_status,revision,created_at
  FROM feishu_applications WHERE organization_id=$1
  ) providers ORDER BY type,display_name,provider_id`, ParseKey[Organization](organizationID))
 	if err != nil {
@@ -105,7 +115,7 @@ func (store *Store) Providers(ctx context.Context, organizationID string) ([]Pro
 	items := []Provider{}
 	for rows.Next() {
 		var item Provider
-		if err := rows.Scan(&item.ID, &item.Type, &item.DisplayName, &item.TenantID, &item.ClientID, &item.Enabled, &item.AutoCreateMembers, &item.AuthorizationStatus, &item.Revision, &item.CreatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.Type, &item.DisplayName, &item.TenantID, &item.ClientID, &item.Enabled, &item.AutoCreateMembers, &item.AutoReactivateMembers, &item.AuthorizationStatus, &item.Revision, &item.CreatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
@@ -144,7 +154,12 @@ func lockProviderManagement(ctx context.Context, tx pgx.Tx, principal *Principal
 		if impact.Revision != source.Revision {
 			return ErrConflict
 		}
-		return principal.confirmImpact(impact.AdministratorImpact, impact.AffectedMembers > 0)
+		if err := principal.confirmImpact(impact.AdministratorImpact, impact.AffectedMembers > 0); err != nil {
+			return err
+		}
+		// Re-enabling a paused connection requires a new employment observation.
+		_, err = tx.Exec(ctx, `UPDATE member_auth_factor_bindings SET employment_confirmed_at=NULL WHERE organization_id=$1 AND provider_id=$2`, ParseKey[Organization](observed.ID), source.ID)
+		return err
 	}
 	return nil
 }
@@ -155,10 +170,10 @@ func finishProviderManagement(ctx context.Context, tx pgx.Tx, principal Principa
 	}
 	previous := map[string]any{}
 	if current.Revision > 0 {
-		previous = map[string]any{"displayName": current.DisplayName, "enabled": current.Enabled, "autoCreateMembers": current.AutoCreateMembers, "authorizationStatus": current.AuthorizationStatus}
+		previous = map[string]any{"displayName": current.DisplayName, "enabled": current.Enabled, "autoCreateMembers": current.AutoCreateMembers, "autoReactivateMembers": current.AutoReactivateMembers, "authorizationStatus": current.AuthorizationStatus}
 	}
 	return managementEvent(ctx, tx, principal, organizationID, "", "provider.configure", map[string]any{
-		"providerId": result.ID, "type": result.Type, "displayName": result.DisplayName, "enabled": result.Enabled, "autoCreateMembers": result.AutoCreateMembers,
+		"providerId": result.ID, "type": result.Type, "displayName": result.DisplayName, "enabled": result.Enabled, "autoCreateMembers": result.AutoCreateMembers, "autoReactivateMembers": result.AutoReactivateMembers,
 		"created": current.Revision == 0, "credentialsUpdated": credentialsUpdated,
 		"authorizationStatus": result.AuthorizationStatus,
 	}, previous)

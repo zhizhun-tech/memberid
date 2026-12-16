@@ -29,8 +29,9 @@ func recovery(platform bool) string {
 }
 
 const statusJoin = ` CROSS JOIN LATERAL (
- SELECT count(DISTINCT m.id) AS available, COALESCE(bool_or(f.type='password'),false) AS local_password,
- count(DISTINCT f.provider_id)=1 AND bool_and(f.type IN ('dingtalk','feishu')) AS shared_provider` + eligibleBindings + `
+ SELECT count(DISTINCT m.id) AS available, COALESCE(bool_or(f.type='password' AND m.authority_binding_id IS NULL),false) AS local_password,
+ count(DISTINCT coalesce((SELECT ab.provider_id FROM member_auth_factor_bindings ab WHERE ab.id=m.authority_binding_id), f.provider_id))=1
+ AND bool_and(m.authority_binding_id IS NOT NULL OR f.type IN ('dingtalk','feishu')) AS shared_provider` + eligibleBindings + `
  AND m.organization_id=organizations.id AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)
  ) availability `
 
@@ -85,6 +86,7 @@ func administratorWarnings(platform bool, count int, password, shared bool) Admi
 
 type AdministratorImpact struct {
 	AffectedMembers         int    `json:"affectedMembers"`
+	ManagedMembers          int    `json:"managedMembers,omitempty"`
 	LosesOwnAccess          bool   `json:"losesOwnAccess"`
 	LosesLastAdministrator  bool   `json:"losesLastAdministrator"`
 	RemainingAdministrators int    `json:"remainingAdministrators"`
@@ -121,12 +123,16 @@ func (p Principal) accessImpact(ctx context.Context, db queryer, org string, los
 	var platform bool
 	var bindings string
 	i := AdministratorImpact{AffectedMembers: loss.Affected}
+	authorityLoss := ""
+	if currentFormat != source52 {
+		authorityLoss = ` OR EXISTS (SELECT FROM member_auth_factor_bindings ab WHERE ab.id=m.authority_binding_id AND ab.provider_id=$4)`
+	}
 	err := db.QueryRow(ctx, `WITH admins AS (
  SELECT m.id,b.id AS binding, m.eligibility_revision,
  (SELECT extract(epoch FROM a.created_at) FROM administrators a WHERE a.member_id=m.id) AS assigned,
  CASE WHEN $2::uuid IS NOT NULL THEN m.id=$2 AND ($3::uuid IS NULL OR f.id=$3)
- WHEN $4::uuid IS NOT NULL THEN f.provider_id IS NOT DISTINCT FROM $4
- ELSE true END AS lost`+availableAdministratorBindings+`
+ WHEN $4::uuid IS NOT NULL THEN f.provider_id IS NOT DISTINCT FROM $4`+authorityLoss+`
+ ELSE true END AS lost`+availableAdministratorBindings()+`
  ) SELECT count(DISTINCT id),count(DISTINCT id) FILTER (WHERE NOT lost),
  EXISTS(SELECT 1 FROM admins JOIN oidc_grants g ON g.binding_id=admins.binding WHERE lost AND g.id=$5),
  $1=system_organization_id(),

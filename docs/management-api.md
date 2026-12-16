@@ -427,7 +427,7 @@ An eligibility request contains:
 }
 ```
 
-Replace identifier placeholders with actual returned IDs. `authenticationFactorType` is `phone` or `dingtalk`. A current active factor and binding, enabled organization, and unblocked Member produce `{"eligible": true, "bindingId": "..."}`. A missing relationship, wrong organization or factor type, revoked binding, disabled factor or organization, or blocked Member produces `{"eligible": false}`. Malformed identifiers or unsupported factor types return 400. The lookup evaluates these facts in one database query.
+Replace identifier placeholders with actual returned IDs. `authenticationFactorType` is `phone` or `dingtalk`. An active factor and binding, enabled organization, unblocked Member, eligible method and [current authority evidence](member-lifecycle.md#time-and-detection) where required produce `{"eligible": true, "bindingId": "..."}`. A missing relationship, wrong organization or factor type, revoked binding, disabled factor or organization, unavailable method, expired authority evidence or blocked Member produces `{"eligible": false}`. Malformed identifiers or unsupported factor types return 400. The lookup evaluates these facts in one database query.
 
 Eligibility is not proof of a new authentication event and grants no business permissions. A resource server must separately validate the OIDC access token's signature, issuer, audience, lifetime, and claims, then apply its own authorization policy. The query supplies current identity facts; it cannot retract already issued JWTs from offline verifiers before their short expiry.
 
@@ -515,3 +515,7 @@ GET returns `mode`, `revision`, `activationId`, `members` and `groups`. Both arr
 - GET the same path with `/members/{memberId}` appended to see the saved mode, `direct` flag and matching `groups`. This explains just this rule. The `signInAllowed` field on the sign-in policy describes the organization-wide gate. Both gates and all [other sign-in checks](oidc.md#organization-sign-in-policy-for-member-applications) must pass.
 
 A successful PUT returns the current policy. An unchanged selection has no side effects. A changed selection records the actor, organization, client and before/after IDs in management history. Invalid or duplicate selections return 400, unauthorized scope 403, missing or foreign entries 404 and stale decisions 409. Reload and review after a conflict. Withdrawal or removal of external sharing clears the affected consumer rules. A new enrollment starts in `all` mode with a new activation and cannot reuse old authorizations.
+
+## Member lifecycle
+
+See [Member authority and employment](member-lifecycle.md#administration) for the read, preview and conditional update operations. An administrative Member must have authenticated within five minutes. Account self-service cannot change authority. To revoke an authoritative binding, explicitly transfer authority first. A provider deletion instead leaves the affected Member blocked under local management.

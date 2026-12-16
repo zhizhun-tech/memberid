@@ -102,7 +102,7 @@ Older grants retain their IDs, which may equal their original request IDs. The [
 
 ## Eligibility evidence
 
-Manual blocking and external departure are independent Member block sources. Clearing one does not clear the other. Organization and factor status remain separate from Member state. Protocol issuance evaluates the complete current eligibility context; a stored binding alone grants no login or application permission.
+Manual blocking and departure from the [Member's authority](member-lifecycle.md) are independent Member block sources. A secondary connection can affect only its own method and dependent access. Clearing one does not clear the other. Organization and factor status remain separate from Member state. Protocol issuance evaluates the complete current eligibility context; a stored binding alone grants no login or application permission.
 
 Confirmed DingTalk or Feishu application revocation makes that source ineligible. Other bindings, including phone, continue to use their own eligibility rules. Unknown provider failures preserve the last observation. Authorization recovery does not remove independent Member blocks or binding revocations. See [application authorization synchronization](dingtalk.md#synchronize-application-authorization).
 

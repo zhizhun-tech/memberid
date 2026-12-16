@@ -265,6 +265,10 @@ func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
 	f.status(f.userinfo(tokensB["access_token"].(string)), 401)
 	enable := strings.NewReplacer(`"expectedRevision":2`, `"expectedRevision":3`, `"enabled":false`, `"enabled":true`).Replace(disable)
 	consoleJSON(t, f, server, "PUT", base+"/feishu/"+second, csrf, enable, 200)
+	f.status(f.userinfo(tokensB["access_token"].(string)), 401)
+	if _, err := apps.ReconcileMemberships(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	f.status(f.userinfo(tokensB["access_token"].(string)), 200)
 	dingMember := admittedMember(t, f, f.member.OrganizationID)
 	for _, source := range []struct{ kind, id, member string }{{"feishu", second, memberB}, {"dingtalk", dingB, dingMember}} {
@@ -308,7 +312,7 @@ func verifyExternalSourceDeletion(t *testing.T, f *fixture, server *httptest.Ser
 	f.browser = adminBrowser
 	path := base + "/" + kind + "/" + id
 	impact := consoleJSON(t, f, server, "GET", path+"/deletion-impact", "", "", 200)
-	if impact["affectedMembers"] != float64(1) || impact["losingLastSignIn"] != float64(1) || impact["losesLastAdministrator"] != false {
+	if impact["affectedMembers"] != float64(1) || impact["managedMembers"] != float64(1) || impact["losingLastSignIn"] != float64(1) || impact["losesLastAdministrator"] != false {
 		t.Fatal("unexpected deletion preview", impact)
 	}
 	body, _ := json.Marshal(map[string]any{"expectedRevision": impact["revision"], "affectedMembers": 1, "losingLastSignIn": 1})

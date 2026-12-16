@@ -34,6 +34,11 @@ func (directory *DingTalkDirectory) acceptDirectoryEvent(ctx context.Context, st
 	canonical, _ := json.Marshal(event)
 	digest := sha256.Sum256(canonical)
 	return pgx.BeginFunc(ctx, directory.applications.store.pool, func(tx pgx.Tx) error {
+		if event.Type == "user_leave_org" {
+			if err := managementLock(ctx, tx); err != nil {
+				return err
+			}
+		}
 		organization, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns()+" FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](stream.OrganizationID)))
 		if err != nil {
 			return err
@@ -90,17 +95,24 @@ func (directory *DingTalkDirectory) acceptDirectoryEvent(ctx context.Context, st
    AND b.factor_type='dingtalk' AND b.status='active' AND f.id=b.authentication_factor_id
    AND f.provider_id=$5 AND f.subject=i.union_id
    AND (i.last_event_time<$3 OR (i.last_event_time=$3 AND $4 AND NOT i.last_event_departure))
-   RETURNING i.member_id`, app.ProviderID, event.UserIDs, event.BornTime, departed, app.ProviderID)
+   RETURNING b.id::text`, app.ProviderID, event.UserIDs, event.BornTime, departed, app.ProviderID)
 		if err != nil {
 			return err
 		}
-		members, err := pgx.CollectRows(rows, pgx.RowTo[[16]byte])
+		bindings, err := pgx.CollectRows(rows, pgx.RowTo[string])
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `UPDATE members SET external_departure=external_departure OR $2,
-   eligibility_revision=eligibility_revision+1,updated_at=CASE WHEN $2 AND NOT external_departure THEN clock_timestamp() ELSE updated_at END
-   WHERE id=ANY($1::uuid[])`, members, departed)
-		return err
+		for _, binding := range bindings {
+			if departed {
+				if err := recordEmployment(ctx, tx, binding, directory.now(), true, false); err != nil {
+					return err
+				}
+			} else if _, err := tx.Exec(ctx, `UPDATE members SET eligibility_revision=eligibility_revision+1
+ WHERE id=(SELECT member_id FROM member_auth_factor_bindings WHERE id=$1)`, binding); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }

@@ -124,7 +124,7 @@ func insertLoginBinding(ctx context.Context, tx pgx.Tx, organizationID, memberID
 
 func rotateMemberPassword(ctx context.Context, tx pgx.Tx, organizationID, memberID, username string, hash passwordHash) error {
 	var factorID string
-	err := tx.QueryRow(ctx, `SELECT f.id`+eligibleBindings+` AND m.id=$1 AND m.organization_id=$2
+	err := tx.QueryRow(ctx, `SELECT f.id`+currentFormat.eligibleBindings()+` AND m.id=$1 AND m.organization_id=$2
 		AND f.type='password' AND f.subject=$3`, ParseKey[Member](memberID), ParseKey[Organization](organizationID), username).Scan(ScanKey[Factor](&factorID))
 	if err != nil {
 		return storageError(err)
@@ -207,7 +207,7 @@ func (store *Store) VerifyPasswordAndApply(ctx context.Context, organizationID, 
 		}
 		var admission MemberAdmission
 		admission.OrganizationID = organizationID
-		err := tx.QueryRow(ctx, "SELECT m.id,b.id::text"+eligibleBindings+" AND o.id=$1 AND f.id=$2 AND f.subject=$3", org, ParseKey[Factor](factorID), username).Scan(ScanKey[Member](&admission.MemberID), &admission.BindingID)
+		err := tx.QueryRow(ctx, "SELECT m.id,b.id::text"+currentFormat.eligibleBindings()+" AND o.id=$1 AND f.id=$2 AND f.subject=$3", org, ParseKey[Factor](factorID), username).Scan(ScanKey[Member](&admission.MemberID), &admission.BindingID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrPasswordCredential
 		}

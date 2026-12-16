@@ -142,6 +142,30 @@ export function describeEvent(event: ManagementEvent) {
       if (typeof changes.clientId === "string")
         differences.push(changes.clientId)
       break
+    case "member.departure":
+    case "member.rehire":
+    case "member.lifecycle.assign":
+    case "member.lifecycle.detach":
+    case "member.lifecycle.correct":
+    case "member.lifecycle.rehire":
+      label = {
+        "member.departure": "确认离职并撤销访问",
+        "member.rehire": "自动解除离职限制",
+        "member.lifecycle.assign": "更改权威身份源",
+        "member.lifecycle.detach": "删除权威身份源并封禁成员",
+        "member.lifecycle.correct": "纠正离职记录",
+        "member.lifecycle.rehire": "确认复职",
+      }[action]
+      if (changes.authority)
+        field("authority", "权威身份源", (v) =>
+          v === "local" ? "MemberID 自管" : name(v)
+        )
+      if (Array.isArray(changes.groupIds))
+        differences.push("成员组 " + changes.groupIds.length + " 个")
+      if (Array.isArray(changes.clientIds))
+        differences.push("直接准入 " + changes.clientIds.length + " 项")
+      if (changes.administrator === true) differences.push("已撤销管理员角色")
+      break
     case "member.directoryProvision":
       label = "从钉钉通讯录创建成员"
       break
@@ -471,6 +495,7 @@ export function describeEvent(event: ManagementEvent) {
         break
       }
       field("autoCreateMembers", "首次登录时自动创建成员", enabled)
+      field("autoReactivateMembers", "复职核实后自动解除离职限制", enabled)
       field("displayName", "重命名", name)
       field("enabled", changes.enabled ? "启用登录" : "停用登录", enabled)
       field("authorizationStatus", "更新授权", (value) =>
@@ -511,11 +536,13 @@ export function describeEvent(event: ManagementEvent) {
     actorName:
       action === "saml.serviceProvider.usernameTemplate.withdraw"
         ? event.actor
-        : event.actor === "installation-operator"
-          ? "安装运维"
-          : event.actor === "installation-manager"
-            ? "私有管理 API 调用方"
-            : snapshot.actorName || "姓名未记录",
+        : event.actor === "employment"
+          ? "在职状态核验"
+          : event.actor === "installation-operator"
+            ? "安装运维"
+            : event.actor === "installation-manager"
+              ? "私有管理 API 调用方"
+              : snapshot.actorName || "姓名未记录",
     organizationName: snapshot.organizationName || "组织名称未记录",
     targetName: snapshot.targetName || recordedName || "名称未记录",
     organizationURL: event.links.organizationId

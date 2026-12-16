@@ -67,6 +67,21 @@ func New(service *identity.ManagementService) *Handler {
 	h.samlRoutes()
 	h.oidcRoutes()
 	h.memberEmailRoutes()
+	const lifecycle = "/v1/organizations/{organizationId}/members/{memberId}/lifecycle"
+	h.routes.HandleFunc("GET "+lifecycle, func(w http.ResponseWriter, r *http.Request) {
+		value, err := h.service.MemberLifecycle(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"))
+		respond(w, http.StatusOK, value, err)
+	})
+	changeLifecycle := func(w http.ResponseWriter, r *http.Request) {
+		var input identity.LifecycleChange
+		if !DecodeRequest(w, r, &input) {
+			return
+		}
+		value, err := h.service.ChangeLifecycle(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"), input, r.Method == http.MethodPut)
+		respond(w, http.StatusOK, value, err)
+	}
+	h.routes.HandleFunc("POST "+lifecycle+"/preview", changeLifecycle)
+	h.routes.HandleFunc("PUT "+lifecycle, changeLifecycle)
 	h.dingTalkRoutes()
 	return h
 }

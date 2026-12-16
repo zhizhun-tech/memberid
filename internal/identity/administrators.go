@@ -48,7 +48,7 @@ func memberAuthority(ctx context.Context, db queryer, p Principal, sensitive boo
 		freshness = recentAuthentication
 		args = append(args, p.confirmationHash, ManagementFreshness)
 	}
-	err := db.QueryRow(ctx, `SELECT m.id,m.organization_id,m.display_name,m.organization_id=system_organization_id(),`+freshness+eligibleBindings+`
+	err := db.QueryRow(ctx, `SELECT m.id,m.organization_id,m.display_name,m.organization_id=system_organization_id(),`+freshness+currentFormat.eligibleBindings()+`
  AND m.id=$1 AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)
  AND EXISTS(SELECT 1`+activeMemberGrant+` AND g.id=$2)
  AND ($3::text='' OR EXISTS(SELECT 1 FROM console_sessions c
@@ -62,15 +62,17 @@ func memberAuthority(ctx context.Context, db queryer, p Principal, sensitive boo
 	return actor, recent, err
 }
 
-// All manual eligibility and administrator changes share this lock. External
-// departure evidence remains authoritative and is never suppressed by this guard.
+// Serialize roster changes, including departure cleanup, before locking the
+// organization. No administrator availability check can veto a departure.
 func managementLock(ctx context.Context, tx pgx.Tx) error {
 	_, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(782348913)")
 	return err
 }
 
-const availableAdministratorBindings = eligibleBindings + ` AND m.organization_id=$1
+func availableAdministratorBindings() string {
+	return currentFormat.eligibleBindings() + ` AND m.organization_id=$1
  AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)`
+}
 
 func (store *Store) SetAdministrator(ctx context.Context, principal Principal, organizationID, memberID string, enabled bool) error {
 	if principal.kind != operatorPrincipal {
@@ -115,7 +117,7 @@ func (store *Store) setAdministrator(ctx context.Context, principal Principal, o
 		}
 		if enabled {
 			var eligible bool
-			if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1"+eligibleBindings+" AND m.id=$1 AND m.organization_id=$2)", ParseKey[Member](memberID), ParseKey[Organization](organizationID)).Scan(&eligible); err != nil {
+			if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1"+currentFormat.eligibleBindings()+" AND m.id=$1 AND m.organization_id=$2)", ParseKey[Member](memberID), ParseKey[Organization](organizationID)).Scan(&eligible); err != nil {
 				return err
 			}
 			if !eligible {

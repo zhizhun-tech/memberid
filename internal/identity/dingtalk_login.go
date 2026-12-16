@@ -283,11 +283,6 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 				return resolvedEmployee{}, ErrIneligible
 			}
 		}
-		if !directoryOnly {
-			if _, err := tx.Exec(ctx, "UPDATE members SET external_departure=false,eligibility_revision=eligibility_revision+1,updated_at=CASE WHEN external_departure THEN clock_timestamp() ELSE updated_at END WHERE id=$1", keyOf[Member](memberID)); err != nil {
-				return resolvedEmployee{}, err
-			}
-		}
 	}
 	bound, _, err = ensureBinding(ctx, tx, ParseKey[Organization](app.OrganizationID), ParseKey[Member](memberID), factor)
 	if err != nil {
@@ -307,6 +302,11 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 	}
 	if err != nil {
 		return resolvedEmployee{}, storageError(err)
+	}
+	if created || !directoryOnly {
+		if err = recordEmployment(ctx, tx, bound.ID, observedAt, false, created); err != nil {
+			return resolvedEmployee{}, err
+		}
 	}
 	if _, err := MemberEvidence(ctx, tx, factor.ID, memberID, app.OrganizationID); err != nil {
 		return resolvedEmployee{}, err

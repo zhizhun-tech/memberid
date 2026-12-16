@@ -40,11 +40,11 @@ type feishuApplication struct {
 	ciphertext            []byte
 }
 
-const feishuColumns = "provider_id,display_name,tenant_key,client_id,enabled,authorization_status,revision,created_at,organization_id,authorization_revision,secret_ciphertext,auto_create_members"
+const feishuColumns = "provider_id,display_name,tenant_key,client_id,enabled,authorization_status,revision,created_at,organization_id,authorization_revision,secret_ciphertext,auto_create_members,auto_reactivate_members"
 
 func readFeishu(row pgx.Row) (feishuApplication, error) {
 	app := feishuApplication{Provider: Provider{Type: "feishu"}}
-	err := row.Scan(&app.ID, &app.DisplayName, &app.TenantID, &app.ClientID, &app.Enabled, &app.AuthorizationStatus, &app.Revision, &app.CreatedAt, ScanKey[Organization](&app.organizationID), &app.authorizationRevision, &app.ciphertext, &app.AutoCreateMembers)
+	err := row.Scan(&app.ID, &app.DisplayName, &app.TenantID, &app.ClientID, &app.Enabled, &app.AuthorizationStatus, &app.Revision, &app.CreatedAt, ScanKey[Organization](&app.organizationID), &app.authorizationRevision, &app.ciphertext, &app.AutoCreateMembers, &app.AutoReactivateMembers)
 	app.CreatedAt = app.CreatedAt.UTC()
 	return app, storageError(err)
 }
@@ -69,7 +69,7 @@ func (apps *FeishuApplications) lookup(ctx context.Context, db queryer, organiza
 	if !ValidID(organizationID, OrganizationKind) || !validProviderID(providerID) {
 		return feishuApplication{}, ErrInvalid
 	}
-	return readFeishu(db.QueryRow(ctx, "SELECT "+feishuColumns+" FROM feishu_applications WHERE organization_id=$1 AND provider_id=$2", keyOf[Organization](organizationID), providerID))
+	return readFeishu(db.QueryRow(ctx, "SELECT "+providerReadColumns(feishuColumns)+" FROM feishu_applications WHERE organization_id=$1 AND provider_id=$2", keyOf[Organization](organizationID), providerID))
 }
 
 func (apps *FeishuApplications) configure(ctx context.Context, principal Principal, organizationID, providerID string, input ProviderInput) (Provider, error) {
@@ -112,6 +112,9 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 	if input.AutoCreateMembers != nil {
 		candidate.AutoCreateMembers = *input.AutoCreateMembers
 	}
+	if input.AutoReactivateMembers != nil {
+		candidate.AutoReactivateMembers = *input.AutoReactivateMembers
+	}
 	candidate.Revision++
 	secret := input.ClientSecret
 	checked := secret != ""
@@ -146,14 +149,14 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 		}
 		if providerID == "" {
 			result, err = readFeishu(tx.QueryRow(ctx, `INSERT INTO feishu_applications
- (organization_id,provider_id,display_name,enabled,tenant_key,client_id,revision,secret_ciphertext,auto_create_members)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING `+feishuColumns, keyOf[Organization](organizationID), allocated, candidate.DisplayName, candidate.Enabled, candidate.TenantID, candidate.ClientID, candidate.Revision, encrypted, candidate.AutoCreateMembers))
+ (organization_id,provider_id,display_name,enabled,tenant_key,client_id,revision,secret_ciphertext,auto_create_members,auto_reactivate_members)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING `+feishuColumns, keyOf[Organization](organizationID), allocated, candidate.DisplayName, candidate.Enabled, candidate.TenantID, candidate.ClientID, candidate.Revision, encrypted, candidate.AutoCreateMembers, candidate.AutoReactivateMembers))
 		} else {
-			result, err = readFeishu(tx.QueryRow(ctx, `UPDATE feishu_applications SET display_name=$3,enabled=$4,revision=$5,secret_ciphertext=$6,auto_create_members=$10,
+			result, err = readFeishu(tx.QueryRow(ctx, `UPDATE feishu_applications SET display_name=$3,enabled=$4,revision=$5,secret_ciphertext=$6,auto_create_members=$10,auto_reactivate_members=$11,
  authorization_status=CASE WHEN $7 THEN 'active' ELSE authorization_status END,
  authorization_revision=authorization_revision+CASE WHEN $7 THEN 1 ELSE 0 END,updated_at=clock_timestamp()
  WHERE organization_id=$1 AND provider_id=$2 AND revision=$8 AND authorization_revision=$9 RETURNING `+feishuColumns,
-				ParseKey[Organization](organizationID), providerID, candidate.DisplayName, candidate.Enabled, candidate.Revision, encrypted, checked, current.Revision, current.authorizationRevision, candidate.AutoCreateMembers))
+				ParseKey[Organization](organizationID), providerID, candidate.DisplayName, candidate.Enabled, candidate.Revision, encrypted, checked, current.Revision, current.authorizationRevision, candidate.AutoCreateMembers, candidate.AutoReactivateMembers))
 			if errors.Is(err, ErrNotFound) {
 				return ErrConflict
 			}
@@ -239,6 +242,14 @@ func (apps *FeishuApplications) Verify(ctx context.Context, login FeishuLoginCon
 	err = apps.store.pool.QueryRow(ctx, `SELECT b.id::text FROM member_auth_factor_bindings b JOIN authentication_factors f ON f.id=b.authentication_factor_id
  WHERE b.organization_id=$1 AND f.type='feishu' AND f.provider_id=$2 AND f.subject=$3`, ParseKey[Organization](login.OrganizationID), login.ProviderID, profile.OpenID).Scan(&bindingID)
 	if errors.Is(err, pgx.ErrNoRows) {
+		departed, err := apps.provider.Membership(timeout, app.ClientID, secret, profile.OpenID)
+		if err != nil {
+			return FeishuProof{}, ErrProviderUnavailable
+		}
+		if departed {
+			return FeishuProof{}, ErrIneligible
+		}
+		proof.membershipVerifiedAt = time.Now().UTC()
 		return proof, nil
 	}
 	if err != nil {
@@ -406,8 +417,14 @@ func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof Feis
 			}
 			id = createdMember.ID
 		}
+		if proof.membership != nil || !proof.membershipVerifiedAt.Add(time.Minute).After(time.Now()) {
+			return MemberAdmission{}, ErrConflict
+		}
 		binding, err = insertBinding(ctx, tx, ParseKey[Organization](org.ID), ParseKey[Member](id), factor)
 		if err != nil {
+			return MemberAdmission{}, err
+		}
+		if err = recordEmployment(ctx, tx, binding.ID, proof.membershipVerifiedAt, false, source == nil); err != nil {
 			return MemberAdmission{}, err
 		}
 	} else {
@@ -428,7 +445,7 @@ func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof Feis
 			return MemberAdmission{}, err
 		}
 	}
-	if _, err := tx.Exec(ctx, "INSERT INTO feishu_memberships(binding_id) VALUES($1) ON CONFLICT DO NOTHING", binding.ID); err != nil {
+	if _, err := tx.Exec(ctx, "INSERT INTO feishu_memberships(binding_id,checked_at) VALUES($1,$2) ON CONFLICT DO NOTHING", binding.ID, proof.membershipVerifiedAt); err != nil {
 		return MemberAdmission{}, err
 	}
 	return MemberAdmission{

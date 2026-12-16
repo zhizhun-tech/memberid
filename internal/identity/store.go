@@ -18,7 +18,7 @@ func organizationColumns() string {
 	return "id," + currentFormat.organizationNameColumn() + ",status,created_at,updated_at,lifecycle_revision,allow_self_service_username"
 }
 
-const memberColumns = "id,organization_id,display_name,manual_block,(external_departure OR " + feishuMemberDeparture + "),created_at,updated_at"
+const memberColumns = "id,organization_id,display_name,manual_block,external_departure,created_at,updated_at"
 const factorColumns = "id,type,organization_id,provider_id,subject,status,created_at,updated_at"
 const bindingColumns = "id,member_id,organization_id,authentication_factor_id,factor_type,status,created_at,revoked_at"
 
@@ -140,17 +140,6 @@ func (store *Store) SetManualBlock(ctx context.Context, principal Principal, org
 		return Member{}, ErrForbidden
 	}
 	return store.UpdateMember(ctx, principal, organizationID, memberID, MemberChange{ManualBlocked: &blocked})
-}
-
-func (store *Store) SetExternalDeparture(ctx context.Context, organizationID, memberID string, departed bool) (Member, error) {
-	return store.setMemberBlock(ctx, organizationID, memberID, "external_departure", departed)
-}
-
-func (store *Store) setMemberBlock(ctx context.Context, organizationID, memberID, column string, value bool) (Member, error) {
-	if !ValidID(organizationID, OrganizationKind) || !ValidID(memberID, MemberKind) {
-		return Member{}, ErrInvalid
-	}
-	return readMember(store.pool.QueryRow(ctx, "UPDATE members SET "+column+"=$3,eligibility_revision=eligibility_revision+CASE WHEN "+column+"<>$3 THEN 1 ELSE 0 END,updated_at=clock_timestamp() WHERE id=$1 AND organization_id=$2 RETURNING "+memberColumns, keyOf[Member](memberID), keyOf[Organization](organizationID), value))
 }
 
 // EnsureFactor records provider-verified evidence; it never infers a Member binding.
@@ -277,6 +266,16 @@ func (store *Store) revokeBinding(ctx context.Context, principal Principal, orga
 		}
 		if err := principal.reviewMemberLoss(ctx, tx, organizationID.String(), accessLoss{Action: "binding.revoke", Member: memberID.String(), Factor: factorID.String(), Evidence: bindingID}); err != nil {
 			return err
+		}
+		if currentFormat != source52 {
+			var governs bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM members m JOIN member_auth_factor_bindings b ON b.id=m.authority_binding_id
+ WHERE m.id=$1 AND m.organization_id=$2 AND b.authentication_factor_id=$3)`, memberID, organizationID, factorID).Scan(&governs); err != nil {
+				return err
+			}
+			if governs {
+				return ErrConflict
+			}
 		}
 		result, err := tx.Exec(ctx, "UPDATE member_auth_factor_bindings SET status='revoked',revoked_at=COALESCE(revoked_at,clock_timestamp()) WHERE member_id=$1 AND organization_id=$2 AND authentication_factor_id=$3", memberID, organizationID, factorID)
 		if err != nil {
