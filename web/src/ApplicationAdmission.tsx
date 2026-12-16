@@ -14,6 +14,7 @@ type Policy = {
 }
 type Match = { mode: Policy["mode"]; direct: boolean; groups: Entry[] }
 type Props = {
+  collection: "oidc-applications" | "saml-service-providers"
   base: string
   clientId: string
   csrf: string
@@ -32,14 +33,15 @@ function name(entry: Entry) {
   )
 }
 
-export function OIDCAdmission({
+export function ApplicationAdmission({
+  collection,
   base,
   clientId,
   csrf,
   request,
   refresh,
 }: Props) {
-  const path = base + "/oidc-applications/" + clientId + "/member-admission"
+  const path = base + "/" + collection + "/" + clientId + "/member-admission"
   const [policy, setPolicy] = useState<Policy>()
   const [dirty, setDirty] = useState(false)
   const [pending, setPending] = useState(false)
@@ -152,7 +154,9 @@ export function OIDCAdmission({
             ? "已保存登录成员范围。"
             : dirty
               ? selected
-                ? "保存后，失去登录资格的成员将立即失去相关授权。"
+                ? collection === "saml-service-providers"
+                  ? "保存后，失去登录资格的成员将无法获取新断言。已有应用会话由应用管理。"
+                  : "保存后，失去登录资格的成员将立即失去相关授权。"
                 : "保存后将清空所选名单，允许所有符合条件的成员登录。"
               : "")}
       </div>

@@ -163,6 +163,9 @@ func (store *Store) SetSAMLEnablement(ctx context.Context, principal Principal, 
 		// Invalidate stale editors even if the organization rejoins before
 		// they save. Other organizations keep their pending sign-ins.
 		if !enabled {
+			if _, err := tx.Exec(ctx, "DELETE FROM member_admissions WHERE client_id=$1 AND organization_id=$2", keyOf[SAMLServiceProvider](id), keyOf[Organization](organizationID)); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, `DELETE FROM saml_username_templates WHERE service_provider_id=$1 AND organization_id=$2`,
 				keyOf[SAMLServiceProvider](id), keyOf[Organization](organizationID)); err != nil {
 				return err
@@ -195,6 +198,7 @@ type SAMLApplicationUse struct {
 	OwnerName           string `json:"ownerName"`
 	Enabled             bool   `json:"enabled"`
 	Use                 string `json:"use"`
+	MemberAdmission     string `json:"memberAdmission,omitempty"`
 }
 
 func (service *ManagementService) SAMLApplicationUses(ctx context.Context, principal Principal, organizationID, id string) ([]SAMLApplicationUse, error) {
@@ -207,10 +211,12 @@ func (service *ManagementService) SAMLApplicationUses(ctx context.Context, princ
 	rows, err := service.store.pool.Query(ctx, `SELECT s.id,COALESCE(s.data->>'displayName',''),o.id,o.`+currentFormat.organizationNameColumn()+`,(s.data->>'enabled')::boolean,
 		CASE WHEN s.organization_id=$1 THEN 'included' WHEN e.activation_id IS NOT NULL THEN 'enabled'
 		     WHEN EXISTS (SELECT 1 FROM application_withdrawals w
-                          WHERE w.organization_id=$1 AND w.application_id=s.id) THEN 'withdrawn' ELSE 'available' END
+                          WHERE w.organization_id=$1 AND w.application_id=s.id) THEN 'withdrawn' ELSE 'available' END,
+ CASE WHEN s.organization_id<>$1 AND e.activation_id IS NULL THEN '' WHEN a.selected THEN 'selected' ELSE 'all' END
 		FROM saml_service_providers s JOIN organizations o ON o.id=s.organization_id
 		LEFT JOIN saml_application_enablements e ON e.service_provider_id=s.id AND e.organization_id=$1
-		WHERE s.retired_at IS NULL AND ($2::uuid IS NULL OR s.id=$2) AND
+		LEFT JOIN member_admissions a ON a.client_id=s.id AND a.organization_id=$1
+ WHERE s.retired_at IS NULL AND ($2::uuid IS NULL OR s.id=$2) AND
 		(s.organization_id=$1 OR (s.data @> '{"published":true}' AND ($2::uuid IS NOT NULL OR e.activation_id IS NOT NULL)
 		 AND (COALESCE(s.data->>'enrollmentMode','open')='open' OR
 		      (s.data->>'enrollmentMode'='selected' AND EXISTS (SELECT 1 FROM saml_organization_approvals a
@@ -220,7 +226,7 @@ func (service *ManagementService) SAMLApplicationUses(ctx context.Context, princ
 	}
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (SAMLApplicationUse, error) {
 		var v SAMLApplicationUse
-		err := row.Scan(ScanKey[SAMLServiceProvider](&v.ApplicationID), &v.DisplayName, ScanKey[Organization](&v.OwnerOrganizationID), &v.OwnerName, &v.Enabled, &v.Use)
+		err := row.Scan(ScanKey[SAMLServiceProvider](&v.ApplicationID), &v.DisplayName, ScanKey[Organization](&v.OwnerOrganizationID), &v.OwnerName, &v.Enabled, &v.Use, &v.MemberAdmission)
 		v.DisplayName = cmp.Or(v.DisplayName, v.ApplicationID)
 		return v, err
 	})

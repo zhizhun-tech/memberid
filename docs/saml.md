@@ -74,6 +74,14 @@ At the common SSO endpoint a shared SP asks for the login organization before in
 
 A SaaS issuing distinct entity IDs and trust configurations per customer uses separate registrations. A shared entity ID has one ACS and one trust policy across its workspaces.
 
+## Member admission
+
+Each organization using an SP controls its own [Member admission policy](management-api.md#oidc-and-saml-member-admission). Existing and newly enrolled uses allow all otherwise eligible Members by default. A restricted list accepts a direct selection or membership in any selected group. An empty list blocks everyone. Registration, enrollment, employment, username and authentication requirements still apply. Disabling an SP preserves its rules. Withdrawal or removal of publisher approval clears only the affected enrollment’s rule.
+
+MemberID checks interactive and passive choices and rechecks under the registration lock before signing. Losing the last qualifying path invalidates pending requests for that Member and SP. After access returns, start a new AuthnRequest. Other organizations and applications, MemberID SSO and pairwise NameIDs survive an admission change. An [authoritative departure](member-lifecycle.md) additionally revokes direct selections and group memberships. Ordinary rehire leaves them removed. Only explicit correction can restore surviving selections.
+
+Assertions omit groups and MemberID management roles. The SP controls its existing sessions, business roles and resource permissions.
+
 ## Username mapping
 
 Use **用户名映射（Username）** on the owning registration or add `usernameTemplates` to its inspected JSON before applying a replacement. Substitute the permanent organization IDs. Only the owner and currently enrolled organizations can have rules. Approval alone is insufficient. New registrations start with no rules. Upgrades keep existing rules.

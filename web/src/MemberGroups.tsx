@@ -26,13 +26,13 @@ import {
 import { Link, navigate } from "@/navigation"
 import { routeURL } from "@/routes"
 
-type Entry = { id: string; displayName: string }
+type Entry = { protocol?: string; id: string; displayName: string }
 type Page<T> = { items: T[]; nextAfter?: string }
 type Group = Entry & {
   description: string
   memberCount: number
-  oidcClients?: Entry[]
-  oidcImpact?: string
+  applications?: Entry[]
+  applicationImpact?: string
   revision: number
 }
 export type GroupDirectory = Page<Group> | (Group & { members: Page<Entry> })
@@ -458,15 +458,16 @@ export function MemberGroups({
             />
           ) : panel === "delete" && group ? (
             <div className="space-y-2 text-sm">
-              {group.oidcClients?.length ? (
+              {group.applications?.length ? (
                 <>
                   <p>
-                    以下应用将移除此组。失去最后一条准入途径的成员将立即失去登录和续期资格。
+                    以下应用将移除此组。失去最后一条准入途径的成员将无法再登录这些应用。已有
+                    SAML 应用会话由应用管理。
                   </p>
                   <ul className="max-h-44 space-y-2 overflow-auto">
-                    {group.oidcClients.map((app) => (
+                    {group.applications.map((app) => (
                       <li key={app.id} className="break-all">
-                        {app.displayName}
+                        {app.protocol?.toUpperCase()} {app.displayName}
                         <Identifier id={app.id} />
                       </li>
                     ))}
@@ -507,7 +508,7 @@ export function MemberGroups({
                 onClick={() =>
                   save("DELETE", {
                     memberCount: group.memberCount,
-                    oidcImpact: group.oidcImpact,
+                    applicationImpact: group.applicationImpact,
                   })
                 }
               >

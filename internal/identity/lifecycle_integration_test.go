@@ -49,26 +49,61 @@ func TestLifecycleDepartureAndCorrection(t *testing.T) {
  RETURNING client_id`, org, name).Scan(&client); err != nil {
 			t.Fatal(err)
 		}
-		change := &OIDCAdmissionChange{Mode: "selected", Revision: 1, MemberIDs: []string{m.ID}, GroupIDs: []string{keep}}
-		if _, err := api.OIDCMemberAdmission(ctx, p, org, client, change); err != nil {
+		change := &AdmissionChange{Mode: "selected", Revision: 1, MemberIDs: []string{m.ID}, GroupIDs: []string{keep}}
+		if _, err := api.ApplicationAdmission(ctx, p, "oidc", org, client, change); err != nil {
 			t.Fatal(err)
 		}
 		return client
 	}
-	client, withdrawn := application("Current"), application("Old")
+	client := application("Current")
+	sp := nameIDProvider(t, s, org, "current", "")
+	original, err := allocateNameID(t, s, sp, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared := nameIDProvider(t, s, s.SystemOrganizationID(), "shared", "")
+	shared.EnrollmentMode = SAMLOpen
+	shared, err = s.PutSAMLServiceProvider(ctx, OperatorPrincipal(), shared, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enroll := func(enabled bool) {
+		t.Helper()
+		if err := s.SetSAMLEnablement(ctx, OperatorPrincipal(), org, shared.ID, enabled); err != nil {
+			t.Fatal(err)
+		}
+	}
+	enroll(true)
+	selectSAML := func(id string, members, groups []string) {
+		t.Helper()
+		current, err := api.ApplicationAdmission(ctx, p, "saml", org, id, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := api.ApplicationAdmission(ctx, p, "saml", org, id, &AdmissionChange{Revision: current.Revision, ActivationID: current.ActivationID, Mode: "selected", MemberIDs: members, GroupIDs: groups}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{sp.ID, shared.ID} {
+		selectSAML(id, []string{m.ID}, []string{keep})
+	}
+	var order int64
+	if err := s.pool.QueryRow(ctx, "SELECT nextval('authentication_order')").Scan(&order); err != nil {
+		t.Fatal(err)
+	}
 	leave := directoryEvent(app, "first", "user_leave_org", time.Now().UnixMilli())
 	if err := dir.acceptDirectoryEvent(ctx, app, leave); err != nil {
 		t.Fatal(err)
 	}
 	d := state()
-	if !d.Departed || !d.FormerAdministrator || d.DepartureID == "" || len(d.Groups) != 2 || len(d.Applications) != 2 {
+	if !d.Departed || !d.FormerAdministrator || d.DepartureID == "" || len(d.Groups) != 2 || len(d.Applications) != 3 {
 		t.Fatal(d)
 	}
 	assertAssignments := func(want int) {
 		t.Helper()
 		var groups, apps, admins int
 		if err := s.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM member_group_memberships WHERE member_id=$1),
-  (SELECT count(*) FROM oidc_admission_members WHERE member_id=$1),(SELECT count(*) FROM administrators WHERE member_id=$1)`, m.ID).Scan(&groups, &apps, &admins); err != nil || groups != want || apps != want || admins != 0 {
+  (SELECT count(*) FROM admission_members WHERE member_id=$1),(SELECT count(*) FROM administrators WHERE member_id=$1)`, m.ID).Scan(&groups, &apps, &admins); err != nil || groups != want || apps != 2*want || admins != 0 {
 			t.Fatal(groups, apps, admins, err)
 		}
 	}
@@ -76,7 +111,7 @@ func TestLifecycleDepartureAndCorrection(t *testing.T) {
 	if err := dir.acceptDirectoryEvent(ctx, app, leave); err != nil || state().DepartureID != d.DepartureID {
 		t.Fatal("lost original snapshot", err)
 	}
-	change := LifecycleChange{Action: "correct", GroupIDs: []string{keep}, ClientIDs: []string{client}}
+	change := LifecycleChange{Action: "correct", GroupIDs: []string{keep}, ClientIDs: []string{client, sp.ID}}
 	if _, err := api.ChangeLifecycle(ctx, p, org, m.ID, change, false); !errors.Is(err, ErrIneligible) {
 		t.Fatal("restored without fresh verification", err)
 	}
@@ -90,13 +125,10 @@ func TestLifecycleDepartureAndCorrection(t *testing.T) {
 	if err := api.DeleteGroup(ctx, p, org, drop, 3, 0, ""); err != nil {
 		t.Fatal(err)
 	}
-	// Enrollment withdrawal deletes its admission row. A replacement confers no restore right.
-	if _, err := s.pool.Exec(ctx, "DELETE FROM oidc_member_admissions WHERE client_id=$1", withdrawn); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.pool.Exec(ctx, "INSERT INTO oidc_member_admissions(organization_id,client_id,selected,revision) VALUES($1,$2,true,2)", org, withdrawn); err != nil {
-		t.Fatal(err)
-	}
+	// Re-enrollment cannot recover selections from the former activation.
+	enroll(false)
+	enroll(true)
+	selectSAML(shared.ID, []string{}, []string{})
 	change.Confirmation = review.Confirmation
 	if _, err := api.ChangeLifecycle(ctx, p, org, m.ID, change, true); !errors.Is(err, ErrConflict) {
 		t.Fatal("stale restoration succeeded", err)
@@ -104,7 +136,7 @@ func TestLifecycleDepartureAndCorrection(t *testing.T) {
 	assertAssignments(0)
 	change.Confirmation = ""
 	review, err = api.ChangeLifecycle(ctx, p, org, m.ID, change, false)
-	if err != nil || len(review.AdmissionAfter) != 1 || review.AdmissionAfter[0].ID != client || review.SkippedGroups != 1 || review.SkippedApplications != 1 || len(review.Groups[0].Applications) != 1 {
+	if err != nil || len(review.AdmissionAfter) != 2 || review.SkippedGroups != 1 || review.SkippedApplications != 1 || len(review.Groups[0].Applications) != 2 {
 		t.Fatal(review, err)
 	}
 	change.Confirmation = review.Confirmation
@@ -115,8 +147,20 @@ func TestLifecycleDepartureAndCorrection(t *testing.T) {
 	if got := state(); got.Departed || got.DepartureID != "" || got.Authority != before.Authority {
 		t.Fatal(got)
 	}
-	if err := CheckOIDCAdmission(ctx, s.pool, org, client, m.ID, 0); err != nil {
+	if err := CheckMemberAdmission(ctx, s.pool, org, client, m.ID, 0); err != nil {
 		t.Fatal(err)
+	}
+	if err := CheckSAMLAdmission(ctx, s.pool, org, sp.ID, m.ID, order); !errors.Is(err, ErrIneligible) {
+		t.Fatal("pre-departure request survived", err)
+	}
+	if err := s.pool.QueryRow(ctx, "SELECT nextval('authentication_order')").Scan(&order); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckSAMLAdmission(ctx, s.pool, org, sp.ID, m.ID, order); err != nil {
+		t.Fatal(err)
+	}
+	if restored, err := allocateNameID(t, s, sp, m.ID); err != nil || restored != original {
+		t.Fatal("changed pairwise NameID", err)
 	}
 	leave.ID = "second"
 	leave.BornTime++
@@ -136,10 +180,13 @@ func TestLifecycleDepartureAndCorrection(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertAssignments(0)
+	if err := CheckMemberAdmission(ctx, s.pool, org, sp.ID, m.ID, order); !errors.Is(err, ErrIneligible) {
+		t.Fatal("rehire restored SAML selections", err)
+	}
 	if state().DepartureID != "" {
 		t.Fatal("open correction after ordinary rehire")
 	}
-	if err = CheckOIDCAdmission(ctx, s.pool, org, client, m.ID, 0); !errors.Is(err, ErrIneligible) {
+	if err = CheckMemberAdmission(ctx, s.pool, org, client, m.ID, 0); !errors.Is(err, ErrIneligible) {
 		t.Fatal("restored discretionary access", err)
 	}
 }

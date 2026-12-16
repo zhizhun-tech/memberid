@@ -143,7 +143,7 @@ summary { margin-top: 1.25rem; color: var(--primary); cursor: pointer; font-weig
 </form>
 <details><summary>Add account</summary>
 {{end}}
-<div class="feedback" role="status" aria-live="polite">{{if .NoEligibleMember}}This account cannot currently sign in to {{.ApplicationName}}{{if .ProviderOrganizationName}} for {{.ProviderOrganizationName}}{{end}}.{{if and .Request.ClientID (not .Request.SAML)}} Ask your administrator to check access, then start a new sign-in.{{end}}{{else}}{{.Message}}{{end}}</div>
+<div class="feedback" role="status" aria-live="polite">{{if .NoEligibleMember}}This account cannot currently sign in to {{.ApplicationName}}{{if .ProviderOrganizationName}} for {{.ProviderOrganizationName}}{{end}}.{{if .Request.ClientID}} Ask your administrator to check access, then start a new sign-in.{{end}}{{else}}{{.Message}}{{end}}</div>
 {{if and .PasswordEnabled (not .Verified) (not .Pending)}}
 <form method="post" action="{{.Action}}" {{if and (not .OrganizationRequired) (or .PhoneEnabled .ProviderEnabled)}}class="section"{{end}}>
 <input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">

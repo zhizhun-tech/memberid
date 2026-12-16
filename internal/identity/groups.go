@@ -28,30 +28,34 @@ type GroupMember struct {
 
 type GroupDetail struct {
 	MemberGroup
-	Members     Page[GroupMember] `json:"members"`
-	OIDCClients []AdmissionEntry  `json:"oidcClients"`
-	OIDCImpact  string            `json:"oidcImpact,omitempty"`
+	Members           Page[GroupMember] `json:"members"`
+	Applications      []AdmissionEntry  `json:"applications"`
+	ApplicationImpact string            `json:"applicationImpact,omitempty"`
 }
 
 // Use one bounded confirmation value even for groups referenced by many
 // applications. The list is ordered by permanent ID, including for namesakes.
 func groupApplications(ctx context.Context, tx pgx.Tx, org OrganizationID, group GroupID, lock bool) ([]AdmissionEntry, string, error) {
-	sql := `SELECT c.client_id,c.display_name FROM oidc_admission_groups a JOIN oidc_clients c USING(client_id)
+	sql := `SELECT c.client_id,c.display_name,c.protocol FROM admission_groups a JOIN admission_uses c USING(organization_id,client_id)
  WHERE a.organization_id=$1 AND a.group_id=$2 ORDER BY c.client_id`
-	if lock {
-		sql += " FOR UPDATE OF c"
-	}
 	rows, err := tx.Query(ctx, sql, org, group)
 	if err != nil {
 		return nil, "", err
 	}
 	apps, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (AdmissionEntry, error) {
 		var app AdmissionEntry
-		err := row.Scan(ScanKey[OIDCApplication](&app.ID), &app.DisplayName)
+		err := row.Scan(ScanKey[OIDCApplication](&app.ID), &app.DisplayName, &app.Protocol)
 		return app, err
 	})
 	if err != nil || len(apps) == 0 {
 		return apps, "", err
+	}
+	if lock {
+		for _, app := range apps {
+			if err := lockAdmissionApplication(ctx, tx, ParseKey[OIDCApplication](app.ID), app.Protocol); err != nil {
+				return nil, "", err
+			}
+		}
 	}
 	data, err := json.Marshal(apps)
 	if err != nil {
@@ -140,7 +144,7 @@ func (s *ManagementService) groupPage(ctx context.Context, p Principal, org, id,
 		detail.Members.Items = []GroupMember{}
 		var rows pgx.Rows
 		if candidateQuery == nil {
-			detail.OIDCClients, detail.OIDCImpact, err = groupApplications(ctx, tx, organization, group, false)
+			detail.Applications, detail.ApplicationImpact, err = groupApplications(ctx, tx, organization, group, false)
 			if err != nil {
 				return err
 			}
@@ -304,7 +308,7 @@ func (s *ManagementService) SetGroupMember(ctx context.Context, p Principal, org
 	return result, err
 }
 
-func (s *ManagementService) DeleteGroup(ctx context.Context, p Principal, org, id string, revision int64, memberCount int, oidcImpact string) error {
+func (s *ManagementService) DeleteGroup(ctx context.Context, p Principal, org, id string, revision int64, memberCount int, applicationImpact string) error {
 	if memberCount < 0 {
 		return ErrInvalid
 	}
@@ -316,23 +320,23 @@ func (s *ManagementService) DeleteGroup(ctx context.Context, p Principal, org, i
 		if err != nil {
 			return err
 		}
-		if impact != oidcImpact {
+		if impact != applicationImpact {
 			return ErrConflict
 		}
 		// Drop only this path, leaving the roster available to identify which
 		// Members need checking until the group itself is deleted.
-		if _, err := tx.Exec(ctx, `DELETE FROM oidc_admission_groups WHERE organization_id=$1 AND group_id=$2`, organization, group); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM admission_groups WHERE organization_id=$1 AND group_id=$2`, organization, group); err != nil {
 			return err
 		}
 		for _, app := range apps {
 			client := ParseKey[OIDCApplication](app.ID)
-			if _, err := tx.Exec(ctx, "UPDATE oidc_member_admissions SET revision=revision+1 WHERE organization_id=$1 AND client_id=$2", organization, client); err != nil {
+			if _, err := tx.Exec(ctx, "UPDATE member_admissions SET revision=revision+1 WHERE organization_id=$1 AND client_id=$2", organization, client); err != nil {
 				return err
 			}
 			if err := revokeLostAdmissions(ctx, tx, organization, client, false, nil, []string{id}); err != nil {
 				return err
 			}
-			if err := managementEvent(ctx, tx, p, org, "", "oidc.application.admission.groupRemoved", map[string]any{"clientId": app.ID, "displayName": app.DisplayName, "groupId": id}, nil); err != nil {
+			if err := managementEvent(ctx, tx, p, org, "", admissionEvent(app.Protocol, "groupRemoved"), map[string]any{admissionIDKey(app.Protocol): app.ID, "displayName": app.DisplayName, "groupId": id}, nil); err != nil {
 				return err
 			}
 		}

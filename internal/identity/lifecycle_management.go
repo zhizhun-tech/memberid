@@ -71,18 +71,16 @@ func readLifecycle(ctx context.Context, db queryer, org OrganizationID, id Membe
  'departed',e.employment_departed,'enabled',e.enabled) ORDER BY e.binding_id)
  FROM member_employment e JOIN member_auth_factor_bindings b ON b.id=e.binding_id WHERE e.member_id=m.id AND b.status='active'),'[]'),
  coalesce((SELECT jsonb_agg(jsonb_build_object('id',g.id,'displayName',g.display_name,'revision',g.revision,
- 'applications',(SELECT jsonb_agg(jsonb_build_object('id',c.client_id,'displayName',c.display_name) ORDER BY c.client_id)
- FROM oidc_admission_groups ag JOIN oidc_clients c USING(client_id)
- JOIN oidc_organization_application_policies p USING(organization_id,client_id)
- WHERE ag.group_id=g.id AND ag.organization_id=m.organization_id AND c.enabled AND p.allowed)) ORDER BY g.id)
+ 'applications',(SELECT jsonb_agg(jsonb_build_object('id',c.client_id,'displayName',c.display_name,'protocol',c.protocol) ORDER BY c.client_id)
+ FROM admission_groups ag JOIN admission_uses c USING(organization_id,client_id)
+ WHERE ag.group_id=g.id AND ag.organization_id=m.organization_id AND c.enabled AND c.allowed)) ORDER BY g.id)
  FROM departed_group_memberships dg JOIN member_groups g ON g.id=dg.group_id
  WHERE dg.member_id=d.member_id AND NOT EXISTS (SELECT FROM member_group_memberships gm WHERE gm.member_id=m.id AND gm.group_id=g.id)),'[]'),
- coalesce((SELECT jsonb_agg(jsonb_build_object('id',c.client_id,'displayName',c.display_name,'revision',a.revision) ORDER BY c.client_id)
- FROM departed_application_admissions da JOIN oidc_clients c USING(client_id)
- JOIN oidc_member_admissions a USING(organization_id,client_id)
- JOIN oidc_organization_application_policies p USING(organization_id,client_id)
- WHERE da.member_id=d.member_id AND p.activation_id IS NOT DISTINCT FROM da.activation_id AND c.enabled AND a.selected AND p.allowed
- AND NOT EXISTS (SELECT FROM oidc_admission_members am WHERE am.member_id=m.id AND am.client_id=c.client_id)),'[]')
+ coalesce((SELECT jsonb_agg(jsonb_build_object('id',c.client_id,'displayName',c.display_name,'protocol',c.protocol,'revision',a.revision) ORDER BY c.client_id)
+ FROM departed_application_admissions da JOIN admission_uses c USING(organization_id,client_id)
+ JOIN member_admissions a USING(organization_id,client_id)
+ WHERE da.member_id=d.member_id AND c.activation_id IS NOT DISTINCT FROM da.activation_id AND c.enabled AND a.selected AND c.allowed
+ AND NOT EXISTS (SELECT FROM admission_members am WHERE am.member_id=m.id AND am.client_id=c.client_id)),'[]')
  FROM members m LEFT JOIN member_departures d ON d.member_id=m.id AND d.binding_id=m.authority_binding_id
  WHERE m.organization_id=$1 AND m.id=$2`, org, id).Scan(&state.Authority, &state.CreationSource, &state.CreationProviderID, &state.Revision,
 		&state.ManualBlock, &state.Departed, &state.DepartureID, &state.FormerAdministrator, &state.SkippedGroups, &state.SkippedApplications,
@@ -185,24 +183,27 @@ func (s *ManagementService) ChangeLifecycle(ctx context.Context, p Principal, or
 			}
 		}
 		for _, client := range input.ClientIDs {
-			if err = authorizeAll(ctx, tx, p, organizationOIDCClientResource.require(actionSignInPolicyUpdate, org, client)); err != nil {
+			resource := organizationOIDCClientResource
+			if slices.ContainsFunc(before.Applications, func(a RecoverySelection) bool { return a.ID == client && a.Protocol == "saml" }) {
+				resource = samlServiceProviderResource
+			}
+			if err = authorizeAll(ctx, tx, p, resource.require(actionSignInPolicyUpdate, org, client)); err != nil {
 				return err
 			}
 		}
 		result = LifecycleReview{LifecycleState: before, Change: input}
 		// Include applications open to all Members and paths granted since
 		// departure. Method and grant checks still apply at sign-in.
-		if err := authorizeAll(ctx, tx, p, organizationOIDCClientsResource.require(actionList, org)); err != nil {
+		if err := authorizeAll(ctx, tx, p, organizationOIDCClientsResource.require(actionList, org), samlServiceProvidersResource.require(actionList, org)); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `SELECT coalesce(jsonb_agg(jsonb_build_object('id',c.client_id,'displayName',c.display_name)
- ORDER BY c.client_id),'[]') FROM oidc_organization_application_policies p JOIN oidc_clients c USING(client_id)
- LEFT JOIN oidc_member_admissions a USING(organization_id,client_id)
- WHERE p.organization_id=$1 AND p.allowed AND c.enabled AND NOT c.system
- AND c.registration->>'subjectKind'='member' AND c.registration->'redirect_uris'->>0 IS NOT NULL
+		if err := tx.QueryRow(ctx, `SELECT coalesce(jsonb_agg(jsonb_build_object('id',c.client_id,'displayName',c.display_name,'protocol',c.protocol)
+ ORDER BY c.client_id),'[]') FROM admission_uses c
+ LEFT JOIN member_admissions a USING(organization_id,client_id)
+ WHERE c.organization_id=$1 AND c.allowed AND c.enabled
  AND (a.selected IS NOT TRUE OR c.client_id=ANY($3::uuid[])
- OR EXISTS(SELECT FROM oidc_admission_paths path WHERE path.organization_id=p.organization_id AND path.client_id=p.client_id AND path.member_id=$2)
- OR EXISTS(SELECT FROM oidc_admission_groups g WHERE g.organization_id=p.organization_id AND g.client_id=p.client_id AND g.group_id=ANY($4::uuid[])))`,
+ OR EXISTS(SELECT FROM admission_paths path WHERE path.organization_id=c.organization_id AND path.client_id=c.client_id AND path.member_id=$2)
+ OR EXISTS(SELECT FROM admission_groups g WHERE g.organization_id=c.organization_id AND g.client_id=c.client_id AND g.group_id=ANY($4::uuid[])))`,
 			organization, member, ParseKeys[OIDCApplication](input.ClientIDs), ParseKeys[MemberGroup](input.GroupIDs)).Scan(&result.AdmissionAfter); err != nil {
 			return err
 		}
@@ -262,10 +263,10 @@ func restoreSelections(ctx context.Context, tx pgx.Tx, org OrganizationID, membe
 	}
 	for _, id := range input.ClientIDs {
 		client := ParseKey[OIDCApplication](id)
-		if _, err := tx.Exec(ctx, `INSERT INTO oidc_admission_members(organization_id,client_id,member_id) VALUES($1,$2,$3)`, org, client, member); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO admission_members(organization_id,client_id,member_id) VALUES($1,$2,$3)`, org, client, member); err != nil {
 			return storageError(err)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE oidc_member_admissions SET revision=revision+1 WHERE organization_id=$1 AND client_id=$2`, org, client); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE member_admissions SET revision=revision+1 WHERE organization_id=$1 AND client_id=$2`, org, client); err != nil {
 			return err
 		}
 	}

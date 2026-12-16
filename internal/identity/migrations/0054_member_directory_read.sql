@@ -35,45 +35,61 @@ CREATE TABLE member_group_memberships (
 );
 CREATE INDEX member_group_memberships_by_member ON member_group_memberships (organization_id,member_id,group_id);
 
+-- Each active use belongs to one organization. The resource registry
+-- reserves application IDs across both protocols, including after retirement.
+CREATE VIEW admission_uses AS
+    SELECT c.client_id,p.organization_id,p.activation_id,c.display_name,'oidc'::text AS protocol,c.enabled,p.allowed
+    FROM oidc_organization_application_policies p JOIN oidc_clients c USING(client_id)
+    WHERE NOT c.system AND c.registration->>'subjectKind'='member' AND c.registration->'redirect_uris'->>0 IS NOT NULL
+    UNION ALL
+    SELECT s.id,u.organization_id,u.activation_id,coalesce(nullif(s.data->>'displayName',''),s.id::text),
+           'saml',(s.data->>'enabled')::boolean,true
+    FROM saml_service_providers s CROSS JOIN LATERAL (
+        SELECT s.organization_id,NULL::uuid AS activation_id
+        UNION ALL
+        SELECT e.organization_id,e.activation_id FROM saml_application_enablements e
+        WHERE e.service_provider_id=s.id AND s.data @> '{"published":true}'
+    ) u WHERE s.retired_at IS NULL;
+
 -- A missing policy allows all eligible Members. A selected policy can have
 -- zero paths, including after the last selected group is removed.
-CREATE TABLE oidc_member_admissions (
+CREATE TABLE member_admissions (
     organization_id uuid NOT NULL REFERENCES organizations(id),
-    client_id uuid NOT NULL REFERENCES oidc_clients(client_id),
+    client_id uuid NOT NULL REFERENCES resource_ids(id),
     selected boolean NOT NULL,
     revision bigint NOT NULL CHECK (revision > 1),
     PRIMARY KEY (organization_id,client_id)
 );
-CREATE TABLE oidc_admission_members (
+CREATE TABLE admission_members (
     organization_id uuid NOT NULL,
     client_id uuid NOT NULL,
     member_id uuid NOT NULL,
     PRIMARY KEY (organization_id,client_id,member_id),
-    FOREIGN KEY (organization_id,client_id) REFERENCES oidc_member_admissions ON DELETE CASCADE,
+    FOREIGN KEY (organization_id,client_id) REFERENCES member_admissions ON DELETE CASCADE,
     FOREIGN KEY (member_id,organization_id) REFERENCES members(id,organization_id)
 );
-CREATE TABLE oidc_admission_groups (
+CREATE TABLE admission_groups (
     organization_id uuid NOT NULL,
     client_id uuid NOT NULL,
     group_id uuid NOT NULL,
     PRIMARY KEY (organization_id,client_id,group_id),
-    FOREIGN KEY (organization_id,client_id) REFERENCES oidc_member_admissions ON DELETE CASCADE,
+    FOREIGN KEY (organization_id,client_id) REFERENCES member_admissions ON DELETE CASCADE,
     FOREIGN KEY (organization_id,group_id) REFERENCES member_groups(organization_id,id)
 );
-CREATE INDEX oidc_admission_groups_by_group ON oidc_admission_groups(organization_id,group_id);
-CREATE VIEW oidc_admission_paths AS
-    SELECT organization_id,client_id,member_id,NULL::uuid AS group_id FROM oidc_admission_members
+CREATE INDEX admission_groups_by_group ON admission_groups(organization_id,group_id);
+CREATE VIEW admission_paths AS
+    SELECT organization_id,client_id,member_id,NULL::uuid AS group_id FROM admission_members
     UNION ALL
-    SELECT a.organization_id,a.client_id,m.member_id,a.group_id FROM oidc_admission_groups a
+    SELECT a.organization_id,a.client_id,m.member_id,a.group_id FROM admission_groups a
     JOIN member_group_memberships m USING (organization_id,group_id);
 
 -- Browser-held requests can predate the choice of organization or Member.
 -- Only a loss for the eventual subject invalidates an older request.
 -- Keep that marker independent of the roster, which withdrawal clears.
 ALTER TABLE oidc_clients ADD COLUMN admission_revision bigint NOT NULL DEFAULT 0;
-CREATE TABLE oidc_admission_losses (
+CREATE TABLE admission_losses (
     organization_id uuid NOT NULL,
-    client_id uuid NOT NULL REFERENCES oidc_clients(client_id),
+    client_id uuid NOT NULL REFERENCES resource_ids(id),
     member_id uuid NOT NULL,
     revision bigint NOT NULL CHECK (revision > 0),
     PRIMARY KEY (organization_id,client_id,member_id),
@@ -98,6 +114,9 @@ CREATE INDEX console_confirmations_expiry ON console_action_confirmations(expire
 -- eligibility changes without relying on wall clocks or rounded auth_time.
 -- Pre-upgrade rows compare equal until the first change for that Member.
 CREATE SEQUENCE authentication_order;
+-- A pending SAML request may still be waiting for an organization choice.
+ALTER TABLE saml_application_enablements ADD COLUMN enrollment_order bigint NOT NULL DEFAULT 0;
+ALTER TABLE saml_application_enablements ALTER COLUMN enrollment_order SET DEFAULT nextval('authentication_order');
 ALTER TABLE members ADD COLUMN sign_in_floor bigint NOT NULL DEFAULT 0;
 ALTER TABLE authentication_sessions ADD COLUMN sign_in_order bigint NOT NULL DEFAULT 0;
 ALTER TABLE authentication_sessions ALTER COLUMN sign_in_order SET DEFAULT nextval('authentication_order');

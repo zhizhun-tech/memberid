@@ -36,7 +36,7 @@ func (service *ManagementService) changeOIDCSharing(ctx context.Context, princip
 }
 
 func withdrawExternalOrganizations(ctx context.Context, tx pgx.Tx, clientID, ownerID string) error {
-	if _, err := tx.Exec(ctx, "DELETE FROM oidc_member_admissions WHERE client_id=$1 AND organization_id<>$2", keyOf[OIDCApplication](clientID), keyOf[Organization](ownerID)); err != nil {
+	if _, err := tx.Exec(ctx, "DELETE FROM member_admissions WHERE client_id=$1 AND organization_id<>$2", keyOf[OIDCApplication](clientID), keyOf[Organization](ownerID)); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, "UPDATE management_application_identities i SET revision=revision+1 WHERE client_id=$1 AND organization_id<>$2 AND "+applicationIdentityHasGrant, keyOf[OIDCApplication](clientID), keyOf[Organization](ownerID)); err != nil {
@@ -74,7 +74,7 @@ func (service *ManagementService) SetOIDCEnablement(ctx context.Context, princip
 		if err != nil || tag.RowsAffected() == 0 {
 			return false, err
 		}
-		if _, err := tx.Exec(ctx, "DELETE FROM oidc_member_admissions WHERE client_id=$1 AND organization_id=$2", keyOf[OIDCApplication](clientID), keyOf[Organization](organizationID)); err != nil {
+		if _, err := tx.Exec(ctx, "DELETE FROM member_admissions WHERE client_id=$1 AND organization_id=$2", keyOf[OIDCApplication](clientID), keyOf[Organization](organizationID)); err != nil {
 			return false, err
 		}
 		_, err = tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND organization_id=$2 AND revoked_at IS NULL", ParseKey[OIDCApplication](clientID), ParseKey[Organization](organizationID))

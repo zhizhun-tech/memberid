@@ -38,6 +38,7 @@ var ErrRequest = errors.New("invalid SAML authentication request")
 // Transaction contains only the immutable, validated protocol continuation.
 type Transaction struct {
 	ServiceProviderID string `json:"serviceProviderId"`
+	AdmissionOrder    int64  `json:"admissionOrder"`
 	Revision          int64  `json:"revision"`
 	RequestID         string `json:"requestId"`
 	RelayState        string `json:"relayState"`

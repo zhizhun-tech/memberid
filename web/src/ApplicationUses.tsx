@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { AuthenticationPolicy } from "./AuthenticationPolicy"
-import { OIDCAdmission } from "./OIDCAdmission"
+import { ApplicationAdmission } from "./ApplicationAdmission"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel, FieldSet, FieldLegend } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -108,8 +108,12 @@ function applicationUseLabel(app: ApplicationUse) {
 }
 
 function policyResult(app: ApplicationUse) {
-  if (!app.policy) return ""
+  if (!app.policy && !app.memberAdmission) return ""
   if (!app.enabled) return "当前阻止，应用已全局停用"
+  if (!app.policy)
+    return app.memberAdmission === "selected"
+      ? "仅限所选成员"
+      : "所有符合条件的成员"
   const source =
     app.policy === "inherit"
       ? app.use === "included"
@@ -371,7 +375,7 @@ export function ApplicationUses({
           </dd>
           <dt>使用状态</dt>
           <dd>{applicationUseLabel(preview)}</dd>
-          {preview.policy && (
+          {(preview.policy || preview.memberAdmission) && (
             <>
               <dt>成员登录</dt>
               <dd>{policyResult(preview)}</dd>
@@ -379,8 +383,9 @@ export function ApplicationUses({
           )}
         </dl>
         {policyForm(preview)}
-        {view === "oidc-applications" && preview.memberAdmission && (
-          <OIDCAdmission
+        {preview.memberAdmission && (
+          <ApplicationAdmission
+            collection={view}
             key={org.id + "/" + applicationID(preview)}
             base={`/api/organizations/${org.id}`}
             clientId={applicationID(preview)}

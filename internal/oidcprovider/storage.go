@@ -298,7 +298,7 @@ func (s *storage) eligible(ctx context.Context, database databaseReader, g *gran
 		return grantEligibilityError(err)
 	}
 	if registered.localPolicy {
-		if err := identity.CheckOIDCAdmission(ctx, database, g.OrganizationID, g.ClientID, g.MemberID, g.AdmissionRevision); err != nil {
+		if err := identity.CheckMemberAdmission(ctx, database, g.OrganizationID, g.ClientID, g.MemberID, g.AdmissionRevision); err != nil {
 			return grantEligibilityError(err)
 		}
 		policy, err := identity.ApplicationAuthentication(ctx, database, false, g.OrganizationID, g.ClientID)

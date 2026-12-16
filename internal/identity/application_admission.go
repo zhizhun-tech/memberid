@@ -7,15 +7,15 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// CheckOIDCAdmission is an additional restriction on ordinary Member clients.
+// CheckMemberAdmission is an additional restriction on OIDC and SAML applications.
 // The request revision is captured before any browser interaction. A subsequent
 // restoration cannot authorize a request that crossed a loss of eligibility.
-func CheckOIDCAdmission(ctx context.Context, db queryer, org, client, member string, revision int64) error {
+func CheckMemberAdmission(ctx context.Context, db queryer, org, client, member string, revision int64) error {
 	var allowed bool
 	err := db.QueryRow(ctx, `SELECT
- (NOT EXISTS (SELECT FROM oidc_member_admissions WHERE organization_id=$1 AND client_id=$2 AND selected)
-  OR EXISTS (SELECT FROM oidc_admission_paths WHERE organization_id=$1 AND client_id=$2 AND member_id=$3))
- AND NOT EXISTS (SELECT FROM oidc_admission_losses
+ (NOT EXISTS (SELECT FROM member_admissions WHERE organization_id=$1 AND client_id=$2 AND selected)
+  OR EXISTS (SELECT FROM admission_paths WHERE organization_id=$1 AND client_id=$2 AND member_id=$3))
+ AND NOT EXISTS (SELECT FROM admission_losses
      WHERE organization_id=$1 AND client_id=$2 AND member_id=$3 AND revision>$4)`,
 		ParseKey[Organization](org), ParseKey[OIDCApplication](client), ParseKey[Member](member), revision).Scan(&allowed)
 	if err != nil {
@@ -27,12 +27,32 @@ func CheckOIDCAdmission(ctx context.Context, db queryer, org, client, member str
 	return nil
 }
 
+// SAML continuations can predate both Member and organization selection.
+// Order them with departures and enrollments even if the final session is new.
+func CheckSAMLAdmission(ctx context.Context, db queryer, org, client, member string, order int64) error {
+	if err := CheckMemberAdmission(ctx, db, org, client, member, order); err != nil {
+		return err
+	}
+	var current bool
+	if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT FROM members m
+ LEFT JOIN saml_application_enablements e ON e.service_provider_id=$2 AND e.organization_id=m.organization_id
+ WHERE m.organization_id=$1 AND m.id=$3 AND m.sign_in_floor<=$4 AND coalesce(e.enrollment_order,0)<=$4)`,
+		ParseKey[Organization](org), ParseKey[SAMLServiceProvider](client), ParseKey[Member](member), order).Scan(&current); err != nil {
+		return err
+	}
+	if !current {
+		return ErrIneligible
+	}
+	return nil
+}
+
 type AdmissionEntry struct {
+	Protocol    string `json:"protocol,omitempty"`
 	ID          string `json:"id"`
 	DisplayName string `json:"displayName"`
 }
 
-type OIDCAdmission struct {
+type AdmissionPolicy struct {
 	Mode         string           `json:"mode"`
 	Revision     int64            `json:"revision"`
 	ActivationID string           `json:"activationId"`
@@ -40,7 +60,7 @@ type OIDCAdmission struct {
 	Groups       []AdmissionEntry `json:"groups"`
 }
 
-type OIDCAdmissionChange struct {
+type AdmissionChange struct {
 	Mode         string   `json:"mode"`
 	Revision     int64    `json:"revision"`
 	ActivationID string   `json:"activationId"`
@@ -56,21 +76,20 @@ func entryIDs(entries []AdmissionEntry) []string {
 	return ids
 }
 
-func readOIDCAdmission(ctx context.Context, db queryer, org OrganizationID, client ApplicationID) (OIDCAdmission, string, error) {
-	var policy OIDCAdmission
+func readAdmissionPolicy(ctx context.Context, db queryer, protocol string, org OrganizationID, client ApplicationID) (AdmissionPolicy, string, error) {
+	var policy AdmissionPolicy
 	var name string
-	err := db.QueryRow(ctx, `SELECT c.display_name,CASE WHEN a.selected THEN 'selected' ELSE 'all' END,
+	err := db.QueryRow(ctx, `SELECT p.display_name,CASE WHEN a.selected THEN 'selected' ELSE 'all' END,
  coalesce(a.revision,1),coalesce(p.activation_id::text,''),
  coalesce((SELECT jsonb_agg(jsonb_build_object('id',m.id,'displayName',m.display_name) ORDER BY m.id)
-   FROM oidc_admission_members am JOIN members m ON m.id=am.member_id AND m.organization_id=am.organization_id
+   FROM admission_members am JOIN members m ON m.id=am.member_id AND m.organization_id=am.organization_id
    WHERE am.organization_id=$1 AND am.client_id=$2),'[]'),
  coalesce((SELECT jsonb_agg(jsonb_build_object('id',g.id,'displayName',g.display_name) ORDER BY g.id)
-   FROM oidc_admission_groups ag JOIN member_groups g ON g.id=ag.group_id AND g.organization_id=ag.organization_id
+   FROM admission_groups ag JOIN member_groups g ON g.id=ag.group_id AND g.organization_id=ag.organization_id
    WHERE ag.organization_id=$1 AND ag.client_id=$2),'[]')
- FROM oidc_organization_application_policies p JOIN oidc_clients c USING(client_id)
- LEFT JOIN oidc_member_admissions a USING(organization_id,client_id)
- WHERE p.organization_id=$1 AND p.client_id=$2 AND NOT c.system AND c.registration->>'subjectKind'='member'
- AND c.registration->'redirect_uris'->>0 IS NOT NULL`, org, client).
+ FROM admission_uses p
+ LEFT JOIN member_admissions a USING(organization_id,client_id)
+ WHERE p.organization_id=$1 AND p.client_id=$2 AND p.protocol=$3`, org, client, protocol).
 		Scan(&name, &policy.Mode, &policy.Revision, &policy.ActivationID, &policy.Members, &policy.Groups)
 	return policy, name, storageError(err)
 }
@@ -88,37 +107,41 @@ func validSelection[T resource](ids []string) bool {
 	return true
 }
 
-func (s *ManagementService) OIDCMemberAdmission(ctx context.Context, p Principal, orgID, clientID string, input *OIDCAdmissionChange) (OIDCAdmission, error) {
+func (s *ManagementService) ApplicationAdmission(ctx context.Context, p Principal, protocol string, orgID, clientID string, input *AdmissionChange) (AdmissionPolicy, error) {
 	org, client := ParseKey[Organization](orgID), ParseKey[OIDCApplication](clientID)
 	if !org.Valid() || !client.Valid() {
-		return OIDCAdmission{}, ErrInvalid
+		return AdmissionPolicy{}, ErrInvalid
+	}
+	collection, resource := organizationOIDCClientsResource, organizationOIDCClientResource
+	if protocol == "saml" {
+		collection, resource = samlServiceProvidersResource, samlServiceProviderResource
 	}
 	if input == nil {
-		if err := s.store.authorizeManagementRead(ctx, p, organizationOIDCClientsResource.require(actionList, orgID),
+		if err := s.store.authorizeManagementRead(ctx, p, collection.require(actionList, orgID),
 			membersResource.require(actionList, orgID), groupsResource.require(actionList, orgID)); err != nil {
-			return OIDCAdmission{}, err
+			return AdmissionPolicy{}, err
 		}
-		policy, _, err := readOIDCAdmission(ctx, s.store.pool, org, client)
+		policy, _, err := readAdmissionPolicy(ctx, s.store.pool, protocol, org, client)
 		return policy, err
 	}
 	if input.Revision < 1 || (input.Mode != "all" && input.Mode != "selected") ||
 		(input.Mode == "all" && len(input.MemberIDs)+len(input.GroupIDs) > 0) ||
 		!validSelection[Member](input.MemberIDs) || !validSelection[MemberGroup](input.GroupIDs) {
-		return OIDCAdmission{}, ErrInvalid
+		return AdmissionPolicy{}, ErrInvalid
 	}
-	var result OIDCAdmission
+	var result AdmissionPolicy
 	err := pgx.BeginFunc(ctx, s.store.pool, func(tx pgx.Tx) error {
 		if err := managementLock(ctx, tx); err != nil {
 			return err
 		}
-		if err := authorizeAll(ctx, tx, p, organizationOIDCClientResource.require(actionSignInPolicyUpdate, orgID, clientID),
+		if err := authorizeAll(ctx, tx, p, resource.require(actionSignInPolicyUpdate, orgID, clientID),
 			membersResource.require(actionList, orgID), groupsResource.require(actionList, orgID)); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "SELECT client_id FROM oidc_clients WHERE client_id=$1 FOR UPDATE", client); err != nil {
+		if err := lockAdmissionApplication(ctx, tx, client, protocol); err != nil {
 			return err
 		}
-		before, name, err := readOIDCAdmission(ctx, tx, org, client)
+		before, name, err := readAdmissionPolicy(ctx, tx, protocol, org, client)
 		if err != nil {
 			return err
 		}
@@ -130,23 +153,23 @@ func (s *ManagementService) OIDCMemberAdmission(ctx context.Context, p Principal
 			result = before
 			return nil
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO oidc_member_admissions(organization_id,client_id,selected,revision)
+		if _, err := tx.Exec(ctx, `INSERT INTO member_admissions(organization_id,client_id,selected,revision)
  VALUES($1,$2,$3,2) ON CONFLICT (organization_id,client_id)
- DO UPDATE SET selected=excluded.selected,revision=oidc_member_admissions.revision+1`, org, client, input.Mode == "selected"); err != nil {
+ DO UPDATE SET selected=excluded.selected,revision=member_admissions.revision+1`, org, client, input.Mode == "selected"); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "DELETE FROM oidc_admission_members WHERE organization_id=$1 AND client_id=$2", org, client); err != nil {
+		if _, err := tx.Exec(ctx, "DELETE FROM admission_members WHERE organization_id=$1 AND client_id=$2", org, client); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "DELETE FROM oidc_admission_groups WHERE organization_id=$1 AND client_id=$2", org, client); err != nil {
+		if _, err := tx.Exec(ctx, "DELETE FROM admission_groups WHERE organization_id=$1 AND client_id=$2", org, client); err != nil {
 			return err
 		}
-		members, err := tx.Exec(ctx, `INSERT INTO oidc_admission_members(organization_id,client_id,member_id)
+		members, err := tx.Exec(ctx, `INSERT INTO admission_members(organization_id,client_id,member_id)
  SELECT $1,$2,m.id FROM members m WHERE m.organization_id=$1 AND m.id=ANY($3::uuid[])`, org, client, ParseKeys[Member](input.MemberIDs))
 		if err != nil {
 			return err
 		}
-		groups, err := tx.Exec(ctx, `INSERT INTO oidc_admission_groups(organization_id,client_id,group_id)
+		groups, err := tx.Exec(ctx, `INSERT INTO admission_groups(organization_id,client_id,group_id)
  SELECT $1,$2,g.id FROM member_groups g WHERE g.organization_id=$1 AND g.id=ANY($3::uuid[])`, org, client, ParseKeys[MemberGroup](input.GroupIDs))
 		if err != nil {
 			return err
@@ -159,46 +182,72 @@ func (s *ManagementService) OIDCMemberAdmission(ctx context.Context, p Principal
 				return err
 			}
 		}
-		result, _, err = readOIDCAdmission(ctx, tx, org, client)
+		result, _, err = readAdmissionPolicy(ctx, tx, protocol, org, client)
 		if err != nil {
 			return err
 		}
-		return managementEvent(ctx, tx, p, orgID, "", "oidc.application.admission.update",
-			map[string]any{"clientId": clientID, "displayName": name, "mode": result.Mode, "memberIds": input.MemberIDs, "groupIds": input.GroupIDs, "revision": result.Revision},
+		return managementEvent(ctx, tx, p, orgID, "", admissionEvent(protocol, "update"),
+			map[string]any{admissionIDKey(protocol): clientID, "displayName": name, "mode": result.Mode, "memberIds": input.MemberIDs, "groupIds": input.GroupIDs, "revision": result.Revision},
 			map[string]any{"mode": before.Mode, "memberIds": oldMembers, "groupIds": oldGroups, "revision": before.Revision})
 	})
 	return result, err
 }
 
-// OIDCAdmissionMatch explains just the Member filter, independently of the
+// AdmissionMatch explains just the Member filter, independently of the
 // organization's sign-in policy, account state and authentication method.
-type OIDCAdmissionMatch struct {
+type AdmissionMatch struct {
 	Mode   string           `json:"mode"`
 	Direct bool             `json:"direct"`
 	Groups []AdmissionEntry `json:"groups"`
 }
 
-func (s *ManagementService) OIDCMemberMatch(ctx context.Context, p Principal, orgID, clientID, memberID string) (OIDCAdmissionMatch, error) {
-	var result OIDCAdmissionMatch
+func (s *ManagementService) ApplicationAdmissionMatch(ctx context.Context, p Principal, protocol string, orgID, clientID, memberID string) (AdmissionMatch, error) {
+	var result AdmissionMatch
 	org, client, member := ParseKey[Organization](orgID), ParseKey[OIDCApplication](clientID), ParseKey[Member](memberID)
 	if !org.Valid() || !client.Valid() || !member.Valid() {
 		return result, ErrInvalid
 	}
-	if err := s.store.authorizeManagementRead(ctx, p, organizationOIDCClientsResource.require(actionList, orgID),
+	collection := organizationOIDCClientsResource
+	if protocol == "saml" {
+		collection = samlServiceProvidersResource
+	}
+	if err := s.store.authorizeManagementRead(ctx, p, collection.require(actionList, orgID),
 		membersResource.require(actionList, orgID), groupsResource.require(actionList, orgID)); err != nil {
 		return result, err
 	}
 	err := s.store.pool.QueryRow(ctx, `SELECT CASE WHEN a.selected THEN 'selected' ELSE 'all' END,
- EXISTS(SELECT FROM oidc_admission_members WHERE organization_id=$1 AND client_id=$2 AND member_id=$3),
+ EXISTS(SELECT FROM admission_members WHERE organization_id=$1 AND client_id=$2 AND member_id=$3),
  coalesce((SELECT jsonb_agg(jsonb_build_object('id',g.id,'displayName',g.display_name) ORDER BY g.id)
-   FROM oidc_admission_paths ap JOIN member_groups g ON g.id=ap.group_id AND g.organization_id=ap.organization_id
+   FROM admission_paths ap JOIN member_groups g ON g.id=ap.group_id AND g.organization_id=ap.organization_id
    WHERE ap.organization_id=$1 AND ap.client_id=$2 AND ap.member_id=$3),'[]')
- FROM oidc_organization_application_policies p JOIN oidc_clients c USING(client_id)
- LEFT JOIN oidc_member_admissions a USING(organization_id,client_id)
- WHERE p.organization_id=$1 AND p.client_id=$2 AND NOT c.system AND c.registration->>'subjectKind'='member'
- AND c.registration->'redirect_uris'->>0 IS NOT NULL
- AND EXISTS(SELECT FROM members WHERE organization_id=$1 AND id=$3)`, org, client, member).Scan(&result.Mode, &result.Direct, &result.Groups)
+ FROM admission_uses p
+ LEFT JOIN member_admissions a USING(organization_id,client_id)
+ WHERE p.organization_id=$1 AND p.client_id=$2 AND p.protocol=$4
+ AND EXISTS(SELECT FROM members WHERE organization_id=$1 AND id=$3)`, org, client, member, protocol).Scan(&result.Mode, &result.Direct, &result.Groups)
 	return result, storageError(err)
+}
+
+func admissionIDKey(protocol string) string {
+	if protocol == "saml" {
+		return "id"
+	}
+	return "clientId"
+}
+
+func admissionEvent(protocol, action string) string {
+	if protocol == "saml" {
+		return "saml.serviceProvider.admission." + action
+	}
+	return "oidc.application.admission." + action
+}
+
+func lockAdmissionApplication(ctx context.Context, tx pgx.Tx, client ApplicationID, protocol string) error {
+	query := "SELECT client_id FROM oidc_clients WHERE client_id=$1 FOR UPDATE"
+	if protocol == "saml" {
+		query = "SELECT id FROM saml_service_providers WHERE id=$1 FOR UPDATE"
+	}
+	_, err := tx.Exec(ctx, query, client)
+	return err
 }
 
 // The caller holds the client lock used for issuance. Compare the affected
@@ -210,12 +259,17 @@ func revokeLostAdmissions(ctx context.Context, tx pgx.Tx, org OrganizationID, cl
  UNION SELECT member_id FROM member_group_memberships WHERE organization_id=$1 AND group_id=ANY($5::uuid[])
  ), lost AS (
  SELECT id FROM candidates WHERE NOT EXISTS (
-   SELECT FROM oidc_admission_paths WHERE organization_id=$1 AND client_id=$2 AND member_id=candidates.id)
- ), advanced AS (
+   SELECT FROM admission_paths WHERE organization_id=$1 AND client_id=$2 AND member_id=candidates.id)
+ ), advanced_oidc AS (
  UPDATE oidc_clients SET admission_revision=admission_revision+1 WHERE client_id=$2 AND EXISTS (SELECT FROM lost)
  RETURNING admission_revision
+ ), advanced_saml AS (
+ SELECT nextval('authentication_order') AS admission_revision
+ WHERE EXISTS (SELECT FROM lost) AND EXISTS (SELECT FROM saml_service_providers WHERE id=$2)
+ ), advanced AS (
+ SELECT * FROM advanced_oidc UNION ALL SELECT * FROM advanced_saml
  ), recorded AS (
- INSERT INTO oidc_admission_losses(organization_id,client_id,member_id,revision)
+ INSERT INTO admission_losses(organization_id,client_id,member_id,revision)
  SELECT $1,$2,id,admission_revision FROM lost CROSS JOIN advanced
  ON CONFLICT (organization_id,client_id,member_id) DO UPDATE SET revision=excluded.revision RETURNING member_id
  )
