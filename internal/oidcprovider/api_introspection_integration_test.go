@@ -295,6 +295,95 @@ func TestAPIRecentAuthentication(t *testing.T) {
 	start("0")
 }
 
+func TestAPIVerifierRollingUpdate(t *testing.T) {
+	a := newAccessFixture(t)
+	api := a.approvedReadAPI()
+	org := a.member.OrganizationID
+	path := "/api/organizations/" + org + "/api-resources/" + api.ID + "/verifiers"
+	original := a.manage("POST", path, fmt.Sprintf(`{"operation":"issue","displayName":"Production","organizationIds":[%q],"expectedResourceRevision":1}`, org), 200)
+	update := func(rev int, op, fields string, status int) map[string]any {
+		t.Helper()
+		return a.manage("POST", path, fmt.Sprintf(`{"operation":%q,"id":%q,"expectedRevision":%d,"expectedResourceRevision":1%s}`, op, original["id"], rev, fields), status)
+	}
+	key := func(v map[string]any) string {
+		return basicCredential(v["credentialId"].(string), v["secret"].(string))
+	}
+	list := func() map[string]any {
+		t.Helper()
+		v := a.manage("GET", path, "", 200)["items"].([]any)[0].(map[string]any)
+		if v["secret"] != nil || v["secretSha256"] != nil || v["id"] != original["id"] {
+			t.Fatal("unsafe or inconsistent list")
+		}
+		return v
+	}
+	code, proof := a.apiCode(a.member, api.ScopeToken("read"), api.ResourceURI)
+	token := jsonObject(t, a.exchange(exampleClientID, code, proof))["access_token"].(string)
+	live := func(replicas ...string) {
+		t.Helper()
+		for _, credential := range replicas {
+			if a.introspect(credential, token, 200, false)["active"] != true {
+				t.Fatal("replica lost access")
+			}
+		}
+	}
+	const duration = `,"overlapMinutes":60`
+	for _, invalid := range []string{"", `,"overlapMinutes":-1`, `,"overlapMinutes":1441`} {
+		update(1, "stage", invalid, 400)
+	}
+	update(1, "issue", duration, 400)
+	update(1, "cancel", "", 409)
+	old := key(original)
+	live(old)
+	next := update(1, "stage", duration, 200)
+	newKey := key(next)
+	if next["previousCredentialId"] != original["credentialId"] || next["credentialId"] == original["credentialId"] || next["overlapping"] != true || next["retireAt"] == nil || next["previousLastUsedAt"] == nil {
+		t.Fatal("missing rollover metadata")
+	}
+	update(1, "finish", "", 409)
+	update(2, "stage", duration, 409)
+	update(2, "issue", "", 409)
+	a.introspect(basicCredential(next["credentialId"].(string), original["secret"].(string)), token, 401, false)
+	if list()["lastUsedAt"] != nil {
+		t.Fatal("failed authentication counted as successful")
+	}
+	live(old, newKey)
+	if v := list(); v["lastUsedAt"] == nil || v["previousLastUsedAt"] == nil || v["revision"] != float64(2) {
+		t.Fatal("missing usage or spurious revision")
+	}
+	// Roll back a partial deployment, including a lost issuance response.
+	cancelled := update(2, "cancel", "", 200)
+	if cancelled["credentialId"] != original["credentialId"] || cancelled["retireAt"] != nil || cancelled["secret"] != nil {
+		t.Fatal("invalid rollback")
+	}
+	live(old)
+	a.introspect(newKey, token, 401, false)
+	replacement := key(update(3, "stage", duration, 200))
+	live(old, replacement)
+	update(4, "finish", "", 200)
+	a.introspect(old, token, 401, false)
+	live(replacement)
+	pending := update(5, "stage", duration, 200)
+	revoke := func(rev int, id any, status int) map[string]any {
+		return update(rev, "revokeCredential", fmt.Sprintf(`,"credentialId":%q`, id), status)
+	}
+	revoke(6, original["credentialId"], 409)
+	remaining := revoke(6, pending["credentialId"], 200)
+	if remaining["credentialId"] != nil || remaining["retireAt"] != pending["retireAt"] {
+		t.Fatal("revocation extended the other credential")
+	}
+	a.introspect(key(pending), token, 401, false)
+	live(replacement)
+	update(7, "cancel", "", 409)
+	fresh := update(7, "issue", "", 200)
+	live(replacement, key(fresh))
+	revoke(8, pending["previousCredentialId"], 200)
+	a.introspect(replacement, token, 401, false)
+	live(key(fresh))
+	revoke(9, fresh["credentialId"], 200)
+	a.introspect(key(fresh), token, 401, false)
+	live(key(update(10, "issue", "", 200)))
+}
+
 func TestAPIVerifierScopes(t *testing.T) {
 	a := newAccessFixture(t)
 	api := a.approvedReadAPI()
@@ -340,19 +429,25 @@ func TestAPIVerifierScopes(t *testing.T) {
 	}
 	check(dedicated, second, "")
 	check(independent, second, "")
-	narrow := fmt.Sprintf(`{"operation":"update","displayName":"North","id":%q,"organizationIds":[%q],"expectedRevision":1,"expectedResourceRevision":1}`, regional["id"], other)
+	staged := a.manage("POST", path, fmt.Sprintf(`{"operation":"stage","id":%q,"overlapMinutes":1,"expectedRevision":1,"expectedResourceRevision":1}`, regional["id"]), 200)
+	narrow := fmt.Sprintf(`{"operation":"update","displayName":"North","id":%q,"organizationIds":[%q],"expectedRevision":2,"expectedResourceRevision":1}`, regional["id"], other)
 	out := a.manage("POST", path, narrow, 200)
-	if out["id"] != regional["id"] || out["credentialId"] != regional["credentialId"] || out["displayName"] != "North" || out["secret"] != nil {
+	if out["id"] != regional["id"] || out["credentialId"] != staged["credentialId"] || out["displayName"] != "North" || out["secret"] != nil {
 		t.Fatal("scope edit changed credential or lost name")
 	}
 	a.manage("POST", path, narrow, 409)
-	check(key(regional), first, "")
-	check(key(regional), second, other)
-	a.manage("POST", path, fmt.Sprintf(`{"operation":"revoke","id":%q,"expectedRevision":2,"expectedResourceRevision":1}`, regional["id"]), 200)
-	a.introspect(key(regional), second, 401, false)
+	for _, k := range []string{key(regional), key(staged)} {
+		check(k, first, "")
+		check(k, second, other)
+	}
 	check(key(broad), second, other)
 	a.decide(other, api.ID, `[{"authority":"consumer","scopes":[]}]`, 200)
 	check(key(broad), second, "")
+	check(key(regional), second, "")
+	check(key(staged), second, "")
+	a.manage("POST", path, fmt.Sprintf(`{"operation":"revoke","id":%q,"expectedRevision":3,"expectedResourceRevision":1}`, regional["id"]), 200)
+	a.introspect(key(regional), second, 401, false)
+	a.introspect(key(staged), second, 401, false)
 	check(key(broad), first, org)
 }
 

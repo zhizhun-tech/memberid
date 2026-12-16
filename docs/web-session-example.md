@@ -97,6 +97,12 @@ draft showing 42 sightings. Only the server sees OAuth tokens. Its
 the client and the requested resource in its audience. The access token
 targets only the report API.
 
+For a [staged rotation](management-api.md#rotating-introspection-credentials),
+replace `verifierId` and `verifierSecret` together in the private configuration,
+restart the example and exercise a protected request. Check the new credential's
+last use before finishing the rotation. To roll back, restore the old pair and
+restart before cancelling. Keep the application client credentials unchanged.
+
 ## Exercise the session contract
 
 Use fresh sessions for independent rows of the [acceptance matrix](web-sessions.md#acceptance-matrix).

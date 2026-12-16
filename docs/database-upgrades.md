@@ -4,7 +4,7 @@ Schema 26 is the first supported baseline. Upgrades are explicit operator operat
 
 ## API verifier upgrade
 
-Schema 55 assigns each previous verifier slot a permanent ID. Its initial name is the consuming organization ID. The migration preserves the exact single selection, revision, API and organization lifecycle snapshots, credential ID and digest. Revoked slots stay revoked and stale credentials stay invalid. No installation opts into broader coverage on upgrade.
+Schema 55 assigns each previous verifier slot a permanent ID. Its initial name is the consuming organization ID. The migration preserves the exact single selection, revision, API and organization lifecycle snapshots, credential ID and digest. Revoked slots stay revoked and stale credentials stay invalid. No installation opts into broader coverage on upgrade. Each surviving credential starts without a retirement deadline or usage timestamp. Existing immediate replacement remains available. An administrator must explicitly start a [staged rotation](management-api.md#rotating-introspection-credentials) to enable an overlap.
 
 Stop writers and retain the matching database, configuration, keys and executable before upgrading. Compare each migrated selection with the source, exercise existing Basic credentials, check revoked and out-of-scope access, and migrate [management clients](management-api.md#resource-verifiers). For recovery restore the pre-upgrade set into a separate installation with its matching executable. Reconcile rotations and revocations since backup before restoring service.
 

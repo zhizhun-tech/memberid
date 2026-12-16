@@ -21,6 +21,27 @@ const event: ManagementEvent = {
   },
 }
 
+test("verifier history identifies both generations and emergency revocation", () => {
+  const changes = {
+    verifierId: "reports",
+    previousCredentialId: "first",
+    credentialId: "second",
+    retireAt: "2026-12-01T10:00:00Z",
+  }
+  const stage = describeEvent({ ...event, action: "oauth.resource.verifier.stage", changes })
+  assert.equal(stage.action, "分阶段轮换查询凭据")
+  for (const id of ["reports", "原凭据 first", "凭据 second"])
+    assert.ok(stage.changes.includes(id))
+  assert.ok(stage.changes.some((v) => v.startsWith("旧凭据到期 ")))
+  const revoke = describeEvent({
+    ...event,
+    action: "oauth.resource.verifier.revokeCredential",
+    changes: { verifierId: "reports", revokedCredentialId: "second" },
+  })
+  assert.equal(revoke.action, "撤销单个查询凭据")
+  assert.ok(revoke.changes.includes("撤销 second"))
+})
+
 test("OIDC history distinguishes session, offline and disabled renewal", () => {
   const change = { ...event, action: "oidc.application.update" }
   const session = { sessionRefresh: true, refresh: false }

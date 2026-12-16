@@ -44,13 +44,19 @@ INSERT INTO oauth_api_verifier_organizations(policy_id,organization_id,consumer_
     SELECT policy_id,organization_id,consumer_lifecycle FROM oauth_api_verifiers;
 DELETE FROM oauth_api_verifiers WHERE verifier_id IS NULL;
 ALTER TABLE oauth_api_verifiers
-    DROP CONSTRAINT oauth_api_verifiers_pkey,
+    DROP CONSTRAINT oauth_api_verifiers_pkey, DROP CONSTRAINT oauth_api_verifiers_verifier_id_key,
     DROP COLUMN resource_id, DROP COLUMN organization_id, DROP COLUMN revision,
     DROP COLUMN resource_revision, DROP COLUMN owner_lifecycle, DROP COLUMN consumer_lifecycle,
     ALTER COLUMN verifier_id SET NOT NULL, ALTER COLUMN secret_sha256 SET NOT NULL,
     ALTER COLUMN policy_id DROP DEFAULT,
     ADD FOREIGN KEY (policy_id) REFERENCES oauth_api_verifier_policies(id),
-    ADD PRIMARY KEY (policy_id);
+    ADD COLUMN retire_at timestamptz,
+    ADD COLUMN last_used_at timestamptz,
+    ADD PRIMARY KEY (verifier_id);
+-- A verifier can have one primary and one retiring credential. The latter
+-- expires at the database deadline even when no management write follows.
+CREATE UNIQUE INDEX verifier_primary ON oauth_api_verifiers(policy_id) WHERE retire_at IS NULL;
+CREATE UNIQUE INDEX verifier_retiring ON oauth_api_verifiers(policy_id) WHERE retire_at IS NOT NULL;
 
 CREATE OR REPLACE FUNCTION register_verifier_id() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

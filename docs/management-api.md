@@ -132,6 +132,21 @@ Use a descriptive deployment name. Names need not be unique.
 
 **Management API migration from 0.8.0.** Replace the singular `organizationId` in create requests with `organizationIds` and supply a name. Use GET to find the migrated record by its previous credential ID (formerly `verifierId`, now `credentialId`). Address later changes by `id`. Never select by organization alone. Existing Basic credentials and the introspection request are unchanged.
 
+### Rotating introspection credentials
+
+Use **分阶段轮换** for rolling deployments. Select an overlap of 1 to 1440 whole minutes (console default 60). Allow time to roll back before the deadline. For example, POST to the verifier collection with the selected verifier's current revisions.
+
+```json
+{"operation":"stage","id":"VERIFIER_UUID","overlapMinutes":60,"expectedResourceRevision":1,"expectedRevision":1}
+```
+
+1. Save the new `credentialId` and one-time `secret` together. The original becomes `previousCredentialId`. The absolute `retireAt` timestamp uses the database clock. While `overlapping` is true the old credential has time remaining. Both generations use the same live verifier configuration. Neither can extend authorization. Another rotation conflicts while both are present.
+2. Update one replica, verify its protected traffic and then update the rest. Use **刷新使用情况** or GET to inspect `lastUsedAt` and `previousLastUsedAt`. Each records the last successful credential authentication, even for an inactive token. Absence means no recorded use since issuance or upgrade. Usage leaves the revision unchanged. Check idle replicas separately before retiring the old pair.
+3. Once all replicas have switched, POST `finish` to retire the old credential early or let it expire. At or after the deadline the server rejects it even without a management write. Its expired metadata can remain until the next issuance. Refresh before acting. Send only `operation`, `id` and both latest revisions for `finish` and `cancel`.
+4. If the rollout fails or the new secret is lost, switch replicas back and POST `cancel` **before** the deadline. This deletes the replacement and clears the original's deadline atomically. A late or stale request returns 409. Never retry issuance blindly. After expiry use the current pair or issue a fresh one.
+
+For a compromised credential send `revokeCredential` with its exact `credentialId`, verifier `id` and both revisions. This immediately removes only that generation. If the replacement is removed, the original still expires on schedule. Use `issue` to fill the empty primary slot without extending the old deadline. Revoking the sole credential leaves the configuration available for reissuance. Use `revoke` for an entire compromised verifier. Review the operation history by verifier and credential IDs. Never include secrets or tokens in incident reports.
+
 ## API access decisions
 
 Use **应用接入 → API 资源 → API 授权** in the acting organization. Enter the exact client and resource IDs exchanged with the other administrators. A signed-in organization administrator can act for that organization. A platform administrator can explicitly select the organization. Applications cannot approve themselves through their management identity. Only interactive Member clients outside the system registration are eligible.

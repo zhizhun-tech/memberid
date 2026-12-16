@@ -68,7 +68,7 @@ func (s *operations) registerAPIResourceRoutes(issuer string) {
 			return
 		}
 		var secret, hash string
-		if in.Operation == "issue" {
+		if in.Operation == "issue" || in.Operation == "stage" {
 			secret = config.RandomSecret()
 			hash = config.SecretHash(secret)
 		}

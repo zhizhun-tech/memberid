@@ -355,22 +355,46 @@ export function describeEvent(event: ManagementEvent) {
       break
     case "oauth.resource.verifier.issue":
     case "oauth.resource.verifier.update":
+    case "oauth.resource.verifier.stage":
+    case "oauth.resource.verifier.finish":
+    case "oauth.resource.verifier.cancel":
+    case "oauth.resource.verifier.revokeCredential":
     case "oauth.resource.verifier.revoke":
-      label = action.endsWith(".issue")
-        ? "签发令牌查询凭据"
-        : action.endsWith(".update")
-          ? "修改令牌验证器"
-          : "撤销令牌验证器"
+      label = {
+        "oauth.resource.verifier.issue": "签发令牌查询凭据",
+        "oauth.resource.verifier.update": "修改令牌验证器",
+        "oauth.resource.verifier.stage": "分阶段轮换查询凭据",
+        "oauth.resource.verifier.finish": "提前结束凭据轮换",
+        "oauth.resource.verifier.cancel": "取消凭据轮换",
+        "oauth.resource.verifier.revokeCredential": "撤销单个查询凭据",
+        "oauth.resource.verifier.revoke": "撤销令牌验证器",
+      }[action]
       if (changes.verifierId) {
         differences.push(String(changes.verifierId))
         if (changes.allOrganizations)
           differences.push("所有当前及未来授权的组织")
         else if (Array.isArray(changes.organizationIds))
           differences.push(changes.organizationIds.join("、"))
-        if (changes.previousCredentialId)
+        if (
+          changes.previousCredentialId &&
+          changes.previousCredentialId !== changes.credentialId
+        )
           differences.push("原凭据 " + String(changes.previousCredentialId))
         if (changes.credentialId)
           differences.push("凭据 " + String(changes.credentialId))
+        if (
+          changes.previousRetiringCredentialId &&
+          changes.previousRetiringCredentialId !== changes.credentialId
+        )
+          differences.push(
+            "旧凭据 " + String(changes.previousRetiringCredentialId)
+          )
+        if (changes.revokedCredentialId)
+          differences.push("撤销 " + String(changes.revokedCredentialId))
+        if (typeof changes.retireAt === "string")
+          differences.push(
+            "旧凭据到期 " + new Date(changes.retireAt).toLocaleString("zh-CN")
+          )
       } else differences.push(String(changes.consumerId))
       break
     case "oauth.resource.create":
