@@ -41,7 +41,22 @@ type Candidate = {
 }
 type Page = { items: Candidate[]; nextOffset?: number }
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>
-type ProvisioningResult = { memberId: string; created: boolean }
+type Preview = {
+  username?: string
+  usernameIssue?: string
+  rejectCreation?: boolean
+  reuse?: boolean
+}
+const usernameIssues: Record<string, string> = {
+  taken: "用户名已被占用",
+  missing: "未获取到用户名来源字段",
+  invalid: "用户名来源字段格式无效",
+}
+type ProvisioningResult = {
+  memberId: string
+  created: boolean
+  usernameIssue?: string
+}
 type Props = {
   org: string
   csrf: string
@@ -76,6 +91,7 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
       : item.displayName
   const [query, setQuery] = useState("")
   const [page, setPage] = useState<Page>()
+  const [preview, setPreview] = useState<Preview>()
   const [picked, setPicked] = useState<Candidate>()
   const [result, setResult] = useState<ProvisioningResult>()
   const [busy, setBusy] = useState(false)
@@ -150,6 +166,29 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
       setBusy(false)
     }
   }
+  async function choose(person: Candidate) {
+    if (busy || !source) return
+    setBusy(true)
+    setPicked(person)
+    setError(undefined)
+    setPreview(undefined)
+    try {
+      setPreview(
+        await post<Preview>("preview", {
+          providerId: source.id,
+          selection: person.selection,
+        })
+      )
+    } catch (e) {
+      setError({
+        message: directoryErrorMessage(e, "无法预览，请重新查询。"),
+        requestReference:
+          e instanceof RequestError ? e.requestReference : undefined,
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
   async function provision() {
     if (!picked || !source || busy) return
     setBusy(true)
@@ -183,6 +222,9 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
               ? `已添加新成员「${picked?.displayName}」`
               : `「${picked?.displayName}」已绑定现有成员`}
           </p>
+          {result.usernameIssue && (
+            <p>{usernameIssues[result.usernameIssue]}，用户名已留空</p>
+          )}
           <RecordIdentifier value={result.memberId} label="成员 ID" />
           <Button
             nativeButton={false}
@@ -295,7 +337,7 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
                           size="sm"
                           disabled={busy}
                           aria-pressed={person.selection === picked?.selection}
-                          onClick={() => setPicked(person)}
+                          onClick={() => void choose(person)}
                         >
                           {person.selection === picked?.selection
                             ? "已选择"
@@ -357,7 +399,22 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
           {error?.requestReference && (
             <RequestReference value={error.requestReference} />
           )}
-          <Button disabled={!picked || busy} onClick={() => void provision()}>
+          {picked && preview && (
+            <p>
+              {preview.reuse
+                ? "使用已绑定的成员"
+                : preview.username
+                  ? "预计用户名：" + preview.username
+                  : preview.usernameIssue
+                    ? usernameIssues[preview.usernameIssue] +
+                      (preview.rejectCreation ? "，无法创建" : "，将留空")
+                    : "不自动分配用户名"}
+            </p>
+          )}
+          <Button
+            disabled={!picked || busy || !preview || preview.rejectCreation}
+            onClick={() => void provision()}
+          >
             确认添加
           </Button>
         </>

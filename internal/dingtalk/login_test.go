@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/zhizhun-tech/memberid/internal/directory"
 )
 
 func loginResponses() []string {
@@ -77,7 +79,7 @@ func memberTransport(t *testing.T, responses []string, start int) (*Client, *int
 
 func TestLoginVerifiesCorporationAndDirectoryMembership(t *testing.T) {
 	client, calls := loginTransport(t, loginResponses())
-	member, err := client.Login(t.Context(), "example-corp", "example-client", "synthetic-secret", "synthetic-code")
+	member, err := client.Login(t.Context(), "example-corp", "example-client", "synthetic-secret", "synthetic-code", nil)
 	if err != nil || *calls != 5 || member.UnionID != "example-union" || member.UserID != "example-employee" || member.DisplayName != "Example Member" || !reflect.DeepEqual(member.DepartmentIDs, []string{"17", "23"}) {
 		t.Fatal("failed verified membership", err)
 	}
@@ -103,7 +105,7 @@ func TestLoginRejectsUncertainOrConflictingEvidence(t *testing.T) {
 			responses := loginResponses()
 			responses[test.step] = test.response
 			client, calls := loginTransport(t, responses)
-			member, err := client.Login(t.Context(), "example-corp", "example-client", "synthetic-secret", "synthetic-code")
+			member, err := client.Login(t.Context(), "example-corp", "example-client", "synthetic-secret", "synthetic-code", nil)
 			want := ErrUnavailable
 			if test.name == "external contact" {
 				want = ErrNotMember
@@ -130,7 +132,7 @@ func TestOptionalDepartmentEvidencePreservesUnknownAndEmpty(t *testing.T) {
 	responses := loginResponses()
 	responses[4] = `{"errcode":"0","result":{"userid":"example-employee","unionid":"example-union","dept_id_list":"unavailable"}}`
 	client, _ := loginTransport(t, responses)
-	member, err := client.Login(t.Context(), "example-corp", "example-client", "synthetic-secret", "synthetic-code")
+	member, err := client.Login(t.Context(), "example-corp", "example-client", "synthetic-secret", "synthetic-code", nil)
 	if err != nil || member.DepartmentIDs != nil {
 		t.Fatal("optional evidence invalidated membership", err)
 	}
@@ -138,8 +140,27 @@ func TestOptionalDepartmentEvidencePreservesUnknownAndEmpty(t *testing.T) {
 
 func TestDirectoryVerificationNeedsOnlyApplicationCredentials(t *testing.T) {
 	client, calls := memberTransport(t, loginResponses(), 2)
-	member, err := client.VerifyMember(t.Context(), "example-corp", "example-client", "synthetic-secret", "example-union")
+	member, err := client.VerifyMember(t.Context(), "example-corp", "example-client", "synthetic-secret", "example-union", nil)
 	if err != nil || *calls != 3 || member.UnionID != "example-union" || member.UserID != "example-employee" {
 		t.Fatal("directory verification required fresh user authorization", err)
+	}
+}
+
+func TestSelectedDirectoryField(t *testing.T) {
+	for _, tc := range []struct{ source, fields, want string }{
+		{"none", `"email":"other@example.com"`, ""},
+		{"email", `"email":"First@example.com","org_email":"other@example.com"`, "First@example.com"},
+		{"enterpriseEmail", `"email":"other@example.com","org_email":"Work@example.com"`, "Work@example.com"},
+		{"jobNumber", `"job_number":"A-045","email":7`, "A-045"},
+		{"jobNumber", `"job_number":"A-045","job_number":"Other"`, ""},
+	} {
+		responses := loginResponses()
+		responses[4] = strings.Replace(responses[4], `"name":`, tc.fields+`,"name":`, 1)
+		client, _ := loginTransport(t, responses)
+		field := directory.Username{Source: tc.source}
+		_, err := client.Login(t.Context(), "example-corp", "example-client", "synthetic-secret", "synthetic-code", &field)
+		if err != nil || field.Value != tc.want {
+			t.Fatal(tc.source, err)
+		}
 	}
 }

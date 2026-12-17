@@ -18,8 +18,11 @@ func (service *Service) recordVerification(r *http.Request, event authevent.Even
 	event.Type, event.Method, event.Outcome = "authentication.verify", method, "succeeded"
 	if err != nil {
 		event.Outcome, event.ReasonCode = "failed", "backendUnavailable"
+		var username *identity.UsernameRejection
 		var protocolError *oidc.Error
 		switch {
+		case errors.As(err, &username):
+			event.Outcome, event.ReasonCode = "rejected", identity.UsernameReasonCode(username.Reason)
 		case errors.Is(err, identity.ErrVerificationCommitUnconfirmed):
 			event.ReasonCode = "commitUnconfirmed"
 		case errors.Is(err, identity.ErrProviderUnavailable):

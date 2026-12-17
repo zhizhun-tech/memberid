@@ -3,13 +3,14 @@ package feishu
 import (
 	"encoding/json"
 	"errors"
+	"golang.org/x/oauth2"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 
-	"golang.org/x/oauth2"
+	"github.com/zhizhun-tech/memberid/internal/directory"
 )
 
 type transportFunc func(*http.Request) (*http.Response, error)
@@ -99,7 +100,7 @@ func TestMembershipRequiresExplicitScopedEmployeeEvidence(t *testing.T) {
 		departed bool
 		want     error
 	}{
-		{"present", 200, `{"code":0,"data":{"user":{"open_id":"ou_example","status":{"is_resigned":false,"is_activated":true,"is_frozen":false,"is_exited":false,"is_unjoin":false}}}}`, false, nil},
+		{"present", 200, `{"code":0,"data":{"user":{"open_id":"ou_example","employee_no":"A-045","email":"other@example.com","status":{"is_resigned":false,"is_activated":true,"is_frozen":false,"is_exited":false,"is_unjoin":false}}}}`, false, nil},
 		{"departed", 200, `{"code":0,"data":{"user":{"open_id":"ou_example","status":{"is_resigned":true}}}}`, true, nil},
 		{"unknown user", 200, `{"code":41001}`, false, ErrMembershipUnknown},
 		{"permission", 403, `{"code":41050}`, false, ErrPermissionDenied},
@@ -129,7 +130,11 @@ func TestMembershipRequiresExplicitScopedEmployeeEvidence(t *testing.T) {
 				}
 				return response(test.status, test.body), nil
 			})
-			departed, err := client.Membership(t.Context(), "cli_example", "example-secret", "ou_example")
+			field := directory.Username{Source: "jobNumber"}
+			departed, err := client.Membership(t.Context(), "cli_example", "example-secret", "ou_example", &field)
+			if test.name == "present" && field.Value != "A-045" {
+				t.Fatal("missing employee number")
+			}
 			if departed != test.departed || !errors.Is(err, test.want) || calls != 2 {
 				t.Fatal("unexpected membership evidence", departed, err, calls)
 			}

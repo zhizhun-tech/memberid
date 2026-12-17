@@ -7,10 +7,11 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
+	"github.com/zhizhun-tech/memberid/internal/directory"
 )
 
 type DingTalkDirectoryProvider interface {
-	VerifyMember(context.Context, string, string, string, string) (dingtalk.Member, error)
+	VerifyMember(context.Context, string, string, string, string, *directory.Username) (dingtalk.Member, error)
 }
 
 type DingTalkDirectory struct {
@@ -105,7 +106,7 @@ func (directory *DingTalkDirectory) Observe(ctx context.Context, organizationID,
 	}
 	timeout, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	member, err := directory.provider.VerifyMember(timeout, app.CorpID, app.ClientID, app.Secret, snapshot.unionID)
+	member, err := directory.provider.VerifyMember(timeout, app.CorpID, app.ClientID, app.Secret, snapshot.unionID, nil)
 	if errors.Is(err, dingtalk.ErrAuthorizationDenied) {
 		if _, err := directory.applications.recordAuthorization(ctx, app.DingTalkApplication, snapshot.organizationRevision, "revoked"); err != nil {
 			return nil, err

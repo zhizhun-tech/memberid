@@ -13,11 +13,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
+	"github.com/zhizhun-tech/memberid/internal/directory"
 )
 
 type loginDingTalkFunc func(context.Context, string, string, string, string) (dingtalk.Member, error)
 
-func (fn loginDingTalkFunc) Login(ctx context.Context, corp, client, secret, code string) (dingtalk.Member, error) {
+func (fn loginDingTalkFunc) Login(ctx context.Context, corp, client, secret, code string, _ *directory.Username) (dingtalk.Member, error) {
 	return fn(ctx, corp, client, secret, code)
 }
 

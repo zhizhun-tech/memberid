@@ -12,18 +12,23 @@ import (
 	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
+	"github.com/zhizhun-tech/memberid/internal/directory"
 )
 
 type provisioningProvider struct {
 	DingTalkAuthorizationChecker
-	search func() error
-	verify func() error
+	search    func() error
+	verify    func() error
+	jobNumber string
 }
 
 func (p *provisioningProvider) SearchEmployees(context.Context, string, string, string, string, int) ([]dingtalk.DirectoryEmployee, bool, error) {
 	return []dingtalk.DirectoryEmployee{{UserID: "example-employee", UnionID: "example-union", Name: "Example"}}, false, p.search()
 }
-func (p *provisioningProvider) VerifyMember(context.Context, string, string, string, string) (dingtalk.Member, error) {
+func (p *provisioningProvider) VerifyMember(_ context.Context, _, _, _, _ string, field *directory.Username) (dingtalk.Member, error) {
+	if field != nil && field.Source == "jobNumber" {
+		field.Value = p.jobNumber
+	}
 	return dingtalk.Member{UserID: "example-employee", UnionID: "example-union", DisplayName: "Example"}, p.verify()
 }
 
@@ -41,7 +46,7 @@ func newProvisioningFixture(t *testing.T) provisioningFixture {
 	member, factor := administratorMember(t, store, app.OrganizationID, 1)
 	actor := administratorActor(t, store, member, factor)
 	ok := func() error { return nil }
-	provider := &provisioningProvider{apps.checker, ok, ok}
+	provider := &provisioningProvider{DingTalkAuthorizationChecker: apps.checker, search: ok, verify: ok}
 	apps.checker = provider
 	directory, err := NewDingTalkDirectory(apps, provider)
 	if err != nil {
@@ -277,5 +282,55 @@ func TestDirectoryProvisioningGuardScopeAndExpiry(t *testing.T) {
 	token := base64.RawURLEncoding.EncodeToString(f.service.dingTalk.cipher.Seal(nil, nil, expired, aad))
 	if _, err := f.provision(ctx, token); !errors.Is(err, ErrConflict) {
 		t.Fatal("expired selection accepted", err)
+	}
+}
+
+func TestProvisionInitialUsername(t *testing.T) {
+	for _, reject := range []bool{true, false} {
+		f := newProvisioningFixture(t)
+		ctx := t.Context()
+		f.provider.jobNumber = "A-045"
+		on, source := true, "jobNumber"
+		org, id := f.app.OrganizationID, f.app.ProviderID
+		_, err := f.service.ConfigureProvider(ctx, f.actor, org, "dingtalk", id, ProviderInput{TenantID: f.app.CorpID, ClientID: f.app.ClientID, DisplayName: "Directory", ExpectedRevision: f.app.Revision, Enabled: &on, UsernameSource: &source, RejectMissingUsername: &reject})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pick := f.pick(t)
+		preview, err := f.service.PreviewDingTalkEmployee(ctx, f.actor, org, id, pick)
+		if err != nil || preview.Username != "a-045" {
+			t.Fatal("preview", preview, err)
+		}
+		// Another Member claims the name between review and creation.
+		member, _ := administratorMember(t, f.service.store, org, 2)
+		if err := f.service.ChangeMemberLoginName(ctx, f.actor, org, member.ID, "", "a-045"); err != nil {
+			t.Fatal(err)
+		}
+		created, err := f.service.ProvisionDingTalkEmployee(ctx, f.actor, org, id, pick)
+		if reject {
+			if !errors.Is(err, ErrIneligible) {
+				t.Fatal("conflict accepted", err)
+			}
+			f.provider.jobNumber = "B-045"
+			created, err = f.service.ProvisionDingTalkEmployee(ctx, f.actor, org, id, pick)
+		} else if created.UsernameIssue != "taken" {
+			t.Fatal("missing warning", err)
+		}
+		if err != nil || !created.Created {
+			t.Fatal("expected single creation", err)
+		}
+		f.provider.jobNumber = "NEW"
+		again, err := f.service.ProvisionDingTalkEmployee(ctx, f.actor, org, id, pick)
+		if err != nil || again.Created || again.MemberID != created.MemberID {
+			t.Fatal("reuse", err)
+		}
+		details, err := f.service.Member(ctx, f.actor, org, again.MemberID)
+		want := ""
+		if reject {
+			want = "b-045"
+		}
+		if err != nil || details.LoginUsername != want || details.PasswordUsername != "" {
+			t.Fatal("incorrect username or password", err)
+		}
 	}
 }

@@ -15,11 +15,13 @@ import (
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
+	"github.com/zhizhun-tech/memberid/internal/directory"
 	"github.com/zhizhun-tech/memberid/internal/feishu"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
 type testFeishu struct {
+	jobNumber            string
 	revoked, wrongTenant atomic.Bool
 	calls                atomic.Int64
 	before               func()
@@ -30,8 +32,11 @@ type testFeishu struct {
 	membershipResult     func(string, string) (bool, error)
 }
 
-func (provider *testFeishu) Membership(ctx context.Context, clientID, secret, openID string) (bool, error) {
+func (provider *testFeishu) Membership(ctx context.Context, clientID, secret, openID string, field *directory.Username) (bool, error) {
 	provider.membershipCalls.Add(1)
+	if field != nil && field.Source == "jobNumber" {
+		field.Value = provider.jobNumber
+	}
 	if provider.membershipBefore != nil {
 		provider.membershipBefore()
 	}
@@ -413,6 +418,56 @@ func TestProviderAdmissionPolicy(t *testing.T) {
 					t.Fatal("expected one Member and one binding across both logins", before, got)
 				}
 			}
+		})
+	}
+}
+
+func TestExternalInitialUsername(t *testing.T) {
+	for _, kind := range []string{"dingtalk", "feishu"} {
+		t.Run(kind, func(t *testing.T) {
+			f, ding, fs, _, server, csrf := externalProviderFixture(t)
+			admin := f.browser
+			input := map[string]any{"displayName": "Example", "tenantId": "example-corp", "clientId": "example-client", "clientSecret": config.RandomSecret(), "enabled": true, "autoCreateMembers": true, "usernameSource": "jobNumber", "rejectMissingUsername": true}
+			if kind == "feishu" {
+				input["tenantId"], input["clientId"] = "example-tenant", "cli_first"
+			}
+			base := "/api/organizations/" + f.member.OrganizationID + "/providers/" + kind
+			save := func(method, path string) map[string]any {
+				f.browser = admin
+				body, _ := json.Marshal(input)
+				return consoleJSON(t, f, server, method, path, csrf, string(body), 200)
+			}
+			created := save("POST", base)
+			id := created["id"].(string)
+			if created["usernameSource"] != "jobNumber" || created["rejectMissingUsername"] != true {
+				t.Fatal("rule not returned")
+			}
+			login := func(code int) {
+				callback, _ := startExternalLogin(t, f, kind, id)
+				f.status(f.call(f.browser, "GET", callback, nil, nil), code)
+			}
+			login(403)
+			ding.jobNumber, fs.jobNumber = "A-045", "A-045"
+			login(303)
+			var member string
+			check := func() {
+				var got string
+				var password bool
+				err := f.store.Database().QueryRow(t.Context(), `SELECT b.member_id::text,EXISTS(SELECT FROM password_credentials WHERE authentication_factor_id=f.id)
+ FROM authentication_factors f JOIN member_auth_factor_bindings b ON b.authentication_factor_id=f.id
+ WHERE f.organization_id=$1 AND f.type='password' AND f.subject='a-045'`, f.member.OrganizationID).Scan(&got, &password)
+				if err != nil || password || member != "" && member != got {
+					t.Fatal("unexpected login name or password", err)
+				}
+				member = got
+			}
+			check()
+			delete(input, "clientSecret")
+			input["expectedRevision"] = created["revision"]
+			input["usernameSource"] = "enterpriseEmail"
+			save("PUT", base+"/"+id)
+			login(303)
+			check()
 		})
 	}
 }

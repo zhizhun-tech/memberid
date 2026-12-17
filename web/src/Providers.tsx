@@ -43,6 +43,12 @@ import {
   TableRow,
 } from "@/components/ui/table"
 
+const usernameSources = [
+  { value: "none", label: "不自动分配" },
+  { value: "jobNumber", label: "工号" },
+  { value: "email", label: "员工邮箱前缀" },
+  { value: "enterpriseEmail", label: "企业邮箱前缀" },
+]
 type Kind = "dingtalk" | "feishu"
 type Provider = {
   id: string
@@ -53,6 +59,8 @@ type Provider = {
   enabled: boolean
   autoCreateMembers: boolean
   autoReactivateMembers: boolean
+  usernameSource: string
+  rejectMissingUsername: boolean
   authorizationStatus: string
   revision: number
   createdAt: string
@@ -200,6 +208,24 @@ export function Providers({
                 <>
                   <dt>首次登录时自动创建成员</dt>
                   <dd>{viewing.autoCreateMembers ? "已开启" : "已关闭"}</dd>
+                  <dt>新成员的登录用户名</dt>
+                  <dd>
+                    {
+                      usernameSources.find(
+                        (s) => s.value === viewing.usernameSource
+                      )?.label
+                    }
+                  </dd>
+                  {viewing.usernameSource !== "none" && (
+                    <>
+                      <dt>无法分配用户名时</dt>
+                      <dd>
+                        {viewing.rejectMissingUsername
+                          ? "拒绝创建成员"
+                          : "创建成员，用户名留空"}
+                      </dd>
+                    </>
+                  )}
                 </>
               )}
               <dt>复职核实后自动解除离职限制</dt>
@@ -399,6 +425,12 @@ function ProviderDialog({
   const [kind, setKind] = useState<Kind>(
     item?.type ?? (system ? "dingtalk" : "feishu")
   )
+  const [usernameSource, setUsernameSource] = useState(
+    item?.usernameSource ?? "none"
+  )
+  const [rejectMissing, setRejectMissing] = useState(
+    item?.rejectMissingUsername ?? false
+  )
   const [impact, setImpact] = useState<AdministratorImpact>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState("")
@@ -428,6 +460,8 @@ function ProviderDialog({
             clientSecret: fields.get("clientSecret"),
             enabled: fields.has("enabled"),
             autoCreateMembers: fields.has("autoCreateMembers"),
+            usernameSource,
+            rejectMissingUsername: usernameSource !== "none" && rejectMissing,
             autoReactivateMembers: fields.has("autoReactivateMembers"),
             expectedRevision: item?.revision ?? 0,
           }),
@@ -535,6 +569,54 @@ function ProviderDialog({
                 />
               </Field>
               <ProviderSetup directory={directory} kind={kind} />
+              {!system && (
+                <>
+                  <Field>
+                    <FieldLabel htmlFor="provider-username">
+                      新成员的登录用户名
+                    </FieldLabel>
+                    <Select
+                      items={usernameSources}
+                      value={usernameSource}
+                      disabled={pending}
+                      onValueChange={(v) => {
+                        if (v) setUsernameSource(v)
+                      }}
+                    >
+                      <SelectTrigger
+                        id="provider-username"
+                        className="h-9 w-full"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectGroup>
+                          {usernameSources.map((s) => (
+                            <SelectItem key={s.value} value={s.value}>
+                              {s.label}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  {usernameSource !== "none" && (
+                    <Field orientation="horizontal">
+                      <Checkbox
+                        id="reject-missing"
+                        nativeButton
+                        render={<button type="button" />}
+                        checked={rejectMissing}
+                        disabled={pending}
+                        onCheckedChange={setRejectMissing}
+                      />
+                      <FieldLabel htmlFor="reject-missing">
+                        无法分配用户名时拒绝创建成员
+                      </FieldLabel>
+                    </Field>
+                  )}
+                </>
+              )}
               <Field orientation="horizontal" data-disabled={pending}>
                 <Checkbox
                   id="provider-enabled"

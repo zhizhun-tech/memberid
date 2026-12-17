@@ -8,10 +8,11 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
+	"github.com/zhizhun-tech/memberid/internal/directory"
 )
 
 type DingTalkLoginProvider interface {
-	Login(context.Context, string, string, string, string) (dingtalk.Member, error)
+	Login(context.Context, string, string, string, string, *directory.Username) (dingtalk.Member, error)
 }
 
 // DingTalkLoginContext binds an attempt to current policy revisions; it is not authentication evidence.
@@ -39,6 +40,7 @@ type DingTalkLoginProof struct {
 	verifier        *DingTalkVerifier
 	application     DingTalkApplication
 	member          dingtalk.Member
+	username        string
 	authenticatedAt time.Time
 }
 
@@ -92,7 +94,8 @@ func (verifier *DingTalkVerifier) Verify(ctx context.Context, login DingTalkLogi
 	}
 	timeout, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	member, err := verifier.provider.Login(timeout, app.CorpID, app.ClientID, app.Secret, code)
+	field := directory.Username{Source: app.UsernameSource}
+	member, err := verifier.provider.Login(timeout, app.CorpID, app.ClientID, app.Secret, code, &field)
 	if errors.Is(err, dingtalk.ErrAuthorizationDenied) {
 		if _, recordErr := verifier.applications.recordAuthorization(ctx, app.DingTalkApplication, organization.lifecycleRevision, "revoked"); recordErr != nil {
 			return DingTalkLoginProof{}, recordErr
@@ -103,7 +106,7 @@ func (verifier *DingTalkVerifier) Verify(ctx context.Context, login DingTalkLogi
 		return DingTalkLoginProof{}, ErrProviderUnavailable
 	}
 	app.organizationRevision = organization.lifecycleRevision
-	return DingTalkLoginProof{verifier, app.DingTalkApplication, member, verifier.now().UTC().Truncate(time.Second)}, nil
+	return DingTalkLoginProof{verifier, app.DingTalkApplication, member, field.Value, verifier.now().UTC().Truncate(time.Second)}, nil
 }
 
 // Admit participates in the caller's authentication transaction, so Member admission and session creation commit together.
@@ -134,11 +137,12 @@ func (verifier *DingTalkVerifier) admit(ctx context.Context, tx pgx.Tx, proof Di
 	if proof.verifier != verifier || proof.authenticatedAt.IsZero() || proof.authenticatedAt.After(verifier.now()) || !proof.authenticatedAt.Add(5*time.Minute).After(verifier.now()) {
 		return MemberAdmission{}, ErrIneligible
 	}
-	result, err := verifier.applications.resolveEmployee(ctx, tx, proof.application, proof.member, proof.authenticatedAt, target, nil)
+	result, err := verifier.applications.resolveEmployee(ctx, tx, proof.application, proof.member, proof.username, proof.authenticatedAt, target, nil)
 	if err != nil {
 		return MemberAdmission{}, err
 	}
 	return MemberAdmission{
+		UsernameIssue:  result.username.Reason,
 		Verification:   Verification{Factor: result.factor, AuthenticatedAt: proof.authenticatedAt, Method: "dingtalk", ProviderName: verifiedProviderName(proof.member.DisplayName)},
 		OrganizationID: proof.application.OrganizationID, MemberID: result.memberID, BindingID: result.bindingID,
 	}, nil
@@ -148,11 +152,12 @@ type resolvedEmployee struct {
 	memberID, bindingID string
 	factor              Factor
 	created             bool
+	username            UsernamePreview
 }
 
 // Both first login and directory provisioning serialize on the same organization and source.
 // Directory evidence never yields a Verification or consumes a system admission approval.
-func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, tx pgx.Tx, app DingTalkApplication, employee dingtalk.Member, observedAt time.Time, target *dingTalkLinkTarget, check *provisioningCheck) (resolvedEmployee, error) {
+func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, tx pgx.Tx, app DingTalkApplication, employee dingtalk.Member, username string, observedAt time.Time, target *dingTalkLinkTarget, check *provisioningCheck) (resolvedEmployee, error) {
 	directoryOnly := check != nil
 	organization, err := readOrganization(tx.QueryRow(ctx, "SELECT "+organizationColumns()+" FROM organizations WHERE id=$1 FOR UPDATE", keyOf[Organization](app.OrganizationID)))
 	if err != nil {
@@ -247,6 +252,7 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 			return resolvedEmployee{}, err
 		}
 	}
+	var assigned UsernamePreview
 	created := memberID == ""
 	if memberID == "" {
 		if app.OrganizationID == applications.store.systemOrganizationID {
@@ -264,6 +270,10 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 			return resolvedEmployee{}, err
 		}
 		memberID = createdMember.ID
+		assigned, err = current.Provider().assignInitialUsername(ctx, tx, app.OrganizationID, memberID, username)
+		if err != nil {
+			return resolvedEmployee{}, err
+		}
 	} else {
 		member, err := readMember(tx.QueryRow(ctx, "SELECT "+memberColumns+" FROM members WHERE id=$1 AND organization_id=$2 FOR UPDATE", keyOf[Member](memberID), keyOf[Organization](app.OrganizationID)))
 		if err != nil {
@@ -311,5 +321,5 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 	if _, err := MemberEvidence(ctx, tx, factor.ID, memberID, app.OrganizationID); err != nil {
 		return resolvedEmployee{}, err
 	}
-	return resolvedEmployee{memberID, bound.ID, factor, created}, nil
+	return resolvedEmployee{memberID, bound.ID, factor, created, assigned}, nil
 }

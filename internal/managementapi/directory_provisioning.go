@@ -51,6 +51,17 @@ func (s *operations) registerDirectoryProvisioning() {
 		v, err := s.management.SearchDingTalkEmployees(r.Context(), s.principal(r), r.PathValue("organizationId"), in.ProviderID, in.Query, in.Offset)
 		respondDirectory(w, v, err)
 	})
+	s.routes.HandleFunc(base+"preview", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			ProviderID string `json:"providerId"`
+			Selection  string `json:"selection"`
+		}
+		if !management.DecodeRequest(w, r, &in) {
+			return
+		}
+		preview, err := s.management.PreviewDingTalkEmployee(r.Context(), s.principal(r), r.PathValue("organizationId"), in.ProviderID, in.Selection)
+		respondDirectory(w, preview, err)
+	})
 	s.routes.HandleFunc(base+"provision", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			ProviderID string `json:"providerId"`

@@ -60,7 +60,7 @@ func (event Event) valid() bool {
 	default:
 		return false
 	}
-	if !oneOf(event.ReasonCode, "", "invalidCredential", "expiredCredential", "invalidRequest", "sendRateLimited", "rateLimited", "providerUnavailable", "backendUnavailable", "commitUnconfirmed", "ineligible", "canceled") ||
+	if !oneOf(event.ReasonCode, "", "invalidCredential", "expiredCredential", "invalidRequest", "sendRateLimited", "rateLimited", "providerUnavailable", "backendUnavailable", "commitUnconfirmed", "ineligible", "canceled", "usernameMissing", "usernameInvalid", "usernameTaken") ||
 		!oneOf(event.Method, "", "sms", "dingtalk", "feishu", "pwd") ||
 		!oneOf(event.Purpose, "", "login", "accountLinking") ||
 		!oneOf(event.Trigger, "", "browserLogout", "clientRevocation", "operatorRequest", "memberRequest", "replayDetection") ||

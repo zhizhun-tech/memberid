@@ -239,6 +239,22 @@ A management administrator with provider credential check, provider listing and 
 
 The response identifies the selected `sourceId` and configuration `revision`. The `applicationToken`, `employeeSearch` and `employeeDetail` observations each have a `status` of `verified`, `denied`, `inconclusive` or `unchecked`. Attempted steps include a UTC `checkedAt`. They cover only that application, that query and the single matching employee, respectively. A successful search adds `match` with value `none`, `multiple` or `single`. Only `single` permits a detail request. See [check directory access](dingtalk.md#check-directory-access) for interpretation and revocation behavior.
 
+## Initial directory usernames
+
+On the provider create and update routes for DingTalk and Feishu, set `usernameSource` to `none` (default), `jobNumber`, `email` or `enterpriseEmail`. For email use only the local part of a valid address. Set `rejectMissingUsername` to true to reject creation on failure. Omission on edit preserves the setting. Selecting `none` clears rejection. A system connection cannot enable assignment. Provider administration, audit and revision checks apply. These settings neither enable automatic Member creation nor configure managed email.
+
+| Rule | DingTalk internal application | Feishu self-built application |
+| --- | --- | --- |
+| Job number | `job_number` | `employee_no` |
+| Employee email | `email` | `email` |
+| Enterprise mailbox | `org_email` | `enterprise_email` |
+
+Grant the application directory access to the employee and read permission for the chosen field. Enterprise addresses also require a provisioned mailbox. DingTalk third-party enterprise applications can omit both email fields. Check [DingTalk employee details](https://open.dingtalk.com/document/development/query-user-details) and [Feishu contacts](https://open.feishu.cn/document/server-docs/contact-v3/user/get) for field access.
+
+First sign-in and explicit provisioning apply the rule only to a new Member. Use 1–64 ASCII letters, numbers, dots, hyphens or underscores starting with a letter or number. Store lowercase. Never use a fallback, append suffixes, update a reused Member, match accounts, issue a password or verify a mailbox. Missing, unreadable, invalid or occupied names leave the username unset by default. Strict mode rejects the entire creation. Authentication events distinguish `usernameMissing`, `usernameInvalid` and `usernameTaken` without recording source values. A later job number requires explicit assignment. See [SAML mapping](saml.md#username-mapping).
+
+An administrator can POST the provider ID and selection to `/api/organizations/{organizationId}/dingtalk-directory/preview`. A preview may report `reuse`, a proposed `username`, or a `usernameIssue` (`missing`, `invalid`, `taken`) with `rejectCreation` when applicable. It reserves nothing. The final request rechecks the employee and uniqueness and reports a nonfatal assignment failure in `usernameIssue`. Directory search never returns the proposed name or source address.
+
 ## Provision a Member from the DingTalk directory
 
 For a dispatch or assignment application, a signed-in Member administrator can grant only directory lookup and provisioning in an ordinary organization. Send `PUT /api/organizations/{organizationId}/application-identities/{clientId}/directory-provisioning` with `{"enabled":true}` for a confidential client enabled for Client Credentials and available in that organization. Do not assign the administrator role to a directory-only caller. Use the same organization, management resource and token request described above. Changing any application grant invalidates outstanding tokens for that application identity. Send `{"enabled":false}` to revoke directory access. An application that still holds a separate management role retains the permissions of that role on a fresh token.

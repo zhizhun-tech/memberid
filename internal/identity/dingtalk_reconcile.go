@@ -105,7 +105,7 @@ func (directory *DingTalkDirectory) reconcileMember(ctx context.Context, app Din
 		return false, ErrConflict
 	}
 	check, cancel := context.WithTimeout(ctx, 15*time.Second)
-	member, err := directory.provider.VerifyMember(check, app.CorpID, app.ClientID, app.Secret, snapshot.unionID)
+	member, err := directory.provider.VerifyMember(check, app.CorpID, app.ClientID, app.Secret, snapshot.unionID, nil)
 	cancel()
 	if errors.Is(err, dingtalk.ErrAuthorizationDenied) {
 		if _, recordErr := directory.applications.recordAuthorization(ctx, app.DingTalkApplication, snapshot.organizationRevision, "revoked"); recordErr != nil {

@@ -66,7 +66,7 @@ func (apps *FeishuApplications) observeMembership(ctx context.Context, snapshot 
 	}
 
 	check, cancel := context.WithTimeout(ctx, 20*time.Second)
-	departed, err := apps.provider.Membership(check, app.ClientID, secret, snapshot.openID)
+	departed, err := apps.provider.Membership(check, app.ClientID, secret, snapshot.openID, nil)
 	cancel()
 	if errors.Is(err, feishu.ErrAuthorizationDenied) {
 		// Confirm a source-level failure with the application credentials; it is

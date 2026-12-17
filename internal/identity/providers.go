@@ -12,12 +12,14 @@ import (
 
 func providerReadColumns(columns string) string {
 	if currentFormat == source52 {
-		return strings.TrimSuffix(columns, "auto_reactivate_members") + "false"
+		return strings.TrimSuffix(columns, "auto_reactivate_members,username_source,reject_missing_username") + "false,'none',false"
 	}
 	return columns
 }
 
 type Provider struct {
+	UsernameSource        string    `json:"usernameSource"`
+	RejectMissingUsername bool      `json:"rejectMissingUsername"`
 	ID                    string    `json:"id"`
 	Type                  string    `json:"type"`
 	DisplayName           string    `json:"displayName"`
@@ -32,14 +34,16 @@ type Provider struct {
 }
 
 type ProviderInput struct {
-	DisplayName           string `json:"displayName"`
-	TenantID              string `json:"tenantId"`
-	ClientID              string `json:"clientId"`
-	ClientSecret          string `json:"clientSecret"`
-	Enabled               *bool  `json:"enabled"`
-	AutoCreateMembers     *bool  `json:"autoCreateMembers"`
-	AutoReactivateMembers *bool  `json:"autoReactivateMembers"`
-	ExpectedRevision      int64  `json:"expectedRevision"`
+	UsernameSource        *string `json:"usernameSource"`
+	RejectMissingUsername *bool   `json:"rejectMissingUsername"`
+	DisplayName           string  `json:"displayName"`
+	TenantID              string  `json:"tenantId"`
+	ClientID              string  `json:"clientId"`
+	ClientSecret          string  `json:"clientSecret"`
+	Enabled               *bool   `json:"enabled"`
+	AutoCreateMembers     *bool   `json:"autoCreateMembers"`
+	AutoReactivateMembers *bool   `json:"autoReactivateMembers"`
+	ExpectedRevision      int64   `json:"expectedRevision"`
 }
 
 func (service *ManagementService) ConfigureProvider(ctx context.Context, principal Principal, organizationID, kind, id string, input ProviderInput) (Provider, error) {
@@ -85,7 +89,7 @@ func validProviderInput(organizationID, providerID string, input ProviderInput, 
 }
 
 func (app DingTalkApplication) Provider() Provider {
-	return Provider{app.ProviderID, "dingtalk", app.DisplayName, app.CorpID, app.ClientID, app.Enabled, app.AutoCreateMembers, app.AutoReactivateMembers, app.AuthorizationStatus, app.Revision, app.CreatedAt}
+	return Provider{app.UsernameSource, app.RejectMissingUsername, app.ProviderID, "dingtalk", app.DisplayName, app.CorpID, app.ClientID, app.Enabled, app.AutoCreateMembers, app.AutoReactivateMembers, app.AuthorizationStatus, app.Revision, app.CreatedAt}
 }
 
 func (service *ManagementService) Providers(ctx context.Context, principal Principal, organizationID string) ([]Provider, error) {
@@ -100,12 +104,12 @@ func (store *Store) Providers(ctx context.Context, organizationID string) ([]Pro
 	if _, err := store.Organization(ctx, ParseKey[Organization](organizationID)); err != nil {
 		return nil, err
 	}
-	rows, err := store.pool.Query(ctx, `SELECT provider_id,type,display_name,tenant_id,client_id,enabled,auto_create_members,auto_reactivate_members,authorization_status,revision,created_at
+	rows, err := store.pool.Query(ctx, `SELECT provider_id,type,display_name,tenant_id,client_id,enabled,auto_create_members,auto_reactivate_members,username_source,reject_missing_username,authorization_status,revision,created_at
  FROM (
- SELECT provider_id,'dingtalk' AS type,display_name,corp_id AS tenant_id,client_id,enabled,auto_create_members,auto_reactivate_members,authorization_status,revision,created_at
+ SELECT provider_id,'dingtalk' AS type,display_name,corp_id AS tenant_id,client_id,enabled,auto_create_members,auto_reactivate_members,username_source,reject_missing_username,authorization_status,revision,created_at
  FROM dingtalk_applications WHERE organization_id=$1
  UNION ALL
- SELECT provider_id,'feishu',display_name,tenant_key,client_id,enabled,auto_create_members,auto_reactivate_members,authorization_status,revision,created_at
+ SELECT provider_id,'feishu',display_name,tenant_key,client_id,enabled,auto_create_members,auto_reactivate_members,username_source,reject_missing_username,authorization_status,revision,created_at
  FROM feishu_applications WHERE organization_id=$1
  ) providers ORDER BY type,display_name,provider_id`, ParseKey[Organization](organizationID))
 	if err != nil {
@@ -115,7 +119,7 @@ func (store *Store) Providers(ctx context.Context, organizationID string) ([]Pro
 	items := []Provider{}
 	for rows.Next() {
 		var item Provider
-		if err := rows.Scan(&item.ID, &item.Type, &item.DisplayName, &item.TenantID, &item.ClientID, &item.Enabled, &item.AutoCreateMembers, &item.AutoReactivateMembers, &item.AuthorizationStatus, &item.Revision, &item.CreatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &item.Type, &item.DisplayName, &item.TenantID, &item.ClientID, &item.Enabled, &item.AutoCreateMembers, &item.AutoReactivateMembers, &item.UsernameSource, &item.RejectMissingUsername, &item.AuthorizationStatus, &item.Revision, &item.CreatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, item)
@@ -170,10 +174,10 @@ func finishProviderManagement(ctx context.Context, tx pgx.Tx, principal Principa
 	}
 	previous := map[string]any{}
 	if current.Revision > 0 {
-		previous = map[string]any{"displayName": current.DisplayName, "enabled": current.Enabled, "autoCreateMembers": current.AutoCreateMembers, "autoReactivateMembers": current.AutoReactivateMembers, "authorizationStatus": current.AuthorizationStatus}
+		previous = map[string]any{"displayName": current.DisplayName, "enabled": current.Enabled, "autoCreateMembers": current.AutoCreateMembers, "autoReactivateMembers": current.AutoReactivateMembers, "usernameSource": current.UsernameSource, "rejectMissingUsername": current.RejectMissingUsername, "authorizationStatus": current.AuthorizationStatus}
 	}
 	return managementEvent(ctx, tx, principal, organizationID, "", "provider.configure", map[string]any{
-		"providerId": result.ID, "type": result.Type, "displayName": result.DisplayName, "enabled": result.Enabled, "autoCreateMembers": result.AutoCreateMembers, "autoReactivateMembers": result.AutoReactivateMembers,
+		"providerId": result.ID, "type": result.Type, "displayName": result.DisplayName, "enabled": result.Enabled, "autoCreateMembers": result.AutoCreateMembers, "autoReactivateMembers": result.AutoReactivateMembers, "usernameSource": result.UsernameSource, "rejectMissingUsername": result.RejectMissingUsername,
 		"created": current.Revision == 0, "credentialsUpdated": credentialsUpdated,
 		"authorizationStatus": result.AuthorizationStatus,
 	}, previous)
