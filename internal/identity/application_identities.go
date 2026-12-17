@@ -50,7 +50,7 @@ func (service *ManagementService) SetApplicationAdministrator(ctx context.Contex
 	return service.setApplicationGrant(ctx, principal, org, clientID, assigned, administratorGrant)
 }
 
-// SetDirectoryProvisioning grants only employee discovery and provisioning within org.
+// SetDirectoryProvisioning is the legacy switch for a snapshot of existing DingTalk connections.
 func (service *ManagementService) SetDirectoryProvisioning(ctx context.Context, principal Principal, org, clientID string, enabled bool) (ApplicationIdentity, error) {
 	return service.setApplicationGrant(ctx, principal, org, clientID, enabled, provisioningGrant)
 }
@@ -61,7 +61,7 @@ func (service *ManagementService) SetMemberDirectoryRead(ctx context.Context, pr
 
 func (service *ManagementService) setApplicationGrant(ctx context.Context, principal Principal, org, clientID string, assigned bool, grant applicationGrant) (ApplicationIdentity, error) {
 	var result ApplicationIdentity
-	if principal.kind != memberPrincipal || (grant != administratorGrant && org == service.store.systemOrganizationID) {
+	if (principal.kind != memberPrincipal && (grant != provisioningGrant || !principal.management())) || (grant != administratorGrant && org == service.store.systemOrganizationID) {
 		return result, ErrForbidden
 	}
 	if !ValidID(org, OrganizationKind) || !validOIDCClientID(clientID) {
@@ -129,13 +129,25 @@ func (service *ManagementService) setApplicationGrant(ctx context.Context, princ
  member_directory_read=excluded.member_directory_read,revision=management_application_identities.revision+1`, id, keyOf[Organization](org), keyOf[OIDCApplication](clientID), result.Assigned, result.DirectoryProvisioning, result.MemberDirectoryRead); err != nil {
 			return err
 		}
+		if grant == provisioningGrant {
+			if assigned {
+				_, err = tx.Exec(ctx, `INSERT INTO application_directory_grants
+ SELECT organization_id,$1,provider_id,'dingtalk','provision' FROM dingtalk_applications WHERE organization_id=$2
+ ON CONFLICT(identity_id,provider_id) DO UPDATE SET access='provision'`, id, keyOf[Organization](org))
+			} else {
+				_, err = tx.Exec(ctx, "DELETE FROM application_directory_grants WHERE identity_id=$1 AND provider_type='dingtalk'", id)
+			}
+			if err != nil {
+				return err
+			}
+		}
 		return managementEvent(ctx, tx, principal, org, "", "applicationIdentity."+string(grant), result, map[string]any{field: previous})
 	})
 	return result, err
 }
 
 // A stored grant survives changes in organization and client availability.
-const applicationIdentityHasGrant = "(i.assigned OR i.directory_provisioning OR i.member_directory_read)"
+const applicationIdentityHasGrant = "(i.assigned OR i.directory_provisioning OR i.member_directory_read OR EXISTS(SELECT FROM application_directory_grants g WHERE g.identity_id=i.id))"
 
 const availableApplicationIdentity = ` FROM management_application_identities i JOIN organizations o ON o.id=i.organization_id
  JOIN oidc_clients c ON c.client_id=i.client_id AND (c.owner_organization_id=o.id OR c.published)

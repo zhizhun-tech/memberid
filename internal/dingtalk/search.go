@@ -7,7 +7,7 @@ import (
 )
 
 // DirectoryEmployee contains only fields used to select and verify an employee.
-type DirectoryEmployee struct{ UserID, UnionID, Name, Title, JobNumber string }
+type DirectoryEmployee struct{ UserID, UnionID, Name, Title, JobNumber, Department string }
 
 const DirectoryPageSize = 10
 
@@ -76,11 +76,12 @@ func (client *Client) searchEmployeeIDs(ctx context.Context, token, query string
 func (client *Client) employeeDetail(ctx context.Context, token, id string) (DirectoryEmployee, error) {
 	var detail struct {
 		Result struct {
-			UserID    string `json:"userid"`
-			UnionID   string `json:"unionid"`
-			Name      string `json:"name"`
-			Title     string `json:"title"`
-			JobNumber string `json:"job_number"`
+			UserID     string `json:"userid"`
+			UnionID    string `json:"unionid"`
+			Name       string `json:"name"`
+			Title      string `json:"title"`
+			Department string `json:"department_name"`
+			JobNumber  string `json:"job_number"`
 		} `json:"result"`
 	}
 	info, err := client.request(ctx, http.MethodPost, "https://oapi.dingtalk.com/topapi/v2/user/get?access_token="+url.QueryEscape(token), map[string]string{"userid": id}, "", false, &detail)
@@ -91,5 +92,5 @@ func (client *Client) employeeDetail(ctx context.Context, token, id string) (Dir
 	if d.UserID != id || !validValue(d.UnionID, 512) || !validValue(d.Name, 128) {
 		return DirectoryEmployee{}, info.failure(EmployeeDetail, ErrUnavailable)
 	}
-	return DirectoryEmployee{id, d.UnionID, d.Name, d.Title, d.JobNumber}, nil
+	return DirectoryEmployee{id, d.UnionID, d.Name, d.Title, d.JobNumber, d.Department}, nil
 }

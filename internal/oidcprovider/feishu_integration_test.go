@@ -21,6 +21,11 @@ import (
 )
 
 type testFeishu struct {
+	directoryEmployee feishu.Employee
+	directoryError    error
+	searchError       error
+	directoryBefore   func()
+
 	jobNumber            string
 	revoked, wrongTenant atomic.Bool
 	calls                atomic.Int64

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -21,6 +22,7 @@ type DirectoryCandidate struct {
 	Selection   string `json:"selection"`
 	DisplayName string `json:"displayName"`
 	EmployeeID  string `json:"employeeId"`
+	Department  string `json:"department,omitempty"`
 	Title       string `json:"title,omitempty"`
 	JobNumber   string `json:"jobNumber,omitempty"`
 }
@@ -46,8 +48,17 @@ func (s *ManagementService) authorizeDirectory(ctx context.Context, db queryer, 
 		if err != nil {
 			return err
 		}
-		if org != authority.OrganizationID || !authority.DirectoryProvisioning {
+		if org != authority.OrganizationID {
 			return ErrForbidden
+		}
+		if !authority.DirectoryProvisioning {
+			var anyGrant bool
+			if err := db.QueryRow(ctx, "SELECT EXISTS(SELECT FROM application_directory_grants WHERE identity_id=$1)", p.applicationID).Scan(&anyGrant); err != nil {
+				return err
+			}
+			if !anyGrant {
+				return ErrForbidden
+			}
 		}
 		return nil
 	}
@@ -58,16 +69,25 @@ func (s *ManagementService) authorizeDirectory(ctx context.Context, db queryer, 
 }
 
 type DirectorySource struct {
-	ID          string `json:"id"`
-	DisplayName string `json:"displayName"`
-	ClientID    string `json:"clientId"`
+	Type         string `json:"type"`
+	CanProvision bool   `json:"canProvision"`
+	ID           string `json:"id"`
+	DisplayName  string `json:"displayName"`
+	ClientID     string `json:"clientId"`
 }
 
-func (s *ManagementService) DingTalkDirectorySources(ctx context.Context, p Principal, org string) ([]DirectorySource, error) {
+func (s *ManagementService) DirectorySources(ctx context.Context, p Principal, org, kind string) ([]DirectorySource, error) {
 	if err := s.authorizeDirectory(ctx, s.store.pool, p, org); err != nil {
 		return nil, err
 	}
-	rows, err := s.store.pool.Query(ctx, `SELECT a.provider_id,a.display_name,a.client_id FROM dingtalk_applications a JOIN organizations o ON o.id=a.organization_id WHERE o.id=$1 AND o.status='enabled' AND a.enabled AND a.authorization_status='active' ORDER BY a.display_name,a.provider_id`, keyOf[Organization](org))
+	rows, err := s.store.pool.Query(ctx, `WITH sources AS (
+ SELECT provider_id,organization_id,display_name,client_id,'dingtalk' AS kind FROM dingtalk_applications WHERE enabled AND authorization_status='active'
+ UNION ALL
+ SELECT provider_id,organization_id,display_name,client_id,'feishu' FROM feishu_applications WHERE enabled AND authorization_status='active')
+ SELECT a.kind,($3 OR g.access='provision'),a.provider_id,a.display_name,a.client_id FROM sources a JOIN organizations o ON o.id=a.organization_id
+ LEFT JOIN application_directory_grants g ON g.provider_id=a.provider_id AND g.identity_id=$4
+ WHERE o.id=$1 AND o.status='enabled' AND ($2='' OR a.kind=$2) AND ($3 OR g.access IS NOT NULL)
+ ORDER BY a.display_name,a.provider_id`, keyOf[Organization](org), kind, p.management(), OptionalKey[ApplicationIdentity](p.applicationID.String()))
 	if err != nil {
 		return nil, err
 	}
@@ -87,6 +107,19 @@ func (s *ManagementService) directorySource(ctx context.Context, p Principal, or
 	}
 	o, err := s.store.Organization(ctx, ParseKey[Organization](org))
 	if err != nil {
+		return DingTalkCredentials{}, nil, err
+	}
+	if source == "" {
+		sources, err := s.DirectorySources(ctx, p, org, "dingtalk")
+		if err != nil {
+			return DingTalkCredentials{}, nil, err
+		}
+		if len(sources) != 1 {
+			return DingTalkCredentials{}, nil, ErrConflict
+		}
+		source = sources[0].ID
+	}
+	if err := s.authorizeSource(ctx, s.store.pool, p, org, source, false); err != nil {
 		return DingTalkCredentials{}, nil, err
 	}
 	app, err := s.dingTalk.loadSource(ctx, org, source)
@@ -130,7 +163,10 @@ func (s *ManagementService) SearchDingTalkEmployees(ctx context.Context, p Princ
 	}
 	timeout, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	employees, more, err := provider.SearchEmployees(timeout, app.CorpID, app.ClientID, app.Secret, query, offset)
+	query = strings.TrimSpace(query)
+	employees, more, err := matchingPage(timeout, offset, func(start int) ([]dingtalk.DirectoryEmployee, bool, error) {
+		return provider.SearchEmployees(timeout, app.CorpID, app.ClientID, app.Secret, query, start)
+	}, func(e dingtalk.DirectoryEmployee) bool { return employeeMatch(query, e.UserID, e.JobNumber, e.Name) })
 	if err != nil {
 		return result, s.directoryFailure(ctx, app.DingTalkApplication, err)
 	}
@@ -154,7 +190,7 @@ func (s *ManagementService) SearchDingTalkEmployees(ctx context.Context, p Princ
 		pick.User, pick.Union = e.UserID, e.UnionID
 		data, _ := json.Marshal(pick)
 		selection := base64.RawURLEncoding.EncodeToString(s.dingTalk.cipher.Seal(nil, nil, data, aad))
-		result.Items = append(result.Items, DirectoryCandidate{selection, e.Name, e.UserID, e.Title, e.JobNumber})
+		result.Items = append(result.Items, DirectoryCandidate{Selection: selection, DisplayName: e.Name, EmployeeID: e.UserID, Title: e.Title, JobNumber: e.JobNumber, Department: e.Department})
 	}
 	if more {
 		next := offset + dingtalk.DirectoryPageSize
@@ -227,6 +263,7 @@ func (c *provisioningCheck) validate(ctx context.Context, tx pgx.Tx, providerID 
 }
 
 type DirectoryProvisioningResult struct {
+	Waiting       string `json:"waiting,omitempty"`
 	MemberID      string `json:"memberId"`
 	Created       bool   `json:"created"`
 	UsernameIssue string `json:"usernameIssue,omitempty"`
@@ -245,6 +282,7 @@ func (s *ManagementService) ProvisionDingTalkEmployee(ctx context.Context, p Pri
 }
 
 type DirectoryPreview struct {
+	Waiting string `json:"waiting,omitempty"`
 	UsernamePreview
 	Reuse bool `json:"reuse,omitempty"`
 }
@@ -261,6 +299,9 @@ func (s *ManagementService) PreviewDingTalkEmployee(ctx context.Context, p Princ
 func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Principal, org, source, selection string, preview *DirectoryPreview) (DirectoryProvisioningResult, error) {
 	app, provider, err := s.directorySource(ctx, p, org, source)
 	if err != nil {
+		return DirectoryProvisioningResult{}, err
+	}
+	if err := s.authorizeSource(ctx, s.store.pool, p, org, app.ProviderID, true); err != nil {
 		return DirectoryProvisioningResult{}, err
 	}
 	if len(selection) > 4096 {
@@ -297,7 +338,7 @@ func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Pri
 		if err := managementLock(ctx, tx); err != nil {
 			return err
 		}
-		if err := s.authorizeDirectory(ctx, tx, p, org); err != nil {
+		if err := s.authorizeSource(ctx, tx, p, org, app.ProviderID, true); err != nil {
 			return err
 		}
 		if preview != nil {
@@ -314,7 +355,17 @@ func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Pri
 			if !current {
 				return ErrConflict
 			}
-			if !preview.Reuse {
+			if preview.Reuse {
+				var member, factor string
+				err = tx.QueryRow(ctx, `SELECT b.member_id::text,f.id::text FROM authentication_factors f JOIN member_auth_factor_bindings b ON b.authentication_factor_id=f.id
+ WHERE f.provider_id=$1 AND f.subject=$2 AND b.organization_id=$3`, app.ProviderID, check.Union, org).Scan(&member, &factor)
+				if err != nil {
+					return storageError(err)
+				}
+				if _, err = MemberEvidence(ctx, tx, factor, member, org); err != nil {
+					return ErrConflict
+				}
+			} else {
 				preview.UsernamePreview, err = app.Provider().previewUsername(ctx, tx, org, field.Value)
 			}
 			return err

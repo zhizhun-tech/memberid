@@ -1,4 +1,4 @@
-import { DingTalkDirectory } from "@/DingTalkDirectory"
+import { MemberDirectory } from "@/MemberDirectory"
 import { ConfirmationDialog } from "@/ConfirmationDialog"
 import { confirmAction } from "@/confirmation"
 import { RequestError } from "@/request-error"
@@ -1119,7 +1119,7 @@ function Console({ session }: { session: Session }) {
           {showCreateMember &&
             org !== systemOrganizationId &&
             data.organization?.status === "enabled" && (
-              <DingTalkDirectory
+              <MemberDirectory
                 key={org}
                 org={org}
                 csrf={session.csrf}

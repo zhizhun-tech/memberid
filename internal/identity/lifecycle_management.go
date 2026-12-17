@@ -30,6 +30,7 @@ type LifecycleState struct {
 }
 
 type EmploymentSource struct {
+	Waiting     string     `json:"waiting,omitempty"`
 	BindingID   string     `json:"bindingId"`
 	ProviderID  string     `json:"providerId"`
 	Type        string     `json:"type"`
@@ -68,8 +69,8 @@ func readLifecycle(ctx context.Context, db queryer, org OrganizationID, id Membe
  coalesce(d.departure_id::text,''),coalesce(d.administrator,false),coalesce(d.group_count,0),coalesce(d.application_count,0),
  coalesce((SELECT jsonb_agg(jsonb_build_object('bindingId',e.binding_id,'providerId',e.provider_id,'type',e.factor_type,
  'displayName',e.display_name,'confirmedAt',e.employment_confirmed_at,'current',e.current_employment AND e.authorization_status='active',
- 'departed',e.employment_departed,'enabled',e.enabled) ORDER BY e.binding_id)
- FROM member_employment e JOIN member_auth_factor_bindings b ON b.id=e.binding_id WHERE e.member_id=m.id AND b.status='active'),'[]'),
+ 'waiting',CASE WHEN NOT e.employment_departed THEN fm.waiting END,'departed',e.employment_departed,'enabled',e.enabled) ORDER BY e.binding_id)
+ FROM member_employment e JOIN member_auth_factor_bindings b ON b.id=e.binding_id LEFT JOIN feishu_memberships fm ON fm.binding_id=b.id WHERE e.member_id=m.id AND b.status='active'),'[]'),
  coalesce((SELECT jsonb_agg(jsonb_build_object('id',g.id,'displayName',g.display_name,'revision',g.revision,
  'applications',(SELECT jsonb_agg(jsonb_build_object('id',c.client_id,'displayName',c.display_name,'protocol',c.protocol) ORDER BY c.client_id)
  FROM admission_groups ag JOIN admission_uses c USING(organization_id,client_id)

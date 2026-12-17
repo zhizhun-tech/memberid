@@ -37,32 +37,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "properties": {
-                          "id": {
-                            "type": "string"
-                          },
-                          "displayName": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "id",
-                          "displayName"
-                        ]
-                      }
-                    }
-                  },
-                  "required": [
-                    "items"
-                  ]
+                  "$ref": "#/components/schemas/DirectorySources"
                 }
               }
             }
@@ -93,45 +68,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "items": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "properties": {
-                          "selection": {
-                            "type": "string"
-                          },
-                          "displayName": {
-                            "type": "string"
-                          },
-                          "employeeId": {
-                            "type": "string"
-                          },
-                          "title": {
-                            "type": "string"
-                          },
-                          "jobNumber": {
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "selection",
-                          "displayName",
-                          "employeeId"
-                        ]
-                      }
-                    },
-                    "nextOffset": {
-                      "type": "integer"
-                    }
-                  },
-                  "required": [
-                    "items"
-                  ]
+                  "$ref": "#/components/schemas/DirectorySearch"
                 }
               }
             }
@@ -191,16 +128,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "properties": {
-                    "memberId": {
-                      "$ref": "#/components/schemas/MemberID"
-                    }
-                  },
-                  "required": [
-                    "memberId"
-                  ]
+                  "$ref": "#/components/schemas/DirectoryProvision"
                 }
               }
             }
@@ -254,7 +182,7 @@
       ],
       "put": {
         "operationId": "setDirectoryProvisioning",
-        "summary": "Grant or revoke directory-only authority for an organization application",
+        "summary": "Toggle the legacy snapshot of existing DingTalk connections",
         "responses": {
           "200": {
             "description": "Successful operation",
@@ -1161,6 +1089,16 @@
           }
         },
         "responses": {
+          "200": {
+            "description": "Exact retry of an already accepted update.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberUpdateReceipt"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Update and immutable receipt created atomically.",
             "content": {
@@ -1176,16 +1114,6 @@
                 "schema": {
                   "type": "string",
                   "format": "uri-reference"
-                }
-              }
-            }
-          },
-          "200": {
-            "description": "Exact retry of an already accepted update.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MemberUpdateReceipt"
                 }
               }
             }
@@ -2210,6 +2138,490 @@
           }
         }
       }
+    },
+    "/api/organizations/{organizationId}/dingtalk-directory/preview": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "organizationId",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OrganizationID"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "previewDingTalkEmployee",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectoryPreview"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "providerId": {
+                    "$ref": "#/components/schemas/ResourceID"
+                  },
+                  "selection": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "selection"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/feishu-directory/search": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "organizationId",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OrganizationID"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "searchFeishuEmployees",
+        "summary": "Find visible employees without creating Members",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectorySearch"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "providerId": {
+                    "$ref": "#/components/schemas/ResourceID"
+                  },
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  }
+                },
+                "required": [
+                  "query",
+                  "providerId"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/feishu-directory/sources": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "organizationId",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OrganizationID"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "listFeishuDirectorySources",
+        "summary": "List available directory sources within the authorized organization",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectorySources"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/feishu-directory/preview": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "organizationId",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OrganizationID"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "previewFeishuEmployee",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectoryPreview"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "providerId": {
+                    "$ref": "#/components/schemas/ResourceID"
+                  },
+                  "selection": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "selection",
+                  "providerId"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/feishu-directory/provision": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "organizationId",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OrganizationID"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "provisionFeishuEmployee",
+        "summary": "Resolve or create the selected employee as a Member",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectoryProvision"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "providerId": {
+                    "$ref": "#/components/schemas/ResourceID"
+                  },
+                  "selection": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "selection",
+                  "providerId"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/directory/sources": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "organizationId",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OrganizationID"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "listDirectorySources",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectorySources"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/application-identities/{clientId}/directory-access/{providerId}": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "organizationId",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OrganizationID"
+          }
+        },
+        {
+          "name": "clientId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ResourceID"
+          }
+        },
+        {
+          "name": "providerId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ResourceID"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getDirectoryAccess",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "providerId": {
+                      "$ref": "#/components/schemas/ResourceID"
+                    },
+                    "access": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "search",
+                        "provision"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "providerId",
+                    "access"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      },
+      "put": {
+        "operationId": "setDirectoryAccess",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "providerId": {
+                      "$ref": "#/components/schemas/ResourceID"
+                    },
+                    "access": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "search",
+                        "provision"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "providerId",
+                    "access"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "access": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "search",
+                      "provision"
+                    ]
+                  }
+                },
+                "required": [
+                  "access"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/providers/feishu/{providerId}/directory-check": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "organizationId",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/OrganizationID"
+          }
+        },
+        {
+          "name": "providerId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ResourceID"
+          }
+        }
+      ],
+      "post": {
+        "operationId": "checkFeishuDirectory",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "checkedAt": {
+                      "type": "string"
+                    },
+                    "credentials": {
+                      "type": "string"
+                    },
+                    "search": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "identityStatus": {
+                      "type": "string"
+                    },
+                    "sample": {
+                      "type": "string"
+                    }
+                  },
+                  "required": []
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "query": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "query"
+                ]
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2723,7 +3135,7 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0,
-            "maximum": 9223372036854775806,
+            "maximum": 9223372036854776000,
             "description": "0 for initial configuration; current revision for rotation."
           }
         },
@@ -3599,6 +4011,140 @@
               "admissionAfter"
             ]
           }
+        ]
+      },
+      "DirectorySearch": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "selection": {
+                  "type": "string"
+                },
+                "displayName": {
+                  "type": "string"
+                },
+                "employeeId": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "jobNumber": {
+                  "type": "string"
+                },
+                "department": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "selection",
+                "displayName",
+                "employeeId"
+              ]
+            }
+          },
+          "nextOffset": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "DirectorySources": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "displayName": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "feishu",
+                    "dingtalk"
+                  ]
+                },
+                "canProvision": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "displayName"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "DirectoryPreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reuse": {
+            "type": "boolean"
+          },
+          "username": {
+            "type": "string"
+          },
+          "usernameIssue": {
+            "type": "string"
+          },
+          "rejectCreation": {
+            "type": "boolean"
+          },
+          "waiting": {
+            "type": "string",
+            "enum": [
+              "acceptance",
+              "activation"
+            ]
+          }
+        },
+        "required": []
+      },
+      "DirectoryProvision": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "memberId": {
+            "$ref": "#/components/schemas/MemberID"
+          },
+          "created": {
+            "type": "boolean"
+          },
+          "usernameIssue": {
+            "type": "string"
+          },
+          "waiting": {
+            "type": "string",
+            "enum": [
+              "acceptance",
+              "activation"
+            ]
+          }
+        },
+        "required": [
+          "memberId",
+          "created"
         ]
       }
     }

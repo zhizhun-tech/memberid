@@ -1061,6 +1061,10 @@ func TestSchema55DirectoryUpgrade(t *testing.T) {
 	for _, q := range []string{
 		`INSERT INTO dingtalk_applications(organization_id,provider_id,corp_id,client_id,revision,secret_ciphertext,auto_create_members) VALUES($1,gen_random_uuid(),'example-corp','example-client',3,'synthetic',true)`,
 		`INSERT INTO feishu_applications(organization_id,provider_id,display_name,enabled,tenant_key,client_id,revision,secret_ciphertext,auto_create_members) VALUES($1,gen_random_uuid(),'Feishu',true,'example','cli_example',3,'synthetic',true)`,
+		`WITH c AS (INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id)
+VALUES(gen_random_uuid(),'Worker',true,false,1,'{"clientCredentials":true}',$1) RETURNING client_id)
+INSERT INTO management_application_identities(id,organization_id,client_id,assigned,directory_provisioning,revision)
+SELECT gen_random_uuid(),$1,client_id,false,true,1 FROM c`,
 	} {
 		if _, err := db.Exec(ctx, q, org); err != nil {
 			t.Fatal(err)
@@ -1078,6 +1082,10 @@ func TestSchema55DirectoryUpgrade(t *testing.T) {
 	providers, err := store.Providers(ctx, org)
 	if err != nil || len(providers) != 2 {
 		t.Fatal(err, len(providers))
+	}
+	var migrated string
+	if err := store.pool.QueryRow(ctx, `SELECT string_agg(provider_type||':'||access,',') FROM application_directory_grants WHERE organization_id=$1`, org).Scan(&migrated); err != nil || migrated != "dingtalk:provision" {
+		t.Fatal(migrated, err)
 	}
 	for _, p := range providers {
 		if p.UsernameSource != "none" || p.RejectMissingUsername || !p.AutoCreateMembers || p.Revision != 3 {

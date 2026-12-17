@@ -6,6 +6,7 @@ import {
   type AdministratorImpact,
 } from "@/administrator-impact"
 import { Plus } from "lucide-react"
+import { DirectoryAccess, FeishuDirectoryCheck } from "./DirectoryAccess"
 import { DingTalkDirectoryCheck } from "./DingTalkDirectoryCheck"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import {
@@ -262,6 +263,32 @@ export function Providers({
                   request={save}
                 />
               )}
+            {enabled &&
+              !system &&
+              viewing.type === "feishu" &&
+              viewing.enabled &&
+              viewing.authorizationStatus === "active" && (
+                <FeishuDirectoryCheck
+                  key={viewing.id + "-check"}
+                  path={
+                    base +
+                    "/providers/feishu/" +
+                    encodeURIComponent(viewing.id) +
+                    "/directory-check"
+                  }
+                  csrf={csrf}
+                  request={save}
+                />
+              )}
+            {enabled && !system && (
+              <DirectoryAccess
+                key={viewing.id + "-access"}
+                path={base}
+                providerId={viewing.id}
+                csrf={csrf}
+                request={save}
+              />
+            )}
             {enabled && (
               <DeleteProvider
                 item={viewing}
