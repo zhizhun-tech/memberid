@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zhizhun-tech/memberid/internal/directory"
 	"github.com/zhizhun-tech/memberid/internal/feishu"
 )
 
@@ -18,7 +19,7 @@ type checkFeishuFunc func(context.Context, string, string) error
 func (fn checkFeishuFunc) CheckAuthorization(ctx context.Context, client, secret string) error {
 	return fn(ctx, client, secret)
 }
-func (fn checkFeishuFunc) Membership(context.Context, string, string, string) (bool, error) {
+func (fn checkFeishuFunc) Membership(context.Context, string, string, string, *directory.Username) (bool, error) {
 	return false, feishu.ErrUnavailable
 }
 func (fn checkFeishuFunc) Login(context.Context, string, string, string, string, string) (feishu.Profile, error) {

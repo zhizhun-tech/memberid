@@ -105,6 +105,10 @@ Create an empty group or select a name to edit its details, add Members or remov
 
 Review the name, ID, membership count and affected applications before deleting. Cancel leaves the group intact. Confirmation removes the group, its memberships and its references in OIDC and SAML admission lists. Direct selections and other groups remain. An empty restricted list denies everyone. If the group or affected applications changed, refresh and review the impact again. See the [management contract](management-api.md#member-groups) for concurrency and audit details.
 
+## Initial login usernames
+
+On an ordinary organization's identity source, choose the [initial username rule](management-api.md#initial-directory-usernames). Enable rejection only if every new employee needs a valid username. Check the read-only preview when adding a DingTalk employee. Edit the username afterward on the Member detail page. A later sign-in does not fill missing usernames.
+
 ## Self-service login usernames
 
 In **组织资料**, choose **允许成员首次自行设置登录名** and save to let recently authenticated Members choose a first username. New organizations and every organization upgraded to schema 48 start with this option off. Existing usernames remain visible. Review which organizations should allow self-service after the upgrade.

@@ -543,6 +543,18 @@ export function describeEvent(event: ManagementEvent) {
           differences.push("首次登录时自动创建成员")
         break
       }
+      field(
+        "usernameSource",
+        "新成员用户名来源",
+        (value) =>
+          ({
+            none: "不自动分配",
+            jobNumber: "工号",
+            email: "员工邮箱前缀",
+            enterpriseEmail: "企业邮箱前缀",
+          })[String(value)]
+      )
+      field("rejectMissingUsername", "无法分配用户名时拒绝创建成员", enabled)
       field("autoCreateMembers", "首次登录时自动创建成员", enabled)
       field("autoReactivateMembers", "复职核实后自动解除离职限制", enabled)
       field("displayName", "重命名", name)

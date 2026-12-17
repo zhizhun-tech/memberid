@@ -69,7 +69,7 @@ func TestDirectoryDiagnostics(t *testing.T) {
 			})
 			var err error
 			if tc.stage == MembershipLookup {
-				_, err = client.VerifyMember(t.Context(), "demo", "app", "private-secret", "private-union")
+				_, err = client.VerifyMember(t.Context(), "demo", "app", "private-secret", "private-union", nil)
 			} else {
 				_, _, err = client.SearchEmployees(t.Context(), "demo", "app", "private-secret", "private-name", 0)
 			}

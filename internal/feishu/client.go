@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"golang.org/x/oauth2"
 	"io"
 	"net/http"
 	"net/url"
@@ -13,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/oauth2"
+	"github.com/zhizhun-tech/memberid/internal/directory"
 )
 
 const (
@@ -120,7 +121,7 @@ func (client *Client) Login(ctx context.Context, clientID, secret, callback, cod
 // Membership returns only explicit employee status for an application-scoped
 // open ID. A self-built application's credential is restricted to its own tenant.
 // Missing users, visibility errors and incomplete status are never departure proof.
-func (client *Client) Membership(ctx context.Context, clientID, secret, openID string) (bool, error) {
+func (client *Client) Membership(ctx context.Context, clientID, secret, openID string, username *directory.Username) (bool, error) {
 	if !identifier.MatchString(openID) {
 		return false, ErrMembershipUnknown
 	}
@@ -132,8 +133,11 @@ func (client *Client) Membership(ctx context.Context, clientID, secret, openID s
 		Code *int `json:"code"`
 		Data struct {
 			User struct {
-				OpenID string `json:"open_id"`
-				Status struct {
+				OpenID          string          `json:"open_id"`
+				JobNumber       directory.Field `json:"employee_no"`
+				Email           directory.Field `json:"email"`
+				EnterpriseEmail directory.Field `json:"enterprise_email"`
+				Status          struct {
 					Resigned  *bool `json:"is_resigned"`
 					Activated *bool `json:"is_activated"`
 					Frozen    *bool `json:"is_frozen"`
@@ -143,6 +147,7 @@ func (client *Client) Membership(ctx context.Context, clientID, secret, openID s
 			} `json:"user"`
 		} `json:"data"`
 	}
+	username.Select(&result.Data.User.JobNumber, &result.Data.User.Email, &result.Data.User.EnterpriseEmail)
 	endpoint := "https://open.feishu.cn/open-apis/contact/v3/users/" + url.PathEscape(openID) + "?user_id_type=open_id"
 	status := client.request(ctx, http.MethodGet, endpoint, "application/json; charset=utf-8", nil, token, &result)
 	if result.Code != nil && (*result.Code == 41050 || *result.Code == 99991672) {

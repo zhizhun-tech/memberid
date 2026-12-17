@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const SchemaVersion = 55
+const SchemaVersion = 56
 
 // The two-int key space is separate from existing bigint initialization,
 // administration and worker locks. MID identifies this maintenance namespace.
@@ -136,6 +136,9 @@ var lifecycle54 string
 
 //go:embed migrations/0055_api_verifiers.sql
 var upgrade55 string
+
+//go:embed migrations/0056_directory.sql
+var upgrade56 string
 
 var upgrade54 = directory54 + "\n" + lifecycle54
 
@@ -382,6 +385,7 @@ func applyDatabaseMigrations(ctx context.Context, tx pgx.Tx, from, to int, prepa
 		{52, 53, upgrade53},
 		{53, 54, upgrade54},
 		{54, 55, upgrade55},
+		{55, 56, upgrade56},
 	} {
 		if migration.from < from || migration.to > to {
 			continue

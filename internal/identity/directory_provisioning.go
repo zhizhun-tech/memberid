@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
+	"github.com/zhizhun-tech/memberid/internal/directory"
 )
 
 type directoryProvider interface {
@@ -226,15 +227,16 @@ func (c *provisioningCheck) validate(ctx context.Context, tx pgx.Tx, providerID 
 }
 
 type DirectoryProvisioningResult struct {
-	MemberID string `json:"memberId"`
-	Created  bool   `json:"created"`
+	MemberID      string `json:"memberId"`
+	Created       bool   `json:"created"`
+	UsernameIssue string `json:"usernameIssue,omitempty"`
 }
 
 func (s *ManagementService) ProvisionDingTalkEmployee(ctx context.Context, p Principal, org, source, selection string) (DirectoryProvisioningResult, error) {
 	// Only an observed change to this employee warrants a fresh read. The first
 	// transaction has rolled back before rechecking the caller and selection.
 	for range 2 {
-		result, err := s.provisionSelectedEmployee(ctx, p, org, source, selection)
+		result, err := s.provisionSelectedEmployee(ctx, p, org, source, selection, nil)
 		if !errors.Is(err, errEmployeeChanged) {
 			return result, err
 		}
@@ -242,7 +244,21 @@ func (s *ManagementService) ProvisionDingTalkEmployee(ctx context.Context, p Pri
 	return DirectoryProvisioningResult{}, ErrConflict
 }
 
-func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Principal, org, source, selection string) (DirectoryProvisioningResult, error) {
+type DirectoryPreview struct {
+	UsernamePreview
+	Reuse bool `json:"reuse,omitempty"`
+}
+
+func (s *ManagementService) PreviewDingTalkEmployee(ctx context.Context, p Principal, org, source, selection string) (DirectoryPreview, error) {
+	var preview DirectoryPreview
+	if !p.management() {
+		return preview, ErrForbidden
+	}
+	_, err := s.provisionSelectedEmployee(ctx, p, org, source, selection, &preview)
+	return preview, err
+}
+
+func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Principal, org, source, selection string, preview *DirectoryPreview) (DirectoryProvisioningResult, error) {
 	app, provider, err := s.directorySource(ctx, p, org, source)
 	if err != nil {
 		return DirectoryProvisioningResult{}, err
@@ -268,7 +284,8 @@ func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Pri
 	}
 	timeout, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	employee, err := provider.VerifyMember(timeout, app.CorpID, app.ClientID, app.Secret, check.Union)
+	field := directory.Username{Source: app.UsernameSource}
+	employee, err := provider.VerifyMember(timeout, app.CorpID, app.ClientID, app.Secret, check.Union, &field)
 	if err != nil {
 		return DirectoryProvisioningResult{}, s.directoryFailure(ctx, app.DingTalkApplication, err)
 	}
@@ -283,13 +300,33 @@ func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Pri
 		if err := s.authorizeDirectory(ctx, tx, p, org); err != nil {
 			return err
 		}
-		result, err := s.dingTalk.resolveEmployee(ctx, tx, app.DingTalkApplication, employee, time.Now().UTC(), nil, &check)
+		if preview != nil {
+			if err := check.validate(ctx, tx, app.ProviderID); err != nil {
+				return err
+			}
+			var current bool
+			err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM dingtalk_applications WHERE provider_id=$1 AND revision=$2 AND enabled AND authorization_status='active' AND last_revocation_revision=$3),
+ EXISTS(SELECT FROM authentication_factors f JOIN member_auth_factor_bindings b ON b.authentication_factor_id=f.id
+ WHERE f.provider_id=$1 AND f.subject=$4 AND b.organization_id=$5)`, app.ProviderID, app.Revision, app.lastRevocationRevision, check.Union, keyOf[Organization](org)).Scan(&current, &preview.Reuse)
+			if err != nil {
+				return err
+			}
+			if !current {
+				return ErrConflict
+			}
+			if !preview.Reuse {
+				preview.UsernamePreview, err = app.Provider().previewUsername(ctx, tx, org, field.Value)
+			}
+			return err
+		}
+		result, err := s.dingTalk.resolveEmployee(ctx, tx, app.DingTalkApplication, employee, field.Value, time.Now().UTC(), nil, &check)
 		if err != nil {
 			return err
 		}
 		outcome = DirectoryProvisioningResult{MemberID: result.memberID, Created: result.created}
 		if result.created {
-			return managementEvent(ctx, tx, p, org, result.memberID, "member.directoryProvision", map[string]string{"providerId": app.ProviderID}, nil)
+			outcome.UsernameIssue = result.username.Reason
+			return managementEvent(ctx, tx, p, org, result.memberID, "member.directoryProvision", map[string]string{"providerId": app.ProviderID, "usernameIssue": result.username.Reason}, nil)
 		}
 		return nil
 	})

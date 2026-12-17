@@ -181,6 +181,7 @@ func (service *Service) completeExternalLogin(w http.ResponseWriter, r *http.Req
 		return service.storage.advanceRequest(r.Context(), tx, &completed)
 	})
 	if err == nil {
+		event.ReasonCode = identity.UsernameReasonCode(admitted.UsernameIssue)
 		event.OrganizationID, event.MemberID, event.BindingID = admitted.OrganizationID, admitted.MemberID, admitted.BindingID
 		event.FactorID, event.SessionID = admitted.Factor.ID, id
 		event.Actor = authevent.Actor{Kind: "member", ID: admitted.MemberID}

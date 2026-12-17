@@ -7,12 +7,13 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/zhizhun-tech/memberid/internal/directory"
 	"github.com/zhizhun-tech/memberid/internal/feishu"
 )
 
 type FeishuProvider interface {
 	CheckAuthorization(context.Context, string, string) error
-	Membership(context.Context, string, string, string) (bool, error)
+	Membership(context.Context, string, string, string, *directory.Username) (bool, error)
 	Login(context.Context, string, string, string, string, string) (feishu.Profile, error)
 }
 
@@ -40,11 +41,11 @@ type feishuApplication struct {
 	ciphertext            []byte
 }
 
-const feishuColumns = "provider_id,display_name,tenant_key,client_id,enabled,authorization_status,revision,created_at,organization_id,authorization_revision,secret_ciphertext,auto_create_members,auto_reactivate_members"
+const feishuColumns = "provider_id,display_name,tenant_key,client_id,enabled,authorization_status,revision,created_at,organization_id,authorization_revision,secret_ciphertext,auto_create_members,auto_reactivate_members,username_source,reject_missing_username"
 
 func readFeishu(row pgx.Row) (feishuApplication, error) {
 	app := feishuApplication{Provider: Provider{Type: "feishu"}}
-	err := row.Scan(&app.ID, &app.DisplayName, &app.TenantID, &app.ClientID, &app.Enabled, &app.AuthorizationStatus, &app.Revision, &app.CreatedAt, ScanKey[Organization](&app.organizationID), &app.authorizationRevision, &app.ciphertext, &app.AutoCreateMembers, &app.AutoReactivateMembers)
+	err := row.Scan(&app.ID, &app.DisplayName, &app.TenantID, &app.ClientID, &app.Enabled, &app.AuthorizationStatus, &app.Revision, &app.CreatedAt, ScanKey[Organization](&app.organizationID), &app.authorizationRevision, &app.ciphertext, &app.AutoCreateMembers, &app.AutoReactivateMembers, &app.UsernameSource, &app.RejectMissingUsername)
 	app.CreatedAt = app.CreatedAt.UTC()
 	return app, storageError(err)
 }
@@ -115,6 +116,9 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 	if input.AutoReactivateMembers != nil {
 		candidate.AutoReactivateMembers = *input.AutoReactivateMembers
 	}
+	if !input.applyUsernameRule(&candidate.UsernameSource, &candidate.RejectMissingUsername) {
+		return Provider{}, ErrInvalid
+	}
 	candidate.Revision++
 	secret := input.ClientSecret
 	checked := secret != ""
@@ -149,14 +153,14 @@ func (apps *FeishuApplications) configure(ctx context.Context, principal Princip
 		}
 		if providerID == "" {
 			result, err = readFeishu(tx.QueryRow(ctx, `INSERT INTO feishu_applications
- (organization_id,provider_id,display_name,enabled,tenant_key,client_id,revision,secret_ciphertext,auto_create_members,auto_reactivate_members)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING `+feishuColumns, keyOf[Organization](organizationID), allocated, candidate.DisplayName, candidate.Enabled, candidate.TenantID, candidate.ClientID, candidate.Revision, encrypted, candidate.AutoCreateMembers, candidate.AutoReactivateMembers))
+ (organization_id,provider_id,display_name,enabled,tenant_key,client_id,revision,secret_ciphertext,auto_create_members,auto_reactivate_members,username_source,reject_missing_username)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING `+feishuColumns, keyOf[Organization](organizationID), allocated, candidate.DisplayName, candidate.Enabled, candidate.TenantID, candidate.ClientID, candidate.Revision, encrypted, candidate.AutoCreateMembers, candidate.AutoReactivateMembers, candidate.UsernameSource, candidate.RejectMissingUsername))
 		} else {
-			result, err = readFeishu(tx.QueryRow(ctx, `UPDATE feishu_applications SET display_name=$3,enabled=$4,revision=$5,secret_ciphertext=$6,auto_create_members=$10,auto_reactivate_members=$11,
+			result, err = readFeishu(tx.QueryRow(ctx, `UPDATE feishu_applications SET display_name=$3,enabled=$4,revision=$5,secret_ciphertext=$6,auto_create_members=$10,auto_reactivate_members=$11,username_source=$12,reject_missing_username=$13,
  authorization_status=CASE WHEN $7 THEN 'active' ELSE authorization_status END,
  authorization_revision=authorization_revision+CASE WHEN $7 THEN 1 ELSE 0 END,updated_at=clock_timestamp()
  WHERE organization_id=$1 AND provider_id=$2 AND revision=$8 AND authorization_revision=$9 RETURNING `+feishuColumns,
-				ParseKey[Organization](organizationID), providerID, candidate.DisplayName, candidate.Enabled, candidate.Revision, encrypted, checked, current.Revision, current.authorizationRevision, candidate.AutoCreateMembers, candidate.AutoReactivateMembers))
+				ParseKey[Organization](organizationID), providerID, candidate.DisplayName, candidate.Enabled, candidate.Revision, encrypted, checked, current.Revision, current.authorizationRevision, candidate.AutoCreateMembers, candidate.AutoReactivateMembers, candidate.UsernameSource, candidate.RejectMissingUsername))
 			if errors.Is(err, ErrNotFound) {
 				return ErrConflict
 			}
@@ -196,6 +200,7 @@ type FeishuProof struct {
 	applications         *FeishuApplications
 	login                FeishuLoginContext
 	profile              feishu.Profile
+	username             string
 	authenticatedAt      time.Time
 	membership           *feishuMembershipSnapshot
 	membershipVerifiedAt time.Time
@@ -242,7 +247,9 @@ func (apps *FeishuApplications) Verify(ctx context.Context, login FeishuLoginCon
 	err = apps.store.pool.QueryRow(ctx, `SELECT b.id::text FROM member_auth_factor_bindings b JOIN authentication_factors f ON f.id=b.authentication_factor_id
  WHERE b.organization_id=$1 AND f.type='feishu' AND f.provider_id=$2 AND f.subject=$3`, ParseKey[Organization](login.OrganizationID), login.ProviderID, profile.OpenID).Scan(&bindingID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		departed, err := apps.provider.Membership(timeout, app.ClientID, secret, profile.OpenID)
+		field := directory.Username{Source: app.UsernameSource}
+		departed, err := apps.provider.Membership(timeout, app.ClientID, secret, profile.OpenID, &field)
+		proof.username = field.Value
 		if err != nil {
 			return FeishuProof{}, ErrProviderUnavailable
 		}
@@ -359,6 +366,7 @@ func (apps *FeishuApplications) Admit(ctx context.Context, tx pgx.Tx, proof Feis
 }
 
 func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof FeishuProof, source *Principal, targetID string) (MemberAdmission, error) {
+	var assigned UsernamePreview
 	login := proof.login
 	if proof.applications != apps || proof.authenticatedAt.IsZero() || proof.authenticatedAt.After(time.Now()) || !proof.authenticatedAt.Add(5*time.Minute).After(time.Now()) || login.OrganizationID == apps.store.systemOrganizationID {
 		return MemberAdmission{}, ErrIneligible
@@ -416,6 +424,9 @@ func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof Feis
 				return MemberAdmission{}, err
 			}
 			id = createdMember.ID
+			if assigned, err = app.Provider.assignInitialUsername(ctx, tx, org.ID, id, proof.username); err != nil {
+				return MemberAdmission{}, err
+			}
 		}
 		if proof.membership != nil || !proof.membershipVerifiedAt.Add(time.Minute).After(time.Now()) {
 			return MemberAdmission{}, ErrConflict
@@ -449,6 +460,7 @@ func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof Feis
 		return MemberAdmission{}, err
 	}
 	return MemberAdmission{
+		UsernameIssue:  assigned.Reason,
 		Verification:   Verification{Factor: factor, AuthenticatedAt: proof.authenticatedAt, Method: "feishu", ProviderName: verifiedProviderName(proof.profile.Name)},
 		OrganizationID: org.ID, MemberID: binding.MemberID, BindingID: binding.ID,
 	}, nil

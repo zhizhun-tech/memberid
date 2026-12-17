@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+
+	"github.com/zhizhun-tech/memberid/internal/directory"
 )
 
 // Member is evidence from an exact corporation/application, never a cross-organization account.
@@ -18,7 +20,7 @@ type Member struct {
 
 // Login exchanges a browser authorization code and independently verifies corporation membership.
 // Upstream access and refresh credentials never leave this transport.
-func (client *Client) Login(ctx context.Context, corpID, clientID, secret, code string) (Member, error) {
+func (client *Client) Login(ctx context.Context, corpID, clientID, secret, code string, username *directory.Username) (Member, error) {
 	if !ValidCredentials(corpID, clientID, secret) || !validValue(code, 4096) {
 		return Member{}, ErrUnavailable
 	}
@@ -36,12 +38,12 @@ func (client *Client) Login(ctx context.Context, corpID, clientID, secret, code 
 	if _, err := client.request(ctx, http.MethodGet, "https://api.dingtalk.com/v1.0/contact/users/me", nil, token.AccessToken, false, &user); err != nil || !validValue(user.UnionID, 512) {
 		return Member{}, ErrUnavailable
 	}
-	return client.VerifyMember(ctx, corpID, clientID, secret, user.UnionID)
+	return client.VerifyMember(ctx, corpID, clientID, secret, user.UnionID, username)
 }
 
 // VerifyMember obtains current directory evidence for an already known provider subject.
 // An unavailable lookup does not establish that the person left the organization.
-func (client *Client) VerifyMember(ctx context.Context, corpID, clientID, secret, unionID string) (Member, error) {
+func (client *Client) VerifyMember(ctx context.Context, corpID, clientID, secret, unionID string, username *directory.Username) (Member, error) {
 	if !ValidCredentials(corpID, clientID, secret) || !validValue(unionID, 512) {
 		return Member{}, ErrUnavailable
 	}
@@ -70,12 +72,16 @@ func (client *Client) VerifyMember(ctx context.Context, corpID, clientID, secret
 	}
 	var detail struct {
 		Result struct {
-			UserID      string          `json:"userid"`
-			UnionID     string          `json:"unionid"`
-			Name        string          `json:"name"`
-			Departments json.RawMessage `json:"dept_id_list"`
+			UserID          string          `json:"userid"`
+			UnionID         string          `json:"unionid"`
+			Name            string          `json:"name"`
+			JobNumber       directory.Field `json:"job_number"`
+			Email           directory.Field `json:"email"`
+			EnterpriseEmail directory.Field `json:"org_email"`
+			Departments     json.RawMessage `json:"dept_id_list"`
 		} `json:"result"`
 	}
+	username.Select(&detail.Result.JobNumber, &detail.Result.Email, &detail.Result.EnterpriseEmail)
 	info, err = client.request(ctx, http.MethodPost, "https://oapi.dingtalk.com/topapi/v2/user/get?access_token="+url.QueryEscape(applicationToken), map[string]string{"userid": mapping.Result.UserID}, "", false, &detail)
 	if err != nil {
 		return Member{}, info.failure(EmployeeDetail, err)

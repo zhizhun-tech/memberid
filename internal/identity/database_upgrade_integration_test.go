@@ -1047,3 +1047,42 @@ func TestSchema51RequestReplay(t *testing.T) {
 		t.Fatal("replay changed the Member", err)
 	}
 }
+
+func TestSchema55DirectoryUpgrade(t *testing.T) {
+	ctx, dsn := t.Context(), schema53Database(t)
+	db := recoveryConnection(t, dsn)
+	if _, err := db.Exec(ctx, upgrade54+"\n"+upgrade55); err != nil {
+		t.Fatal(err)
+	}
+	var org string
+	if err := db.QueryRow(ctx, "INSERT INTO organizations(id,display_name) VALUES(gen_random_uuid(),'Legacy') RETURNING id").Scan(&org); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO dingtalk_applications(organization_id,provider_id,corp_id,client_id,revision,secret_ciphertext,auto_create_members) VALUES($1,gen_random_uuid(),'example-corp','example-client',3,'synthetic',true)`,
+		`INSERT INTO feishu_applications(organization_id,provider_id,display_name,enabled,tenant_key,client_id,revision,secret_ciphertext,auto_create_members) VALUES($1,gen_random_uuid(),'Feishu',true,'example','cli_example',3,'synthetic',true)`,
+	} {
+		if _, err := db.Exec(ctx, q, org); err != nil {
+			t.Fatal(err)
+		}
+	}
+	closeUpgradeFixture(t, db)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	providers, err := store.Providers(ctx, org)
+	if err != nil || len(providers) != 2 {
+		t.Fatal(err, len(providers))
+	}
+	for _, p := range providers {
+		if p.UsernameSource != "none" || p.RejectMissingUsername || !p.AutoCreateMembers || p.Revision != 3 {
+			t.Fatal("provider changed", p)
+		}
+	}
+	assertFreshSchema(t, store)
+}
