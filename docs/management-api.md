@@ -233,6 +233,22 @@ Names may repeat or change. Keep the selected ID and use it for subsequent looku
 
 Recheck 1–100 distinct IDs before assigning a role. HTTP 200 with `{"eligibleMemberIds":[]}` means none qualified. A failed request leaves eligibility unknown. For example, an invalidated token returns 401, a valid token outside its granted organization returns 403 and invalid input returns 400. Do not save an assignment on a failed check. The check does not validate a login session or subscribe the application to future changes. The application controls picker access and its own role assignments.
 
+## Check a Member's sign-in
+
+Open **Sign-in check** from a Member, an interactive OIDC application, a SAML registration or an enrolled use. From an application, choose one Member in the organization using it. From a Member, review the organization's applications and open any row. **Check again** reads a new snapshot.
+
+`GET /api/organizations/{organizationId}/members/{memberId}/sign-in-checks` returns up to 20 `items` in application ID order. Use `q` for a partial application name or exact ID, `applicationId` for a single application, `result` for the outcome filter and `after` with the previous `nextAfter`. Only current administrators in scope may check the Member. Publishing an application grants no visibility into another organization's roster, policies or enrollment decisions. The response omits unavailable uses and service-only clients.
+
+| Result | Interpretation |
+| --- | --- |
+| `blocked` | A known requirement fails or all methods are unusable. Check `blockers` and the reasons for each method. A required employment check that is at least 72 hours old must be renewed. Expiry does not establish departure. |
+| `undetermined` | No known blocker, but the only remaining paths or the lifecycle authority lack verification. |
+| `clear` | At least one allowed method passes stored checks. The Member still needs to authenticate. |
+
+Each result includes `checkedAt`, Member and application identifiers and names, protocol, owner or enrolled status, direct and group admission matches, per-binding methods and local lifecycle evidence. Optional SAML username issues are reported without blocking. The report excludes usernames, provider subjects, contact data and credentials. Use the separate management actions for corrections.
+
+The read-only transaction uses stored evidence only. It never performs a provider lookup, allocates a NameID, updates employment, grants admission or starts an application session. Sign-in rechecks current rules and requires a working authentication service and any interactive challenge or consent. The check cannot establish availability of an external service or access inside a downstream application.
+
 ## Check a DingTalk directory source
 
 A management administrator with provider credential check, provider listing and Member creation permissions in an enabled ordinary organization can POST `{"query":"Example"}` to `/api/organizations/{organizationId}/providers/dingtalk/{providerId}/directory-check`. Choose an active, enabled source and supply a trimmed employee name of 1–128 UTF-8 bytes. Directory provisioning grants alone do not authorize this operation.

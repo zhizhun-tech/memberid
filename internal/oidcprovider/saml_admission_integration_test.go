@@ -98,12 +98,17 @@ func TestSAMLMemberAdmission(t *testing.T) {
 	if match := call("GET", path+"/members/"+m.ID, "", 200); match["direct"] != true || len(match["groups"].([]any)) != 2 {
 		t.Fatal(match)
 	}
+	diagnosis := checkApplication(t, f, server, m.OrganizationID, m.ID, sp.ID, "clear")
+	if !diagnosis.Admission.Direct || len(diagnosis.Admission.Groups) != 2 {
+		t.Fatal(diagnosis.Admission)
+	}
 	pending := startPassive()
 	remove(g1)
 	finish(pending, true)
 	change(3, none, []string{g2}, 200)
 	interactive, passive := samlPage(t, f, sp), startPassive()
 	remove(g2)
+	checkApplication(t, f, server, m.OrganizationID, m.ID, sp.ID, "blocked")
 	group()
 	if policy := call("GET", path, "", 200); policy["mode"] != "selected" || len(policy["groups"].([]any)) != 0 {
 		t.Fatal(policy)

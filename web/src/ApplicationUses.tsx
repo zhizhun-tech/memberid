@@ -1,3 +1,4 @@
+import { SignInCheck } from "@/SignInCheck"
 import { useState, type ReactNode } from "react"
 import { AuthenticationPolicy } from "./AuthenticationPolicy"
 import { GroupVisibility } from "./GroupVisibility"
@@ -383,6 +384,14 @@ export function ApplicationUses({
             </>
           )}
         </dl>
+        {preview.memberAdmission && (
+          <SignInCheck
+            key={applicationID(preview) + org.id}
+            org={org.id}
+            application={applicationID(preview)}
+            request={request}
+          />
+        )}
         {policyForm(preview)}
         {preview.memberAdmission && (
           <ApplicationAdmission

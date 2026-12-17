@@ -103,6 +103,10 @@ func TestOIDCMemberAdmission(t *testing.T) {
 	if match["direct"] != true || len(match["groups"].([]any)) != 2 {
 		t.Fatal(match)
 	}
+	diagnosis := checkApplication(t, f, server, m.OrganizationID, m.ID, exampleClientID, "clear")
+	if diagnosis.Owner || !diagnosis.Admission.Direct || len(diagnosis.Admission.Groups) != 2 {
+		t.Fatal(diagnosis.Admission)
+	}
 	change(2, "selected", none, []string{g1, g2}, 200)
 	call("DELETE", base+"/groups/"+g1+"/members/"+m.ID, `{"revision":2}`, 200)
 	f.status(f.userinfo(access), 200)

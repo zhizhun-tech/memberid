@@ -1,3 +1,4 @@
+import { SignInCheck } from "@/SignInCheck"
 import { useState, type FormEvent } from "react"
 import { routeURL } from "@/routes"
 import { Plus } from "lucide-react"
@@ -293,6 +294,16 @@ export function OIDCApplications({
               </div>
             </DialogHeader>
             <FieldGroup className="gap-4">
+              {!panel.application.system &&
+                panel.application.subjectKind === "member" &&
+                panel.application.redirectUris.length > 0 &&
+                panel.application.ownerOrganizationId && (
+                  <SignInCheck
+                    org={panel.application.ownerOrganizationId}
+                    application={panel.application.clientId}
+                    request={request}
+                  />
+                )}
               <CopyField label="客户端 ID" value={panel.application.clientId} />
               <CopyField
                 label="Discovery 地址"

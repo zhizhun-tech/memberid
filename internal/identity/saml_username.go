@@ -128,12 +128,27 @@ func (sp SAMLServiceProvider) SAMLUsername(ctx context.Context, tx pgx.Tx, organ
 	if err != nil {
 		return "", err
 	}
-	if !passwordUsername.MatchString(username) || !samlUsernameTemplate.MatchString(template) {
-		return "", nil
+	value, _ := resolveSAMLUsername(template, username)
+	return value, nil
+}
+
+// Both issuance and the management check use the same template and output constraints.
+func resolveSAMLUsername(template, username string) (string, string) {
+	if template == "" {
+		return "", "missingMapping"
+	}
+	if !samlUsernameTemplate.MatchString(template) {
+		return "", "invalidMapping"
+	}
+	if username == "" {
+		return "", "missingUsername"
+	}
+	if !passwordUsername.MatchString(username) {
+		return "", "invalidUsername"
 	}
 	value := strings.Replace(template, usernamePlaceholder, username, 1)
 	if len(value) > 64 {
-		return "", nil
+		return "", "invalidResult"
 	}
-	return value, nil
+	return value, ""
 }
