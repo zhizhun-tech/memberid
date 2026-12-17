@@ -50,11 +50,14 @@ async function exercise(count: number, canProvision = true) {
       }
       return { items: showCandidate ? [employee] : [] } as T
     }
-    if (path.endsWith("/preview")) {
+    if (path.endsWith("/batch-evidence")) return { evidence: "sample" } as T
+    if (path.endsWith("/batch-preview")) {
       if (!canProvision) throw new Error("preview without access")
-      return { username: "example" } as T
+      return {
+        items: [{ index: 0, username: "example", confirmation: "reviewed" }],
+      } as T
     }
-    if (path.endsWith("/provision")) {
+    if (path.endsWith("/batch-confirm")) {
       const { providerId, selection } = JSON.parse(String(init?.body))
       calls.push(`provision ${providerId} ${selection}`)
       return { memberId: "member-1", created: count === 1 } as T
@@ -259,16 +262,18 @@ async function exercise(count: number, canProvision = true) {
   button("查询")!.click()
   await until(() => !!button("选择"), "display search results")
   if (!canProvision) {
-    if (!button("选择")?.disabled || !button("确认添加")?.disabled)
+    if (!button("选择")?.disabled || !button("预览")?.disabled)
       throw new Error("search-only caller can provision")
     return
   }
   button("选择")!.click()
+  await until(() => button("预览")?.disabled === false, "can preview")
+  button("预览")!.click()
   await until(
     () => button("确认添加")?.disabled === false,
     "enable confirmation"
   )
-  const summary = document.querySelector("[role=status]")!.textContent ?? ""
+  const summary = document.body.textContent ?? ""
   if (
     !["示例员工", "工程师", "101", "employee-1"].every((field) =>
       summary.includes(field)
@@ -289,7 +294,7 @@ async function exercise(count: number, canProvision = true) {
   )
   const outcome = count === 1 ? "已添加新成员" : "已绑定现有成员"
   if (
-    !document.querySelector("[role=status]")?.textContent?.includes(outcome) ||
+    !document.body.textContent?.includes(outcome) ||
     document.querySelector<HTMLInputElement>('input[aria-label="成员 ID"]')
       ?.value !== "member-1" ||
     !document.querySelector('button[aria-label="复制成员 ID"]') ||
@@ -600,9 +605,193 @@ async function exerciseSignInCheck(fromMember: boolean) {
   )
 }
 
+async function exerciseBatch(mode: "retry" | "revoked" | "closed") {
+  async function click(label: string) {
+    await until(
+      () => button(label)?.disabled === false,
+      "unavailable batch action " + label
+    )
+    button(label)!.click()
+    await tick()
+  }
+  const attempts: string[] = []
+  let live = 0,
+    max = 0
+  let refreshed = 0
+  async function request<T>(path: string, init?: RequestInit): Promise<T> {
+    if (path.endsWith("/sources"))
+      return {
+        items: [
+          {
+            id: "first",
+            canProvision: true,
+            type: "feishu",
+            displayName: "Example",
+          },
+        ],
+      } as T
+    const data = JSON.parse(String(init?.body))
+    if (data.providerId !== "first") throw new Error("wrong source")
+    if (path.endsWith("/search")) {
+      const items = Array.from({ length: data.offset ? 41 : 10 }, (_, i) => ({
+        displayName: "Alex",
+        employeeId: "emp" + (data.offset + i),
+        selection: "s" + (data.offset + i),
+        jobNumber: "00" + (data.offset + i),
+      }))
+      return { items, nextOffset: data.offset ? undefined : 10 } as T
+    }
+    if (path.endsWith("/batch-evidence"))
+      return { evidence: data.selection } as T
+    if (path.endsWith("/batch-preview")) {
+      if (
+        new Set(data.evidence).size !== data.evidence.length ||
+        data.evidence.length > 50
+      )
+        throw new Error("wrong batch")
+      return {
+        items: data.evidence.map((s: string, index: number) => ({
+          index,
+          confirmation: "ok" + s,
+          reuse: s === "s1",
+          waiting: s === "s4" ? "activation" : undefined,
+        })),
+      } as T
+    }
+    if (path.endsWith("/batch-confirm")) {
+      if (data.confirmation !== "ok" + data.selection)
+        throw new Error("unreviewed row")
+      live++
+      max = Math.max(live, max)
+      attempts.push(data.selection)
+      if (mode === "revoked") throw new RequestError(403, "denied", "forbidden")
+      if (mode === "closed")
+        await new Promise<void>((resolve) => setTimeout(resolve, 100))
+      await tick()
+      live--
+      if (
+        data.selection === "s3" &&
+        attempts.filter((s) => s === "s3").length === 1
+      )
+        throw new RequestError(
+          429,
+          "retry",
+          "provider_rate_limited",
+          "employeeDetail"
+        )
+      return {
+        memberId: "id" + data.selection,
+        created: data.selection !== "s1",
+      } as T
+    }
+    throw new Error("unexpected operation")
+  }
+  root.render(
+    <MemberDirectory
+      key={mode}
+      request={request}
+      org="example"
+      csrf=""
+      onProvisioned={() => refreshed++}
+    />
+  )
+  await until(
+    () => !!button("从通讯录添加") && !document.querySelector("[role=dialog]"),
+    "no batch"
+  )
+  await click("从通讯录添加")
+  const input = () => document.querySelector<HTMLInputElement>("#dt-name")
+  await until(() => input()?.disabled === false, "no batch search")
+  Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value"
+  )!.set!.call(input(), "Alex")
+  input()!.dispatchEvent(new Event("input", { bubbles: true }))
+  await until(() => button("查询")?.disabled === false, "search unavailable")
+  await click("查询")
+  await until(() => !!button("选择"), "no selection")
+  await click("选择")
+  await until(() => !!button("已选择"), "not selected")
+  await click("查询")
+  await until(
+    () => !!button("已选择") && !!button("加载更多"),
+    "lost cross-query choice"
+  )
+  if (mode !== "retry") {
+    for (let n = 1; n < 5; n++) await click("选择")
+    await click("预览")
+    await click("确认添加")
+    if (mode === "closed") {
+      root.render(<div />)
+      await new Promise<void>((resolve) => setTimeout(resolve, 150))
+    } else {
+      await until(
+        () => !!document.body.textContent?.includes("已停止提交"),
+        "missing revocation feedback"
+      )
+    }
+    if (attempts.length < 1 || attempts.length > 2)
+      throw new Error("started another write after stopping")
+    return
+  }
+  await click("加载更多")
+  await until(
+    () => document.querySelectorAll("tbody tr").length === 51,
+    "no next page"
+  )
+  for (let i = 1; i < 50; i++) {
+    await click("选择")
+    await tick()
+  }
+  if (!button("选择")?.disabled) throw new Error("51st employee selectable")
+  await click("预览")
+  await until(() => button("确认添加")?.disabled === false, "preview not ready")
+  if (
+    attempts.length ||
+    !document.body.textContent?.includes("预计新建 49") ||
+    !document.body.textContent?.includes("等待激活")
+  )
+    throw new Error("wrong preview")
+  await click("移除")
+  await until(
+    () =>
+      !!document.body.textContent?.includes("预计新建 48") &&
+      button("确认添加")?.disabled === false,
+    "preview not recomputed"
+  )
+  await click("确认添加")
+  await until(
+    () => button("仅重试失败项")?.disabled === false,
+    "no failed-only retry"
+  )
+  if (
+    attempts.length !== 49 ||
+    max > 2 ||
+    attempts.includes("s0") ||
+    !refreshed
+  )
+    throw new Error("write scope")
+  await click("仅重试失败项")
+  await until(
+    () => !button("仅重试失败项") && button("查看新建成员")?.disabled === false,
+    "retry pending"
+  )
+  if (Number(attempts.length) !== 50 || attempts.at(-1) !== "s3")
+    throw new Error("retried completed entries")
+  await click("查看新建成员")
+  await until(() => !!button("查看全部结果"), "missing creation filter")
+  if (
+    document.querySelector('a[href$="/ids1"]') ||
+    !document.querySelector('a[href$="/ids3"]')
+  )
+    throw new Error("wrong created links")
+}
 void (async () => {
   for (const count of [2, 1, 0]) await exercise(count)
   await exercise(1, false)
+  await exerciseBatch("retry")
+  await exerciseBatch("revoked")
+  await exerciseBatch("closed")
   await exerciseCheck()
   await exercisePolicy()
   await exerciseCorrection()

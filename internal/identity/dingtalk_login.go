@@ -252,6 +252,13 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 			return resolvedEmployee{}, err
 		}
 	}
+	var review *batchDecision
+	if check != nil {
+		review = check.review
+	}
+	if review != nil && review.MemberID != memberID {
+		return resolvedEmployee{}, ErrReviewChanged
+	}
 	var assigned UsernamePreview
 	created := memberID == ""
 	if memberID == "" {
@@ -270,7 +277,7 @@ func (applications *DingTalkApplications) resolveEmployee(ctx context.Context, t
 			return resolvedEmployee{}, err
 		}
 		memberID = createdMember.ID
-		assigned, err = current.Provider().assignInitialUsername(ctx, tx, app.OrganizationID, memberID, username)
+		assigned, err = review.assign(ctx, tx, current.Provider(), app.OrganizationID, memberID, username)
 		if err != nil {
 			return resolvedEmployee{}, err
 		}
