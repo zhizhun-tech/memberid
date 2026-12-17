@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client"
-import { DingTalkDirectory } from "../src/DingTalkDirectory"
+import { MemberDirectory } from "../src/MemberDirectory"
 import { RequestError } from "../src/request-error"
 import { Providers } from "../src/Providers"
 import { AuthenticationPolicy } from "../src/AuthenticationPolicy"
@@ -19,10 +19,16 @@ const button = (text: string) =>
     (item) => item.textContent?.trim() === text
   )
 
-async function exercise(count: number) {
+async function exercise(count: number, canProvision = true) {
   const sources = ["First", "Second"]
     .slice(0, count)
-    .map((id) => ({ id, displayName: "企业应用", clientId: "example-" + id }))
+    .map((id) => ({
+      id,
+      canProvision,
+      type: id === "First" ? "feishu" : "dingtalk",
+      displayName: "企业应用",
+      clientId: "example-" + id,
+    }))
   const calls: string[] = []
   let searchError: RequestError | undefined
   let showCandidate = false
@@ -45,6 +51,10 @@ async function exercise(count: number) {
       }
       return { items: showCandidate ? [employee] : [] } as T
     }
+    if (path.endsWith("/preview")) {
+      if (!canProvision) throw new Error("preview without access")
+      return { username: "example" } as T
+    }
     if (path.endsWith("/provision")) {
       const { providerId, selection } = JSON.parse(String(init?.body))
       calls.push(`provision ${providerId} ${selection}`)
@@ -54,7 +64,7 @@ async function exercise(count: number) {
     throw new Error("Unexpected request")
   }
   root.render(
-    <DingTalkDirectory
+    <MemberDirectory
       key={count}
       org="example"
       csrf=""
@@ -65,11 +75,10 @@ async function exercise(count: number) {
     />
   )
   await until(
-    () =>
-      !!button("从钉钉通讯录添加") && !document.querySelector("[role=dialog]"),
+    () => !!button("从通讯录添加") && !document.querySelector("[role=dialog]"),
     "dialog should start closed"
   )
-  button("从钉钉通讯录添加")!.click()
+  button("从通讯录添加")!.click()
   await until(
     () => calls.length > 0 && !document.body.textContent?.includes("正在加载…"),
     "sources must load before searching"
@@ -250,6 +259,11 @@ async function exercise(count: number) {
   const before = calls.length
   button("查询")!.click()
   await until(() => !!button("选择"), "display search results")
+  if (!canProvision) {
+    if (!button("选择")?.disabled || !button("确认添加")?.disabled)
+      throw new Error("search-only caller can provision")
+    return
+  }
   button("选择")!.click()
   await until(
     () => button("确认添加")?.disabled === false,
@@ -528,6 +542,7 @@ async function exerciseCorrection() {
 
 void (async () => {
   for (const count of [2, 1, 0]) await exercise(count)
+  await exercise(1, false)
   await exerciseCheck()
   await exercisePolicy()
   await exerciseCorrection()

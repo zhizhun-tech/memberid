@@ -1,0 +1,258 @@
+package feishu
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"github.com/zhizhun-tech/memberid/internal/directory"
+	"net/http"
+	"strings"
+)
+
+var ErrRateLimited = errors.New("Feishu rate limit")
+
+type DirectoryError struct {
+	Operation string
+	Cause     error
+}
+
+func (e *DirectoryError) Error() string { return e.Operation + ": " + e.Cause.Error() }
+func (e *DirectoryError) Unwrap() error { return e.Cause }
+
+type Employee struct {
+	OpenID, Name, Department, Title, JobNumber string
+	Names                                      []string
+	Waiting                                    string
+	Departed, Frozen, Cancelled                bool
+}
+type localized struct {
+	Default string            `json:"default_value"`
+	Values  map[string]string `json:"i18n_value"`
+}
+
+func (l localized) display() string {
+	if l.Default != "" {
+		return l.Default
+	}
+	for _, key := range []string{"zh_cn", "en_us", "ja_jp"} {
+		if l.Values[key] != "" {
+			return l.Values[key]
+		}
+	}
+	return ""
+}
+
+type employeeRecord struct {
+	Base struct {
+		ID   string `json:"employee_id"`
+		Name struct {
+			Name localized `json:"name"`
+		} `json:"name"`
+		Departments []struct {
+			Name localized `json:"name"`
+		} `json:"departments"`
+		Active     json.Number     `json:"active_status"`
+		Resigned   *bool           `json:"is_resigned"`
+		Email      directory.Field `json:"email"`
+		Enterprise directory.Field `json:"enterprise_email"`
+	} `json:"base_info"`
+	Work struct {
+		Title struct {
+			Name localized `json:"job_title_name"`
+		} `json:"job_title"`
+		Job   directory.Field `json:"job_number"`
+		Staff json.Number     `json:"staff_status"`
+	} `json:"work_info"`
+}
+type employeeResponse struct {
+	Code *int `json:"code"`
+	Data struct {
+		Records []json.RawMessage `json:"employees"`
+		Page    struct {
+			More *bool  `json:"has_more"`
+			Next string `json:"page_token"`
+		} `json:"page_response"`
+		Errors []struct {
+			ID     string         `json:"id"`
+			Row    int            `json:"row_error"`
+			Fields map[string]int `json:"field_errors"`
+		} `json:"abnormals"`
+	} `json:"data"`
+}
+
+func (c *Client) employees(ctx context.Context, id, secret, op string, body any) (employeeResponse, error) {
+	var response employeeResponse
+	token, err := c.applicationToken(ctx, id, secret)
+	if err != nil {
+		return response, &DirectoryError{"applicationToken", err}
+	}
+	data, _ := json.Marshal(body)
+	endpoint := "https://open.feishu.cn/open-apis/directory/v1/employees/" + op + "?employee_id_type=open_id"
+	status := c.request(ctx, http.MethodPost, endpoint, "application/json; charset=utf-8", data, token, &response)
+	switch {
+	case status == 429:
+		err = ErrRateLimited
+	case status == 403 || response.Code != nil && (*response.Code == 99991672 || *response.Code == 41050):
+		err = ErrPermissionDenied
+	case status != 200 || response.Code == nil || *response.Code != 0:
+		err = ErrUnavailable
+	default:
+		return response, nil
+	}
+	operation := "employeeSearch"
+	if op == "mget" {
+		operation = "employeeDetail"
+	}
+	return response, &DirectoryError{operation, err}
+}
+
+func (c *Client) SearchEmployees(ctx context.Context, id, secret, q, page string) ([]Employee, string, error) {
+	if strings.TrimSpace(q) == "" {
+		return nil, "", ErrMembershipUnknown
+	}
+	response, err := c.employees(ctx, id, secret, "search", map[string]any{
+		"query": q, "page_request": map[string]any{"page_size": 10, "page_token": page},
+		"required_fields": []string{"base_info.employee_id", "base_info.name", "base_info.departments.name", "work_info.job_title.job_title_name", "work_info.job_number"},
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	data := response.Data
+	if data.Page.More == nil || *data.Page.More && (data.Page.Next == "" || data.Page.Next == page) || len(data.Records) > 10 {
+		return nil, "", &DirectoryError{"employeeSearch", ErrUnavailable}
+	}
+	var results []Employee
+	for _, raw := range data.Records {
+		var r employeeRecord
+		var e Employee
+		var field = directory.Username{Source: "jobNumber"}
+		field.Select(&r.Work.Job, nil, nil)
+		if json.Unmarshal(raw, &r) != nil || !identifier.MatchString(r.Base.ID) {
+			continue
+		}
+		e.OpenID = r.Base.ID
+		e.Name = r.Base.Name.Name.display()
+		for _, name := range r.Base.Name.Name.Values {
+			e.Names = append(e.Names, name)
+		}
+		e.Title = r.Work.Title.Name.display()
+		e.JobNumber = field.Value
+		var departments []string
+		for _, d := range r.Base.Departments {
+			if name := d.Name.display(); name != "" {
+				departments = append(departments, name)
+			}
+		}
+		e.Department = strings.Join(departments, ", ")
+		for _, a := range data.Errors {
+			if a.ID != e.OpenID {
+				continue
+			}
+			if a.Row != 0 || a.Fields["base_info.employee_id"] != 0 {
+				e.OpenID = ""
+			}
+			if a.Fields["base_info.name"] != 0 {
+				e.Name = ""
+				e.Names = nil
+			}
+			if a.Fields["work_info.job_number"] != 0 {
+				e.JobNumber = ""
+			}
+			if a.Fields["base_info.departments.name"] != 0 {
+				e.Department = ""
+			}
+			if a.Fields["work_info.job_title.job_title_name"] != 0 {
+				e.Title = ""
+			}
+		}
+		if e.OpenID != "" {
+			results = append(results, e)
+		}
+	}
+	if !*data.Page.More {
+		return results, "", nil
+	}
+	return results, data.Page.Next, nil
+}
+
+func (c *Client) Employee(ctx context.Context, id, secret, openID string, username *directory.Username) (Employee, error) {
+	var e Employee
+	if !identifier.MatchString(openID) {
+		return e, ErrMembershipUnknown
+	}
+	fields := []string{"base_info.employee_id", "base_info.active_status", "base_info.is_resigned", "work_info.staff_status"}
+	var selected string
+	if username != nil {
+		fields = append(fields, "base_info.name")
+		selected = map[string]string{"jobNumber": "work_info.job_number", "email": "base_info.email", "enterpriseEmail": "base_info.enterprise_email"}[username.Source]
+		if selected != "" {
+			fields = append(fields, selected)
+		}
+	}
+	response, err := c.employees(ctx, id, secret, "mget", map[string]any{"employee_ids": []string{openID}, "required_fields": fields})
+	if err != nil {
+		return e, err
+	}
+	for _, a := range response.Data.Errors {
+		if a.ID != openID {
+			return e, &DirectoryError{"identityStatus", ErrMembershipUnknown}
+		}
+		if a.Row == 1000 {
+			return e, &DirectoryError{"employeeDetail", ErrPermissionDenied}
+		}
+		if a.Row != 0 {
+			return e, &DirectoryError{"employeeDetail", ErrUnavailable}
+		}
+		for _, field := range fields[:3] {
+			switch a.Fields[field] {
+			case 0:
+			case 1000:
+				return e, &DirectoryError{"identityStatus", ErrPermissionDenied}
+			case 2000:
+				return e, &DirectoryError{"identityStatus", ErrUnavailable}
+			default:
+				return e, &DirectoryError{"identityStatus", ErrMembershipUnknown}
+			}
+		}
+		if a.Fields["work_info.staff_status"] == 2000 {
+			return e, &DirectoryError{"identityStatus", ErrUnavailable}
+		}
+		if a.Fields[selected] != 0 {
+			username = nil
+		}
+	}
+	var r employeeRecord
+	username.Select(&r.Work.Job, &r.Base.Email, &r.Base.Enterprise)
+	if len(response.Data.Records) != 1 || json.Unmarshal(response.Data.Records[0], &r) != nil || r.Base.ID != openID || r.Base.Resigned == nil {
+		return e, &DirectoryError{"identityStatus", ErrMembershipUnknown}
+	}
+	e.OpenID = openID
+	e.Name = r.Base.Name.Name.display()
+	e.Departed = *r.Base.Resigned
+	if e.Departed {
+		return e, nil
+	}
+	switch r.Work.Staff.String() {
+	case "4":
+		e.Cancelled = true
+		return e, nil
+	case "", "1", "3", "5":
+	default:
+		return Employee{}, &DirectoryError{"identityStatus", ErrMembershipUnknown}
+	}
+	switch r.Base.Active.String() {
+	case "5":
+		e.Waiting = "acceptance"
+	case "1":
+		e.Waiting = "activation"
+	case "2":
+		if r.Work.Staff.String() == "3" {
+			return Employee{}, &DirectoryError{"identityStatus", ErrMembershipUnknown}
+		}
+	case "3", "4":
+		e.Frozen = true
+	default:
+		return Employee{}, &DirectoryError{"identityStatus", ErrMembershipUnknown}
+	}
+	return e, nil
+}

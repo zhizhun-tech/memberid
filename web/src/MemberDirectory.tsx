@@ -30,18 +30,32 @@ import { RequestError } from "@/request-error"
 import { Link } from "@/navigation"
 import { routeURL } from "@/routes"
 
-type Source = { id: string; displayName: string; clientId: string }
+type Source = {
+  type: "feishu" | "dingtalk"
+  canProvision: boolean
+  id: string
+  displayName: string
+  clientId: string
+}
 
 type Candidate = {
   selection: string
   displayName: string
   employeeId: string
   jobNumber?: string
+  department?: string
   title?: string
 }
 type Page = { items: Candidate[]; nextOffset?: number }
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>
+const waitingLabel = (value?: string) =>
+  value === "acceptance"
+    ? "等待接受邀请"
+    : value === "activation"
+      ? "等待激活"
+      : ""
 type Preview = {
+  waiting?: string
   username?: string
   usernameIssue?: string
   rejectCreation?: boolean
@@ -53,6 +67,7 @@ const usernameIssues: Record<string, string> = {
   invalid: "用户名来源字段格式无效",
 }
 type ProvisioningResult = {
+  waiting?: string
   memberId: string
   created: boolean
   usernameIssue?: string
@@ -64,12 +79,12 @@ type Props = {
   onProvisioned: () => void
 }
 
-export function DingTalkDirectory(props: Props) {
+export function MemberDirectory(props: Props) {
   const [open, setOpen] = useState(false)
   return (
     <>
       <Button variant="outline" onClick={() => setOpen(true)}>
-        从钉钉通讯录添加
+        从通讯录添加
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         {open && <DirectoryPicker {...props} />}
@@ -86,9 +101,12 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
       ? sources[0]
       : sources?.find((p) => p.id === chosenSource)
   const sourceLabel = (item: Source) =>
-    sources?.some((p) => p.id !== item.id && p.displayName === item.displayName)
+    (item.type === "feishu" ? "飞书 · " : "钉钉 · ") +
+    (sources?.some(
+      (p) => p.id !== item.id && p.displayName === item.displayName
+    )
       ? `${item.displayName} · ${item.clientId}`
-      : item.displayName
+      : item.displayName)
   const [query, setQuery] = useState("")
   const [page, setPage] = useState<Page>()
   const [preview, setPreview] = useState<Preview>()
@@ -103,7 +121,7 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
-    void request<{ items: Source[] }>(base + "/dingtalk-directory/sources", {
+    void request<{ items: Source[] }>(base + "/directory/sources", {
       signal,
     })
       .then(({ items }) => {
@@ -115,14 +133,20 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
         setError({
           message: directoryErrorMessage(
             error,
-            "无法加载钉钉身份源，请关闭后重试。"
+            "无法加载身份源，请关闭后重试。"
           ),
         })
       })
     return () => controller.abort()
   }, [base, request])
+  function explain(error: unknown, fallback: string) {
+    const message = directoryErrorMessage(error, fallback)
+    return source?.type === "feishu"
+      ? message.replaceAll("钉钉", "飞书")
+      : message
+  }
   const post = <T,>(path: string, body: unknown) =>
-    request<T>(base + "/dingtalk-directory/" + path, {
+    request<T>(base + "/" + source?.type + "-directory/" + path, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
       body: JSON.stringify(body),
@@ -157,7 +181,7 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
         })
       } else {
         setError({
-          message: directoryErrorMessage(error, "查询失败，请稍后重试。"),
+          message: explain(error, "查询失败，请稍后重试。"),
           requestReference:
             error instanceof RequestError ? error.requestReference : undefined,
         })
@@ -181,7 +205,7 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
       )
     } catch (e) {
       setError({
-        message: directoryErrorMessage(e, "无法预览，请重新查询。"),
+        message: explain(e, "无法预览，请重新查询。"),
         requestReference:
           e instanceof RequestError ? e.requestReference : undefined,
       })
@@ -202,7 +226,7 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
       onProvisioned()
     } catch (error) {
       setError({
-        message: directoryErrorMessage(error, "未能确认该员工，请重新查询。"),
+        message: explain(error, "未能确认该员工，请重新查询。"),
         requestReference:
           error instanceof RequestError ? error.requestReference : undefined,
       })
@@ -211,9 +235,9 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
     }
   }
   return (
-    <DialogContent className="sm:max-w-2xl">
+    <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
       <DialogHeader>
-        <DialogTitle>从钉钉通讯录添加成员</DialogTitle>
+        <DialogTitle>从通讯录添加成员</DialogTitle>
       </DialogHeader>
       {result ? (
         <>
@@ -222,6 +246,7 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
               ? `已添加新成员「${picked?.displayName}」`
               : `「${picked?.displayName}」已绑定现有成员`}
           </p>
+          {result.waiting && <p>{waitingLabel(result.waiting)}</p>}{" "}
           {result.usernameIssue && (
             <p>{usernameIssues[result.usernameIssue]}，用户名已留空</p>
           )}
@@ -251,12 +276,14 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
           >
             <FieldGroup>
               <Field>
-                <FieldLabel htmlFor="dt-source">钉钉身份源</FieldLabel>
+                <FieldLabel htmlFor="dt-source">身份源</FieldLabel>
                 <Select
                   value={source?.id ?? null}
                   disabled={busy || (sources?.length ?? 0) < 2}
                   onValueChange={(v) => {
                     setChosenSource(v)
+                    setQuery("")
+                    setPreview(undefined)
                     setPage(undefined)
                     setPicked(undefined)
                     setError(undefined)
@@ -285,7 +312,11 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
                 </Select>
               </Field>
               <Field>
-                <FieldLabel htmlFor="dt-name">员工姓名</FieldLabel>
+                <FieldLabel htmlFor="dt-name">
+                  {source?.type === "feishu"
+                    ? "员工姓名或员工标识"
+                    : "员工姓名或工号"}
+                </FieldLabel>
                 <div className="flex gap-2">
                   <Input
                     id="dt-name"
@@ -316,8 +347,10 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
                 <TableHeader>
                   <TableRow>
                     <TableHead>员工</TableHead>
+                    <TableHead>部门</TableHead>
                     <TableHead>职位</TableHead>
-                    <TableHead>工号 / 员工标识</TableHead>
+                    <TableHead>工号</TableHead>
+                    <TableHead>员工标识</TableHead>
                     <TableHead>选择</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -325,17 +358,15 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
                   {page.items.map((person) => (
                     <TableRow key={person.selection}>
                       <TableCell>{person.displayName}</TableCell>
+                      <TableCell>{person.department || "—"}</TableCell>
                       <TableCell>{person.title || "—"}</TableCell>
-                      <TableCell>
-                        {[person.jobNumber, person.employeeId]
-                          .filter(Boolean)
-                          .join(" / ")}
-                      </TableCell>
+                      <TableCell>{person.jobNumber || "—"}</TableCell>
+                      <TableCell>{person.employeeId}</TableCell>
                       <TableCell>
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={busy}
+                          disabled={busy || !source?.canProvision}
                           aria-pressed={person.selection === picked?.selection}
                           onClick={() => void choose(person)}
                         >
@@ -360,7 +391,11 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
               )}
             </div>
           )}
-          {error?.searchPermission ? (
+          {error?.searchPermission?.type === "feishu" ? (
+            <p role="alert">
+              请在飞书开放平台开通 directory:employee:search 权限并发布应用。
+            </p>
+          ) : error?.searchPermission ? (
             <FieldGroup className="gap-2">
               <p role="status">
                 身份源「{error.searchPermission.displayName}」（Client ID：
@@ -388,31 +423,46 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
             <p role="status" className="min-h-6">
               {error?.message ||
                 (sources?.length === 0
-                  ? "本组织没有已启用并获授权的钉钉身份源。"
+                  ? "本组织没有已启用并获授权的身份源。"
                   : busy
                     ? "正在处理…"
                     : picked
-                      ? `已选择 ${[picked.displayName, picked.title, picked.jobNumber, picked.employeeId].filter(Boolean).join(" · ")}`
+                      ? `已选择 ${[picked.displayName, picked.department, picked.title, picked.jobNumber, picked.employeeId].filter(Boolean).join(" · ")}`
                       : "")}
             </p>
           )}
           {error?.requestReference && (
             <RequestReference value={error.requestReference} />
           )}
+          {source && !source.canProvision && <p>仅可搜索员工</p>}
           {picked && preview && (
-            <p>
-              {preview.reuse
-                ? "使用已绑定的成员"
-                : preview.username
-                  ? "预计用户名：" + preview.username
-                  : preview.usernameIssue
-                    ? usernameIssues[preview.usernameIssue] +
-                      (preview.rejectCreation ? "，无法创建" : "，将留空")
-                    : "不自动分配用户名"}
-            </p>
+            <>
+              {preview.waiting && <p>{waitingLabel(preview.waiting)}</p>}
+              {!preview.reuse && !preview.rejectCreation && (
+                <p>
+                  将新建成员，管理员无法将该身份绑定到指定成员。已有账号的员工可登录后自行绑定。
+                </p>
+              )}
+              <p>
+                {preview.reuse
+                  ? "使用已绑定的成员"
+                  : preview.username
+                    ? "预计用户名：" + preview.username
+                    : preview.usernameIssue
+                      ? usernameIssues[preview.usernameIssue] +
+                        (preview.rejectCreation ? "，无法创建" : "，将留空")
+                      : "不自动分配用户名"}
+              </p>
+            </>
           )}
           <Button
-            disabled={!picked || busy || !preview || preview.rejectCreation}
+            disabled={
+              !source?.canProvision ||
+              !picked ||
+              busy ||
+              !preview ||
+              preview.rejectCreation
+            }
             onClick={() => void provision()}
           >
             确认添加

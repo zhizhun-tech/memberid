@@ -270,7 +270,7 @@ func (apps *FeishuApplications) Verify(ctx context.Context, login FeishuLoginCon
 	if err != nil {
 		return FeishuProof{}, ErrProviderUnavailable
 	}
-	if departed {
+	if departed || snapshot.waiting != "" {
 		return FeishuProof{}, ErrIneligible
 	}
 	proof.membership = &snapshot

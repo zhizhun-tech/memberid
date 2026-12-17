@@ -84,6 +84,9 @@ func (client *Client) applicationToken(ctx context.Context, clientID, secret str
 	payload := url.Values{"grant_type": {"client_credentials"}, "client_id": {clientID}, "client_secret": {secret}}
 	var result tokenResponse
 	status := client.request(ctx, http.MethodPost, applicationTokenURL, "application/x-www-form-urlencoded", []byte(payload.Encode()), "", &result)
+	if status == http.StatusTooManyRequests {
+		return "", ErrRateLimited
+	}
 	if denied(status, result.Code) {
 		return "", ErrAuthorizationDenied
 	}
@@ -189,6 +192,9 @@ func (client *Client) request(ctx context.Context, method, endpoint, contentType
 		return 0
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusTooManyRequests {
+		return res.StatusCode
+	}
 	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusBadRequest && res.StatusCode != http.StatusForbidden && res.StatusCode != http.StatusNotFound {
 		return 0
 	}

@@ -18,13 +18,15 @@ type feishuMembershipSnapshot struct {
 	employmentRevision, organizationRevision, memberRevision, providerRevision, authorizationRevision int64
 	enabled                                                                                           bool
 	authorizationStatus                                                                               string
+	waiting                                                                                           string
 }
 
 func readFeishuMembership(ctx context.Context, db queryer, bindingID string, lock bool) (feishuMembershipSnapshot, error) {
 	var value feishuMembershipSnapshot
 	query := `SELECT o.id,a.provider_id,m.id,b.id::text,b.status,f.id,f.status,f.subject,a.tenant_key,a.client_id,
- b.employment_revision,o.lifecycle_revision,m.eligibility_revision,a.revision,a.authorization_revision,a.enabled,a.authorization_status
+ b.employment_revision,o.lifecycle_revision,m.eligibility_revision,a.revision,a.authorization_revision,a.enabled,a.authorization_status,coalesce(fm.waiting,'')
  FROM member_auth_factor_bindings b
+ LEFT JOIN feishu_memberships fm ON fm.binding_id=b.id
  JOIN members m ON m.id=b.member_id AND m.organization_id=b.organization_id
  JOIN organizations o ON o.id=m.organization_id
  JOIN authentication_factors f ON f.id=b.authentication_factor_id AND f.type='feishu'
@@ -35,7 +37,7 @@ func readFeishuMembership(ctx context.Context, db queryer, bindingID string, loc
 	}
 	err := db.QueryRow(ctx, query, bindingID).Scan(ScanKey[Organization](&value.organizationID), &value.providerID, ScanKey[Member](&value.memberID), &value.bindingID, &value.bindingStatus,
 		ScanKey[Factor](&value.factorID), &value.factorStatus, &value.openID, &value.tenantKey, &value.clientID,
-		&value.employmentRevision, &value.organizationRevision, &value.memberRevision, &value.providerRevision, &value.authorizationRevision, &value.enabled, &value.authorizationStatus)
+		&value.employmentRevision, &value.organizationRevision, &value.memberRevision, &value.providerRevision, &value.authorizationRevision, &value.enabled, &value.authorizationStatus, &value.waiting)
 	return value, storageError(err)
 }
 
@@ -66,7 +68,30 @@ func (apps *FeishuApplications) observeMembership(ctx context.Context, snapshot 
 	}
 
 	check, cancel := context.WithTimeout(ctx, 20*time.Second)
-	departed, err := apps.provider.Membership(check, app.ClientID, secret, snapshot.openID, nil)
+	waiting := snapshot.waiting
+	var departed bool
+	if waiting != "" {
+		provider, ok := apps.provider.(feishuDirectory)
+		if !ok {
+			cancel()
+			return snapshot, false, ErrProviderUnavailable
+		}
+		employee, lookupErr := provider.Employee(check, app.ClientID, secret, snapshot.openID, nil)
+		if lookupErr != nil {
+			cancel()
+			return snapshot, false, lookupErr
+		}
+		if employee.OpenID != snapshot.openID || employee.Frozen {
+			cancel()
+			return snapshot, false, feishu.ErrMembershipUnknown
+		}
+		departed = employee.Departed || employee.Cancelled
+		if !departed {
+			waiting = employee.Waiting
+		}
+	} else {
+		departed, err = apps.provider.Membership(check, app.ClientID, secret, snapshot.openID, nil)
+	}
 	cancel()
 	if errors.Is(err, feishu.ErrAuthorizationDenied) {
 		// Confirm a source-level failure with the application credentials; it is
@@ -95,7 +120,14 @@ func (apps *FeishuApplications) observeMembership(ctx context.Context, snapshot 
 		if current != snapshot || !observedAt.Add(time.Minute).After(time.Now()) {
 			return ErrConflict
 		}
-		if _, err := tx.Exec(ctx, `UPDATE feishu_memberships SET departed=$2,checked_at=$3 WHERE binding_id=$1`, snapshot.bindingID, departed, observedAt); err != nil {
+		if waiting != "" && !departed {
+			if _, err := tx.Exec(ctx, "UPDATE feishu_memberships SET waiting=$2,checked_at=$3 WHERE binding_id=$1", snapshot.bindingID, waiting, observedAt); err != nil {
+				return err
+			}
+			snapshot.waiting = waiting
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `UPDATE feishu_memberships SET departed=$2,checked_at=$3,waiting=$4 WHERE binding_id=$1`, snapshot.bindingID, departed, observedAt, waiting); err != nil {
 			return err
 		}
 		if err := recordEmployment(ctx, tx, snapshot.bindingID, observedAt, departed, false); err != nil {
@@ -109,6 +141,7 @@ func (apps *FeishuApplications) observeMembership(ctx context.Context, snapshot 
 
 type FeishuReconciliation struct {
 	Checked          int `json:"checked"`
+	Pending          int `json:"pending"`
 	Present          int `json:"present"`
 	Departed         int `json:"departed"`
 	Unavailable      int `json:"unavailable"`
@@ -147,7 +180,7 @@ func (apps *FeishuApplications) ReconcileMemberships(ctx context.Context) (Feish
 		snapshot, err := readFeishuMembership(ctx, apps.store.pool, id, false)
 		departed := false
 		if err == nil {
-			_, departed, err = apps.observeMembership(ctx, snapshot)
+			snapshot, departed, err = apps.observeMembership(ctx, snapshot)
 		}
 		switch {
 		case ctx.Err() != nil:
@@ -162,6 +195,8 @@ func (apps *FeishuApplications) ReconcileMemberships(ctx context.Context) (Feish
 			result.Unavailable++
 		case departed:
 			result.Departed++
+		case snapshot.waiting != "":
+			result.Pending++
 		default:
 			result.Present++
 		}

@@ -35,6 +35,7 @@ export type Lifecycle = {
     current: boolean
     enabled: boolean
     departed: boolean
+    waiting?: string
     confirmedAt?: string
   }[]
   groups: Choice[]
@@ -178,7 +179,15 @@ export function MemberLifecycle({
         {state.departed ? (
           <span className="text-destructive">离职限制生效</span>
         ) : current && !current.current ? (
-          <span>{current.enabled ? "等待核实在职状态" : "身份源已停用"}</span>
+          <span>
+            {current.enabled
+              ? current.waiting === "acceptance"
+                ? "等待接受邀请"
+                : current.waiting === "activation"
+                  ? "等待激活"
+                  : "等待核实在职状态"
+              : "身份源已停用"}
+          </span>
         ) : null}
       </CardContent>
       {!readOnly && (
