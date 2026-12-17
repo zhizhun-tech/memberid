@@ -1,3 +1,4 @@
+import { SignInCheck } from "@/SignInCheck"
 import { useState, type FormEvent } from "react"
 import { SAMLIdentityProvider } from "@/SAMLIdentityProvider"
 import { Plus } from "lucide-react"
@@ -232,6 +233,13 @@ export function SAMLServiceProviders({
             <DialogHeader>
               <DialogTitle>{name(viewing)}</DialogTitle>
             </DialogHeader>
+            {!viewing.retired && (
+              <SignInCheck
+                org={organizationId}
+                application={viewing.id}
+                request={save}
+              />
+            )}
             <dl>
               <dt>状态</dt>
               <dd>{status(viewing)}</dd>

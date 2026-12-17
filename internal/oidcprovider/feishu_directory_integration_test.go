@@ -97,6 +97,11 @@ func TestFeishuDirectoryPending(t *testing.T) {
 			if result["created"] != true || call(root+"provision", body, 200)["created"] != false {
 				t.Fatal("not idempotent")
 			}
+			before := provider.membershipCalls.Load()
+			diagnosis := checkApplication(t, f, server, org, member, exampleClientID, "blocked")
+			if len(diagnosis.Methods) != 1 || !diagnosis.Methods[0].Authority || diagnosis.Methods[0].ConfirmedAt != nil || diagnosis.Methods[0].Reasons[0] != provider.directoryEmployee.Waiting || before != provider.membershipCalls.Load() {
+				t.Fatal(diagnosis)
+			}
 			db := f.store.Database()
 			ctx := t.Context()
 			var verified bool
@@ -211,6 +216,7 @@ func TestFeishuDirectoryApplication(t *testing.T) {
 		}
 		return `{"providerId":"` + id + `","selection":"` + item["selection"].(string) + `"}`
 	}
+	call("GET", base+"/members/"+f.member.ID+"/sign-in-checks", "", 403)
 	body := selectOne(first)
 	call("POST", root+"provision", selectOne(second), 403)
 	call("POST", root+"preview", body, 403)

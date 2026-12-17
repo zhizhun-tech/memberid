@@ -61,6 +61,11 @@ func Register(routes *http.ServeMux, service *identity.ManagementService, instal
 	s.routes.HandleFunc("GET /api/organizations/{organizationId}/members/{memberId}/grants", s.memberGrants)
 	s.routes.HandleFunc("PATCH /api/organizations/{organizationId}/members/{memberId}", s.mutate)
 	s.routes.HandleFunc("PUT /api/organizations/{organizationId}/members/{memberId}/email", s.putMemberEmail)
+	s.routes.HandleFunc("GET /api/organizations/{organizationId}/members/{memberId}/sign-in-checks", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		v, err := service.SignInChecks(r.Context(), principal(r), r.PathValue("organizationId"), r.PathValue("memberId"), identity.SignInFilter{Query: q.Get("q"), After: q.Get("after"), Result: q.Get("result"), ApplicationID: q.Get("applicationId")})
+		Respond(w, v, err)
+	})
 	const lifecycle = "/api/organizations/{organizationId}/members/{memberId}/lifecycle"
 	changeLifecycle := func(w http.ResponseWriter, r *http.Request) {
 		var input identity.LifecycleChange

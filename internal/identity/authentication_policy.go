@@ -62,17 +62,23 @@ func readAuthenticationPolicy(ctx context.Context, db queryer, saml bool, org, a
 	if err != nil {
 		return AuthenticationPolicy{}, false, "", storageError(err)
 	}
+	policy := effectiveAuthentication(local, published)
+	if displayName == nil {
+		return policy, owner, key.String(), nil
+	}
+	return policy, owner, *displayName, nil
+}
+
+func effectiveAuthentication(local *AuthenticationPolicy, published []string) AuthenticationPolicy {
 	if local == nil {
 		local = &AuthenticationPolicy{Methods: allMethods()}
 	}
 	if published == nil {
 		published = allMethods()
 	}
-	local.PublisherMethods = published
-	if displayName == nil {
-		return *local, owner, key.String(), nil
-	}
-	return *local, owner, *displayName, nil
+	policy := *local
+	policy.PublisherMethods = published
+	return policy
 }
 
 func ApplicationAuthentication(ctx context.Context, db queryer, saml bool, org, app string) (AuthenticationPolicy, error) {

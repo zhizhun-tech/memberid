@@ -1,3 +1,4 @@
+import { SignInCheck } from "../src/SignInCheck"
 import { createRoot } from "react-dom/client"
 import { MemberDirectory } from "../src/MemberDirectory"
 import { RequestError } from "../src/request-error"
@@ -20,15 +21,13 @@ const button = (text: string) =>
   )
 
 async function exercise(count: number, canProvision = true) {
-  const sources = ["First", "Second"]
-    .slice(0, count)
-    .map((id) => ({
-      id,
-      canProvision,
-      type: id === "First" ? "feishu" : "dingtalk",
-      displayName: "企业应用",
-      clientId: "example-" + id,
-    }))
+  const sources = ["First", "Second"].slice(0, count).map((id) => ({
+    id,
+    canProvision,
+    type: id === "First" ? "feishu" : "dingtalk",
+    displayName: "企业应用",
+    clientId: "example-" + id,
+  }))
   const calls: string[] = []
   let searchError: RequestError | undefined
   let showCandidate = false
@@ -540,12 +539,75 @@ async function exerciseCorrection() {
   await until(() => saved, "commit reviewed selections")
 }
 
+async function exerciseSignInCheck(fromMember: boolean) {
+  let refreshed = false
+  const member = { id: "member", displayName: "Alex" }
+  const app = { id: "app", displayName: "Analytics", protocol: "saml" }
+  async function request(path: string, init: RequestInit) {
+    if (
+      init.method !== "GET" ||
+      !path.startsWith("/api/organizations/org/members")
+    )
+      throw new Error("unexpected sign-in check")
+    if (!path.includes("sign-in-checks")) return { items: [member] }
+    return {
+      items: [
+        {
+          member,
+          application: app,
+          result: refreshed ? "clear" : "blocked",
+          checkedAt: "2026-01-01T00:00:00Z",
+          owner: false,
+          blockers: refreshed ? [] : ["missingUsername"],
+          uncertain: [],
+          username: refreshed ? "mapped" : "missingUsername",
+          methods: [{ method: "phone", reasons: [] }],
+          admission: { mode: "all", direct: false, groups: [] },
+        },
+      ],
+    }
+  }
+  root.render(
+    fromMember ? (
+      <SignInCheck key="member" request={request} org="org" member="member" />
+    ) : (
+      <SignInCheck key="app" request={request} org="org" application="app" />
+    )
+  )
+  await until(
+    () => !!button("登录检查") && !document.querySelector("[role=dialog]"),
+    "missing sign-in check"
+  )
+  button("登录检查")!.click()
+  const row = () =>
+    [...document.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes(fromMember ? "Analytics" : "Alex")
+    )
+  await until(() => !!row(), "no match")
+  row()!.click()
+  await until(() => !!button("重新检查"), "missing report")
+  if (
+    !document.body.textContent?.includes("未设置用户名") ||
+    document.body.textContent?.includes("配置用户名映射") ||
+    !document.querySelector('a[href="/organizations/org/members/member"]')
+  )
+    throw new Error("wrong consumer actions")
+  refreshed = true
+  button("重新检查")!.click()
+  await until(
+    () => !!document.body.textContent?.includes("未发现阻碍"),
+    "stale check"
+  )
+}
+
 void (async () => {
   for (const count of [2, 1, 0]) await exercise(count)
   await exercise(1, false)
   await exerciseCheck()
   await exercisePolicy()
   await exerciseCorrection()
+  await exerciseSignInCheck(true)
+  await exerciseSignInCheck(false)
   document.body.dataset.verdict = "passed"
 })().catch((error: Error) => {
   document.body.dataset.verdict = error.message

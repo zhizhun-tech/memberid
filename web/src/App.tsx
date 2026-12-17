@@ -1,3 +1,4 @@
+import { SignInCheck } from "@/SignInCheck"
 import { MemberDirectory } from "@/MemberDirectory"
 import { ConfirmationDialog } from "@/ConfirmationDialog"
 import { confirmAction } from "@/confirmation"
@@ -1711,6 +1712,12 @@ function Console({ session }: { session: Session }) {
                   </CardFooter>
                 </Card>
                 <div className="grid gap-4">
+                  <SignInCheck
+                    key={org + member}
+                    org={org}
+                    member={member}
+                    request={request}
+                  />
                   <MemberLifecycle
                     key={member + "/" + data.detail.lifecycle.revision}
                     state={data.detail.lifecycle}
