@@ -7,6 +7,7 @@ import (
 
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
 	"github.com/zhizhun-tech/memberid/internal/feishu"
+	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zhizhun-tech/memberid/internal/management"
 )
 
@@ -98,6 +99,40 @@ func (s *operations) registerDirectoryProvisioning() {
 			v, err := search(r.Context(), s.principal(r), r.PathValue("organizationId"), in.ProviderID, in.Query, in.Offset)
 			respondDirectory(w, v, err)
 		})
+		s.routes.HandleFunc(base+"batch-evidence", func(w http.ResponseWriter, r *http.Request) {
+			var in struct {
+				ProviderID string `json:"providerId"`
+				Selection  string `json:"selection"`
+			}
+			if !management.DecodeRequest(w, r, &in) {
+				return
+			}
+			token, err := s.management.DirectoryBatchEvidence(r.Context(), s.principal(r), r.PathValue("organizationId"), kind, in.ProviderID, in.Selection)
+			respondBatch(w, map[string]string{"evidence": token}, err)
+		})
+		s.routes.HandleFunc(base+"batch-preview", func(w http.ResponseWriter, r *http.Request) {
+			var in struct {
+				ProviderID string   `json:"providerId"`
+				Evidence   []string `json:"evidence"`
+			}
+			if !management.DecodeRequest(w, r, &in) {
+				return
+			}
+			items, err := s.management.DirectoryBatchPreview(r.Context(), s.principal(r), r.PathValue("organizationId"), kind, in.ProviderID, in.Evidence)
+			respondBatch(w, map[string]any{"items": items}, err)
+		})
+		s.routes.HandleFunc(base+"batch-confirm", func(w http.ResponseWriter, r *http.Request) {
+			var in struct {
+				ProviderID   string `json:"providerId"`
+				Selection    string `json:"selection"`
+				Confirmation string `json:"confirmation"`
+			}
+			if !management.DecodeRequest(w, r, &in) {
+				return
+			}
+			result, err := s.management.ConfirmDirectoryRow(r.Context(), s.principal(r), r.PathValue("organizationId"), kind, in.ProviderID, in.Selection, in.Confirmation)
+			respondBatch(w, result, err)
+		})
 		s.routes.HandleFunc(base+"preview", func(w http.ResponseWriter, r *http.Request) {
 			var in struct {
 				ProviderID string `json:"providerId"`
@@ -120,5 +155,16 @@ func (s *operations) registerDirectoryProvisioning() {
 			result, err := provision(r.Context(), s.principal(r), r.PathValue("organizationId"), in.ProviderID, in.Selection)
 			respondDirectory(w, result, err)
 		})
+	}
+}
+
+func respondBatch(w http.ResponseWriter, value any, err error) {
+	switch {
+	case errors.Is(err, identity.ErrReviewChanged):
+		Problem(w, 409, "review_changed")
+	case errors.Is(err, identity.ErrIneligible):
+		Problem(w, 409, "directory_ineligible")
+	default:
+		respondDirectory(w, value, err)
 	}
 }

@@ -92,7 +92,20 @@ func TestFeishuDirectoryPending(t *testing.T) {
 			if preview["waiting"] != provider.directoryEmployee.Waiting || preview["usernameIssue"] != "missing" {
 				t.Fatal(preview)
 			}
-			result := call(root+"provision", body, 200)
+			evidence := call(root+"batch-evidence", body, 200)["evidence"].(string)
+			batch := call(root+"batch-preview", fmt.Sprintf(`{"providerId":%q,"evidence":[%q,%q]}`, id, evidence, evidence), 200)
+			review := batch["items"].([]any)
+			if len(review) != 1 || review[0].(map[string]any)["waiting"] != provider.directoryEmployee.Waiting {
+				t.Fatal("batch waiting")
+			}
+			confirm := fmt.Sprintf(`{"providerId":%q,"selection":%q,"confirmation":%q}`, id, selection, review[0].(map[string]any)["confirmation"])
+			provider.directoryError = &feishu.DirectoryError{Operation: "employeeDetail", Cause: feishu.ErrRateLimited}
+			call(root+"batch-confirm", confirm, 429)
+			provider.directoryError = nil
+			result := call(root+"batch-confirm", confirm, 200)
+			if changed := call(root+"batch-confirm", confirm, 409); changed["error"] != "review_changed" {
+				t.Fatal("stale review", changed)
+			}
 			member := result["memberId"].(string)
 			if result["created"] != true || call(root+"provision", body, 200)["created"] != false {
 				t.Fatal("not idempotent")
@@ -219,6 +232,8 @@ func TestFeishuDirectoryApplication(t *testing.T) {
 	call("GET", base+"/members/"+f.member.ID+"/sign-in-checks", "", 403)
 	body := selectOne(first)
 	call("POST", root+"provision", selectOne(second), 403)
+	call("POST", root+"batch-evidence", selectOne(second), 403)
+	call("POST", root+"batch-evidence", body, 403)
 	call("POST", root+"preview", body, 403)
 	call("PUT", grant+"/directory-access/"+third, `{"access":"provision"}`, 403)
 	provider.directoryBefore = func() { access(first, "search") }

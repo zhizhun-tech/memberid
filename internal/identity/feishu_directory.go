@@ -110,14 +110,14 @@ func (s *ManagementService) PreviewFeishuEmployee(ctx context.Context, p Princip
 	if !p.management() {
 		return preview, ErrForbidden
 	}
-	_, err := s.provisionFeishu(ctx, p, org, source, selection, &preview)
+	_, err := s.provisionFeishu(ctx, p, org, source, selection, &preview, nil)
 	return preview, err
 }
 func (s *ManagementService) ProvisionFeishuEmployee(ctx context.Context, p Principal, org, source, selection string) (DirectoryProvisioningResult, error) {
-	return s.provisionFeishu(ctx, p, org, source, selection, nil)
+	return s.provisionFeishu(ctx, p, org, source, selection, nil, nil)
 }
 
-func (s *ManagementService) provisionFeishu(ctx context.Context, p Principal, org, id, selection string, preview *DirectoryPreview) (DirectoryProvisioningResult, error) {
+func (s *ManagementService) provisionFeishu(ctx context.Context, p Principal, org, id, selection string, preview *DirectoryPreview, review *batchDecision) (DirectoryProvisioningResult, error) {
 	var result DirectoryProvisioningResult
 	src, err := s.feishuSource(ctx, p, org, id, true)
 	if err != nil {
@@ -179,10 +179,15 @@ func (s *ManagementService) provisionFeishu(ctx context.Context, p Principal, or
 		if memberID != "" && !ok {
 			return ErrConflict
 		}
+		if review != nil && (review.MemberID != memberID || review.Waiting != employee.Waiting) {
+			return ErrReviewChanged
+		}
 		if preview != nil {
+			preview.memberID = memberID
 			preview.Waiting = employee.Waiting
 			preview.Reuse = memberID != ""
 			if !preview.Reuse {
+				preview.proposed = src.Provider.proposedUsername(field.Value).Username
 				preview.UsernamePreview, err = src.Provider.previewUsername(ctx, tx, org, field.Value)
 				return err
 			}
@@ -204,7 +209,7 @@ func (s *ManagementService) provisionFeishu(ctx context.Context, p Principal, or
 		if err != nil {
 			return err
 		}
-		assigned, err := src.Provider.assignInitialUsername(ctx, tx, org, member.ID, field.Value)
+		assigned, err := review.assign(ctx, tx, src.Provider, org, member.ID, field.Value)
 		if err != nil {
 			return err
 		}

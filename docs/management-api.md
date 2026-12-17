@@ -271,6 +271,24 @@ First sign-in and explicit provisioning apply the rule only to a new Member. Use
 
 An administrator can POST the provider ID and selection to `/api/organizations/{organizationId}/dingtalk-directory/preview`. A preview may report `reuse`, a proposed `username`, or a `usernameIssue` (`missing`, `invalid`, `taken`) with `rejectCreation` when applicable. It reserves nothing. The final request rechecks the employee and uniqueness and reports a nonfatal assignment failure in `usernameIssue`. Directory search never returns the proposed name or source address.
 
+## Review and add up to 50 employees
+
+In **Add from directory**, choose one ordinary organization and one connection. The console remembers selections across searches and pages, counts repeated employee IDs once and clears them when the connection changes. Review the list, remove entries to recompute the preview, then confirm. Search-only access does not include preview. Group membership and admission remain separate.
+
+For administrators, use `POST /api/organizations/{organizationId}/{kind}-directory/` with `kind` set to `dingtalk` or `feishu` and the action below. Every request includes the same `providerId`. The console uses at most two concurrent requests. This keeps individual provider checks within the normal HTTP timeout and keeps the combined preview under the request body limit.
+
+| Action | Other request fields | Response |
+| --- | --- | --- |
+| `batch-evidence` | `selection` for one employee | Fresh verification yields opaque `evidence`. Keep failed rows separately. |
+| `batch-preview` | `evidence` array of 1–50 successful checks | `items` refer back to the zero-based input `index`. Each distinct employee has a preview with optional `reuse`, `waiting`, `username`, `usernameIssue` and `rejectCreation`. Only eligible rows have an opaque `confirmation`. |
+| `batch-confirm` | Original `selection` and the corresponding `confirmation` | A single independently committed creation or reuse, with the same response as individual provisioning. |
+
+A preview reserves no username and creates no Member or binding. All new employees proposing the same normalized username receive `batchConflict`. The connection policy leaves every such username unset or skips every affected employee. Recompute the preview after removing a row. No employee wins a disputed name by running first.
+
+An expired search selection can only identify the employee for a fresh lookup on the original connection. It never suffices to write. Confirmation verifies current authority, connection, identity, eligibility, binding and username again. A material change returns 409 `review_changed` and rolls back that row. Review the new outcome before confirming again. If identity cannot be established, reselect the employee. Retry temporary failures separately. After a lost response a fresh preview can show reuse of the already committed binding.
+
+Closing the page can leave requests in flight. There is no stored queue. Committed results survive interruption. Authority loss stops new submissions and in-flight writes recheck permission. **View created Members** filters successful creations and links to their details. Reselect employees to resume later.
+
 ## Provision a Member from the DingTalk directory
 
 Member and application administrators can use and delegate access to all available connections in their ordinary organization. Platform administrators have that access across ordinary organizations. Directory access alone grants no delegation, Member directory read, username previews or system organization provisioning.

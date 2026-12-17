@@ -221,6 +221,7 @@ func (s *ManagementService) directoryFailure(ctx context.Context, app DingTalkAp
 var errEmployeeChanged = errors.New("employee changed during directory verification")
 
 type provisioningCheck struct {
+	review *batchDecision
 	directorySelection
 	verificationID string
 }
@@ -273,7 +274,7 @@ func (s *ManagementService) ProvisionDingTalkEmployee(ctx context.Context, p Pri
 	// Only an observed change to this employee warrants a fresh read. The first
 	// transaction has rolled back before rechecking the caller and selection.
 	for range 2 {
-		result, err := s.provisionSelectedEmployee(ctx, p, org, source, selection, nil)
+		result, err := s.provisionSelectedEmployee(ctx, p, org, source, selection, nil, nil)
 		if !errors.Is(err, errEmployeeChanged) {
 			return result, err
 		}
@@ -282,7 +283,8 @@ func (s *ManagementService) ProvisionDingTalkEmployee(ctx context.Context, p Pri
 }
 
 type DirectoryPreview struct {
-	Waiting string `json:"waiting,omitempty"`
+	memberID, proposed string
+	Waiting            string `json:"waiting,omitempty"`
 	UsernamePreview
 	Reuse bool `json:"reuse,omitempty"`
 }
@@ -292,11 +294,11 @@ func (s *ManagementService) PreviewDingTalkEmployee(ctx context.Context, p Princ
 	if !p.management() {
 		return preview, ErrForbidden
 	}
-	_, err := s.provisionSelectedEmployee(ctx, p, org, source, selection, &preview)
+	_, err := s.provisionSelectedEmployee(ctx, p, org, source, selection, &preview, nil)
 	return preview, err
 }
 
-func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Principal, org, source, selection string, preview *DirectoryPreview) (DirectoryProvisioningResult, error) {
+func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Principal, org, source, selection string, preview *DirectoryPreview, review *batchDecision) (DirectoryProvisioningResult, error) {
 	app, provider, err := s.directorySource(ctx, p, org, source)
 	if err != nil {
 		return DirectoryProvisioningResult{}, err
@@ -316,7 +318,7 @@ func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Pri
 		return DirectoryProvisioningResult{}, err
 	}
 	data, err := s.dingTalk.cipher.Open(nil, nil, blob, aad)
-	var check provisioningCheck
+	check := provisioningCheck{review: review}
 	if err != nil || json.Unmarshal(data, &check.directorySelection) != nil {
 		return DirectoryProvisioningResult{}, ErrConflict
 	}
@@ -362,10 +364,12 @@ func (s *ManagementService) provisionSelectedEmployee(ctx context.Context, p Pri
 				if err != nil {
 					return storageError(err)
 				}
+				preview.memberID = member
 				if _, err = MemberEvidence(ctx, tx, factor, member, org); err != nil {
 					return ErrConflict
 				}
 			} else {
+				preview.proposed = app.Provider().proposedUsername(field.Value).Username
 				preview.UsernamePreview, err = app.Provider().previewUsername(ctx, tx, org, field.Value)
 			}
 			return err

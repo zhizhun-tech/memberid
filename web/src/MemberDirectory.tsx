@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -54,7 +54,27 @@ const waitingLabel = (value?: string) =>
     : value === "activation"
       ? "等待激活"
       : ""
+const stateLabels = {
+  create: "将新建",
+  reuse: "将复用已绑定成员",
+  skip: "跳过",
+  failed: "核验或提交失败",
+  changed: "需重新检查",
+  unprocessed: "未处理",
+  created: "已添加新成员",
+  reused: "已绑定现有成员",
+}
+type BatchRow = {
+  person: Candidate
+  state: keyof typeof stateLabels
+  result?: ProvisioningResult
+  preview?: Preview
+  problem?: string
+  evidence?: string
+}
 type Preview = {
+  index: number
+  confirmation?: string
   waiting?: string
   username?: string
   usernameIssue?: string
@@ -62,6 +82,7 @@ type Preview = {
   reuse?: boolean
 }
 const usernameIssues: Record<string, string> = {
+  batchConflict: "同批用户名冲突",
   taken: "用户名已被占用",
   missing: "未获取到用户名来源字段",
   invalid: "用户名来源字段格式无效",
@@ -109,9 +130,6 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
       : item.displayName)
   const [query, setQuery] = useState("")
   const [page, setPage] = useState<Page>()
-  const [preview, setPreview] = useState<Preview>()
-  const [picked, setPicked] = useState<Candidate>()
-  const [result, setResult] = useState<ProvisioningResult>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{
     message?: string
@@ -155,7 +173,6 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
     if (!source || !query.trim() || busy) return
     setBusy(true)
     setError(undefined)
-    setPicked(undefined)
     if (!offset) setPage(undefined)
     try {
       const next = await post<Page>("search", {
@@ -190,81 +207,376 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
       setBusy(false)
     }
   }
-  async function choose(person: Candidate) {
-    if (busy || !source) return
-    setBusy(true)
-    setPicked(person)
-    setError(undefined)
-    setPreview(undefined)
-    try {
-      setPreview(
-        await post<Preview>("preview", {
-          providerId: source.id,
-          selection: person.selection,
-        })
+  const [selected, setSelected] = useState<Candidate[]>([])
+  const [rows, setRows] = useState<BatchRow[]>([])
+  const [stage, setStage] = useState<"choose" | "review" | "results">("choose")
+  const [createdOnly, setCreatedOnly] = useState(false)
+  const [progress, setProgress] = useState("")
+  const alive = useRef(true)
+  useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
+  const picked = (person: Candidate) =>
+    selected.some((s) => s.employeeId === person.employeeId)
+  function toggle(person: Candidate) {
+    if (busy || !source?.canProvision) return
+    if (picked(person))
+      setSelected(
+        selected.filter((item) => item.employeeId !== person.employeeId)
       )
-    } catch (e) {
-      setError({
-        message: explain(e, "无法预览，请重新查询。"),
-        requestReference:
-          e instanceof RequestError ? e.requestReference : undefined,
-      })
-    } finally {
-      setBusy(false)
-    }
+    else if (selected.length < 50) setSelected([...selected, person])
   }
-  async function provision() {
-    if (!picked || !source || busy) return
+
+  async function processRows(
+    items: BatchRow[],
+    operation: (row: BatchRow) => Promise<void>,
+    label: string,
+    publish?: () => void
+  ) {
+    let next = 0,
+      done = 0,
+      stop = false
+    setProgress(label + " 0 / " + items.length)
+    async function worker() {
+      while (alive.current && !stop && next < items.length) {
+        const row = items[next++]
+        try {
+          await operation(row)
+        } catch (cause) {
+          row.state = "failed"
+          row.problem = explain(cause, "无法核验，请重试")
+          if (cause instanceof RequestError) {
+            if (
+              cause.status === 401 ||
+              cause.code === "forbidden" ||
+              cause.code === "invalid_csrf"
+            ) {
+              stop = true
+              row.state = "unprocessed"
+              setError({ message: "已停止提交，请检查当前权限和登录状态。" })
+            } else if (cause.code === "review_changed") {
+              row.state = "changed"
+              row.problem = "核验结果已变化，请重新预览"
+            } else if (cause.code === "directory_ineligible") {
+              row.state = "skip"
+              row.problem = "员工或连接当前不可用"
+            } else if (
+              cause.code === "conflict" ||
+              cause.code === "directory_identity_unverified"
+            ) {
+              row.state = "skip"
+              row.problem = "身份或绑定无法确认，请重新选择"
+            }
+          }
+        }
+        publish?.()
+        setProgress(label + " " + ++done + " / " + items.length)
+      }
+    }
+    await Promise.all([worker(), worker()])
+    return !stop && alive.current
+  }
+
+  async function review(people: Candidate[], keep: BatchRow[] = []) {
+    if (!source?.canProvision || busy || !people.length) return
     setBusy(true)
     setError(undefined)
+    setStage("review")
+    setCreatedOnly(false)
+    const items: BatchRow[] = people.map((person) => ({
+      person,
+      state: "unprocessed",
+    }))
+    setRows([...keep, ...items.map((r) => ({ ...r }))])
     try {
-      const item = await post<ProvisioningResult>("provision", {
-        providerId: source.id,
-        selection: picked.selection,
-      })
-      setResult(item)
-      onProvisioned()
-    } catch (error) {
-      setError({
-        message: explain(error, "未能确认该员工，请重新查询。"),
-        requestReference:
-          error instanceof RequestError ? error.requestReference : undefined,
-      })
+      const completed = await processRows(
+        items,
+        async (row) => {
+          const result = await post<{ evidence: string }>("batch-evidence", {
+            providerId: source.id,
+            selection: row.person.selection,
+          })
+          row.evidence = result.evidence
+        },
+        "正在核验"
+      )
+      const verified = items.filter((r) => r.evidence)
+      if (completed && verified.length) {
+        const reply = await post<{ items: Preview[] }>("batch-preview", {
+          providerId: source.id,
+          evidence: verified.map((r) => r.evidence),
+        })
+        for (const v of reply.items) {
+          const row = verified[v.index]
+          row.preview = v
+          row.state = v.rejectCreation ? "skip" : v.reuse ? "reuse" : "create"
+        }
+      }
+    } catch (e) {
+      setError({ message: explain(e, "无法完成整批预览，请重试。") })
     } finally {
+      setRows([...keep, ...items])
+      setProgress("")
       setBusy(false)
     }
   }
+
+  async function confirmRows(retry = false) {
+    if (!source?.canProvision || busy) return
+    setBusy(true)
+    setError(undefined)
+    setStage("results")
+    setCreatedOnly(false)
+    const current = rows.map((row) => ({ ...row }))
+    const ready = current.filter(
+      (r) =>
+        r.preview?.confirmation &&
+        (retry
+          ? r.state === "failed"
+          : r.state === "create" || r.state === "reuse")
+    )
+    for (const row of ready) {
+      row.state = "unprocessed"
+      row.problem = undefined
+    }
+    function publish() {
+      setRows(current.map((r) => ({ ...r })))
+    }
+    publish()
+    try {
+      await processRows(
+        ready,
+        async (row) => {
+          const result = await post<ProvisioningResult>("batch-confirm", {
+            providerId: source.id,
+            selection: row.person.selection,
+            confirmation: row.preview?.confirmation,
+          })
+          row.result = result
+          row.state = result.created ? "created" : "reused"
+        },
+        "正在添加",
+        publish
+      )
+    } finally {
+      publish()
+      setBusy(false)
+      setProgress("")
+      if (ready.some((row) => row.result)) onProvisioned()
+    }
+  }
+
+  function remove(person: Candidate) {
+    const rest = rows.filter(
+      (row) => row.person.employeeId !== person.employeeId
+    )
+    const people = rest.filter((r) => !r.result).map((r) => r.person)
+    setSelected(people)
+    if (people.length)
+      void review(
+        people,
+        rest.filter((r) => r.result)
+      )
+    else {
+      setRows(rest)
+      setStage(rest.length ? "results" : "choose")
+    }
+  }
+  const counts = (state: BatchRow["state"]) =>
+    rows.filter((r) => r.state === state).length
+  const successes = rows.filter((r) => r.result)
+  const ready = counts("create") + counts("reuse")
+  const retryable = rows.filter(
+    (r) => r.state === "failed" && r.preview?.confirmation
+  )
+  const needsReview = rows.filter(
+    (r) =>
+      r.state === "changed" ||
+      r.state === "unprocessed" ||
+      (r.state === "failed" && !r.preview?.confirmation)
+  )
+  const summary =
+    stage === "review"
+      ? "预计新建 " +
+        counts("create") +
+        " · 复用 " +
+        counts("reuse") +
+        " · 跳过 " +
+        counts("skip") +
+        " · 无法核验 " +
+        counts("failed")
+      : "已新建 " +
+        counts("created") +
+        " · 已复用 " +
+        counts("reused") +
+        " · 跳过 " +
+        counts("skip") +
+        " · 失败 " +
+        counts("failed") +
+        " · 未处理 " +
+        counts("unprocessed") +
+        " · 需复核 " +
+        counts("changed")
   return (
     <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
       <DialogHeader>
         <DialogTitle>从通讯录添加成员</DialogTitle>
       </DialogHeader>
-      {result ? (
+      {stage !== "choose" ? (
         <>
-          <p role="status">
-            {result.created
-              ? `已添加新成员「${picked?.displayName}」`
-              : `「${picked?.displayName}」已绑定现有成员`}
-          </p>
-          {result.waiting && <p>{waitingLabel(result.waiting)}</p>}{" "}
-          {result.usernameIssue && (
-            <p>{usernameIssues[result.usernameIssue]}，用户名已留空</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <strong className="text-sm">
+              {source ? sourceLabel(source) : ""}
+            </strong>
+            <span className="text-sm" role="status">
+              {progress || summary}
+            </span>
+          </div>
+          {stage === "review" && counts("create") > 0 && (
+            <p className="text-sm">
+              管理员无法将新身份绑定到指定成员。已有账号的员工可登录后自行绑定。
+            </p>
           )}
-          <RecordIdentifier value={result.memberId} label="成员 ID" />
-          <Button
-            nativeButton={false}
-            render={
-              <Link
-                href={routeURL({
-                  view: "members",
-                  org,
-                  member: result.memberId,
-                })}
-              />
-            }
-          >
-            查看成员
-          </Button>
+          <div className="max-h-[48vh] divide-y overflow-auto rounded-md border">
+            {rows
+              .filter((row) => !createdOnly || row.result?.created)
+              .map(({ person, state, preview, result, problem }) => (
+                <div
+                  key={person.employeeId}
+                  className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm"
+                >
+                  <div className="min-w-0 flex-1 break-words">
+                    <strong>{person.displayName || person.employeeId}</strong>
+                    <p className="text-xs text-muted-foreground">
+                      {[
+                        person.department,
+                        person.title,
+                        person.jobNumber,
+                        person.employeeId,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                    {result && (
+                      <RecordIdentifier
+                        value={result.memberId}
+                        label="成员 ID"
+                      />
+                    )}
+                  </div>
+                  <div className="max-w-64 min-w-28 break-words">
+                    <span className="font-medium">{stateLabels[state]}</span>
+                    {problem ? (
+                      <p>{problem}</p>
+                    ) : (
+                      <>
+                        {preview?.username && state === "create" && (
+                          <p>预计用户名 {preview.username}</p>
+                        )}
+                        {preview?.usernameIssue && (
+                          <p>
+                            {usernameIssues[preview.usernameIssue]}
+                            {preview.rejectCreation
+                              ? "，无法创建"
+                              : result
+                                ? "，已留空"
+                                : "，将留空"}
+                          </p>
+                        )}
+                        {(result?.waiting || preview?.waiting) && (
+                          <p>
+                            {waitingLabel(result?.waiting ?? preview?.waiting)}
+                          </p>
+                        )}
+                      </>
+                    )}
+                  </div>
+                  {result ? (
+                    <Button
+                      variant="link"
+                      nativeButton={false}
+                      render={
+                        <Link
+                          href={routeURL({
+                            view: "members",
+                            org,
+                            member: result.memberId,
+                          })}
+                        />
+                      }
+                    >
+                      查看成员
+                    </Button>
+                  ) : stage === "review" ? (
+                    <Button
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => remove(person)}
+                    >
+                      移除
+                    </Button>
+                  ) : null}
+                </div>
+              ))}
+          </div>
+          {error?.message && <p role="alert">{error.message}</p>}
+          <div className="flex flex-wrap gap-2">
+            {!successes.length && (
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  setStage("choose")
+                  setRows([])
+                  setError(undefined)
+                }}
+              >
+                返回选择
+              </Button>
+            )}
+            {counts("created") > 0 && (
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => setCreatedOnly(!createdOnly)}
+              >
+                {createdOnly ? "查看全部结果" : "查看新建成员"}
+              </Button>
+            )}
+            {stage === "review" && (
+              <Button
+                disabled={busy || !ready}
+                onClick={() => void confirmRows()}
+              >
+                确认添加
+              </Button>
+            )}
+            {stage === "results" && retryable.length > 0 && (
+              <Button disabled={busy} onClick={() => void confirmRows(true)}>
+                仅重试失败项
+              </Button>
+            )}
+            {needsReview.length > 0 && !busy && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  const retry =
+                    stage === "review"
+                      ? rows.filter((r) => !r.result)
+                      : needsReview
+                  void review(
+                    retry.map((r) => r.person),
+                    rows.filter((r) => !retry.includes(r))
+                  )
+                }}
+              >
+                重新预览
+              </Button>
+            )}
+          </div>
         </>
       ) : (
         <>
@@ -283,9 +595,8 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
                   onValueChange={(v) => {
                     setChosenSource(v)
                     setQuery("")
-                    setPreview(undefined)
+                    setSelected([])
                     setPage(undefined)
-                    setPicked(undefined)
                     setError(undefined)
                   }}
                 >
@@ -327,7 +638,6 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
                     onChange={(e) => {
                       setQuery(e.target.value)
                       setPage(undefined)
-                      setPicked(undefined)
                       setError(undefined)
                     }}
                   />
@@ -366,13 +676,15 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={busy || !source?.canProvision}
-                          aria-pressed={person.selection === picked?.selection}
-                          onClick={() => void choose(person)}
+                          disabled={
+                            busy ||
+                            !source?.canProvision ||
+                            (!picked(person) && selected.length >= 50)
+                          }
+                          aria-pressed={picked(person)}
+                          onClick={() => toggle(person)}
                         >
-                          {person.selection === picked?.selection
-                            ? "已选择"
-                            : "选择"}
+                          {picked(person) ? "已选择" : "选择"}
                         </Button>
                       </TableCell>
                     </TableRow>
@@ -426,8 +738,8 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
                   ? "本组织没有已启用并获授权的身份源。"
                   : busy
                     ? "正在处理…"
-                    : picked
-                      ? `已选择 ${[picked.displayName, picked.department, picked.title, picked.jobNumber, picked.employeeId].filter(Boolean).join(" · ")}`
+                    : selected.length
+                      ? "已选择 " + selected.length + " / 50"
                       : "")}
             </p>
           )}
@@ -435,37 +747,26 @@ function DirectoryPicker({ org, csrf, request, onProvisioned }: Props) {
             <RequestReference value={error.requestReference} />
           )}
           {source && !source.canProvision && <p>仅可搜索员工</p>}
-          {picked && preview && (
-            <>
-              {preview.waiting && <p>{waitingLabel(preview.waiting)}</p>}
-              {!preview.reuse && !preview.rejectCreation && (
-                <p>
-                  将新建成员，管理员无法将该身份绑定到指定成员。已有账号的员工可登录后自行绑定。
-                </p>
-              )}
-              <p>
-                {preview.reuse
-                  ? "使用已绑定的成员"
-                  : preview.username
-                    ? "预计用户名：" + preview.username
-                    : preview.usernameIssue
-                      ? usernameIssues[preview.usernameIssue] +
-                        (preview.rejectCreation ? "，无法创建" : "，将留空")
-                      : "不自动分配用户名"}
-              </p>
-            </>
+          {selected.length > 0 && (
+            <div className="flex max-h-28 flex-wrap gap-1 overflow-auto">
+              {selected.map((p) => (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  key={p.employeeId}
+                  onClick={() => toggle(p)}
+                >
+                  {p.displayName} · {p.employeeId} ×
+                </Button>
+              ))}
+            </div>
           )}
           <Button
-            disabled={
-              !source?.canProvision ||
-              !picked ||
-              busy ||
-              !preview ||
-              preview.rejectCreation
-            }
-            onClick={() => void provision()}
+            disabled={!source?.canProvision || busy || !selected.length}
+            onClick={() => void review(selected)}
           >
-            确认添加
+            预览
           </Button>
         </>
       )}
