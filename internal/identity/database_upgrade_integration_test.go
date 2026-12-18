@@ -1067,6 +1067,25 @@ func TestSchema56ClientRevisions(t *testing.T) {
  SELECT gen_random_uuid(),api.id,'Replica',true,rev,o.lifecycle_revision FROM api JOIN organizations o ON api.owner_organization_id=o.id CROSS JOIN generate_series(5,6) rev`); err != nil {
 		t.Fatal(err)
 	}
+	var api, org, activation, offer, selection, acceptance string
+	var life int64
+	if err := db.QueryRow(ctx, `SELECT r.id,o.id,o.lifecycle_revision,coalesce(c.owner_activation_id::text,'') FROM oidc_clients c
+ JOIN organizations o ON o.id=c.owner_organization_id JOIN oauth_api_resources r ON r.owner_organization_id=o.id
+ WHERE c.client_id=$1 AND r.resource_uri='https://example.test/api'`, id).Scan(&api, &org, &life, &activation); err != nil {
+		t.Fatal(err)
+	}
+	seed := func(role, key string, revision *string) {
+		t.Helper()
+		if err := db.QueryRow(ctx, `INSERT INTO oauth_api_decisions(resource_id,client_id,organization_id,authority,reviewed,scopes,preauthorized)
+ VALUES($1,$2,$3,$4,$5,'{read}',false) RETURNING revision`, api, id, org, role, key).Scan(revision); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resourceKey := reviewKey("resource", api, 6, life, id, 8, life)
+	seed("resource", resourceKey, &offer)
+	clientKey := reviewKey("client", resourceKey, offer)
+	seed("client", clientKey, &selection)
+	seed("consumer", reviewKey("consumer", clientKey, selection, org, life, activation), &acceptance)
 	backup := recoveryTool(t, db, nil, "pg_dump", "--format=custom", "--no-owner", "--no-acl")
 	closeUpgradeFixture(t, db)
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
@@ -1077,6 +1096,10 @@ func TestSchema56ClientRevisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
+	approval, err := ReadApprovedAPI(ctx, store.pool, org, id, api)
+	if err != nil || approval.ClientRevision != selection || approval.ConsumerRevision != acceptance || approval.ClientVersion != 0 || approval.ConsumerVersion != 0 || len(approval.Resource.Scopes) != 1 {
+		t.Fatal("schema 56 decision bindings changed", err)
+	}
 	var valid bool
 	if err := store.pool.QueryRow(ctx, `SELECT count(*)=2 AND bool_and((`+currentVerifier+`)=(p.resource_revision=6)) FROM oauth_api_verifier_policies p JOIN oauth_api_resources r ON r.id=p.resource_id JOIN organizations o ON o.id=r.owner_organization_id WHERE r.resource_uri='https://example.test/api'`).Scan(&valid); err != nil || !valid {
 		t.Fatal("current or stale verifier changed", err)

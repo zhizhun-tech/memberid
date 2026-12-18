@@ -594,7 +594,8 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 				service.renderLogin(w, r, request, registered, message)
 				return
 			}
-			if (!registered.registration.Preauthorized || slices.Contains(request.prompts(), "consent")) && r.PostForm.Get("consent") != "yes" {
+			requireConsent := !registered.registration.Preauthorized || slices.Contains(request.prompts(), "consent")
+			if requireConsent && r.PostForm.Get("consent") != "yes" {
 				message = "Approve the requested identity information before continuing."
 				if len(request.APIAccess) > 0 {
 					message = "Approve the requested API permissions before continuing."
@@ -628,6 +629,14 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			} else if r.PostForm.Get("member") != "" {
 				http.Error(w, "Invalid subject selection", http.StatusBadRequest)
 				return
+			}
+			// A prompt or another recipient can require individual consent
+			// even when one API permits a silent sign-in.
+			if requireConsent {
+				for id, b := range request.APIAccess {
+					b.ConsentRequired = true
+					request.APIAccess[id] = b
+				}
 			}
 			if err := service.finish(w, r, request); err != nil {
 				http.Error(w, "Identity is no longer eligible. Start a new login.", http.StatusForbidden)

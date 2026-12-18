@@ -177,12 +177,18 @@ func TestAPIApprovalsAcrossOrganizations(t *testing.T) {
 	deny(second, read, "invalid_target")
 	deny(first, write, "invalid_scope")
 	a.decide(second, r.ID, `[{"authority":"consumer","scopes":["read"]}]`, 200)
-	// An expanded offer needs new client and consumer decisions.
+	// Expansion must not discard read or silently approve write.
+	pending, proof := a.apiCode(a.otherMember, read, r.ResourceURI)
+	stale := a.review(first, r.ID, 200)
 	a.decide(owner.ID, r.ID, `[{"authority":"resource","scopes":["read","write"]}]`, 200)
-	deny(first, read, "invalid_target")
-	a.review(second, r.ID, 404)
-	a.decide(first, r.ID, `[{"authority":"client","scopes":["read","write"]},{"authority":"consumer","scopes":["read","write"]}]`, 200)
-	deny(second, read, "invalid_target")
+	a.manage("PUT", "/api/organizations/"+first+"/api-access/"+exampleClientID+"/"+r.ID, `{"expectedReview":"`+stale+`","decisions":[{"authority":"client","scopes":["read"]}]}`, 409)
+	deny(first, write, "invalid_scope")
+	a.review(second, r.ID, 200)
+	a.decide(first, r.ID, `[{"authority":"client","scopes":["read","write"]}]`, 200)
+	deny(first, write, "invalid_scope")
+	deny(second, write, "invalid_scope")
+	a.decide(first, r.ID, `[{"authority":"consumer","scopes":["read","write"]}]`, 200)
+	a.status(a.exchange(exampleClientID, pending, proof), 200)
 	a.decide(second, r.ID, `[{"authority":"consumer","scopes":["read"],"preauthorized":true}]`, 200)
 	deny(second, write, "invalid_scope")
 	deny(second, read+" unknown", "invalid_scope")
@@ -344,25 +350,48 @@ func TestAPIApprovalConsentAndDisable(t *testing.T) {
 	}
 	a.status(a.revokeFromPage(page, session, id), 200)
 	a.invalidRefresh(exampleClientID, refresh)
-	silent := func(scope string) reply {
-		r, _ := a.authorization(exampleClientID, scope, url.Values{"resource": {r.ResourceURI}, "memberid_organization": {org}, "prompt": {"none"}})
-		for i := 0; i < 4 && (r.status == 302 || r.status == 303) && !strings.HasPrefix(r.header.Get("Location"), callback); i++ {
-			r = a.call(a.browser, "GET", r.header.Get("Location"), nil, nil)
+	silent := func(scope string) (reply, string) {
+		result, proof := a.authorization(exampleClientID, scope, url.Values{"resource": {r.ResourceURI}, "memberid_organization": {org}, "prompt": {"none"}})
+		for i := 0; i < 4 && (result.status == 302 || result.status == 303) && !strings.HasPrefix(result.header.Get("Location"), callback); i++ {
+			result = a.call(a.browser, "GET", result.header.Get("Location"), nil, nil)
 		}
-		return r
+		return result, proof
 	}
-	requireAuthorizationError(t, silent("openid "+read), "consent_required")
+	requireConsent := func(scope string) {
+		t.Helper()
+		result, _ := silent(scope)
+		requireAuthorizationError(t, result, "consent_required")
+	}
+	requireConsent("openid " + read)
 	a.decide(org, r.ID, `[{"authority":"consumer","scopes":["read"],"preauthorized":true}]`, 200)
-	requireAuthorizationError(t, silent("openid offline_access "+read), "consent_required")
-	ok := silent("openid " + read)
-	if !strings.Contains(ok.header.Get("Location"), "code=") {
-		t.Fatalf("expected preauthorized login, got %d %v", ok.status, ok.header.Get("Location"))
+	requireConsent("openid offline_access " + read)
+	silentCode := func() (string, string) {
+		t.Helper()
+		result, proof := silent("openid " + read)
+		uri, err := url.Parse(result.header.Get("Location"))
+		if err != nil || uri.Query().Get("code") == "" {
+			t.Fatal("missing preauthorized code", err)
+		}
+		return uri.Query().Get("code"), proof
 	}
+	online, challenge := silentCode()
+	tokens := a.exchange(exampleClientID, online, challenge)
+	a.status(tokens, 200)
+	online, challenge = silentCode()
 	code, verifier = a.apiCode(a.member, read, r.ResourceURI)
 	issued := a.exchange(exampleClientID, code, verifier)
 	a.status(issued, 200)
 	issuedTokens := jsonObject(t, issued)
 	secret := issuedTokens["refresh_token"].(string)
+	a.decide(org, r.ID, `[{"authority":"consumer","scopes":["read"]}]`, 200)
+	a.requireAPIGrantRevoked(jsonObject(t, tokens)["access_token"].(string))
+	requireConsent("openid " + read)
+	a.decide(org, r.ID, `[{"authority":"consumer","scopes":["read"],"preauthorized":true}]`, 200)
+	a.status(a.exchange(exampleClientID, online, challenge), 400)
+	// The offline grant had explicit consent, independent of the waiver.
+	renewed := a.refresh(exampleClientID, secret, "")
+	a.status(renewed, 200)
+	secret = jsonObject(t, renewed)["refresh_token"].(string)
 	disabled := false
 	_, err := identity.NewManagementService(a.store, nil, nil, 0).UpdateAPIResource(t.Context(), identity.OperatorPrincipal(), org, r.ID, identity.APIResourceChange{ExpectedRevision: r.Revision, Enabled: &disabled})
 	if err != nil {

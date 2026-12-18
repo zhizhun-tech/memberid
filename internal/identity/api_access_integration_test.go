@@ -159,7 +159,7 @@ func installOriginalReviews(t *testing.T, s *Store, view APIAccessReview, d APID
 	resource := reviewKey("resource", api, p.resourceRevision, p.resourceLifecycle, app, p.clientRevision, p.clientLifecycle)
 	client := reviewKey("client", resource, p.resource.Revision)
 	consumer := reviewKey("consumer", client, p.client.Revision, org, p.consumerLifecycle, p.activation)
-	if p.resource.Reviewed != resource || p.client.Reviewed != client || p.consumer.Reviewed != consumer || view.Review != reviewKey("access", consumer, p.consumer.Revision, p.enrolled, p.clientEdit, p.resourceEdit) {
+	if p.resource.Reviewed != resource || p.client.Reviewed != client || p.consumer.Reviewed != consumer || view.Review != reviewKey("access", consumer, p.consumer.Revision, p.enrolled, p.clientEdit, p.resourceEdit, p.resource.Revision, p.client.Revision) {
 		t.Fatal("approval did not bind the native UUIDs and revisions")
 	}
 	resource = reviewHash(legacyReviewID(p.apiID), p.resourceRevision, p.resourceLifecycle, legacyReviewID(p.applicationID), p.clientRevision, p.clientLifecycle)

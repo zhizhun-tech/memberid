@@ -36,6 +36,14 @@ ALTER TABLE oauth_api_resources ADD COLUMN access_revision bigint NOT NULL DEFAU
 UPDATE oauth_api_resources SET access_revision=revision;
 ALTER TABLE oauth_api_resources ADD CHECK (access_revision BETWEEN 1 AND revision);
 
+-- An uninterrupted approval keeps its original binding. Version zero
+-- represents every permission already in force at upgrade time.
+ALTER TABLE oauth_api_decisions
+    ADD COLUMN binding_revision uuid,
+    ADD COLUMN decision_version bigint NOT NULL DEFAULT 0 CHECK (decision_version>=0),
+    ADD COLUMN scope_versions jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(scope_versions)='object'),
+    ADD COLUMN consent_version bigint NOT NULL DEFAULT 0 CHECK (consent_version BETWEEN 0 AND decision_version);
+
 ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
 UPDATE memberid_schema SET version = 57;
 ALTER TABLE memberid_schema ADD CONSTRAINT memberid_schema_version_check CHECK (version = 57);

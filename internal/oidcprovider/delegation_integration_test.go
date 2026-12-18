@@ -287,6 +287,18 @@ func TestDelegationCombinedAuthority(t *testing.T) {
 		t.Fatal("personal confirmation was not required", u.Query().Get("error"))
 	}
 	pending, proof := a.apiCodeWithPolicy(a.member, scope, []string{source.ResourceURI}, id, nil)
+	// Narrowing the offer retires only mappings consuming the removed name.
+	a.decide(org, source.ID, `[{"authority":"resource","scopes":["read","write"]},{"authority":"client","scopes":["read","write"]},{"authority":"consumer","scopes":["read","write"],"preauthorized":true}]`, 200)
+	a.status(exchange(), 200)
+	writeProposal := strings.Replace(proposal, `"sourceScope":"read"`, `"sourceScope":"write"`, 1)
+	writeID := a.manage("POST", path, writeProposal, 200)["id"].(string)
+	a.manage("PUT", path+"/"+writeID, `{"operation":"approve","expectedRevision":1}`, 200)
+	a.decide(org, source.ID, `[{"authority":"resource","scopes":["read"]}]`, 200)
+	a.status(exchange(), 200)
+	a.decide(org, source.ID, `[{"authority":"resource","scopes":["read","write"]},{"authority":"client","scopes":["read","write"]},{"authority":"consumer","scopes":["read","write"],"preauthorized":true}]`, 200)
+	if _, err := identity.ActiveDelegation(t.Context(), a.store.Database(), writeID); err == nil {
+		t.Fatal("reapproval restored a withdrawn route")
+	}
 	target = a.editAPI(target, "Revised", target.Scopes...)
 	source = a.editAPI(source, "Revised source", source.Scopes[0])
 	a.status(exchange(), 200)
