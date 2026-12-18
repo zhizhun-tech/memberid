@@ -48,6 +48,14 @@ The executable can serve process health alone or the configured [OIDC provider](
 
 Select focused checks for the affected behavior and preserve the required PR CI checks. Actual-browser inspection is targeted to UI or browser-specific uncertainty. Report automated real-client interoperability and interactive browser results separately.
 
+### Reviewing access changes
+
+When a change can interrupt access, apply the [access invalidation rule](AGENTS.md#access-invalidation). Explain which condition changed, what must stop and what must keep working. Trace both explicit revocations and later checks that can reject previously valid state, including revision comparisons during sign-in, renewal and introspection.
+
+Use focused regression tests that cover loss of access, continuity and reversal. For example, when one organization withdraws access to an application, its old grant must fail, another organization's eligible grant must still renew, and re-enrollment must leave the old grant unusable. For a display-only edit, verify continuity and rejection of a conflicting stale write. For a new permission, verify that existing approvals still work without granting the new permission.
+
+If an affected grant cannot safely be narrowed, explain why it must end, identify the affected users or integrations and document the smallest recovery step. Avoid requiring unrelated users to sign in again or operators to repeat approvals or replace credentials.
+
 ### Database changes
 
 Follow the [schema version policy](docs/database-upgrades.md#schema-version-policy). Keep the frozen schema 26 fixture and all steps through 53 intact. Check the latest frozen schema and the pending step on `main` before assigning a number. The first change requiring an upgrade opens the next step. Fold concurrent changes into that step while it is pending and test the combined result in execution order.
