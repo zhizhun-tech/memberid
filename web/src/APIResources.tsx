@@ -25,6 +25,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { RequestError } from "@/request-error"
+import { saveResourceEdit } from "./api-resource-save"
 import { APIAccess } from "@/APIAccess"
 import { APIVerifiers } from "@/APIVerifiers"
 import { APIDelegations } from "@/APIDelegations"
@@ -239,7 +240,7 @@ export function APIResources({
               <p className="break-all">
                 确认{toggle}“{panel.resource.displayName}”？
                 {panel.resource.enabled &&
-                  "停用后，资源 URI 仍归本组织所有，已有批准、查询凭据和续期将失效。"}
+                  "停用后，批准、委托、查询凭据、待处理登录和相关授权将失效，重新启用也无法恢复。离线验证的令牌可能继续有效至到期。"}
               </p>
               <p role="alert" className="min-h-6 text-destructive">
                 {error}
@@ -312,11 +313,17 @@ function ResourceEditor({
       return
     }
     setValidation("")
-    save({
+    const change = {
       displayName: String(form.get("displayName")).trim(),
       ...(!resource && { resourceUri: form.get("resourceUri") }),
       scopes,
-    })
+    }
+    saveResourceEdit(
+      resource?.enabled ? resource.scopes : [],
+      scopes,
+      (message) => window.confirm(message),
+      () => save(change)
+    )
   }
   return (
     <form onSubmit={submit}>
@@ -344,11 +351,7 @@ function ResourceEditor({
             placeholder="https://api.example.test/v1"
             maxLength={2048}
           />
-          {resource ? (
-            <p className="text-sm text-muted-foreground">
-              保存变更将使已有批准、查询凭据和续期失效，离线验证的令牌可能继续有效至到期。
-            </p>
-          ) : (
+          {!resource && (
             <p className="text-sm text-muted-foreground">
               登记后无法更改 URI，停用也不会释放。
             </p>

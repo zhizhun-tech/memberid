@@ -411,6 +411,15 @@ export function describeEvent(event: ManagementEvent) {
         differences.push(changes.resourceUri)
       if (Array.isArray(changes.scopes))
         differences.push(changes.scopes.map((scope) => scope.name).join("、"))
+      if (changes.accessImpact === "preserved") differences.push("保留已有权限")
+      if (changes.accessImpact === "disabled")
+        differences.push("授权、委托和查询凭据失效")
+      if (changes.accessImpact === "freshApprovalRequired")
+        differences.push("需要重新批准")
+      if (Array.isArray(changes.removedScopes))
+        differences.push(
+          `移除权限 ${changes.removedScopes.join("、")}，相关授权和委托失效`
+        )
       break
     case "oidc.application.create":
       label = "添加 OIDC 应用"

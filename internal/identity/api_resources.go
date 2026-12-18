@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -192,26 +193,89 @@ func (service *ManagementService) UpdateAPIResource(ctx context.Context, princip
 		if resource.Revision != change.ExpectedRevision {
 			return ErrConflict
 		}
-		previous := map[string]any{"revision": resource.Revision, "displayName": resource.DisplayName, "scopes": resource.Scopes, "enabled": resource.Enabled}
+		previous := resource
 		if change.Enabled != nil {
 			resource.Enabled = *change.Enabled
 		} else {
 			resource.DisplayName, resource.Scopes = change.DisplayName, change.Scopes
 		}
 		resource.Revision++
-		if _, err := tx.Exec(ctx, "UPDATE oauth_api_resources SET display_name=$2,scopes=$3,enabled=$4,revision=$5 WHERE id=$1", keyOf[APIResource](id), resource.DisplayName, resource.Scopes, resource.Enabled, resource.Revision); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE oauth_api_resources SET display_name=$2,scopes=$3,enabled=$4,revision=$5,
+ access_revision=CASE WHEN enabled<>$4 THEN $5 ELSE access_revision END WHERE id=$1`, keyOf[APIResource](id), resource.DisplayName, resource.Scopes, resource.Enabled, resource.Revision); err != nil {
 			return storageError(err)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE oidc_grants SET revoked_at=now() WHERE revoked_at IS NULL AND (
-            id IN (SELECT grant_id FROM oidc_grant_api_resources WHERE resource_id=$1)
-            OR delegation_id IN (SELECT id FROM oauth_api_delegations WHERE target_id=$1))`, keyOf[APIResource](id)); err != nil {
-			return err
+		impact := resourceImpact(previous, resource)
+		if impact.AccessImpact == "disabled" || len(impact.RemovedScopes) > 0 {
+			if err := withdrawResourceAccess(ctx, tx, resource, impact.RemovedScopes, impact.AccessImpact == "disabled"); err != nil {
+				return err
+			}
 		}
 		result = resource
-		return managementEvent(ctx, tx, principal, owner, "", "oauth.resource."+action, resource, previous)
+		return managementEvent(ctx, tx, principal, owner, "", "oauth.resource."+action, impact, map[string]any{"revision": previous.Revision, "displayName": previous.DisplayName, "scopes": previous.Scopes, "enabled": previous.Enabled})
 	})
 	if err != nil {
 		return APIResource{}, err
 	}
 	return result, nil
+}
+
+type apiResourceEvent struct {
+	APIResource
+	ChangedFields []string `json:"changedFields"`
+	RemovedScopes []string `json:"removedScopes,omitempty"`
+	AccessImpact  string   `json:"accessImpact"`
+}
+
+func resourceImpact(before, after APIResource) apiResourceEvent {
+	e := apiResourceEvent{APIResource: after, ChangedFields: []string{}, AccessImpact: "preserved"}
+	if before.DisplayName != after.DisplayName {
+		e.ChangedFields = append(e.ChangedFields, "displayName")
+	}
+	if !slices.Equal(before.Scopes, after.Scopes) {
+		e.ChangedFields = append(e.ChangedFields, "scopes")
+		for _, s := range before.Scopes {
+			if !slices.ContainsFunc(after.Scopes, func(v APIScope) bool { return s.Name == v.Name }) {
+				e.RemovedScopes = append(e.RemovedScopes, s.Name)
+				e.AccessImpact = "scopesRemoved"
+			}
+		}
+	}
+	if before.Enabled != after.Enabled {
+		e.ChangedFields = append(e.ChangedFields, "enabled")
+		if !after.Enabled {
+			e.AccessImpact = "disabled"
+		} else {
+			e.AccessImpact = "freshApprovalRequired"
+		}
+	}
+	return e
+}
+
+// The resource lock serializes with token issuance. Remove permissions from
+// all three decisions without refreshing any stale review or adding authority.
+// A delegation is approved as one mapping, including every target permission.
+func withdrawResourceAccess(ctx context.Context, tx pgx.Tx, r APIResource, removed []string, disabled bool) error {
+	id := keyOf[APIResource](r.ID)
+	tokens := make([]string, len(removed))
+	for i, name := range removed {
+		tokens[i] = r.ScopeToken(name)
+	}
+	if len(removed) > 0 {
+		if _, err := tx.Exec(ctx, `UPDATE oauth_api_decisions SET
+   scopes=ARRAY(SELECT name FROM unnest(scopes) name WHERE name<>ALL($2::text[])),
+   preauthorized=preauthorized AND NOT scopes <@ $2::text[]
+   WHERE resource_id=$1 AND scopes && $2::text[]`, id, removed); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, `WITH retired AS (
+  UPDATE oauth_api_delegations SET withdrawn=true,secret_sha256=NULL,revision=revision+1
+  WHERE NOT withdrawn AND ((source_id=$1 AND ($2 OR source_scope=ANY($3::text[])))
+    OR (target_id=$1 AND ($2 OR target_scopes && $3::text[]))) RETURNING id
+ )
+ UPDATE oidc_grants SET revoked_at=now() WHERE revoked_at IS NULL AND (
+  delegation_id IN (SELECT id FROM retired) OR
+  (id IN (SELECT grant_id FROM oidc_grant_api_resources WHERE resource_id=$1)
+    AND ($2 OR data->'scopes' ?| $4::text[])))`, id, disabled, removed, tokens)
+	return err
 }

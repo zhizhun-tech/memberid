@@ -183,8 +183,20 @@ func TestAPIVerifierAuthority(t *testing.T) {
 	if _, err := service.UpdateAPIResource(ctx, a, owner.ID, r.ID, APIResourceChange{ExpectedRevision: 1, DisplayName: "Updated", Scopes: input.Scopes}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.AuthenticateAPIVerifier(ctx, regional, hash); !errors.Is(err, ErrNotFound) {
-		t.Fatal("stale verifier")
+	if _, err = s.AuthenticateAPIVerifier(ctx, regional, hash); err != nil {
+		t.Fatal("rename invalidated verifier", err)
+	}
+	for _, enabled := range []bool{false, true} {
+		r, err = service.APIResource(ctx, a, owner.ID, r.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = service.UpdateAPIResource(ctx, a, owner.ID, r.ID, APIResourceChange{ExpectedRevision: r.Revision, Enabled: &enabled}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.AuthenticateAPIVerifier(ctx, regional, hash); !errors.Is(err, ErrNotFound) {
+			t.Fatal("disabled verifier revived", err)
+		}
 	}
 }
 

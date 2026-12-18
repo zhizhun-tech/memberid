@@ -1059,6 +1059,14 @@ func TestSchema56ClientRevisions(t *testing.T) {
  VALUES(gen_random_uuid(),'Existing',true,false,8,'{"subjectKind":"member","redirect_uris":["https://client.example.test/cb"]}',system_organization_id(),system_organization_id()) RETURNING client_id`).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Exec(ctx, `WITH api AS (
+ INSERT INTO oauth_api_resources(id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision)
+ VALUES(gen_random_uuid(),system_organization_id(),'https://example.test/api','Existing','[{"name":"read","description":"Read"}]',true,6)
+ RETURNING id,owner_organization_id)
+ INSERT INTO oauth_api_verifier_policies(id,resource_id,display_name,all_organizations,resource_revision,owner_lifecycle)
+ SELECT gen_random_uuid(),api.id,'Replica',true,rev,o.lifecycle_revision FROM api JOIN organizations o ON api.owner_organization_id=o.id CROSS JOIN generate_series(5,6) rev`); err != nil {
+		t.Fatal(err)
+	}
 	backup := recoveryTool(t, db, nil, "pg_dump", "--format=custom", "--no-owner", "--no-acl")
 	closeUpgradeFixture(t, db)
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
@@ -1069,6 +1077,10 @@ func TestSchema56ClientRevisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
+	var valid bool
+	if err := store.pool.QueryRow(ctx, `SELECT count(*)=2 AND bool_and((`+currentVerifier+`)=(p.resource_revision=6)) FROM oauth_api_verifier_policies p JOIN oauth_api_resources r ON r.id=p.resource_id JOIN organizations o ON o.id=r.owner_organization_id WHERE r.resource_uri='https://example.test/api'`).Scan(&valid); err != nil || !valid {
+		t.Fatal("current or stale verifier changed", err)
+	}
 	app, err := store.OIDCClient(ctx, id)
 	if err != nil || app.Revision != 8 || app.LoginRevision != 8 {
 		t.Fatal("registration or pending login changed", err)
