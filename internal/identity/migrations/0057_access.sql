@@ -30,6 +30,12 @@ CREATE TRIGGER keep_resource_id BEFORE UPDATE OF id ON oidc_private_logout_desti
 CREATE TRIGGER register_resource_id AFTER INSERT OR DELETE ON oidc_private_logout_destinations
     FOR EACH ROW EXECUTE FUNCTION register_resource_id();
 
+-- An edit revision is not a new authorization boundary. Start at the exact
+-- prior revision so that stale reviews and verifier policies remain stale.
+ALTER TABLE oauth_api_resources ADD COLUMN access_revision bigint NOT NULL DEFAULT 1;
+UPDATE oauth_api_resources SET access_revision=revision;
+ALTER TABLE oauth_api_resources ADD CHECK (access_revision BETWEEN 1 AND revision);
+
 ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
 UPDATE memberid_schema SET version = 57;
 ALTER TABLE memberid_schema ADD CONSTRAINT memberid_schema_version_check CHECK (version = 57);

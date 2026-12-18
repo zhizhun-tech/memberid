@@ -97,7 +97,11 @@ The owner, ID and URI are permanent. To change the audience, disable the old reg
 
 Each successful mutation records an audit event. PATCH returns the resulting resource with an incremented revision. Invalid definitions return 400, an unauthorized organization returns 403, a resource absent from the authorized owner returns 404, and a stale revision or reserved registration returns 409. Inspect current state before retrying.
 
-Registration creates no approvals or grants and changes no existing login or evidence grants. The approval boundary is the specific resource ID and revision. Removing or restoring a permission, editing details or disabling and enabling a resource creates a new revision. Prior decisions cannot authorize that revision. A different audience requires entirely new approval. Offline verification alone cannot observe withdrawal before token expiry. Business roles, record ownership and access decisions remain with the API.
+Registration creates no approvals or grants and changes no existing login or evidence grants. An edit advances the revision for stale-write detection. Saving unchanged settings, changing names or descriptions, reordering permissions and adding new names preserve existing access, sessions, pending requests and verifier deadlines. A description cannot redefine the permission. Give new authority a new name and obtain all approvals and applicable consent.
+
+The console asks before removing names or disabling the API. The service rechecks the edit against the locked revision and records `changedFields`, `accessImpact` and any `removedScopes`. Removing a name prunes that permission from every approval and retires delegations using it on either side. A rename removes the old permission and adds an unapproved one. Affected combined grants and pending requests stop as a unit. Restart authorization with the remaining permissions. Restoring a name requires fresh approvals. Replace affected delegations and obtain fresh consent.
+
+Disabling the API also invalidates all its verifiers. Re-enabling requires fresh approvals, verifier issuance and delegation setup. A different audience requires entirely new approval. Offline verification alone cannot observe withdrawal before token expiry. Business roles, record ownership and access decisions remain with the API.
 
 ## API delegations
 
@@ -111,7 +115,7 @@ Use `/api/organizations/{organizationId}/api-delegations` with the acting organi
 - GET `/{id}` returns the exact mapping with `clientName`, `clientOwnerId`, `organizationId`, `source`, `target`, `approvedBy` (organization IDs), `active`, `withdrawn` and `revision`. Only the mapped permissions are shown. There is no global directory.
 - PUT `/{id}` with `expectedRevision` and `operation` equal to `approve` or `withdraw`. Read again before acting after a 409 conflict. Only the source approval response includes `actorClientId` and `secret`. The database keeps a digest.
 
-Any participating organization can permanently withdraw the route. To change the mapping or replace a credential, withdraw and propose a new policy. A change that invalidates the source approval or target revision also requires a fresh proposal and consent. The policy never adds a target to the application's direct resource selection.
+Any participating organization can permanently withdraw the route. To change the mapping or replace a credential, withdraw and propose a new policy. A change that invalidates the source permission or any mapped target permission also requires a fresh proposal and consent. The policy never adds a target to the application's direct resource selection.
 
 ## Resource verifiers
 
@@ -128,7 +132,7 @@ Use a descriptive deployment name. Names need not be unique.
 - Send 1–128 characters for the name and distinct enabled organization IDs. For broad coverage explicitly send `"allOrganizations":true` with an empty list.
 - For every existing verifier include its stable `id` and the latest resource and verifier revisions. Use `update` with the full name and scope to edit them without rotating. Use `issue` with no scope or name to replace the credential immediately, or `revoke` to retire the verifier permanently. A stale write returns 409. Reload and review before acting again.
 - Store the one-time `secret` with the returned `credentialId` for [introspection](oidc.md#resource-server-introspection). Only a digest is retained. After an uncertain response inspect the list before issuing another credential.
-- A resource revision change or owner disablement invalidates all its verifiers. Create replacements after review. A disabled consumer invalidates its individual selection even after re-enablement. Remove invalid selections before saving and review any new selection separately. Other consumers retain their own access. All-organization coverage still requires fresh grants after invalidation.
+- Resource or owner disablement invalidates all its verifiers. Create replacements after review. A disabled consumer invalidates its individual selection even after re-enablement. Remove invalid selections before saving and review any new selection separately. Other consumers retain their own access. All-organization coverage still requires fresh grants after invalidation.
 
 **Management API migration from 0.8.0.** Replace the singular `organizationId` in create requests with `organizationIds` and supply a name. Use GET to find the migrated record by its previous credential ID (formerly `verifierId`, now `credentialId`). Address later changes by `id`. Never select by organization alone. Existing Basic credentials and the introspection request are unchanged.
 
@@ -177,7 +181,7 @@ PUT the same path with the latest review and one or more complete decisions. For
 
 An empty scope array withdraws that decision. An omitted role receives no new approval. Invalid scope sets return 400, an unauthorized role returns 403 and a stale review returns 409. Fetch and review again after a conflict. Success returns `{"saved":true}`. Each changed decision records its actor, organization, role, recipient, client, previous and current permissions, preauthorization and revision. Operation history distinguishes approval, narrowing and withdrawal.
 
-Changes to a decision invalidate dependent decisions, even if the same permissions are later restored. For example, offering `publish` alongside `read` requires renewed selection by the client owner. Two enrolled organizations may approve different subsets or leave access pending. If one later withdraws, the other keeps its decision. Re-enrollment requires a fresh consumer decision. A change to the client redirect set, client disablement, API revision or owner lifecycle requires review from the start. This rule for API access does not change ordinary OIDC or SAML enrollment.
+Changes to a decision invalidate dependent decisions, even if the same permissions are later restored. For example, offering `publish` alongside `read` requires renewed selection by the client owner. Two enrolled organizations may approve different subsets or leave access pending. If one later withdraws, the other keeps its decision. Re-enrollment requires a fresh consumer decision. A change to the client redirect set, client disablement, API disablement or owner lifecycle requires review from the start. This rule for API access does not change ordinary OIDC or SAML enrollment.
 
 ## Unattended application access
 

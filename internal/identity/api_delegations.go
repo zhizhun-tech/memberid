@@ -61,14 +61,14 @@ func (d *APIDelegation) resolveForFormat(ctx context.Context, db queryer, format
 	if len(d.Source.Scopes) != 1 {
 		return ErrIneligible
 	}
-	var lifecycle int64
+	var lifecycle, access int64
 	d.Target.ID = d.TargetID
 	target := parseResource[APIResource](d.TargetID, format)
 	err = db.QueryRow(ctx, `SELECT c.owner_organization_id,c.display_name,o.id,o.lifecycle_revision,
-  r.resource_uri,r.display_name,r.scopes,r.revision,r.enabled
+  r.resource_uri,r.display_name,r.scopes,r.revision,`+resourceAccessColumn(format)+`,r.enabled
   FROM oauth_api_resources r JOIN organizations o ON o.id=r.owner_organization_id JOIN oidc_clients c ON c.client_id=$1
   WHERE r.id=$2 AND r.enabled AND o.status='enabled'`, parseResource[OIDCApplication](d.ClientID, format), target).Scan(
-		keyScanner[Organization]{dest: &d.ClientOwnerID, format: format}, &d.ClientName, keyScanner[Organization]{dest: &d.Target.OwnerOrganizationID, format: format}, &lifecycle, &d.Target.ResourceURI, &d.Target.DisplayName, &d.Target.Scopes, &d.Target.Revision, &d.Target.Enabled)
+		keyScanner[Organization]{dest: &d.ClientOwnerID, format: format}, &d.ClientName, keyScanner[Organization]{dest: &d.Target.OwnerOrganizationID, format: format}, &lifecycle, &d.Target.ResourceURI, &d.Target.DisplayName, &d.Target.Scopes, &d.Target.Revision, &access, &d.Target.Enabled)
 	if err != nil {
 		return storageError(err)
 	}
@@ -78,7 +78,7 @@ func (d *APIDelegation) resolveForFormat(ctx context.Context, db queryer, format
 	}
 	// The consumer revision already pins the source, client, both owners
 	// and enrollment. Target approval never creates direct client access.
-	key := reviewKey("delegation", source.ConsumerRevision, target.canonicalUUID(), d.Target.Revision, lifecycle)
+	key := reviewKey("delegation", source.ConsumerRevision, target.canonicalUUID(), access, lifecycle)
 	if d.ID != "" && d.reviewed != key && (format != source52 || d.reviewed != reviewHash(source.ConsumerRevision, legacyReviewID(target), d.Target.Revision, lifecycle)) {
 		return ErrIneligible
 	}

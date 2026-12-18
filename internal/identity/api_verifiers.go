@@ -44,7 +44,7 @@ const verifierFrom = ` FROM oauth_api_verifier_policies p
  JOIN oauth_api_resources r ON r.id=p.resource_id
  JOIN organizations o ON o.id=r.owner_organization_id `
 
-const currentVerifier = `NOT p.revoked AND r.enabled AND r.revision=p.resource_revision
+const currentVerifier = `NOT p.revoked AND r.enabled AND r.access_revision=p.resource_revision
  AND o.status='enabled' AND p.owner_lifecycle=o.lifecycle_revision`
 
 const currentConsumer = `c.status='enabled' AND c.lifecycle_revision=s.consumer_lifecycle`
@@ -136,11 +136,11 @@ func (service *ManagementService) SetAPIVerifier(ctx context.Context, principal 
 			return err
 		}
 		org, resource := keyOf[Organization](owner), keyOf[APIResource](id)
-		var revision, life int64
+		var revision, access, life int64
 		var enabled bool
-		err := tx.QueryRow(ctx, `SELECT r.revision,o.lifecycle_revision,r.enabled AND o.status='enabled'
+		err := tx.QueryRow(ctx, `SELECT r.revision,r.access_revision,o.lifecycle_revision,r.enabled AND o.status='enabled'
  FROM oauth_api_resources r JOIN organizations o ON o.id=r.owner_organization_id
- WHERE r.owner_organization_id=$1 AND r.id=$2 FOR UPDATE OF r`, org, resource).Scan(&revision, &life, &enabled)
+ WHERE r.owner_organization_id=$1 AND r.id=$2 FOR UPDATE OF r`, org, resource).Scan(&revision, &access, &life, &enabled)
 		if err != nil {
 			return storageError(err)
 		}
@@ -157,7 +157,7 @@ func (service *ManagementService) SetAPIVerifier(ctx context.Context, principal 
 				return err
 			}
 			_, err = tx.Exec(ctx, `INSERT INTO oauth_api_verifier_policies(id,resource_id,display_name,all_organizations,resource_revision,owner_lifecycle)
- VALUES($1,$2,$3,$4,$5,$6)`, policy, resource, in.DisplayName, in.AllOrganizations, revision, life)
+ VALUES($1,$2,$3,$4,$5,$6)`, policy, resource, in.DisplayName, in.AllOrganizations, access, life)
 		} else {
 			before, err = scanVerifier(tx.QueryRow(ctx, verifierQuery+" AND p.id=$3 FOR UPDATE OF p", org, resource, policy))
 			if err != nil {

@@ -50,7 +50,7 @@ type apiPolicy struct {
 	apiID                                                 APIResourceID
 	applicationID                                         ApplicationID
 	consumerID                                            *OrganizationID
-	clientEdit                                            int64
+	clientEdit, resourceEdit                              int64
 	resourceRevision, clientRevision                      int64
 	resourceLifecycle, clientLifecycle, consumerLifecycle int64
 	activation                                            string
@@ -63,6 +63,13 @@ type apiPolicy struct {
 func readAPIPolicy(ctx context.Context, db queryer, org, clientID, resourceID string) (apiPolicy, error) {
 	return readPolicyForFormat(ctx, db, org, clientID, resourceID, currentFormat)
 }
+func resourceAccessColumn(format idFormat) string {
+	if format == source52 {
+		return "r.revision"
+	}
+	return "r.access_revision"
+}
+
 func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourceID string, format idFormat) (apiPolicy, error) {
 	recipient := "c.recipient_revision"
 	if format == source52 {
@@ -79,7 +86,7 @@ func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourc
 		applicationID:   parseResource[OIDCApplication](clientID, format),
 		consumerID:      consumer,
 	}
-	err := db.QueryRow(ctx, `SELECT r.display_name,r.resource_uri,r.scopes,r.revision,ro.id,ro.`+format.organizationNameColumn()+`,ro.lifecycle_revision,
+	err := db.QueryRow(ctx, `SELECT r.display_name,r.resource_uri,r.scopes,r.revision,`+resourceAccessColumn(format)+`,ro.id,ro.`+format.organizationNameColumn()+`,ro.lifecycle_revision,
   c.display_name,c.revision,`+recipient+`,co.id,co.`+format.organizationNameColumn()+`,co.lifecycle_revision,
   coalesce(o.lifecycle_revision,0),coalesce(e.allowed,false) AND o.status='enabled',coalesce(e.activation_id::text,''),
   coalesce(to_jsonb(rd),'{}'),coalesce(to_jsonb(cd),'{}'),coalesce(to_jsonb(ud),'{}')
@@ -92,7 +99,7 @@ func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourc
  LEFT JOIN oauth_api_decisions ud ON ud.resource_id=r.id AND ud.client_id=c.client_id AND ud.organization_id=o.id AND ud.authority='consumer'
  WHERE r.id=$3 AND r.enabled AND c.enabled AND NOT c.system AND c.registration->>'subjectKind'='member'
  AND c.registration->'redirect_uris'->>0 IS NOT NULL AND ro.status='enabled' AND co.status='enabled'`, p.consumerID, p.applicationID, p.apiID).Scan(
-		&p.DisplayName, &p.ResourceURI, &p.Available, &p.resourceRevision, keyScanner[Organization]{dest: &p.ResourceOwnerID, format: format}, &p.ResourceOwnerName, &p.resourceLifecycle,
+		&p.DisplayName, &p.ResourceURI, &p.Available, &p.resourceEdit, &p.resourceRevision, keyScanner[Organization]{dest: &p.ResourceOwnerID, format: format}, &p.ResourceOwnerName, &p.resourceLifecycle,
 		&p.ClientName, &p.clientEdit, &p.clientRevision, keyScanner[Organization]{dest: &p.ClientOwnerID, format: format}, &p.ClientOwnerName, &p.clientLifecycle,
 		&p.consumerLifecycle, &p.enrolled, &p.activation, &p.resource, &p.client, &p.consumer)
 	if err != nil {
@@ -163,7 +170,7 @@ func (p *apiPolicy) review() (APIAccessReview, error) {
 		return APIAccessReview{}, ErrInvalid
 	}
 	view := p.APIAccessReview
-	view.Review = reviewKey("access", p.consumerKey(), p.consumer.Revision, p.enrolled, p.clientEdit)
+	view.Review = reviewKey("access", p.consumerKey(), p.consumer.Revision, p.enrolled, p.clientEdit, p.resourceEdit)
 	org := p.OrganizationID
 	offered := p.resource.current(p.resourceKey())
 	selected := p.client.current(p.clientKey())
@@ -331,7 +338,7 @@ func approvedAPI(ctx context.Context, db queryer, org, clientID, resourceID stri
 	if len(p.resource.current(p.resourceKey())) == 0 || len(names) == 0 {
 		return ApprovedAPI{}, ErrIneligible
 	}
-	out := ApprovedAPI{ClientRevision: p.client.Revision, Resource: APIResource{ID: p.ResourceID, DisplayName: p.DisplayName, OwnerOrganizationID: p.ResourceOwnerID, ResourceURI: p.ResourceURI, Revision: p.resourceRevision, Enabled: true}}
+	out := ApprovedAPI{ClientRevision: p.client.Revision, Resource: APIResource{ID: p.ResourceID, DisplayName: p.DisplayName, OwnerOrganizationID: p.ResourceOwnerID, ResourceURI: p.ResourceURI, Revision: p.resourceEdit, Enabled: true}}
 	if org != "" {
 		names = p.consumer.current(p.consumerKey())
 		if !p.enrolled || len(names) == 0 {

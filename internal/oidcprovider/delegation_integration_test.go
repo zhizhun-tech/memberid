@@ -287,10 +287,14 @@ func TestDelegationCombinedAuthority(t *testing.T) {
 		t.Fatal("personal confirmation was not required", u.Query().Get("error"))
 	}
 	pending, proof := a.apiCodeWithPolicy(a.member, scope, []string{source.ResourceURI}, id, nil)
-	_, err := identity.NewManagementService(a.store, nil, nil, 0).UpdateAPIResource(t.Context(), identity.OperatorPrincipal(), org, target.ID, identity.APIResourceChange{ExpectedRevision: 1, DisplayName: "Revised", Scopes: target.Scopes})
-	if err != nil {
-		t.Fatal(err)
-	}
+	target = a.editAPI(target, "Revised", target.Scopes...)
+	source = a.editAPI(source, "Revised source", source.Scopes[0])
+	a.status(exchange(), 200)
+	a.status(a.exchange(exampleClientID, pending, proof), 200)
+	pending, proof = a.apiCodeWithPolicy(a.member, scope, []string{source.ResourceURI}, id, nil)
+	original := target.Scopes
+	target = a.editAPI(target, "Revised", original[0])
+	a.editAPI(target, "Revised", original...)
 	a.requireAPIGrantRevoked(result["access_token"].(string))
 	if exchange().status != 401 {
 		t.Fatal("stale policy was active")
