@@ -107,7 +107,7 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 			flags.BoolVar(&disableLogout, "disable", false, "remove the back-channel logout registration")
 		}
 		if args[1] == "add" || args[1] == "set-backchannel-logout" {
-			flags.StringVar(&client.BackchannelLogoutURI, "backchannel-logout-uri", "", "public HTTPS endpoint for signed Logout Tokens")
+			flags.StringVar(&client.BackchannelLogoutURI, "backchannel-logout-uri", "", "HTTPS endpoint for signed Logout Tokens")
 			flags.BoolVar(&client.BackchannelLogoutSessionRequired, "backchannel-logout-session-required", false, "require a session identifier in Logout Tokens")
 		}
 		if args[1] == "add" {

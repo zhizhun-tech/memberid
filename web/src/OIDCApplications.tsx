@@ -1,3 +1,4 @@
+import { LogoutDestinations } from "@/LogoutDestinations"
 import { SignInCheck } from "@/SignInCheck"
 import { useState, type FormEvent } from "react"
 import { routeURL } from "@/routes"
@@ -59,6 +60,8 @@ export type OIDCApplication = {
   clientCredentials?: boolean
   redirectUris: string[]
   postLogoutRedirectUris?: string[]
+  backchannelLogoutUri?: string
+  backchannelLogoutSessionRequired?: boolean
   accountReturnUris: string[] | null
   preauthorized: boolean
   subjectKind: "member" | "factor"
@@ -188,7 +191,8 @@ export function OIDCApplications({
 
   return (
     <section aria-label="OIDC 应用列表">
-      <div className="flex justify-end pb-4">
+      <div className="flex flex-wrap justify-end gap-2 pb-4">
+        {platform && <LogoutDestinations request={request} csrf={csrf} />}
         <Button onClick={() => open({ kind: "create" })}>
           <Plus data-icon="inline-start" />
           添加 OIDC 应用
@@ -397,6 +401,12 @@ export function OIDCApplications({
                 label="退出后跳转地址"
                 values={panel.application.postLogoutRedirectUris ?? []}
               />
+              {panel.application.backchannelLogoutUri && (
+                <>
+                  <CopyField label="后通道登出地址" value={panel.application.backchannelLogoutUri} />
+                  <ReadField label="要求会话标识" value={panel.application.backchannelLogoutSessionRequired ? "是" : "否"} />
+                </>
+              )}
             </FieldGroup>
             {!panel.application.system &&
               (platform ||
@@ -573,6 +583,7 @@ function ApplicationForm({
   const [preauthorized, setPreauthorized] = useState(
     application?.preauthorized ?? false
   )
+  const [requireSession, setRequireSession] = useState(application?.backchannelLogoutSessionRequired ?? false)
   const [validationError, setValidationError] = useState("")
   const memberPolicy =
     platform && (!application || application.subjectKind === "member")
@@ -598,6 +609,11 @@ function ApplicationForm({
     }
     const postLogoutRedirectUris = uris("postLogoutRedirectUris")
     const accountReturnUris = uris("accountReturnUris")
+    const backchannelLogoutUri = field("backchannelLogoutUri")
+    if (backchannelLogoutUri && (!redirectUris.length || !isExactApplicationURL(backchannelLogoutUri, false))) {
+      setValidationError("后通道登出需要登录回调和完整的 HTTPS 登出地址。")
+      return
+    }
     if (
       (!redirectUris.length && !clientCredentials) ||
       redirectUris.some(
@@ -650,6 +666,8 @@ function ApplicationForm({
       grantMaxAgeMinutes,
       redirectUris,
       postLogoutRedirectUris,
+      backchannelLogoutUri,
+      backchannelLogoutSessionRequired: Boolean(backchannelLogoutUri && requireSession),
       accountReturnUris,
       ...(memberPolicy ? { evidenceScope, evidenceAudience } : {}),
       ...(platform ? { preauthorized } : {}),
@@ -736,6 +754,15 @@ function ApplicationForm({
                 placeholder="https://app.example.com/"
                 defaultValue={application?.postLogoutRedirectUris?.join("\n")}
               />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="oidc-backchannel">后通道登出地址（可选）</FieldLabel>
+              <Input id="oidc-backchannel" name="backchannelLogoutUri" type="url" maxLength={2048}
+                defaultValue={application?.backchannelLogoutUri} placeholder="https://app.example.com/logout" />
+            </Field>
+            <Field orientation="horizontal">
+              <Checkbox id="oidc-require-session" checked={requireSession} onCheckedChange={setRequireSession} />
+              <FieldLabel htmlFor="oidc-require-session">要求后通道登出包含会话标识（sid）</FieldLabel>
             </Field>
             <Field>
               <FieldLabel htmlFor="oidc-account-return">

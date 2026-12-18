@@ -61,6 +61,7 @@ const (
 	apiResource                              managementResource = apiResourceCollection + "/{resourceId}"
 	organizationOIDCClientsResource          managementResource = organizationResource + "/oidcApplications"
 	organizationOIDCClientResource           managementResource = organizationOIDCClientsResource + "/{clientId}"
+	logoutDestinations                       managementResource = "privateLogoutDestinations"
 	oidcClientsResource                      managementResource = "oidcApplications"
 	oidcClientResource                       managementResource = oidcClientsResource + "/{clientId}"
 )
@@ -108,6 +109,7 @@ var managementOperations = map[managementResource][]string{
 	apiResource:                              {actionGet, actionUpdate, actionStatusUpdate},
 	organizationOIDCClientsResource:          {actionList, actionCreate, actionSignInPolicyUpdate},
 	organizationOIDCClientResource:           {actionUpdate, actionStatusUpdate, "credential.rotate", "enablement.update", actionSignInPolicyUpdate},
+	logoutDestinations:                       {actionList, actionCreate, actionUpdate, actionDelete},
 	oidcClientsResource:                      {actionCreate, actionList},
 	oidcClientResource:                       {actionUpdate, actionStatusUpdate, "credential.rotate"},
 }

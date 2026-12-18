@@ -71,24 +71,57 @@ var excludedLogoutNetworks = []netip.Prefix{
 
 // Check the numeric socket destination after DNS resolution, before connect.
 // No proxy, redirects, shared connections or separate lookup followed by redial.
-func checkLogoutAddress(_, address string, _ syscall.RawConn) error {
+type logoutPolicy func(context.Context, string, netip.AddrPort) (bool, error)
+
+var errLogoutDenied = errors.New("logout destination denied")
+var errLogoutPolicy = errors.New("logout policy unavailable")
+
+func checkLogoutAddress(ctx context.Context, policy logoutPolicy, hostname, address string) error {
 	target, err := netip.ParseAddrPort(address)
 	ip := target.Addr().Unmap()
-	if err != nil || !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.Is6() && !netip.MustParsePrefix("2000::/3").Contains(ip) {
-		return errors.New("non-public logout destination")
+	if err != nil || !ip.IsGlobalUnicast() || ip.Zone() != "" || target.Port() == 0 ||
+		ip == netip.MustParseAddr("168.63.129.16") || netip.MustParsePrefix("fd00:ec2::/64").Contains(ip) {
+		return errLogoutDenied
+	}
+	if ip.IsPrivate() {
+		if policy == nil {
+			return errLogoutDenied
+		}
+		allowed, err := policy(ctx, hostname, netip.AddrPortFrom(ip, target.Port()))
+		if err != nil {
+			return errLogoutPolicy
+		}
+		if !allowed {
+			return errLogoutDenied
+		}
+		return nil
+	}
+	if ip.Is6() && !netip.MustParsePrefix("2000::/3").Contains(ip) {
+		return errLogoutDenied
 	}
 	for _, network := range excludedLogoutNetworks {
 		if network.Contains(ip) {
-			return errors.New("reserved logout destination")
+			return errLogoutDenied
 		}
 	}
 	return nil
 }
 
-func logoutClient() *http.Client {
-	dialer := &net.Dialer{Control: checkLogoutAddress}
+func logoutClient(policy logoutPolicy) *http.Client {
+	dial := func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, errLogoutDenied
+		}
+		ctx, cancel := context.WithTimeout(ctx, logoutTimeout)
+		defer cancel()
+		dialer := net.Dialer{ControlContext: func(ctx context.Context, _, socket string, _ syscall.RawConn) error {
+			return checkLogoutAddress(ctx, policy, host, socket)
+		}}
+		return dialer.DialContext(ctx, network, address)
+	}
 	return &http.Client{
-		Transport:     &http.Transport{DialContext: dialer.DialContext, DisableKeepAlives: true, MaxResponseHeaderBytes: 16 << 10},
+		Transport:     &http.Transport{DialContext: dial, DisableKeepAlives: true, MaxResponseHeaderBytes: 16 << 10},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Timeout:       logoutTimeout,
 	}
@@ -113,6 +146,12 @@ func (d logoutDelivery) send(ctx context.Context, client *http.Client, configura
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := client.Do(req)
 	if err != nil {
+		if errors.Is(err, errLogoutDenied) {
+			return "policyDenied", true, 0
+		}
+		if errors.Is(err, errLogoutPolicy) {
+			return "policyUnavailable", true, 0
+		}
 		return "transport", true, 0
 	}
 	resp.Body.Close()
@@ -163,7 +202,7 @@ func (service *Service) deliverLogout(ctx context.Context, client *http.Client, 
 }
 
 func (service *Service) RunBackchannelLogout(ctx context.Context) {
-	service.runBackchannelLogout(ctx, logoutClient())
+	service.runBackchannelLogout(ctx, logoutClient(service.store.AllowsPrivateLogout))
 }
 
 func (service *Service) runBackchannelLogout(ctx context.Context, client *http.Client) {

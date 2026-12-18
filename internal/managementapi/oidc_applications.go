@@ -16,6 +16,31 @@ type oidcApplicationResult struct {
 
 func (s *operations) registerOIDCApplicationRoutes(installation *config.Loaded) {
 	management.RegisterOIDCSignInPolicies(s.routes, "/api", s.management, s.principal, Respond)
+	const destinations = "/api/oidc-private-logout-destinations"
+	s.routes.HandleFunc("GET "+destinations, func(w http.ResponseWriter, r *http.Request) {
+		items, err := s.management.LogoutDestinations(r.Context(), s.principal(r))
+		Respond(w, map[string]any{"items": items}, err)
+	})
+	saveDestination := func(w http.ResponseWriter, r *http.Request) {
+		var in identity.LogoutDestinationChange
+		if !management.DecodeRequest(w, r, &in) {
+			return
+		}
+		v, err := s.management.SaveLogoutDestination(r.Context(), s.principal(r), r.PathValue("id"), in)
+		Respond(w, v, err)
+	}
+	s.routes.HandleFunc("POST "+destinations, saveDestination)
+	s.routes.HandleFunc("PUT "+destinations+"/{id}", saveDestination)
+	s.routes.HandleFunc("DELETE "+destinations+"/{id}", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			ExpectedRevision int64 `json:"expectedRevision"`
+		}
+		if !management.DecodeRequest(w, r, &in) {
+			return
+		}
+		err := s.management.RemoveLogoutDestination(r.Context(), s.principal(r), r.PathValue("id"), in.ExpectedRevision)
+		Respond(w, map[string]bool{"deleted": err == nil}, err)
+	})
 	const collection = "/api/oidc-applications"
 	const scopedCollection = "/api/organizations/{organizationId}/oidc-applications"
 	list := func(w http.ResponseWriter, r *http.Request) {
@@ -28,19 +53,21 @@ func (s *operations) registerOIDCApplicationRoutes(installation *config.Loaded) 
 	}
 	create := func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
-			GrantIdleMinutes       int      `json:"grantIdleMinutes"`
-			GrantMaxAgeMinutes     int      `json:"grantMaxAgeMinutes"`
-			ClientCredentials      bool     `json:"clientCredentials"`
-			DisplayName            string   `json:"displayName"`
-			Audience               string   `json:"audience"`
-			RedirectURIs           []string `json:"redirectUris"`
-			PostLogoutRedirectURIs []string `json:"postLogoutRedirectUris"`
-			AccountReturnURIs      []string `json:"accountReturnUris"`
-			EvidenceScope          string   `json:"evidenceScope"`
-			EvidenceAudience       string   `json:"evidenceAudience"`
-			Preauthorized          bool     `json:"preauthorized"`
-			Refresh                bool     `json:"refresh"`
-			SessionRefresh         bool     `json:"sessionRefresh"`
+			BackchannelLogoutURI             string   `json:"backchannelLogoutUri"`
+			BackchannelLogoutSessionRequired bool     `json:"backchannelLogoutSessionRequired"`
+			GrantIdleMinutes                 int      `json:"grantIdleMinutes"`
+			GrantMaxAgeMinutes               int      `json:"grantMaxAgeMinutes"`
+			ClientCredentials                bool     `json:"clientCredentials"`
+			DisplayName                      string   `json:"displayName"`
+			Audience                         string   `json:"audience"`
+			RedirectURIs                     []string `json:"redirectUris"`
+			PostLogoutRedirectURIs           []string `json:"postLogoutRedirectUris"`
+			AccountReturnURIs                []string `json:"accountReturnUris"`
+			EvidenceScope                    string   `json:"evidenceScope"`
+			EvidenceAudience                 string   `json:"evidenceAudience"`
+			Preauthorized                    bool     `json:"preauthorized"`
+			Refresh                          bool     `json:"refresh"`
+			SessionRefresh                   bool     `json:"sessionRefresh"`
 		}
 		if !management.DecodeRequest(w, r, &input) {
 			return
@@ -51,6 +78,7 @@ func (s *operations) registerOIDCApplicationRoutes(installation *config.Loaded) 
 				OIDCGrantLimits:   identity.OIDCGrantLimits{GrantIdleMinutes: input.GrantIdleMinutes, GrantMaxAgeMinutes: input.GrantMaxAgeMinutes},
 				ClientCredentials: input.ClientCredentials, DisplayName: input.DisplayName, Audience: input.Audience,
 				RedirectURIs: input.RedirectURIs, PostLogoutRedirectURIs: input.PostLogoutRedirectURIs,
+				BackchannelLogoutURI: input.BackchannelLogoutURI, BackchannelLogoutSessionRequired: input.BackchannelLogoutSessionRequired,
 				Refresh: input.Refresh, SessionRefresh: input.SessionRefresh,
 				AccountReturnURIs: input.AccountReturnURIs, Preauthorized: input.Preauthorized,
 				EvidenceScope: input.EvidenceScope, EvidenceAudience: input.EvidenceAudience,

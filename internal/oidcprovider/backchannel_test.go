@@ -1,9 +1,12 @@
 package oidcprovider
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"errors"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -15,14 +18,30 @@ import (
 func TestBackchannelLogoutSocketPolicy(t *testing.T) {
 	for _, address := range []string{"127.0.0.1:443", "[::1]:443", "[::ffff:10.1.1.1]:443", "169.254.1.1:80", "100.64.1.1:443",
 		"192.168.1.1:443", "172.16.0.1:443", "[fc00::1]:443", "[64:ff9b::7f00:1]:443", "0.0.0.0:443", "invalid"} {
-		if checkLogoutAddress("tcp", address, nil) == nil {
+		if checkLogoutAddress(t.Context(), nil, "rp.example.test", address) == nil {
 			t.Errorf("allowed %q", address)
 		}
 	}
 	for _, address := range []string{"8.8.8.8:443", "[2606:4700::1]:443"} {
-		if err := checkLogoutAddress("tcp", address, nil); err != nil {
+		if err := checkLogoutAddress(t.Context(), nil, "rp.example.test", address); err != nil {
 			t.Error(err)
 		}
+	}
+}
+
+func TestLogoutNonOverridableDestinations(t *testing.T) {
+	ctx := t.Context()
+	unavailable := func(context.Context, string, netip.AddrPort) (bool, error) { return true, errors.New("offline") }
+	for _, addr := range []string{"127.0.0.1:443", "[::1]:443", "169.254.169.254:443", "100.100.100.200:443", "168.63.129.16:443", "[fd00:ec2::254]:443", "[fe80::1]:443", "[::ffff:127.0.0.1]:443", "[fd00::1%test]:443"} {
+		if err := checkLogoutAddress(ctx, unavailable, "app.example.com", addr); err != errLogoutDenied {
+			t.Errorf("special address %s: %v", addr, err)
+		}
+	}
+	if err := checkLogoutAddress(ctx, unavailable, "app.example.com", "10.1.1.1:443"); err != errLogoutPolicy {
+		t.Fatal("missing policy allowed", err)
+	}
+	if err := checkLogoutAddress(ctx, unavailable, "app.example.com", "8.8.8.8:443"); err != nil {
+		t.Fatal("public delivery consulted policy", err)
 	}
 }
 
