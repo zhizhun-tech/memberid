@@ -221,7 +221,8 @@ func (service *ManagementService) CreateOIDCApplication(ctx context.Context, pri
 			ClientCredentials: application.ClientCredentials, ID: application.ClientID, SecretSHA256: secretHash, SubjectKind: "member",
 			OrganizationID: ownerID, RedirectURIs: application.RedirectURIs,
 			PostLogoutRedirectURIs: application.PostLogoutRedirectURIs,
-			Refresh:                application.Refresh, SessionRefresh: application.SessionRefresh,
+			BackchannelLogoutURI:   application.BackchannelLogoutURI, BackchannelLogoutSessionRequired: application.BackchannelLogoutSessionRequired,
+			Refresh: application.Refresh, SessionRefresh: application.SessionRefresh,
 			AccountReturnURIs: application.AccountReturnURIs, Preauthorized: application.Preauthorized,
 			EvidenceScope: application.EvidenceScope, EvidenceAudience: application.EvidenceAudience,
 		},
@@ -239,9 +240,6 @@ func (store *Store) CreateOIDCClient(ctx context.Context, principal Principal, r
 }
 
 func (store *Store) createOIDCClient(ctx context.Context, principal Principal, registration OIDCClientRegistration, policy OIDCURLPolicy, requirements ...authorization.Requirement) (OIDCApplication, error) {
-	if registration.Client.BackchannelLogoutURI != "" && principal.kind != operatorPrincipal {
-		return OIDCApplication{}, ErrForbidden
-	}
 	if registration.Client.ManagementAccess && (!registration.System || registration.Client.SubjectKind != "member" || principal.kind != operatorPrincipal) {
 		return OIDCApplication{}, ErrInvalid
 	}
@@ -301,7 +299,7 @@ func (store *Store) createOIDCClient(ctx context.Context, principal Principal, r
 	return application, nil
 }
 
-// Only an installation operator can authorize server-side outbound requests.
+// The local operator command edits only the endpoint, never the network policy.
 func (store *Store) SetBackchannelLogout(ctx context.Context, principal Principal, id string, revision int64, uri string, required bool, policy OIDCURLPolicy) (OIDCApplication, error) {
 	if principal.kind != operatorPrincipal {
 		return OIDCApplication{}, ErrForbidden
@@ -338,27 +336,29 @@ func (store *Store) SetOIDCGrantLimits(ctx context.Context, principal Principal,
 }
 
 type OIDCApplicationChange struct {
-	GrantIdleMinutes       *int      `json:"grantIdleMinutes"`
-	GrantMaxAgeMinutes     *int      `json:"grantMaxAgeMinutes"`
-	ClientCredentials      *bool     `json:"clientCredentials"`
-	ExpectedRevision       int64     `json:"expectedRevision"`
-	DisplayName            string    `json:"displayName"`
-	Audience               *string   `json:"audience"`
-	RedirectURIs           []string  `json:"redirectUris"`
-	PostLogoutRedirectURIs []string  `json:"postLogoutRedirectUris"`
-	AccountReturnURIs      *[]string `json:"accountReturnUris"`
-	EvidenceScope          *string   `json:"evidenceScope"`
-	EvidenceAudience       *string   `json:"evidenceAudience"`
-	Preauthorized          *bool     `json:"preauthorized"`
-	Refresh                bool      `json:"refresh"`
-	SessionRefresh         *bool     `json:"sessionRefresh"`
-	Enabled                *bool     `json:"enabled"`
+	BackchannelLogoutURI             *string   `json:"backchannelLogoutUri"`
+	BackchannelLogoutSessionRequired *bool     `json:"backchannelLogoutSessionRequired"`
+	GrantIdleMinutes                 *int      `json:"grantIdleMinutes"`
+	GrantMaxAgeMinutes               *int      `json:"grantMaxAgeMinutes"`
+	ClientCredentials                *bool     `json:"clientCredentials"`
+	ExpectedRevision                 int64     `json:"expectedRevision"`
+	DisplayName                      string    `json:"displayName"`
+	Audience                         *string   `json:"audience"`
+	RedirectURIs                     []string  `json:"redirectUris"`
+	PostLogoutRedirectURIs           []string  `json:"postLogoutRedirectUris"`
+	AccountReturnURIs                *[]string `json:"accountReturnUris"`
+	EvidenceScope                    *string   `json:"evidenceScope"`
+	EvidenceAudience                 *string   `json:"evidenceAudience"`
+	Preauthorized                    *bool     `json:"preauthorized"`
+	Refresh                          bool      `json:"refresh"`
+	SessionRefresh                   *bool     `json:"sessionRefresh"`
+	Enabled                          *bool     `json:"enabled"`
 }
 
 func (service *ManagementService) UpdateOIDCApplication(ctx context.Context, principal Principal, ownerID, id string, change OIDCApplicationChange, policy OIDCURLPolicy) (OIDCApplication, error) {
 	action := actionUpdate
 	if change.Enabled != nil {
-		if change.GrantIdleMinutes != nil || change.GrantMaxAgeMinutes != nil || change.ClientCredentials != nil || change.DisplayName != "" || change.Audience != nil || change.RedirectURIs != nil || change.PostLogoutRedirectURIs != nil || change.AccountReturnURIs != nil || change.Preauthorized != nil || change.EvidenceScope != nil || change.EvidenceAudience != nil || change.Refresh || change.SessionRefresh != nil {
+		if change.BackchannelLogoutURI != nil || change.BackchannelLogoutSessionRequired != nil || change.GrantIdleMinutes != nil || change.GrantMaxAgeMinutes != nil || change.ClientCredentials != nil || change.DisplayName != "" || change.Audience != nil || change.RedirectURIs != nil || change.PostLogoutRedirectURIs != nil || change.AccountReturnURIs != nil || change.Preauthorized != nil || change.EvidenceScope != nil || change.EvidenceAudience != nil || change.Refresh || change.SessionRefresh != nil {
 			return OIDCApplication{}, ErrInvalid
 		}
 		action = actionStatusUpdate
@@ -381,6 +381,12 @@ func (service *ManagementService) UpdateOIDCApplication(ctx context.Context, pri
 		}
 		client := &registration.Client
 		registeredRedirects := client.RedirectURIs
+		if change.BackchannelLogoutURI != nil {
+			client.BackchannelLogoutURI = *change.BackchannelLogoutURI
+		}
+		if change.BackchannelLogoutSessionRequired != nil {
+			client.BackchannelLogoutSessionRequired = *change.BackchannelLogoutSessionRequired
+		}
 		if change.GrantIdleMinutes != nil {
 			client.GrantIdleMinutes = *change.GrantIdleMinutes
 		}

@@ -40,6 +40,7 @@ func TestManagementOperationMatrix(t *testing.T) {
 			{apiResource, []string{targetOrganization, resourceID}, base + "/apiResources/" + resourceID, []string{"get", "update", "status.update"}, []string{"get", "update", "status.update"}, nil},
 			{organizationOIDCClientsResource, []string{targetOrganization}, base + "/oidcApplications", []string{"list", "create", "signInPolicy.update"}, []string{"list", "create", "signInPolicy.update"}, nil},
 			{organizationOIDCClientResource, []string{targetOrganization, applicationID}, base + "/oidcApplications/" + applicationID, []string{"update", "status.update", "credential.rotate", "enablement.update", "signInPolicy.update"}, []string{"update", "status.update", "credential.rotate", "enablement.update", "signInPolicy.update"}, nil},
+			{logoutDestinations, nil, "privateLogoutDestinations", []string{"list", "create", "update", "delete"}, nil, nil},
 			{oidcClientsResource, nil, "oidcApplications", []string{"create", "list"}, nil, nil},
 			{oidcClientResource, []string{applicationID}, "oidcApplications/" + applicationID, []string{"update", "status.update", "credential.rotate"}, nil, nil},
 			{factorResource, []string{factorID}, "authenticationFactors/" + factorID, []string{"get"}, nil, nil},

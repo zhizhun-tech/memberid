@@ -91,6 +91,8 @@ func authorizeAll(ctx context.Context, db queryer, principal Principal, requirem
 // including the versioned provider API. Non-mutating checks stay available.
 func requiresRecentAuthentication(r authorization.Requirement) bool {
 	switch operationResource(r) {
+	case logoutDestinations:
+		return r.Action != actionList
 	case memberLifecycleResource:
 		return r.Action == actionUpdate
 	case roleAssignmentsResource:

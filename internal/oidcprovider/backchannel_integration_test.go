@@ -5,6 +5,7 @@ package oidcprovider
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -24,7 +25,7 @@ func localLogoutRecipient(t *testing.T, handler http.HandlerFunc) *http.Client {
 	t.Helper()
 	server := httptest.NewTLSServer(handler)
 	t.Cleanup(server.Close)
-	client := logoutClient()
+	client := logoutClient(nil)
 	transport := client.Transport.(*http.Transport)
 	transport.TLSClientConfig = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
 	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -42,6 +43,140 @@ func (f *fixture) registerLogout(client string, required bool) {
 	_, err := f.store.SetBackchannelLogout(f.t.Context(), identity.OperatorPrincipal(), client, 1, uri, required, f.service.configuration.OIDCURLPolicy())
 	if err != nil {
 		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) logoutPasswordLogin(client string, m identity.Member) map[string]any {
+	t := f.t
+	t.Helper()
+	f.browser = browserClient()
+	password, err := f.store.SetMemberPassword(t.Context(), identity.OperatorPrincipal(), m.OrganizationID, m.ID, "example-user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	login, verifier := f.loginPage(client, "openid")
+	login = f.submit(login.body, "password", url.Values{"username": {"example-user"}, "password": {password}})
+	f.status(login, 200)
+	response := f.exchange(client, f.complete(login, m.ID), verifier)
+	f.status(response, 200)
+	return jsonObject(t, response)
+}
+
+func TestPrivateLogoutDelivery(t *testing.T) {
+	a := newAccessFixture(t)
+	ctx := t.Context()
+	const rules = "/api/oidc-private-logout-destinations"
+	const rule = `{"hostname":"Example.COM","networks":["10.4.0.0/24","fd12::5"],"enabled":true,"note":"Gateway"}`
+	if len(a.manage("GET", rules, "", 200)["items"].([]any)) != 0 {
+		t.Fatal("nonempty initial policy")
+	}
+	reg, err := a.store.OIDCClient(ctx, exampleClientID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.store.SetBackchannelLogout(ctx, identity.OperatorPrincipal(), exampleClientID, reg.Revision, "https://example.com/logout", true, a.service.configuration.OIDCURLPolicy()); err != nil {
+		t.Fatal(err)
+	}
+	// The administrator uses a different browser from the signing-out Member.
+	tokens := a.logoutPasswordLogin(exampleClientID, a.member)
+	sid := a.signedClaims(tokens["id_token"].(string))["sid"]
+	hint := url.Values{"id_token_hint": {tokens["id_token"].(string)}}
+	a.status(a.call(a.browser, "GET", "/oauth/logout?"+hint.Encode(), nil, nil), 302)
+	a.status(a.userinfo(tokens["access_token"].(string)), 401)
+
+	// Model the internal DNS view at the socket boundary. Forward only
+	// approved connections to the isolated TLS server for the original host.
+	now := time.Now()
+	a.service.now = func() time.Time { return now }
+	received := make(chan string, 4)
+	c := localLogoutRecipient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Host != "example.com" || r.Method != "POST" || r.URL.Path != "/logout" {
+			t.Error("wrong recipient")
+		}
+		received <- r.PostFormValue("logout_token")
+		w.WriteHeader(503)
+	})
+	openReplica := func() *identity.Store {
+		s, err := identity.Open(ctx, a.store.Database().Config().ConnString())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(s.Close)
+		return s
+	}
+	replica := openReplica()
+	transport := c.Transport.(*http.Transport)
+	dial := transport.DialContext
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkLogoutAddress(ctx, replica.AllowsPrivateLogout, host, "10.4.0.7:443"); err != nil {
+			return nil, err
+		}
+		return dial(ctx, network, address)
+	}
+	attempt := func(want bool) {
+		t.Helper()
+		batch, err := a.service.claimLogouts(ctx, 1)
+		if err != nil || len(batch) != 1 {
+			t.Fatal("missing scheduled delivery", err)
+		}
+		a.service.deliverLogout(ctx, c, batch[0])
+		select {
+		case raw := <-received:
+			event, ok := verifyLogout(raw, a.server.URL, exampleClientID, a.service.configuration.JWKS(), time.Now())
+			if !want || !ok || event.SID != sid || event.Subject != a.member.ID {
+				t.Fatal("unexpected logout notification")
+			}
+		default:
+			if want {
+				t.Fatal("notification blocked")
+			}
+		}
+		now = now.Add(20 * time.Second)
+	}
+	attempt(false)
+	entry := a.manage("POST", rules, rule, 200)
+	if entry["port"] != float64(443) || entry["hostname"] != "example.com" {
+		t.Fatal("unexpected canonical rule")
+	}
+	path := rules + "/" + entry["id"].(string)
+	a.manage("POST", rules, rule, 409)
+	attempt(true)
+	other := newFixture(t)
+	if checkLogoutAddress(ctx, other.store.AllowsPrivateLogout, "example.com", "10.4.0.7:443") != errLogoutDenied {
+		t.Fatal("rule crossed installations")
+	}
+	restarted := openReplica()
+	check := func(host, addr string, want bool) {
+		t.Helper()
+		if err := checkLogoutAddress(ctx, restarted.AllowsPrivateLogout, host, addr); (err == nil) != want {
+			t.Fatal(host, addr, err)
+		}
+	}
+	check("example.com", "[fd12::5]:443", true)
+	check("other.example.com", "10.4.0.7:443", false)
+	check("example.com", "10.4.0.7:8443", false)
+	check("example.com", "10.4.1.7:443", false)
+	check("example.com", "8.8.8.8:443", true)
+	disable := strings.Replace(rule, `"enabled":true`, `"enabled":false,"expectedRevision":1`, 1)
+	a.manage("PUT", path, disable, 200)
+	a.manage("PUT", path, disable, 409)
+	attempt(false)
+	a.manage("DELETE", path, `{"expectedRevision":1}`, 409)
+	a.manage("DELETE", path, `{"expectedRevision":2}`, 200)
+	check("example.com", "[fd12::5]:443", false)
+	if len(a.manage("GET", rules, "", 200)["items"].([]any)) != 0 {
+		t.Fatal("rule retained")
+	}
+	var events int
+	if err := a.store.Database().QueryRow(ctx, `SELECT count(*) FROM management_events WHERE organization_id=$1 AND actor<>'' AND action LIKE 'oidc.logoutDestination.%' AND changes->>'id'=$2`, a.store.SystemOrganizationID(), entry["id"]).Scan(&events); err != nil || events != 3 {
+		t.Fatal("audit trail", events, err)
+	}
+	for _, bad := range []string{"127.0.0.1", "169.254.169.254", "::1", "10.0.0.0/7", "fc00::/6", "192.168.3.1/24", "8.8.8.8", "::ffff:10.1.1.1"} {
+		a.manage("POST", rules, fmt.Sprintf(`{"hostname":"example.com","networks":[%q],"enabled":true}`, bad), 400)
 	}
 }
 
@@ -74,22 +209,8 @@ func TestBackchannelLogoutDelivery(t *testing.T) {
 		t.Fatal("RP sessions were conflated or changed on reauthorization or refresh")
 	}
 	original := f.browser
-	passwordLogin := func(client string, m identity.Member) map[string]any {
-		t.Helper()
-		f.browser = browserClient()
-		password, err := f.store.SetMemberPassword(t.Context(), identity.OperatorPrincipal(), m.OrganizationID, m.ID, "example-user")
-		if err != nil {
-			t.Fatal(err)
-		}
-		login, verifier := f.loginPage(client, "openid")
-		login = f.submit(login.body, "password", url.Values{"username": {"example-user"}, "password": {password}})
-		f.status(login, 200)
-		response := f.exchange(client, f.complete(login, m.ID), verifier)
-		f.status(response, 200)
-		return jsonObject(t, response)
-	}
-	otherDevice := passwordLogin(exampleClientID, f.member)
-	otherMember := passwordLogin(secondClientID, f.otherMember)
+	otherDevice := f.logoutPasswordLogin(exampleClientID, f.member)
+	otherMember := f.logoutPasswordLogin(secondClientID, f.otherMember)
 	if firstID["sub"] != f.member.ID || firstID["sub"] != f.signedClaims(otherDevice["id_token"].(string))["sub"] ||
 		secondID["sub"] != f.otherMember.ID || secondID["sub"] != f.signedClaims(otherMember["id_token"].(string))["sub"] {
 		t.Fatal("switching from phone to password changed a Member subject")

@@ -621,3 +621,18 @@ A successful PUT returns the current policy. An unchanged selection has no side 
 ## Member lifecycle
 
 See [Member authority and employment](member-lifecycle.md#administration) for the read, preview and conditional update operations. An administrative Member must have authenticated within five minutes. Account self-service cannot change authority. To revoke an authoritative binding, explicitly transfer authority first. A provider deletion instead leaves the affected Member blocked under local management.
+
+## Private logout destinations
+
+Platform administrators can use the console or the same management API through a [remote CLI session](administration.md). Member writes require recent authentication. Use `remote login --fresh` if prompted. Changes are audited in the system organization. Registration administrators manage the [endpoint and session requirement](oidc.md#register-a-destination) independently.
+
+```sh
+route=/api/oidc-private-logout-destinations
+memberid remote --session SESSION_FILE request GET "$route"
+echo '{"hostname":"rp.example.org","networks":["10.20.30.5","fd12:3456::/64"],"enabled":true,"note":"RP gateway"}' |
+  memberid remote --session SESSION_FILE request POST "$route"
+```
+
+GET returns `items`. POST creates a unique host and port pair and returns the stored record with its `id` and `revision`. Supply 1–64 private IP addresses or CIDRs, an exact hostname and explicit `enabled`. The port defaults to 443. The optional note allows 256 characters. GET returns individual addresses as host prefixes.
+
+Use PUT on `$route/$ID` with the full record's editable fields and `expectedRevision`. To disable a rule keep its host, port and networks and set `enabled` to false. DELETE takes only `{"expectedRevision":2}` with the current value. An invalid rule returns 400, an unauthorized role 403 and a duplicate pair or stale edit 409. Reload and review before retrying. [Delivery rules and diagnostics](oidc.md#private-logout-destinations) describe withdrawal and recovery.

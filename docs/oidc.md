@@ -424,6 +424,8 @@ Use online validation for immediate enforcement. A relying party that only verif
 
 ### Register a destination
 
+An administrator can set **后通道登出地址** and the session requirement on an editable OIDC client in the console. The existing registration POST and PATCH routes accept `backchannelLogoutUri` and `backchannelLogoutSessionRequired`. Omit both on PATCH to preserve them. Clear the URI and set the flag to false to opt out. Editing a registration grants no network exception.
+
 An installation operator can add `--backchannel-logout-uri https://rp.example.org/logout` and optionally `--backchannel-logout-session-required` to `memberid client add`. These correspond to `backchannel_logout_uri` and `backchannel_logout_session_required` (default false). For an existing editable client, use its current revision from the client registry.
 
 ```sh
@@ -435,7 +437,15 @@ memberid client set-backchannel-logout --directory ./installation \
 
 Replace both logout flags with `--disable` to opt out. The command returns the revised registration, including `backchannelLogoutUri` and `backchannelLogoutSessionRequired` when set. Protected system registrations cannot be edited. The public management CLI client and clients without a login callback cannot participate. Only register an endpoint controlled by the RP. Browser redirects and post-logout redirects do not authorize a server request.
 
-Use a public HTTPS DNS name with a trusted certificate. A port, path and non-secret form-encoded query are allowed. Keep credentials and personal information out of the URI, which appears in the registration and its audit history. IP literals, localhost names, user information, wildcards, fragments and a query parameter named `logout_token` are rejected. The sender checks each resolved socket address before connecting, blocks private and special-use ranges, and uses no proxy or redirects. Restrict outbound access at the network boundary as well. Browser loopback exceptions do not apply.
+Use an HTTPS DNS name with a trusted certificate. A port, path and non-secret form-encoded query are allowed. Keep credentials and personal information out of the URI, which appears in the registration and its audit history. IP literals, localhost names, user information, wildcards, fragments and a query parameter named `logout_token` are rejected. The sender checks each resolved socket address before connecting, blocks special-use addresses and denies private connections by default, and uses no proxy or redirects. Restrict outbound access at the network boundary as well. Browser loopback exceptions do not apply.
+
+### Private logout destinations
+
+For split-horizon DNS, keep the same HTTPS URI and certificate for the public and private gateway. Platform administrators manage **后通道登出私网规则** from OIDC applications. The installation starts with no entries, including after upgrade. No service restart or deployment setting is needed. A rule applies to every eligible client in this installation, including clients registered by other organizations. Only enable hosts whose paths can safely receive signed logout requests from those registrations. Prefer single gateway addresses.
+
+A rule must match the exact DNS hostname (case insensitive), effective HTTPS port and the actual socket address together. Use individual addresses or aligned CIDRs wholly within RFC 1918 IPv4 or IPv6 unique-local ranges. Loopback, link-local, metadata endpoints including the [EC2 IPv6 metadata address](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instancedata-data-retrieval.html), and reserved targets stay blocked. Public HTTPS connections still work independently. This policy applies only to back-channel logout.
+
+For each connection, including queued retries, the sending replica rechecks the committed policy against the resolved socket and verifies TLS for the original hostname. Disable or remove a rule to block subsequent private connections. This cannot recall a request already sent. To stop all delivery to that endpoint, also clear the client setting. Check operator warnings for `policyDenied` (check the host, port, resolved IP and enabled status), `policyUnavailable` (check database access) or `transport` (check DNS, reachability and TLS). Delivery failure does not block issuer logout. See [policy management and CLI](management-api.md#private-logout-destinations).
 
 ### Match and invalidate a session
 
