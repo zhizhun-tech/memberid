@@ -37,6 +37,13 @@ The repository is being bootstrapped. These guidelines define intended implement
 - Do not require a shared browser origin or application-specific behavior for protocol interoperability. Browser and backend clients must follow their documented security model, including appropriate credential storage, cookie protection, and CSRF defenses.
 - Treat compatibility with an unmodified GitLab OIDC client as an acceptance target. Do not claim OIDC certification or complete conformance from a successful integration alone.
 
+## Access invalidation
+
+- Preserve valid access and pending sign-ins by default across edits, credential rotation, releases and migrations. A version or revision change alone is insufficient reason to invalidate state. Keep stale-write checks independent of access decisions.
+- Identify the condition that no longer holds and invalidate only the approvals, delegations, grants, sessions, credentials or requests that depend on it. If a required check cannot be completed, deny the affected operation and preserve unrelated access.
+- Never silently expand permissions, extend lifetimes, bypass a required check or revive expired, consumed, withdrawn or revoked state. Reversing an edit must not restore lost authority.
+- When broader invalidation is unavoidable, document why, which users or integrations are affected and how they can recover. Follow the [review and regression guidance](CONTRIBUTING.md#reviewing-access-changes).
+
 ## Security and Responsible Development
 
 - Follow applicable usage policies and safety requirements. Respect safety interventions and never try to bypass them.
