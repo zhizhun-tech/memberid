@@ -1048,6 +1048,43 @@ func TestSchema51RequestReplay(t *testing.T) {
 	}
 }
 
+func TestSchema56ClientRevisions(t *testing.T) {
+	ctx, dsn := t.Context(), schema53Database(t)
+	db := recoveryConnection(t, dsn)
+	if _, err := db.Exec(ctx, upgrade54+"\n"+upgrade55+"\n"+upgrade56); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	if err := db.QueryRow(ctx, `INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id,login_organization_id)
+ VALUES(gen_random_uuid(),'Existing',true,false,8,'{"subjectKind":"member","redirect_uris":["https://client.example.test/cb"]}',system_organization_id(),system_organization_id()) RETURNING client_id`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	backup := recoveryTool(t, db, nil, "pg_dump", "--format=custom", "--no-owner", "--no-acl")
+	closeUpgradeFixture(t, db)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	store, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	app, err := store.OIDCClient(ctx, id)
+	if err != nil || app.Revision != 8 || app.LoginRevision != 8 {
+		t.Fatal("registration or pending login changed", err)
+	}
+	var revision int64
+	if err := store.pool.QueryRow(ctx, "SELECT recipient_revision FROM oidc_clients WHERE client_id=$1", id).Scan(&revision); err != nil || revision != 8 {
+		t.Fatal("approval boundary changed", err)
+	}
+	assertFreshSchema(t, store)
+	restored := recoveryConnection(t, testdb.Create(t))
+	recoveryTool(t, restored, backup, "pg_restore", "--exit-on-error", "--no-owner", "--no-acl")
+	if err := restored.QueryRow(ctx, "SELECT revision FROM oidc_clients WHERE client_id=$1 AND (SELECT version FROM memberid_schema)=56", id).Scan(&revision); err != nil || revision != 8 {
+		t.Fatal("source backup", err)
+	}
+}
+
 func TestSchema55DirectoryUpgrade(t *testing.T) {
 	ctx, dsn := t.Context(), schema53Database(t)
 	db := recoveryConnection(t, dsn)
