@@ -191,14 +191,14 @@ func TestDatabaseUpgradeRecovery(t *testing.T) {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {
 			ctx := t.Context()
 			var dsn string
-			switch version {
-			case 53, 54, 55:
-				dsn = schema53Database(t)
-			case SchemaVersion:
+			switch {
+			case version == SchemaVersion:
 				dsn = testdb.Create(t)
 				if err := Initialize(ctx, dsn); err != nil {
 					t.Fatal(err)
 				}
+			case version >= 53:
+				dsn = schema53Database(t)
 			default:
 				dsn = baselineDatabase(t)
 			}
@@ -208,7 +208,7 @@ func TestDatabaseUpgradeRecovery(t *testing.T) {
 				t.Fatal(err)
 			}
 			if err := pgx.BeginFunc(ctx, source, func(tx pgx.Tx) error {
-				if version == 54 || version == 55 {
+				if version > 53 && version < SchemaVersion {
 					return applyDatabaseMigrations(ctx, tx, 53, version, prepared)
 				}
 				if version >= 53 {

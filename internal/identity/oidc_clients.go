@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -19,6 +20,7 @@ type OIDCClientRegistration struct {
 	Published           bool
 	System              bool
 	Revision            int64
+	LoginRevision       int64
 }
 
 // OIDCApplication contains only registration information safe to show to an
@@ -91,13 +93,19 @@ func (registration OIDCClientRegistration) Application() OIDCApplication {
 
 const oidcClientInsertColumns = "display_name,enabled,system,revision,registration,owner_organization_id"
 
-const oidcClientColumns = oidcClientInsertColumns + ",published,client_id,login_organization_id"
+func oidcClientColumns() string {
+	const columns = oidcClientInsertColumns + ",published,client_id,login_organization_id,"
+	if currentFormat == source52 {
+		return columns + "revision"
+	}
+	return columns + "login_revision"
+}
 
 func scanOIDCClient(row pgx.Row) (OIDCClientRegistration, error) {
 	var registration OIDCClientRegistration
 	err := row.Scan(&registration.DisplayName, &registration.Enabled, &registration.System, &registration.Revision,
 		&registration.Client, ScanKey[Organization](&registration.OwnerOrganizationID), &registration.Published,
-		ScanKey[OIDCApplication](&registration.Client.ID), ScanOptionalKey[Organization](&registration.Client.OrganizationID))
+		ScanKey[OIDCApplication](&registration.Client.ID), ScanOptionalKey[Organization](&registration.Client.OrganizationID), &registration.LoginRevision)
 	return registration, storageError(err)
 }
 
@@ -110,7 +118,7 @@ func ReadOIDCClient(ctx context.Context, db queryer, id string) (OIDCClientRegis
 	if !key.Valid() {
 		return OIDCClientRegistration{}, ErrNotFound
 	}
-	return scanOIDCClient(db.QueryRow(ctx, "SELECT "+oidcClientColumns+" FROM oidc_clients WHERE client_id=$1", key))
+	return scanOIDCClient(db.QueryRow(ctx, "SELECT "+oidcClientColumns()+" FROM oidc_clients WHERE client_id=$1", key))
 }
 
 func LockOIDCClient(ctx context.Context, tx pgx.Tx, id string) (OIDCClientRegistration, error) {
@@ -118,7 +126,7 @@ func LockOIDCClient(ctx context.Context, tx pgx.Tx, id string) (OIDCClientRegist
 	if !key.Valid() {
 		return OIDCClientRegistration{}, ErrNotFound
 	}
-	return scanOIDCClient(tx.QueryRow(ctx, "SELECT "+oidcClientColumns+" FROM oidc_clients WHERE client_id=$1 FOR SHARE", key))
+	return scanOIDCClient(tx.QueryRow(ctx, "SELECT "+oidcClientColumns()+" FROM oidc_clients WHERE client_id=$1 FOR SHARE", key))
 }
 
 type OIDCClientCapabilities struct {
@@ -169,7 +177,7 @@ func (service *ManagementService) OIDCApplications(ctx context.Context, principa
 		return OIDCApplicationDirectory{}, err
 	}
 	directory := OIDCApplicationDirectory{Items: []OIDCApplication{}, Organizations: []Organization{}}
-	rows, err := store.pool.Query(ctx, "SELECT "+oidcClientColumns+" FROM oidc_clients WHERE ($1::uuid IS NULL OR owner_organization_id=$1) ORDER BY client_id", OptionalKey[Organization](ownerID))
+	rows, err := store.pool.Query(ctx, "SELECT "+oidcClientColumns()+" FROM oidc_clients WHERE ($1::uuid IS NULL OR owner_organization_id=$1) ORDER BY client_id", OptionalKey[Organization](ownerID))
 	if err != nil {
 		return directory, err
 	}
@@ -450,7 +458,7 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 		if err := authorizeAll(ctx, tx, principal, requirement); err != nil {
 			return err
 		}
-		registration, err := scanOIDCClient(tx.QueryRow(ctx, "SELECT "+oidcClientColumns+" FROM oidc_clients WHERE client_id=$1 FOR UPDATE", ParseKey[OIDCApplication](id)))
+		registration, err := scanOIDCClient(tx.QueryRow(ctx, "SELECT "+oidcClientColumns()+" FROM oidc_clients WHERE client_id=$1 FOR UPDATE", ParseKey[OIDCApplication](id)))
 		if err != nil {
 			return err
 		}
@@ -493,16 +501,29 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 				return err
 			}
 		}
+		// An approval covers the registered recipient set. Replacing it or
+		// disabling the client ends that authority, even after a later reversal.
+		client := registration.Client
+		recipientChanged := previous.Enabled != registration.Enabled ||
+			!slices.Equal(slices.Sorted(slices.Values(previous.RedirectURIs)), slices.Sorted(slices.Values(client.RedirectURIs)))
+		loginChanged := recipientChanged || previous.OIDCGrantLimits != client.OIDCGrantLimits ||
+			previous.Refresh != client.Refresh || previous.SessionRefresh != client.SessionRefresh ||
+			previous.Preauthorized != client.Preauthorized || previous.EvidenceScope != client.EvidenceScope ||
+			previous.EvidenceAudience != client.EvidenceAudience
 		registration.Revision++
 		if _, err := tx.Exec(ctx, `UPDATE oidc_clients SET display_name=$2,enabled=$3,revision=$4,
- registration=$5::jsonb-'client_id'-'organizationId',published=$6,login_organization_id=$7 WHERE client_id=$1`,
+ registration=$5::jsonb-'client_id'-'organizationId',published=$6,login_organization_id=$7,
+ login_revision=CASE WHEN $8 THEN $4 ELSE login_revision END,
+ recipient_revision=CASE WHEN $9 THEN $4 ELSE recipient_revision END WHERE client_id=$1`,
 			keyOf[OIDCApplication](id), registration.DisplayName, registration.Enabled, registration.Revision, registration.Client,
-			registration.Published, OptionalKey[Organization](registration.Client.OrganizationID)); err != nil {
+			registration.Published, OptionalKey[Organization](client.OrganizationID), loginChanged, recipientChanged); err != nil {
 			return storageError(err)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE oidc_grants g SET revoked_at=now() WHERE client_id=$1 AND revoked_at IS NULL
+		if recipientChanged {
+			if _, err := tx.Exec(ctx, `UPDATE oidc_grants g SET revoked_at=now() WHERE client_id=$1 AND revoked_at IS NULL
             AND EXISTS (SELECT 1 FROM oidc_grant_api_resources WHERE grant_id=g.id)`, keyOf[OIDCApplication](id)); err != nil {
-			return err
+				return err
+			}
 		}
 		var removedScopes []string
 		if previous.EvidenceScope != "" && (previous.EvidenceScope != registration.Client.EvidenceScope || previous.EvidenceAudience != registration.Client.EvidenceAudience) {

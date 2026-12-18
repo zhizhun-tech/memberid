@@ -73,7 +73,7 @@ func initialize(ctx context.Context, databaseURL string, savePassword func(strin
 		if populated {
 			return ErrDatabaseNotEmpty
 		}
-		if _, err = transaction.Exec(ctx, schema52+"\n"+fresh53+"\n"+upgrade54+"\n"+upgrade55+"\n"+upgrade56); err != nil {
+		if _, err = transaction.Exec(ctx, schema52+"\n"+fresh53+"\n"+upgrade54+"\n"+upgrade55+"\n"+upgrade56+"\n"+upgrade57); err != nil {
 			return err
 		}
 		var installedVersion int

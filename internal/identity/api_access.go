@@ -50,6 +50,7 @@ type apiPolicy struct {
 	apiID                                                 APIResourceID
 	applicationID                                         ApplicationID
 	consumerID                                            *OrganizationID
+	clientEdit                                            int64
 	resourceRevision, clientRevision                      int64
 	resourceLifecycle, clientLifecycle, consumerLifecycle int64
 	activation                                            string
@@ -63,6 +64,10 @@ func readAPIPolicy(ctx context.Context, db queryer, org, clientID, resourceID st
 	return readPolicyForFormat(ctx, db, org, clientID, resourceID, currentFormat)
 }
 func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourceID string, format idFormat) (apiPolicy, error) {
+	recipient := "c.recipient_revision"
+	if format == source52 {
+		recipient = "c.revision"
+	}
 	var consumer *OrganizationID
 	if org != "" {
 		id := parseResource[Organization](org, format)
@@ -75,7 +80,7 @@ func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourc
 		consumerID:      consumer,
 	}
 	err := db.QueryRow(ctx, `SELECT r.display_name,r.resource_uri,r.scopes,r.revision,ro.id,ro.`+format.organizationNameColumn()+`,ro.lifecycle_revision,
-  c.display_name,c.revision,co.id,co.`+format.organizationNameColumn()+`,co.lifecycle_revision,
+  c.display_name,c.revision,`+recipient+`,co.id,co.`+format.organizationNameColumn()+`,co.lifecycle_revision,
   coalesce(o.lifecycle_revision,0),coalesce(e.allowed,false) AND o.status='enabled',coalesce(e.activation_id::text,''),
   coalesce(to_jsonb(rd),'{}'),coalesce(to_jsonb(cd),'{}'),coalesce(to_jsonb(ud),'{}')
  FROM oauth_api_resources r JOIN organizations ro ON ro.id=r.owner_organization_id
@@ -88,7 +93,7 @@ func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourc
  WHERE r.id=$3 AND r.enabled AND c.enabled AND NOT c.system AND c.registration->>'subjectKind'='member'
  AND c.registration->'redirect_uris'->>0 IS NOT NULL AND ro.status='enabled' AND co.status='enabled'`, p.consumerID, p.applicationID, p.apiID).Scan(
 		&p.DisplayName, &p.ResourceURI, &p.Available, &p.resourceRevision, keyScanner[Organization]{dest: &p.ResourceOwnerID, format: format}, &p.ResourceOwnerName, &p.resourceLifecycle,
-		&p.ClientName, &p.clientRevision, keyScanner[Organization]{dest: &p.ClientOwnerID, format: format}, &p.ClientOwnerName, &p.clientLifecycle,
+		&p.ClientName, &p.clientEdit, &p.clientRevision, keyScanner[Organization]{dest: &p.ClientOwnerID, format: format}, &p.ClientOwnerName, &p.clientLifecycle,
 		&p.consumerLifecycle, &p.enrolled, &p.activation, &p.resource, &p.client, &p.consumer)
 	if err != nil {
 		return apiPolicy{}, storageError(err)
@@ -158,7 +163,7 @@ func (p *apiPolicy) review() (APIAccessReview, error) {
 		return APIAccessReview{}, ErrInvalid
 	}
 	view := p.APIAccessReview
-	view.Review = reviewKey("access", p.consumerKey(), p.consumer.Revision, p.enrolled)
+	view.Review = reviewKey("access", p.consumerKey(), p.consumer.Revision, p.enrolled, p.clientEdit)
 	org := p.OrganizationID
 	offered := p.resource.current(p.resourceKey())
 	selected := p.client.current(p.clientKey())

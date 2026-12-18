@@ -18,7 +18,7 @@ func (service *ManagementService) changeOIDCSharing(ctx context.Context, princip
 		if err := authorizeAll(ctx, tx, principal, organizationOIDCClientResource.require(action, organizationID, clientID)); err != nil {
 			return err
 		}
-		app, err := scanOIDCClient(tx.QueryRow(ctx, "SELECT "+oidcClientColumns+" FROM oidc_clients WHERE client_id=$1 FOR UPDATE", keyOf[OIDCApplication](clientID)))
+		app, err := scanOIDCClient(tx.QueryRow(ctx, "SELECT "+oidcClientColumns()+" FROM oidc_clients WHERE client_id=$1 FOR UPDATE", keyOf[OIDCApplication](clientID)))
 		if err != nil {
 			return err
 		}

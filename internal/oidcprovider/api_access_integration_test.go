@@ -248,21 +248,81 @@ func TestAPIApprovalsAcrossOrganizations(t *testing.T) {
 	deny(first, write, "invalid_scope")
 }
 
-func TestClientRevisionRevokesOnlyAPIGrants(t *testing.T) {
+func TestCompatibleClientEdits(t *testing.T) {
 	a := newAccessFixture(t)
+	ctx, op := t.Context(), identity.OperatorPrincipal()
+	service := identity.NewManagementService(a.store, nil, nil, 0)
 	org := a.member.OrganizationID
 	r := a.register(org, "https://reports.example.test")
 	a.decide(org, r.ID, `[{"authority":"resource","scopes":["read"]},{"authority":"client","scopes":["read"]},{"authority":"consumer","scopes":["read"]}]`, 200)
+	a.decide(a.otherMember.OrganizationID, r.ID, `[{"authority":"consumer","scopes":["read"]}]`, 200)
 	page, proof := a.loginPage(exampleClientID, "openid")
 	signIn := a.exchange(exampleClientID, a.complete(page, a.member.ID), proof)
 	a.status(signIn, 200)
+	issue := func(m identity.Member) map[string]any {
+		t.Helper()
+		code, verifier := a.apiCode(m, r.ScopeToken("read"), r.ResourceURI)
+		res := a.exchange(exampleClientID, code, verifier)
+		a.status(res, 200)
+		return jsonObject(t, res)
+	}
+	first, second := issue(a.member), issue(a.otherMember)
 	code, verifier := a.apiCode(a.member, r.ScopeToken("read"), r.ResourceURI)
-	api := a.exchange(exampleClientID, code, verifier)
-	a.status(api, 200)
+	page, proof = a.loginPage(exampleClientID, "openid")
+	reg, err := a.store.OIDCClient(ctx, exampleClientID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := identity.OIDCApplicationChange{ExpectedRevision: reg.Revision, DisplayName: "Reporting",
+		RedirectURIs: reg.Client.RedirectURIs, PostLogoutRedirectURIs: reg.Client.PostLogoutRedirectURIs, Refresh: reg.Client.Refresh}
+	save := func() (identity.OIDCApplication, error) {
+		return service.UpdateOIDCApplication(ctx, op, org, exampleClientID, change, identity.OIDCURLPolicy{AllowLoopbackHTTPRegistration: true, AllowLoopbackHTTPForOtherURLs: true})
+	}
+	updated, err := save()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := save(); err != identity.ErrConflict {
+		t.Fatal("stale edit", err)
+	}
+	change.ExpectedRevision = updated.Revision
+	updated, err = save()
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := config.RandomSecret()
+	if _, err := service.RotateOIDCApplicationSecret(ctx, op, org, exampleClientID, updated.Revision, config.SecretHash(replacement)); err != nil {
+		t.Fatal(err)
+	}
+	a.status(a.exchange(exampleClientID, code, verifier), 401)
+	a.secret = replacement
+	a.status(a.exchange(exampleClientID, code, verifier), 200)
+	a.status(a.exchange(exampleClientID, a.complete(page, a.member.ID), proof), 200)
+	issue(a.otherMember)
 
 	a.shareExampleApplication(false)
-	a.requireAPIGrantRevoked(jsonObject(t, api)["access_token"].(string))
+	a.requireAPIGrantRevoked(second["access_token"].(string))
+	renewed := a.refresh(exampleClientID, first["refresh_token"].(string), "")
+	a.status(renewed, 200)
 	a.status(a.userinfo(jsonObject(t, signIn)["access_token"].(string)), 200)
+	a.shareExampleApplication(true)
+	a.invalidRefresh(exampleClientID, second["refresh_token"].(string))
+	issue(a.member)
+
+	// Re-adding a removed destination cannot redeem an earlier code.
+	code, verifier = a.apiCode(a.member, r.ScopeToken("read"), r.ResourceURI)
+	for _, uri := range []string{"https://other.example.test/callback", callback} {
+		current, err := a.store.OIDCClient(ctx, exampleClientID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		change.ExpectedRevision, change.RedirectURIs = current.Revision, []string{uri}
+		if _, err := save(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.status(a.exchange(exampleClientID, code, verifier), 400)
+	a.invalidRefresh(exampleClientID, jsonObject(t, renewed)["refresh_token"].(string))
 }
 
 func TestAPIApprovalConsentAndDisable(t *testing.T) {

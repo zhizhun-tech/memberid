@@ -125,6 +125,15 @@ func TestConstrainedDelegation(t *testing.T) {
 	exchange(key, ordinary["access_token"].(string), nil, 400, "invalid_request")
 	approved := acquire(a.otherMember, id)
 	raw := approved["access_token"].(string)
+	// A logout-only edit must leave the approved source and its actor usable.
+	reg, err := a.store.OIDCClient(ctx, exampleClientID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.store.SetBackchannelLogout(ctx, identity.OperatorPrincipal(), exampleClientID, reg.Revision,
+		"https://client.example.test/logout", true, a.service.configuration.OIDCURLPolicy()); err != nil {
+		t.Fatal(err)
+	}
 	exchange(basicCredential(exampleClientID, a.secret), raw, nil, 401, "invalid_client")
 	exchange(basicCredential(actor["actorClientId"].(string), a.secret), raw, nil, 401, "invalid_client")
 	exchange(key, raw, url.Values{"resource": {source.ResourceURI}}, 400, "invalid_target")

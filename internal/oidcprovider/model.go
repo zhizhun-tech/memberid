@@ -323,7 +323,7 @@ func (s *storage) registeredClient(registration identity.OIDCClientRegistration,
 	}
 	return client{
 		localPolicy: localPolicy, registration: registration.Client, displayName: registration.DisplayName,
-		revision: registration.Revision,
+		revision: registration.LoginRevision,
 	}, nil
 }
 
