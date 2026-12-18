@@ -453,7 +453,7 @@ func (apps *FeishuApplications) admit(ctx context.Context, tx pgx.Tx, proof Feis
 			return MemberAdmission{}, ErrConflict
 		}
 		if _, err := MemberEvidence(ctx, tx, factor.ID, binding.MemberID, org.ID); err != nil {
-			return MemberAdmission{}, err
+			return MemberAdmission{}, linkEligibilityError(err)
 		}
 	}
 	if _, err := tx.Exec(ctx, "INSERT INTO feishu_memberships(binding_id,checked_at) VALUES($1,$2) ON CONFLICT DO NOTHING", binding.ID, proof.membershipVerifiedAt); err != nil {
