@@ -205,10 +205,9 @@ func (service *ManagementService) UpdateAPIResource(ctx context.Context, princip
 			return storageError(err)
 		}
 		impact := resourceImpact(previous, resource)
-		if impact.AccessImpact == "disabled" || len(impact.RemovedScopes) > 0 {
-			if err := withdrawResourceAccess(ctx, tx, resource, impact.RemovedScopes, impact.AccessImpact == "disabled"); err != nil {
-				return err
-			}
+		loss := apiAccessLoss{resource: keyOf[APIResource](id), removed: impact.RemovedScopes, disabled: previous.Enabled && !resource.Enabled}
+		if err := loss.apply(ctx, tx); err != nil {
+			return err
 		}
 		result = resource
 		return managementEvent(ctx, tx, principal, owner, "", "oauth.resource."+action, impact, map[string]any{"revision": previous.Revision, "displayName": previous.DisplayName, "scopes": previous.Scopes, "enabled": previous.Enabled})
@@ -251,31 +250,53 @@ func resourceImpact(before, after APIResource) apiResourceEvent {
 	return e
 }
 
-// The resource lock serializes with token issuance. Remove permissions from
-// all three decisions without refreshing any stale review or adding authority.
-// A delegation is approved as one mapping, including every target permission.
-func withdrawResourceAccess(ctx context.Context, tx pgx.Tx, r APIResource, removed []string, disabled bool) error {
-	id := keyOf[APIResource](r.ID)
-	tokens := make([]string, len(removed))
-	for i, name := range removed {
+// A resource edit holds the resource lock, an approval edit the client
+// lock. Issuance takes both. A nil client means the definition itself
+// changed. Only definition changes affect mappings targeting this API.
+type apiAccessLoss struct {
+	resource             APIResourceID
+	client               *ApplicationID
+	consumer             *OrganizationID
+	authority            string
+	removed              []string
+	disabled, waiverLost bool
+}
+
+func (loss apiAccessLoss) apply(ctx context.Context, tx pgx.Tx) error {
+	if len(loss.removed) == 0 && !loss.disabled && !loss.waiverLost {
+		return nil
+	}
+	tokens := make([]string, len(loss.removed))
+	r := APIResource{ID: loss.resource.String()}
+	for i, name := range loss.removed {
 		tokens[i] = r.ScopeToken(name)
 	}
-	if len(removed) > 0 {
+	if len(loss.removed) > 0 && loss.consumer == nil {
+		// Never update a reviewed digest while reducing a downstream subset.
 		if _, err := tx.Exec(ctx, `UPDATE oauth_api_decisions SET
    scopes=ARRAY(SELECT name FROM unnest(scopes) name WHERE name<>ALL($2::text[])),
+   scope_versions=scope_versions-$2::text[],
    preauthorized=preauthorized AND NOT scopes <@ $2::text[]
-   WHERE resource_id=$1 AND scopes && $2::text[]`, id, removed); err != nil {
+   WHERE resource_id=$1 AND scopes && $2::text[] AND
+   ($3::uuid IS NULL OR (client_id=$3 AND (authority='consumer' OR (authority='client' AND $4='resource'))))`, loss.resource, loss.removed, loss.client, loss.authority); err != nil {
 			return err
 		}
 	}
+	// Preserve the entire original grant limit, even after issuing a narrower
+	// token. Offline and delegated flows always require individual consent.
 	_, err := tx.Exec(ctx, `WITH retired AS (
   UPDATE oauth_api_delegations SET withdrawn=true,secret_sha256=NULL,revision=revision+1
-  WHERE NOT withdrawn AND ((source_id=$1 AND ($2 OR source_scope=ANY($3::text[])))
-    OR (target_id=$1 AND ($2 OR target_scopes && $3::text[]))) RETURNING id
+  WHERE NOT withdrawn AND ($5::uuid IS NULL OR client_id=$5) AND ($6::uuid IS NULL OR organization_id=$6)
+   AND ((source_id=$1 AND ($2 OR source_scope=ANY($3::text[])))
+    OR ($5 IS NULL AND target_id=$1 AND ($2 OR target_scopes && $3::text[]))) RETURNING id
  )
- UPDATE oidc_grants SET revoked_at=now() WHERE revoked_at IS NULL AND (
+ UPDATE oidc_grants SET revoked_at=now() WHERE revoked_at IS NULL
+ AND ($5 IS NULL OR client_id=$5) AND ($6 IS NULL OR organization_id=$6) AND (
   delegation_id IN (SELECT id FROM retired) OR
   (id IN (SELECT grant_id FROM oidc_grant_api_resources WHERE resource_id=$1)
-    AND ($2 OR data->'scopes' ?| $4::text[])))`, id, disabled, removed, tokens)
+    AND ($2 OR data->'scopes' ?| $4::text[] OR
+      ($7 AND delegation_id IS NULL AND NOT data->'scopes' ? 'offline_access'
+       AND NOT coalesce((data->'apiAccess'->$8::text->>'consentRequired')::boolean,false)))))`,
+		loss.resource, loss.disabled, loss.removed, tokens, loss.client, loss.consumer, loss.waiverLost, r.ID)
 	return err
 }

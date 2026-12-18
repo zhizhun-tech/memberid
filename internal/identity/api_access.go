@@ -39,10 +39,23 @@ type APIAccessReview struct {
 }
 
 type storedDecision struct {
-	Revision      string   `json:"revision"`
-	Reviewed      string   `json:"reviewed"`
-	Scopes        []string `json:"scopes"`
-	Preauthorized bool     `json:"preauthorized"`
+	Revision        string           `json:"revision"`
+	Reviewed        string           `json:"reviewed"`
+	Scopes          []string         `json:"scopes"`
+	Preauthorized   bool             `json:"preauthorized"`
+	BindingRevision string           `json:"binding_revision"`
+	Version         int64            `json:"decision_version"`
+	ScopeVersions   map[string]int64 `json:"scope_versions"`
+	ConsentVersion  int64            `json:"consent_version"`
+}
+
+// Rows from before schema 57 and first approvals use their exact decision
+// revision. Never carry a binding across an invalid review or withdrawal.
+func (d storedDecision) binding() string {
+	if d.BindingRevision != "" {
+		return d.BindingRevision
+	}
+	return d.Revision
 }
 
 type apiPolicy struct {
@@ -153,10 +166,10 @@ func (p *apiPolicy) resourceKey() string {
 	return reviewKey("resource", p.apiID.canonicalUUID(), p.resourceRevision, p.resourceLifecycle, p.applicationID.canonicalUUID(), p.clientRevision, p.clientLifecycle)
 }
 func (p *apiPolicy) clientKey() string {
-	return reviewKey("client", p.resourceKey(), p.resource.Revision)
+	return reviewKey("client", p.resourceKey(), p.resource.binding())
 }
 func (p *apiPolicy) consumerKey() string {
-	return reviewKey("consumer", p.clientKey(), p.client.Revision, p.consumerID.canonicalUUID(), p.consumerLifecycle, p.activation)
+	return reviewKey("consumer", p.clientKey(), p.client.binding(), p.consumerID.canonicalUUID(), p.consumerLifecycle, p.activation)
 }
 func (d storedDecision) current(key string) []string {
 	if d.Reviewed != key {
@@ -170,7 +183,7 @@ func (p *apiPolicy) review() (APIAccessReview, error) {
 		return APIAccessReview{}, ErrInvalid
 	}
 	view := p.APIAccessReview
-	view.Review = reviewKey("access", p.consumerKey(), p.consumer.Revision, p.enrolled, p.clientEdit, p.resourceEdit)
+	view.Review = reviewKey("access", p.consumerKey(), p.consumer.Revision, p.enrolled, p.clientEdit, p.resourceEdit, p.resource.Revision, p.client.Revision)
 	org := p.OrganizationID
 	offered := p.resource.current(p.resourceKey())
 	selected := p.client.current(p.clientKey())
@@ -293,23 +306,30 @@ func (p *apiPolicy) decide(ctx context.Context, tx pgx.Tx, principal Principal, 
 	if dest.Reviewed == key && slices.Equal(dest.Scopes, next.Scopes) && dest.Preauthorized == next.Preauthorized {
 		return nil
 	}
-	*dest = storedDecision{Reviewed: key, Scopes: next.Scopes, Preauthorized: next.Preauthorized}
-	err := tx.QueryRow(ctx, `INSERT INTO oauth_api_decisions(resource_id,client_id,organization_id,authority,reviewed,scopes,preauthorized)
- VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(resource_id,client_id,organization_id,authority) DO UPDATE
- SET revision=gen_random_uuid(),reviewed=excluded.reviewed,scopes=excluded.scopes,preauthorized=excluded.preauthorized RETURNING revision::text`,
-		p.apiID, p.applicationID, p.consumerID, next.Authority, key, next.Scopes, next.Preauthorized).Scan(&dest.Revision)
-	if err != nil {
+	removed := slices.DeleteFunc(slices.Clone(before.Scopes), func(name string) bool { return slices.Contains(next.Scopes, name) })
+	waiverLost := before.Preauthorized && !next.Preauthorized
+	if err := p.saveDecision(ctx, tx, dest, key, next); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND revoked_at IS NULL
- AND id IN (SELECT grant_id FROM oidc_grant_api_resources WHERE resource_id=$2)
- AND ($3 OR organization_id=$4)`, p.applicationID, p.apiID, next.Authority != "consumer", p.consumerID); err != nil {
-		return err
+	if currentFormat != source52 && (len(removed) > 0 || waiverLost) {
+		loss := apiAccessLoss{resource: p.apiID, client: &p.applicationID, removed: removed, waiverLost: waiverLost, authority: next.Authority}
+		switch next.Authority {
+		case "resource":
+			p.client.prune(removed)
+			p.consumer.prune(removed)
+		case "client":
+			p.consumer.prune(removed)
+		case "consumer":
+			loss.consumer = p.consumerID
+		}
+		if err := loss.apply(ctx, tx); err != nil {
+			return err
+		}
 	}
 	action := "oauth.access.approve"
 	if len(next.Scopes) == 0 {
 		action = "oauth.access.withdraw"
-	} else if slices.ContainsFunc(before.Scopes, func(name string) bool { return !slices.Contains(next.Scopes, name) }) {
+	} else if len(removed) > 0 || waiverLost {
 		action = "oauth.access.narrow"
 	}
 	return managementEvent(ctx, tx, principal, p.OrganizationID, "", action, map[string]any{
@@ -318,12 +338,52 @@ func (p *apiPolicy) decide(ctx context.Context, tx pgx.Tx, principal Principal, 
 	}, map[string]any{"decision": before})
 }
 
+func (d *storedDecision) prune(removed []string) {
+	d.Scopes = slices.DeleteFunc(slices.Clone(d.Scopes), func(name string) bool { return slices.Contains(removed, name) })
+	d.Preauthorized = d.Preauthorized && len(d.Scopes) > 0
+}
+
+// Every explicit edit has a fresh revision for stale forms and audit. Only
+// a newly granted name needs a new minimum version for pending requests.
+// Snapshot the current subset again after any earlier role in the same PUT.
+func (p *apiPolicy) saveDecision(ctx context.Context, tx pgx.Tx, dest *storedDecision, key string, next APIDecision) error {
+	args := []any{p.apiID, p.applicationID, p.consumerID, next.Authority, key, next.Scopes, next.Preauthorized}
+	query := `INSERT INTO oauth_api_decisions AS d(resource_id,client_id,organization_id,authority,reviewed,scopes,preauthorized)
+ VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(resource_id,client_id,organization_id,authority) DO UPDATE
+ SET revision=gen_random_uuid(),reviewed=excluded.reviewed,scopes=excluded.scopes,preauthorized=excluded.preauthorized`
+	if currentFormat != source52 {
+		continued := dest.Reviewed == key && len(dest.Scopes) > 0 && len(next.Scopes) > 0
+		versions := map[string]int64{}
+		if continued {
+			for _, name := range next.Scopes {
+				if !slices.Contains(dest.Scopes, name) {
+					versions[name] = dest.Version + 1
+				} else if v := dest.ScopeVersions[name]; v > 0 {
+					versions[name] = v
+				}
+			}
+		}
+		query += `,binding_revision=CASE WHEN $8 THEN coalesce(d.binding_revision,d.revision) END,
+ decision_version=d.decision_version+1,scope_versions=$9,
+ consent_version=CASE WHEN d.preauthorized AND NOT excluded.preauthorized THEN d.decision_version+1 ELSE d.consent_version END`
+		args = append(args, continued, versions)
+	}
+	var saved storedDecision
+	if err := tx.QueryRow(ctx, query+" RETURNING to_jsonb(d)", args...).Scan(&saved); err != nil {
+		return err
+	}
+	*dest = saved
+	return nil
+}
+
 // ApprovedAPI is the subset needed for consent and token eligibility.
 type ApprovedAPI struct {
-	Resource         APIResource
-	ClientRevision   string
-	ConsumerRevision string
-	Preauthorized    bool
+	Resource                                       APIResource
+	ClientRevision                                 string
+	ConsumerRevision                               string
+	ClientVersion, ConsumerVersion, ConsentVersion int64
+	ClientScopes, ConsumerScopes                   map[string]int64
+	Preauthorized                                  bool
 }
 
 func ReadApprovedAPI(ctx context.Context, db queryer, org, clientID, resourceID string) (ApprovedAPI, error) {
@@ -338,16 +398,17 @@ func approvedAPI(ctx context.Context, db queryer, org, clientID, resourceID stri
 	if len(p.resource.current(p.resourceKey())) == 0 || len(names) == 0 {
 		return ApprovedAPI{}, ErrIneligible
 	}
-	out := ApprovedAPI{ClientRevision: p.client.Revision, Resource: APIResource{ID: p.ResourceID, DisplayName: p.DisplayName, OwnerOrganizationID: p.ResourceOwnerID, ResourceURI: p.ResourceURI, Revision: p.resourceEdit, Enabled: true}}
+	out := ApprovedAPI{ClientRevision: p.client.binding(), ClientVersion: p.client.Version, ClientScopes: p.client.ScopeVersions, Resource: APIResource{ID: p.ResourceID, DisplayName: p.DisplayName, OwnerOrganizationID: p.ResourceOwnerID, ResourceURI: p.ResourceURI, Revision: p.resourceEdit, Enabled: true}}
 	if org != "" {
 		names = p.consumer.current(p.consumerKey())
 		if !p.enrolled || len(names) == 0 {
 			return ApprovedAPI{}, ErrIneligible
 		}
-		out.ConsumerRevision, out.Preauthorized = p.consumer.Revision, p.consumer.Preauthorized
+		out.ConsumerRevision, out.Preauthorized = p.consumer.binding(), p.consumer.Preauthorized
+		out.ConsumerVersion, out.ConsumerScopes, out.ConsentVersion = p.consumer.Version, p.consumer.ScopeVersions, p.consumer.ConsentVersion
 	}
 	for _, scope := range p.Available {
-		if slices.Contains(names, scope.Name) {
+		if slices.Contains(names, scope.Name) && slices.Contains(p.client.Scopes, scope.Name) && slices.Contains(p.resource.Scopes, scope.Name) {
 			out.Resource.Scopes = append(out.Resource.Scopes, scope)
 		}
 	}

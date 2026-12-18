@@ -12,16 +12,12 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { RequestError } from "@/request-error"
 
+import { changeDecision, type Decision } from "./api-decisions"
+
 const labels = {
   resource: "资源方允许该应用申请",
   client: "应用方选择申请",
   consumer: "使用方允许本组织成员授权",
-}
-
-type Decision = {
-  authority: keyof typeof labels
-  scopes: string[]
-  preauthorized: boolean
 }
 
 type Review = {
@@ -94,25 +90,15 @@ export function APIAccess({
       setPending(false)
     }
   }
-  function change(index: number, scopes: string[], preauthorized = false) {
-    // A changed upstream decision invalidates every dependent approval.
-    setDecisions(
-      decisions.map((d, i) =>
-        i < index
-          ? d
-          : {
-              ...d,
-              scopes: i === index ? scopes : [],
-              preauthorized: i === index && preauthorized,
-            }
-      )
-    )
+  function change(index: number, scopes: string[], preauthorized?: boolean) {
+    setDecisions(changeDecision(decisions, index, scopes, preauthorized))
   }
   const offer = decisions.find((d) => d.authority === "resource")
   const selection = decisions.find((d) => d.authority === "client")
-  const offerChanged =
-    offer &&
-    JSON.stringify(offer.scopes) !== JSON.stringify(review?.decisions[0].scopes)
+  const selected =
+    selection?.scopes ??
+    review?.selected?.filter((name) => !offer || offer.scopes.includes(name)) ??
+    []
   return (
     <>
       <span className="self-center text-sm" role="status">
@@ -173,8 +159,7 @@ export function APIAccess({
                       ? undefined
                       : d.authority === "client"
                         ? offer?.scopes
-                        : (selection?.scopes ??
-                          (offerChanged ? [] : review.selected))
+                        : selected
                   return (
                     <fieldset
                       key={d.authority}
@@ -219,7 +204,7 @@ export function APIAccess({
                   )
                 })}
                 <p className="text-sm text-muted-foreground">
-                  清空权限即撤回。变更将使相关下游批准和续期失效，离线验证的令牌可能继续有效至到期。
+                  移除权限将撤回依赖它的下游批准和委托，包含它的整笔授权将停止续期。离线验证的令牌可能继续有效至到期。
                 </p>
               </FieldGroup>
             )}
