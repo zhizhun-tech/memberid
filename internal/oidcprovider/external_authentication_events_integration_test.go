@@ -181,6 +181,55 @@ func TestExternalVerificationEvents(t *testing.T) {
 	}
 }
 
+func TestFeishuManualBlockVerificationEvent(t *testing.T) {
+	f := newConfiguredFixture(t, true)
+	first := beginFeishuEvent(t, f)
+	f.status(f.call(f.browser, "GET", first, nil, nil), 303)
+	var memberID, providerID string
+	if err := f.store.Database().QueryRow(t.Context(), `SELECT member_id, provider_id FROM member_auth_factor_bindings
+ WHERE organization_id=$1 AND factor_type='feishu'`, identity.ParseKey[identity.Organization](f.member.OrganizationID)).Scan(identity.ScanKey[identity.Member](&memberID), &providerID); err != nil {
+		t.Fatal(err)
+	}
+	setBlocked := func(blocked bool) {
+		t.Helper()
+		if _, err := f.store.SetManualBlock(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, memberID, blocked); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setBlocked(true)
+	path, _ := feishuLoginCallback(t, f, providerID)
+	before := accountLoginSnapshot(t, f)
+	recorder := enableAuthenticationEvents(t, f)
+	result := f.call(f.browser, "GET", path, nil, nil)
+	f.status(result, 403)
+	if result.header.Get("Set-Cookie") != "" || accountLoginSnapshot(t, f) != before {
+		t.Fatal("blocked sign-in set a cookie or changed Members, sessions or grants")
+	}
+	setBlocked(false)
+	path, _ = feishuLoginCallback(t, f, providerID)
+	f.status(f.call(f.browser, "GET", path, nil, nil), 303)
+
+	recorder.Close(time.Second)
+	events := authenticationEvents(t, f)
+	if len(events) != 2 {
+		t.Fatalf("got %d events for blocked and restored sign-ins", len(events))
+	}
+	event, restored := events[0], events[1]
+	if event.Type != "authentication.verify" || event.Method != "feishu" || event.Purpose != "login" ||
+		event.Outcome != "rejected" || event.ReasonCode != "ineligible" {
+		t.Fatalf("unexpected Feishu sign-in event: %s %s %s %s/%s", event.Type, event.Method, event.Purpose, event.Outcome, event.ReasonCode)
+	}
+	if event.OrganizationID != f.member.OrganizationID || event.ProviderID != providerID || event.InteractionID == "" {
+		t.Fatal("blocked sign-in lost its provider or interaction context")
+	}
+	if event.MemberID != "" || event.Actor.Kind != "" || event.FactorID != "" || event.BindingID != "" || event.SessionID != "" || event.GrantID != "" {
+		t.Fatal("blocked sign-in recorded an unestablished identity or access")
+	}
+	if restored.Outcome != "succeeded" || restored.MemberID != memberID || restored.SessionID == "" {
+		t.Fatal("reactivation did not restore sign-in for the original Member")
+	}
+}
+
 func TestDingTalkLinkVerificationEvents(t *testing.T) {
 	for _, mode := range []string{"success", "provider failure", "canceled", "rollback", "audit failed"} {
 		t.Run(mode, func(t *testing.T) {

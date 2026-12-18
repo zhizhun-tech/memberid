@@ -376,6 +376,11 @@ Reused external callbacks are rejected verification attempts, not confirmed OIDC
 code or Refresh Token reuse events. A local cancellation alone does not invent an
 upstream verification; any later invalid callback is recorded when received.
 
+When a manually blocked Member attempts to sign in with an existing Feishu or
+DingTalk binding, the eligibility check records `rejected` with reason
+`ineligible`. A database failure during that check records `failed` with reason
+`backendUnavailable`.
+
 Successful external admission captures the actual Member, binding, and factor
 from the transaction result, with the committed session for login. These contextual
 Member references are not added to shared SSO evidence or JWT claims. No writer
