@@ -31,6 +31,18 @@ func TestApplicationRequestContracts(t *testing.T) {
 			t.Fatalf("expected invalid enrollment request for %s: %v", body, err)
 		}
 	}
+	for _, field := range []string{`"name":"read","name":"write"`, `"Name":"read"`, `"name":"read","extra":false`, `"name":null`} {
+		body := `{"displayName":"Reports","resourceUri":"https://reports.example.test","scopes":[{` + field + `,"description":"Read totals"}]}`
+		got, err := c.CreateAPIResourceWithBodyWithResponse(t.Context(), org, nil, "application/json", strings.NewReader(body), bearer)
+		if err != nil || got.ApplicationProblemJSON400 == nil || got.ApplicationProblemJSON400.Code != "invalid_request" {
+			t.Fatal("expected invalid scope definition", err)
+		}
+	}
+	change := `{"expectedReview":"example","decisions":[{"authority":"consumer","scopes":["read"],"selections":[{"scope":"read","mode":"selected","mode":"all"}]}]}`
+	access, err := c.PutAPIAccessWithBodyWithResponse(t.Context(), org, client, first, nil, "application/json", strings.NewReader(change), bearer)
+	if err != nil || access.ApplicationProblemJSON400 == nil || access.ApplicationProblemJSON400.Code != "invalid_request" {
+		t.Fatal("duplicate selection mode accepted", err)
+	}
 	// A mismatched ID cannot replace a different registration at a known URL.
 	got, err := c.ReplaceSAMLServiceProviderWithResponse(t.Context(), org, client, nil, api.SAMLReplacement{ID: first, Revision: 1}, bearer)
 	if err != nil || got.ApplicationProblemJSON400 == nil || got.ApplicationProblemJSON400.Code != "invalid_request" {
