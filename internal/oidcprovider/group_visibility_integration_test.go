@@ -10,11 +10,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
 func TestUserInfoGroups(t *testing.T) {
 	f := newConfiguredFixture(t, true)
+	f.updateClient(secondClientID, func(c *config.Client) { c.ClientCredentials = true })
 	ctx, op, m := t.Context(), identity.OperatorPrincipal(), f.otherMember
 	f.shareExampleApplication(true)
 	if err := f.store.SetAdministrator(ctx, op, m.OrganizationID, m.ID, true); err != nil {
@@ -176,14 +178,54 @@ func TestUserInfoGroups(t *testing.T) {
 	var bulk []string
 	if err := f.store.Database().QueryRow(ctx, `WITH made AS (
  INSERT INTO member_groups(id,organization_id,display_name) SELECT gen_random_uuid(),$1,'Synthetic' FROM generate_series(1,501) RETURNING id
- ), joined AS (
- INSERT INTO member_group_memberships(organization_id,group_id,member_id) SELECT $1,id,$2 FROM made RETURNING group_id
- ) SELECT array_agg(group_id::text ORDER BY group_id) FROM joined`, m.OrganizationID, m.ID).Scan(&bulk); err != nil {
+ ) SELECT array_agg(id::text ORDER BY id) FROM made`, m.OrganizationID).Scan(&bulk); err != nil {
 		t.Fatal(err)
 	}
+	join := func(ids []string) {
+		t.Helper()
+		if _, err := f.store.Database().Exec(ctx, `INSERT INTO member_group_memberships(organization_id,group_id,member_id)
+ SELECT $1,unnest($2::uuid[]),$3`, m.OrganizationID, identity.ParseKeys[identity.MemberGroup](ids), m.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	join(bulk[:2])
 	save(secondClientID, bulk[:500], 200)
-	check(second, m.ID, bulk[:500]...)
+	call("PUT", base+"/application-identities/"+secondClientID+"/group-directory-read", `{"enabled":true}`, 200)
+	directory := directoryRequests(t, f)
+	routeBase := "/v1/organizations/" + m.OrganizationID + "/group-directory/"
+	token := f.applicationToken(basicCredential(secondClientID, f.secret), m.OrganizationID, 200)
+	directory(second, "POST", routeBase+"search", `{}`, 401)
+	checkBoth := func() {
+		t.Helper()
+		check(second, m.ID, bulk[:2]...)
+		var got []string
+		var after any = ""
+		for i := 0; i < 5; i++ {
+			page := directory(token, "POST", routeBase+"search", fmt.Sprintf(`{"after":%q,"limit":100}`, after), 200)
+			for _, row := range page["items"].([]any) {
+				got = append(got, row.(map[string]any)["id"].(string))
+			}
+			after = page["nextAfter"]
+		}
+		if after != nil || !slices.Equal(got, bulk[:500]) {
+			t.Fatal("expected exactly the 500 selected groups across five pages")
+		}
+	}
+	checkBoth()
 	save(secondClientID, bulk, 400)
+	checkBoth()
+	for _, count := range []int{100, 101} {
+		body, err := json.Marshal(map[string]any{"groupIds": bulk[:count]})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if count == 101 {
+			directory(token, "POST", routeBase+"lookup", string(body), 400)
+		} else if len(directory(token, "POST", routeBase+"lookup", string(body), 200)["items"].([]any)) != 100 {
+			t.Fatal("incomplete batch")
+		}
+	}
+	join(bulk[2:])
 	check(second, m.ID, bulk[:500]...)
 	current := call("GET", visible(secondClientID), "", 200)
 	if current["revision"] != float64(3) || len(current["groups"].([]any)) != 500 {
@@ -208,6 +250,9 @@ func TestUserInfoGroups(t *testing.T) {
 	}
 	failure := f.userinfo(second)
 	f.status(failure, 503)
+	if _, ok := directory(token, "POST", routeBase+"search", `{}`, 500)["items"]; ok {
+		t.Fatal("unavailable group directory returned results")
+	}
 	if strings.Contains(failure.body, "groups") || failure.header.Get("WWW-Authenticate") != "" {
 		t.Fatal("misleading failure")
 	}

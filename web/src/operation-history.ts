@@ -144,6 +144,13 @@ export function describeEvent(event: ManagementEvent) {
       if (typeof changes.clientId === "string")
         differences.push(changes.clientId)
       break
+    case "applicationIdentity.groupDirectoryRead":
+      label = changes.groupDirectoryRead
+        ? "授予应用组目录只读权限"
+        : "撤销应用组目录只读权限"
+      if (typeof changes.clientId === "string")
+        differences.push(changes.clientId)
+      break
     case "applicationIdentity.memberDirectoryRead":
       label = changes.memberDirectoryRead
         ? "授予应用成员目录只读权限"
