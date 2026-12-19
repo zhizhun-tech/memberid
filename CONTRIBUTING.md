@@ -56,6 +56,8 @@ Select focused checks for the affected behavior and preserve the required PR CI 
 
 Follow [the contract workflow](docs/api-contracts.md) for target management, SCIM and Admin Portal BFF operations. Run generation before building a generated client or tidying Go modules. The main check builds the local Swagger UI, validates all three documents and exercises generated HTTP transports. Use `npm --prefix contracts ci --ignore-scripts` for the isolated generator lockfile. Do not commit generated code or browser bundles.
 
+For Go-only work, run `go generate ./internal/contracts` on a clean checkout and after contract changes before testing all packages or building [Management SDK](docs/api-contracts.md#internal-go-management-sdk) consumers. Run `go test ./internal/managementsdk` for focused HTTPS tests. Run `MEMBERID_TEST_PATTERN='^TestManagementAdministratorContext$' sh scripts/test-integration.sh` for live grants, pagination, switching and revocation. Both the main check and the integration script generate the Go bindings.
+
 ### Reviewing access changes
 
 When a change can interrupt access, apply the [access invalidation rule](AGENTS.md#access-invalidation). Explain which condition changed, what must stop and what must keep working. Trace both explicit revocations and later checks that can reject previously valid state, including revision comparisons during sign-in, renewal and introspection.

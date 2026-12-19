@@ -3,7 +3,10 @@
 package oidcprovider
 
 import (
+	"context"
+	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,8 +16,10 @@ import (
 	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
+	api "github.com/zhizhun-tech/memberid/internal/contracts/generated/management"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zhizhun-tech/memberid/internal/managementapi"
+	"github.com/zhizhun-tech/memberid/internal/managementsdk"
 )
 
 func TestManagementAdministratorContext(t *testing.T) {
@@ -36,7 +41,7 @@ func TestManagementAdministratorContext(t *testing.T) {
 		}
 	}
 	operations := identity.NewManagementService(store, nil, nil, 0)
-	server := httptest.NewServer(managementapi.BearerHandler(operations, f.service.configuration, ManagementTokenVerifier(f.service.configuration, store)))
+	server := httptest.NewTLSServer(managementapi.BearerHandler(operations, f.service.configuration, ManagementTokenVerifier(f.service.configuration, store)))
 	defer server.Close()
 	const me = "/api/v1/me"
 	const check = me + "/identity-switch-checks"
@@ -141,6 +146,36 @@ func TestManagementAdministratorContext(t *testing.T) {
 	source := actor["sourceGrantId"].(string)
 	call("GET", me, source, "", 401)
 	b := sso(client, f.otherMember.ID)
+	// Use a real protected client and live grant checks through the SDK.
+	roots := x509.NewCertPool()
+	roots.AddCert(server.Certificate())
+	token := a
+	sdk, err := managementsdk.New(managementsdk.Config{
+		Origin: server.URL, RootCAs: roots,
+		AccessToken: func(context.Context) (string, error) { return token, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := sdk.GetCurrentAdministratorWithResponse(ctx, nil)
+	if err != nil || current.JSON200 == nil || current.JSON200.SourceGrantID != source || current.JSON200.MemberID != f.member.ID {
+		t.Fatal("management SDK read a different actor", err)
+	}
+	seen := map[string]bool{}
+	for item, err := range sdk.EligibleIdentities(ctx, 1) {
+		if err != nil || seen[item.MemberID] {
+			t.Fatal("invalid identity page", err)
+		}
+		seen[item.MemberID] = true
+	}
+	if len(seen) != 2 || !seen[f.member.ID] || !seen[f.otherMember.ID] {
+		t.Fatal("management SDK missed an eligible administrator")
+	}
+	token = b
+	switched, err := sdk.CheckIdentitySwitchWithResponse(ctx, nil, api.SwitchCheck{SourceGrantID: source, TargetMemberID: f.otherMember.ID})
+	if err != nil || switched.StatusCode() != http.StatusNoContent {
+		t.Fatal("management SDK could not check the new grant", err)
+	}
 	body := func(ref, target string) string {
 		return `{"sourceGrantId":"` + ref + `","targetMemberId":"` + target + `"}`
 	}
@@ -183,6 +218,11 @@ func TestManagementAdministratorContext(t *testing.T) {
 		t.Fatal(err)
 	}
 	call("GET", me, a, "", 403)
+	token = a
+	_, err = sdk.GetCurrentAdministratorWithResponse(ctx, nil)
+	if denied, ok := errors.AsType[*managementsdk.HTTPError](err); !ok || denied.StatusCode != http.StatusForbidden {
+		t.Fatal("expected loss of authority through SDK", err)
+	}
 	call("POST", check, b, valid, 403)
 	call("GET", me, b, "", 200)
 }

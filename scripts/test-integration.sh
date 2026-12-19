@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 export GOWORK=off
+go generate ./internal/contracts
 npm --prefix web ci
 npm --prefix web run build
 
