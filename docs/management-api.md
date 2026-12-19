@@ -69,6 +69,21 @@ Include the returned `applicationImpact` string in DELETE whenever present. Miss
 
 The same transaction records `group.create`, `group.update`, `group.member.add`, `group.member.remove` or `group.delete` with the actor, organization and group record. Membership events identify the Member. Edits retain previous metadata and deletion retains the final name, ID and count.
 
+### Group operation history
+
+Use `GET /api/events` with the existing operation history permissions. Platform administrators may select `organizationId` or read across organizations. Organization administrators default to their own organization and cannot select another. Both listeners accept these optional filters together.
+
+| Parameter | Selection |
+| --- | --- |
+| `groupId` | Exact permanent ID of a current or retired group. |
+| `memberId` | The Member recorded as the subject of the event. |
+| `action` | One of `group.create`, `group.update`, `group.delete`, `group.member.add` or `group.member.remove`. Use `group.member` for both membership actions. |
+| `before` | Exclusive event ID from the last row of the previous page. |
+
+The service applies all filters before returning up to 50 `items` in descending event ID order. Keep the same filters for subsequent pages. A foreign group or Member cannot expand the selected organization. Invalid IDs, repeated filters and unsupported action values return 400.
+
+Group events include `groupId` when the recorded group and organization can be resolved. Names in the snapshot describe the operation at that time. A rename preserves the timeline. A new group with a reused name starts a separate one. Deletion records the roster size and does not establish an individual removal for each Member. Missing identifiers are never reconstructed from a name. The existing history retention and access rules still apply.
+
 ### Preview membership removals
 
 Send the current group revision and the IDs of 1 to 50 distinct Members to remove. A duplicate counts once. The request requires the same organization access as reading the roster and removing those Members. The console sends its CSRF token. A preview uses one read-only snapshot and writes no membership, sign-in, grant or audit state.

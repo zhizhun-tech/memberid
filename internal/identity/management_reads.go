@@ -152,28 +152,41 @@ func (service *ManagementService) MemberDirectory(ctx context.Context, principal
 	return store.AllOrganizationMembers(ctx, after, limit, filter)
 }
 
-func (service *ManagementService) History(ctx context.Context, principal Principal, organizationID, memberID string, before int64) ([]ManagementEvent, error) {
+type HistoryFilter struct {
+	OrganizationID string
+	MemberID       string
+	GroupID        string
+	Action         string
+	Before         int64
+}
+
+func (service *ManagementService) History(ctx context.Context, principal Principal, filter HistoryFilter) ([]ManagementEvent, error) {
 	store := service.store
 	actor, err := store.managementReadActor(ctx, principal)
 	if err != nil {
 		return nil, err
 	}
-	if before < 0 || memberID != "" && !ValidID(memberID, MemberKind) {
+	if filter.Before < 0 || filter.MemberID != "" && !ValidID(filter.MemberID, MemberKind) || filter.GroupID != "" && !ParseKey[MemberGroup](filter.GroupID).Valid() {
+		return nil, ErrInvalid
+	}
+	switch filter.Action {
+	case "", "group.create", "group.update", "group.delete", "group.member", "group.member.add", "group.member.remove":
+	default:
 		return nil, ErrInvalid
 	}
 	permissions := managementPermissions(actor)
-	if organizationID == "" {
+	if filter.OrganizationID == "" {
 		err := checkManagementPermissions(permissions, managementEventsResource.require(actionList))
 		if err == nil {
-			return store.ManagementEvents(ctx, "", memberID, before)
+			return store.managementEvents(ctx, filter)
 		}
 		if !errors.Is(err, ErrForbidden) {
 			return nil, err
 		}
-		organizationID = actor.OrganizationID
+		filter.OrganizationID = actor.OrganizationID
 	}
-	if err := checkManagementPermissions(permissions, organizationEventsResource.require(actionList, organizationID)); err != nil {
+	if err := checkManagementPermissions(permissions, organizationEventsResource.require(actionList, filter.OrganizationID)); err != nil {
 		return nil, err
 	}
-	return store.ManagementEvents(ctx, organizationID, memberID, before)
+	return store.managementEvents(ctx, filter)
 }

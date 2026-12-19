@@ -363,6 +363,14 @@ function EventDetails({
               </dd>
             </>
           )}
+          {event.groupId && (
+            <>
+              <dt>成员组 ID</dt>
+              <dd>
+                <RecordIdentifier value={event.groupId} label="成员组 ID" />
+              </dd>
+            </>
+          )}
           {presentation.providerId && (
             <>
               <dt>身份源 ID</dt>
@@ -555,6 +563,15 @@ function Console({ session }: { session: Session }) {
   const activeView = view ?? "organization"
   const member = route?.member ?? ""
   const historyTarget = events ? (params.get("memberId") ?? "") : ""
+  const historyGroup = events ? (params.get("groupId") ?? "") : ""
+  const historyAction = events ? (params.get("action") ?? "") : ""
+  const historyRoute: Route = {
+    view: "events",
+    org,
+    target: historyTarget,
+    group: historyGroup,
+    action: historyAction,
+  }
   const after = params.get("after") ?? ""
   const before = params.get("before") ?? ""
   const memberFilters = {
@@ -699,6 +716,8 @@ function Console({ session }: { session: Session }) {
             organizationId: org,
             before,
             memberId: historyTarget,
+            groupId: historyGroup,
+            action: historyAction,
           })
           const [history, organization, memberDetail] = await Promise.all([
             request<{ items: ManagementEvent[] }>(
@@ -1184,6 +1203,18 @@ function Console({ session }: { session: Session }) {
               : undefined
         }
       >
+        {events && !unavailableScope && (
+          <HistoryFilters
+            key={location}
+            initial={historyRoute}
+            onSubmit={(filters) =>
+              navigate(
+                { ...filters, org, view: "events" },
+                { state: memberNavigationState }
+              )
+            }
+          />
+        )}
         {membersView && !member && !unavailableScope && (
           <MemberSearch
             key={`${org}:${JSON.stringify(memberFilters)}`}
@@ -2013,10 +2044,7 @@ function Console({ session }: { session: Session }) {
                       size="sm"
                       disabled={!before}
                       onClick={() =>
-                        navigate(
-                          { org, view: "events", target: historyTarget },
-                          { state: memberNavigationState }
-                        )
+                        navigate(historyRoute, { state: memberNavigationState })
                       }
                     >
                       {data.events.length > 0 ? "最新记录" : "返回最新记录"}
@@ -2029,9 +2057,7 @@ function Console({ session }: { session: Session }) {
                         onClick={() =>
                           navigate(
                             {
-                              org,
-                              view: "events",
-                              target: historyTarget,
+                              ...historyRoute,
                               before: String(data.events!.at(-1)!.id),
                             },
                             { state: memberNavigationState }
@@ -2306,6 +2332,90 @@ const memberRoleOptions = [
   { value: "yes", label: "有管理角色" },
   { value: "no", label: "无管理角色" },
 ]
+
+const historyActions = [
+  { value: "all", label: "全部操作" },
+  { value: "group.member", label: "加入和移出" },
+  { value: "group.member.add", label: "加入成员组" },
+  { value: "group.member.remove", label: "移出成员组" },
+  { value: "group.create", label: "创建成员组" },
+  { value: "group.update", label: "编辑成员组" },
+  { value: "group.delete", label: "删除成员组" },
+]
+
+function HistoryFilters({
+  initial,
+  onSubmit,
+}: {
+  initial: Route
+  onSubmit: (filters: Route) => void
+}) {
+  const [action, setAction] = useState(initial.action || "all")
+  const [group, setGroup] = useState(initial.group ?? "")
+  const [target, setTarget] = useState(initial.target ?? "")
+  const pattern =
+    "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+  return (
+    <form
+      className="flex flex-wrap items-center gap-2 py-4"
+      aria-label="筛选操作记录"
+      onSubmit={(event) => {
+        event.preventDefault()
+        onSubmit({ group, target, action: action === "all" ? "" : action })
+      }}
+    >
+      <Input
+        className="min-w-52 flex-1"
+        aria-label="成员组 ID"
+        placeholder="成员组 ID"
+        pattern={pattern}
+        title="请输入完整的成员组 ID"
+        value={group}
+        onChange={(e) => setGroup(e.target.value.trim())}
+      />
+      <Input
+        className="min-w-52 flex-1"
+        aria-label="成员 ID"
+        placeholder="成员 ID"
+        pattern={pattern}
+        title="请输入完整的成员 ID"
+        value={target}
+        onChange={(e) => setTarget(e.target.value.trim())}
+      />
+      <Select
+        items={historyActions}
+        value={action}
+        onValueChange={(v) => setAction(v ?? "all")}
+      >
+        <SelectTrigger aria-label="操作类型" className="min-w-32">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectGroup>
+            {historyActions.map(({ value, label }) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+      <Button type="submit">筛选</Button>
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() => {
+          setAction("all")
+          setTarget("")
+          setGroup("")
+          onSubmit({})
+        }}
+      >
+        清空
+      </Button>
+    </form>
+  )
+}
 
 function MemberSearch({
   filters,

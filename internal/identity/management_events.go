@@ -87,6 +87,7 @@ type ManagementEvent struct {
 	Actor          string                  `json:"actor"`
 	OrganizationID string                  `json:"organizationId"`
 	MemberID       string                  `json:"memberId"`
+	GroupID        string                  `json:"groupId,omitempty"`
 	Action         string                  `json:"action"`
 	Changes        json.RawMessage         `json:"changes"`
 	Snapshot       ManagementEventSnapshot `json:"snapshot"`
@@ -95,8 +96,14 @@ type ManagementEvent struct {
 }
 
 func (store *Store) ManagementEvents(ctx context.Context, organizationID, memberID string, before int64) ([]ManagementEvent, error) {
+	return store.managementEvents(ctx, HistoryFilter{OrganizationID: organizationID, MemberID: memberID, Before: before})
+}
+
+func (store *Store) managementEvents(ctx context.Context, filter HistoryFilter) ([]ManagementEvent, error) {
+	// Groups postdate the ID cutover. Resolve only recorded group events with
+	// matching ownership and a permanent reservation, including retired IDs.
 	rows, err := store.pool.Query(ctx, `SELECT e.id,e.actor,e.organization_id,COALESCE(e.member_id,''),e.action,e.changes,e.snapshot,e.previous,e.created_at,
-    o.id,m.id,coalesce(c.client_id,sp.id),p.id
+    o.id,m.id,coalesce(c.client_id,sp.id),p.id,gr.id
  FROM management_events e
  LEFT JOIN organizations o ON o.id=e.organization_uuid
  LEFT JOIN members m ON m.organization_id=o.id AND m.id=e.member_uuid
@@ -107,9 +114,16 @@ func (store *Store) ManagementEvents(ctx context.Context, organizationID, member
         SELECT FROM saml_application_enablements a WHERE a.service_provider_id=sp.id AND a.organization_id=o.id)))
  LEFT JOIN authentication_providers p ON e.action='provider.configure' AND p.organization_id=o.id
     AND p.id=e.target_uuid AND p.deleted_at IS NULL
+ LEFT JOIN resource_ids gr ON e.action IN ('group.create','group.update','group.delete','group.member.add','group.member.remove')
+    AND gr.kind='memberGroup' AND gr.id=event_reference_uuid(e.changes->>'id','')
+    AND e.changes->>'organizationId'=o.id::text
+    AND (gr.retired OR EXISTS (SELECT FROM member_groups g WHERE g.id=gr.id AND g.organization_id=o.id))
  WHERE ($1::uuid IS NULL OR (e.organization_uuid=$1 AND o.id IS NOT NULL))
-    AND ($2::uuid IS NULL OR e.member_uuid=$2) AND ($3::bigint=0 OR e.id<$3) ORDER BY e.id DESC LIMIT 50`,
-		OptionalKey[Organization](organizationID), OptionalKey[Member](memberID), before)
+    AND ($2::uuid IS NULL OR e.member_uuid=$2) AND ($3::bigint=0 OR e.id<$3)
+    AND ($4::uuid IS NULL OR gr.id=$4)
+    AND ($5::text='' OR e.action=$5 OR ($5='group.member' AND e.action IN ('group.member.add','group.member.remove')))
+ ORDER BY e.id DESC LIMIT 50`,
+		OptionalKey[Organization](filter.OrganizationID), OptionalKey[Member](filter.MemberID), filter.Before, OptionalKey[MemberGroup](filter.GroupID), filter.Action)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +133,7 @@ func (store *Store) ManagementEvents(ctx context.Context, organizationID, member
 		var v ManagementEvent
 		if err := rows.Scan(&v.ID, &v.Actor, &v.OrganizationID, &v.MemberID, &v.Action, &v.Changes, &v.Snapshot, &v.Previous, &v.CreatedAt,
 			ScanOptionalKey[Organization](&v.Links.OrganizationID), ScanOptionalKey[Member](&v.Links.MemberID),
-			ScanOptionalKey[OIDCApplication](&v.Links.ApplicationID), ScanOptionalKey[Provider](&v.Links.ProviderID)); err != nil {
+			ScanOptionalKey[OIDCApplication](&v.Links.ApplicationID), ScanOptionalKey[Provider](&v.Links.ProviderID), ScanOptionalKey[MemberGroup](&v.GroupID)); err != nil {
 			return nil, err
 		}
 		items = append(items, v)

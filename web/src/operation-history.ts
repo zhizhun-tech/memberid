@@ -23,6 +23,7 @@ export type ManagementEvent = {
   actor: string
   organizationId: string
   memberId: string
+  groupId?: string
   action: string
   links: {
     organizationId?: string
@@ -41,10 +42,13 @@ export type ManagementEvent = {
 }
 
 // Recorded identifiers belong to the evidence, including after a cutover.
-function historyTarget({ action, memberId, links }: ManagementEvent) {
+function historyTarget({ action, memberId, groupId, links }: ManagementEvent) {
   const { organizationId: org, applicationId, providerId } = links
   if (!org) return
-  if (action.startsWith("group.")) return routeURL({ view: "groups", org })
+  if (action.startsWith("group."))
+    return groupId
+      ? routeURL({ view: "events", org, group: groupId })
+      : routeURL({ view: "groups", org })
   if (
     action.startsWith("oauth.resource.") ||
     action.startsWith("oauth.access.")
@@ -117,6 +121,9 @@ export function describeEvent(event: ManagementEvent) {
         "group.member.remove": "移出组内成员",
         "group.delete": "删除成员组",
       }[action]
+      if (changes.transfer && action.startsWith("group.member."))
+        label =
+          action === "group.member.add" ? "调动加入成员组" : "调动移出成员组"
       if (typeof changes.id === "string")
         differences.push(`成员组 ID ${changes.id}`)
       if (event.memberId) differences.push(`成员 ID ${event.memberId}`)

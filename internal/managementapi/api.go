@@ -263,7 +263,17 @@ func (s *operations) generateMemberPassword(w http.ResponseWriter, r *http.Reque
 }
 func (s *operations) events(w http.ResponseWriter, r *http.Request) {
 	principal := s.principal(r)
-	q := r.URL.Query()
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		Problem(w, 400, "invalid_request")
+		return
+	}
+	for _, name := range []string{"organizationId", "memberId", "groupId", "action", "before"} {
+		if len(q[name]) > 1 {
+			Problem(w, 400, "invalid_request")
+			return
+		}
+	}
 	org := q.Get("organizationId")
 	before := int64(0)
 	if q.Get("before") != "" {
@@ -274,7 +284,7 @@ func (s *operations) events(w http.ResponseWriter, r *http.Request) {
 		}
 		before = v
 	}
-	items, err := s.management.History(r.Context(), principal, org, q.Get("memberId"), before)
+	items, err := s.management.History(r.Context(), principal, identity.HistoryFilter{OrganizationID: org, MemberID: q.Get("memberId"), GroupID: q.Get("groupId"), Action: q.Get("action"), Before: before})
 	Respond(w, map[string]any{"items": items}, err)
 }
 
