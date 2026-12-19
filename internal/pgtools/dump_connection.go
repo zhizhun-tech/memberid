@@ -90,7 +90,7 @@ func DumpEnvironment(databaseURL string) ([]string, func(), error) {
 	for _, pair := range os.Environ() {
 		key, _, _ := strings.Cut(pair, "=")
 		key = strings.ToUpper(key)
-		if !strings.HasPrefix(key, "PG") && key != "MEMBERID_DATABASE_URL" {
+		if !strings.HasPrefix(key, "PG") && key != "MEMBERID_DATABASE_URL" && key != "MEMBERID_BFF_DATABASE_URL" {
 			environment = append(environment, pair)
 		}
 	}

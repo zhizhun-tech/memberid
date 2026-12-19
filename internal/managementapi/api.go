@@ -25,15 +25,10 @@ type operations struct {
 // Register attaches operation handlers to a listener with its own authentication.
 func Register(routes management.RouteMux, service *identity.ManagementService, installation *config.Loaded, principal func(*http.Request) identity.Principal) {
 	s := &operations{routes: routes, management: service, principal: principal}
-	s.routes.HandleFunc("GET /api/organizations/{organizationId}/application-identities/{clientId}", func(w http.ResponseWriter, r *http.Request) {
-		result, err := service.ApplicationIdentity(r.Context(), principal(r), r.PathValue("organizationId"), r.PathValue("clientId"))
-		Respond(w, result, err)
-	})
-	s.registerApplicationGrant("administrator", service.SetApplicationAdministrator)
-	s.registerApplicationGrant("directory-provisioning", service.SetDirectoryProvisioning)
-	s.registerApplicationGrant("member-directory-read", service.SetMemberDirectoryRead)
-	s.registerApplicationGrant("group-directory-read", service.SetGroupDirectoryRead)
-	s.registerApplicationGrant("enrollment-read", service.SetEnrollmentRead)
+	s.applicationIdentities("/api")
+	s.registerApplicationGrant("/api", "member-directory-read", service.SetMemberDirectoryRead)
+	s.registerApplicationGrant("/api", "group-directory-read", service.SetGroupDirectoryRead)
+	s.registerApplicationGrant("/api", "enrollment-read", service.SetEnrollmentRead)
 	s.registerDirectoryProvisioning()
 	s.registerGroups("/api")
 	s.routes.HandleFunc("POST /api/organization-enrollments", func(w http.ResponseWriter, r *http.Request) {
@@ -90,11 +85,21 @@ func Register(routes management.RouteMux, service *identity.ManagementService, i
 	s.registerSAMLRoutes()
 	s.registerSAMLIdentityProviderRoute("/api", installation.Issuer)
 	s.registerOIDCApplicationRoutes(installation)
-	s.registerAPIResourceRoutes(installation.Issuer)
+	s.registerAPIResourceRoutes("/api", installation.Issuer)
 }
 
-func (s *operations) registerApplicationGrant(name string, set func(context.Context, identity.Principal, string, string, bool) (identity.ApplicationIdentity, error)) {
-	s.routes.HandleFunc("PUT /api/organizations/{organizationId}/application-identities/{clientId}/"+name, func(w http.ResponseWriter, r *http.Request) {
+func (s *operations) applicationIdentities(prefix string) {
+	s.routes.HandleFunc("GET "+prefix+"/organizations/{organizationId}/application-identities/{clientId}", func(w http.ResponseWriter, r *http.Request) {
+		result, err := s.management.ApplicationIdentity(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("clientId"))
+		Respond(w, result, err)
+	})
+	s.registerApplicationGrant(prefix, "administrator", s.management.SetApplicationAdministrator)
+	s.registerApplicationGrant(prefix, "directory-provisioning", s.management.SetDirectoryProvisioning)
+	s.registerDirectoryAccess(prefix)
+}
+
+func (s *operations) registerApplicationGrant(prefix, name string, set func(context.Context, identity.Principal, string, string, bool) (identity.ApplicationIdentity, error)) {
+	s.routes.HandleFunc("PUT "+prefix+"/organizations/{organizationId}/application-identities/{clientId}/"+name, func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			Enabled *bool `json:"enabled"`
 		}

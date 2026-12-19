@@ -382,6 +382,13 @@ including enrollment changes and Member-only NameID allocation.
 
 ### API permissions and application identities
 
+The #611 operations below are live at
+[`/api/v1`](management-api.md#api-authorization-and-application-identities-under-apiv1).
+The [authorization tests](../internal/oidcprovider/api_management_integration_test.go)
+check the distinct resource owner, client owner and consumer reviews, verifier
+rotation, delegation and connection grants. The three #616 rows still use
+their old routes until the separate directory review contract lands.
+
 | Source | Request | Spec | Target | Operation ID | Owner |
 | --- | --- | --- | --- | --- | --- |
 | api | `GET /O/api-resources` | - | `management` | `listAPIResources` | #611 |

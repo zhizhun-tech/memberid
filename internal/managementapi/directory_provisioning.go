@@ -52,8 +52,8 @@ func respondDirectory(w http.ResponseWriter, value any, err error) {
 	})
 }
 
-func (s *operations) registerDirectoryProvisioning() {
-	const root = "/api/organizations/{organizationId}/"
+func (s *operations) registerDirectoryAccess(prefix string) {
+	root := prefix + "/organizations/{organizationId}/"
 	for _, method := range []string{"GET", "PUT"} {
 		s.routes.HandleFunc(method+" "+root+"application-identities/{clientId}/directory-access/{providerId}", func(w http.ResponseWriter, r *http.Request) {
 			var in struct {
@@ -70,6 +70,10 @@ func (s *operations) registerDirectoryProvisioning() {
 			Respond(w, v, err)
 		})
 	}
+}
+
+func (s *operations) registerDirectoryProvisioning() {
+	const root = "/api/organizations/{organizationId}/"
 	for _, kind := range []string{"", "dingtalk", "feishu"} {
 		path := "directory/"
 		if kind != "" {

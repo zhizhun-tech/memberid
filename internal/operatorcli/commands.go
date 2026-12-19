@@ -25,6 +25,7 @@ func command(version string) *cobra.Command {
 	root.SilenceErrors, root.SilenceUsage = true, true
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.Version = version
+	root.AddCommand(bffCommand(version))
 	root.AddCommand(&cobra.Command{
 		Use: "version", Short: "Print the MemberID version", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -50,6 +51,7 @@ func command(version string) *cobra.Command {
 	operations(clients, configure, "add show rotate-secret set-audience set-backchannel-logout set-grant-limits")
 	clients.AddCommand(registerClient(), inspectConsole())
 	operations(database, manage, "init check application-id-plan upgrade-plan upgrade backup-check")
+	database.AddCommand(directoryPreflight())
 	plan := operation("id-migration-plan", manage)
 	database.AddCommand(plan)
 	operations(plan, manage, "create verify reconcile export verify-export stage-config verify-config")

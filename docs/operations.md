@@ -14,6 +14,10 @@ protected environment. Keep the schema owner separate from [runtime logins](serv
 Never put passwords on a command line or in the repository. No HTTP service,
 OIDC sign-in or portal assets are required for bootstrap or recovery.
 
+Use [`memberid-operator bff`](portal-storage.md) for the optional Admin Portal
+database. These commands use only `MEMBERID_BFF_DATABASE_URL` and the BFF's own
+protected directory. Keep both separate from the core installation.
+
 The [local command inventory](management-operation-map.md#services-and-installation-commands)
 also remains available through the existing `memberid` binary during migration.
 Use the [remote CLI](administration.md#remote-management-cli) for normal
@@ -52,6 +56,11 @@ It checks connectivity and the declared schema version, not every table,
 application write permission, provider readiness or a completed login. Preserve
 an incompatible database and choose a separately prepared installation; retrying
 `database init` is not a repair or upgrade operation.
+
+Before moving directory readers to SCIM, run the [read-only directory
+preflight](database-upgrades.md#directory-preflight) against the source
+database and its matching installation directory. The report identifies
+residual grants and exact audience conflicts without changing access.
 
 ## Provision identities
 

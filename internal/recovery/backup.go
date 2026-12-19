@@ -25,11 +25,22 @@ import (
 
 type Manifest struct {
 	Version       int               `json:"version"`
+	Component     string            `json:"component,omitempty"`
+	Release       string            `json:"release,omitempty"`
 	ID            string            `json:"id"`
 	SchemaVersion int               `json:"schemaVersion"`
 	CreatedAt     time.Time         `json:"createdAt"`
 	Files         map[string]string `json:"files"`
 }
+
+type backupProfile struct {
+	component, release string
+	supports           func(int) bool
+	validate           func(string, int) error
+	dumpOptions        []string
+}
+
+var core = backupProfile{supports: supportsSchema, validate: validateRecoveryInstallation}
 
 type diagnosticCount int64
 
@@ -130,7 +141,11 @@ func copyInstallation(source, destination string) error {
 // Create is called only while UpgradeDatabase holds table locks excluding
 // writes. pg_dump uses a separate read connection, then exits before migration.
 func Create(ctx context.Context, databaseURL, directory, destination, pgDump, snapshot string, schemaVersion int) (identity.UpgradeBackup, error) {
-	if !supportsSchema(schemaVersion) {
+	return core.create(ctx, databaseURL, directory, destination, pgDump, snapshot, schemaVersion)
+}
+
+func (p backupProfile) create(ctx context.Context, databaseURL, directory, destination, pgDump, snapshot string, schemaVersion int) (identity.UpgradeBackup, error) {
+	if !p.supports(schemaVersion) {
 		return identity.UpgradeBackup{}, errors.New("unsupported recovery source schema")
 	}
 	var receipt identity.UpgradeBackup
@@ -142,32 +157,12 @@ func Create(ctx context.Context, databaseURL, directory, destination, pgDump, sn
 	if err != nil {
 		return receipt, err
 	}
-	if err := validateRecoveryInstallation(directory, schemaVersion); err != nil {
+	if err := p.validate(directory, schemaVersion); err != nil {
 		return receipt, err
 	}
-	source, err := filepath.EvalSymlinks(directory)
+	target, err := outside(directory, destination)
 	if err != nil {
 		return receipt, err
-	}
-	source, err = filepath.Abs(source)
-	if err != nil {
-		return receipt, err
-	}
-	parent, err := filepath.EvalSymlinks(filepath.Dir(destination))
-	if err != nil {
-		return receipt, err
-	}
-	parent, err = filepath.Abs(parent)
-	if err != nil {
-		return receipt, err
-	}
-	target := filepath.Join(parent, filepath.Base(destination))
-	rel, err := filepath.Rel(source, target)
-	if err != nil && strings.EqualFold(filepath.VolumeName(source), filepath.VolumeName(target)) {
-		return receipt, err
-	}
-	if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return receipt, errors.New("backup must be outside the installation directory")
 	}
 	version, err := exec.CommandContext(ctx, pgDump, "--version").Output()
 	if err != nil || !strings.HasPrefix(string(version), "pg_dump (PostgreSQL) 18.") {
@@ -188,7 +183,8 @@ func Create(ctx context.Context, databaseURL, directory, destination, pgDump, sn
 	if err != nil {
 		return receipt, err
 	}
-	command := exec.CommandContext(ctx, pgDump, "--format=custom", "--no-owner", "--no-acl", "--no-password", "--lock-wait-timeout=5s", "--snapshot="+snapshot)
+	args := []string{"--format=custom", "--no-owner", "--no-acl", "--no-password", "--lock-wait-timeout=5s", "--snapshot=" + snapshot}
+	command := exec.CommandContext(ctx, pgDump, append(args, p.dumpOptions...)...)
 	command.Env = environment
 	command.Stdout = dump
 	var diagnostics diagnosticCount
@@ -217,7 +213,7 @@ func Create(ctx context.Context, databaseURL, directory, destination, pgDump, sn
 	if err != nil {
 		return receipt, err
 	}
-	manifest := Manifest{Version: 1, ID: rand.Text(), SchemaVersion: schemaVersion, CreatedAt: time.Now().UTC(), Files: files}
+	manifest := Manifest{Version: 1, Component: p.component, Release: p.release, ID: rand.Text(), SchemaVersion: schemaVersion, CreatedAt: time.Now().UTC(), Files: files}
 	data, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
 		return receipt, err
@@ -226,19 +222,52 @@ func Create(ctx context.Context, databaseURL, directory, destination, pgDump, sn
 	if err := config.WriteExclusive(filepath.Join(target, "manifest.json"), data); err != nil {
 		return receipt, err
 	}
-	_, receipt, err = Verify(target)
+	_, receipt, err = p.verify(target)
 	return receipt, err
+}
+
+// Never copy a protected directory into itself, even via a parent symlink.
+func outside(directory, destination string) (string, error) {
+	source, err := filepath.EvalSymlinks(directory)
+	if err != nil {
+		return "", err
+	}
+	source, err = filepath.Abs(source)
+	if err != nil {
+		return "", err
+	}
+	parent, err := filepath.EvalSymlinks(filepath.Dir(destination))
+	if err != nil {
+		return "", err
+	}
+	parent, err = filepath.Abs(parent)
+	if err != nil {
+		return "", err
+	}
+	target := filepath.Join(parent, filepath.Base(destination))
+	rel, err := filepath.Rel(source, target)
+	if err != nil && strings.EqualFold(filepath.VolumeName(source), filepath.VolumeName(target)) {
+		return "", err
+	}
+	if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", errors.New("backup and installation directories must be separate")
+	}
+	return target, nil
 }
 
 // Verify checks every file before the operator restores to new destinations.
 // Hashes detect damage or mismatched sets, not a malicious backup administrator.
 func Verify(directory string) (Manifest, identity.UpgradeBackup, error) {
+	return core.verify(directory)
+}
+
+func (p backupProfile) verify(directory string) (Manifest, identity.UpgradeBackup, error) {
 	var manifest Manifest
 	var receipt identity.UpgradeBackup
 	if err := config.ReadJSON(filepath.Join(directory, "manifest.json"), &manifest); err != nil {
 		return manifest, receipt, err
 	}
-	if manifest.Version != 1 || !supportsSchema(manifest.SchemaVersion) || manifest.ID == "" || manifest.CreatedAt.IsZero() {
+	if manifest.Version != 1 || manifest.Component != p.component || manifest.Release != p.release || !p.supports(manifest.SchemaVersion) || manifest.ID == "" || manifest.CreatedAt.IsZero() {
 		return manifest, receipt, errors.New("unsupported recovery manifest")
 	}
 	files, err := inventory(directory, true)
@@ -248,7 +277,7 @@ func Verify(directory string) (Manifest, identity.UpgradeBackup, error) {
 	if len(files) < 2 || files["database.dump"] == "" || !reflect.DeepEqual(files, manifest.Files) {
 		return manifest, receipt, errors.New("recovery file checksums do not match")
 	}
-	if err := validateRecoveryInstallation(filepath.Join(directory, "installation"), manifest.SchemaVersion); err != nil {
+	if err := p.validate(filepath.Join(directory, "installation"), manifest.SchemaVersion); err != nil {
 		return manifest, receipt, fmt.Errorf("recovery configuration: %w", err)
 	}
 	digest, err := fileHash(filepath.Join(directory, "manifest.json"))

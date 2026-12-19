@@ -1,0 +1,43 @@
+package operatorcli
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+
+	"github.com/spf13/cobra"
+	"github.com/zhizhun-tech/memberid/internal/config"
+	"github.com/zhizhun-tech/memberid/internal/identity"
+)
+
+func directoryPreflight() *cobra.Command {
+	var directory string
+	cmd := &cobra.Command{
+		Use: "directory-preflight", Short: "Inspect directory grants and SCIM audience reservations without writing", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if directory == "" {
+				return errors.New("provide --directory")
+			}
+			installation, err := config.ReadInstallation(directory)
+			if err != nil {
+				return err
+			}
+			if err := installation.Validate(); err != nil {
+				return err
+			}
+			report, err := identity.InspectDirectory(cmd.Context(), os.Getenv("MEMBERID_DATABASE_URL"), installation.Issuer)
+			if err != nil {
+				return err
+			}
+			if err := json.NewEncoder(cmd.OutOrStdout()).Encode(report); err != nil {
+				return err
+			}
+			if report.APIReserved || report.EvidenceReserved {
+				return errors.New("SCIM audience already reserved, resolve the installation-wide conflict before enabling SCIM")
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&directory, "directory", "", "installation directory containing memberid.json")
+	return cmd
+}

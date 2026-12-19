@@ -309,6 +309,67 @@ The final roster preserves shared admission and scope eligibility. Losing the la
 
 Each changed group advances one revision and records a membership event with the actor and Member. Each event includes the same `changes.transfer` with the actual group additions and removals and their pre-change revisions. Unchanged groups produce no events.
 
+## API authorization and application identities under /api/v1
+
+Start with `O = /api/v1/organizations/{organizationId}`. Use the organization
+acting in that step. The [live contract](../internal/contracts/management.json)
+lists the request fields, response types and errors. The earlier routes in
+the following sections continue to work during migration.
+
+1. As API owner, `POST O/api-resources`. For example, register a permission
+   with `{"displayName":"Reports","resourceUri":"https://reports.example.test","scopes":[{"name":"read","description":"Read totals"}]}`.
+   Use GET on the collection or item, then PATCH the item with
+   `expectedRevision` and either `enabled` or the full name and scope list.
+   Each scope takes exactly `name` and `description`.
+2. As a Member administrator of that owner, `GET O/api-resources/{resourceId}/verifiers`
+   and POST to the collection to manage an introspection deployment. Use
+   `{"operation":"issue","displayName":"Reports service","expectedResourceRevision":1,"organizationIds":["11111111-1111-4111-8111-111111111111"]}`
+   to issue a credential for one organization. For existing policies include
+   the verifier `id` and `expectedRevision`. Only issuing or staging a new
+   credential returns the secret. Store it immediately.
+3. For each of the API owner, client owner and consuming organization in
+   order, `GET O/api-access/{clientId}/{resourceId}` and PUT the reviewed
+   decisions to that path. The offer limits the client's selection. The
+   selection limits consumer approvals. Copy the current `review` into
+   `expectedReview`. Never reuse evidence from another organization.
+   A consumer can POST the same proposal to `/preview/{memberId}` below
+   that path to compare effective permissions before saving. For example,
+   this consumer decision restricts `read` to one Member.
+
+```json
+{
+  "expectedReview": "REVIEW_FROM_GET",
+  "decisions": [{
+    "authority": "consumer",
+    "scopes": ["read"],
+    "selections": [{
+      "scope": "read",
+      "mode": "selected",
+      "memberIds": ["22222222-2222-4222-8222-222222222222"],
+      "groupIds": []
+    }]
+  }]
+}
+```
+
+An explicit empty `scopes` list withdraws that decision. Re-read and review
+after a 409. A preview never commits a decision.
+
+To delegate a previously approved source permission, the consumer sends
+`clientId`, `sourceId`, `sourceScope`, `targetId` and `targetScopes` to
+`POST O/api-delegations`. Each participant reads `GET O/api-delegations/{delegationId}`
+and sends `{"operation":"approve","expectedRevision":1}` with the current
+revision via PUT. Only the source approval returns `actorClientId` and
+`secret`. The actor requires all approvals. Withdrawal is permanent.
+
+For a service client use `GET O/application-identities/{clientId}` to read
+an existing assignment. PUT `{"enabled":true}` to `/administrator` there
+as a Member administrator. The separate `/directory-provisioning` switch
+takes a snapshot of existing DingTalk connections. GET or PUT
+`/directory-access/{providerId}` for one connection, using for example
+`{"access":"search"}`. Provider access never grants local directory read.
+The reviewed directory grants have a separate contract.
+
 ## OAuth API resources
 
 In **应用接入 → API 资源**, select the owning organization and register the API. Open its name to inspect its ID, URI and copyable permission names, edit its details or change its status. The same operations are available on the private management listener. Use the management access token described above or an authorized application identity. Organization administrators can act only for their own organization. Platform administrators select the organization explicitly. The console uses its normal session and CSRF checks.
