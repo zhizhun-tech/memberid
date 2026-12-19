@@ -3,6 +3,338 @@
   "info": { "title": "MemberID Admin Portal BFF", "version": "1.0.0" },
   "security": [{ "browserSession": [] }],
   "paths": {
+    "/bff/v1/organizations/{organizationId}/saml-identity-provider": {
+      "get": {
+        "tags": ["SAML applications"],
+        "operationId": "getSAMLIdentityProvider",
+        "summary": "Inspect public metadata and the issuer signing certificate",
+        "description": "Uses only the fixed issuer metadata endpoint. An unavailable status carries no certificate.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Inspect public metadata and the issuer signing certificate",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLIdentityProvider"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/saml-service-providers": {
+      "get": {
+        "tags": ["SAML applications"],
+        "operationId": "listSAMLServiceProviders",
+        "summary": "Page through owned service providers",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "query", "name": "after", "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "query", "name": "limit", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 50}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Page through owned service providers",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLProviderPage"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "post": {
+        "tags": ["SAML applications"],
+        "operationId": "createSAMLServiceProvider",
+        "summary": "Register a service provider with a server-assigned ID",
+        "description": "Use revision zero and omit id. Supply signing certificates unless unsigned requests are allowed.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLCreate"}}}},
+        "responses": {
+          "200": {
+            "description": "Register a service provider with a server-assigned ID",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLProvider"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/saml-service-providers/{serviceProviderId}": {
+      "get": {
+        "tags": ["SAML applications"],
+        "operationId": "getSAMLServiceProvider",
+        "summary": "Read the owned registration",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "serviceProviderId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the owned registration",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLProvider"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["SAML applications"],
+        "operationId": "replaceSAMLServiceProvider",
+        "summary": "Replace the full registration at the reviewed revision",
+        "description": "Echo the path ID and existing entity ID. Omitting editable fields resets them.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "serviceProviderId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLReplacement"}}}},
+        "responses": {
+          "200": {
+            "description": "Replace the full registration at the reviewed revision",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLProvider"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/saml-service-providers/{serviceProviderId}/retire": {
+      "post": {
+        "tags": ["SAML applications"],
+        "operationId": "retireSAMLServiceProvider",
+        "summary": "Permanently retire a service provider",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "serviceProviderId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLRetirement"}}}},
+        "responses": {
+          "200": {
+            "description": "Permanently retire a service provider",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLProvider"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/saml-application-uses": {
+      "get": {
+        "tags": ["SAML applications"],
+        "operationId": "listSAMLUses",
+        "summary": "List SAML uses in the consuming organization",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "List SAML uses in the consuming organization",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLUseList"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/saml-application-uses/{serviceProviderId}": {
+      "get": {
+        "tags": ["SAML applications"],
+        "operationId": "getSAMLUse",
+        "summary": "Read one visible SAML use or enrollment opportunity",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "serviceProviderId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read one visible SAML use or enrollment opportunity",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLUse"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/saml-service-providers/{serviceProviderId}/enablement": {
+      "put": {
+        "tags": ["SAML applications"],
+        "operationId": "setSAMLEnrollment",
+        "summary": "Enroll or withdraw the consuming organization",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "serviceProviderId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationEnablement"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Enroll or withdraw the consuming organization",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationEnablement"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/saml-application-uses/{serviceProviderId}/name-ids/{memberId}": {
+      "get": {
+        "tags": ["SAML applications"],
+        "operationId": "inspectEnrolledSAMLNameID",
+        "summary": "Inspect the enrolled Member NameID without allocating it",
+        "description": "Requires a Member administrator of the enrolled organization.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "serviceProviderId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "memberId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Inspect the enrolled Member NameID without allocating it",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLEnrolledNameID"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["SAML applications"],
+        "operationId": "allocateEnrolledSAMLNameID",
+        "summary": "Allocate or return the existing enrolled Member NameID",
+        "description": "Submit an empty object as a Member administrator of the enrolled organization.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "serviceProviderId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "memberId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLNameIDAllocation"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Allocate or return the existing enrolled Member NameID",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLNameID"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/saml-service-providers/{applicationId}/authentication-policy": {
+      "get": {
+        "tags": ["SAML applications"],
+        "operationId": "getSAMLAuthenticationPolicy",
+        "summary": "Read local and publisher authentication methods",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "applicationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read local and publisher authentication methods",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationAuthentication"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["SAML applications"],
+        "operationId": "setSAMLAuthenticationPolicy",
+        "summary": "Replace allowed authentication methods",
+        "description": "Consumers must echo the publisher methods from the current review.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "applicationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationAuthentication"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Replace allowed authentication methods",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationAuthentication"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/saml-service-providers/{applicationId}/member-admission": {
+      "get": {
+        "tags": ["SAML applications"],
+        "operationId": "getSAMLAdmission",
+        "summary": "Read the admission rule for this use",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "applicationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the admission rule for this use",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmissionPolicy"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["SAML applications"],
+        "operationId": "putSAMLAdmission",
+        "summary": "Replace the admission rule at the reviewed activation and revision",
+        "description": "Send both arrays. A selected rule with two empty lists admits nobody.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "applicationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmissionChange"}}}},
+        "responses": {
+          "200": {
+            "description": "Replace the admission rule at the reviewed activation and revision",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmissionPolicy"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/saml-service-providers/{applicationId}/member-admission/members/{memberId}": {
+      "get": {
+        "tags": ["SAML applications"],
+        "operationId": "evaluateSAMLAdmission",
+        "summary": "Evaluate direct and group admission for one Member",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "applicationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "memberId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Evaluate direct and group admission for one Member",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmissionMatch"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/bff/v1/organizations/{organizationId}/oidc-application-uses": {
       "get": {
         "tags": ["OIDC applications"],
@@ -1840,6 +2172,162 @@
       }
     },
     "schemas": {
+      "SAMLIdentityProvider": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["entityId", "metadataUrl", "ssoUrl", "status", "checkedAt"],
+        "properties": {
+          "entityId": {"type": "string"},
+          "metadataUrl": {"type": "string"},
+          "ssoUrl": {"type": "string"},
+          "status": {"type": "string", "enum": ["available", "unavailable"]},
+          "checkedAt": {"type": "string", "format": "date-time"},
+          "certificate": {"$ref": "#/components/schemas/SAMLPublicCertificate"}
+        }
+      },
+      "SAMLPublicCertificate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["pem", "sha256", "notBefore", "notAfter", "status"],
+        "properties": {
+          "pem": {"type": "string"},
+          "sha256": {"type": "string"},
+          "notBefore": {"type": "string", "format": "date-time"},
+          "notAfter": {"type": "string", "format": "date-time"},
+          "status": {"type": "string", "enum": ["valid", "notYetValid", "expired", "expiring"]}
+        }
+      },
+      "SAMLProviderPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/SAMLProvider"}},
+          "nextAfter": {"$ref": "#/components/schemas/ResourceID"}
+        }
+      },
+      "SAMLProvider": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "organizationId", "displayName", "entityId", "acsUrl", "nameIdFormat", "enabled", "allowUnsignedRequests", "signingCertificates", "enrollmentMode", "preauthorized", "allowMissingUsername", "attributes", "revision", "retired"],
+        "properties": {
+          "displayName": {"type": "string"},
+          "entityId": {"type": "string"},
+          "acsUrl": {"type": "string"},
+          "nameIdFormat": {"type": "string", "enum": ["persistent", "unspecified"]},
+          "enabled": {"type": "boolean"},
+          "allowUnsignedRequests": {"type": "boolean"},
+          "signingCertificates": {"type": "array", "items": {"type": "string"}},
+          "enrollmentMode": {"type": "string", "enum": ["ownerOnly", "open", "selected"]},
+          "approvedOrganizationIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "published": {"type": "boolean"},
+          "preauthorized": {"type": "boolean"},
+          "allowMissingUsername": {"type": "boolean"},
+          "usernameTemplates": {"type": "object", "additionalProperties": {"type": "string"}},
+          "attributes": {"type": "array", "items": {"type": "string", "enum": ["DisplayName", "Email", "OrganizationID"]}},
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "organizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1},
+          "retired": {"type": "boolean"},
+          "usernameOrganizations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["organizationId", "displayName"],
+              "properties": {"organizationId": {"$ref": "#/components/schemas/ResourceID"}, "displayName": {"type": "string"}}
+            }
+          }
+        }
+      },
+      "SAMLCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["entityId", "acsUrl"],
+        "properties": {
+          "displayName": {"type": "string"},
+          "entityId": {"type": "string"},
+          "acsUrl": {"type": "string"},
+          "nameIdFormat": {"type": "string", "enum": ["persistent", "unspecified"]},
+          "enabled": {"type": "boolean"},
+          "allowUnsignedRequests": {"type": "boolean"},
+          "signingCertificates": {"type": "array", "items": {"type": "string"}},
+          "enrollmentMode": {"type": "string", "enum": ["ownerOnly", "open", "selected"]},
+          "approvedOrganizationIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "published": {"type": "boolean"},
+          "preauthorized": {"type": "boolean"},
+          "allowMissingUsername": {"type": "boolean"},
+          "usernameTemplates": {"type": "object", "additionalProperties": {"type": "string"}},
+          "attributes": {"type": "array", "items": {"type": "string", "enum": ["DisplayName", "Email", "OrganizationID"]}},
+          "revision": {"type": "integer", "format": "int64", "minimum": 0, "maximum": 0}
+        }
+      },
+      "SAMLReplacement": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "revision", "entityId", "acsUrl"],
+        "properties": {
+          "displayName": {"type": "string"},
+          "entityId": {"type": "string"},
+          "acsUrl": {"type": "string"},
+          "nameIdFormat": {"type": "string", "enum": ["persistent", "unspecified"]},
+          "enabled": {"type": "boolean"},
+          "allowUnsignedRequests": {"type": "boolean"},
+          "signingCertificates": {"type": "array", "items": {"type": "string"}},
+          "enrollmentMode": {"type": "string", "enum": ["ownerOnly", "open", "selected"]},
+          "approvedOrganizationIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "published": {"type": "boolean"},
+          "preauthorized": {"type": "boolean"},
+          "allowMissingUsername": {"type": "boolean"},
+          "usernameTemplates": {"type": "object", "additionalProperties": {"type": "string"}},
+          "attributes": {"type": "array", "items": {"type": "string", "enum": ["DisplayName", "Email", "OrganizationID"]}},
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1}
+        }
+      },
+      "SAMLRetirement": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision"],
+        "properties": {"revision": {"type": "integer", "format": "int64", "minimum": 1}}
+      },
+      "SAMLUseList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/SAMLUse"}}}
+      },
+      "SAMLUse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["applicationId", "displayName", "ownerOrganizationId", "ownerName", "enabled", "use"],
+        "properties": {
+          "applicationId": {"$ref": "#/components/schemas/ResourceID"},
+          "displayName": {"type": "string"},
+          "ownerOrganizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "ownerName": {"type": "string"},
+          "enabled": {"type": "boolean"},
+          "use": {"type": "string", "enum": ["enabled", "included", "withdrawn", "available"]},
+          "memberAdmission": {"type": "string"}
+        }
+      },
+      "SAMLEnrolledNameID": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["displayName", "nameIdFormat", "value"],
+        "properties": {
+          "displayName": {"type": "string"},
+          "nameIdFormat": {"type": "string"},
+          "value": {"type": "string", "description": "Empty until allocated."}
+        }
+      },
+      "SAMLNameIDAllocation": {"type": "object", "additionalProperties": false, "properties": {}},
+      "SAMLNameID": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["nameIdFormat", "value"],
+        "properties": {"nameIdFormat": {"type": "string"}, "value": {"type": "string"}}
+      },
       "OIDCUseList": {
         "type": "object",
         "additionalProperties": false,

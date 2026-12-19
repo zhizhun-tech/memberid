@@ -2,7 +2,15 @@ import { Alert, Button, Checkbox, Input, Modal, Radio, Tag } from "antd"
 import { useState } from "react"
 import * as api from "./registration.ts"
 import type { Models } from "./transport.ts"
-import { Identifier, lines, OneTimeSecret, type Scope, useQuery, useReview } from "./tasks.tsx"
+import {
+  EnrollmentAddress,
+  Identifier,
+  lines,
+  OneTimeSecret,
+  type Scope,
+  useQuery,
+  useReview,
+} from "./tasks.tsx"
 import { registrationError } from "./registration-values.ts"
 
 type App = Models["OIDCApplication"]
@@ -212,6 +220,25 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
                 {panel.app.revision}
               </span>
               <code>Issuer　{data.issuer}</code>
+              <Identifier name="Discovery" id={data.issuer + "/.well-known/openid-configuration"} />
+              {panel.app.audience === "enrollable" && (
+                <EnrollmentAddress protocol="oidc" id={panel.app.clientId} />
+              )}
+              {!!panel.app.redirectUris?.length && (
+                <span>
+                  授权空闲 · {panel.app.grantIdleMinutes ? panel.app.grantIdleMinutes + " 分钟" : "默认"}
+                  　最长 · {panel.app.grantMaxAgeMinutes ? panel.app.grantMaxAgeMinutes + " 分钟" : "默认"}
+                </span>
+              )}
+              {panel.app.postLogoutRedirectUris?.map((uri) => (
+                <Identifier key={uri} name="登出回调" id={uri} />
+              ))}
+              {panel.app.accountReturnUris?.map((uri) => (
+                <Identifier key={uri} name="账号返回" id={uri} />
+              ))}
+              {panel.app.backchannelLogoutUri && (
+                <Identifier name="后通道登出" id={panel.app.backchannelLogoutUri} />
+              )}
               {!!panel.app.redirectUris?.length && (
                 <div>
                   登录回调地址

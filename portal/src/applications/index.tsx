@@ -1,19 +1,27 @@
 import { Tabs } from "antd"
 import { Registrations } from "./oidc.tsx"
 import { OIDCUses } from "./consumers.tsx"
+import { Federation, SAMLUses } from "./federation.tsx"
 import { Destinations } from "./destinations.tsx"
-import type { Scope } from "./tasks.tsx"
+import { enrollmentLink, type Scope } from "./tasks.tsx"
 import "./applications.css"
 
 export default function Applications(props: Scope) {
   const platform = props.workspace.session.actor.platform
+  const link = enrollmentLink()
   return (
     <section className="app-panel" aria-label="应用管理">
       <Tabs
         destroyOnHidden
+        defaultActiveKey={link?.protocol === "saml" ? "samlUse" : link ? "use" : "owned"}
+        onChange={() => {
+          if (enrollmentLink()) history.replaceState(null, "", "/applications")
+        }}
         items={[
           { key: "owned", label: "OIDC 应用", children: <Registrations {...props} /> },
           { key: "use", label: "OIDC 接入", children: <OIDCUses {...props} /> },
+          { key: "saml", label: "SAML 应用", children: <Federation {...props} /> },
+          { key: "samlUse", label: "SAML 接入", children: <SAMLUses {...props} /> },
           ...(platform
             ? [
                 { key: "all", label: "平台应用", children: <Registrations {...props} global /> },

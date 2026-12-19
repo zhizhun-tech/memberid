@@ -74,6 +74,24 @@ export const lines = (text: string) =>
     .filter(Boolean)
 export const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 
+export function enrollmentLink() {
+  const params = new URLSearchParams(location.search)
+  if (params.size !== 1) return
+  for (const protocol of ["oidc", "saml"]) {
+    const id = params.get(protocol)
+    if (id && uuid.test(id)) return { protocol, id }
+  }
+}
+
+export function EnrollmentAddress({ protocol, id }: { protocol: "oidc" | "saml"; id: string }) {
+  return (
+    <Identifier
+      name="接入链接"
+      id={location.origin + "/applications?" + new URLSearchParams({ [protocol]: id })}
+    />
+  )
+}
+
 export function Identifier({ name, id }: { name: string; id: string }) {
   return (
     <div className="app-id">

@@ -53,6 +53,9 @@ func peopleParams(r *http.Request, names []string) (peopleRequest, bool) {
 		}
 		p.limit = &limit
 	}
+	if id := r.PathValue("serviceProviderId"); id != "" && !validID(id) {
+		return p, false
+	}
 	return p, true
 }
 

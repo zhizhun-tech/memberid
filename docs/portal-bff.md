@@ -191,6 +191,12 @@ The BFF sends the reviewed revision and activation ID for admission and
 visibility updates, including an empty activation ID for an owned use.
 An enrollment never supplies a directory grant.
 
+SAML management uses the same mapping for issuer metadata, registrations,
+uses, authentication, admission and enrolled Member NameIDs. A successful
+create returns the typed registration with status 200 to the browser. The
+management endpoint returns 201. Only the management service resolves
+metadata. No user-controlled retrieval URL reaches the BFF.
+
 ## Sensitive changes
 
 For administrator assignments use `GET` and `PUT` at

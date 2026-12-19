@@ -1,6 +1,6 @@
 import { Button, Input, Radio, Tag } from "antd"
 import { useState, type ReactNode } from "react"
-import { Identifier, type Scope, useQuery, useReview, uuid } from "./tasks.tsx"
+import { enrollmentLink, Identifier, type Scope, useQuery, useReview, uuid } from "./tasks.tsx"
 import type { Models, Query, Change } from "./transport.ts"
 import { Groups, Selection } from "./selection.tsx"
 import { Policies } from "./policies.tsx"
@@ -26,7 +26,10 @@ function state(app: Item) {
 }
 
 export function Consumers<T extends Item>(props: Props<T>) {
-  const [id, select] = useState("")
+  const [id, select] = useState(() => {
+    const link = enrollmentLink()
+    return link?.protocol === props.protocol.toLowerCase() ? link.id : ""
+  })
   const [q, set] = useState("")
   const { workspace, list, identify, protocol, defaults } = props
   const { data, status, reload } = useQuery(workspace, props.organizationId, list)
@@ -41,6 +44,7 @@ export function Consumers<T extends Item>(props: Props<T>) {
         <Button
           onClick={() => {
             select("")
+            if (enrollmentLink()) history.replaceState(null, "", "/applications")
             reload()
           }}
         >
@@ -113,7 +117,7 @@ function Consumer<T extends Item>({
   return (
     <>
       <div className="app-fields">
-        {details}
+        <div className="app-grid">{details}</div>
         <div className="app-actions">
           <Tag>{state(app)}</Tag>
           <Button onClick={reload}>重新查询</Button>
