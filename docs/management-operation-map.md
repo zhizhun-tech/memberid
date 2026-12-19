@@ -392,8 +392,8 @@ The #611 operations below are live at
 [`/api/v1`](management-api.md#api-authorization-and-application-identities-under-apiv1).
 The [authorization tests](../internal/oidcprovider/api_management_integration_test.go)
 check the distinct resource owner, client owner and consumer reviews, verifier
-rotation, delegation and connection grants. The three #616 rows still use
-their old routes until the separate directory review contract lands.
+rotation, delegation and connection grants. The three #616 rows share
+the [directory grant contract](management-api.md#directory-grants-under-apiv1).
 
 | Source | Request | Spec | Target | Operation ID | Owner |
 | --- | --- | --- | --- | --- | --- |
@@ -438,9 +438,8 @@ their old routes until the separate directory review contract lands.
   The legacy provisioning switch snapshots existing DingTalk connections on
   enable and clears those grants on disable. Neither it nor a direct connection
   grant implies local directory read.
-* **[Directory grant review](directory-access-design.md#administration).**
-  The three boolean directory-read switches have no reviewed replacement
-  semantics today. For #616 use `listDirectoryGrants` (GET collection) and
+* **[Directory grant review](management-api.md#directory-grants-under-apiv1).**
+  Use `listDirectoryGrants` (GET collection) and
   `getDirectoryGrant` (GET item) under `/api/v1/O/directory-grants`, keyed by
   client. Review configured and effective rights, relationship, selection,
   revision, readiness and any pending evidence. Replace only directory settings
@@ -575,12 +574,12 @@ The named tests below exercise today's HTTP behavior. Repeat the indicated
 outcomes against the new contracts before cutover. They do not prove the
 future BFF, generated clients or SCIM implementation.
 
-For the new directory workflow use `TestDirectoryGrantReview` as the planned
-#606 contract example. List a manageable pair, inspect it, replace its settings
-using the reviewed revision, reread the result, then attempt the original
-revision and require a 409 with no additional change. In #616 repeat against
-real authorization and history, including a denied attempt by the application.
-This case is separate from the existing Member grant inspection below.
+[`TestDirectoryGrantReview` and `TestDirectoryMigrationDecisions`](../internal/oidcprovider/directory_grant_integration_test.go)
+exercise list and detail agreement, scoped replacement, stale review,
+application denial, migration decisions and audit rollback over HTTPS.
+[`TestDirectoryReviewConcurrentWithdrawal`](../internal/identity/directory_grants_integration_test.go)
+races a review with withdrawal. [`TestDirectoryUpgradeFrom58`](../internal/identity/directory_migration_integration_test.go)
+verifies a separate enrollment invalidates the historical preview.
 
 | Scenario | Existing test and observation | Target evidence |
 | --- | --- | --- |

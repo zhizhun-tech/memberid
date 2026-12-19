@@ -35,6 +35,13 @@ type directoryCapabilities struct {
 	Enrollments bool
 }
 
+// A replacement can both add and remove rights. Evaluate both directions
+// independently so each change requires the matching administrator check.
+func (next directoryCapabilities) addsTo(before directoryCapabilities) bool {
+	return next.Members != before.Members && (next.Members == MemberAccessRead || before.Members == MemberAccessNone) ||
+		next.Groups && !before.Groups || next.Enrollments && !before.Enrollments
+}
+
 func (a ApplicationIdentity) capabilities() directoryCapabilities {
 	access := MemberAccessNone
 	if a.MemberDirectoryRead {
@@ -60,9 +67,7 @@ func writeDirectoryCapabilities(ctx context.Context, tx pgx.Tx, current Applicat
 	if _, err := tx.Exec(ctx, `SELECT client_id FROM oidc_clients WHERE client_id=$1 FOR UPDATE`, client); err != nil {
 		return err
 	}
-	granting := next.Members != before.Members && (next.Members == MemberAccessRead || before.Members == MemberAccessNone) ||
-		next.Groups && !before.Groups || next.Enrollments && !before.Enrollments
-	if granting {
+	if next.addsTo(before) {
 		var allowed bool
 		err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM oidc_clients c JOIN organizations o ON o.id=$1
  WHERE c.client_id=$2 AND `+availableApplication+` AND `+directoryUse+`

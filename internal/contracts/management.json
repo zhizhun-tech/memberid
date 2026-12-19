@@ -7,6 +7,126 @@
   },
   "security": [{ "managementBearer": [] }],
   "paths": {
+    "/api/v1/organizations/{organizationId}/directory-grants": {
+      "get": {
+        "tags": ["Directory grants"],
+        "operationId": "listDirectoryGrants",
+        "summary": "List configured and pending directory grants",
+        "description": "Signed-in administrators only. Includes disabled registrations. Use the application inventory for pairs without grants.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/PeopleAfter"},
+          {"$ref": "#/components/parameters/PeopleLimit"},
+          {"in": "query", "name": "clientId", "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "query", "name": "status", "schema": {"type": "string", "enum": ["active", "inactive", "pendingReview"]}},
+          {
+            "in": "query",
+            "name": "permission",
+            "schema": {"type": "string", "enum": ["lookup", "read", "groupDirectoryRead", "enrollmentRead"]},
+            "description": "Configured permission. Full read also matches lookup."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized view",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DirectoryGrantPage"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "500": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/directory-grants/{clientId}": {
+      "get": {
+        "tags": ["Directory grants"],
+        "operationId": "getDirectoryGrant",
+        "summary": "Review one directory grant",
+        "description": "A manageable pair without prior settings starts at revision zero. Unknown and hidden pairs return 404.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppClientID"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Current authorized view",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DirectoryGrant"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "500": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      },
+      "put": {
+        "tags": ["Directory grants"],
+        "operationId": "replaceDirectoryGrant",
+        "summary": "Replace directory settings",
+        "description": "Submit the reviewed revision. Changing rights requires recent authentication. Review the current selection before enabling group read. A conflict requires another review.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppClientID"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DirectoryGrantChange"}}}},
+        "responses": {
+          "200": {
+            "description": "Current authorized view",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DirectoryGrant"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "500": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/directory-grants/{clientId}/migration-decisions": {
+      "post": {
+        "tags": ["Directory grants"],
+        "operationId": "resolveDirectoryGrantMigration",
+        "summary": "Resolve a pending directory migration",
+        "description": "Revoke, enroll with sign-in explicitly blocked, or approve Member access after a separate enrollment. Requires recent authentication. Never replays group selections.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppClientID"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DirectoryMigrationDecision"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Current authorized view",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DirectoryGrant"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "500": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"}
+        }
+      }
+    },
     "/api/v1/organizations/{organizationId}/api-resources": {
       "get": {
         "tags": ["API resources and permissions"],
@@ -3731,6 +3851,146 @@
       }
     },
     "schemas": {
+      "DirectoryMemberAccess": {"type": "string", "enum": ["none", "lookup", "read"]},
+      "DirectoryRights": {
+        "type": "object",
+        "description": "Only owner views include enrollmentRead.",
+        "additionalProperties": false,
+        "required": ["memberAccess", "groupDirectoryRead"],
+        "properties": {
+          "memberAccess": {"$ref": "#/components/schemas/DirectoryMemberAccess"},
+          "groupDirectoryRead": {"type": "boolean"},
+          "enrollmentRead": {"type": "boolean"}
+        }
+      },
+      "DirectoryGrantChange": {
+        "type": "object",
+        "description": "Include enrollmentRead exactly for an owner. Echo activationId for a consumer at revision zero. Include the reviewed groupSelectionRevision when enabling group reads.",
+        "additionalProperties": false,
+        "required": ["expectedRevision", "memberAccess", "groupDirectoryRead"],
+        "properties": {
+          "expectedRevision": {"type": "integer", "format": "int64", "minimum": 0},
+          "memberAccess": {"$ref": "#/components/schemas/DirectoryMemberAccess"},
+          "groupDirectoryRead": {"type": "boolean"},
+          "enrollmentRead": {"type": "boolean"},
+          "expectedActivationId": {"$ref": "#/components/schemas/ResourceID"},
+          "expectedGroupSelectionRevision": {"type": "integer", "format": "int64", "minimum": 1}
+        }
+      },
+      "DirectoryMigrationDecision": {
+        "oneOf": [
+          {"$ref": "#/components/schemas/RevokeDirectoryMigration"},
+          {"$ref": "#/components/schemas/EnrollDirectoryMigration"},
+          {"$ref": "#/components/schemas/GrantDirectoryMigration"}
+        ]
+      },
+      "RevokeDirectoryMigration": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision", "decision"],
+        "properties": {
+          "expectedRevision": {"type": "integer", "format": "int64", "minimum": 0},
+          "decision": {"type": "string", "enum": ["revoke"]}
+        }
+      },
+      "EnrollDirectoryMigration": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision", "decision", "memberAccess", "signInPolicy"],
+        "properties": {
+          "expectedRevision": {"type": "integer", "format": "int64", "minimum": 0},
+          "decision": {"type": "string", "enum": ["enroll"]},
+          "memberAccess": {"type": "string", "enum": ["lookup", "read"]},
+          "signInPolicy": {"type": "string", "enum": ["block"]}
+        }
+      },
+      "GrantDirectoryMigration": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision", "decision", "memberAccess"],
+        "properties": {
+          "expectedRevision": {"type": "integer", "format": "int64", "minimum": 0},
+          "decision": {"type": "string", "enum": ["grant"]},
+          "memberAccess": {"type": "string", "enum": ["lookup", "read"]}
+        }
+      },
+      "DirectoryDisposition": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status"],
+        "properties": {"status": {"type": "string", "enum": ["retained", "inactive", "pendingReview", "invalid"]}, "reason": {"type": "string"}}
+      },
+      "PendingDirectoryMigration": {
+        "type": "object",
+        "description": "Historical dispositions are evidence only. Enrolling discloses the consumer to the publisher. Only a previous pending Member read can be approved, at lookup or read.",
+        "additionalProperties": false,
+        "required": ["sourceVersion", "memberRead", "groupDirectoryRead", "enrollmentRead", "decisions"],
+        "properties": {
+          "sourceVersion": {"type": "integer"},
+          "memberRead": {"$ref": "#/components/schemas/DirectoryDisposition"},
+          "groupDirectoryRead": {"$ref": "#/components/schemas/DirectoryDisposition"},
+          "enrollmentRead": {"$ref": "#/components/schemas/DirectoryDisposition"},
+          "decisions": {"type": "array", "items": {"type": "string", "enum": ["revoke", "enroll", "grant"]}}
+        }
+      },
+      "DirectoryGrant": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "organizationId",
+          "organizationName",
+          "clientId",
+          "displayName",
+          "ownerOrganizationId",
+          "ownerName",
+          "revision",
+          "status",
+          "relationship",
+          "published",
+          "clientEnabled",
+          "organizationEnabled",
+          "credentialReady",
+          "signInPolicy",
+          "policyAllowsSignIn",
+          "selectedGroupCount",
+          "groupSelectionRevision",
+          "configured",
+          "effective"
+        ],
+        "properties": {
+          "organizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "organizationName": {"type": "string"},
+          "clientId": {"$ref": "#/components/schemas/ResourceID"},
+          "displayName": {"type": "string"},
+          "ownerOrganizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "ownerName": {"type": "string"},
+          "revision": {"type": "integer", "format": "int64", "minimum": 0},
+          "status": {"type": "string", "enum": ["active", "inactive", "pendingReview"]},
+          "reason": {"type": "string"},
+          "relationship": {"type": "string", "enum": ["owner", "consumer", "none"]},
+          "published": {"type": "boolean"},
+          "clientEnabled": {"type": "boolean"},
+          "organizationEnabled": {"type": "boolean"},
+          "credentialReady": {"type": "boolean"},
+          "signInPolicy": {"type": "string", "enum": ["inherit", "allow", "block", "none"]},
+          "policyAllowsSignIn": {"type": "boolean"},
+          "activationId": {"$ref": "#/components/schemas/ResourceID"},
+          "selectedGroupCount": {"type": "integer", "minimum": 0},
+          "groupSelectionRevision": {"type": "integer", "format": "int64", "minimum": 1},
+          "configured": {"$ref": "#/components/schemas/DirectoryRights"},
+          "effective": {"$ref": "#/components/schemas/DirectoryRights"},
+          "pending": {"$ref": "#/components/schemas/PendingDirectoryMigration"}
+        }
+      },
+      "DirectoryGrantPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/DirectoryGrant"}},
+          "nextAfter": {"$ref": "#/components/schemas/ResourceID"}
+        }
+      },
       "APIScope": {
         "type": "object",
         "additionalProperties": false,
