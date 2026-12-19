@@ -10,9 +10,11 @@ import (
 const maxVisibleGroups = 500
 
 type GroupVisibility struct {
-	Revision     int64            `json:"revision"`
-	ActivationID string           `json:"activationId"`
-	Groups       []AdmissionEntry `json:"groups"`
+	Revision                int64            `json:"revision"`
+	ActivationID            string           `json:"activationId"`
+	Groups                  []AdmissionEntry `json:"groups"`
+	GroupDirectoryRead      bool             `json:"groupDirectoryRead"`
+	GroupDirectoryAvailable bool             `json:"groupDirectoryAvailable"`
 }
 
 type GroupVisibilityChange struct {
@@ -24,12 +26,19 @@ type GroupVisibilityChange struct {
 func readGroupVisibility(ctx context.Context, db queryer, org OrganizationID, client ApplicationID) (GroupVisibility, string, error) {
 	var result GroupVisibility
 	var name string
-	err := db.QueryRow(ctx, `SELECT u.display_name,coalesce(v.revision,1),coalesce(u.activation_id::text,''),
+	// A backend-only client can use the directory without a login callback.
+	// Only owned and enrolled uses have an organization-specific list.
+	err := db.QueryRow(ctx, `SELECT c.display_name,coalesce(v.revision,1),coalesce(u.activation_id::text,''),
+ i.group_directory_read_grant IS NOT NULL, o.id<>system_organization_id() AND `+availableApplication+`,
  coalesce((SELECT jsonb_agg(jsonb_build_object('id',g.id,'displayName',g.display_name) ORDER BY g.id)
  FROM oidc_visible_groups vg JOIN member_groups g ON g.organization_id=vg.organization_id AND g.id=vg.group_id
  WHERE vg.organization_id=$1 AND vg.client_id=$2),'[]')
- FROM admission_uses u LEFT JOIN oidc_group_visibility v USING(organization_id,client_id)
- WHERE u.organization_id=$1 AND u.client_id=$2 AND u.protocol='oidc'`, org, client).Scan(&name, &result.Revision, &result.ActivationID, &result.Groups)
+ FROM oidc_organization_application_policies u
+ LEFT JOIN oidc_group_visibility v USING(organization_id,client_id)
+ LEFT JOIN management_application_identities i USING(organization_id,client_id)
+ JOIN oidc_clients c USING(client_id) JOIN organizations o ON o.id=u.organization_id
+ WHERE u.organization_id=$1 AND u.client_id=$2`, org, client).Scan(&name, &result.Revision, &result.ActivationID,
+		&result.GroupDirectoryRead, &result.GroupDirectoryAvailable, &result.Groups)
 	return result, name, storageError(err)
 }
 

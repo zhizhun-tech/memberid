@@ -97,6 +97,8 @@ During online verification, the token record must be unambiguous. Its client, Me
 
 Every ordinary interactive Member client can request `scope=openid groups`. Existing registrations need no new option. Discovery lists `groups` as both a scope and a claim. Normal consent applies, including `prompt=consent` for preauthorized applications. The consent screen describes group membership without naming groups. The using organization controls its [visibility list](management-api.md#oidc-group-visibility) independently of sign-in admission and directory permissions.
 
+An application that needs names or groups outside the current Member's memberships can use the separately authorized [group directory](management-api.md#read-an-organizations-group-directory). It shares the visibility list and requires an organization-specific application token. The `groups` scope alone grants no directory access.
+
 Use the access token at the discovered UserInfo endpoint. An authorized response can contain the following fields.
 
 ```json

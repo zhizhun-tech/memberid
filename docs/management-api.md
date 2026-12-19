@@ -40,7 +40,7 @@ Installation operators retain the [protected recovery path](administration.md#bo
 
 ## Member groups
 
-The [console](console.md#member-groups) and private listener share the following operations at `/api/organizations/{organizationId}/groups`. Platform administrators can manage any organization, including the system organization. Organization administrators can manage only their own ordinary organization. A directory grant alone gives no group access. Ordinary Members cannot assign themselves.
+The [console](console.md#member-groups) and private listener share the following operations at `/api/organizations/{organizationId}/groups`. Platform administrators can manage any organization, including the system organization. Organization administrators can manage only their own ordinary organization. A [group directory grant](#read-an-organizations-group-directory) alone gives no access to these management operations. Ordinary Members cannot assign themselves.
 
 Groups are flat, manual rosters. A Member can belong to any number of groups within the same organization. A group can be empty. Use the permanent UUIDv4 `id` to distinguish groups, even when their display names match. Changing a Member’s sign-in methods preserves membership. Groups confer no management role, bypass no eligibility check and add no claims or attributes to sign-in responses.
 
@@ -257,6 +257,27 @@ Send `Content-Type: application/json` for search. The trimmed query matches a li
 Names can repeat and change. Show the ID alongside the name and save by ID. Recheck that ID at save time and stop if the check fails. Missing, unrelated and withdrawn organizations all return 404. Invalid IDs, cursors, limits, extra fields or query parameters return 400. Missing or invalid tokens return 401. A valid management token without this permission returns 403.
 
 A successful lookup confirms only the current relationship. It discloses no Members, groups, other applications, credentials or sign-in rules. The read grant provides no enrollment management or other directory rights. The application controls picker access and its own service entitlements.
+
+## Read an organization's group directory
+
+**Granting access lets the application read the ID and current name of every group on this organization's [visibility list](#oidc-group-visibility), including empty groups and groups the signed-in Member does not belong to.** Later selections become visible on the next request. An empty list exposes nothing. No Member needs to sign in to the application.
+
+1. Use an ordinary confidential Member OIDC registration with Client Credentials enabled. The organization must own or enroll the application. Backend-only registrations can omit login callbacks. The grant defaults to off for every organization and application, including on upgrade.
+2. A signed-in platform administrator or administrator of the using organization can review the list and grant access under **本组织使用** → **查看** → **应用可见成员组**. The equivalent request is `PUT /api/organizations/ORG_ID/application-identities/CLIENT_ID/group-directory-read` with `{"enabled":true}`. Inspect `groupDirectoryRead` in the response or via GET on the application identity. A missing identity returns 404. Applications cannot grant themselves access.
+3. Use [Client Credentials](#unattended-application-access) with `memberid_organization=ORG_ID`, `resource=ISSUER/management` and `scope=memberid.management`. Keep credentials and tokens on the backend. Send `Authorization: Bearer ACCESS_TOKEN` to the private listener. The token determines the client and must match the organization in the path.
+4. Revoke with `{"enabled":false}` on the same PUT path. Changes are audited. Revocation takes effect on the next request and preserves unrelated grants. A token with no remaining authority becomes invalid. A new or repeated grant after revocation requires a fresh token. Saving an unchanged setting preserves tokens. Withdrawing enrollment clears both the list and this grant.
+
+| Operation | Request | HTTP 200 response |
+| --- | --- | --- |
+| Search | `POST /v1/organizations/ORG_ID/group-directory/search` with `{"query":"Edit","limit":20}` | `{"items":[{"id":"GROUP_ID","displayName":"Editors"}],"nextAfter":"GROUP_ID"}` |
+| Exact lookup | `GET /v1/organizations/ORG_ID/group-directory/GROUP_ID` | `{"id":"GROUP_ID","displayName":"Editors"}` |
+| Batch lookup | `POST /v1/organizations/ORG_ID/group-directory/lookup` with `{"groupIds":["GROUP_ID","OTHER_ID"]}` | `{"items":[{"id":"GROUP_ID","displayName":"Editors"}]}` |
+
+Send POST requests as `application/json`. Search matches a literal case-insensitive substring of the ID or current display name (up to 128 characters after trimming). Use `{}` for all visible groups. Pages follow ascending group ID order with a limit of 1–100 (default 50). Repeat the query with `nextAfter` as the exclusive `after` cursor until a page omits it. Each request reads the current list. Batch lookup accepts 1–100 distinct canonical group UUIDs and returns matches in ID order.
+
+Hidden, retired, unknown and foreign IDs all return 404 on exact lookup and are omitted from search and batch results. No matches give `{"items":[]}`. Invalid IDs, duplicates, malformed cursors, invalid limits, unexpected fields and URL parameters return 400. Missing or invalid tokens return 401. A valid management token without this organization's grant returns 403. Treat a service failure (5xx) as an incomplete lookup and preserve existing mappings.
+
+The two fields follow the [SCIM Group model](https://www.rfc-editor.org/rfc/rfc7643.html#section-4.2). This API implements only the reads above. Store local role mappings by permanent ID. Names can change or repeat. Recreating a group gives it a new ID and requires explicit selection. The directory discloses no descriptions, rosters or counts. It grants no writes, Member reads, provisioning, enrollment lookup, management role or sign-in rights. Sign-in blocks, the OIDC `groups` scope and registered API scope policies do not control this grant.
 
 ## Read an organization's Member directory
 
@@ -646,9 +667,9 @@ Read or replace the organization's external-app default with `GET` or `PUT /v1/o
 
 ## OIDC group visibility
 
-Use GET and PUT on `/v1/organizations/{organizationId}/oidc-applications/{clientId}/group-visibility` or the corresponding console `/api` path. A platform administrator or the using organization's administrator may manage the list for an owned or enrolled interactive Member client. Each organization has an independent list. The publisher cannot read another organization's selections by virtue of ownership.
+Use GET and PUT on `/v1/organizations/{organizationId}/oidc-applications/{clientId}/group-visibility` or the corresponding console `/api` path. A platform administrator or the using organization's administrator may manage the list for an owned or enrolled ordinary Member client, including a backend-only application. Each organization has an independent list. The publisher cannot read another organization's selections by virtue of ownership.
 
-GET returns `revision`, `activationId` and `groups`, with an `id` and `displayName` per selected group. Echo the revision and activation ID with the complete replacement list on PUT. The following example clears a list whose activation ID is empty.
+GET returns `revision`, `activationId` and `groups`, with an `id` and `displayName` per selected group. It also reports the separate stored grant (`groupDirectoryRead`) and whether the client and organization support enabling it now (`groupDirectoryAvailable`). Echo the revision and activation ID with the complete replacement list on PUT. The following example clears a list whose activation ID is empty.
 
 ```json
 {"revision":2,"activationId":"","groupIds":[]}
@@ -656,7 +677,7 @@ GET returns `revision`, `activationId` and `groups`, with an `id` and `displayNa
 
 Select up to 500 distinct permanent group IDs from the using organization. New groups require explicit selection. New uses and upgrades start with an empty list. The limit applies only to a visibility list. Withdrawal clears the consumer's selections, while temporary disablement preserves them. Invalid, oversized or duplicate lists return 400, foreign or missing groups return 404, unauthorized requests return 403 and stale edits return 409. Errors leave the list unchanged. Changes and deletion cleanup appear in management history.
 
-This list only filters [UserInfo memberships](oidc.md#group-memberships-through-userinfo). Admission and directory access are independent.
+The list filters [UserInfo memberships](oidc.md#group-memberships-through-userinfo) to the signed-in Member's current groups. The [group directory](#read-an-organizations-group-directory) uses the entire list when separately authorized. Saving a list grants neither permission and leaves sign-in admission unchanged.
 
 ## OIDC and SAML Member admission
 

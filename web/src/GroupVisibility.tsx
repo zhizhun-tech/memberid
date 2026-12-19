@@ -3,7 +3,13 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
 type Group = { id: string; displayName: string }
-type Visibility = { revision: number; activationId: string; groups: Group[] }
+type Visibility = {
+  revision: number
+  activationId: string
+  groups: Group[]
+  groupDirectoryRead: boolean
+  groupDirectoryAvailable: boolean
+}
 type Page = { items: Group[]; nextAfter?: string }
 type Props = {
   base: string
@@ -73,6 +79,25 @@ export function GroupVisibility({ base, clientId, csrf, request }: Props) {
       setMessage("已保存可见成员组。")
     })
   }
+  function setDirectoryRead(enabled: boolean) {
+    if (!saved) return
+    void run(async () => {
+      const { groupDirectoryRead } = await request<{
+        groupDirectoryRead: boolean
+      }>(
+        base + "/application-identities/" + clientId + "/group-directory-read",
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+          body: JSON.stringify({ enabled }),
+        }
+      )
+      setSaved({ ...saved, groupDirectoryRead })
+      setMessage(
+        groupDirectoryRead ? "已授予组目录只读权限。" : "已撤销组目录只读权限。"
+      )
+    })
+  }
   function find(after = "") {
     const params = new URLSearchParams({ q: query.trim(), after })
     void run(async () =>
@@ -139,13 +164,37 @@ export function GroupVisibility({ base, clientId, csrf, request }: Props) {
             : ids.size === limit && dirty
               ? "已达上限，请先移除成员组再添加。"
               : dirty
-                ? "保存后，已获 groups 授权的应用下次查询即可获取新的成员组 ID。"
+                ? "保存后，可见范围将在下次查询时生效。"
                 : ids.size === 0
                   ? "不披露任何成员组。"
                   : "")}
       </div>
       {saved && (
         <>
+          {(saved.groupDirectoryAvailable || saved.groupDirectoryRead) && (
+            <div className="grid gap-2 rounded-md border p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  组目录只读权限 ·{" "}
+                  {saved.groupDirectoryRead ? "已授予" : "未授予"}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={pending || (!saved.groupDirectoryRead && dirty)}
+                  onClick={() => setDirectoryRead(!saved.groupDirectoryRead)}
+                >
+                  {saved.groupDirectoryRead
+                    ? "撤销组目录读取权限"
+                    : "授予组目录读取权限"}
+                </Button>
+              </div>
+              <p>
+                授权后，应用可读取当前和以后选中的所有组的 ID
+                和名称，包括空组和登录成员未加入的组。应用无法通过此权限读取成员名单。
+              </p>
+            </div>
+          )}
           {ids.size > 0 && (
             <ul
               className="max-h-56 divide-y overflow-auto"
