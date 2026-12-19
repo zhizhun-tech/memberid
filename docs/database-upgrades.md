@@ -276,6 +276,59 @@ memberid database upgrade-plan
 
 This reads `MEMBERID_DATABASE_URL`, reports `currentVersion`, `targetVersion`, `supported` and `upgradeRequired`, and writes no data. Unsupported versions return a nonzero status after the report. This is version inspection, not a full audit of a manually modified schema. Only unmodified supported MemberID schemas are supported; preserve and investigate unexpected custom objects or constraints.
 
+### Directory preflight
+
+Run this inspection with the [Operator CLI](operations.md) and a protected
+`MEMBERID_DATABASE_URL` for the core database. Use the installation directory
+that belongs to the source. The command validates `memberid.json` to obtain
+the exact issuer without loading signing keys or provider credentials.
+
+```sh
+memberid-operator database directory-preflight --directory DIR
+```
+
+Keep the JSON report private. It contains organization and application IDs,
+policy and authorization decisions. Each invocation takes one read-only
+snapshot and leaves the original access in force. It neither enables SCIM
+nor enrolls clients. An earlier report cannot authorize a migration.
+
+- Sources before 52 must first reach the [52 checkpoint](#resource-ids-and-authentication-providers-schema-52).
+  Schemas 52 and 53 have audience reservations only. Member read first appears
+  in 54. The independent group and enrollment grants first appear in 58.
+- `scimResource` is the issuer followed by `/scim/v2`. If `apiReserved` or
+  `evidenceReserved` is true the command prints the report and exits nonzero.
+  An exact match, including a disabled API or a previous evidence recipient,
+  blocks that audience for the whole installation. Stop and review the
+  collision before enabling SCIM. Never reassign the URI, delete reservations
+  or reinterpret existing tokens. Fix any other command error and rerun before
+  relying on the output.
+- From schema 54, `pairCount` counts distinct organization and OIDC client
+  pairs with a stored application identity, explicit enrollment, withdrawal
+  or group selection record. Each entry in `pairs` shows the owner, client
+  and organization status, publication, enrollment, withdrawal, visibility
+  revision and selected group count. `externalSignInDefault` is the consumer
+  organization's default. `signInPolicy` and `policyAllowsSignIn` describe the
+  current policy before other login checks. A block preserves an enrollment.
+  A policy of `none` means no current policy row.
+- `counts` totals the following outcomes separately for `memberRead`,
+  `groupDirectoryRead` and `enrollmentRead`. Each total across statuses
+  equals `pairCount`. A local review affects only that capability and does
+  not cause a nonzero exit.
+
+| Status | Meaning for the proposed migration |
+| --- | --- |
+| `retained` | Preserve existing rights for an owner or explicitly enrolled consumer. Enrollment read is owner-only. An empty group selection stays empty. |
+| `inactive` | `notGranted` stays absent. Preserve a disabled client or organization's configured choices without activating them. |
+| `pendingReview` | An external read lacks a current relationship. Check withdrawals, publication and enrollment before a fresh decision. This takes precedence over temporary disablement. |
+| `invalid` | Isolate a conflicting relationship, a consumer's enrollment read, or a grant outside the ordinary confidential Member client profile with Client Credentials enabled. Exclude the system organization. |
+
+Review the reasons with the responsible administrators. Before the
+[directory migration](directory-access-design.md#upgrade-and-recovery), stop
+writers, rerun the report and reconcile any change from the earlier snapshot.
+Retain a verified backup of the database, matching configuration and keys,
+and keep the exact source executable. Recheck under the upgrade lock. On
+inconsistent results keep traffic stopped and follow [same-version recovery](#recover-an-unusable-deployment).
+
 ### Prepare the application ID cutover (sources 26–31 only)
 
 The source checks, application manifest, intermediate bootstrap IDs and conversion to UUID columns use the original V1 resource ID encoding. A change to the public ID format must leave these upgrade inputs and the historical credential and receipt formats intact.

@@ -58,7 +58,7 @@ var errStaleManifest = errors.New("ID manifest does not match the source invento
 func PlanIDReassignment(ctx context.Context, databaseURL string, installation IDManifestInstallation, action string, previous []byte) ([]byte, *IDManifestChanges, error) {
 	var data []byte
 	var changes *IDManifestChanges
-	err := idManifestSnapshot(ctx, databaseURL, func(tx pgx.Tx) error {
+	err := maintenanceSnapshot(ctx, databaseURL, func(tx pgx.Tx) error {
 		manifest, delta, err := matchIDManifest(ctx, tx, installation, action, previous)
 		changes = delta
 		if err != nil {
@@ -75,24 +75,6 @@ func PlanIDReassignment(ctx context.Context, databaseURL string, installation ID
 		return nil, changes, err
 	}
 	return data, changes, nil
-}
-
-func idManifestSnapshot(ctx context.Context, databaseURL string, inspect func(pgx.Tx) error) error {
-	c, err := maintenanceConnection(ctx, databaseURL)
-	if err != nil {
-		return err
-	}
-	defer c.Close(context.Background())
-	return pgx.BeginTxFunc(ctx, c, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		var locked bool
-		if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock_shared($1,$2)", databaseMaintenanceNamespace, databaseMaintenanceLock).Scan(&locked); err != nil {
-			return err
-		}
-		if !locked {
-			return ErrDatabaseBusy
-		}
-		return inspect(tx)
-	})
 }
 
 // Run verify again inside the maintenance transaction before using any

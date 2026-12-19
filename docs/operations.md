@@ -53,6 +53,11 @@ application write permission, provider readiness or a completed login. Preserve
 an incompatible database and choose a separately prepared installation; retrying
 `database init` is not a repair or upgrade operation.
 
+Before moving directory readers to SCIM, run the [read-only directory
+preflight](database-upgrades.md#directory-preflight) against the source
+database and its matching installation directory. The report identifies
+residual grants and exact audience conflicts without changing access.
+
 ## Provision identities
 
 ```sh
