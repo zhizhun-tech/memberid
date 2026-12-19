@@ -1,0 +1,81 @@
+//go:build integration
+
+package oidcprovider
+
+import (
+	"fmt"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestPortalAPIAccess(t *testing.T) {
+	runPortalBFF(t, func(f *fixture, portal *httptest.Server, csrf string) {
+		call := func(method, path, body string, want int) map[string]any {
+			t.Helper()
+			return portalAction(t, f, portal, method, path, csrf, body, want)
+		}
+		_, direct := customerAdministration(t, f)
+		owner := "organizations/" + f.member.OrganizationID
+		consumer := "organizations/" + f.otherMember.OrganizationID
+		resources := owner + "/api-resources"
+		const scopes = `"scopes":[{"name":"read","description":"Read totals"}]`
+		source := call("POST", resources, `{"displayName":"Reports","resourceUri":"https://reports.example.test",`+scopes+"}", 200)["id"].(string)
+		target := call("POST", resources, `{"displayName":"Details","resourceUri":"https://details.example.test",`+scopes+"}", 200)["id"].(string)
+		path := resources + "/" + source
+		call("GET", resources, "", 200)
+		call("GET", path, "", 200)
+		call("PATCH", path, `{"expectedRevision":1,"displayName":"Updated",`+scopes+"}", 200)
+		direct("PATCH", path, `{"expectedRevision":1,"enabled":false}`, 409)
+		verifiers := path + "/verifiers"
+		issue := fmt.Sprintf(`{"operation":"issue","expectedResourceRevision":2,"displayName":"Regional service","organizationIds":[%q]}`, f.otherMember.OrganizationID)
+		v := call("POST", verifiers, issue, 200)
+		stage := fmt.Sprintf(`{"operation":"stage","id":%q,"overlapMinutes":5,"expectedResourceRevision":2,"expectedRevision":1}`, v["id"])
+		next := call("POST", verifiers, stage, 200)
+		if next["secret"] == nil || next["secret"] == v["secret"] || next["overlapping"] != true {
+			t.Fatal("missing new verifier credential")
+		}
+		call("POST", verifiers, stage, 409)
+		if call("GET", verifiers, "", 200)["items"].([]any)[0].(map[string]any)["secret"] != nil {
+			t.Fatal("secret shown again")
+		}
+		regs := owner + "/oidc-applications"
+		created := call("POST", regs, `{"displayName":"Workspace","redirectUris":["https://rp.example.test/cb"]}`, 200)
+		id := created["application"].(map[string]any)["clientId"].(string)
+		call("PUT", regs+"/"+id+"/audience", `{"expectedRevision":1,"audience":"enrollable"}`, 200)
+		route := "/api-access/" + id + "/" + source
+		review := call("GET", owner+route, "", 200)
+		offer := fmt.Sprintf(`{"expectedReview":%q,"decisions":[{"authority":"resource","scopes":["read"]},{"authority":"client","scopes":["read"]}]}`, review["review"])
+		call("PUT", owner+route, offer, 200)
+		direct("PUT", owner+route, offer, 409)
+		csrf = consumingPortal(t, f, portal, csrf)
+		call("GET", resources, "", 403)
+		call("POST", verifiers, issue, 403)
+		enrolled := consumer + "/oidc-applications/" + id + "/enablement"
+		call("PUT", enrolled, `{"enabled":true}`, 200)
+		access := consumer + route
+		review = call("GET", access, "", 200)
+		accept := fmt.Sprintf(`{"expectedReview":%q,"decisions":[{"authority":"consumer","scopes":["read"],"selections":[{"scope":"read","mode":"selected","memberIds":[%q],"groupIds":[]}]}]}`, review["review"], f.otherMember.ID)
+		preview := access + "/preview/" + f.otherMember.ID
+		if result := call("POST", preview, accept, 200); len(result["before"].([]any)) != 0 || result["after"].([]any)[0].(map[string]any)["eligible"] != true {
+			t.Fatal("incorrect preview")
+		}
+		call("PUT", access, accept, 200)
+		call("POST", preview, accept, 409)
+		proposal := fmt.Sprintf(`{"clientId":%q,"sourceId":%q,"sourceScope":"read","targetId":%q,"targetScopes":["read"]}`, id, source, target)
+		proposed := call("POST", consumer+"/api-delegations", proposal, 200)
+		delegation := "/api-delegations/" + proposed["id"].(string)
+		call("GET", consumer+delegation, "", 200)
+		if call("PUT", consumer+delegation, `{"operation":"approve","expectedRevision":1}`, 200)["secret"] != nil {
+			t.Fatal("wrong organization received the secret")
+		}
+		direct("PUT", owner+delegation, `{"operation":"approve","expectedRevision":1}`, 409)
+		actor := direct("PUT", owner+delegation, `{"operation":"approve","expectedRevision":2}`, 200)
+		if actor["secret"] == nil || actor["active"] != true {
+			t.Fatal("missing active source credential")
+		}
+		call("PUT", consumer+delegation, `{"operation":"withdraw","expectedRevision":3}`, 200)
+		call("PUT", enrolled, `{"enabled":false}`, 200)
+		call("PUT", enrolled, `{"enabled":true}`, 200)
+		call("PUT", access, accept, 409)
+	})
+}

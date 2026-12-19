@@ -1,0 +1,524 @@
+import { Alert, Button, Checkbox, Input, Modal, Tag } from "antd"
+import { useState } from "react"
+import { type Scope, Identifier, lines, OneTimeSecret, useQuery, useReview, uuid } from "./tasks.tsx"
+import type { Models } from "./transport.ts"
+import * as api from "./api.ts"
+
+type Resource = Models["APIResource"]
+type Verifier = Models["APIVerifier"]
+type Op = Models["APIVerifierCommand"]["operation"]
+type Credentials = { id: string; secret: string }
+
+export function Resources(props: Scope) {
+  const { organizationId: org, workspace } = props
+  const [target, select] = useState<string>()
+  const load = api.listAPIResources(org)
+  const { data, status, reload } = useQuery(workspace, org, load)
+  const { review, feedback } = useReview(workspace)
+  function done() {
+    select(undefined)
+    reload()
+  }
+  return (
+    <>
+      <div className="app-toolbar">
+        <h2>本组织管理的 API</h2>
+        <div className="app-actions">
+          <Button onClick={reload}>刷新</Button>
+          <Button type="primary" onClick={() => select("add")}>
+            注册 API
+          </Button>
+        </div>
+      </div>
+      {status}
+      {feedback}
+      {data && !data.items.length && <p>尚未注册 API</p>}
+      <ul className="app-list">
+        {data?.items.map((r) => (
+          <li key={r.id}>
+            <Identifier name={r.displayName} id={r.id} />
+            <code>{r.resourceUri}</code>
+            <Tag>{r.enabled ? "已启用" : "已停用"}</Tag>
+            <Button aria-label={"管理 " + r.displayName} onClick={() => select(r.id)}>
+              管理
+            </Button>
+          </li>
+        ))}
+      </ul>
+      {target && (
+        <Modal
+          open
+          footer={null}
+          width={760}
+          title={target === "add" ? "注册 API" : "管理 API"}
+          onCancel={() => select(undefined)}
+        >
+          {target === "add" ? (
+            <ResourceForm
+              save={(body) =>
+                review(
+                  "注册 API",
+                  <Summary resource={body} />,
+                  api.createAPIResource(org, body),
+                  load,
+                  () => true,
+                  done
+                )
+              }
+            />
+          ) : (
+            <ResourceDetails {...props} id={target} done={done} />
+          )}
+        </Modal>
+      )}
+    </>
+  )
+}
+type Registration = Models["APIResourceRegistration"]
+function Summary({ resource: r }: { resource: Registration }) {
+  return (
+    <div className="app-preview">
+      <Identifier name={r.displayName} id={r.resourceUri} />
+      {r.scopes.map((scope) => (
+        <span key={scope.name}>
+          {scope.name} · {scope.description}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function ResourceForm({ item, save }: { item?: Resource; save: (value: Registration) => void }) {
+  const [rows, set] = useState(() =>
+    (item?.scopes ?? [{ name: "", description: "" }]).map((s) => ({ ...s, key: crypto.randomUUID() }))
+  )
+  const [error, fail] = useState("")
+  return (
+    <form
+      className="app-fields"
+      onSubmit={(e) => {
+        e.preventDefault()
+        const form = new FormData(e.currentTarget)
+        const scopes = rows.map(({ key }) => ({
+          name: String(form.get("scope-" + key)).trim(),
+          description: String(form.get("description-" + key)).trim(),
+        }))
+        if (new Set(scopes.map((s) => s.name)).size !== scopes.length || scopes.some((s) => !s.description))
+          return fail("请检查重复的权限名或空白的权限说明")
+        fail("")
+        save({
+          displayName: String(form.get("displayName")).trim(),
+          resourceUri: item?.resourceUri ?? String(form.get("resourceUri")).trim(),
+          scopes,
+        })
+      }}
+    >
+      <label>
+        API 名称
+        <Input name="displayName" maxLength={128} required defaultValue={item?.displayName} />
+      </label>
+      <label>
+        资源 URI
+        <Input
+          type="url"
+          required
+          name="resourceUri"
+          maxLength={2048}
+          readOnly={!!item}
+          defaultValue={item?.resourceUri}
+        />
+      </label>
+      <fieldset>
+        <legend>权限</legend>
+        {rows.map((r, i) => (
+          <div className="app-grid" key={r.key}>
+            <label>
+              权限名
+              <Input
+                aria-label={"权限名 " + (i + 1)}
+                pattern="[a-z][a-z0-9._\-]{0,63}"
+                required
+                name={"scope-" + r.key}
+                defaultValue={r.name}
+              />
+            </label>
+            <label>
+              权限说明
+              <Input
+                aria-label={"权限说明 " + (i + 1)}
+                required
+                maxLength={256}
+                name={"description-" + r.key}
+                defaultValue={r.description}
+              />
+            </label>
+            <div>
+              <Button
+                disabled={rows.length === 1}
+                onClick={() => set(rows.filter((row) => row.key !== r.key))}
+              >
+                移除权限
+              </Button>
+            </div>
+          </div>
+        ))}
+        <div>
+          <Button
+            disabled={rows.length >= 64}
+            onClick={() => set([...rows, { key: crypto.randomUUID(), name: "", description: "" }])}
+          >
+            添加权限
+          </Button>
+        </div>
+      </fieldset>
+      <div>
+        <Button htmlType="submit" type="primary">
+          核对设置
+        </Button>
+      </div>
+      <div role="alert" className="app-danger">
+        {error}
+      </div>
+    </form>
+  )
+}
+
+function ResourceDetails(props: Scope & { id: string; done: () => void }) {
+  const { organizationId: org, workspace, id, done } = props
+  const load = api.getAPIResource(org, id)
+  const { data: item, status, reload } = useQuery(workspace, id, load)
+  const { review, feedback } = useReview(workspace)
+  const [panel, set] = useState<"info" | "edit" | "credentials">("info")
+  if (!item) return status
+  const same = (fresh: Resource) => fresh.revision === item.revision
+  const expectedRevision = item.revision
+  return (
+    <>
+      <div className="app-fields">
+        <Identifier name={item.displayName} id={id} />
+        <code>{item.resourceUri}</code>
+        <div className="app-actions">
+          <Tag>修订 {expectedRevision}</Tag>
+          <Button
+            onClick={() => {
+              set("info")
+              reload()
+            }}
+          >
+            重新查询
+          </Button>
+          <Button onClick={() => set("edit")}>编辑</Button>
+          <Button onClick={() => set("credentials")}>令牌查询凭据</Button>
+          <Button
+            danger={item.enabled}
+            onClick={() =>
+              review(
+                item.enabled ? "停用 API" : "启用 API",
+                <>
+                  <Identifier name={item.displayName} id={id} />
+                  <p className="app-danger">
+                    {item.enabled
+                      ? "关联授权、委托和查询凭据将失效。"
+                      : "重新启用不会恢复已撤销的授权和凭据。"}
+                  </p>
+                </>,
+                api.updateAPIResource(org, id, { expectedRevision, enabled: !item.enabled }),
+                load,
+                same,
+                done
+              )
+            }
+          >
+            {item.enabled ? "停用" : "启用"}
+          </Button>
+        </div>
+      </div>
+      {feedback}
+      {panel === "info" &&
+        item.scopes.map((s) => <Identifier key={s.name} name={s.description} id={id + "/" + s.name} />)}
+      {panel === "edit" && (
+        <ResourceForm
+          item={item}
+          save={(body) => {
+            const removed = item.scopes.filter((s) => !body.scopes.some((n) => n.name === s.name))
+            review(
+              "更新 API",
+              <>
+                <Summary resource={body} />
+                {removed.length > 0 && (
+                  <Alert
+                    type="warning"
+                    title={"移除权限将中止依赖它们的授权和委托 · " + removed.map((s) => s.name).join("、")}
+                  />
+                )}
+              </>,
+              api.updateAPIResource(org, id, {
+                expectedRevision,
+                displayName: body.displayName,
+                scopes: body.scopes,
+              }),
+              load,
+              same,
+              done
+            )
+          }}
+        />
+      )}
+      {panel === "credentials" && <Verifiers {...props} resource={item} />}
+    </>
+  )
+}
+
+function Verifiers(props: Scope & { resource: Resource }) {
+  const { organizationId: org, workspace, resource } = props
+  const { data, status, reload } = useQuery(workspace, resource.id, api.listAPIVerifiers(org, resource.id))
+  const [selected, select] = useState<string>()
+  const [credential, show] = useState<Credentials>()
+  const existing = data?.items.find((v) => v.id === selected)
+  return (
+    <>
+      <div className="app-toolbar">
+        <Button
+          onClick={() => {
+            select(undefined)
+            reload()
+          }}
+        >
+          刷新使用情况
+        </Button>
+        <Button disabled={!resource.enabled} onClick={() => select("add")}>
+          创建验证器
+        </Button>
+      </div>
+      {status}
+      {data && !selected && (
+        <ul className="app-list">
+          {data.items.map((v) => (
+            <li key={v.id}>
+              <Identifier name={v.displayName} id={v.id} />
+              <Tag>
+                {v.revoked
+                  ? "已撤销"
+                  : !v.current
+                    ? "配置失效"
+                    : v.overlapping
+                      ? v.credentialId
+                        ? "轮换中"
+                        : "仅旧凭据"
+                      : v.credentialId
+                        ? "有效"
+                        : "未签发"}
+              </Tag>
+              <Button aria-label={"查看 " + v.displayName} onClick={() => select(v.id)}>
+                查看
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {selected && data && (
+        <>
+          <Button onClick={() => select(undefined)}>返回验证器列表</Button>
+          {(existing || selected === "add") && (
+            <VerifierForm
+              key={selected}
+              {...props}
+              item={existing}
+              done={(result) => {
+                if (result.secret && result.credentialId)
+                  show({ secret: result.secret, id: result.credentialId })
+                select(undefined)
+                reload()
+              }}
+            />
+          )}
+        </>
+      )}
+      {credential && <OneTimeSecret label="验证凭据 ID" {...credential} close={() => show(undefined)} />}
+    </>
+  )
+}
+function VerifierForm({
+  workspace,
+  organizationId: org,
+  resource,
+  item,
+  done,
+}: Scope & { resource: Resource; item?: Verifier; done: (v: Models["APIVerifierResult"]) => void }) {
+  const { review, feedback } = useReview(workspace)
+  const [name, rename] = useState(item?.displayName ?? "")
+  const [all, broad] = useState(item?.allOrganizations ?? false)
+  const [list, set] = useState(item?.organizationIds?.join("\n") ?? "")
+  const [minutes, change] = useState("60")
+  const ids = all ? [] : lines(list)
+  const valid =
+    name.trim() &&
+    (all || (ids.length > 0 && ids.every((id) => uuid.test(id)) && ids.length === new Set(ids).size))
+  const dirty =
+    !!item &&
+    (item.displayName !== name.trim() ||
+      item.allOrganizations !== all ||
+      (!all && (item.organizationIds ?? []).join() !== ids.join()))
+  const titles = {
+    issue: item?.credentialId ? "立即轮换" : "签发凭据",
+    update: "保存验证器",
+    stage: "分阶段轮换",
+    finish: "提前结束轮换",
+    cancel: "取消轮换",
+    revoke: "撤销验证器",
+    revokeCredential: "撤销凭据",
+  }
+  const messages = {
+    issue: item?.credentialId ? "旧凭据将立即失效。" : "新凭据只显示一次。",
+    update: "名称和范围立即生效。",
+    stage: "旧凭据将在 " + minutes + " 分钟后失效。",
+    finish: "旧凭据将立即失效。",
+    cancel: "新凭据将被撤销，原凭据继续有效。",
+    revoke: "此验证器的全部凭据将立即失效。",
+    revokeCredential: "立即撤销此凭据，其他凭据的有效期保持不变。",
+  }
+  function command(operation: Op, credentialId?: string) {
+    const configure = operation === "update" || !item
+    const body: Models["APIVerifierCommand"] = {
+      operation,
+      id: item?.id,
+      expectedResourceRevision: resource.revision,
+      expectedRevision: item?.revision,
+      credentialId,
+      overlapMinutes: operation === "stage" ? Number(minutes) : undefined,
+      ...(configure ? { displayName: name.trim(), allOrganizations: all, organizationIds: ids } : {}),
+    }
+    review(
+      titles[operation],
+      <div className="app-preview">
+        <Identifier name={resource.displayName} id={resource.id} />
+        <Identifier name={configure ? name : item!.displayName} id={item?.id ?? "新验证器"} />
+        {configure &&
+          (all ? (
+            <strong>覆盖当前和未来所有已授权组织</strong>
+          ) : (
+            ids.map((id) => <code key={id}>{id}</code>)
+          ))}
+        {credentialId && <code>{credentialId}</code>}
+        <strong className="app-danger">{messages[operation]}</strong>
+      </div>,
+      api.createAPIVerifier(org, resource.id, body),
+      api.listAPIVerifiers(org, resource.id),
+      (fresh) => !item || fresh.items.some((v) => v.id === item.id && v.revision === item.revision),
+      done
+    )
+  }
+  const editable = !item || item.current
+  return (
+    <div className="app-fields">
+      {item && <Identifier name={"验证器 · 修订 " + item.revision} id={item.id} />}
+      <label>
+        部署名称
+        <Input
+          value={name}
+          name="verifierName"
+          maxLength={128}
+          disabled={!editable}
+          onChange={(e) => rename(e.target.value)}
+        />
+      </label>
+      <Checkbox checked={all} disabled={!editable} onChange={(e) => broad(e.target.checked)}>
+        所有当前及未来授权的组织
+      </Checkbox>
+      {!all && (
+        <label>
+          组织 ID（每行一个）
+          <Input.TextArea value={list} disabled={!editable} onChange={(e) => set(e.target.value)} />
+        </label>
+      )}
+      {!!item?.invalidOrganizationIds?.length && (
+        <Alert type="warning" title={"移除失效的组织 · " + item.invalidOrganizationIds.join("、")} />
+      )}
+      {editable && (
+        <div>
+          <Button
+            type="primary"
+            disabled={!valid || (!!item && !dirty)}
+            onClick={() => command(item ? "update" : "issue")}
+          >
+            {item ? "保存验证器" : "签发凭据"}
+          </Button>
+        </div>
+      )}
+      {item && (
+        <>
+          {(
+            [
+              ["当前凭据", item.credentialId, item.lastUsedAt],
+              ["上一凭据", item.previousCredentialId, item.previousLastUsedAt],
+            ] as const
+          ).map(
+            ([label, id, used]) =>
+              id && (
+                <div className="app-fields" key={id}>
+                  <Identifier name={label} id={id} />
+                  <span>上次使用 · {used ? new Date(used).toLocaleString() : "无记录"}</span>
+                  {!item.revoked && (id !== item.previousCredentialId || item.overlapping) && (
+                    <div>
+                      <Button disabled={dirty} danger onClick={() => command("revokeCredential", id)}>
+                        撤销{label}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )
+          )}
+          {item.retireAt && <span>上一凭据截止 · {new Date(item.retireAt).toLocaleString()}</span>}
+          {editable && (
+            <>
+              <fieldset disabled={dirty}>
+                <legend>凭据管理</legend>
+                {item.credentialId && !item.overlapping && (
+                  <label>
+                    轮换重叠期（分钟）
+                    <Input
+                      type="number"
+                      min={1}
+                      max={1440}
+                      value={minutes}
+                      onChange={(e) => change(e.target.value)}
+                    />
+                  </label>
+                )}
+                <div className="app-actions">
+                  {(!item.overlapping || !item.credentialId) && (
+                    <Button onClick={() => command("issue")}>{titles.issue}</Button>
+                  )}
+                  {item.credentialId && !item.overlapping && (
+                    <Button
+                      disabled={
+                        !Number.isInteger(Number(minutes)) || Number(minutes) < 1 || Number(minutes) > 1440
+                      }
+                      onClick={() => command("stage")}
+                    >
+                      分阶段轮换
+                    </Button>
+                  )}
+                  {item.overlapping && (
+                    <>
+                      <Button onClick={() => command("finish")}>提前结束轮换</Button>
+                      {item.credentialId && <Button onClick={() => command("cancel")}>取消轮换</Button>}
+                    </>
+                  )}
+                </div>
+              </fieldset>
+            </>
+          )}
+          {!item.revoked && (
+            <div>
+              <Button disabled={dirty} danger onClick={() => command("revoke")}>
+                撤销验证器
+              </Button>
+            </div>
+          )}
+        </>
+      )}
+      {feedback}
+    </div>
+  )
+}

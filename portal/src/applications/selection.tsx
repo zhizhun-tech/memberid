@@ -1,7 +1,8 @@
+import { groups } from "../roster.tsx"
 import { Button, Input, Modal } from "antd"
 import { useState } from "react"
 import { client, headers, members, useCursor, useRead } from "../people.tsx"
-import { Identifier, type Scope, uuid } from "./tasks.tsx"
+import { Identifier, type Scope } from "./tasks.tsx"
 import type { Models } from "./transport.ts"
 
 export type Entry = Models["AdmissionEntry"]
@@ -28,8 +29,14 @@ export function ChooseMember({
   organizationId,
   choose,
   selected = [],
+  excludeDeparted = false,
   label = "选择成员",
-}: Scope & { choose: (value: Entry) => void; selected?: Entry[]; label?: string }) {
+}: Scope & {
+  choose: (value: Entry) => void
+  selected?: Entry[]
+  label?: string
+  excludeDeparted?: boolean
+}) {
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -40,6 +47,7 @@ export function ChooseMember({
             workspace={workspace}
             organizationId={organizationId}
             selected={selected}
+            excludeDeparted={excludeDeparted}
             choose={(entry) => {
               setOpen(false)
               choose(entry)
@@ -56,7 +64,8 @@ function MemberList({
   organizationId,
   choose,
   selected,
-}: Scope & { choose: (entry: Entry) => void; selected: Entry[] }) {
+  excludeDeparted,
+}: Scope & { choose: (entry: Entry) => void; selected: Entry[]; excludeDeparted: boolean }) {
   const [filter, search] = useState("")
   const cursor = useCursor()
   const { data, status } = useRead(
@@ -89,10 +98,18 @@ function MemberList({
           <ul className="app-list">
             {data.items.map((row) => (
               <li key={row.id}>
-                <Identifier name={row.displayName} id={row.id} />
+                <Identifier
+                  name={
+                    row.displayName + (row.blockSources?.includes("externalDeparture") ? " · 已离职" : "")
+                  }
+                  id={row.id}
+                />
                 <Button
                   aria-label={"选择 " + row.displayName}
-                  disabled={selected.some((it) => it.id === row.id)}
+                  disabled={
+                    (excludeDeparted && row.blockSources?.includes("externalDeparture")) ||
+                    selected.some((it) => it.id === row.id)
+                  }
                   onClick={() => choose({ id: row.id, displayName: row.displayName })}
                 >
                   选择
@@ -108,30 +125,80 @@ function MemberList({
   )
 }
 
-export function Groups({ value, change }: { value: Entry[]; change: (entries: Entry[]) => void }) {
-  const [id, setId] = useState("")
+export function Groups(props: Scope & { value: Entry[]; change: (entries: Entry[]) => void }) {
+  const { value, change } = props
+  const [open, setOpen] = useState(false)
   return (
     <fieldset>
       <legend>成员组</legend>
       <Selection items={value} remove={(key) => change(value.filter((v) => v.id !== key))} />
-      <div className="app-actions">
-        <Input
-          style={{ width: "min(22rem,100%)" }}
-          aria-label="成员组 ID"
-          placeholder="成员组 ID"
-          value={id}
-          onChange={(e) => setId(e.target.value.trim())}
-        />
-        <Button
-          disabled={!uuid.test(id) || value.some((row) => row.id === id)}
-          onClick={() => {
-            change([...value, { id, displayName: "成员组" }])
-            setId("")
-          }}
-        >
-          添加成员组
-        </Button>
+      <div>
+        <Button onClick={() => setOpen(true)}>添加成员组</Button>
       </div>
+      {open && (
+        <Modal open footer={null} title="选择成员组" onCancel={() => setOpen(false)}>
+          <GroupList
+            {...props}
+            choose={(entry) => {
+              change([...value, entry])
+              setOpen(false)
+            }}
+          />
+        </Modal>
+      )}
     </fieldset>
+  )
+}
+function GroupList({
+  workspace,
+  organizationId,
+  value,
+  choose,
+}: Scope & { value: Entry[]; choose: (v: Entry) => void }) {
+  const cursor = useCursor()
+  const [q, set] = useState("")
+  const { data, status } = useRead(workspace, JSON.stringify([organizationId, q, cursor.after]), (signal) =>
+    client.GET(groups, {
+      params: {
+        header: headers(workspace),
+        path: { organizationId },
+        query: { q: q || undefined, after: cursor.after },
+      },
+      signal,
+    })
+  )
+  return (
+    <div className="app-fields">
+      <Input.Search
+        aria-label="查找成员组"
+        placeholder="查找成员组"
+        allowClear
+        onSearch={(v) => {
+          cursor.reset()
+          set(v.trim())
+        }}
+      />
+      {status}
+      {data && (
+        <>
+          <ul className="app-list">
+            {data.items.map((row) => (
+              <li key={row.id}>
+                <Identifier name={row.displayName} id={row.id} />
+                <Button
+                  aria-label={"选择 " + row.displayName}
+                  disabled={value.some((it) => it.id === row.id)}
+                  onClick={() => choose({ id: row.id, displayName: row.displayName })}
+                >
+                  选择
+                </Button>
+              </li>
+            ))}
+          </ul>
+          {!data.items.length && <span>没有匹配的成员组</span>}
+          {cursor.controls(data.nextAfter)}
+        </>
+      )}
+    </div>
   )
 }

@@ -2,6 +2,9 @@ import { Tabs } from "antd"
 import { Registrations } from "./oidc.tsx"
 import { OIDCUses } from "./consumers.tsx"
 import { Federation, SAMLUses } from "./federation.tsx"
+import { Resources } from "./resources.tsx"
+import { Approvals } from "./approvals.tsx"
+import { Delegations } from "./delegations.tsx"
 import { Destinations } from "./destinations.tsx"
 import { enrollmentLink, type Scope } from "./tasks.tsx"
 import "./applications.css"
@@ -22,6 +25,9 @@ export default function Applications(props: Scope) {
           { key: "use", label: "OIDC 接入", children: <OIDCUses {...props} /> },
           { key: "saml", label: "SAML 应用", children: <Federation {...props} /> },
           { key: "samlUse", label: "SAML 接入", children: <SAMLUses {...props} /> },
+          { key: "resources", label: "API 资源", children: <Resources {...props} /> },
+          { key: "access", label: "API 授权", children: <Approvals {...props} /> },
+          { key: "delegations", label: "API 委托", children: <Delegations {...props} /> },
           ...(platform
             ? [
                 { key: "all", label: "平台应用", children: <Registrations {...props} global /> },

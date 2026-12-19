@@ -197,6 +197,14 @@ create returns the typed registration with status 200 to the browser. The
 management endpoint returns 201. Only the management service resolves
 metadata. No user-controlled retrieval URL reaches the BFF.
 
+Resource, verifier, access and delegation operations
+also follow this mapping. The BFF preserves the opaque management review
+and sends the exact selected client and API identifiers. Eligibility
+preview is a read-only POST with the proposed change. The portal never
+replays a write after a lost response. Verifier and delegation credentials
+are shown once in the response to the issuing administrator and are absent
+from later reads.
+
 ## Sensitive changes
 
 For administrator assignments use `GET` and `PUT` at

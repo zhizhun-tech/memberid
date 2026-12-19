@@ -1,0 +1,64 @@
+import type { Models } from "./transport.ts"
+
+type Decision = Models["APIDecision"]
+type Selection = Models["APIScopeSelection"]
+
+// Dropping an upstream scope also drops downstream approval. Restoring it
+// requires new decisions at every step, including an explicit waiver.
+export function editScopes(decisions: Decision[], index: number, scopes: string[]): Decision[] {
+  return decisions.map((d, i) => {
+    if (i < index) return d
+    const kept = i === index ? scopes : d.scopes.filter((scope) => scopes.includes(scope))
+    if (d.authority !== "consumer") return { ...d, scopes: kept }
+    const expanded = kept.some((scope) => !d.scopes.includes(scope))
+    return {
+      ...d,
+      scopes: kept,
+      preauthorized: !!(kept.length && !expanded && d.preauthorized),
+      selections: d.selections?.filter((rule) => kept.includes(rule.scope)),
+    }
+  })
+}
+export function updateLists(
+  d: Decision,
+  targets: string[],
+  transform: (previous?: Selection) => Omit<Selection, "scope">
+): Decision {
+  return {
+    ...d,
+    selections: d.scopes.flatMap((scope) => {
+      const previous = d.selections?.find((rule) => rule.scope === scope)
+      if (!targets.includes(scope)) return previous ? [previous] : []
+      return [{ scope, ...transform(previous) }]
+    }),
+  }
+}
+function sameRule(rule: Selection, before?: Selection) {
+  if (!before || before.mode !== rule.mode) return false
+  if (rule.mode === "all") return true
+  return (["memberIds", "groupIds"] as const).every(
+    (k) => (before[k] ?? []).toSorted().join() === (rule[k] ?? []).toSorted().join()
+  )
+}
+
+export function selectionChanges(before: Selection[] = [], after: Selection[] = []) {
+  return [...new Set([...before, ...after].map((rule) => rule.scope))].flatMap((scope) => {
+    const previous = before.find((rule) => rule.scope === scope)
+    const proposed = after.find((rule) => rule.scope === scope)
+    return proposed && sameRule(proposed, previous) ? [] : [{ scope, previous, proposed }]
+  })
+}
+
+export function changes(initial: Decision[], values: Decision[]): Decision[] {
+  return values.map((value, i) => {
+    if (value.authority !== "consumer") return value
+    const edited = value.selections?.filter(
+      (rule) =>
+        !sameRule(
+          rule,
+          initial[i].selections?.find((before) => before.scope === rule.scope)
+        )
+    )
+    return { ...value, selections: edited?.length ? edited : undefined }
+  })
+}

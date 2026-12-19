@@ -300,7 +300,7 @@ function VisibleGroups({
         成员组目录读取 ·{" "}
         {data.groupDirectoryRead ? "已授权" : data.groupDirectoryAvailable ? "未授权" : "不可用"}
       </span>
-      <Groups value={groups} change={change} />
+      <Groups workspace={workspace} organizationId={organizationId} value={groups} change={change} />
       <div>
         <Button
           onClick={() =>
