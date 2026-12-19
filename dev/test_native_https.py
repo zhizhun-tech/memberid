@@ -49,7 +49,11 @@ def browser_login(origin, password, env, *, portal=False, authorization=None):
                         const [field, values, action] = arguments;
                         const form = document.querySelector('input[name="' + field + '"]')?.form;
                         if (!form) return false;
-                        for (const [name, value] of Object.entries(values)) form.elements[name].value = value;
+                        for (const [name, value] of Object.entries(values)) {
+                            const input = form.elements[name];
+                            if (input.type === "checkbox") input.checked = value;
+                            else input.value = value;
+                        }
                         const button = form.querySelector('button[value="' + action + '"]');
                         if (button) form.requestSubmit(button); else form.requestSubmit();
                         return true;
@@ -60,6 +64,9 @@ def browser_login(origin, password, env, *, portal=False, authorization=None):
                 raise RuntimeError("Browser did not reach the " + field + " form")
 
             submit("password", {"username": "root@system", "password": password}, "password")
+            if authorization:
+                # The public workstation registration requires explicit consent.
+                submit("consent", {"consent": True}, "continue")
             for _ in range(120):
                 page = call("GET", prefix + "/url")
                 if authorization:
