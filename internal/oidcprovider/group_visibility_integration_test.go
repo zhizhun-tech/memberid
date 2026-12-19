@@ -151,8 +151,16 @@ func TestUserInfoGroups(t *testing.T) {
 	check(ungranted, m.ID)
 	check(owner, f.member.ID, empty...)
 	route := base + "/groups/" + b
-	call("DELETE", route+"/members/"+m.ID, `{"revision":2}`, 200)
+	removal := call("POST", route+"/members/preview", fmt.Sprintf(`{"revision":2,"remove":[%q]}`, m.ID), 200)
+	effects := removal["effects"].([]any)
+	if len(effects) != 1 || effects[0].(map[string]any)["kind"] != "visibility" {
+		t.Fatal(effects)
+	}
+	check(access, m.ID, a, b)
+	call("DELETE", route+"/members/"+m.ID, fmt.Sprintf(`{"revision":2,"removalReview":%q}`, removal["review"]), 200)
 	check(access, m.ID, a)
+	check(second, m.ID, a)
+	check(owner, f.member.ID, empty...)
 	call("PUT", route+"/members/"+m.ID, `{"revision":3}`, 200)
 	check(access, m.ID, a, b)
 	call("PUT", route, `{"revision":4,"displayName":"Renamed","description":""}`, 200)

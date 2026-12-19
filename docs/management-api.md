@@ -53,6 +53,7 @@ The table uses paths relative to the collection. All successes return HTTP 200. 
 | GET `/{groupId}` | Group record with a `members` page of `{"id":"MEMBER_ID","displayName":"Example"}` entries and `applications` from the same snapshot. Use `after` for subsequent pages. Referenced groups include `applicationImpact`. |
 | GET `/{groupId}/candidates` | Page of Members outside this group in the same organization, with the same two fields. Optional `q` and `after`. Includes blocked and unbound Members. |
 | GET `/{groupId}/members` | Search the current roster with the same fields, `q` and `after` as candidates. |
+| POST `/{groupId}/members/preview` | [Preview removals](#preview-membership-removals) at one group revision. |
 | PATCH `/{groupId}/members` | Apply a reviewed set of additions and removals at one group revision. |
 | PUT `/{groupId}` | Replace the metadata with `{"displayName":"Weekend","description":"","revision":1}`. Returns the current group record. |
 | PUT or DELETE `/{groupId}/members/{memberId}` | Send `{"revision":2}` to add or remove one Member. Returns the current group record. |
@@ -67,6 +68,28 @@ For deletion, display the group ID, name, Member count and the detail's `applica
 Include the returned `applicationImpact` string in DELETE whenever present. Missing or mismatched confirmation for a referenced group returns 409, including a changed scope policy or set of Members losing their last path since preview. Cancel by sending no request. Confirmation atomically removes this group, its memberships and all admission, visibility and API scope references. Each affected policy advances its revision and records an event. Direct selections and other groups remain. An empty restricted list stays closed. Creating a namesake starts with a new ID and empty roster.
 
 The same transaction records `group.create`, `group.update`, `group.member.add`, `group.member.remove` or `group.delete` with the actor, organization and group record. Membership events identify the Member. Edits retain previous metadata and deletion retains the final name, ID and count.
+
+### Preview membership removals
+
+Send the current group revision and the IDs of 1 to 50 distinct Members to remove. A duplicate counts once. The request requires the same organization access as reading the roster and removing those Members. The console sends its CSRF token. A preview uses one read-only snapshot and writes no membership, sign-in, grant or audit state.
+
+```json
+{"revision":3,"remove":["MEMBER_A","MEMBER_B"]}
+```
+
+The response contains an opaque `review` and an `effects` array. Each effect identifies the `memberId` and `application` by ID, display name and protocol. A Member outside this roster has no affected rules. A failed request yields no usable review.
+
+| `kind` | Effect of losing this group |
+| --- | --- |
+| `admission` | The OIDC or SAML admission rule loses a qualifying path. |
+| `scope` | A currently approved API permission loses a qualifying path. Identify it by `resourceId` and local `scope`. The API name is `resourceName`. |
+| `visibility` | UserInfo can no longer disclose this group. Visibility alone has no effect on admission. |
+
+For admission and scope rules, `direct` indicates a direct Member selection. The `remaining` array identifies other matching groups by ID and display name. When both are absent the Member loses the last path for that rule. Evaluate application admission separately from each scope. Existing blocks and grant requirements still apply. Applications control their own sessions and offline token checks may continue to succeed until expiry.
+
+The console always previews removals. API clients can omit `removalReview` to keep the existing behavior. The service still checks authority and revision, but changes to other qualifying paths can go unnoticed by that caller.
+
+To confirm the reviewed change, copy `review` to `removalReview` in the single membership DELETE or the batch PATCH with the same revision and removal set. Other Members joining the group in this batch cannot affect those removals. The service rechecks authority, revision and the reviewed effects before writing anything. A changed path can cause a 409 even when counts match. Refresh and review again on conflict. Cancel by sending no write.
 
 ### Batch roster changes
 

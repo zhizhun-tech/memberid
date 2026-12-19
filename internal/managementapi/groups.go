@@ -20,11 +20,28 @@ func (s *operations) registerGroups() {
 	s.routes.HandleFunc("GET "+group+"/candidates", s.groupRoster(true))
 	s.routes.HandleFunc("GET "+group+"/members", s.groupRoster(false))
 	s.routes.HandleFunc("PATCH "+group+"/members", s.writeGroup)
+	s.routes.HandleFunc("POST "+group+"/members/preview", s.previewGroupRemoval)
 	s.routes.HandleFunc("POST "+collection, s.writeGroup)
 	s.routes.HandleFunc("PUT "+group, s.writeGroup)
 	s.routes.HandleFunc("DELETE "+group, s.writeGroup)
 	s.routes.HandleFunc("PUT "+member, s.writeGroup)
 	s.routes.HandleFunc("DELETE "+member, s.writeGroup)
+}
+
+func (s *operations) previewGroupRemoval(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" || r.URL.ForceQuery {
+		Respond(w, nil, identity.ErrInvalid)
+		return
+	}
+	var input struct {
+		Revision int64    `json:"revision"`
+		Remove   []string `json:"remove"`
+	}
+	if !management.DecodeRequest(w, r, &input) {
+		return
+	}
+	result, err := s.management.PreviewGroupRemoval(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("groupId"), input.Revision, input.Remove)
+	Respond(w, result, err)
 }
 
 func (s *operations) groupsForMember(candidates bool) http.HandlerFunc {
@@ -84,16 +101,24 @@ func (s *operations) writeGroup(w http.ResponseWriter, r *http.Request) {
 	org, id, member := r.PathValue("organizationId"), r.PathValue("groupId"), r.PathValue("memberId")
 	switch {
 	case r.Method == http.MethodPatch:
+		var input identity.GroupRosterChange
+		if !management.DecodeRequest(w, r, &input) {
+			return
+		}
+		result, err := s.management.ChangeGroupMembers(ctx, p, org, id, input)
+		Respond(w, result, err)
+	case member != "" && r.Method == http.MethodDelete:
 		var input struct {
-			Revision int64    `json:"revision"`
-			Add      []string `json:"add"`
-			Remove   []string `json:"remove"`
+			Revision      int64   `json:"revision"`
+			RemovalReview *string `json:"removalReview"`
 		}
 		if !management.DecodeRequest(w, r, &input) {
 			return
 		}
-		result, err := s.management.ChangeGroupMembers(ctx, p, org, id, input.Revision, input.Add, input.Remove)
-		Respond(w, result, err)
+		result, err := s.management.ChangeGroupMembers(ctx, p, org, id, identity.GroupRosterChange{
+			Revision: input.Revision, Remove: []string{member}, RemovalReview: input.RemovalReview,
+		})
+		Respond(w, result.Group, err)
 	case member != "":
 		var input struct {
 			Revision int64 `json:"revision"`
@@ -101,7 +126,7 @@ func (s *operations) writeGroup(w http.ResponseWriter, r *http.Request) {
 		if !management.DecodeRequest(w, r, &input) {
 			return
 		}
-		result, err := s.management.SetGroupMember(ctx, p, org, id, member, input.Revision, r.Method == http.MethodPut)
+		result, err := s.management.SetGroupMember(ctx, p, org, id, member, input.Revision, true)
 		Respond(w, result, err)
 	case id == "":
 		var input struct {
