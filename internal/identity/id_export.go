@@ -78,7 +78,7 @@ func (index exportIndex) change(kind, id string) *idChange {
 // same frozen-source snapshot. The request never supplies target values.
 func ExportIDMapping(ctx context.Context, databaseURL string, installation IDManifestInstallation, data []byte, req IDExportRequest) (*IDExport, error) {
 	var result *IDExport
-	err := idManifestSnapshot(ctx, databaseURL, func(tx pgx.Tx) error {
+	err := maintenanceSnapshot(ctx, databaseURL, func(tx pgx.Tx) error {
 		m, _, err := matchIDManifest(ctx, tx, installation, "verify", data)
 		if err != nil {
 			return err
@@ -255,7 +255,7 @@ func (index exportIndex) api(ctx context.Context, tx pgx.Tx, req IDExportRequest
 // registration whose callback and subject policy the inventory verifies.
 func PlannedConsoleID(ctx context.Context, databaseURL string, installation IDManifestInstallation, data []byte, secretSHA256 string) (string, error) {
 	var target string
-	err := idManifestSnapshot(ctx, databaseURL, func(tx pgx.Tx) error {
+	err := maintenanceSnapshot(ctx, databaseURL, func(tx pgx.Tx) error {
 		var err error
 		target, err = plannedConsoleID(ctx, tx, installation, data, secretSHA256)
 		return err

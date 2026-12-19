@@ -203,6 +203,24 @@ func maintenanceConnection(ctx context.Context, databaseURL string) (*pgx.Conn, 
 	return pgx.ConnectConfig(ctx, c)
 }
 
+func maintenanceSnapshot(ctx context.Context, databaseURL string, inspect func(pgx.Tx) error) error {
+	c, err := maintenanceConnection(ctx, databaseURL)
+	if err != nil {
+		return err
+	}
+	defer c.Close(context.Background())
+	return pgx.BeginTxFunc(ctx, c, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		var locked bool
+		if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock_shared($1,$2)", databaseMaintenanceNamespace, databaseMaintenanceLock).Scan(&locked); err != nil {
+			return err
+		}
+		if !locked {
+			return ErrDatabaseBusy
+		}
+		return inspect(tx)
+	})
+}
+
 func databasePlan(ctx context.Context, db queryer) (DatabasePlan, error) {
 	plan := DatabasePlan{TargetVersion: SchemaVersion}
 	var count int

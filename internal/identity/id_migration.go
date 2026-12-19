@@ -107,7 +107,7 @@ func PlanIDMigration(ctx context.Context, databaseURL string, console *ConsoleRe
 		mode = extendedInventory
 	}
 	plan := IDMigrationPlan{Mappings: []IDMigrationEntry{}}
-	err := idManifestSnapshot(ctx, databaseURL, func(tx pgx.Tx) error {
+	err := maintenanceSnapshot(ctx, databaseURL, func(tx pgx.Tx) error {
 		db, err := databasePlan(ctx, tx)
 		if err != nil {
 			return err
