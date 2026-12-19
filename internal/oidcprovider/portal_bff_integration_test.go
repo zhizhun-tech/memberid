@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
@@ -87,6 +89,14 @@ func TestPortalBFF(t *testing.T) {
 	ctx := t.Context()
 	op := identity.OperatorPrincipal()
 	f, store := newServiceFixture(t, false, identity.Initialize, true)
+	// Preserve both runtime logins when portalDatabase revokes PUBLIC
+	// access. Either pool can open another connection during logout.
+	for _, db := range []*identity.Store{f.service.store, store} {
+		role := db.Database().Config().ConnConfig
+		if _, err := f.store.Database().Exec(ctx, "GRANT CONNECT ON DATABASE "+pgx.Identifier{role.Database}.Sanitize()+" TO "+pgx.Identifier{role.User}.Sanitize()); err != nil {
+			t.Fatal(err)
+		}
+	}
 	dir, dsn, admin := portalDatabase(t, f)
 	t.Setenv("MEMBERID_BFF_DATABASE_URL", dsn)
 	t.Setenv("MEMBERID_DATABASE_URL", "")
@@ -100,13 +110,17 @@ func TestPortalBFF(t *testing.T) {
 	}
 	f.service, f.server = provider, issuer
 	var requests atomic.Int32
-	var loseResponse, down, revocationDown atomic.Bool
+	var loseResponse, down, revocationDown, keysDown atomic.Bool
 	type pair struct {
 		Access  string `json:"access_token"`
 		Refresh string `json:"refresh_token"`
 	}
 	issued := make(chan pair, 10)
 	issuer.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if keysDown.Load() && r.Method == http.MethodGet {
+			w.WriteHeader(503)
+			return
+		}
 		if r.URL.Path == "/oauth/revoke" && revocationDown.Load() {
 			w.WriteHeader(503)
 			return
@@ -151,11 +165,12 @@ func TestPortalBFF(t *testing.T) {
 	portal := httptest.NewUnstartedServer(nil)
 	origin := "https://" + portal.Listener.Addr().String()
 	c := config.Client{SecretSHA256: config.SecretHash(f.secret), RedirectURIs: []string{origin + "/auth/callback"}, SubjectKind: "member", ManagementAccess: true, Preauthorized: true, SessionRefresh: true}
+	c.BackchannelLogoutURI, c.BackchannelLogoutSessionRequired = "https://example.com/auth/backchannel-logout", true
 	reg, err := f.store.CreateOIDCClient(ctx, op, identity.OIDCClientRegistration{Client: c, OwnerOrganizationID: f.store.SystemOrganizationID(), System: true}, cfg.OIDCURLPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings, _ := json.Marshal(map[string]any{"issuer": issuer.URL, "origin": origin, "managementOrigin": management.URL, "clientId": reg.ClientID})
+	settings, _ := json.Marshal(map[string]any{"issuer": issuer.URL, "origin": origin, "managementOrigin": management.URL, "clientId": reg.ClientID, "backchannelLogout": true})
 	for name, data := range map[string][]byte{"portal.json": settings, "client-secret": []byte(f.secret + "\n"), "ca.pem": pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: issuer.Certificate().Raw})} {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
 			t.Fatal(err)
@@ -204,10 +219,19 @@ func TestPortalBFF(t *testing.T) {
 		page := f.call(f.browser, "GET", response.header.Get("Location"), nil, nil)
 		f.status(page, 200)
 		page = f.selectOrganization(page, f.member.OrganizationID)
-		if strings.Contains(page.body, `id="phone"`) {
-			page = f.verifyPhone(page)
+		if strings.Contains(page.body, `id="phone"`) && requests.Load() > 0 {
+			// A second interactive login falls inside the SMS cooldown.
+			password, err := f.store.SetMemberPassword(ctx, op, f.member.OrganizationID, member, "portal-member")
+			if err != nil {
+				t.Fatal(err)
+			}
+			response = f.submit(page.body, "password", url.Values{"username": {"portal-member"}, "password": {password}})
+		} else {
+			if strings.Contains(page.body, `id="phone"`) {
+				page = f.verifyPhone(page)
+			}
+			response = f.submit(page.body, "continue", url.Values{"member": {member}, "consent": {"yes"}})
 		}
-		response = f.submit(page.body, "continue", url.Values{"member": {member}, "consent": {"yes"}})
 		f.status(response, 303)
 		response = f.call(f.browser, "GET", response.header.Get("Location"), nil, nil)
 		f.status(response, 302)
@@ -396,4 +420,105 @@ func TestPortalBFF(t *testing.T) {
 	if err := f.store.Database().QueryRow(ctx, "SELECT count(*) FROM oidc_grants WHERE client_id=$1 AND revoked_at IS NULL", identity.ParseRuntimeUUID(reg.ClientID)).Scan(&live); err != nil || live != 0 {
 		t.Fatalf("remaining portal grants %d: %v", live, err)
 	}
+
+	// End an issuer sign-in. Use the actual queued event and issuer key
+	// over isolated HTTPS without connecting to any registered DNS name.
+	if err := f.store.SetAdministrator(ctx, op, f.member.OrganizationID, f.member.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if login(f.member.ID).header.Get("Location") != "/people" {
+		t.Fatal("could not authorize after restoring the role")
+	}
+	f.status(get(path), 200)
+	page := f.call(f.browser, "GET", "/oauth/logout", nil, nil)
+	f.status(page, 200)
+	f.status(f.logoutConfirmation(page, "confirm"), 302)
+	batch, err := provider.claimLogouts(ctx, 10)
+	if err != nil || len(batch) != 1 || batch[0].uri != c.BackchannelLogoutURI || batch[0].sid != firstSession.SID {
+		t.Fatal("missing portal logout event", err)
+	}
+	event := batch[0]
+	sign := func(d logoutDelivery) string {
+		raw, err := d.token(&cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	notify := func(tokens ...string) reply {
+		return f.call(portal.Client(), "POST", origin+"/auth/backchannel-logout", url.Values{"logout_token": tokens}, nil)
+	}
+	raw := sign(event)
+	f.status(notify(raw, raw), 400)
+	f.status(notify(raw[:len(raw)-6]+"aaaaaa"), 400)
+	unknown := cfg
+	unknown.KeyID = uuid.NewString()
+	miss, err := event.token(&unknown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keysDown.Store(true)
+	f.status(notify(miss), 503)
+	keysDown.Store(false)
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: cfg.SigningKey}, new(jose.SignerOptions).WithType("logout+jwt").WithHeader("kid", cfg.KeyID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for field, value := range map[string]any{"nonce": nil, "events": map[string]any{}, "sid": "", "iss": "https://other.example.test", "aud": []string{reg.ClientID, newID()}} {
+		claims := f.signedClaims(raw)
+		claims[field] = value
+		malformed, err := jwt.Signed(signer).Claims(claims).Serialize()
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.status(notify(malformed), 400)
+	}
+	invalid := event
+	invalid.clientID = newID()
+	f.status(notify(sign(invalid)), 400)
+	invalid = event
+	invalid.loggedOut = time.Now().Add(-3 * time.Minute)
+	f.status(notify(sign(invalid)), 400)
+	checkRows := func(sessions, receipts int) {
+		t.Helper()
+		var count, processed int
+		err := admin.QueryRow(ctx, "SELECT (SELECT count(*) FROM admin_portal.sessions), (SELECT count(*) FROM admin_portal.logout_receipts)").Scan(&count, &processed)
+		if err != nil || count != sessions || processed != receipts {
+			t.Fatalf("sessions=%d receipts=%d: %v", count, processed, err)
+		}
+	}
+	checkRows(1, 0)
+	delivered := make(chan *http.Response, 2)
+	for range 2 {
+		go func() {
+			r, err := portal.Client().PostForm(origin+"/auth/backchannel-logout", url.Values{"logout_token": {raw}})
+			if err != nil {
+				t.Error(err)
+			}
+			delivered <- r
+		}()
+	}
+	for range 2 {
+		r := <-delivered
+		if r == nil {
+			continue
+		}
+		r.Body.Close()
+		if r.StatusCode != 200 || r.Header.Get("Cache-Control") != "no-store" || r.Header.Get("Set-Cookie") != "" {
+			t.Error("unexpected logout response", r.StatusCode)
+		}
+	}
+	checkRows(0, 1)
+	f.status(get(path), 401)
+	if err := sessionDB.CreateSession(ctx, rand.Text(), firstSession.Identity, portalstore.Tokens{Access: rand.Text(), AccessExpiresAt: time.Now().Add(time.Minute)}, firstSession.AuthenticatedAt, firstSession.AbsoluteExpiresAt); !errors.Is(err, portalstore.ErrSession) {
+		t.Fatal("delayed callback restored a terminated session", err)
+	}
+	if login(f.member.ID).header.Get("Location") != "/people" {
+		t.Fatal("new sign-in blocked by earlier logout")
+	}
+	f.status(notify(raw), 200)
+	event.id = newID()
+	f.status(notify(sign(event)), 200)
+	checkRows(1, 2)
+	f.status(get(path), 200)
 }

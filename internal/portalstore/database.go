@@ -164,7 +164,7 @@ func grant(ctx context.Context, tx pgx.Tx, role string) error {
 	name := pgx.Identifier{role}.Sanitize()
 	_, err := tx.Exec(ctx, `GRANT USAGE ON SCHEMA admin_portal TO `+name+`;
  GRANT SELECT ON admin_portal.schema_history TO `+name+`;
- GRANT SELECT, INSERT, DELETE ON admin_portal.logins, admin_portal.sessions, admin_portal.revocations TO `+name+`;
+ GRANT SELECT, INSERT, DELETE ON admin_portal.logins, admin_portal.sessions, admin_portal.revocations, admin_portal.logout_receipts TO `+name+`;
  GRANT UPDATE (sealed,expires_at,absolute_expires_at,generation,rotation_id,rotating_since) ON admin_portal.sessions TO `+name)
 	if err != nil {
 		return err
@@ -180,9 +180,10 @@ func checkGrants(ctx context.Context, tx pgx.Tx, role string) error {
  AND NOT has_table_privilege($1::name,'admin_portal.schema_history','DELETE,TRUNCATE')
  AND NOT has_any_column_privilege($1::name,'admin_portal.logins','UPDATE')
  AND NOT has_any_column_privilege($1::name,'admin_portal.revocations','UPDATE')
- AND NOT EXISTS (SELECT FROM unnest(ARRAY['secret_hash','grant_hash','authenticated_at']) c
+ AND NOT has_any_column_privilege($1::name,'admin_portal.logout_receipts','UPDATE')
+ AND NOT EXISTS (SELECT FROM unnest(ARRAY['secret_hash','grant_hash','authenticated_at','logout_hash']) c
    WHERE has_column_privilege($1::name,'admin_portal.sessions',c,'UPDATE'))
- AND NOT EXISTS (SELECT FROM unnest(ARRAY['admin_portal.logins','admin_portal.sessions','admin_portal.revocations']) t
+ AND NOT EXISTS (SELECT FROM unnest(ARRAY['admin_portal.logins','admin_portal.sessions','admin_portal.revocations','admin_portal.logout_receipts']) t
    WHERE NOT has_table_privilege($1::name,t,'SELECT') OR NOT has_table_privilege($1::name,t,'INSERT')
       OR NOT has_table_privilege($1::name,t,'DELETE') OR has_table_privilege($1::name,t,'TRUNCATE'))
  AND NOT EXISTS (SELECT FROM unnest(ARRAY['sealed','expires_at','absolute_expires_at','generation','rotation_id','rotating_since']) c
@@ -318,7 +319,7 @@ func Maintain(ctx context.Context, dsn, directory string, upgrade bool, backup B
 	}
 	var result Result
 	err = maintenance(ctx, dsn, cfg, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `LOCK TABLE admin_portal.schema_history,admin_portal.logins,admin_portal.sessions,admin_portal.revocations IN SHARE ROW EXCLUSIVE MODE NOWAIT`); err != nil {
+		if _, err := tx.Exec(ctx, `LOCK TABLE admin_portal.schema_history,admin_portal.logins,admin_portal.sessions,admin_portal.revocations,admin_portal.logout_receipts IN SHARE ROW EXCLUSIVE MODE NOWAIT`); err != nil {
 			return err
 		}
 		version, err := history(ctx, tx, cfg)

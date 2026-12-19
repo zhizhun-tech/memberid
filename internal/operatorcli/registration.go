@@ -116,6 +116,7 @@ func registerClient() *cobra.Command {
 	flags.StringVar(&req.DisplayName, "name", "", "client display name")
 	flags.StringVar(&req.Resource, "resource", "", "exact management resource for web and native clients")
 	flags.StringArrayVar(&req.RedirectURIs, "redirect", nil, "exact callback, repeat for additional web callbacks")
+	flags.StringVar(&req.BackchannelLogoutURI, "backchannel-logout-uri", "", "optional HTTPS endpoint for signed web session logout")
 	flags.StringVar(&req.OwnerOrganizationID, "owner-organization", "", "organization ID for an application")
 	flags.BoolVar(&req.ClientCredentials, "client-credentials", false, "enable Client Credentials for an application")
 	flags.BoolVar(&req.SessionRefresh, "session-refresh", false, "allow rotating refresh during the original sign-in")

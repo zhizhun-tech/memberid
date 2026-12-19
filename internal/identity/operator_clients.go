@@ -15,6 +15,7 @@ type OperatorClientRequest struct {
 	Reference, Issuer, Profile, DisplayName          string
 	Resource, OwnerOrganizationID                    string
 	RedirectURIs                                     []string
+	BackchannelLogoutURI                             string
 	SessionRefresh, Preauthorized, ClientCredentials bool
 	OIDCGrantLimits
 	Console *ConsoleAdoption
@@ -41,6 +42,12 @@ func (store *Store) desiredClient(req OperatorClientRequest) (OIDCClientRegistra
 	reg.DisplayName, reg.Enabled = req.DisplayName, true
 	c := &reg.Client
 	c.SubjectKind = "member"
+	if req.BackchannelLogoutURI != "" {
+		if req.Profile != "web" || !ValidBackchannelLogoutURI(req.BackchannelLogoutURI) {
+			return reg, errors.New("back-channel logout requires a web client and an exact HTTPS logout URI")
+		}
+		c.BackchannelLogoutURI, c.BackchannelLogoutSessionRequired = req.BackchannelLogoutURI, true
+	}
 	if req.Profile == "application" {
 		if !req.ClientCredentials || !ValidID(req.OwnerOrganizationID, OrganizationKind) ||
 			req.Resource != "" || req.Console != nil || len(req.RedirectURIs) != 0 ||
@@ -96,6 +103,7 @@ func clientDifferences(want, got OIDCClientRegistration) []string {
 		a.ManagementCLI == b.ManagementCLI && a.ClientCredentials == b.ClientCredentials)
 	check("resource", a.ManagementAccess == b.ManagementAccess)
 	check("redirectUris", slices.Equal(a.RedirectURIs, slices.Sorted(slices.Values(b.RedirectURIs))))
+	check("backchannelLogout", a.BackchannelLogoutURI == b.BackchannelLogoutURI && a.BackchannelLogoutSessionRequired == b.BackchannelLogoutSessionRequired)
 	check("refresh", !b.Refresh && a.SessionRefresh == b.SessionRefresh)
 	check("preauthorized", a.Preauthorized == b.Preauthorized)
 	check("grantLimits", a.OIDCGrantLimits == b.OIDCGrantLimits)

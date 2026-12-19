@@ -100,3 +100,28 @@ Set `documentation` to true to mount the [OpenAPI document](../internal/contract
 at `/bff/v1/docs/openapi.json` and read-only Swagger UI at `/bff/v1/docs/`.
 All assets require an active session and the same live administrator check.
 Documentation reads never extend a session.
+
+## Optional back-channel logout
+
+Set `"backchannelLogout": true` in `portal.json` on every replica. At
+initial web client registration, include
+`--backchannel-logout-uri https://admin.example.test/auth/backchannel-logout`.
+Use the actual portal origin and an exact path without query parameters.
+Arrange HTTPS reachability under the issuer's [outbound policy](oidc.md#back-channel-logout).
+The endpoint returns 404 by default. Local sign-out and live management
+checks work independently of delivery.
+
+Forward the issuer's form POST without browser authentication. Exclude
+the body from logs. A single `logout_token` must match the [MemberID
+profile](oidc.md#match-and-invalidate-a-session). The BFF checks the
+signature with the configured issuer's discovered keys. Uncached key
+lookups for logout are limited to one per second per replica. Keep clocks
+synchronized. Invalid requests return 400 and temporary key or database
+outages return 503 for retry.
+
+A 200 acknowledges the event, including repeat deliveries. The BFF stores
+only hashes for the issuer, client and event ID and for the issuer, client,
+subject and session ID binding. It deletes matching sessions in the same
+transaction. The receipt blocks delayed callbacks for twelve minutes and
+through token expiry. Other devices and newer sign-ins retain their own
+sessions. The next local check with a terminated cookie requires login.
