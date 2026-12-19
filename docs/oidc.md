@@ -97,7 +97,7 @@ During online verification, the token record must be unambiguous. Its client, Me
 
 Every ordinary interactive Member client can request `scope=openid groups`. Existing registrations need no new option. Discovery lists `groups` as both a scope and a claim. Normal consent applies, including `prompt=consent` for preauthorized applications. The consent screen describes group membership without naming groups. The using organization controls its [visibility list](management-api.md#oidc-group-visibility) independently of sign-in admission and directory permissions.
 
-An application that needs names or groups outside the current Member's memberships can use the separately authorized [group directory](management-api.md#read-an-organizations-group-directory). It shares the visibility list and requires an organization-specific application token. The `groups` scope alone grants no directory access.
+An application that needs names or groups outside the current Member's memberships can use the separately authorized [SCIM group directory](scim.md#group-reads). It shares the visibility list and requires an organization-specific application token. The `groups` scope alone grants no directory access.
 
 Use the access token at the discovered UserInfo endpoint. An authorized response can contain the following fields.
 
@@ -164,8 +164,8 @@ Confidential registrations with explicit `clientCredentials` opt-in can request 
 
 The issuer reserves its exact `/scim/v2` resource for the
 [read-only SCIM directory](scim.md). Token issuance, introspection, revocation,
-SCIM discovery and User reads support this audience. Group and enrollment
-scopes are available for token requests ahead of their resource endpoints.
+SCIM discovery, User reads and Group reads support this audience. The enrollment
+scope is available for token requests ahead of its resource endpoint.
 The token grants no management or UserInfo access.
 
 Use an ordinary confidential Member application with Client Credentials

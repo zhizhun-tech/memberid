@@ -713,6 +713,10 @@ A successful lookup confirms only the current relationship. It discloses no Memb
 
 ## Read an organization's group directory
 
+For issuer-only access use [SCIM Groups](scim.md#group-reads) with
+`memberid.groups.read`. The transitional management calls below use a
+different audience. Both read the same selection and grant.
+
 **Granting access lets the application read the ID and current name of every group on this organization's [visibility list](#oidc-group-visibility), including empty groups and groups the signed-in Member does not belong to.** Later selections become visible on the next request. An empty list exposes nothing. No Member needs to sign in to the application.
 
 1. Use an ordinary confidential Member OIDC registration with Client Credentials enabled. The organization must own or enroll the application. Backend-only registrations can omit login callbacks. The grant defaults to off for every organization and application, including on upgrade.

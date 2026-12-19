@@ -3,7 +3,7 @@
   "info": {
     "title": "MemberID SCIM",
     "version": "2.0.0",
-    "description": "Read-only issuer directory. All discovery and resource operations require an organization-bound OAuth access token for this exact issuer's /scim/v2 resource. Collection access requires full read. Read-only projections never include login state, contact fields or groups."
+    "description": "Read-only issuer directory. All discovery and resource operations require an organization-bound OAuth access token for this exact issuer's /scim/v2 resource. User collections require full Member read. Group reads require separate authorization and expose only selected groups. Projections omit login state, contacts and memberships."
   },
   "security": [{"directoryBearer": []}],
   "paths": {
@@ -217,6 +217,94 @@
           "default": {"$ref": "#/components/responses/Error"}
         }
       }
+    },
+    "/scim/v2/Groups/{id}": {
+      "get": {
+        "operationId": "getDirectoryGroup",
+        "summary": "Look up one selected group by permanent ID",
+        "description": "Requires memberid.groups.read. A hidden group has the same response as a missing group.",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"$ref": "#/components/schemas/GroupID"}},
+          {"$ref": "#/components/parameters/attributes"},
+          {"$ref": "#/components/parameters/excludedAttributes"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Group",
+            "headers": {
+              "Cache-Control": {"required": true, "schema": {"type": "string", "enum": ["no-store"]}},
+              "X-Request-ID": {"required": true, "schema": {"type": "string", "format": "uuid"}},
+              "Content-Location": {"required": true, "schema": {"type": "string", "format": "uri"}}
+            },
+            "content": {"application/scim+json": {"schema": {"$ref": "#/components/schemas/Group"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "414": {"$ref": "#/components/responses/Error"},
+          "429": {"$ref": "#/components/responses/Throttled"},
+          "503": {"$ref": "#/components/responses/Error"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/scim/v2/Groups": {
+      "get": {
+        "operationId": "listDirectoryGroups",
+        "summary": "List or filter selected groups",
+        "description": "Requires memberid.groups.read. Only selected groups contribute to results and totals, including selected empty groups.",
+        "parameters": [
+          {"$ref": "#/components/parameters/attributes"},
+          {"$ref": "#/components/parameters/excludedAttributes"},
+          {"$ref": "#/components/parameters/filter"},
+          {"$ref": "#/components/parameters/startIndex"},
+          {"$ref": "#/components/parameters/count"}
+        ],
+        "responses": {
+          "200": {
+            "description": "GroupList",
+            "headers": {
+              "Cache-Control": {"required": true, "schema": {"type": "string", "enum": ["no-store"]}},
+              "X-Request-ID": {"required": true, "schema": {"type": "string", "format": "uuid"}}
+            },
+            "content": {"application/scim+json": {"schema": {"$ref": "#/components/schemas/GroupList"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "414": {"$ref": "#/components/responses/Error"},
+          "429": {"$ref": "#/components/responses/Throttled"},
+          "503": {"$ref": "#/components/responses/Error"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/scim/v2/Groups/.search": {
+      "post": {
+        "operationId": "searchDirectoryGroups",
+        "summary": "Search selected groups without including names in the URL",
+        "description": "Requires memberid.groups.read. Only selected groups contribute to results and totals, including selected empty groups.",
+        "requestBody": {"required": true, "content": {"application/scim+json": {"schema": {"$ref": "#/components/schemas/SearchRequest"}}}},
+        "responses": {
+          "200": {
+            "description": "GroupList",
+            "headers": {
+              "Cache-Control": {"required": true, "schema": {"type": "string", "enum": ["no-store"]}},
+              "X-Request-ID": {"required": true, "schema": {"type": "string", "format": "uuid"}}
+            },
+            "content": {"application/scim+json": {"schema": {"$ref": "#/components/schemas/GroupList"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "413": {"$ref": "#/components/responses/Error"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "429": {"$ref": "#/components/responses/Throttled"},
+          "503": {"$ref": "#/components/responses/Error"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
     }
   },
   "components": {
@@ -281,6 +369,28 @@
           }
         }
       },
+      "GroupID": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},
+      "Group": {
+        "description": "A selected group. Display name and metadata may be omitted by projection. Memberships, counts and descriptions are never disclosed.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schemas", "id"],
+        "properties": {
+          "schemas": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {"type": "string", "enum": ["urn:ietf:params:scim:schemas:core:2.0:Group"]}
+          },
+          "id": {"$ref": "#/components/schemas/GroupID"},
+          "displayName": {"type": "string"},
+          "meta": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {"resourceType": {"type": "string", "enum": ["Group"]}, "location": {"type": "string", "format": "uri"}}
+          }
+        }
+      },
       "SCIMError": {
         "type": "object",
         "required": ["schemas", "status"],
@@ -313,6 +423,23 @@
           "Resources": {"type": "array", "items": {"$ref": "#/components/schemas/User"}}
         }
       },
+      "GroupList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schemas", "totalResults", "startIndex", "itemsPerPage", "Resources"],
+        "properties": {
+          "schemas": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {"type": "string", "enum": ["urn:ietf:params:scim:api:messages:2.0:ListResponse"]}
+          },
+          "totalResults": {"type": "integer"},
+          "startIndex": {"type": "integer"},
+          "itemsPerPage": {"type": "integer"},
+          "Resources": {"type": "array", "items": {"$ref": "#/components/schemas/Group"}}
+        }
+      },
       "SearchRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -326,7 +453,7 @@
           },
           "attributes": {"type": "array", "items": {"type": "string"}, "maxItems": 32},
           "excludedAttributes": {"type": "array", "items": {"type": "string"}, "maxItems": 32},
-          "filter": {"type": "string", "description": "Use eq on id or userName and eq, co or sw on displayName."},
+          "filter": {"type": "string", "description": "Use eq on id and eq, co or sw on displayName. Users also allow userName eq. Groups support id eq comparisons joined by or for up to 100 distinct IDs."},
           "startIndex": {"type": "integer", "description": "One-based first match. Values below one start at one."},
           "count": {"type": "integer", "description": "Default 50, capped at 100. Non-positive values request only the total."}
         }
@@ -514,7 +641,7 @@
         "in": "query",
         "name": "filter",
         "schema": {"type": "string"},
-        "description": "Use eq on id or userName and eq, co or sw on displayName."
+        "description": "Use eq on id and eq, co or sw on displayName. Users also allow userName eq. Groups support id eq comparisons joined by or for up to 100 distinct IDs."
       },
       "startIndex": {
         "in": "query",

@@ -20,7 +20,8 @@ import (
 
 const (
 	scimMediaType   = "application/scim+json"
-	scimUserSchema  = "urn:ietf:params:scim:schemas:core:2.0:User"
+	scimUserSchema  = scimCore + "User"
+	scimGroupSchema = scimCore + "Group"
 	scimListSchema  = "urn:ietf:params:scim:api:messages:2.0:ListResponse"
 	scimErrorSchema = "urn:ietf:params:scim:api:messages:2.0:Error"
 )
@@ -44,6 +45,9 @@ func (s *Service) registerSCIM(mux interface {
 	register("GET /scim/v2/Users/{id}", "getUser", identity.SCIMMemberLookup, s.scimUser)
 	register("GET /scim/v2/Users", "listUsers", identity.SCIMMemberRead, s.scimUsers)
 	register("POST /scim/v2/Users/.search", "searchUsers", identity.SCIMMemberRead, s.scimUsers)
+	register("GET /scim/v2/Groups/{id}", "getDirectoryGroup", identity.SCIMGroupRead, s.scimGroup)
+	register("GET /scim/v2/Groups", "listDirectoryGroups", identity.SCIMGroupRead, s.scimGroups)
+	register("POST /scim/v2/Groups/.search", "searchDirectoryGroups", identity.SCIMGroupRead, s.scimGroups)
 	register("GET /scim/v2/ServiceProviderConfig", "getServiceProviderConfig", "", s.scimDiscovery)
 	register("GET /scim/v2/Schemas", "listSchemas", "", s.scimDiscovery)
 	register("GET /scim/v2/Schemas/{schemaId}", "getSchema", "", s.scimDiscovery)
@@ -182,9 +186,9 @@ func (l *scimLimits) take(now time.Time, caller identity.SCIMAccess, operation s
 	}
 	budget, limit := &l.discovery, 60
 	switch operation {
-	case "getUser":
+	case "getUser", "getDirectoryGroup":
 		budget, limit = &l.lookups, 300
-	case "listUsers", "searchUsers":
+	case "listUsers", "searchUsers", "listDirectoryGroups", "searchDirectoryGroups":
 		budget = &l.collections
 	}
 	if budget.total >= 100*limit || budget.organizations[caller.OrganizationID] >= 5*limit || budget.clients[caller.ClientID] >= limit {
