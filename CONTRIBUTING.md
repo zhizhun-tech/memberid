@@ -25,6 +25,8 @@ useDefault = true
 
 See [native local development](docs/local-development.md) for first-time setup, temporary feature deployments and cleanup, and the persistent local preview.
 
+Build the [independent services](docs/service-boundaries.md) with `go build -o .local/ ./cmd/memberid-identity ./cmd/memberid-management`. Run `sh scripts/test-integration.sh` with the default disposable PostgreSQL cluster to exercise distinct service logins. The role tests require `CREATEROLE` and remove their own random roles. A pre-provisioned test account without that permission cannot verify role separation.
+
 Run `go test ./examples/web-session` for the relying party's HTTP acceptance tests.
 For registration, `go run ./examples/web-session "$REPORTS_DIR"`, browser checks and cleanup,
 follow the [web session example](docs/web-session-example.md).

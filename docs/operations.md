@@ -57,6 +57,8 @@ Administrators can maintain [Member email](member-email.md) through the console,
 
 The executable can run the [OIDC web-client profile](oidc.md) and optional [native SAML IdP](saml.md) with `serve --directory`. Run the separate protected [HTTP management interface](management-api.md) with `serve-management --directory` for organization and Member administration and current eligibility queries. Optional phone-provider configuration is documented in [phone authentication](phone-authentication.md).
 
+For separate processes with restricted database roles and a management service that has no issuer private keys, follow the [independent service setup](service-boundaries.md).
+
 ## Create protected installation configuration
 
 Create a parent directory that only the operator can access, then initialize a new child:

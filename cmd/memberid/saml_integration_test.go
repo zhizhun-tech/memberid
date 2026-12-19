@@ -19,6 +19,7 @@ import (
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
+	"github.com/zhizhun-tech/memberid/internal/identityserver"
 	"github.com/zhizhun-tech/memberid/internal/testdb"
 )
 
@@ -65,7 +66,7 @@ func TestSAMLOnlyStartupAndOperatorCLI(t *testing.T) {
 		}
 	}
 	write("memberid.json", loaded.Installation)
-	if _, closeStore, err := authenticationHandler(t.Context(), directory); err == nil {
+	if _, closeStore, err := identityserver.OpenLegacy(t.Context(), directory); err == nil {
 		closeStore()
 		t.Fatal("started SAML-only without an active SP")
 	}
@@ -87,7 +88,7 @@ func TestSAMLOnlyStartupAndOperatorCLI(t *testing.T) {
 	if err := json.Unmarshal(created.Bytes(), &sp); err != nil {
 		t.Fatal(err)
 	}
-	handler, closeStore, err := authenticationHandler(t.Context(), directory)
+	handler, closeStore, err := identityserver.OpenLegacy(t.Context(), directory)
 	if err != nil {
 		t.Fatal(err)
 	}

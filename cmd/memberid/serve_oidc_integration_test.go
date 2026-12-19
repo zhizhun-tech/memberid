@@ -10,6 +10,7 @@ import (
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
+	"github.com/zhizhun-tech/memberid/internal/identityserver"
 	"github.com/zhizhun-tech/memberid/internal/testdb"
 )
 
@@ -32,7 +33,7 @@ func TestOIDCStartsWithoutPhoneCredentials(t *testing.T) {
 	if err := run(t.Context(), []string{"client", "add", "--directory", directory, "--name", "example-web", "--redirect", "https://app.example.invalid/callback"}, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	handler, closeStore, err := authenticationHandler(t.Context(), directory)
+	handler, closeStore, err := identityserver.OpenLegacy(t.Context(), directory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,12 +45,12 @@ func TestOIDCStartsWithoutPhoneCredentials(t *testing.T) {
 		t.Fatal("DingTalk-only provider did not serve discovery")
 	}
 	t.Setenv("MEMBERID_DINGTALK_ENABLED", "invalid")
-	if _, closeStore, err := authenticationHandler(t.Context(), directory); err == nil {
+	if _, closeStore, err := identityserver.OpenLegacy(t.Context(), directory); err == nil {
 		closeStore()
 		t.Fatal("invalid provider switch accepted")
 	}
 	t.Setenv("MEMBERID_DINGTALK_ENABLED", "false")
-	handler, stopLocalOnly, err := authenticationHandler(t.Context(), directory)
+	handler, stopLocalOnly, err := identityserver.OpenLegacy(t.Context(), directory)
 	if err != nil {
 		t.Fatal("first-time setup must start without external authentication providers", err)
 	}
@@ -60,12 +61,12 @@ func TestOIDCStartsWithoutPhoneCredentials(t *testing.T) {
 		t.Fatal("local-only installation did not serve discovery")
 	}
 	t.Setenv("MEMBERID_FEISHU_ENABLED", "invalid")
-	if _, closeStore, err := authenticationHandler(t.Context(), directory); err == nil {
+	if _, closeStore, err := identityserver.OpenLegacy(t.Context(), directory); err == nil {
 		closeStore()
 		t.Fatal("invalid Feishu switch accepted")
 	}
 	t.Setenv("MEMBERID_FEISHU_ENABLED", "true")
-	handler, stopFeishu, err := authenticationHandler(t.Context(), directory)
+	handler, stopFeishu, err := identityserver.OpenLegacy(t.Context(), directory)
 	if err != nil {
 		t.Fatal(err)
 	}

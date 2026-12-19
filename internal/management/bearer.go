@@ -2,6 +2,7 @@ package management
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -30,6 +31,10 @@ func Authenticate(next http.Handler, verify func(context.Context, string) (ident
 			return
 		}
 		principal, err := verify(r.Context(), token)
+		if errors.Is(err, identity.ErrManagementVerificationUnavailable) {
+			problem(w, http.StatusServiceUnavailable, "temporarily_unavailable")
+			return
+		}
 		if err != nil {
 			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 			problem(w, http.StatusUnauthorized, "invalid_token")

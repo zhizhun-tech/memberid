@@ -1,4 +1,6 @@
-# Private management API
+# MemberID management API
+
+The [independent management service](service-boundaries.md) accepts explicitly configured HTTPS origins. A restricted and a public route can reach the same API. Both enforce the bearer, authorization and audit rules below. References to the private listener describe the existing deployment and examples.
 
 The administration console and direct clients share the MemberID management service's `/api` operations. Both use the signed-in Member's current management role, organization and audit identity. The private listener serves both `/api` and the versioned `/v1` integration contracts. It also accepts management access tokens issued to explicitly authorized organization-specific application identities.
 
@@ -542,7 +544,7 @@ A conflict or expired selection requires a new search. A departure since the sea
 
 ## Run and authenticate
 
-Initialize the [installation and empty database](operations.md), then run a separate process using the same executable and database:
+For independent processes and HTTPS routing, use the [service setup](service-boundaries.md). For the existing private deployment, initialize the [installation and empty database](operations.md), then run a separate process using the same executable and database.
 
 ```sh
 memberid serve-management --directory .local/memberid --listen 127.0.0.1:8081
@@ -552,7 +554,7 @@ This process starts without an SMS provider, OIDC client, or authenticated Membe
 
 Every private route, including `/healthz`, requires `Authorization: Bearer ACCESS_TOKEN`. Use a signed-in Member or the explicitly authorized application identity described above. Requests with an Origin header are rejected. Keep this listener on a private network behind TLS.
 
-The default listener is loopback HTTP. An explicitly isolated private-network or container deployment may pass `--allow-private-listen` with a literal private or wildcard bind address. This flag does not configure encryption or firewall rules: terminate TLS at a private proxy for network clients and restrict the upstream network to that proxy and trusted callers. Do not publish the management port or route it through public OIDC ingress. Hostnames and public bind addresses are refused. `/healthz` reports process availability, not provider or database readiness.
+The default listener is loopback HTTP. An explicitly isolated private-network or container deployment may pass `--allow-private-listen` with a literal private or wildcard bind address. Terminate TLS at the proxy and restrict the upstream network to that proxy and trusted callers. Do not publish the management port or route it through public OIDC ingress. Hostnames and public bind addresses are refused. A 200 on `/healthz` requires successful live token verification. A failed verification lookup returns 503. The probe does not test external providers.
 
 Versioned non-GET operations log the named actor ID, HTTP method, route template and response status. Credential material, request and response bodies, and path identifiers are excluded.
 
