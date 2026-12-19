@@ -493,7 +493,8 @@ and application-only operations off the browser listener.
 | Member lifecycle, bindings, sign-in diagnostics and grant inspection | Review and change authority, inspect and change bindings, query eligibility and immutable updates, `checkMemberSignIn`, `listMemberGrants`, `listGrantAPIScopes` | [Member access](admin-portal.md#member-access) · [TestPortalMemberAccess](../internal/oidcprovider/portal_member_access_integration_test.go) · #625 |
 | Edit groups and transfer Members, inspect impact and events | [Groups and history](#groups-and-history) including both roster directions and retained authentication detail | #625 |
 | Manage providers, verify connections and add employees | [Provider operations](#providers-and-provisioning) including all-source picker, single and batch review | #625 |
-| Edit registrations, publication, use, policies, visibility, NameID and logout destinations | [OIDC and SAML](#oidc-and-saml) including per-Member admission and sign-in inspection | #626 |
+| Register, update, publish, disable and rotate OIDC clients. Manage private logout destinations | [Application management](admin-portal.md#manage-applications) covers all 15 matching registration, audience, status and logout operations. [Portal tests](../internal/oidcprovider/portal_registration_integration_test.go) compare an independent client, actor attribution, rejected revisions and one-time delivery | #626 |
+| Edit use, policies, visibility, SAML registrations and NameID | [OIDC and SAML](#oidc-and-saml) including per-Member admission and sign-in inspection | #626 |
 | Manage API resources, verifiers, access, delegations and application authority | [API and identity operations](#api-permissions-and-application-identities) including provider-specific grants | #626 |
 | Current individual read switches, future application detail and organization grant list | The four #616 operations, including pending decisions. The consolidated views are new | #597 |
 

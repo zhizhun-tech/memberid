@@ -208,6 +208,7 @@ func (s *Service) Register(routes routeMux) {
 	routes.HandleFunc("GET "+assignment, s.administrator)
 	routes.HandleFunc("PUT "+assignment, s.administrator)
 	s.registerPeople(routes)
+	s.registerApplications(routes)
 }
 
 func (s *Service) handler() (http.Handler, error) {

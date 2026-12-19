@@ -33,7 +33,7 @@ type peopleRequest struct {
 
 func peopleParams(r *http.Request, names []string) (peopleRequest, bool) {
 	p := peopleRequest{Request: r, org: r.PathValue("organizationId"), member: r.PathValue("memberId")}
-	for _, key := range []string{"organizationId", "memberId", "factorId", "grantId"} {
+	for _, key := range []string{"organizationId", "memberId", "clientId", "id", "factorId", "grantId"} {
 		if value := r.PathValue(key); value != "" && !validID(value) {
 			return p, false
 		}

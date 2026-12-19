@@ -162,6 +162,18 @@ as writes. A successful binding revocation returns an empty JSON object.
 Only a checked scope report includes resources. A missing or unreadable
 report must never appear as an empty list of granted scopes.
 
+## Application operations
+
+The [application screens](admin-portal.md#manage-applications) call the
+explicit operations in the [browser contract](../internal/contracts/bff.json).
+Registration, audience, status and private logout operations use the same
+method and suffix as management with `/bff/v1` replacing `/api/v1`. The
+SDK supplies the signed-in Member's token only to management. The BFF checks
+identifiers, browser headers and allowed fields and binds the exact JSON
+bytes to confirmation before submitting a typed change. It returns only
+the owner's ID and display name from organization records. No client secret
+is stored or returned on a later read.
+
 ## Sensitive changes
 
 For administrator assignments use `GET` and `PUT` at
