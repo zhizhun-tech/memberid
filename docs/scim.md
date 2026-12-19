@@ -22,8 +22,8 @@ capabilities. A client still needs the applicable grant and token scope.
 | Method and path under `/scim/v2` | Response |
 | --- | --- |
 | `GET /ServiceProviderConfig` | Bearer authentication, filter support and maximum page size |
-| `GET /ResourceTypes` and `GET /ResourceTypes/{type}` | List or one resource type. Use `User` or `Group` |
-| `GET /Schemas` and `GET /Schemas/{schemaId}` | List or one schema. Use `urn:ietf:params:scim:schemas:core:2.0:User` or `urn:ietf:params:scim:schemas:core:2.0:Group` |
+| `GET /ResourceTypes` and `GET /ResourceTypes/{type}` | List or one resource type. Use `User`, `Group` or `EnrolledOrganization` |
+| `GET /Schemas` and `GET /Schemas/{schemaId}` | List or one schema. Use the resource type's `schema` encoded as a single path segment |
 
 Discovery ignores paging and sorting parameters. A filter on discovery
 returns 403. The server does not offer cross-resource searches, bulk
@@ -119,6 +119,72 @@ group exists or not.
 }
 ```
 
+## Enrolled organization reads
+
+The MemberID resource type `EnrolledOrganization` uses the stable schema
+identifier `https://github.com/zhizhun-tech/memberid#EnrolledOrganization-2.0`.
+Follow the schema's `meta.location` or request
+`/scim/v2/Schemas/https:%2F%2Fgithub.com%2Fzhizhun-tech%2Fmemberid%23EnrolledOrganization-2.0`.
+Proxies must preserve the encoded slashes and fragment delimiter.
+
+An administrator of the application's owner organization grants
+[`enrollmentRead`](management-api.md#directory-grants-under-apiv1).
+Request `memberid.enrollments.read` with that owner's ID as
+`memberid_organization`. Use `GET /EnrolledOrganizations/{id}`,
+`GET /EnrolledOrganizations` or `POST /EnrolledOrganizations/.search`.
+
+The result includes the owner once and only this client's current explicit
+consumers. A consumer appears even before the first sign-in and while sign-in
+is blocked. Withdrawal removes it on the next read, including for previously
+issued tokens. Other applications' customers remain hidden even when the
+publisher is the same. A consumer cannot grant this permission. Reading an
+organization's ID and name confers no right to its Members or groups.
+
+For example, the following resource identifies an enrolled customer. The
+owner has `"relationship": "owner"` instead.
+
+```json
+{
+  "schemas": ["https://github.com/zhizhun-tech/memberid#EnrolledOrganization-2.0"],
+  "id": "55555555-5555-4555-8555-555555555555",
+  "displayName": "City Library",
+  "relationship": "consumer",
+  "meta": {
+    "resourceType": "EnrolledOrganization",
+    "location": "https://id.example.test/scim/v2/EnrolledOrganizations/55555555-5555-4555-8555-555555555555"
+  }
+}
+```
+
+## Migrating directory readers
+
+1. Follow the [directory migration preflight](database-upgrades.md#directory-grant-migration)
+   and [review pending decisions from the CLI](management-cli.md#directory-grant-review)
+   before switching application traffic. A pending record conveys no access.
+2. Obtain a fresh [Client Credentials token](oidc.md#directory-application-access-tokens)
+   for `ISSUER/scim/v2`. Replace `memberid.management` with just the scopes
+   needed below. Select the organization when requesting the token. Never
+   send an old management token to SCIM or select a tenant by resource query.
+
+   | Previous application read | Issuer resource | Scope |
+   | --- | --- | --- |
+   | Member by ID | `/Users/{id}` | `memberid.members.lookup` |
+   | Member search or list | `/Users` | `memberid.members.read` |
+   | Selected group lookup, list or batch | `/Groups` | `memberid.groups.read` |
+   | Owner and current enrollments | `/EnrolledOrganizations` | `memberid.enrollments.read` |
+
+3. Use `id` for the permanent resource identifier. Replace cursor-based
+   search with SCIM filters and one-based pages. An ID substring has no
+   equivalent. Use `eq` for exact IDs. Read `Resources` and `totalResults`
+   and handle SCIM errors, including 429. See the [operation map](management-operation-map.md)
+   for each old method and path.
+4. If assigning a role, check eligibility separately using
+   `POST /api/v1/organizations/{organizationId}/member-eligibility` with a
+   [management token](management-api.md#organizations-and-members-under-apiv1)
+   on the management service. A directory grant must allow full Member read
+   to authorize that check. Lookup alone is insufficient. Treat an unavailable
+   check as unknown. A name alone never proves eligibility.
+
 ## Search and pagination
 
 Prefer POST for names so they stay out of URLs. Use one JSON SearchRequest.
@@ -143,7 +209,7 @@ Content-Type: application/scim+json
   Use comma-separated projection paths on GET or an array on POST.
   Specify at most 32 paths of up to 256 bytes using either `attributes`
   or `excludedAttributes`. Unknown and undisclosed fields never appear.
-  `schemas` and `id` are always returned for Users and Groups.
+  `schemas` and `id` are always returned for all three resource types.
 * Use one comparison on `id` with `eq`, or `displayName` with `eq`,
   `co` (contains) or `sw` (starts with). Users also accept `userName eq`.
   Only Groups accept the flat ID disjunction above.
@@ -168,7 +234,7 @@ returns 403. Both include a Bearer challenge. For an authorized lookup,
 missing, retired, unselected and foreign IDs share the same 404. An unavailable authorization
 store returns 503. All protocol responses set `Cache-Control: no-store`.
 
-Each issuer process uses one-minute budgets shared by Users and Groups. GET collection
+Each issuer process uses one-minute budgets shared by all three types. GET collection
 and POST search share one budget, including count-only calls.
 
 | Operations | Per client | Per organization | Per process |

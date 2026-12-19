@@ -691,6 +691,10 @@ Application management access tokens expire within ten minutes. The issuing clie
 
 ## Read an application's enrolled organizations
 
+For issuer-only access use [SCIM EnrolledOrganizations](scim.md#enrolled-organization-reads)
+with `memberid.enrollments.read` in the owner organization. The following
+management paths remain available during migration.
+
 Use this directory when an application operator selects an organization for a local service. No Member needs to sign in to the application first.
 
 1. Enable Client Credentials on the application's own ordinary confidential Member OIDC registration. The application and owner organization must be enabled. This permission defaults to off, including on upgrade. Neither an administrator assignment nor Member directory access implies it.

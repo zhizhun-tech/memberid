@@ -19,11 +19,12 @@ import (
 )
 
 const (
-	scimMediaType   = "application/scim+json"
-	scimUserSchema  = scimCore + "User"
-	scimGroupSchema = scimCore + "Group"
-	scimListSchema  = "urn:ietf:params:scim:api:messages:2.0:ListResponse"
-	scimErrorSchema = "urn:ietf:params:scim:api:messages:2.0:Error"
+	scimMediaType        = "application/scim+json"
+	scimUserSchema       = scimCore + "User"
+	scimGroupSchema      = scimCore + "Group"
+	scimEnrollmentSchema = "https://github.com/zhizhun-tech/memberid#EnrolledOrganization-2.0"
+	scimListSchema       = "urn:ietf:params:scim:api:messages:2.0:ListResponse"
+	scimErrorSchema      = "urn:ietf:params:scim:api:messages:2.0:Error"
 )
 
 type scimError struct {
@@ -48,6 +49,9 @@ func (s *Service) registerSCIM(mux interface {
 	register("GET /scim/v2/Groups/{id}", "getDirectoryGroup", identity.SCIMGroupRead, s.scimGroup)
 	register("GET /scim/v2/Groups", "listDirectoryGroups", identity.SCIMGroupRead, s.scimGroups)
 	register("POST /scim/v2/Groups/.search", "searchDirectoryGroups", identity.SCIMGroupRead, s.scimGroups)
+	register("GET /scim/v2/EnrolledOrganizations/{id}", "getEnrolledOrganization", identity.SCIMEnrollmentRead, s.scimEnrolledOrganization)
+	register("GET /scim/v2/EnrolledOrganizations", "listEnrolledOrganizations", identity.SCIMEnrollmentRead, s.scimEnrolledOrganizations)
+	register("POST /scim/v2/EnrolledOrganizations/.search", "searchEnrolledOrganizations", identity.SCIMEnrollmentRead, s.scimEnrolledOrganizations)
 	register("GET /scim/v2/ServiceProviderConfig", "getServiceProviderConfig", "", s.scimDiscovery)
 	register("GET /scim/v2/Schemas", "listSchemas", "", s.scimDiscovery)
 	register("GET /scim/v2/Schemas/{schemaId}", "getSchema", "", s.scimDiscovery)
@@ -186,9 +190,9 @@ func (l *scimLimits) take(now time.Time, caller identity.SCIMAccess, operation s
 	}
 	budget, limit := &l.discovery, 60
 	switch operation {
-	case "getUser", "getDirectoryGroup":
+	case "getUser", "getDirectoryGroup", "getEnrolledOrganization":
 		budget, limit = &l.lookups, 300
-	case "listUsers", "searchUsers", "listDirectoryGroups", "searchDirectoryGroups":
+	case "listUsers", "searchUsers", "listDirectoryGroups", "searchDirectoryGroups", "listEnrolledOrganizations", "searchEnrolledOrganizations":
 		budget = &l.collections
 	}
 	if budget.total >= 100*limit || budget.organizations[caller.OrganizationID] >= 5*limit || budget.clients[caller.ClientID] >= limit {
