@@ -203,6 +203,10 @@ func (s *Service) Register(routes routeMux) {
 	routes.HandleFunc("POST /bff/v1/identity-switch", s.switchIdentity)
 	routes.HandleFunc("POST /bff/v1/account-link", s.accountLink)
 	routes.HandleFunc("POST /bff/v1/complete", s.complete)
+	routes.HandleFunc("POST /bff/v1/cancel-confirmation", s.cancelConfirmation)
+	const assignment = "/bff/v1/organizations/{organizationId}/members/{memberId}/administrator"
+	routes.HandleFunc("GET "+assignment, s.administrator)
+	routes.HandleFunc("PUT "+assignment, s.administrator)
 }
 
 func (s *Service) handler() (http.Handler, error) {

@@ -13,7 +13,7 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
-func portalAction(t *testing.T, f *fixture, server *httptest.Server, method, path, csrf, body string, want int) map[string]any {
+func portalAction(t *testing.T, f *fixture, server *httptest.Server, method, path, csrf, body string, want int, confirmation ...string) map[string]any {
 	t.Helper()
 	r, err := http.NewRequest(method, server.URL+"/bff/v1/"+path, strings.NewReader(body))
 	if err != nil {
@@ -22,19 +22,129 @@ func portalAction(t *testing.T, f *fixture, server *httptest.Server, method, pat
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Origin", server.URL)
 	r.Header.Set("X-CSRF-Token", csrf)
+	for _, ref := range confirmation {
+		r.Header.Add("X-Portal-Confirmation", ref)
+	}
 	response, err := f.browser.Do(r)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
 	var result map[string]any
-	if err = json.NewDecoder(response.Body).Decode(&result); err != nil {
-		t.Fatal(err)
+	if response.StatusCode != 204 {
+		if err = json.NewDecoder(response.Body).Decode(&result); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if response.StatusCode != want || response.Header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("%s returned %d (%v), want %d", path, response.StatusCode, result["code"], want)
 	}
 	return result
+}
+
+func TestPortalSensitiveReview(t *testing.T) {
+	runPortalBFF(t, func(f *fixture, portal *httptest.Server, csrf string) {
+		org := f.member.OrganizationID
+		op := identity.OperatorPrincipal()
+		target, err := f.store.CreateMember(t.Context(), op, org, "Backup")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = f.store.SetMemberPassword(t.Context(), op, org, target.ID, "backup"); err != nil {
+			t.Fatal(err)
+		}
+		if err = f.store.SetAdministrator(t.Context(), op, f.otherMember.OrganizationID, f.otherMember.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		path := "organizations/" + org + "/members/" + target.ID + "/administrator"
+		const enable = `{"enabled":true}`
+		const revoke = `{"enabled":false}`
+		check := func(enabled bool) {
+			t.Helper()
+			view := portalAction(t, f, portal, "GET", path, csrf, "", 200)
+			if view["enabled"] != enabled || view["memberId"] != target.ID || view["displayName"] != "Backup" || len(view) != 4 {
+				t.Fatal("incorrect administrator view")
+			}
+		}
+		check(false)
+		portalAction(t, f, portal, "PUT", path, "stale", enable, 403)
+		portalAction(t, f, portal, "PUT", path, csrf, `{"enabled":null}`, 400)
+		portalAction(t, f, portal, "PUT", path, csrf, enable, 200)
+		check(true)
+		ageManagementLogin(t, f)
+		start := func() map[string]any {
+			t.Helper()
+			response := portalAction(t, f, portal, "PUT", path, csrf, revoke, 401)
+			if response["code"] != "insufficient_user_authentication" {
+				t.Fatal("missing challenge")
+			}
+			v := response["verification"].(map[string]any)
+			if strings.Contains(v["authorizationUrl"].(string), target.ID) {
+				t.Fatal("disclosed target")
+			}
+			return v
+		}
+		complete := func(v map[string]any, actor identity.Member, want int) string {
+			t.Helper()
+			ref := v["state"].(string)
+			u, _ := url.Parse(v["authorizationUrl"].(string))
+			// Each independent review uses a new synthetic phone login. Move
+			// completed sends outside the hourly window without aging grants.
+			if _, err := f.store.Database().Exec(t.Context(), "UPDATE phone_challenges SET created_at=now()-interval '61 minutes' WHERE consumed_at IS NOT NULL"); err != nil {
+				t.Fatal(err)
+			}
+			callback := confirmationCallback(t, f, map[string]any{"authorizationUrl": u.String(), "state": u.Query().Get("state")}, actor)
+			location := f.call(f.browser, "GET", callback, nil, nil).header.Get("Location")
+			if location != "/#finish="+ref {
+				t.Fatal("missing verification handoff")
+			}
+			body := `{"state":"` + ref + `"}`
+			result := portalAction(t, f, portal, "POST", "complete", csrf, body, want)
+			if want == 200 && (result["verified"] != true || len(result) != 1) {
+				t.Fatal("incorrect confirmation result")
+			}
+			portalAction(t, f, portal, "POST", "complete", csrf, body, 409)
+			check(true)
+			return ref
+		}
+		cancel := func(ref string) {
+			t.Helper()
+			body := `{"state":"` + ref + `"}`
+			portalAction(t, f, portal, "POST", "cancel-confirmation", "stale", body, 403)
+			portalAction(t, f, portal, "POST", "cancel-confirmation", csrf, body, 204)
+			portalAction(t, f, portal, "PUT", path, csrf, revoke, 409, ref)
+		}
+		first, second := start(), start()
+		if first["state"] == second["state"] {
+			t.Fatal("shared tab state")
+		}
+		cancel(second["state"].(string))
+		cancel(complete(first, f.member, 200))
+		bad := complete(start(), f.otherMember, 403)
+		portalAction(t, f, portal, "PUT", path, csrf, revoke, 409, bad)
+		for _, change := range []struct{ path, body string }{
+			{strings.Replace(path, target.ID, f.member.ID, 1), revoke}, {path, enable}, {path, revoke + " "},
+		} {
+			ref := complete(start(), f.member, 200)
+			portalAction(t, f, portal, "PUT", change.path, csrf, change.body, 409, ref)
+			portalAction(t, f, portal, "PUT", path, csrf, revoke, 409, ref)
+			check(true)
+		}
+		expired := complete(start(), f.member, 200)
+		ageManagementLogin(t, f)
+		portalAction(t, f, portal, "PUT", path, csrf, revoke, 409, expired)
+		ref := complete(start(), f.member, 200)
+		portalAction(t, f, portal, "PUT", path, csrf, revoke, 400, ref, ref)
+		portalAction(t, f, portal, "PUT", path, "stale", revoke, 403, ref)
+		portalAction(t, f, portal, "PUT", path, csrf, revoke, 200, ref)
+		portalAction(t, f, portal, "PUT", path, csrf, revoke, 409, ref)
+		check(false)
+		var changes int
+		err = f.store.Database().QueryRow(t.Context(), `SELECT count(*) FROM management_events WHERE actor=$1 AND action='administrator.update'`, f.member.ID).Scan(&changes)
+		if err != nil || changes != 2 {
+			t.Fatal("expected only the original grant and one confirmed removal in history", changes, err)
+		}
+	})
 }
 
 func TestPortalIdentitySwitch(t *testing.T) {

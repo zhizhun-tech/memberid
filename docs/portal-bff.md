@@ -138,6 +138,45 @@ for the same Member. The BFF queues the unused new grant for revocation and
 leaves the portal session unchanged. The issuer independently checks fresh
 SSO, the binding and the proof for each new login method.
 
+## Sensitive changes
+
+For administrator assignments use `GET` and `PUT` at
+`/bff/v1/organizations/{organizationId}/members/{memberId}/administrator`.
+Send the session CSRF header on both and the exact portal Origin on writes.
+GET returns the two IDs, display name and current assignment from the
+management SDK. PUT takes `{"enabled":true}` or `{"enabled":false}`.
+
+When the [management service challenges a write](management-api.md#recent-authentication),
+the BFF responds with 401, `insufficient_user_authentication` and
+`verification`. Open its `authorizationUrl` in another tab. The BFF requests
+`prompt=login`, `max_age=300` and the original Member. The same
+[action handoff](#changing-identity-and-opening-personal-settings) consumes
+the code once. Completion requires an unchanged initiating session, the same
+Member and organization, authentication since the challenge started and a
+live management grant less than five minutes from authentication.
+
+The completion tab signals readiness without sending credentials or form
+data. The original tab re-reads the target and presents the change for review.
+Only after explicit confirmation send the exact operation with
+`X-Portal-Confirmation` set to `verification.state`. A separate 409
+`administrator_impact_required` needs explicit review of the returned
+impact before including its confirmation in `MemberID-Confirm-Impact`.
+After other conflicts reload the target. Never replay a write automatically.
+
+The encrypted login record binds the session, actor, method, request URI,
+impact header and exact body through a keyed digest. The form stays in the
+original tab. The fresh grant is encrypted for one submission, bounded by
+the original transaction and five-minute deadline. It cannot renew or
+extend the browser session. A submission consumes the reference even if the
+body changed or the operation fails. Both grants and current authority are
+checked again. A new sensitive change can require another sign-in.
+
+Cancel with `POST /bff/v1/cancel-confirmation` and the same `{"state":"…"}`
+as completion. Cancellation and completion serialize across replicas, so a
+late response cannot revive a discarded operation. Unused verification
+grants enter the encrypted revocation queue after use, cancellation or expiry.
+Omit confirmation headers, sign-in URLs, bodies and callback queries from logs.
+
 ## Optional back-channel logout
 
 Set `"backchannelLogout": true` in `portal.json` on every replica. At

@@ -304,6 +304,53 @@ func init() { steps=append(steps,"ALTER TABLE admin_portal.sessions ADD COLUMN e
 	}
 }
 
+func testPortalReviews(t *testing.T, a, b *portalstore.Store, login portalstore.Login) {
+	t.Helper()
+	ctx := t.Context()
+	login.Action, login.Digest = "verify", rand.Text()
+	review := portalstore.Review{Tokens: portalstore.Tokens{Refresh: rand.Text()}, AuthenticatedAt: time.Now()}
+	for _, state := range []string{"cancelled", "abandoned"} {
+		if err := a.BeginLogin(ctx, state, "browser", login); err != nil {
+			t.Fatal(err)
+		}
+		if err := b.StageAction(ctx, state, "browser", "code"); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := a.TakeAction(ctx, state, "browser"); err != nil || got.Code != "code" {
+			t.Fatal("exchange", err)
+		}
+		if err := b.StageAction(ctx, state, "browser", "another"); !errors.Is(err, portalstore.ErrLogin) {
+			t.Fatal("restaged code", err)
+		}
+		if state == "cancelled" {
+			if _, err := b.ConsumeReview(ctx, state, "browser"); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.SaveReview(ctx, state, "browser", review); !errors.Is(err, portalstore.ErrLogin) {
+				t.Fatal("restored cancelled review", err)
+			}
+			continue
+		}
+		review.AuthenticatedAt = time.Now().Add(-5 * time.Minute)
+		if err := a.SaveReview(ctx, state, "browser", review); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.ConsumeReview(ctx, state, "browser"); !errors.Is(err, portalstore.ErrLogin) {
+			t.Fatal("accepted expired review", err)
+		}
+		if err := b.Cleanup(ctx); err != nil {
+			t.Fatal(err)
+		}
+		queue, err := a.Revocations(ctx)
+		if err != nil || len(queue) != 1 || queue[0].Token != review.Refresh {
+			t.Fatal("missing abandoned grant", err)
+		}
+		if err := a.ConfirmRevocation(ctx, queue[0].ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func testPortalSessions(t *testing.T, a, b *portalstore.Store, operator *pgx.Conn) {
 	t.Helper()
 	ctx := t.Context()
@@ -325,6 +372,7 @@ func testPortalSessions(t *testing.T, a, b *portalstore.Store, operator *pgx.Con
 	if _, err := a.ConsumeLogin(ctx, "transaction", "browser"); !errors.Is(err, portalstore.ErrLogin) {
 		t.Fatal("login replay", err)
 	}
+	testPortalReviews(t, a, b, login)
 	require(a.BeginLogin(ctx, "pending", "browser", login))
 	var sealed []byte
 	var remaining float64

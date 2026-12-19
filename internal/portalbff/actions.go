@@ -24,6 +24,7 @@ const (
 	actionCookie = "__Host-memberid-action-"
 	switchMember = "switch"
 	linkAccount  = "account"
+	verifyWrite  = "verify"
 )
 
 var actionState = regexp.MustCompile(`^action\.[A-Z2-7]{26,64}$`)
@@ -174,7 +175,7 @@ func (s *Service) complete(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
-	login, err := s.store.ConsumeLogin(r.Context(), state, actionBinding(r, state))
+	login, err := s.store.TakeAction(r.Context(), state, actionBinding(r, state))
 	if err != nil && !errors.Is(err, portalstore.ErrLogin) {
 		failure(w, err)
 		return
@@ -232,6 +233,15 @@ func (s *Service) finishAction(w http.ResponseWriter, r *http.Request, login por
 	if _, err := s.store.Session(ctx, old); err != nil {
 		failure(w, err)
 		return false
+	}
+	if login.Action == verifyWrite {
+		review := portalstore.Review{Tokens: tokens, AuthenticatedAt: authenticated}
+		if err := s.store.SaveReview(ctx, login.Reference, actionBinding(r, login.Reference), review); err != nil {
+			failure(w, err)
+			return false
+		}
+		respond(w, map[string]bool{"verified": true})
+		return true
 	}
 	if login.Action != linkAccount {
 		problem(w, 409, "invalid_action")

@@ -5,6 +5,7 @@ import { Alert, Avatar, Button, ConfigProvider, Spin, Tag } from "antd"
 import zhCN from "antd/locale/zh_CN"
 import { watchSession, type Controls, type Screen, type Workspace } from "./session.ts"
 import { IdentityActions, Completion, finishState } from "./identities.tsx"
+import { Administrator } from "./administrator.tsx"
 import "../../internal/oidcprovider/brand.css"
 import "./portal.css"
 
@@ -177,7 +178,11 @@ function Home({ workspace, controls }: { workspace: Workspace; controls: Control
         <section className="detail">
           {signInError && <Alert showIcon type="error" title="未能完成身份验证，请重新操作" />}
           <nav aria-label="我的账号">
-            {Object.entries({ "/": "身份信息", "/session": "登录会话" }).map(([path, name]) => (
+            {Object.entries({
+              "/": "身份信息",
+              "/session": "登录会话",
+              "/administrators": "管理员权限",
+            }).map(([path, name]) => (
               <a
                 key={path}
                 href={path}
@@ -215,6 +220,8 @@ function Home({ workspace, controls }: { workspace: Workspace; controls: Control
                 <Expiry timestamp={session.absoluteExpiresAt} />
               </dd>
             </dl>
+          ) : route === "/administrators" ? (
+            <Administrator workspace={workspace} />
           ) : (
             <p role="status">找不到此页面</p>
           )}

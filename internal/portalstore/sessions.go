@@ -46,17 +46,28 @@ func (s *Store) decrypt(purpose string, key, sealed []byte, value any) error {
 // Login retains the relying party's validated authorization transaction.
 // The BFF checks the issuer, callback, nonce and redirect before using it.
 type Login struct {
-	ClientID             string `json:"clientId"`
-	Issuer               string `json:"issuer"`
-	Callback             string `json:"callback"`
-	Verifier             string `json:"verifier"`
-	Nonce                string `json:"nonce"`
-	ReturnTo             string `json:"returnTo"`
-	Action               string `json:"action,omitempty"`
-	TargetMemberID       string `json:"targetMemberId,omitempty"`
-	TargetOrganizationID string `json:"targetOrganizationId,omitempty"`
-	StartedAt            int64  `json:"startedAt,omitempty"`
-	Code                 string `json:"code,omitempty"`
+	ClientID             string  `json:"clientId"`
+	Issuer               string  `json:"issuer"`
+	Callback             string  `json:"callback"`
+	Verifier             string  `json:"verifier"`
+	Nonce                string  `json:"nonce"`
+	ReturnTo             string  `json:"returnTo"`
+	Action               string  `json:"action,omitempty"`
+	TargetMemberID       string  `json:"targetMemberId,omitempty"`
+	TargetOrganizationID string  `json:"targetOrganizationId,omitempty"`
+	StartedAt            int64   `json:"startedAt,omitempty"`
+	Code                 string  `json:"code,omitempty"`
+	Digest               string  `json:"digest,omitempty"`
+	Verifying            bool    `json:"verifying,omitempty"`
+	Review               *Review `json:"review,omitempty"`
+	Reference            string  `json:"-"`
+}
+
+// Review holds a separate management grant for one exact submission.
+// The session's grant and deadlines remain unchanged.
+type Review struct {
+	Tokens
+	AuthenticatedAt time.Time `json:"authenticatedAt"`
 }
 
 func (s *Store) BeginLogin(ctx context.Context, state, browser string, login Login) error {
@@ -74,17 +85,66 @@ func (s *Store) BeginLogin(ctx context.Context, state, browser string, login Log
 }
 
 func (s *Store) ConsumeLogin(ctx context.Context, state, browser string) (Login, error) {
-	return s.advanceLogin(ctx, state, browser, false, "")
+	return s.advanceLogin(ctx, state, browser, func(Login) (*Login, error) { return nil, nil })
 }
 
 // StageAction keeps OAuth parameters off the clean return page. Only the
 // original session can reproduce the transaction binding on a same-site POST.
 func (s *Store) StageAction(ctx context.Context, state, browser, code string) error {
-	_, err := s.advanceLogin(ctx, state, browser, true, code)
+	_, err := s.advanceLogin(ctx, state, browser, func(next Login) (*Login, error) {
+		if next.Action == "" || next.Code != "" || next.Verifying || next.Review != nil {
+			return nil, ErrLogin
+		}
+		if code == "" {
+			return nil, nil
+		}
+		next.Code = code
+		return &next, nil
+	})
 	return err
 }
 
-func (s *Store) advanceLogin(ctx context.Context, state, browser string, stage bool, code string) (Login, error) {
+// TakeAction consumes the code. While a verification exchange is in flight,
+// retain a cancellable marker so a late callback cannot undo a cancellation.
+func (s *Store) TakeAction(ctx context.Context, state, browser string) (Login, error) {
+	login, err := s.advanceLogin(ctx, state, browser, func(next Login) (*Login, error) {
+		if next.Code == "" {
+			return nil, ErrLogin
+		}
+		if next.Digest == "" {
+			return nil, nil
+		}
+		next.Verifying = true
+		next.Code, next.Verifier, next.Nonce = "", "", ""
+		return &next, nil
+	})
+	login.Reference = state
+	return login, err
+}
+
+func (s *Store) SaveReview(ctx context.Context, state, browser string, review Review) error {
+	_, err := s.advanceLogin(ctx, state, browser, func(next Login) (*Login, error) {
+		if !next.Verifying {
+			return nil, ErrLogin
+		}
+		next.Verifying = false
+		next.Review = &review
+		return &next, nil
+	})
+	return err
+}
+
+// ConsumeReview also cancels a pending transaction before its callback.
+func (s *Store) ConsumeReview(ctx context.Context, state, browser string) (Login, error) {
+	return s.advanceLogin(ctx, state, browser, func(login Login) (*Login, error) {
+		if login.Digest == "" {
+			return nil, ErrLogin
+		}
+		return nil, nil
+	})
+}
+
+func (s *Store) advanceLogin(ctx context.Context, state, browser string, transition func(Login) (*Login, error)) (Login, error) {
 	var login Login
 	key, binding := hash(state), hash(browser)
 	err := s.withSessionLock(ctx, key, func(tx pgx.Tx) error {
@@ -102,17 +162,16 @@ func (s *Store) advanceLogin(ctx context.Context, state, browser string, stage b
 		if err := s.decrypt("login", append(key, binding...), sealed, &login); err != nil {
 			return err
 		}
-		if !stage {
-			return nil
+		next, err := transition(login)
+		if err != nil || next == nil {
+			return err
 		}
-		if login.Action == "" || login.Code != "" {
-			return ErrLogin
+		if next.Review != nil {
+			if limit := next.Review.AuthenticatedAt.Add(5 * time.Minute); limit.Before(expiry) {
+				expiry = limit
+			}
 		}
-		if code == "" {
-			return nil
-		}
-		login.Code = code
-		sealed, err = s.encrypt("login", append(key, binding...), login)
+		sealed, err = s.encrypt("login", append(key, binding...), next)
 		if err != nil {
 			return err
 		}
@@ -437,12 +496,41 @@ func (s *Store) ConfirmRevocation(ctx context.Context, id uuid.UUID) error {
 
 // Cleanup removes at most 100 expired records of each kind per call.
 func (s *Store) Cleanup(ctx context.Context) error {
-	for _, table := range []string{"admin_portal.logins", "admin_portal.sessions", "admin_portal.revocations", "admin_portal.logout_receipts"} {
+	for _, table := range []string{"admin_portal.sessions", "admin_portal.revocations", "admin_portal.logout_receipts"} {
 		_, err := s.pool.Exec(ctx, `DELETE FROM `+table+` WHERE ctid IN
  (SELECT ctid FROM `+table+` WHERE expires_at<=statement_timestamp() ORDER BY expires_at LIMIT 100)`)
 		if err != nil {
 			return err
 		}
 	}
-	return nil
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `DELETE FROM admin_portal.logins WHERE ctid IN
+ (SELECT ctid FROM admin_portal.logins WHERE expires_at<=statement_timestamp() ORDER BY expires_at LIMIT 100)
+ RETURNING state_hash,browser_hash,sealed`)
+		if err != nil {
+			return err
+		}
+		var pending []string
+		for rows.Next() {
+			var state, binding, sealed []byte
+			if err := rows.Scan(&state, &binding, &sealed); err != nil {
+				rows.Close()
+				return err
+			}
+			var login Login
+			// A damaged expired record can no longer be used or revoked.
+			if s.decrypt("login", append(state, binding...), sealed, &login) == nil && login.Review != nil {
+				pending = append(pending, login.Review.Refresh)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, token := range pending {
+			if err := s.queueRevocation(ctx, tx, token, time.Now().Add(24*time.Hour)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
