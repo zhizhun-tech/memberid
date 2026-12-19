@@ -338,6 +338,16 @@ func (s *storage) CreateAccessToken(ctx context.Context, input op.TokenRequest) 
 			return "", time.Time{}, oidc.ErrInvalidClient()
 		}
 		id, expiry := newID(), s.service.now().Add(accessLifetime)
+		if request.resource == s.service.configuration.Issuer+identity.SCIMResourcePath {
+			err := s.service.store.IssueSCIMToken(ctx, request.ApplicationIdentity, authenticated.verifier, id, expiry, request.scopes)
+			if errors.Is(err, identity.ErrIneligible) {
+				return "", time.Time{}, oidc.ErrInvalidScope()
+			}
+			if err != nil {
+				return "", time.Time{}, oidc.ErrServerError()
+			}
+			return id, expiry, nil
+		}
 		if err := s.service.store.IssueApplicationToken(ctx, request.ID, request.ClientID, authenticated.verifier, id, expiry); err != nil {
 			return "", time.Time{}, oidc.ErrInvalidGrant()
 		}
@@ -548,7 +558,7 @@ func (s *storage) GetPrivateClaimsFromScopes(context.Context, string, string, []
 }
 func (s *storage) GetPrivateClaimsFromRequest(ctx context.Context, input op.TokenRequest, _ []string) (map[string]any, error) {
 	if request, ok := input.(*applicationTokenRequest); ok {
-		return map[string]any{"scope": identity.ManagementScope, "tokenUse": "access", "org_id": request.OrganizationID}, nil
+		return map[string]any{"scope": strings.Join(request.scopes, " "), "tokenUse": "access", "org_id": request.OrganizationID}, nil
 	}
 	g, err := requestGrant(input)
 	if err != nil {
@@ -639,6 +649,7 @@ type tokenSource uint8
 const (
 	unknownToken tokenSource = iota
 	applicationToken
+	scimToken
 	grantAccessToken
 	grantRefreshToken
 )
@@ -649,16 +660,19 @@ func (s *storage) tokenSource(ctx context.Context, id string) (tokenSource, erro
 	if !validTokenID(id) {
 		return unknownToken, nil
 	}
-	var application, access, refresh bool
+	var application, scim, access, refresh bool
 	err := s.service.store.Database().QueryRow(ctx, `SELECT
         EXISTS (SELECT 1 FROM management_application_tokens WHERE id=$1),
+        EXISTS (SELECT 1 FROM management_application_tokens WHERE id=$1 AND scim_scopes IS NOT NULL),
         EXISTS (SELECT 1 FROM oidc_access_tokens WHERE id=$1),
-        EXISTS (SELECT 1 FROM oidc_refresh_tokens WHERE id=$1)`, identity.ParseRuntimeUUID(id)).Scan(&application, &access, &refresh)
+        EXISTS (SELECT 1 FROM oidc_refresh_tokens WHERE id=$1)`, identity.ParseRuntimeUUID(id)).Scan(&application, &scim, &access, &refresh)
 	switch {
 	case err != nil:
 		return unknownToken, err
 	case application && (access || refresh) || access && refresh:
 		return unknownToken, nil
+	case scim:
+		return scimToken, nil
 	case application:
 		return applicationToken, nil
 	case access:
@@ -674,6 +688,22 @@ func (s *storage) SetIntrospectionFromToken(ctx context.Context, info *oidc.Intr
 	source, err := s.tokenSource(ctx, id)
 	if err != nil {
 		return oidc.ErrServerError()
+	}
+	if source == scimToken {
+		access, err := identity.SCIMTokenAccess(ctx, s.service.store.Database(), subject, id, clientID)
+		if errors.Is(err, identity.ErrInvalidSCIMToken) {
+			return oidc.ErrInvalidGrant()
+		}
+		if err != nil {
+			return oidc.ErrServerError()
+		}
+		info.Active = true
+		info.Subject, info.ClientID, info.Issuer = subject, clientID, s.service.configuration.Issuer
+		info.Audience = []string{info.Issuer + identity.SCIMResourcePath}
+		info.Expiration = oidc.FromTime(access.ExpiresAt)
+		info.Scope = access.Scopes
+		info.Claims = map[string]any{"org_id": access.OrganizationID}
+		return nil
 	}
 	if source == applicationToken {
 		if _, _, err := s.service.store.VerifyApplicationToken(ctx, subject, id, clientID); err != nil {
@@ -717,7 +747,7 @@ func (s *storage) RevokeToken(ctx context.Context, id, subject, clientID string)
 	if err != nil {
 		return oidc.ErrServerError()
 	}
-	if source == applicationToken {
+	if source == applicationToken || source == scimToken {
 		application := identity.ParseKey[identity.ApplicationIdentity](subject)
 		if !application.Valid() {
 			return nil

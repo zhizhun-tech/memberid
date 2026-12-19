@@ -94,6 +94,9 @@ func TestDirectoryUpgradeFrom58(t *testing.T) {
 	}
 	defer store.Close()
 	assertFreshSchema(t, store)
+	if _, err := SCIMTokenAccess(ctx, store.pool, valid.id, valid.token, client); !errors.Is(err, ErrInvalidSCIMToken) {
+		t.Fatal("management token gained SCIM access during upgrade", err)
+	}
 	service := NewManagementService(store, nil, nil, 0)
 	verify := func(token proof) Principal {
 		t.Helper()

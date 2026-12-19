@@ -160,6 +160,57 @@ Protected Member clients registered with `--system --management-access` can requ
 
 Confidential registrations with explicit `clientCredentials` opt-in can request a [management access token for an organization-specific application identity](management-api.md#unattended-application-access). This grant requires an explicit assignment and issues no ID Token or Refresh Token.
 
+## Directory application access tokens
+
+The issuer reserves its exact `/scim/v2` resource for the
+[read-only directory](directory-access-design.md). The token, introspection
+and revocation endpoints support this audience. Resource handlers are being
+delivered separately. The token grants no management or UserInfo access.
+
+Use an ordinary confidential Member application with Client Credentials
+enabled. An administrator must grant each permission in the organization
+being read. The organization must own or explicitly enroll the application.
+Blocking interactive sign-in leaves an enrolled backend eligible. Registration,
+enrollment and sign-in alone grant no directory access.
+
+Authenticate with `client_secret_basic` at `POST /oauth/token`. Send a
+form-encoded body. This example shows decoded values for one known-ID lookup.
+
+```text
+grant_type=client_credentials
+memberid_organization=11111111-1111-4111-8111-111111111111
+resource=https://id.example.test/scim/v2
+scope=memberid.members.lookup
+```
+
+Use exactly one organization, one [resource indicator](https://www.rfc-editor.org/rfc/rfc8707.html)
+and one nonempty, space-separated set of approved scopes. An extra resource
+or unapproved scope rejects the whole request.
+
+| Scope | Authorized directory operation |
+| --- | --- |
+| `memberid.members.lookup` | Read a Member by permanent ID |
+| `memberid.members.read` | Look up, search and enumerate Members |
+| `memberid.groups.read` | Read selected groups without rosters |
+| `memberid.enrollments.read` | Read this application's current organization enrollments from its owner organization |
+
+The [Client Credentials response](https://www.rfc-editor.org/rfc/rfc6749.html#section-4.4.3)
+contains a Bearer access token valid for at most 600 seconds. It contains
+neither an ID Token nor a Refresh Token. The subject identifies the application
+in the selected organization. The signed `scope` claim records issuance.
+Every directory read must check current authority in the same database
+snapshot as the returned data.
+
+Only the issuing client can [introspect](https://www.rfc-editor.org/rfc/rfc7662.html)
+or [revoke](https://www.rfc-editor.org/rfc/rfc7009.html) this token. Submit it as
+`token` to `POST /oauth/introspect` or `POST /oauth/revoke` with the same
+client authentication. Active introspection reports the remaining scopes.
+For example, reducing Member read to lookup leaves lookup and any independent
+group grant intact. Restoring full read requires a new token to enumerate.
+When no permission survives, introspection reports `active: false`. Withdrawal,
+client credential rotation and client or organization disablement invalidate
+affected tokens. Re-enabling a client or organization cannot restore them.
+
 ## Registered API identifiers
 
 MemberID validates the entire request against the registered resources and

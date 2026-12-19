@@ -369,7 +369,9 @@ before resuming traffic.
   tokens retain only the generations their original authority covered.
   Existing group and owner enrollment generations and valid selections stay
   unchanged. Empty selections remain empty. No management token gains a
-  SCIM audience.
+  SCIM audience. The pending step leaves `scim_scopes` null for all existing
+  tokens. Only a new [directory token request](oidc.md#directory-application-access-tokens)
+  records a SCIM scope set and the requested grant generations.
 - Disabled clients and organizations keep configured choices. They must be
   re-enabled and acquire new tokens. Stale, expired and withdrawn authority
   stays inactive. A migration review snapshot confers no permissions.

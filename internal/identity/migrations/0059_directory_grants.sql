@@ -10,6 +10,8 @@ ALTER TABLE management_application_identities
     ADD CHECK (token_floor BETWEEN 1 AND revision);
 
 ALTER TABLE management_application_tokens
+    -- NULL identifies a management token, including every pre-upgrade token.
+    ADD COLUMN scim_scopes text[] CHECK (cardinality(scim_scopes) > 0),
     ADD COLUMN member_lookup_grant uuid,
     ADD COLUMN member_enumeration_grant uuid,
     ADD CHECK (member_enumeration_grant IS NULL OR member_lookup_grant IS NOT NULL);

@@ -338,6 +338,11 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		metadata.ScopesSupported = append([]string{"openid", "profile", "email", "phone", "groups", organizationReadScope}, capabilities.EvidenceScopes...)
 		if capabilities.ClientCredentials {
 			metadata.GrantTypesSupported = append(metadata.GrantTypesSupported, oidc.GrantTypeClientCredentials)
+			for _, scope := range identity.SCIMScopes() {
+				if !slices.Contains(metadata.ScopesSupported, scope) {
+					metadata.ScopesSupported = append(metadata.ScopesSupported, scope)
+				}
+			}
 		}
 		if (capabilities.ManagementAccess || capabilities.ClientCredentials) && !slices.Contains(metadata.ScopesSupported, identity.ManagementScope) {
 			metadata.ScopesSupported = append(metadata.ScopesSupported, identity.ManagementScope)

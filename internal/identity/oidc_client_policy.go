@@ -78,8 +78,9 @@ func validOIDCClientID(id string) bool { return ValidID(id, ApplicationKind) }
 var evidenceScope = regexp.MustCompile(`^[a-z][a-z0-9.:_-]{0,127}$`)
 
 type OIDCURLPolicy struct {
-	AllowLoopbackHTTPRegistration bool `json:"allowLoopbackHttpRegistration"`
-	AllowLoopbackHTTPForOtherURLs bool `json:"allowLoopbackHttpForOtherUrls"`
+	Issuer                        string `json:"-"`
+	AllowLoopbackHTTPRegistration bool   `json:"allowLoopbackHttpRegistration"`
+	AllowLoopbackHTTPForOtherURLs bool   `json:"allowLoopbackHttpForOtherUrls"`
 }
 
 func ValidateOIDCClients(clients []OIDCClient, policy OIDCURLPolicy) error {
@@ -167,7 +168,7 @@ func validateClients(clients []OIDCClient, policy OIDCURLPolicy, registeredRedir
 				return errors.New("evidence scope must be a distinct custom scope")
 			}
 			audience, err := ParseExactURL(client.EvidenceAudience, policy.AllowLoopbackHTTPForOtherURLs)
-			if err != nil || audience.RawQuery != "" || audience.ForceQuery {
+			if err != nil || audience.RawQuery != "" || audience.ForceQuery || client.EvidenceAudience == policy.Issuer+SCIMResourcePath {
 				return errors.New("evidence audience must be an exact resource URL")
 			}
 		}

@@ -11,6 +11,7 @@ func TestAPIResourceIdentifiers(t *testing.T) {
 		"https://api.example.test",
 		"https://api.example.test:8443/v1/",
 		"https://[::1]/a%2Fb",
+		issuer + "/scim/v2/",
 	} {
 		if !validAPIResourceURI(issuer, uri) {
 			t.Errorf("rejected %q", uri)
@@ -40,6 +41,7 @@ func TestAPIResourceIdentifiers(t *testing.T) {
 		issuer,
 		issuer + "/oauth/userinfo",
 		issuer + "/management",
+		issuer + "/scim/v2",
 		issuer + "/api/me/organization",
 		issuer + "/" + strings.Repeat("a", 2048),
 	} {

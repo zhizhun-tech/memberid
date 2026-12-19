@@ -57,7 +57,7 @@ func (s *ManagementService) authorizeDirectory(ctx context.Context, db queryer, 
 			// generation. It cannot inherit the edited provider assignment.
 			if err := db.QueryRow(ctx, `SELECT EXISTS(SELECT FROM application_directory_grants g
 			 JOIN management_application_identities i ON i.id=g.identity_id
-			 JOIN management_application_tokens t ON t.id=$2 AND t.identity_id=i.id AND t.identity_revision=i.revision
+			 JOIN management_application_tokens t ON t.id=$2 AND t.identity_id=i.id AND t.scim_scopes IS NULL AND t.identity_revision=i.revision
 			 WHERE g.identity_id=$1)`, p.applicationID, p.tokenID).Scan(&anyGrant); err != nil {
 				return err
 			}

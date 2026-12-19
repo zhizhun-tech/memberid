@@ -77,7 +77,7 @@ func validAPIResourceURI(issuer, raw string) bool {
 		return false
 	}
 	switch raw {
-	case issuer, issuer + UserInfoPath, issuer + CurrentOrganizationPath, issuer + ManagementResourcePath:
+	case issuer, issuer + UserInfoPath, issuer + CurrentOrganizationPath, issuer + ManagementResourcePath, issuer + SCIMResourcePath:
 		return false
 	}
 	u, err := ParseExactURL(raw, false)
