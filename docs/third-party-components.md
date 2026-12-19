@@ -10,6 +10,21 @@ Go is distributed under BSD-3-Clause with an additional patent grant. Standard-l
 
 The toolchain includes build-only third-party material, including its Go module tooling, pprof, demangle, and compiler support packages. Their upstream license and patent files remain in the unmodified toolchain distribution; the compiler itself is not redistributed as part of MemberID. This review does not cover future container base images, which need a separate inventory before adoption.
 
+## Operator CLI
+
+The Operator CLI and the transitional `memberid` dispatcher link the
+unmodified [Cobra v1.10.2](https://github.com/spf13/cobra/releases/tag/v1.10.2)
+(Apache-2.0) and pflag v1.1.0 (BSD-3-Clause). Windows also links
+inconshreveable/mousetrap v1.1.0 (Apache-2.0). Retain the copyright,
+permission and disclaimer texts under `third_party/modules/github.com/`
+in distributions. Apache patent and redistribution terms apply. These
+dependencies impose no application source-disclosure requirement.
+
+The module graph also includes go-md2man/v2 v2.0.6 (MIT) and blackfriday/v2
+v2.1.0 (BSD-2-Clause) for upstream documentation generation. No command
+imports that generator. The existing go.yaml.in/yaml/v3 version remains
+v3.0.5. Recheck notices before distributing any of these tools.
+
 ## CI and development
 
 The Firefox credential job uses the Ubuntu runner's browser and driver. The November 2026 runner supplied Firefox 160.0.1 and geckodriver 0.37.1. Each run records both versions. Firefox and geckodriver use MPL-2.0 with the third-party notices in their distributions. NSS certutil initializes the test profile's certificate database. Ubuntu's xdotool sends keyboard input on the disposable X display. These CI tools remain on the runner. See [Mozilla licensing](https://www.mozilla.org/foundation/licensing/), [geckodriver's license](https://github.com/mozilla/geckodriver/blob/master/LICENSE), and [xdotool's license](https://github.com/jordansissel/xdotool/blob/master/COPYRIGHT).

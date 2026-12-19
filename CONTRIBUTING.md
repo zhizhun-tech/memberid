@@ -27,6 +27,8 @@ See [native local development](docs/local-development.md) for first-time setup, 
 
 Build the [independent services](docs/service-boundaries.md) with `go build -o .local/ ./cmd/memberid-identity ./cmd/memberid-management`. Run `sh scripts/test-integration.sh` with the default disposable PostgreSQL cluster to exercise distinct service logins. The role tests require `CREATEROLE` and remove their own random roles. A pre-provisioned test account without that permission cannot verify role separation.
 
+Build the [Operator CLI](docs/operations.md) independently with `go build -o .local/ ./cmd/memberid-operator`. Run `.local/memberid-operator --help` for command groups. The integration suite exercises its setup, client, upgrade and recovery paths in `internal/operatorcli` without starting MemberID services.
+
 Run `go test ./examples/web-session` for the relying party's HTTP acceptance tests.
 For registration, `go run ./examples/web-session "$REPORTS_DIR"`, browser checks and cleanup,
 follow the [web session example](docs/web-session-example.md).

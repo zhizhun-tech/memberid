@@ -1,23 +1,42 @@
 # Operator commands
 
-Use PostgreSQL 18.6 and the Go toolchain documented in [CONTRIBUTING.md](../CONTRIBUTING.md). Give MemberID its own database and application database role. Supply `MEMBERID_DATABASE_URL` through protected environment configuration; do not store real connection strings in the repository or pass passwords on the command line.
+Build `memberid-operator` from the repository root with the [Go toolchain](../CONTRIBUTING.md) and PostgreSQL 18 tools available locally.
+
+```sh
+go build -o .local/ ./cmd/memberid-operator
+.local/memberid-operator --help
+.local/memberid-operator database --help
+```
+
+Run the binary from a protected installation account. Supply the connection
+to the dedicated core database through `MEMBERID_DATABASE_URL` in the
+protected environment. Keep the schema owner separate from [runtime logins](service-boundaries.md).
+Never put passwords on a command line or in the repository. No HTTP service,
+OIDC sign-in or portal assets are required for bootstrap or recovery.
+
+The [local command inventory](management-operation-map.md#services-and-installation-commands)
+also remains available through the existing `memberid` binary during migration.
+Use the [remote CLI](administration.md#remote-management-cli) for normal
+administration. Never use installation credentials to retry a denied request.
 
 ## Initialize an empty database
 
 ```sh
-memberid database init --initial-root-password-file /path/to/protected/initial-root-password
+memberid-operator database init --initial-root-password-file /path/to/protected/initial-root-password
 ```
 
 This is an explicit installation operation. It refuses existing user relations and never resets, replaces, or migrates an existing database. Normal startup does not initialize schema.
 
 The `database.initialize` event records the schema version read from the newly created database in the same transaction.
 
-This command installs schema version 52 and provisions `system/root` with a generated password. The password output file must be new and in a protected directory. Running `database init` without the file option initializes only the schema and the reserved system organization. Existing schema 26–51 installations use [explicit forward upgrade and recovery](database-upgrades.md). See [first-time setup](administration.md#first-time-setup) for password delivery and recovery.
+This command installs the current schema and provisions `system/root` with a generated password. The password output file must be new and in a protected directory. Running `database init` without the file option initializes only the schema and the reserved system organization. Existing installations use [explicit forward upgrade and recovery](database-upgrades.md).
+
+Use `memberid-operator setup identities` and `memberid-operator administrator status` to check access. If the root account exists, `memberid-operator setup reset-password` prints the new password once to protected standard output. It does not remove a block or restore a revoked administrator assignment. Follow the [administrator recovery procedure](administration.md) if the account is unavailable.
 
 ## Check an existing database
 
 ```sh
-memberid database check
+memberid-operator database check
 ```
 
 The command uses `MEMBERID_DATABASE_URL` to connect and check the schema-version
@@ -37,10 +56,10 @@ an incompatible database and choose a separately prepared installation; retrying
 ## Provision identities
 
 ```sh
-memberid organization create --name "Example organization"
-memberid member create --organization ORGANIZATION_ID --name "Example member"
-memberid member block --organization ORGANIZATION_ID --member MEMBER_ID
-memberid member unblock --organization ORGANIZATION_ID --member MEMBER_ID
+memberid-operator organization create --name "Example organization"
+memberid-operator member create --organization ORGANIZATION_ID --name "Example member"
+memberid-operator member block --organization ORGANIZATION_ID --member MEMBER_ID
+memberid-operator member unblock --organization ORGANIZATION_ID --member MEMBER_ID
 ```
 
 Commands return JSON containing the affected identity. Use the identifiers returned by creation in subsequent commands. Names do not establish identity or verified contact ownership.
@@ -53,11 +72,9 @@ Each slug is 1–63 ASCII letters or digits, optionally separated by single inte
 
 These commands use the operator's explicit database access. They do not create an end-user password, bypass an authentication provider, or grant permissions in another application. Manual unblocking preserves any external-departure block.
 
-Administrators can maintain [Member email](member-email.md) through the console, private API, or `memberid member email inspect|set`. These attributes do not change authentication factors or stable subjects. Include `member_emails` and its atomic management audit records in normal database backups.
+Administrators can maintain [Member email](member-email.md) through the console, private API, or `memberid-operator member email inspect|set`. These attributes do not change authentication factors or stable subjects. Include `member_emails` and its atomic management audit records in normal database backups.
 
-The executable can run the [OIDC web-client profile](oidc.md) and optional [native SAML IdP](saml.md) with `serve --directory`. Run the separate protected [HTTP management interface](management-api.md) with `serve-management --directory` for organization and Member administration and current eligibility queries. Optional phone-provider configuration is documented in [phone authentication](phone-authentication.md).
-
-For separate processes with restricted database roles and a management service that has no issuer private keys, follow the [independent service setup](service-boundaries.md).
+Follow the [independent service setup](service-boundaries.md) to start Identity and the [management service](management-api.md) with restricted database roles. Identity serves the [OIDC web-client profile](oidc.md) and optional [native SAML IdP](saml.md). Optional phone-provider configuration is documented in [phone authentication](phone-authentication.md).
 
 ## Create protected installation configuration
 
@@ -65,8 +82,8 @@ Create a parent directory that only the operator can access, then initialize a n
 
 ```sh
 mkdir -p .local
-memberid config init --directory .local/memberid --issuer https://auth.example.invalid
-memberid config check --directory .local/memberid
+memberid-operator config init --directory .local/memberid --issuer https://auth.example.invalid
+memberid-operator config check --directory .local/memberid
 ```
 
 Initialization refuses an existing destination directory. It generates a 3072-bit RSA signing key, a public-key bundle, independent 256-bit protocol/phone/provider keys, and an empty client registry. It never prints key material. If creation fails after the directory is created, inspect the incomplete installation and choose a new empty destination; initialization does not delete or repair existing files.
@@ -103,7 +120,7 @@ is enabled for development. Labels display literally. Custom HTML, scripts
 and styles are unsupported. Both text and URLs are public before sign-in.
 Keep credentials and private information out of them.
 
-Run `memberid config check --directory .local/memberid` with your installation
+Run `memberid-operator config check --directory .local/memberid` with your installation
 path. Restart `serve` and `serve-console` with the same configuration. Sign-in,
 account, sign-out, console login recovery and console pages show the items
 in list order. Redirects, automatic form submissions and protocol responses
@@ -112,11 +129,11 @@ are unchanged. To remove the footer, omit `footer` or set `items` to `[]`.
 ## Register confidential clients
 
 ```sh
-memberid client add --directory .local/memberid --name Example \
+memberid-operator client add --directory .local/memberid --name Example \
   --redirect https://app.example.invalid/callback \
   --post-logout-redirect https://app.example.invalid/signed-out \
   --refresh
-memberid client rotate-secret --directory .local/memberid --id "$CLIENT_ID"
+memberid-operator client rotate-secret --directory .local/memberid --id "$CLIENT_ID"
 ```
 
 Run these commands after database initialization with `MEMBERID_DATABASE_URL` set. Each successful add or rotation writes the client identifier and newly generated secret to standard output once. Capture it directly into protected application configuration; do not publish it, retain it in ordinary logs, or commit it. The registry stores only a SHA-256 verifier of the random 256-bit secret. Use the returned `client_id` as `CLIENT_ID`. Registrations with the same display name receive distinct IDs. Rotation preserves client policy and replaces only the verifier.
@@ -128,8 +145,8 @@ The installation operator can set `--owner-organization ORGANIZATION_ID` on `cli
 To shorten an interactive client's [grant limits](oidc.md#per-client-grant-limits), add `--grant-idle-minutes 240 --grant-max-age-minutes 1440` to `client add`. For an existing registration, including a protected console client, read the current revision and replace both settings explicitly. Use zero for either issuer default. A change revokes all current user grants for this client, including offline grants. Check the effect on sign-in before applying it.
 
 ```sh
-memberid client show --directory DIR --id "$CLIENT_ID"
-memberid client set-grant-limits --directory DIR --id "$CLIENT_ID" \
+memberid-operator client show --directory DIR --id "$CLIENT_ID"
+memberid-operator client set-grant-limits --directory DIR --id "$CLIENT_ID" \
   --expected-revision REVISION --grant-idle-minutes 240 --grant-max-age-minutes 1440
 ```
 
@@ -137,7 +154,7 @@ Both operations return the administrator view without credential material. An ou
 
 For a temporary organization-specific suspension, select the application under **本组织使用** and save **阻止使用**. The app stays enrolled and MemberID revokes only that organization's grants for it. The `client set-audience` CLI command changes which organizations can enroll the registration. To automate a local suspension or change the default for enrolled external apps, use the [private sign-in policy endpoints](management-api.md#ordinary-member-oidc-applications).
 
-Clients default to independent Member subjects. Ordinary Member registrations default to `--audience ownerOnly`. Use `--audience enrollable` to allow explicit external enrollment. To change this later, run `memberid client set-audience --directory DIR --id CLIENT_ID --expected-revision REVISION --audience ownerOnly`. Read the current revision from the application details or the private audience endpoint. Returning to owner-only removes external enrollments and revokes their grants. An explicit `--subject factor` policy represents a verified authentication factor without asserting organization membership; it requires both `--evidence-scope` and `--evidence-audience` and cannot select an organization. Ordinary Member clients cannot accidentally become factor clients.
+Clients default to independent Member subjects. Ordinary Member registrations default to `--audience ownerOnly`. Use `--audience enrollable` to allow explicit external enrollment. To change this later, run `memberid-operator client set-audience --directory DIR --id CLIENT_ID --expected-revision REVISION --audience ownerOnly`. Read the current revision from the application details or the private audience endpoint. Returning to owner-only removes external enrollments and revokes their grants. An explicit `--subject factor` policy represents a verified authentication factor without asserting organization membership; it requires both `--evidence-scope` and `--evidence-audience` and cannot select an organization. Ordinary Member clients cannot accidentally become factor clients.
 
 An evidence policy uses a custom scope and a fixed resource URL audience. Configure both together with the CLI flags or, for Member clients, in the [administration console](console.md#oidc-applications). Clients cannot set their own audience or claim policy through authorization-request parameters. Standard scopes cannot be repurposed as evidence scopes. Evidence contains identity facts, not application roles or resource permissions. `--preauthorized` records an operator's explicit consent decision for the registered scope policy; omit it when interactive consent is required.
 
@@ -181,7 +198,7 @@ Retain old public keys when preparing a rollover, and retain old private materia
 ## Export public verification keys
 
 ```sh
-memberid config export-jwks --directory .local/memberid > public-jwks.json
+memberid-operator config export-jwks --directory .local/memberid > public-jwks.json
 ```
 
 This read-only command validates the installation and writes one standard JSON Web Key Set to standard output. It includes the active and retained public keys with the same `kid`, `alg`, and `use` values as the OIDC JWKS endpoint, sorted by key identifier for stable output. It does not write configuration, rotate keys, read a database, contact a provider, or start a listener. Private signing parameters, installation secrets, management credentials, and client credentials are never included. Incomplete or invalid installations fail without a partial key set.
@@ -195,11 +212,11 @@ The export is a snapshot of the selected installation on disk, not a check of wh
 These commands use the operator's direct `MEMBERID_DATABASE_URL` access. They do not need an OIDC login or provider configuration:
 
 ```sh
-memberid grant list --client example --limit 50
-memberid grant list --subject MEMBER_ID --after GRANT_ID --limit 50
-memberid grant list --subject-kind factor --subject FACTOR_ID
-memberid grant inspect --id GRANT_ID
-memberid grant revoke --id GRANT_ID
+memberid-operator grant list --client example --limit 50
+memberid-operator grant list --subject MEMBER_ID --after GRANT_ID --limit 50
+memberid-operator grant list --subject-kind factor --subject FACTOR_ID
+memberid-operator grant inspect --id GRANT_ID
+memberid-operator grant revoke --id GRANT_ID
 ```
 
 Listing returns `items` and an optional `nextAfter` cursor. Use `--client` and `--subject` for exact identifiers. The optional `--subject-kind` filters by `member` or `factor`, with or without `--subject`. When you omit the kind, a subject must resolve to a single stored identity. An unknown well-formed ID returns an empty page. An ambiguous ID requires an explicit kind. A factor filter only matches grants issued to the factor itself. A Member who used that factor to sign in still has a Member grant. A mismatched kind and ID return an error. Page sizes range from 1 through 100. Use `nextAfter` as `--after` for the next page. Pages are ordered by the opaque grant identifier and reflect current stored records, not a snapshot. Periodic cleanup removes expired records; these commands are not a historical audit archive.
@@ -214,4 +231,4 @@ Missing grants fail explicitly. There is no bulk revoke, expiry-extension, resto
 
 ## Configure an optional DingTalk application
 
-Use `memberid dingtalk configure`, `memberid dingtalk inspect`, `memberid dingtalk sync`, and `memberid dingtalk reconcile` to manage an organization application with protected secret files and explicit configuration revisions. Configuration and metadata inspection are also available through the separate management API; explicit authorization synchronization and one-organization reconciliation are operator commands. The authentication process also runs periodic reconciliation across configured enabled organizations, coordinated through one additional PostgreSQL session per active leader. See [DingTalk authentication](dingtalk.md) for authorization checks, encryption, rotation, and the current login limitations.
+Use `memberid-operator dingtalk configure`, `memberid-operator dingtalk inspect`, `memberid-operator dingtalk sync`, and `memberid-operator dingtalk reconcile` to manage an organization application with protected secret files and explicit configuration revisions. Configuration and metadata inspection are also available through the separate management API; explicit authorization synchronization and one-organization reconciliation are operator commands. The authentication process also runs periodic reconciliation across configured enabled organizations, coordinated through one additional PostgreSQL session per active leader. See [DingTalk authentication](dingtalk.md) for authorization checks, encryption, rotation, and the current login limitations.

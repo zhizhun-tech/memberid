@@ -50,3 +50,18 @@ func (settings ConsoleSettings) LoadIssuerCA() (*x509.CertPool, error) {
 	}
 	return nil, fmt.Errorf("console issuer CA %q (console.json issuerCaFile) %s. Check permissions or restore the installation's PEM bundle from a trusted backup or the CA administrator", filepath.Base(file), reason)
 }
+
+func ReadConsoleConfiguration(directory string) (ConsoleSettings, string, error) {
+	settings, err := ReadConsoleSettings(directory)
+	if err != nil {
+		return settings, "", err
+	}
+	if settings.ClientSecretFile == "" || filepath.Base(settings.ClientSecretFile) != settings.ClientSecretFile || strings.ContainsAny(settings.ClientSecretFile, `/\:`) {
+		return settings, "", errors.New("console client secret must be a protected local filename")
+	}
+	data, err := os.ReadFile(filepath.Join(directory, settings.ClientSecretFile))
+	if err != nil {
+		return settings, "", errors.New("could not read the configured console client secret")
+	}
+	return settings, strings.TrimSpace(string(data)), nil
+}
