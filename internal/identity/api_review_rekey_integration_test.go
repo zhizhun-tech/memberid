@@ -36,6 +36,15 @@ func apiReviewSourceStore(t *testing.T) *Store {
 	return &Store{pool: pool}
 }
 
+// Schema 52 predates the directory revisions updated by live enrollment.
+func seedSourceEnrollment(t *testing.T, s *Store, org, client string) {
+	t.Helper()
+	if _, err := s.pool.Exec(t.Context(), "INSERT INTO oidc_application_enablements(organization_id,client_id) VALUES($1,$2)",
+		keyOf[Organization](org), keyOf[OIDCApplication](client)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAPIReviewRekey(t *testing.T) {
 	ctx, s := t.Context(), apiReviewSourceStore(t)
 	service := NewManagementService(s, nil, nil, 0)
@@ -61,9 +70,7 @@ func TestAPIReviewRekey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := service.SetOIDCEnablement(ctx, admins[consumer], consumer, app.ClientID, true); err != nil {
-		t.Fatal(err)
-	}
+	seedSourceEnrollment(t, s, consumer, app.ClientID)
 	approve := func(org, authority string, preauthorized bool) {
 		view, err := service.APIAccess(ctx, admins[org], org, app.ClientID, source.ID)
 		if err != nil {
