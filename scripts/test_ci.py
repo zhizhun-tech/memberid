@@ -21,7 +21,9 @@ class PRChecks(unittest.TestCase):
         self.assertEqual(select(["README.md", "docs/releases.md"]),
                          {"code": "false", "automation": "false", "package": "false",
                           "image": "false", "recovery": "false", "native": "false", "integration": ""})
-        self.assertEqual(select(["dev/local.py"])["native"], "true")
+        for path in ("dev/local.py", "dev/test_native_https.py", "scripts/ci-postgres.sh", ".github/workflows/ci.yml"):
+            result = select([path])
+            self.assertEqual((result["native"], result["package"]), ("true", "true"))
         self.assertEqual(select(["docs/releases.md", "web/src/app.tsx"])["code"], "true")
         recovery = json.loads(select(["docs/recovery-sessions.sql"])["integration"])
         self.assertIn("TestDatabaseInitRecordsInstalledVersion", recovery["internal/operatorcli"])
@@ -38,11 +40,11 @@ class PRChecks(unittest.TestCase):
                      ".github/workflows/release.yml"):
             self.assertEqual(checks(path), {"automation"})
         self.assertEqual(checks("packaging/Dockerfile"), {"package", "image"})
-        self.assertEqual(checks("packaging/components.py"), {"package", "image"})
-        self.assertEqual(checks("packaging/components.json"), {"code", "package", "image"})
+        self.assertEqual(checks("packaging/components.py"), {"package", "image", "native"})
+        self.assertEqual(checks("packaging/components.json"), {"code", "package", "image", "native"})
         self.assertEqual(checks("packaging/reviewed.sha256"), {"code", "package", "image"})
         self.assertEqual(checks("scripts/compare-image.sh"), {"automation", "package", "image"})
-        self.assertEqual(checks("scripts/package.sh"), {"automation", "package", "image"})
+        self.assertEqual(checks("scripts/package.sh"), {"automation", "package", "image", "native"})
         self.assertEqual(checks("packaging/README.md"), {"package"})
         self.assertEqual(checks("unknown/input"), {"code"})
         self.assertEqual(checks("web/package.json", "scripts/release_version.py", "packaging/Dockerfile"),

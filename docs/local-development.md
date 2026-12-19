@@ -39,6 +39,32 @@ python3 dev/local.py clean --confirm
 
 `clean` previews the exact temporary instance. `--confirm` removes its verified state and releases its port. After removing a checkout, use `stop --port PORT` and `clean --port PORT` from another checkout sharing the registry. Inspect an interrupted instance before removal if its supervisor marker or PostgreSQL PID file remains. Verify the recorded process and data directory before stopping any orphaned service. Leave the shared CA and other instances in place.
 
+### Run the packaged services
+
+Use the development CA above and a fresh temporary instance. Build the [distribution](distribution.md#build-a-local-distribution) for the host OS. After checking its provenance, choose one of these starts. Each stays in the foreground.
+
+```sh
+python3 dev/local.py start --package dist/memberid-example
+
+# Alternatively, run Identity and management without a browser portal.
+python3 dev/local.py start --package dist/memberid-example --without-portal
+```
+
+The launcher verifies the installed components against `release.json` and builds only the local TLS proxy from source. Keep the package unchanged while running. The portal-free path needs just the manifest and the Identity, management, Operator and workstation components. It creates no portal registration, directory or database. Keep the [third-party notices](distribution.md#build-a-local-distribution) with distributed programs.
+
+On first start the Operator creates a private PostgreSQL cluster installation and registers the CLI. Identity and management use separate runtime logins to the same core database. Only Identity receives the signing configuration. Management has its own settings, provider key and public verification bundle. When enabled, the BFF gets its own client registration, secret, configuration, session key, runtime role and PostgreSQL database. The supervisor retains owner credentials for local maintenance. All processes run as the developer, so use only synthetic data. Follow the [separate service account guidance](service-boundaries.md) for a deployed installation.
+
+The proxy serves discovery and sign-in at the issuer. The management origin accepts only `/api/v1/` and `/healthz`. The optional portal serves its own static files. It routes `/auth/` and `/bff/` to the BFF before resolving browser deep links. Startup checks that `/api/v1/me` returns 404 at the issuer and portal and 401 at management without credentials. Management documentation is enabled on its loopback origin. The CLI and BFF resolve names ending in `.memberid.localhost` on IPv4 loopback while verifying the original HTTPS name and trust chain ([RFC 6761 §6.3](https://www.rfc-editor.org/rfc/rfc6761.html#section-6.3)).
+
+In another terminal, put `dist/memberid-example/components/memberid/` first on PATH. Run the printed `memberid login` command with an unused [workstation profile](management-cli.md#sign-in). On Linux you can set `SSL_CERT_FILE` for the CLI to the development CA certificate. Sign in as `root@system` in the browser. Check the printed profile and end the session with these commands.
+
+```sh
+memberid --profile local me
+memberid --profile local logout
+```
+
+When the portal is present, open its printed origin, sign in and check the same-origin `/bff/v1/session` response. Use the same `check`, `renew`, `operator`, `stop` and `clean` commands as above. Restart with the same package and topology. Use a separate temporary instance for a different topology. The package options never apply to the persistent preview.
+
 ### Persistent preview
 
 Port **19000** is reserved for the persistent preview at `https://auth.memberid.localhost:19000` and `https://admin.memberid.localhost:19000`. Start or update it only on an explicit human request using `python3 dev/local.py start --preview`. Pass `--preview` to select it for `stop`, `check`, `renew` or `operator`. Automated cleanup only retires temporary instances.
@@ -52,7 +78,7 @@ python3 dev/local.py check
 python3 dev/local.py renew
 ```
 
-`check` verifies the live certificate, chain and hostname for each HTTPS origin. `renew` backs up the current leaf, key and public CA certificate under the instance directory, issues a new 90-day leaf under the same CA, and checks the new certificate on both origins. The proxy loads the certificate for each new handshake. If verification fails, renewal restores the previous files. For manual recovery, restore all three files from the printed backup and run `check`. The console uses its installation's public issuer CA file for OIDC requests.
+`check` verifies the live certificate, chain and hostname for each HTTPS origin. `renew` backs up the current leaf, key and public CA certificate under the instance directory, issues a new 90-day leaf under the same CA, and checks the new certificate on every configured origin. The proxy loads the certificate for each new handshake. If verification fails, renewal restores the previous files. For manual recovery, restore all three files from the printed backup and run `check`. The console uses its installation's public issuer CA file for OIDC requests.
 
 Before changing a persistent installation's TLS setup, use a temporary instance. In the affected browser, sign in through the console, follow the redirect to the issuer and complete the callback. Renew the leaf, verify that the served fingerprint changed, and sign in again with the existing CA trust. Report browser results separately from the live TLS checks. Rotate the five-year root through an explicit trust change before expiry.
 

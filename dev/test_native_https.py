@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 import sys
@@ -11,7 +12,7 @@ from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 
-def browser_login(origin, password, env):
+def browser_login(origin, password, env, *, portal=False, authorization=None):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -39,7 +40,8 @@ def browser_login(origin, password, env):
         }}})["sessionId"]
         prefix = "/session/" + session
         try:
-            call("POST", prefix + "/url", {"url": origin + "/auth/login"})
+            start = origin + "/auth/login" + ("?returnTo=%2Fsession" if portal else "")
+            call("POST", prefix + "/url", {"url": authorization or start})
 
             def submit(field, values, action):
                 for _ in range(100):
@@ -59,14 +61,29 @@ def browser_login(origin, password, env):
 
             submit("password", {"username": "root@system", "password": password}, "password")
             for _ in range(120):
-                if call("GET", prefix + "/url").startswith(origin + "/"):
+                page = call("GET", prefix + "/url")
+                if authorization:
+                    if page.startswith("http://127.0.0.1:") and "/memberid/callback" in page:
+                        return
+                elif portal and page == origin + "/session":
+                    if call("POST", prefix + "/execute/sync", {"script": """
+                        const resources = performance.getEntriesByType("resource");
+                        return document.querySelector("time[datetime]") !== null
+                            && resources.some(r => new URL(r.name).pathname === "/bff/v1/session" && r.responseStatus === 200)
+                            && resources.every(r => {
+                                const url = new URL(r.name);
+                                return url.origin === location.origin && !url.pathname.startsWith("/api/");
+                            });
+                    """, "args": []}):
+                        return
+                elif not portal and page.startswith(origin + "/"):
                     call("POST", prefix + "/url", {"url": origin + "/api/session"})
                     actor = call("POST", prefix + "/execute/sync", {
                         "script": "return Boolean(JSON.parse(document.body.innerText).actor)", "args": []})
                     if actor:
                         return
                 time.sleep(0.1)
-            raise RuntimeError("Browser did not establish an authenticated console session")
+            raise RuntimeError("Browser did not reach the expected authenticated destination")
         finally:
             call("DELETE", prefix)
     finally:
@@ -74,7 +91,33 @@ def browser_login(origin, password, env):
         driver.wait(timeout=10)
 
 
-def main():
+def workstation_login(package, state, password, env):
+    registration = json.loads((state / "workstation.json").read_text())
+    cli = [package / "components/memberid/memberid", "--profile", "local"]
+    login = subprocess.Popen([*cli, "login", "--manual", "--issuer", registration["issuer"],
+                              "--api", registration["api"], "--client-id", registration["clientId"]],
+                             env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        # The URL is private. Never pass it through a command line or CI log.
+        login.stderr.readline()
+        address = login.stderr.readline().strip()
+        if not address.startswith(registration["issuer"] + "/"):
+            raise RuntimeError("Management CLI did not start a sign-in")
+        browser_login(registration["issuer"], password, env, authorization=address)
+        output, _ = login.communicate(timeout=30)
+        assert login.returncode == 0
+        signed = json.loads(output)
+        me = json.loads(subprocess.check_output([*cli, "me"], env=env))["result"]
+        assert signed["memberId"] == me["memberId"] and me["platform"]
+        assert signed["clientId"] == registration["clientId"] and "accessToken" not in signed
+        subprocess.run([*cli, "logout"], env=env, check=True, stdout=subprocess.DEVNULL)
+    finally:
+        if login.poll() is None:
+            login.kill()
+            login.wait()
+
+
+def main(package=None, without_portal=False):
     with tempfile.TemporaryDirectory(prefix="memberid-native-https-") as temporary:
         home = Path(temporary)
         env = {**os.environ, "MEMBERID_DEV_HOME": str(home)}
@@ -89,7 +132,18 @@ def main():
         subprocess.run(["certutil", "-N", "-d", "sql:" + str(nss), "--empty-password"], check=True)
         subprocess.run(["certutil", "-A", "-d", "sql:" + str(nss), "-t", "C,,", "-n", "MemberID test CA",
                         "-i", str(home / "dev-ca/root-ca.pem")], check=True)
-        service = subprocess.Popen([*cli, "start"], env=env)
+        start = [*cli, "start"]
+        if without_portal:
+            # Only install the four required payloads and the trusted manifest.
+            minimal = home / "minimal"
+            shutil.copytree(package / "components", minimal / "components",
+                            ignore=shutil.ignore_patterns("memberid-admin-portal", "memberid-admin-portal-bff"))
+            shutil.copy(package / "release.json", minimal)
+            package = minimal
+            start.append("--without-portal")
+        if package:
+            start.extend(["--package", package])
+        service = subprocess.Popen(start, env=env)
         try:
             deadline = time.monotonic() + 150
             while time.monotonic() < deadline:
@@ -107,14 +161,29 @@ def main():
             assert 19001 <= port <= 19009
             origin = "https://" + values["MEMBERID_LOCAL_ADMIN_HOST"] + ":" + str(port)
             password = (state / "initial-root-password").read_text().strip()
+            if package:
+                assert {p.name for p in (state / "management").iterdir()} == {"management.json", "public-keys.pem"}
+                if without_portal:
+                    assert not (state / "portal").exists()
+                else:
+                    assert {p.name for p in (state / "portal").iterdir()} == {
+                        "ca.pem", "client-secret", "portal-store.json", "portal.json",
+                    }
+                subprocess.run([*cli, "operator", "--", "database", "check"], env=env, check=True)
+            client_env = {**os.environ, "HOME": str(browser_home), "XDG_CONFIG_HOME": str(home / "client"),
+                          "SSL_CERT_FILE": str(home / "dev-ca/root-ca.pem")}
             cert = state / "tls/server.pem"
             before = cert.read_bytes()
             for command in ("check", "renew"):
                 subprocess.run([*cli, command], env=env, check=True)
                 if command == "renew":
                     assert cert.read_bytes() != before, "renewal must replace the leaf"
-                browser_login(origin, password, {**os.environ, "HOME": str(browser_home)})
-                print("Verified Chrome login and console session after", command, flush=True)
+                if without_portal:
+                    workstation_login(package, state, password, client_env)
+                else:
+                    browser_login(origin, password, client_env, portal=bool(package))
+                client = "workstation CLI without portal" if without_portal else "Admin Portal" if package else "console"
+                print("Verified Chrome login for", client, "after", command, flush=True)
         finally:
             if service.poll() is None:
                 subprocess.run([*cli, "stop"], env=env, check=True)
@@ -126,3 +195,6 @@ def main():
 
 if __name__ == "__main__":
     main()
+    if len(sys.argv) > 1:
+        main(Path(sys.argv[1]), without_portal=True)
+        main(Path(sys.argv[1]))
