@@ -29,7 +29,7 @@ func Register(routes management.RouteMux, service *identity.ManagementService, i
 	s.registerApplicationGrant("/api", "member-directory-read", service.SetMemberDirectoryRead)
 	s.registerApplicationGrant("/api", "group-directory-read", service.SetGroupDirectoryRead)
 	s.registerApplicationGrant("/api", "enrollment-read", service.SetEnrollmentRead)
-	s.registerDirectoryProvisioning()
+	s.registerDirectoryProvisioning("/api")
 	s.registerGroups("/api")
 	s.routes.HandleFunc("POST /api/organization-enrollments", func(w http.ResponseWriter, r *http.Request) {
 		var input identity.OrganizationEnrollment
@@ -81,7 +81,7 @@ func Register(routes management.RouteMux, service *identity.ManagementService, i
 	s.routes.HandleFunc("GET /api/authentication-events/{eventId}", s.authenticationEvent)
 	s.routes.HandleFunc("GET /api/organizations/{organizationId}/authentication-events", s.authenticationEvents)
 	s.routes.HandleFunc("GET /api/organizations/{organizationId}/authentication-events/{eventId}", s.authenticationEvent)
-	s.registerProviderRoutes(installation)
+	s.registerProviderRoutes("/api", installation)
 	s.registerSAMLRoutes()
 	s.registerSAMLIdentityProviderRoute("/api", installation.Issuer)
 	s.registerOIDCApplicationRoutes(installation)

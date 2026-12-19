@@ -6,12 +6,13 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
-func (h *Handler) dingTalkRoutes() {
-	h.routes.HandleFunc("GET /v1/organizations/{organizationId}/dingtalk-application", func(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) dingTalkRoutes(prefix string) {
+	path := prefix + "/organizations/{organizationId}/dingtalk-application"
+	h.routes.HandleFunc("GET "+path, WithQuery(func(w http.ResponseWriter, r *http.Request) {
 		app, err := h.service.DingTalkApplication(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"))
 		respond(w, http.StatusOK, app, err)
-	})
-	h.routes.HandleFunc("PUT /v1/organizations/{organizationId}/dingtalk-application", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	h.routes.HandleFunc("PUT "+path, WithQuery(func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			CorpID           string `json:"corpId"`
 			ClientID         string `json:"clientId"`
@@ -27,5 +28,5 @@ func (h *Handler) dingTalkRoutes() {
 		}
 		app, err := h.service.ConfigureDingTalkApplication(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), identity.DingTalkApplicationInput{CorpID: input.CorpID, ClientID: input.ClientID, ClientSecret: input.ClientSecret, ExpectedRevision: *input.ExpectedRevision})
 		respond(w, http.StatusOK, app, err)
-	})
+	}))
 }

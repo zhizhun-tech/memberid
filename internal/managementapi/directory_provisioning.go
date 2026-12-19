@@ -1,7 +1,6 @@
 package managementapi
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -24,9 +23,7 @@ func respondDirectory(w http.ResponseWriter, value any, err error) {
 		case errors.Is(f, feishu.ErrAuthorizationDenied):
 			status, code = 403, "provider_authorization_denied"
 		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": code, "operation": f.Operation})
+		management.WriteDirectoryProblem(w, status, code, f.Operation, "")
 		return
 	}
 	failure, ok := errors.AsType[*dingtalk.DirectoryError](err)
@@ -43,13 +40,7 @@ func respondDirectory(w http.ResponseWriter, value any, err error) {
 	case errors.Is(failure, dingtalk.ErrAuthorizationDenied):
 		status, code = http.StatusForbidden, "provider_authorization_revoked"
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{
-		"error":            code,
-		"operation":        string(failure.Operation),
-		"requestReference": failure.LogFailure(),
-	})
+	management.WriteDirectoryProblem(w, status, code, string(failure.Operation), failure.LogFailure())
 }
 
 func (s *operations) registerDirectoryAccess(prefix string) {
@@ -72,14 +63,14 @@ func (s *operations) registerDirectoryAccess(prefix string) {
 	}
 }
 
-func (s *operations) registerDirectoryProvisioning() {
-	const root = "/api/organizations/{organizationId}/"
+func (s *operations) registerDirectoryProvisioning(prefix string) {
+	root := prefix + "/organizations/{organizationId}/"
 	for _, kind := range []string{"", "dingtalk", "feishu"} {
 		path := "directory/"
 		if kind != "" {
 			path = kind + "-" + path
 		}
-		s.routes.HandleFunc("GET "+root+path+"sources", func(w http.ResponseWriter, r *http.Request) {
+		s.providerRoute("GET "+root+path+"sources", func(w http.ResponseWriter, r *http.Request) {
 			items, err := s.management.DirectorySources(r.Context(), s.principal(r), r.PathValue("organizationId"), kind)
 			Respond(w, map[string]any{"items": items}, err)
 		})
@@ -91,7 +82,7 @@ func (s *operations) registerDirectoryProvisioning() {
 			search, previewEmployee, provision = s.management.SearchFeishuEmployees, s.management.PreviewFeishuEmployee, s.management.ProvisionFeishuEmployee
 		}
 		base := "POST " + root + path
-		s.routes.HandleFunc(base+"search", func(w http.ResponseWriter, r *http.Request) {
+		s.providerRoute(base+"search", func(w http.ResponseWriter, r *http.Request) {
 			var in struct {
 				ProviderID string `json:"providerId"`
 				Query      string `json:"query"`
@@ -103,7 +94,7 @@ func (s *operations) registerDirectoryProvisioning() {
 			v, err := search(r.Context(), s.principal(r), r.PathValue("organizationId"), in.ProviderID, in.Query, in.Offset)
 			respondDirectory(w, v, err)
 		})
-		s.routes.HandleFunc(base+"batch-evidence", func(w http.ResponseWriter, r *http.Request) {
+		s.providerRoute(base+"batch-evidence", func(w http.ResponseWriter, r *http.Request) {
 			var in struct {
 				ProviderID string `json:"providerId"`
 				Selection  string `json:"selection"`
@@ -114,7 +105,7 @@ func (s *operations) registerDirectoryProvisioning() {
 			token, err := s.management.DirectoryBatchEvidence(r.Context(), s.principal(r), r.PathValue("organizationId"), kind, in.ProviderID, in.Selection)
 			respondBatch(w, map[string]string{"evidence": token}, err)
 		})
-		s.routes.HandleFunc(base+"batch-preview", func(w http.ResponseWriter, r *http.Request) {
+		s.providerRoute(base+"batch-preview", func(w http.ResponseWriter, r *http.Request) {
 			var in struct {
 				ProviderID string   `json:"providerId"`
 				Evidence   []string `json:"evidence"`
@@ -125,7 +116,7 @@ func (s *operations) registerDirectoryProvisioning() {
 			items, err := s.management.DirectoryBatchPreview(r.Context(), s.principal(r), r.PathValue("organizationId"), kind, in.ProviderID, in.Evidence)
 			respondBatch(w, map[string]any{"items": items}, err)
 		})
-		s.routes.HandleFunc(base+"batch-confirm", func(w http.ResponseWriter, r *http.Request) {
+		s.providerRoute(base+"batch-confirm", func(w http.ResponseWriter, r *http.Request) {
 			var in struct {
 				ProviderID   string `json:"providerId"`
 				Selection    string `json:"selection"`
@@ -137,7 +128,7 @@ func (s *operations) registerDirectoryProvisioning() {
 			result, err := s.management.ConfirmDirectoryRow(r.Context(), s.principal(r), r.PathValue("organizationId"), kind, in.ProviderID, in.Selection, in.Confirmation)
 			respondBatch(w, result, err)
 		})
-		s.routes.HandleFunc(base+"preview", func(w http.ResponseWriter, r *http.Request) {
+		s.providerRoute(base+"preview", func(w http.ResponseWriter, r *http.Request) {
 			var in struct {
 				ProviderID string `json:"providerId"`
 				Selection  string `json:"selection"`
@@ -148,7 +139,7 @@ func (s *operations) registerDirectoryProvisioning() {
 			preview, err := previewEmployee(r.Context(), s.principal(r), r.PathValue("organizationId"), in.ProviderID, in.Selection)
 			respondDirectory(w, preview, err)
 		})
-		s.routes.HandleFunc(base+"provision", func(w http.ResponseWriter, r *http.Request) {
+		s.providerRoute(base+"provision", func(w http.ResponseWriter, r *http.Request) {
 			var in struct {
 				ProviderID string `json:"providerId"`
 				Selection  string `json:"selection"`

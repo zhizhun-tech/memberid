@@ -274,6 +274,12 @@ to detail as well as list. Foreign, expired and absent detail yield the same 404
 | api | `POST /O/feishu-directory/batch-preview` | api | `management` | `reviewFeishuBatchRows` | #610 |
 | api | `POST /O/feishu-directory/batch-confirm` | api | `management` | `confirmFeishuBatchRow` | #610 |
 
+All 24 rows are available under [`/api/v1`](management-api.md#identity-providers-and-employee-provisioning-under-apiv1).
+[TestProvidersV1](../internal/oidcprovider/providers_v1_integration_test.go)
+checks real management HTTP and runtime roles with simulated providers,
+including credential checks, direct grants, review conflicts, retry and
+deletion. The earlier `/api` and `/v1` operations remain during migration.
+
 * **Configuration (P1–P6, I1–I2).** Use provider list, typed create, update
   and status permissions in the named organization. Return callback metadata,
   never stored secrets. Credential checks and directory query checks are
