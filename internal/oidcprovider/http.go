@@ -35,6 +35,8 @@ type Service struct {
 	now           func() time.Time
 	passwordWork  chan struct{}
 	directStarts  directLoginQuota
+	scim          *http.ServeMux
+	scimLimits    scimLimits
 
 	browserSSOLifetime time.Duration
 }
@@ -85,6 +87,9 @@ func New(configuration *config.Loaded, store *identity.Store, phone *identity.Ph
 		return nil, err
 	}
 	service.protocol = provider
+	if err := service.initSCIM(); err != nil {
+		return nil, err
+	}
 	return service, nil
 }
 
@@ -171,12 +176,16 @@ func (service *Service) routeBasicClient(w http.ResponseWriter, r *http.Request)
 }
 
 func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	r = r.WithContext(authevent.RequestContext(r.Context()))
 	w.Header().Set("Cache-Control", "no-store")
 	// Preserve Origin on same-origin form POSTs without sending cross-origin referrers.
 	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("X-Frame-Options", "DENY")
+	if r.URL.Path == identity.SCIMResourcePath || strings.HasPrefix(r.URL.Path, identity.SCIMResourcePath+"/") {
+		service.serveSCIM(w, r)
+		return
+	}
+	r = r.WithContext(authevent.RequestContext(r.Context()))
 	clientEndpoint := r.URL.Path == "/oauth/token" || r.URL.Path == "/oauth/introspect" || r.URL.Path == "/oauth/revoke"
 	invalidRequest := func(description string) {
 		if clientEndpoint {

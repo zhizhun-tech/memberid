@@ -5,12 +5,14 @@
 and [application management](management-api.md#oidc-and-saml-under-apiv1)
 use the live management listener. The transitional routes and existing
 document remain available. The [Admin Portal BFF](portal-bff.md) serves
-its own browser contract. The SCIM contract still runs in isolated HTTP tests.
+its own browser contract. The issuer serves [SCIM discovery and Users](scim.md).
+The SCIM checks compare the real routes with the contract and exercise the
+generated client over HTTPS with an isolated database.
 
 | Owner | Source | First exercise | Documentation mount when enabled |
 | --- | --- | --- | --- |
 | Management | [management.json](../internal/contracts/management.json) | Read the current administrator, list eligible identities and check a switch | [`/api/v1/docs/`](service-boundaries.md#optional-management-documentation) |
-| Identity | [scim.json](../internal/contracts/scim.json) | Read a projected User in the token's organization | `/scim/v2/docs/` |
+| Identity | [scim.json](../internal/contracts/scim.json) | Discover and read projected Users in the token's organization | [`/scim/v2/docs/`](scim.md#optional-swagger-ui) |
 | Admin Portal BFF | [bff.json](../internal/contracts/bff.json) | Sign in, inspect or renew the session and sign out | [`/bff/v1/docs/`](portal-bff.md#browser-requests) |
 
 ## Reproduce the checks

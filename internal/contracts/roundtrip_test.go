@@ -22,7 +22,7 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/contracts/contracttest"
 	"github.com/zhizhun-tech/memberid/internal/contracts/generated/bff"
 	api "github.com/zhizhun-tech/memberid/internal/contracts/generated/grants"
-	"github.com/zhizhun-tech/memberid/internal/contracts/generated/scim"
+
 	"github.com/zhizhun-tech/memberid/internal/management"
 	"github.com/zhizhun-tech/memberid/internal/portalbff"
 )
@@ -118,19 +118,6 @@ func (fixture) ReplaceDirectoryGrant(w http.ResponseWriter, r *http.Request, org
 	reply(w, 200, "application/json", api.DirectoryGrant{OrganizationID: organizationID, ClientID: clientID, Revision: 5, Relationship: "consumer", Configured: rights, Effective: rights})
 }
 
-func (fixture) GetUser(w http.ResponseWriter, r *http.Request, id string) {
-	if r.Header.Get("Authorization") != "Bearer fixture" {
-		w.Header().Set("WWW-Authenticate", challenge)
-		reply(w, 401, scimType, scim.SCIMError{Schemas: []scim.SCIMErrorSchemas{"urn:ietf:params:scim:api:messages:2.0:Error"}, Status: "401"})
-		return
-	}
-	user := scim.User{ID: id, UserName: id, DisplayName: "Alex", Schemas: []scim.UserSchemas{"urn:ietf:params:scim:schemas:core:2.0:User"}}
-	user.Meta.ResourceType = "User"
-	user.Meta.Location = "https://id.example.test" + r.URL.Path
-	w.Header().Set("Content-Location", user.Meta.Location)
-	reply(w, 200, scimType, user)
-}
-
 func (fixture) GetSession(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie("__Host-memberid-admin"); err != nil || cookie.Value != "fixture" {
 		reply(w, 401, problemType, bff.Problem{Status: 401, Title: "Sign in", Code: "sign_in_required", RequestID: uuid.MustParse(requestID)})
@@ -138,18 +125,6 @@ func (fixture) GetSession(w http.ResponseWriter, r *http.Request) {
 	}
 	reply(w, 200, "application/json", bff.Session{Actor: bff.Actor{MemberID: uuid.MustParse(member), OrganizationID: uuid.MustParse(org), DisplayName: "Alex"},
 		Csrf: "fixture", ServerTime: now, ExpiresAt: now.Add(4 * time.Hour), AbsoluteExpiresAt: now.Add(24 * time.Hour)})
-}
-
-func startSCIM(t *testing.T) string {
-	t.Helper()
-	mux := new(contracttest.Mux)
-	scim.HandlerFromMux(fixture{}, mux)
-	if err := mux.Check(t.Context(), contracts.SCIM); err != nil {
-		t.Fatal(err)
-	}
-	server := httptest.NewServer(mux)
-	t.Cleanup(server.Close)
-	return server.URL
 }
 
 func TestRouteDrift(t *testing.T) {
@@ -297,31 +272,6 @@ func TestReplaceDirectoryGrant(t *testing.T) {
 	response, err := c.ReplaceDirectoryGrantWithBodyWithResponse(ctx, org, client, scimType, strings.NewReader(valid), bearer)
 	if err != nil || response.ApplicationProblemJSON415 == nil {
 		t.Fatal(response, err)
-	}
-}
-
-func TestSCIMLookup(t *testing.T) {
-	c, err := scim.NewClientWithResponses(startSCIM(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	denied, err := c.GetUserWithResponse(t.Context(), member)
-	if err != nil || denied.ApplicationScimJSON401 == nil || denied.ApplicationScimJSON401.Status != "401" ||
-		denied.HTTPResponse.Header.Get("WWW-Authenticate") != challenge ||
-		denied.HTTPResponse.Header.Get("Content-Type") != scimType {
-		t.Fatal(denied, err)
-	}
-	response, err := c.GetUserWithResponse(t.Context(), member, bearer)
-	if err != nil || response.ApplicationScimJSON200 == nil {
-		t.Fatal(response, err)
-	}
-	user := response.ApplicationScimJSON200
-	headers := response.HTTPResponse.Header
-	if headers.Get("Content-Type") != scimType || headers.Get("Cache-Control") != "no-store" ||
-		headers.Get("Content-Location") != user.Meta.Location || user.Meta.Location != "https://id.example.test/scim/v2/Users/"+member ||
-		user.Meta.ResourceType != "User" || user.ID != member || user.UserName != member || user.DisplayName != "Alex" ||
-		len(user.Schemas) != 1 || user.Schemas[0] != "urn:ietf:params:scim:schemas:core:2.0:User" {
-		t.Fatal(user, headers)
 	}
 }
 
