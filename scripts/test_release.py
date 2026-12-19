@@ -78,6 +78,14 @@ class ReleaseTests(unittest.TestCase):
 
     def test_release_selection_and_retry(self):
         repo = "example/memberid"
+        Path("packaging").mkdir()
+        Path("packaging/components.json").write_text(json.dumps({
+            "schemaVersion": 30, "bffSchemaVersion": 2, "components": {"memberid": {}, "memberid-operator": {}}
+        }))
+        git("add", "packaging")
+        self.sha = self.commit("feat: distribute a component set")
+        with self.assertRaisesRegex(ValueError, "component manifest"):
+            publish.component_metadata(self.sha, 31)
         digest = "sha256:" + "a" * 64
         releases, aliases = {}, {}
 
@@ -134,6 +142,9 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(aliases, {"0.1.0-rc.1": digest, "0.1.0": digest})
             receipt = json.loads(releases["0.1.0"]["body"].splitlines()[1])
             self.assertEqual((receipt["commit"], receipt["schemaVersion"]), (self.sha, 30))
+            self.assertEqual(receipt["componentVersion"], "sha-" + self.sha)
+            self.assertEqual(receipt["bffSchemaVersion"], 2)
+            self.assertEqual(receipt["components"], ["memberid", "memberid-operator"])
             for field, check in publish.CHECKS.items():
                 self.assertEqual(receipt[field], "321/1")
                 validate.assert_any_call(repo, "0.1.0-rc.1", self.sha, digest, "321/1", publish=True, check=check)
@@ -156,6 +167,19 @@ class ReleaseTests(unittest.TestCase):
             validate.assert_not_called()
             registry.assert_not_called()
             api.assert_not_called()
+
+    def test_rolling_sources_must_match_both_database_schemas(self):
+        git("tag", "0.1.0")
+        env = {"GITHUB_REPOSITORY": "example/memberid", "RELEASE_MODE": "stable",
+               "RELEASE_SOURCE": "123/1", "ROLLING_FROM": "0.1.0"}
+        with (patch.object(publish, "os", SimpleNamespace(environ=env)),
+              patch.object(publish, "from_run", return_value=(self.sha, "sha256:" + "a" * 64)),
+              patch.object(publish, "component_metadata", return_value={"bffSchemaVersion": 2}),
+              patch.object(publish, "from_release", return_value={"schemaVersion": 30, "bffSchemaVersion": 1}),
+              patch.object(publish, "Registry") as registry):
+            with self.assertRaisesRegex(ValueError, "same BFF schema"):
+                publish.main()
+            registry.assert_not_called()
 
     def test_direct_stable_waits_for_gitlab_before_registry_or_tag_writes(self):
         env = {"GITHUB_REPOSITORY": "example/memberid", "RELEASE_MODE": "stable", "RELEASE_SOURCE": "123/1",

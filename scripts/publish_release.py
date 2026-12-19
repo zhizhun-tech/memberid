@@ -67,6 +67,18 @@ class Registry:
                 raise ValueError("Published manifest failed read-back verification")
 
 
+def component_metadata(sha, schema):
+    # Read the selected snapshot, including during promotion or retry.
+    path = "packaging/components.json"
+    if not git("ls-tree", "--name-only", sha, "--", path):
+        return {}
+    spec = json.loads(git("show", f"{sha}:{path}"))
+    if spec["schemaVersion"] != schema or spec["bffSchemaVersion"] < 1:
+        raise ValueError("Check the component manifest against the database versions")
+    return {"bffSchemaVersion": spec["bffSchemaVersion"], "components": sorted(spec["components"]),
+            "componentVersion": "sha-" + sha}
+
+
 def main():
     repo = os.environ["GITHUB_REPOSITORY"].lower()
     mode, source = os.environ["RELEASE_MODE"], os.environ["RELEASE_SOURCE"]
@@ -100,13 +112,17 @@ def main():
     if not schema_match:
         raise ValueError("Cannot establish the database schema of the selected build")
     schema = int(schema_match[1])
+    components = component_metadata(sha, schema)
     if mode != "promote":
         for name in rolling:
             rolling_release = from_release(repo, name)
             if not rolling_release or rolling_release["schemaVersion"] != schema:
                 raise ValueError("A rolling source must have the same database schema")
+            if rolling_release.get("bffSchemaVersion") != components.get("bffSchemaVersion"):
+                raise ValueError("A rolling source must have the same BFF schema")
     metadata = {"commit": sha, "digest": digest, "image": f"ghcr.io/{repo}@{digest}",
                 "schemaVersion": schema, "rollingFrom": rolling, "operation": mode, "source": source}
+    metadata.update(components)
     # A retry after publication must validate the original selection before returning.
     if confirm and confirm in known:
         existing = from_release(repo, confirm)
@@ -129,6 +145,8 @@ def main():
         raise ValueError(f"Release plan changed. Review and confirm {version}")
     receipt = dict(metadata, version=version)
     print(f"{version} from {sha} at {digest}; schema {schema}; rolling from {rolling}")
+    if components:
+        print("Component set:", json.dumps(components, sort_keys=True))
     for key, check in CHECKS.items():
         evidence = validated_run(repo, source, sha, digest, prior.get(key), publish=bool(confirm), check=check)
         if evidence:

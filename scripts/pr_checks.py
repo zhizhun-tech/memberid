@@ -109,8 +109,13 @@ def select(paths, previous=None):
             image |= any(command in workflow for command in ("docker build", "scripts/smoke-package.sh"))
         if path in RELEASE_AUTOMATION:
             continue
-        if path in {"scripts/package.sh", "scripts/smoke-package.sh", "packaging/Dockerfile", "packaging/dockerignore"}:
+        if path in {"scripts/package.sh", "scripts/smoke-package.sh", "scripts/compare-image.sh",
+                    "packaging/Dockerfile", "packaging/dockerignore", "packaging/components.py",
+                    "packaging/components.json", "packaging/reviewed.sha256"}:
             image = True
+            product |= path in {"packaging/components.json", "packaging/reviewed.sha256"}
+        elif path == "packaging/schemas_test.go":
+            product = True
         elif path.startswith("packaging/"):
             package = True
         else:

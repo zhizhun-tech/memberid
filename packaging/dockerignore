@@ -3,5 +3,8 @@
 !.dockerignore
 !memberid
 !BUILDINFO
+!release.json
+!components/
+!components/**
 !third_party/
 !third_party/**

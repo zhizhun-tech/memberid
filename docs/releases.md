@@ -4,6 +4,12 @@ Daily PRs land on `main` through squash merge. CI tests and publishes a SHA imag
 
 ## Version selection
 
+The [component set](distribution.md) has one release schedule. For component builds
+the release record lists the six payloads, their shared SHA build version and
+the core and BFF schema versions. The pinned image contains `release.json`
+with each payload's file hashes. Promotion preserves those exact bytes.
+Both schemas must match before declaring a rolling source.
+
 Write PR titles as `type(scope)!: description` in English. The scope and breaking marker are optional. Explain a breaking change and the consumer migration in the PR. CI checks the PR title, and the release planner reads squash commits since the most recent stable release.
 
 | Example title | Effect |

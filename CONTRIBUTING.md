@@ -84,9 +84,9 @@ Before merging a new or revised schema, restore its own database backup and matc
 
 ## Local distributions
 
-After the checks, run `sh scripts/package.sh VERSION NEW_OUTPUT_DIRECTORY` from the repository root. The output parent must exist. Packaging supports Linux and Windows amd64, includes notices and file checksums, and refuses existing destinations. The Linux package includes a container recipe that uses the same executable. See [distribution and deployment](docs/distribution.md) for cross-building, trust-store mounts, runtime configuration, and verification. These commands create local artifacts only.
+After the checks, run `sh scripts/package.sh VERSION NEW_OUTPUT_DIRECTORY [COMPONENT]` from the repository root with Python 3.11+ available as `python3`. The output parent must exist. Packaging supports Linux and Windows amd64, includes notices and file checksums, and refuses existing destinations. See [distribution and deployment](docs/distribution.md) for component names, manifest validation, cross-building, image targets and runtime configuration. These commands create local artifacts only.
 
-Push CI publishes a smoke-tested Linux SHA image. Full CI verifies Linux and Windows packages and compares the executable in that pinned registry image with the package under test. See [published images](docs/distribution.md#automatically-published-images) for tags, digests, and package visibility.
+Push CI publishes a smoke-tested Linux SHA image. Full CI verifies Linux and Windows packages and compares the pinned image's programs, assets, manifest and notices with the package under test. See [published images](docs/distribution.md#automatically-published-images) for tags, digests and package visibility.
 
 ## Pull requests
 
@@ -114,7 +114,7 @@ The project license remains undecided. Review exact dependency and bundled-mater
 
 For changes to dependencies, inventories, or packaging, CI must compare resolved Go modules and npm lockfiles (`web`, `portal`, `contracts` and `internal/interop/saml`) with their reviewed inventories, including transitive and optional packages. It must flag missing, stale, or unreviewed entries and verify that distributions carry the required license and notice files. Review license terms and the intended use of each component manually.
 
-These automated comparisons are pending implementation. Until available, perform the affected comparisons during review and record the results in the PR. For Go, use the resolved module graph and the modules linked into the distribution. For npm, include nested versions and packages for other platforms in each lockfile.
+Review every change to the full `go list -mod=readonly -m all` graph and the Linux and Windows modules linked into `./cmd/...`. Review all lockfile changes including transitive and platform-specific packages. Record the results before updating the resolved graph fingerprint in `scripts/check.sh` or the reviewed input hashes in `packaging/reviewed.sha256`. Keep `packaging/components.json` aligned with both schema targets. Run `go test ./packaging` and the normal checks before packaging.
 
 ## PostgreSQL integration tests
 

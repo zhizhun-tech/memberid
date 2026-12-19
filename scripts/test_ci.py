@@ -38,6 +38,10 @@ class PRChecks(unittest.TestCase):
                      ".github/workflows/release.yml"):
             self.assertEqual(checks(path), {"automation"})
         self.assertEqual(checks("packaging/Dockerfile"), {"package", "image"})
+        self.assertEqual(checks("packaging/components.py"), {"package", "image"})
+        self.assertEqual(checks("packaging/components.json"), {"code", "package", "image"})
+        self.assertEqual(checks("packaging/reviewed.sha256"), {"code", "package", "image"})
+        self.assertEqual(checks("scripts/compare-image.sh"), {"automation", "package", "image"})
         self.assertEqual(checks("scripts/package.sh"), {"automation", "package", "image"})
         self.assertEqual(checks("packaging/README.md"), {"package"})
         self.assertEqual(checks("unknown/input"), {"code"})

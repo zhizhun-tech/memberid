@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 59,
+  "bffSchemaVersion": 1,
+  "components": {
+    "memberid-identity": {"package": "./cmd/memberid-identity", "api": "scim"},
+    "memberid-management": {"package": "./cmd/memberid-management", "api": "management"},
+    "memberid-admin-portal-bff": {"package": "./cmd/memberid-admin-portal-bff", "api": "bff"},
+    "memberid-admin-portal": {"static": "portal/dist"},
+    "memberid": {"package": "./cmd/management/memberid"},
+    "memberid-operator": {"package": "./cmd/memberid-operator"}
+  }
+}
