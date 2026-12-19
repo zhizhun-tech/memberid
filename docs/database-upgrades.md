@@ -9,8 +9,8 @@ starts at its own schema 1 with independent checksums, backup and recovery.
 
 The pending 58 → 59 step adds an empty `operator_client_registrations`
 table to the core database. It binds a [registration reference](operations.md#register-clients-by-stable-reference)
-to the originating issuer and one permanent client ID. Existing clients,
-credentials, access and sign-ins stay unchanged. No reference is inferred
+to the originating issuer and one permanent client ID. Creating the table
+leaves existing clients, credentials and sign-ins unchanged. No reference is inferred
 during upgrade. Only the installation operator uses this table. Keep it
 with the core database for same-version backup and recovery.
 
@@ -69,7 +69,7 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 
 ## Support matrix
 
-The source target is **59**. The pending `58 → 59` step introduces [operator client references](#operator-client-references). Preserve all existing client registrations and directory grants. Recover schema 58 with its original 0.12.0 executable, installation, keys and database.
+The source target is **59**. The pending `58 → 59` step introduces [operator client references](#operator-client-references) and [independent directory grants](#directory-grant-migration). Preserve existing client registrations and review the directory inventory before upgrading. Recover schema 58 with its original 0.12.0 executable, installation, keys and database.
 
 The frozen `57 → 58` step adds independent read grants for [enrolled organizations](management-api.md#read-an-applications-enrolled-organizations) and the [group directory](management-api.md#read-an-organizations-group-directory), plus [per-Member API scope policies and loss records](authorization-boundaries.md#member-eligibility-for-registered-api-scopes). Existing identities and tokens start without either read grant. Saved group visibility lists remain unchanged. API policies and losses start empty, preserving access for all otherwise eligible Members. Clients and stored authorizations start at loss revision zero. Verify existing API renewal, independent sign-in, identifiers, other grants and token lifetimes before reopening traffic. Recover schema 57 using the original 0.11.0 executable, installation, keys and database.
 
@@ -117,7 +117,7 @@ The same step adds an empty table for [back-channel logout](oidc.md#back-channel
 | 55 | 59 | Preserve existing names and disable automatic username assignment on all connections. |
 | 56 | 59 | Preserve pending login and API approval boundaries for existing OIDC registrations and API resources. |
 | 57 | 59 | Leave enrollment and group directory reads disabled for existing application identities. Preserve group selections, outstanding tokens, API approvals and authorizations with no additional Member restrictions. |
-| 58 | 59 | Add the empty operator reference table. Preserve all existing registrations, directory grants, tokens and approvals. |
+| 58 | 59 | Add the empty operator reference table. Translate the locked directory inventory, retain proven grants and preserve unrelated authority. |
 | 59 | 59 | Return `upgraded: false` without creating a recovery set or generating IDs. |
 | Earlier than 26, later than 59, missing/ambiguous version | 59 | Refuse the upgrade. |
 | 59 | Earlier version | Restore the matching source database, installation, consumer configurations and executable to new destinations. |
@@ -331,6 +331,53 @@ writers, rerun the report and reconcile any change from the earlier snapshot.
 Retain a verified backup of the database, matching configuration and keys,
 and keep the exact source executable. Recheck under the upgrade lock. On
 inconsistent results keep traffic stopped and follow [same-version recovery](#recover-an-unusable-deployment).
+
+### Directory grant migration
+
+**Staged upgrade.** The Operator CLI pauses before committing an upgrade
+with any `pendingReview` or `invalid` capability until the administrator
+[review commands](https://github.com/zhizhun-tech/memberid/issues/617) are available.
+Continue using the original version in that case. Do not enroll an application
+just to make the check pass. Enrollment can disclose the consumer to the
+publisher and may inherit an allow policy for sign-in.
+
+Remove this temporary pause when the review commands land. Exercise the
+Operator CLI on an isolated copy with both pending and retained decisions,
+verify the retained reads, then resolve one pending grant and revoke another.
+Repeat during [combined acceptance](https://github.com/zhizhun-tech/memberid/issues/628).
+At [cutover](https://github.com/zhizhun-tech/memberid/issues/629), a pending
+pair affects only the rights requiring review. An audience collision still
+blocks the installation.
+
+Save the [preflight](#directory-preflight) JSON in a protected file. Supply
+`--directory-preflight FILE` to `database upgrade` to require an exact match
+to the reviewed report. The upgrade always recomputes the inventory in the
+maintenance transaction, using the original schema and the issuer from the
+recovery set. A changed report or a reserved SCIM audience stops the upgrade
+before commit. Review a new preflight and retain the original installation.
+Use a new recovery directory for the next attempt.
+
+The migration stores one snapshot per pair in `directory_grant_migrations`.
+It verifies every saved outcome and returns `directory.sourceVersion`,
+`pairCount`, `pendingPairs` and per-capability `counts`. Compare these with
+the reviewed report. Verify a known Member lookup, group selection, enrollment
+list, independent administrator and provisioning access, and a denied request
+before resuming traffic.
+
+- A proven Member read carries forward as full access, with separate
+  generations for lookup and enumeration. Current unexpired management
+  tokens retain only the generations their original authority covered.
+  Existing group and owner enrollment generations and valid selections stay
+  unchanged. Empty selections remain empty. No management token gains a
+  SCIM audience.
+- Disabled clients and organizations keep configured choices. They must be
+  re-enabled and acquire new tokens. Stale, expired and withdrawn authority
+  stays inactive. A migration review snapshot confers no permissions.
+  Enrolling later, republishing or changing sign-in policy cannot restore it.
+  The migration creates no enrollment, default login policy or activation.
+- Keep the recovery set, settings, keys and source executable together.
+  Restore only with the [matching version](#recover-an-unusable-deployment)
+  and reconcile decisions made after the snapshot before resuming service.
 
 ### Prepare the application ID cutover (sources 26–31 only)
 

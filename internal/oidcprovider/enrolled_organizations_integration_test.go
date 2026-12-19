@@ -102,13 +102,13 @@ func TestEnrolledOrganizations(t *testing.T) {
 	use := "/api/organizations/" + consumer + "/oidc-applications/" + client
 	consumerIdentity := "/api/organizations/" + consumer + "/application-identities/" + client
 	consoleJSON(t, f, console, "PUT", consumerIdentity+"/enrollment-read", csrf, `{"enabled":true}`, 403)
-	consoleJSON(t, f, console, "PUT", consumerIdentity+"/member-directory-read", csrf, `{"enabled":true}`, 200)
-	call(f.applicationToken(auth, consumer, 200), "POST", search, `{}`, 403)
 	enroll := func(enabled bool) {
 		t.Helper()
 		consoleJSON(t, f, console, "PUT", use+"/enablement", csrf, fmt.Sprintf(`{"enabled":%t}`, enabled), 200)
 	}
 	enroll(true)
+	consoleJSON(t, f, console, "PUT", consumerIdentity+"/member-directory-read", csrf, `{"enabled":true}`, 200)
+	call(f.applicationToken(auth, consumer, 200), "POST", search, `{}`, 403)
 	consoleJSON(t, f, console, "PUT", use+"/sign-in-policy", csrf, `{"policy":"block"}`, 200)
 	ids := []string{owner, consumer}
 	slices.Sort(ids)

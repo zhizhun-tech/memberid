@@ -152,7 +152,12 @@ var enrollment58 string
 var upgrade58 = apiScope58 + "\n" + enrollment58
 
 //go:embed migrations/0059_operator_clients.sql
-var upgrade59 string
+var operator59 string
+
+//go:embed migrations/0059_directory_grants.sql
+var directory59 string
+
+var upgrade59 = directory59 + "\n" + operator59
 
 var upgrade54 = directory54 + "\n" + lifecycle54
 
@@ -174,16 +179,19 @@ type UpgradeBackup struct {
 }
 
 type UpgradePreparation struct {
-	Cutover        *IDCutover
-	ProviderKey    []byte
-	Backup         UpgradeBackup
-	OIDCClients    []OIDCClientRegistration
-	ApplicationIDs []ApplicationIDAssignment
+	Issuer          string
+	ReviewDirectory func(DirectoryPreflight) error
+	Cutover         *IDCutover
+	ProviderKey     []byte
+	Backup          UpgradeBackup
+	OIDCClients     []OIDCClientRegistration
+	ApplicationIDs  []ApplicationIDAssignment
 }
 
 type UpgradeResult struct {
 	DatabasePlan
-	Upgraded bool `json:"upgraded"`
+	Upgraded  bool                      `json:"upgraded"`
+	Directory *DirectoryMigrationCounts `json:"directory,omitempty"`
 	UpgradeBackup
 }
 
@@ -396,8 +404,21 @@ func UpgradeDatabase(ctx context.Context, databaseURL string, prepare func(conte
 		if err := requireStoppedClients(ctx, tx); err != nil {
 			return err
 		}
+		var inventory DirectoryPreflight
+		if plan.CurrentVersion < 59 && plan.TargetVersion >= 59 {
+			inventory, err = inspectDirectoryUpgrade(ctx, tx, plan.CurrentVersion, prepared)
+			if err != nil {
+				return err
+			}
+		}
 		if err := applyDatabaseMigrations(ctx, tx, plan.CurrentVersion, plan.TargetVersion, prepared); err != nil {
 			return err
+		}
+		if inventory.SchemaVersion != 0 {
+			result.Directory, err = migrateDirectory(ctx, tx, inventory)
+			if err != nil {
+				return err
+			}
 		}
 		result.Upgraded, result.UpgradeBackup = true, receipt
 		result.CurrentVersion, result.UpgradeRequired = plan.TargetVersion, false

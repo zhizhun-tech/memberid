@@ -80,7 +80,7 @@ func baselineDatabase(t *testing.T) string {
 }
 
 func syntheticBackup(context.Context, string, int) (UpgradePreparation, error) {
-	return UpgradePreparation{Backup: UpgradeBackup{ID: "synthetic-backup", SHA256: strings.Repeat("a", 64)}}, nil
+	return UpgradePreparation{Issuer: "https://id.example.test", Backup: UpgradeBackup{ID: "synthetic-backup", SHA256: strings.Repeat("a", 64)}}, nil
 }
 
 func assertBaseline(t *testing.T, dsn string) {
@@ -357,7 +357,8 @@ func testUpgradeApplicationGrants(t *testing.T, version int) {
 		INSERT INTO organizations(id,name) VALUES(gen_random_uuid(),'Consumer') RETURNING id
 	), app AS (
 		INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id,login_organization_id)
-		SELECT gen_random_uuid(),'Worker',true,false,1,'{"subjectKind":"member","clientCredentials":true,"redirect_uris":["https://app.example.test/callback"]}',id,id FROM tenant
+		SELECT gen_random_uuid(),'Worker',true,false,1,jsonb_build_object('subjectKind','member','clientCredentials',true,
+			'secret_sha256',repeat('a',64),'redirect_uris',jsonb_build_array('https://app.example.test/callback')),id,id FROM tenant
 		RETURNING client_id,owner_organization_id
 	)
 	INSERT INTO management_application_identities(id,organization_id,client_id,assigned,directory_provisioning,revision)

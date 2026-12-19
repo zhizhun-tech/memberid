@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
 )
 
@@ -65,10 +66,15 @@ func (service *ManagementService) MemberUpdate(ctx context.Context, p Principal,
 
 func (service *ManagementService) EligibleMemberIDs(ctx context.Context, p Principal, org string, ids []string) ([]string, error) {
 	if p.kind == directoryApplicationPrincipal {
-		if err := service.authorizeMemberDirectory(ctx, p, org); err != nil {
-			return nil, err
-		}
-	} else if err := service.store.authorizeManagementRead(ctx, p, membersResource.require(actionList, org)); err != nil {
+		var result []string
+		err := service.withMemberDirectory(ctx, p, org, true, func(tx pgx.Tx) error {
+			var err error
+			result, err = eligibleMemberIDs(ctx, tx, org, ids)
+			return err
+		})
+		return result, err
+	}
+	if err := service.store.authorizeManagementRead(ctx, p, membersResource.require(actionList, org)); err != nil {
 		return nil, err
 	}
 	return service.store.EligibleMemberIDs(ctx, org, ids)

@@ -56,6 +56,12 @@ func (store *Store) Eligibility(ctx context.Context, organizationID, memberID, f
 // EligibleMemberIDs returns the requested Members with at least one eligible
 // binding in this organization. It must not replace a token's specific binding check.
 func (store *Store) EligibleMemberIDs(ctx context.Context, organizationID string, memberIDs []string) ([]string, error) {
+	return eligibleMemberIDs(ctx, store.pool, organizationID, memberIDs)
+}
+
+func eligibleMemberIDs(ctx context.Context, db interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, organizationID string, memberIDs []string) ([]string, error) {
 	if !ValidID(organizationID, OrganizationKind) || len(memberIDs) < 1 || len(memberIDs) > 100 {
 		return nil, ErrInvalid
 	}
@@ -66,7 +72,7 @@ func (store *Store) EligibleMemberIDs(ctx context.Context, organizationID string
 		}
 		seen[id] = true
 	}
-	rows, err := store.pool.Query(ctx, "SELECT DISTINCT b.member_id"+eligibleBindings+" AND b.organization_id=$1 AND b.member_id=ANY($2::uuid[]) ORDER BY 1", ParseKey[Organization](organizationID), ParseKeys[Member](memberIDs))
+	rows, err := db.Query(ctx, "SELECT DISTINCT b.member_id"+eligibleBindings+" AND b.organization_id=$1 AND b.member_id=ANY($2::uuid[]) ORDER BY 1", ParseKey[Organization](organizationID), ParseKeys[Member](memberIDs))
 	if err != nil {
 		return nil, err
 	}

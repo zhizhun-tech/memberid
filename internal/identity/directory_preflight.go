@@ -111,6 +111,10 @@ func directoryInventory(ctx context.Context, tx pgx.Tx, version int, resource st
 	if err != nil || version < 54 {
 		return report, err
 	}
+	memberRead := "coalesce(i.member_directory_read,false)"
+	if version >= 59 {
+		memberRead = "i.member_enumeration_grant IS NOT NULL"
+	}
 	independentGrants := "false, false"
 	if version >= 58 {
 		independentGrants = "i.group_directory_read_grant IS NOT NULL, i.enrollment_read_grant IS NOT NULL"
@@ -125,16 +129,12 @@ func directoryInventory(ctx context.Context, tx pgx.Tx, version int, resource st
 	)
 	SELECT o.id::text, c.client_id::text, c.owner_organization_id::text,
 		o.status='enabled', c.enabled, c.published,
-		o.id<>system_organization_id() AND NOT c.system
-			AND c.registration @> '{"subjectKind":"member","clientCredentials":true}'
-			AND NOT c.registration @> '{"managementAccess":true}'
-			AND NOT c.registration @> '{"managementCli":true}'
-			AND coalesce(c.registration->>'secret_sha256','') ~ '^[0-9a-fA-F]{64}$',
+		`+directoryProfile+`,
 		e.client_id IS NOT NULL, w.application_id IS NOT NULL,
 		o.oidc_external_allowed, coalesce(p.policy,'none'), coalesce(p.allowed,false),
 		coalesce(v.revision,1),
 		(SELECT count(*) FROM oidc_visible_groups g WHERE g.organization_id=o.id AND g.client_id=c.client_id),
-		coalesce(i.member_directory_read,false), `+independentGrants+`
+		`+memberRead+", "+independentGrants+`
 	FROM pairs a
 	JOIN organizations o ON o.id=a.organization_id
 	JOIN oidc_clients c ON c.client_id=a.client_id

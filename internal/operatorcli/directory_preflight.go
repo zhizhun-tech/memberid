@@ -4,11 +4,34 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"reflect"
 
 	"github.com/spf13/cobra"
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
+
+func reviewDirectoryUpgrade(path string) func(identity.DirectoryPreflight) error {
+	return func(actual identity.DirectoryPreflight) error {
+		if path != "" {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			var reviewed identity.DirectoryPreflight
+			if json.Unmarshal(data, &reviewed) != nil || !reflect.DeepEqual(reviewed, actual) {
+				return errors.New("directory inventory differs from the reviewed preflight, rerun database directory-preflight and review the changes")
+			}
+		}
+		// Remove this staging guard with the administrator resolution CLI (#617).
+		for _, pair := range actual.Pairs {
+			if pair.NeedsReview() {
+				return errors.New("upgrade paused until directory migration review is available in the management CLI, keep the current installation and run database directory-preflight")
+			}
+		}
+		return nil
+	}
+}
 
 func directoryPreflight() *cobra.Command {
 	var directory string
