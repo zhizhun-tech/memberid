@@ -515,6 +515,7 @@ establishes UI behavior, not browser trust-store acceptance or real SMS delivery
 For targeted browser inspection, build the frontend and run the opt-in fixture against a disposable PostgreSQL server:
 
 ```sh
+go generate ./internal/contracts
 MEMBERID_CONSOLE_BROWSER_FILE=/private/new-console-status.json \
   go test -tags=integration -run '^TestConsoleBrowserFixture$' -timeout 22m -v ./internal/oidcprovider
 ```

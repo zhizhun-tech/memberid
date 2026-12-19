@@ -10,6 +10,7 @@ Identity and management build as [separate Go executables](docs/service-boundari
 - **MemberID management service** (`memberid-management`, also `memberid serve-management`) exposes the [management API](docs/management-api.md) and enforces management permissions and auditing. The independent executable loads a dedicated configuration and public verification keys.
 - **[MemberID Admin Portal](docs/console.md)** is the browser application for administrators. Today `serve-console` hosts the React and TypeScript frontend in `web/` and its Go backend. The backend still uses internal services and the identity store directly. The [client requirements](#product-and-identity-boundaries) describe the target architecture.
 - **[Remote management CLI](docs/administration.md#remote-management-cli)** (`memberid remote`) signs in a Member and calls the management API over HTTP.
+- **[Internal Go Management SDK](docs/api-contracts.md#internal-go-management-sdk)** (`internal/managementsdk`) supplies typed HTTPS operations for the management CLI and Admin Portal backend as they migrate. It owns no sessions, persistence or authorization decisions and has no separate release.
 - **[Operator CLI](docs/operations.md)** (`memberid-operator`, also available through `memberid` during migration) uses protected local access for setup, client registration, database maintenance, keys and recovery. It can run with all HTTP services stopped.
 
 ## Human approval for component changes

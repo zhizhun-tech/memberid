@@ -45,6 +45,63 @@ generation and transport test for unions, revision conflicts and field
 presence. Its generated package is `grants`. Only live operations belong
 in the management document, the management client and Swagger UI.
 
+## Internal Go Management SDK
+
+The [SDK](../internal/managementsdk/client.go) is a client of the versioned
+management contract. It ships only inside its consumers. The existing remote
+CLI and console retain their transports during migration.
+Run `go generate ./internal/contracts` before Go-only builds and tests. Full generation also
+checks the SDK's imports for unwanted links to the server or database.
+
+Construct a client with the configured HTTPS origin alone, without a path,
+query or user information. Use the platform trust store or provide the
+installation's CA pool in `RootCAs`. The caller supplies an access token for
+the current request. It handles discovery, sign-in, session lifetime and
+any renewal outside the SDK.
+
+```go
+client, err := managementsdk.New(managementsdk.Config{
+    Origin:      "https://management.example.test",
+    AccessToken: accessToken, // func(context.Context) (string, error)
+})
+if err != nil {
+    return err
+}
+me, err := client.GetCurrentAdministratorWithResponse(ctx, nil)
+if err != nil {
+    return err
+}
+if me.JSON200 == nil {
+    return errors.New("missing administrator response")
+}
+```
+
+Each operation from the generated management `ClientWithResponsesInterface`
+is available after regeneration. Check the expected success variant before
+using it. Use `EligibleIdentities(ctx, 50)` to iterate until the last page,
+an error or an early break. Use the generated list method for a single page.
+Pass a context with the workflow deadline, including for token lookup.
+The HTTP exchange also has a 30-second timeout.
+
+* Pin each profile to one trusted origin. Never pass browser-controlled
+  request editors or arbitrary headers. The transport adds the bearer after
+  editors run, rejects redirects and omits the request from response metadata.
+* Supply a correlation UUID through the operation's `XRequestID` parameter
+  or let the SDK assign one. Keep the returned `X-Request-ID` and any receipt
+  `Location` from `HTTPResponse.Header`. Reconcile a receipt using its original
+  key and typed operation. Never follow a returned URL with credentials.
+* Use `errors.AsType[*managementsdk.HTTPError]` for non-success status,
+  request ID, bearer challenge and optional typed Problem Details. Preserve
+  the distinction between an invalid bearer, a 403 denial and a service
+  outage. `errors.Is` identifies `ErrFreshAuthentication`, `ErrConflict`
+  and `ErrUnavailable`. Follow the [administrator review rules](management-api.md#request-correlation-and-failures).
+  Send `managementsdk.ConfirmImpact(digest)` only on an explicitly reviewed
+  submission that requires the confirmation header.
+* A token source failure returns `ErrAccessToken` without forwarding its
+  error text. A transport failure, deadline or cancellation can leave a
+  write outcome unknown. Never replay it automatically. Log only safe
+  metadata and keep request bodies, response payloads and credentials private.
+
 ## Extend one surface
 
 1. Edit that OpenAPI 3.1.2 JSON document first. Keep references local, use
