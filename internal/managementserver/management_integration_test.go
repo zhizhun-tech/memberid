@@ -49,6 +49,8 @@ func TestIndependentServices(t *testing.T) {
 		{issuerURL, identity.ManagementRuntime, "INSERT INTO administrators DEFAULT VALUES"},
 		{apiURL, identity.IdentityRuntime, "INSERT INTO oidc_access_tokens DEFAULT VALUES"},
 		{apiURL, identity.IdentityRuntime, "SELECT * FROM console_sessions"},
+		{issuerURL, identity.ManagementRuntime, "SELECT * FROM operator_client_registrations"},
+		{apiURL, identity.IdentityRuntime, "INSERT INTO operator_client_registrations DEFAULT VALUES"},
 		{apiURL, identity.IdentityRuntime, "SELECT digest FROM password_credentials"},
 		{apiURL, identity.IdentityRuntime, "UPDATE oidc_grants SET data='{}' WHERE false"},
 	} {

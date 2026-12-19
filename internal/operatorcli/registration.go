@@ -1,0 +1,129 @@
+package operatorcli
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+
+	"github.com/spf13/cobra"
+	"github.com/zhizhun-tech/memberid/internal/config"
+	"github.com/zhizhun-tech/memberid/internal/identity"
+)
+
+func consoleProof(directory string) (*identity.ConsoleAdoption, error) {
+	settings, secret, err := config.ReadConsoleConfiguration(directory)
+	if err != nil {
+		return nil, err
+	}
+	if secret == "" {
+		return nil, errors.New("console client secret file is empty")
+	}
+	return &identity.ConsoleAdoption{ClientID: settings.ClientID, Origin: settings.Origin, SecretHash: config.SecretHash(secret)}, nil
+}
+
+func inspectConsole() *cobra.Command {
+	var directory string
+	cmd := &cobra.Command{
+		Use: "inspect-console", Short: "Check the configured console client before adoption", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if directory == "" {
+				return errors.New("provide --directory")
+			}
+			console, err := consoleProof(directory)
+			if err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			store, err := identity.Open(ctx, os.Getenv("MEMBERID_DATABASE_URL"))
+			if err != nil {
+				return err
+			}
+			defer store.Close()
+			report, err := store.InspectConsole(ctx, identity.OperatorPrincipal(), *console)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(report)
+		},
+	}
+	cmd.Flags().StringVar(&directory, "directory", "", "protected installation with console.json")
+	return cmd
+}
+
+func registerClient() *cobra.Command {
+	var req identity.OperatorClientRequest
+	var directory, secretFile, adoptID string
+	var revision int64
+	cmd := &cobra.Command{
+		Use: "register", Short: "Register a client once or check an existing reference", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if directory == "" || req.Reference == "" || req.DisplayName == "" {
+				return errors.New("provide --directory, --reference and --name")
+			}
+			installation, err := config.ReadInstallation(directory)
+			if err != nil {
+				return err
+			}
+			if err := installation.Validate(); err != nil {
+				return err
+			}
+			req.Issuer = installation.Issuer
+			var secretHash string
+			var deliver func() error
+			if cmd.Flags().Changed("adopt-console") || cmd.Flags().Changed("expected-revision") {
+				if adoptID == "" || revision < 1 || cmd.Flags().Changed("secret-file") {
+					return errors.New("adoption requires --adopt-console and --expected-revision without secret delivery")
+				}
+				req.Console, err = consoleProof(directory)
+				if err != nil {
+					return err
+				}
+				if req.Console.ClientID != adoptID {
+					return errors.New("reviewed client differs from console.json")
+				}
+				req.Console.ExpectedRevision = revision
+			} else if cmd.Flags().Changed("secret-file") {
+				if secretFile == "" || req.Profile == "native" {
+					return errors.New("only confidential clients accept a new secret file")
+				}
+				secret := config.RandomSecret()
+				secretHash = config.SecretHash(secret)
+				deliver = func() error { return config.WriteExclusive(secretFile, []byte(secret+"\n")) }
+			}
+			ctx := cmd.Context()
+			store, err := identity.Open(ctx, os.Getenv("MEMBERID_DATABASE_URL"))
+			if err != nil {
+				return err
+			}
+			defer store.Close()
+			result, err := store.RegisterOperatorClient(ctx, identity.OperatorPrincipal(), req, secretHash, deliver)
+			if err != nil {
+				return err
+			}
+			if err := json.NewEncoder(cmd.OutOrStdout()).Encode(result); err != nil {
+				return err
+			}
+			if result.Status == "drift" {
+				return errors.New("registration differs, review the reported fields before changing the client")
+			}
+			return nil
+		},
+	}
+	flags := cmd.Flags()
+	flags.StringVar(&directory, "directory", "", "protected installation directory")
+	flags.StringVar(&req.Reference, "reference", "", "stable installation reference")
+	flags.StringVar(&req.Profile, "profile", "", "web, native or application")
+	flags.StringVar(&req.DisplayName, "name", "", "client display name")
+	flags.StringVar(&req.Resource, "resource", "", "exact management resource for web and native clients")
+	flags.StringArrayVar(&req.RedirectURIs, "redirect", nil, "exact callback, repeat for additional web callbacks")
+	flags.StringVar(&req.OwnerOrganizationID, "owner-organization", "", "organization ID for an application")
+	flags.BoolVar(&req.ClientCredentials, "client-credentials", false, "enable Client Credentials for an application")
+	flags.BoolVar(&req.SessionRefresh, "session-refresh", false, "allow rotating refresh during the original sign-in")
+	flags.BoolVar(&req.Preauthorized, "preauthorized", false, "preauthorize the web client's scope policy")
+	flags.IntVar(&req.GrantIdleMinutes, "grant-idle-minutes", 0, "interactive grant inactivity limit in minutes")
+	flags.IntVar(&req.GrantMaxAgeMinutes, "grant-max-age-minutes", 0, "interactive grant age limit in minutes")
+	flags.StringVar(&secretFile, "secret-file", "", "new file in a protected directory for a confidential client")
+	flags.StringVar(&adoptID, "adopt-console", "", "explicitly enable management on this configured console client ID")
+	flags.Int64Var(&revision, "expected-revision", 0, "reviewed revision for console adoption")
+	return cmd
+}

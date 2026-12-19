@@ -163,10 +163,10 @@ func (f *gitlabFixture) rehearseCutover(gitlab, dist, candidate, mount, client s
 	if object(t, f.operator(config, "database", "backup-check", "--backup-directory", backup))["schemaVersion"] != float64(52) {
 		t.Fatal("expected a verified schema 52 backup")
 	}
-	if sql("SELECT version=58 AND NOT EXISTS (SELECT FROM authentication_sessions) AND NOT EXISTS (SELECT FROM oidc_grants) FROM memberid_schema") != "t" {
+	if sql("SELECT version=59 AND NOT EXISTS (SELECT FROM authentication_sessions) AND NOT EXISTS (SELECT FROM oidc_grants) FROM memberid_schema") != "t" {
 		t.Fatal("old access survived")
 	}
-	t.Log("Verified the source backup, schema 58, session retirement and no-op retry")
+	t.Log("Verified the source backup, schema 59, session retirement and no-op retry")
 	f.startProvider("target", mount, dir, f.databaseURL())
 	f.waitHTTP(issuer+"/.well-known/openid-configuration", "memberid-interop-target-"+f.owner)
 	switchLinks := func(back bool, clientID string) {

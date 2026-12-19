@@ -240,6 +240,23 @@ func (store *Store) CreateOIDCClient(ctx context.Context, principal Principal, r
 }
 
 func (store *Store) createOIDCClient(ctx context.Context, principal Principal, registration OIDCClientRegistration, policy OIDCURLPolicy, requirements ...authorization.Requirement) (OIDCApplication, error) {
+	var application OIDCApplication
+	err := pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
+		if err := managementLock(ctx, tx); err != nil {
+			return err
+		}
+		var err error
+		application, err = store.createOIDCClientTx(ctx, tx, principal, registration, policy, requirements...)
+		return err
+	})
+	if err != nil {
+		return OIDCApplication{}, err
+	}
+	return application, nil
+}
+
+// The caller holds managementLock through registration and credential delivery.
+func (store *Store) createOIDCClientTx(ctx context.Context, tx pgx.Tx, principal Principal, registration OIDCClientRegistration, policy OIDCURLPolicy, requirements ...authorization.Requirement) (OIDCApplication, error) {
 	if registration.Client.ManagementAccess && (!registration.System || registration.Client.SubjectKind != "member" || principal.kind != operatorPrincipal) {
 		return OIDCApplication{}, ErrInvalid
 	}
@@ -270,30 +287,24 @@ func (store *Store) createOIDCClient(ctx context.Context, principal Principal, r
 	}
 	registration.Enabled, registration.Revision = true, 1
 	application := registration.Application()
-	err = pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
-		if err := managementLock(ctx, tx); err != nil {
-			return err
+	if err := authorizeAll(ctx, tx, principal, requirements...); err != nil {
+		return OIDCApplication{}, err
+	}
+	if err := requireOIDCOrganization(ctx, tx, registration.Client.OrganizationID); err != nil {
+		return OIDCApplication{}, err
+	}
+	if err := reserveEvidenceAudience(ctx, tx, registration.Client.EvidenceAudience); err != nil {
+		return OIDCApplication{}, err
+	}
+	if err := insertOIDCClient(ctx, tx, id, registration); err != nil {
+		return OIDCApplication{}, err
+	}
+	if registration.Published {
+		if _, err := tx.Exec(ctx, "UPDATE oidc_clients SET published=true WHERE client_id=$1", id); err != nil {
+			return OIDCApplication{}, err
 		}
-		if err := authorizeAll(ctx, tx, principal, requirements...); err != nil {
-			return err
-		}
-		if err := requireOIDCOrganization(ctx, tx, registration.Client.OrganizationID); err != nil {
-			return err
-		}
-		if err := reserveEvidenceAudience(ctx, tx, registration.Client.EvidenceAudience); err != nil {
-			return err
-		}
-		if err := insertOIDCClient(ctx, tx, id, registration); err != nil {
-			return err
-		}
-		if registration.Published {
-			if _, err := tx.Exec(ctx, "UPDATE oidc_clients SET published=true WHERE client_id=$1", id); err != nil {
-				return err
-			}
-		}
-		return managementEvent(ctx, tx, principal, registration.OwnerOrganizationID, "", "oidc.application.create", application, nil)
-	})
-	if err != nil {
+	}
+	if err := managementEvent(ctx, tx, principal, registration.OwnerOrganizationID, "", "oidc.application.create", application, nil); err != nil {
 		return OIDCApplication{}, err
 	}
 	return application, nil
@@ -436,6 +447,20 @@ func (service *ManagementService) RotateOIDCApplicationSecret(ctx context.Contex
 }
 
 func (store *Store) RotateOIDCClientSecret(ctx context.Context, principal Principal, ownerID, id string, revision int64, secretHash string) (OIDCApplication, error) {
+	return store.rotateClientSecret(ctx, principal, ownerID, id, revision, secretHash, nil)
+}
+
+func (store *Store) RotateOperatorClientSecret(ctx context.Context, principal Principal, id string, revision int64, secretHash string, deliver func() error) (OIDCApplication, error) {
+	if principal.kind != operatorPrincipal {
+		return OIDCApplication{}, ErrForbidden
+	}
+	if revision < 1 || deliver == nil {
+		return OIDCApplication{}, ErrInvalid
+	}
+	return store.rotateClientSecret(ctx, principal, "", id, revision, secretHash, deliver)
+}
+
+func (store *Store) rotateClientSecret(ctx context.Context, principal Principal, ownerID, id string, revision int64, secretHash string, deliver func() error) (OIDCApplication, error) {
 	if !validOIDCSecretHash(secretHash) {
 		return OIDCApplication{}, ErrInvalid
 	}
@@ -444,6 +469,9 @@ func (store *Store) RotateOIDCClientSecret(ctx context.Context, principal Princi
 			return false, ErrForbidden
 		}
 		registration.Client.SecretSHA256 = secretHash
+		if deliver != nil {
+			return false, deliver()
+		}
 		return false, nil
 	})
 }
