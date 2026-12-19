@@ -93,6 +93,7 @@ func TestGroupDirectory(t *testing.T) {
 		{"GET", base + "/groups/" + first, ""},
 		{"GET", base + "/members/" + f.member.ID + "/groups", ""},
 		{"GET", base + "/members/" + f.member.ID + "/groups/candidates", ""},
+		{"GET", base + "/members/" + f.member.ID + "/sign-in-checks?applicationId=" + exampleClientID + "&includeAccess=true", ""},
 		{"POST", base + "/groups", `{"displayName":"Denied"}`},
 		{"PUT", base + "/groups/" + first, `{"displayName":"Denied","revision":1}`},
 		{"PUT", base + grantPath, `{"enabled":false}`},
