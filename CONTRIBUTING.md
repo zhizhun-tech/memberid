@@ -29,6 +29,8 @@ Build the [independent services](docs/service-boundaries.md) with `go build -o .
 
 Build the [Operator CLI](docs/operations.md) independently with `go build -o .local/ ./cmd/memberid-operator`. Run `.local/memberid-operator --help` for command groups. The integration suite exercises its setup, client, upgrade and recovery paths in `internal/operatorcli` without starting MemberID services.
 
+For the [Admin Portal BFF database](docs/portal-storage.md), run `MEMBERID_TEST_SELECTION='{"internal/operatorcli":["TestPortalDatabaseLifecycle"]}' sh scripts/test-integration.sh` with the native disposable PostgreSQL 18 cluster. The test provisions dedicated logins and databases, exercises concurrent rotation and a test-only future migration, then verifies same-version recovery with real PostgreSQL tools.
+
 Run `go test ./examples/web-session` for the relying party's HTTP acceptance tests.
 For registration, `go run ./examples/web-session "$REPORTS_DIR"`, browser checks and cleanup,
 follow the [web session example](docs/web-session-example.md).

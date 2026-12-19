@@ -67,6 +67,9 @@ def integration_tests(paths, previous, database_changed):
         add("internal/operatorcli", ["TestDatabaseInitRecordsInstalledVersion"])
         add("internal/identity", [name for name in package_tests("internal/identity") if UPGRADE.match(name)])
         add("internal/recovery", ["TestBackupCheckIndependentOfMigrationTarget"])
+    if any(path.startswith(("internal/portalstore/", "internal/operatorcli/bff", "internal/pgtools/"))
+           or path in {"internal/recovery/backup.go", "internal/recovery/portal.go"} for path in paths):
+        add("internal/operatorcli", ["TestPortalDatabaseLifecycle"])
     if any(path.startswith("internal/testdb/") for path in paths):
         directories = {path.parent.as_posix() for root in ("cmd", "internal")
                        for path in Path(root).rglob("*_integration_test.go")}

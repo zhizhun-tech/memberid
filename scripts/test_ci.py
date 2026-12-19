@@ -9,6 +9,14 @@ from run_selected_tests import verify
 
 
 class PRChecks(unittest.TestCase):
+    def test_portal_database_lifecycle(self):
+        for path in ("internal/portalstore/0001_portal.sql", "internal/portalstore/sessions.go",
+                     "internal/operatorcli/bff.go", "internal/recovery/backup.go",
+                     "internal/recovery/portal.go", "internal/pgtools/dump_connection.go"):
+            with self.subTest(path=path):
+                selected = json.loads(select([path])["integration"])
+                self.assertIn("TestPortalDatabaseLifecycle", selected["internal/operatorcli"])
+
     def test_documentation_and_mixed_changes(self):
         self.assertEqual(select(["README.md", "docs/releases.md"]),
                          {"code": "false", "automation": "false", "package": "false",
