@@ -172,6 +172,13 @@ Authentication history uses the opaque cursor returned by the selected
 organization or platform endpoint. The BFF never falls back to global
 detail for a missing event.
 
+The [provider routes](../internal/portalbff/providers.go) separate credential
+and directory checks. The provider list returns callback metadata and
+settings. Stored secrets are never returned. Deletion requires the preview's
+`MemberID-Confirm-Impact` header and the reviewed revision and counts.
+On a conflict, discard the preview and read the impact again. The single
+DingTalk credential endpoint retains its own narrower input shape.
+
 ## Application operations
 
 The [application screens](admin-portal.md#manage-applications) call the

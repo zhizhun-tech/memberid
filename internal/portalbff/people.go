@@ -149,6 +149,7 @@ func peopleWrite[T any](s *Service, impact bool, write func(context.Context, peo
 }
 
 func (s *Service) registerPeople(routes routeMux) {
+	s.registerProviders(routes)
 	s.registerGroups(routes)
 	s.registerHistory(routes)
 	s.registerMemberAccess(routes)

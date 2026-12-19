@@ -5,6 +5,7 @@ package oidcprovider
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -90,6 +91,12 @@ func TestPortalBFF(t *testing.T) {
 }
 
 func runPortalBFF(t *testing.T, actions func(*fixture, *httptest.Server, string)) {
+	t.Helper()
+	runPortalWithProviders(t, new(testDingTalk), new(testFeishu), actions)
+}
+
+func runPortalWithProviders(t *testing.T, ding identity.DingTalkAuthorizationChecker, fei identity.FeishuProvider, actions func(*fixture, *httptest.Server, string)) {
+	t.Helper()
 	ctx := t.Context()
 	op := identity.OperatorPrincipal()
 	f, store := newServiceFixture(t, false, identity.Initialize, true)
@@ -154,7 +161,19 @@ func runPortalBFF(t *testing.T, actions func(*fixture, *httptest.Server, string)
 	issuer.StartTLS()
 	t.Cleanup(issuer.Close)
 	f.browser.Transport = issuer.Client().Transport
-	routes := managementapi.BearerHandler(identity.NewManagementService(store, nil, nil, cfg.AuthenticationEventRetention()), &cfg, ManagementTokenVerifier(&cfg, store))
+	key, err := base64.StdEncoding.DecodeString(cfg.Secrets.ProviderKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dingTalk, err := identity.NewDingTalkApplications(store, key, ding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	feishu, err := identity.NewFeishuApplications(store, key, fei)
+	if err != nil {
+		t.Fatal(err)
+	}
+	routes := managementapi.BearerHandler(identity.NewManagementService(store, dingTalk, feishu, cfg.AuthenticationEventRetention()), &cfg, ManagementTokenVerifier(&cfg, store))
 	management := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if down.Load() {
 			w.WriteHeader(503)

@@ -15,6 +15,11 @@ import (
 
 func portalAction(t *testing.T, f *fixture, server *httptest.Server, method, path, csrf, body string, want int, confirmation ...string) map[string]any {
 	t.Helper()
+	return reviewedAction(t, f, server, method, path, csrf, body, want, "", confirmation...)
+}
+
+func reviewedAction(t *testing.T, f *fixture, server *httptest.Server, method, path, csrf, body string, want int, impact string, confirmation ...string) map[string]any {
+	t.Helper()
 	r, err := http.NewRequest(method, server.URL+"/bff/v1/"+path, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
@@ -22,6 +27,9 @@ func portalAction(t *testing.T, f *fixture, server *httptest.Server, method, pat
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Origin", server.URL)
 	r.Header.Set("X-CSRF-Token", csrf)
+	if impact != "" {
+		r.Header.Set("MemberID-Confirm-Impact", impact)
+	}
 	for _, ref := range confirmation {
 		r.Header.Add("X-Portal-Confirmation", ref)
 	}
