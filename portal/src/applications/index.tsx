@@ -5,6 +5,7 @@ import { Federation, SAMLUses } from "./federation.tsx"
 import { Resources } from "./resources.tsx"
 import { Approvals } from "./approvals.tsx"
 import { Delegations } from "./delegations.tsx"
+import { Authority } from "./authority.tsx"
 import { Destinations } from "./destinations.tsx"
 import { enrollmentLink, type Scope } from "./tasks.tsx"
 import "./applications.css"
@@ -28,6 +29,7 @@ export default function Applications(props: Scope) {
           { key: "resources", label: "API 资源", children: <Resources {...props} /> },
           { key: "access", label: "API 授权", children: <Approvals {...props} /> },
           { key: "delegations", label: "API 委托", children: <Delegations {...props} /> },
+          { key: "identity", label: "应用身份", children: <Authority {...props} /> },
           ...(platform
             ? [
                 { key: "all", label: "平台应用", children: <Registrations {...props} global /> },

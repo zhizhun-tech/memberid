@@ -3,6 +3,122 @@
   "info": { "title": "MemberID Admin Portal BFF", "version": "1.0.0" },
   "security": [{ "browserSession": [] }],
   "paths": {
+    "/bff/v1/organizations/{organizationId}/application-identities/{clientId}": {
+      "get": {
+        "tags": ["Application identities"],
+        "operationId": "getApplicationIdentity",
+        "summary": "Read an existing organization assignment for this client",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read an existing organization assignment for this client",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationIdentity"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/application-identities/{clientId}/administrator": {
+      "put": {
+        "tags": ["Application identities"],
+        "operationId": "setApplicationAdministrator",
+        "summary": "Grant or remove the application administrator assignment",
+        "description": "Requires a Member administrator. The assignment is local to this organization.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationEnablement"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Grant or remove the application administrator assignment",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationIdentity"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/application-identities/{clientId}/directory-provisioning": {
+      "put": {
+        "tags": ["Application identities"],
+        "operationId": "setDirectoryProvisioning",
+        "summary": "Apply the provisioning setting to existing DingTalk connections",
+        "description": "This legacy setting does not grant Member directory read.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationEnablement"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Apply the provisioning setting to existing DingTalk connections",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationIdentity"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/application-identities/{clientId}/directory-access/{providerId}": {
+      "get": {
+        "tags": ["Application identities"],
+        "operationId": "getDirectoryAccess",
+        "summary": "Read provisioning authority for one provider connection",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "providerId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read provisioning authority for one provider connection",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DirectoryAccess"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["Application identities"],
+        "operationId": "setDirectoryAccess",
+        "summary": "Set provisioning authority for one provider connection",
+        "description": "Independent of local directory read, membership and application administrator assignment.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "providerId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DirectoryAccessChange"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Set provisioning authority for one provider connection",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DirectoryAccess"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/bff/v1/organizations/{organizationId}/api-resources": {
       "get": {
         "tags": ["API resources and permissions"],
@@ -2601,6 +2717,36 @@
       }
     },
     "schemas": {
+      "ApplicationIdentity": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "clientId", "organizationId", "assigned", "directoryProvisioning", "memberDirectoryRead", "groupDirectoryRead", "enrollmentRead"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "clientId": {"$ref": "#/components/schemas/ResourceID"},
+          "organizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "assigned": {"type": "boolean"},
+          "directoryProvisioning": {"type": "boolean"},
+          "memberDirectoryRead": {"type": "boolean"},
+          "groupDirectoryRead": {"type": "boolean"},
+          "enrollmentRead": {"type": "boolean"}
+        }
+      },
+      "DirectoryAccess": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["providerId", "access"],
+        "properties": {
+          "providerId": {"$ref": "#/components/schemas/ResourceID"},
+          "access": {"type": "string", "enum": ["none", "search", "provision"]}
+        }
+      },
+      "DirectoryAccessChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["access"],
+        "properties": {"access": {"type": "string", "enum": ["none", "search", "provision"]}}
+      },
       "APIResourceList": {
         "type": "object",
         "additionalProperties": false,

@@ -146,7 +146,9 @@ it. An owned application can inherit or block sign-in. System registrations
 do not expose these policy controls.
 
 Under **认证方式**, a method must be allowed by the publisher and the local
-organization. Provider selections are local. The publisher's method list is
+organization. Search local identity providers by display name or stable ID.
+Clearing a method's provider list allows every provider of that type.
+The publisher's method list is
 read-only for other organizations. **成员范围** allows everyone eligible or
 limits sign-in to selected Members and groups. An empty selection admits
 nobody. **核对成员** evaluates a saved rule against a Member. It also shows
@@ -204,6 +206,19 @@ See [SAML sharing and Username rules](saml.md).
 
 See the [management API](management-api.md#api-access-decisions) for
 decision lifetimes, revocation and credential recovery.
+
+### Application identities
+
+In **应用身份**, select an application or enter its full client ID. Inspect
+the client and acting organization before granting
+administrative access. A system organization assignment grants platform
+authority. On other organizations, review individual provider access
+separately. A bulk DingTalk grant replaces existing direct settings for
+current connections. Turning it off deletes all DingTalk permissions for
+this application in the organization, including individually set rights.
+New connections do not inherit direct permissions. Removing direct access
+leaves the administrator role intact. Revoking the role leaves separate
+direct permissions intact.
 
 ## Build from a clean checkout
 

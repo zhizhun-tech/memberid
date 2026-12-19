@@ -212,6 +212,11 @@ replays a write after a lost response. Verifier and delegation credentials
 are shown once in the response to the issuing administrator and are absent
 from later reads.
 
+The application identity routes distinguish administrator assignment,
+bulk provisioning and per-provider direct access. The caller remains a
+Member using the management API, including when a platform administrator
+acts in another organization.
+
 ## Sensitive changes
 
 For administrator assignments use `GET` and `PUT` at
