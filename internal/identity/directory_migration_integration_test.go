@@ -146,6 +146,10 @@ func TestDirectoryUpgradeFrom58(t *testing.T) {
 	}
 	member, factor := administratorMember(t, store, pending.ID, 2)
 	admin := administratorActor(t, store, member, factor).Principal()
+	preview, err := service.DirectoryGrant(ctx, admin, pending.ID, client)
+	if err != nil || preview.Pending == nil || preview.Pending.MemberRead.Reason != "withdrawn" || preview.SelectedGroupCount != 0 {
+		t.Fatal("missing review after upgrade", err)
+	}
 	if err := service.SetOIDCEnablement(ctx, admin, pending.ID, client, true); err != nil {
 		t.Fatal(err)
 	}
@@ -154,6 +158,24 @@ func TestDirectoryUpgradeFrom58(t *testing.T) {
 	}
 	if _, err := service.DirectoryMember(ctx, verify(remaining), pending.ID, hidden.ID); !errors.Is(err, ErrForbidden) {
 		t.Fatal("enrollment restored access", err)
+	}
+	read := MemberAccessRead
+	decision := DirectoryMigrationDecision{ExpectedRevision: &preview.Revision, Decision: "grant", MemberAccess: &read}
+	if _, err := service.ResolveDirectoryGrantMigration(ctx, admin, pending.ID, client, decision); !errors.Is(err, ErrConflict) {
+		t.Fatal("accepted review from before enrollment", err)
+	}
+	current, err := service.DirectoryGrant(ctx, admin, pending.ID, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision.ExpectedRevision = &current.Revision
+	resolved, err := service.ResolveDirectoryGrantMigration(ctx, admin, pending.ID, client, decision)
+	if err != nil || resolved.Pending != nil || resolved.SignInPolicy != current.SignInPolicy ||
+		resolved.Effective.MemberAccess != read || resolved.Effective.GroupDirectoryRead || resolved.SelectedGroupCount != 0 {
+		t.Fatal("incorrect reviewed grant after upgrade", resolved, err)
+	}
+	if _, err := service.DirectoryMember(ctx, verify(remaining), pending.ID, hidden.ID); !errors.Is(err, ErrForbidden) {
+		t.Fatal("new approval upgraded a pre-migration token", err)
 	}
 	restored := recoveryConnection(t, testdb.Create(t))
 	recoveryTool(t, restored, backup, "pg_restore", "--exit-on-error", "--no-owner", "--no-acl")

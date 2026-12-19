@@ -409,7 +409,66 @@ as a Member administrator. The separate `/directory-provisioning` switch
 takes a snapshot of existing DingTalk connections. GET or PUT
 `/directory-access/{providerId}` for one connection, using for example
 `{"access":"search"}`. Provider access never grants local directory read.
-The reviewed directory grants have a separate contract.
+
+## Directory grants under /api/v1
+
+Use `/api/v1/organizations/{organizationId}/directory-grants` for both the
+organization's list and the application's detail view. Authenticate as a
+Member administrator of that organization or a platform administrator acting
+for it. The system organization is excluded. Application tokens cannot
+inspect or approve these grants, including applications with an administrator
+assignment. The [OpenAPI document](../internal/contracts/management.json)
+and [Swagger UI](service-boundaries.md#optional-management-documentation)
+describe the same four operations.
+
+| Request relative to the collection | Result |
+| --- | --- |
+| GET collection | Configured or pending grants, including disabled clients, in client ID order. Pass an exclusive `after` from `nextAfter` and a `limit` of 1–100 (default 50). Optional filters are `clientId`, `status` (`active`, `inactive`, `pendingReview`) and configured `permission` (`lookup`, `read`, `groupDirectoryRead`, `enrollmentRead`). Full read also matches lookup. |
+| GET `/{clientId}` | Current grant and review information. Start from application inventory for an eligible owned or enrolled client with no settings. It initially has all rights off and revision zero. Unknown and hidden pairs return 404. |
+| PUT `/{clientId}` | Replace all applicable directory settings. Administrator and provider assignments remain independent. |
+| POST `/{clientId}/migration-decisions` | Resolve one pending historical record. The original evidence is retained. |
+
+`configured` records administrator choices. `effective` reflects current
+availability. Inspect `reason`, `credentialReady`, client and organization
+status and `relationship` before making a change. `signInPolicy` and
+`policyAllowsSignIn` describe the separate login policy. A blocked login can
+coexist with directory access. An empty group selection exposes zero groups.
+Use the application's `group-visibility` operation to review the selection.
+
+For example, replace an enrolled consumer's full read with exact lookup while
+leaving group read off.
+
+```json
+{"expectedRevision":4,"memberAccess":"lookup","groupDirectoryRead":false}
+```
+
+Choose `none`, `lookup` or `read` for Member access. Include the
+`enrollmentRead` boolean for an owner and omit it for a consumer. When a
+consumer still has revision zero, send its current `activationId` as
+`expectedActivationId` to detect a withdrawal and re-enrollment before the
+first grant. This check never governs continued access. When enabling group
+read, echo the reviewed `groupSelectionRevision` as
+`expectedGroupSelectionRevision`. Revocation advances the revision. Repeating
+unchanged settings with the current revision leaves it unchanged.
+
+For a [pending migration](database-upgrades.md#directory-grant-migration),
+inspect the prior disposition and reason for each capability under `pending`.
+Offer only the actions in `pending.decisions`. A new enrollment discloses the
+consumer to the application owner. Review that disclosure before submitting.
+
+| Decision | Example request | Effect |
+| --- | --- | --- |
+| Revoke | `{"expectedRevision":1,"decision":"revoke"}` | Discard the pending rights even for an unavailable application. Keep valid independent grants. |
+| Enroll | `{"expectedRevision":1,"decision":"enroll","memberAccess":"lookup","signInPolicy":"block"}` | Create the enrollment with login blocked and approve lookup or full read for a previously approved Member reader. |
+| Grant | `{"expectedRevision":2,"decision":"grant","memberAccess":"read"}` | After a separate enrollment, review again and approve lookup or full read without changing login policy. |
+
+No decision restores an old group selection or adds a group or enrollment
+read. A disabled application can only have its pending rights revoked. Changes
+require [recent authentication](#recent-authentication). Each successful write
+returns the committed view. The actor, calling client, request ID, target,
+reason, previous settings and decision are recorded atomically with a change.
+After a conflict (409) or authentication challenge, read and review again.
+After an uncertain outcome reconcile the current state before resubmitting.
 
 ## OAuth API resources
 

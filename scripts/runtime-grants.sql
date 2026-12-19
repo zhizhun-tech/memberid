@@ -58,6 +58,7 @@ GRANT UPDATE (id) ON oidc_access_tokens TO :"identity_role";
 -- Management reads live evidence and can invalidate access inside a write.
 GRANT SELECT ON authentication_events, management_events, management_application_tokens,
     oidc_access_tokens, oidc_grant_api_resources, oidc_logout_sessions, directory_grant_migrations TO :"management_role";
+GRANT UPDATE (pending_review) ON directory_grant_migrations TO :"management_role";
 GRANT SELECT (id) ON oidc_refresh_tokens TO :"management_role";
 GRANT SELECT, UPDATE (revoked_at) ON authentication_sessions, oidc_grants TO :"management_role";
 GRANT SELECT (data, consumed_at, revision), UPDATE (consumed_at, revision)

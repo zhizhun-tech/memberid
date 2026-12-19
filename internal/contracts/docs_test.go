@@ -101,8 +101,10 @@ func TestSwaggerBrowser(t *testing.T) {
 	if browser == "" {
 		t.Skip("set MEMBERID_TEST_BROWSER to a Chromium executable")
 	}
-	for surface, operation := range map[contracts.Surface]string{
-		contracts.Management: "getCurrentAdministrator", contracts.SCIM: "getUser", contracts.BFF: "getSession",
+	for surface, operations := range map[contracts.Surface][]string{
+		contracts.Management: {"getCurrentAdministrator", "listDirectoryGrants", "getDirectoryGrant", "replaceDirectoryGrant", "resolveDirectoryGrantMigration"},
+		contracts.SCIM:       {"getUser"},
+		contracts.BFF:        {"getSession"},
 	} {
 		t.Run(string(surface), func(t *testing.T) {
 			mux := http.NewServeMux()
@@ -111,8 +113,8 @@ func TestSwaggerBrowser(t *testing.T) {
 			}
 			server := httptest.NewServer(mux)
 			defer server.Close()
-			cmd := exec.CommandContext(t.Context(), "node", "../../contracts/browser.mjs",
-				browser, t.TempDir(), server.URL+surface.Prefix()+"/docs/", operation)
+			args := []string{"../../contracts/browser.mjs", browser, t.TempDir(), server.URL + surface.Prefix() + "/docs/"}
+			cmd := exec.CommandContext(t.Context(), "node", append(args, operations...)...)
 			if output, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("%v\n%s", err, output)
 			}

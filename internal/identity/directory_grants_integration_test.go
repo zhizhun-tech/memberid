@@ -249,3 +249,62 @@ func TestDirectoryProviderAssignmentIsIndependent(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDirectoryReviewConcurrentWithdrawal(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	store := testStore(t)
+	owner, _ := organizationAndMember(t, store)
+	org, _ := organizationAndMember(t, store)
+	member, factor := administratorMember(t, store, org.ID, 1)
+	admin := administratorActor(t, store, member, factor).Principal()
+	service := NewManagementService(store, nil, nil, 0)
+	for range 4 {
+		client, _ := directoryRegistration(t, store, owner.ID)
+		evidence := DirectoryPreflightPair{OrganizationID: org.ID, ClientID: client, OwnerOrganizationID: owner.ID,
+			MemberRead: DirectoryDisposition{Status: "pendingReview", Reason: "notEnrolled"}}
+		if _, err := store.pool.Exec(ctx, `WITH history AS (
+   INSERT INTO directory_grant_migrations(organization_id,client_id,source_version,snapshot,pending_review) VALUES ($1,$2,58,$3,true)
+  ) INSERT INTO management_application_identities(id,organization_id,client_id,assigned,revision,directory_revision)
+  VALUES(gen_random_uuid(),$1,$2,false,1,1)`, org.ID, client, evidence); err != nil {
+			t.Fatal(err)
+		}
+		if err := service.SetOIDCEnablement(ctx, admin, org.ID, client, true); err != nil {
+			t.Fatal(err)
+		}
+		before, err := service.DirectoryGrant(ctx, admin, org.ID, client)
+		if err != nil {
+			t.Fatal(err)
+		}
+		approval := make(chan error, 1)
+		read := MemberAccessRead
+		decision := DirectoryMigrationDecision{ExpectedRevision: &before.Revision, Decision: "grant", MemberAccess: &read}
+		go func() {
+			_, err := service.ResolveDirectoryGrantMigration(ctx, admin, org.ID, client, decision)
+			approval <- err
+		}()
+		if err := service.SetOIDCEnablement(ctx, admin, org.ID, client, false); err != nil {
+			t.Fatal(err)
+		}
+		err = <-approval
+		if err != nil && !errors.Is(err, ErrConflict) {
+			t.Fatal(err)
+		}
+		var pending, active, audited bool
+		if err := store.pool.QueryRow(ctx, `SELECT pending_review,member_lookup_grant IS NOT NULL OR member_enumeration_grant IS NOT NULL,
+    EXISTS(SELECT FROM management_events WHERE action='oidc.application.directoryGrant.grant' AND target_uuid=$2)
+   FROM directory_grant_migrations JOIN management_application_identities USING(organization_id,client_id)
+   WHERE organization_id=$1 AND client_id=$2`, org.ID, client).Scan(&pending, &active, &audited); err != nil {
+			t.Fatal(err)
+		}
+		if active || pending != (err != nil) || audited != (err == nil) {
+			t.Fatal("withdrawal left a partial decision", err)
+		}
+		if err := service.SetOIDCEnablement(ctx, admin, org.ID, client, true); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.ResolveDirectoryGrantMigration(ctx, admin, org.ID, client, decision); !errors.Is(err, ErrConflict) {
+			t.Fatal("stale re-enrollment review", err)
+		}
+	}
+}
