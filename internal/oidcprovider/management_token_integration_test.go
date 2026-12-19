@@ -143,6 +143,8 @@ func TestMemberManagementAPI(t *testing.T) {
 	ordinary := f.tokens()
 	call("GET", orgs, ordinary["access_token"].(string), "", 401)
 	root, id := authorize(platform)
+	call("POST", "/v1/enrolled-organizations/search", ordinary["access_token"].(string), `{}`, 401)
+	call("POST", "/v1/enrolled-organizations/search", root, `{}`, 403)
 	remote := func(token string, args ...string) error {
 		t.Helper()
 		session := filepath.Join(t.TempDir(), "session.json")

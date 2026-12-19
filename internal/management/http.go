@@ -64,6 +64,8 @@ func New(service *identity.ManagementService) *Handler {
 	h.routes.HandleFunc("POST /v1/organizations/{organizationId}/member-eligibility", h.memberEligibility)
 	h.routes.HandleFunc("POST /v1/organizations/{organizationId}/member-directory/search", h.searchDirectoryMembers)
 	h.routes.HandleFunc("GET /v1/organizations/{organizationId}/member-directory/{memberId}", h.directoryMember)
+	h.routes.HandleFunc("POST /v1/enrolled-organizations/search", h.searchEnrolledOrganizations)
+	h.routes.HandleFunc("GET /v1/enrolled-organizations/{organizationId}", h.enrolledOrganization)
 	h.samlRoutes()
 	h.oidcRoutes()
 	h.memberEmailRoutes()
