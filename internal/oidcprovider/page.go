@@ -14,11 +14,11 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/pagefooter"
 )
 
-//go:embed *.html
+//go:embed *.html brand.css
 var pageFiles embed.FS
 
 var (
-	loginPage        = pagefooter.Parse(pageFiles, "login.html")
+	loginPage        = template.Must(pagefooter.Parse(pageFiles, "login.html").ParseFS(pageFiles, "brand.css"))
 	accountPage      = pagefooter.Parse(pageFiles, "account.html")
 	accountHomePage  = pagefooter.Parse(pageFiles, "account_home.html")
 	phoneAccountPage = pagefooter.Parse(pageFiles, "account_phone.html")

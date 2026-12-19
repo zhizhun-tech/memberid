@@ -1,0 +1,26 @@
+:root {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: #172033;
+  background: #f6f8fc;
+  color-scheme: light;
+  --primary: #2a53c5;
+  --primary-hover: #2044ab;
+  --muted: #f3f5fa;
+  --muted-foreground: #53617b;
+  --border: #dce2ed;
+  --ring: #2a53c5;
+}
+.brand-mark {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.875rem;
+  background: linear-gradient(145deg, #476de0, var(--primary));
+  box-shadow: 0 7px 18px -8px rgb(42 83 197 / 65%);
+  color: white;
+  font-size: 1.2rem;
+  font-weight: 750;
+  letter-spacing: -0.04em;
+}
