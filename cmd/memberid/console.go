@@ -6,8 +6,6 @@ import (
 	"flag"
 	"io"
 	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/console"
@@ -36,7 +34,7 @@ func serveConsole(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	if err != nil {
 		return err
 	}
-	settings, secret, err := consoleConfiguration(*directory)
+	settings, secret, err := config.ReadConsoleConfiguration(*directory)
 	if err != nil {
 		return err
 	}
@@ -52,19 +50,4 @@ func serveConsole(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	s := server.New()
 	s.Handler = h
 	return server.ServeHTTP(ctx, *listen, s, stdout)
-}
-
-func consoleConfiguration(directory string) (console.Settings, string, error) {
-	settings, err := config.ReadConsoleSettings(directory)
-	if err != nil {
-		return settings, "", err
-	}
-	if settings.ClientSecretFile == "" || filepath.Base(settings.ClientSecretFile) != settings.ClientSecretFile || strings.ContainsAny(settings.ClientSecretFile, `/\:`) {
-		return settings, "", errors.New("console client secret must be a protected local filename")
-	}
-	data, err := os.ReadFile(filepath.Join(directory, settings.ClientSecretFile))
-	if err != nil {
-		return settings, "", errors.New("could not read the configured console client secret")
-	}
-	return settings, strings.TrimSpace(string(data)), nil
 }

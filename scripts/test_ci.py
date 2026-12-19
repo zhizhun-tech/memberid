@@ -16,7 +16,7 @@ class PRChecks(unittest.TestCase):
         self.assertEqual(select(["dev/local.py"])["native"], "true")
         self.assertEqual(select(["docs/releases.md", "web/src/app.tsx"])["code"], "true")
         recovery = json.loads(select(["docs/recovery-sessions.sql"])["integration"])
-        self.assertIn("TestDatabaseInitRecordsInstalledVersion", recovery["cmd/memberid"])
+        self.assertIn("TestDatabaseInitRecordsInstalledVersion", recovery["internal/operatorcli"])
         self.assertIn("TestDatabaseUpgradeRecovery", recovery["internal/identity"])
         self.assertIn("TestBackupCheckIndependentOfMigrationTarget", recovery["internal/recovery"])
         self.assertEqual(select(["web/package-lock.json"])["integration"], "")
@@ -48,7 +48,8 @@ class PRChecks(unittest.TestCase):
 
     def test_current_schema_recovery_uses_the_candidate_package(self):
         for path in ("internal/identity/migrations/0044_example.sql", "internal/identity/schema.sql",
-                     "internal/identity/database_upgrade.go", "docs/recovery-sessions.sql",
+                     "internal/identity/database_upgrade.go", "internal/operatorcli/database_upgrade.go",
+                     "docs/recovery-sessions.sql",
                      "internal/recovery/backup.go", "internal/interop/saml/acceptance.test.mjs",
                      "internal/interop/management-token.mjs", "scripts/pr_checks.py", ".github/workflows/ci.yml"):
             with self.subTest(path=path):
@@ -57,7 +58,7 @@ class PRChecks(unittest.TestCase):
         self.assertEqual(select(["web/package.json"])["recovery"], "false")
 
     def test_organization_claim_changes(self):
-        changed = """cmd/memberid/configure.go docs/console.md docs/oidc.md internal/console/oidc_applications.go
+        changed = """internal/operatorcli/configure.go docs/console.md docs/oidc.md internal/console/oidc_applications.go
             internal/identity/oidc_client_policy.go internal/identity/oidc_clients.go
             internal/oidcprovider/application_launch_integration_test.go internal/oidcprovider/dingtalk_integration_test.go
             internal/oidcprovider/http.go internal/oidcprovider/http_integration_test.go internal/oidcprovider/model.go

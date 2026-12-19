@@ -13,6 +13,7 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identityserver"
 	"github.com/zhizhun-tech/memberid/internal/managementcli"
 	"github.com/zhizhun-tech/memberid/internal/managementserver"
+	"github.com/zhizhun-tech/memberid/internal/operatorcli"
 	"github.com/zhizhun-tech/memberid/internal/server"
 )
 
@@ -32,32 +33,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return errors.New("usage: memberid <version|id|remote|serve|serve-management|serve-console|config|client|database|setup|organization|member|administrator|factor|grant|dingtalk|saml>")
 	}
 	switch args[0] {
-	case "id":
-		return convertID(args[1:], stdout)
 	case "remote":
 		return managementcli.Run(ctx, args[1:], os.Stdin, stdout, stderr)
-	case "saml":
-		return manageSAML(ctx, args[1:], stdout, stderr)
 	case "serve-console":
 		return serveConsole(ctx, args[1:], stdout, stderr)
-	case "administrator":
-		return manageAdministrator(ctx, args[1:], stdout, stderr)
-	case "setup":
-		return manageSetup(ctx, args[1:], stdout, stderr)
-	case "dingtalk":
-		return manageDingTalk(ctx, args[1:], stdout, stderr)
-	case "grant":
-		return manageGrant(ctx, args[1:], stdout, stderr)
-	case "config", "client":
-		return configure(ctx, args, stdout, stderr)
-	case "database", "organization", "member", "factor":
-		return manage(ctx, args, stdout, stderr)
-	case "version":
-		if len(args) != 1 {
-			return errors.New("version takes no arguments")
-		}
-		fmt.Fprintln(stdout, "MemberID", version)
-		return nil
 	case "serve-management":
 		return server.Run(ctx, "serve-management", "127.0.0.1:8081", managementserver.OpenLegacy, args[1:], stdout, stderr)
 	case "serve":
@@ -85,6 +64,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		return server.ServeHTTP(ctx, *address, httpServer, stdout)
 	default:
-		return fmt.Errorf("unknown command %q; use version or serve", args[0])
+		return operatorcli.Run(ctx, args, stdout, stderr, version)
 	}
 }
