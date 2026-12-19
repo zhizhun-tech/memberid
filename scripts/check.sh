@@ -18,15 +18,16 @@ fi
 go vet ./...
 go test ./...
 go build -trimpath -buildvcs=false -o dist/ ./cmd/memberid ./cmd/memberid-operator
+go build -trimpath -buildvcs=false -o dist/workstation/ ./cmd/management/memberid
 mkdir -p dist/third_party
 cp -R third_party/. dist/third_party/
 # Include the Windows-only console dependency when checking Linux builds.
 for target in linux windows; do
-  modules=$(GOOS=$target GOARCH=amd64 CGO_ENABLED=0 go list -deps -f '{{with .Module}}{{if .Version}}{{.Path}}@{{.Version}}{{end}}{{end}}' ./cmd/memberid-operator)
+  modules=$(GOOS=$target GOARCH=amd64 CGO_ENABLED=0 go list -deps -f '{{with .Module}}{{if .Version}}{{.Path}}@{{.Version}}{{end}}{{end}}' ./cmd/memberid-operator ./cmd/management/memberid)
   for module in $(printf '%s\n' "$modules" | sort -u); do
     notices="third_party/modules/$module"
     if [ ! -s "$notices/LICENSE" ] && [ ! -s "$notices/LICENSE.txt" ]; then
-      echo "Missing operator dependency license for $module" >&2
+      echo "Missing CLI dependency license for $module" >&2
       exit 1
     fi
   done

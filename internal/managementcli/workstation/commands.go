@@ -1,0 +1,216 @@
+// Package workstation implements the independent MemberID management CLI.
+package workstation
+
+import (
+	"context"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+
+	"github.com/spf13/cobra"
+
+	api "github.com/zhizhun-tech/memberid/internal/contracts/generated/management"
+	"github.com/zhizhun-tech/memberid/internal/managementsdk"
+)
+
+// CLI accepts a platform trust store and a system browser launcher. Zero values
+// use the OS defaults. No installation settings or credentials are needed.
+type CLI struct {
+	Version     string
+	ProfileDir  string
+	RootCAs     *x509.CertPool
+	OpenBrowser func(string) error
+}
+
+type failure struct {
+	Error     string       `json:"error"`
+	Status    int          `json:"status,omitempty"`
+	RequestID string       `json:"requestId,omitempty"`
+	Problem   *api.Problem `json:"problem,omitempty"`
+}
+
+var (
+	errName         = errors.New("supply an organization display name with --name")
+	errMemberCreate = errors.New("supply --organization ID and --name for the new Member")
+	errTarget       = errors.New("supply valid --organization and --member IDs")
+	errResult       = errors.New("no confirmed result, check the operation or receipt before resubmitting")
+)
+
+func report(out io.Writer, err error) int {
+	f := failure{Error: err.Error()}
+	exit := 1
+	if response, ok := errors.AsType[*managementsdk.HTTPError](err); ok {
+		f.Status, f.RequestID, f.Problem = response.StatusCode, response.RequestID, response.Problem
+		switch {
+		case errors.Is(err, managementsdk.ErrFreshAuthentication):
+			exit, f.Error = 3, "run login --fresh, review the target and submit again"
+		case response.StatusCode == 401:
+			exit, f.Error = 3, "sign in again and review before resubmitting"
+		case response.StatusCode == 403:
+			exit, f.Error = 4, "the current administrator lacks permission"
+		case errors.Is(err, managementsdk.ErrConflict):
+			exit, f.Error = 5, "review the current state and any reported impact before resubmitting"
+		case errors.Is(err, managementsdk.ErrUnavailable):
+			exit, f.Error = 6, "management service unavailable, check the outcome before resubmitting"
+		}
+	} else if errors.Is(err, errExpired) || errors.Is(err, managementsdk.ErrAccessToken) {
+		exit, f.Error = 3, errExpired.Error()
+	} else if errors.Is(err, errResult) {
+		exit = 6
+	} else if err == errName || err == errMemberCreate || err == errTarget {
+		exit = 2
+	} else if errors.Is(err, managementsdk.ErrRequest) {
+		exit, f.Error = 2, "use a documented management method, /api/v1 path and JSON body"
+	}
+	_ = json.NewEncoder(out).Encode(f)
+	return exit
+}
+
+// Never print HTTP library errors, which can include URLs or untrusted bodies.
+func requestError(err error) error {
+	if _, ok := errors.AsType[*managementsdk.HTTPError](err); ok || errors.Is(err, managementsdk.ErrRequest) || errors.Is(err, managementsdk.ErrAccessToken) {
+		return err
+	}
+	return errResult
+}
+
+func respond(out io.Writer, r *http.Response, body []byte) error {
+	result := struct {
+		Status    int             `json:"status"`
+		RequestID string          `json:"requestId,omitempty"`
+		Location  string          `json:"location,omitempty"`
+		Result    json.RawMessage `json:"result,omitempty"`
+	}{r.StatusCode, r.Header.Get("X-Request-ID"), r.Header.Get("Location"), body}
+	if (r.StatusCode != 204 && !json.Valid(body)) || json.NewEncoder(out).Encode(result) != nil {
+		return errResult
+	}
+	return nil
+}
+
+type invocation struct {
+	cli     CLI
+	profile string
+	sdk     *managementsdk.Client
+}
+
+// Run executes one explicit action. Neither sign-in nor confirmation repeats it.
+func (cli CLI) Run(ctx context.Context, args []string, in io.Reader, out, errOut io.Writer) int {
+	run := invocation{cli: cli}
+	root := &cobra.Command{Use: "memberid", Short: "Manage MemberID with a signed-in Member", SilenceErrors: true, SilenceUsage: true}
+	root.CompletionOptions.DisableDefaultCmd = true
+	root.SetArgs(args)
+	root.SetIn(in)
+	root.SetOut(out)
+	root.SetErr(errOut)
+	root.PersistentFlags().StringVar(&run.profile, "profile", "", "workstation profile for this installation and Member")
+	root.AddCommand(&cobra.Command{Use: "version", Short: "Print the program version", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
+		return json.NewEncoder(out).Encode(map[string]string{"version": cli.Version})
+	}})
+	run.sessionCommands(root, ctx, out, errOut)
+	run.requests(root, ctx, out)
+	run.members(root, ctx, out)
+	started := false
+	root.PersistentPreRun = func(*cobra.Command, []string) { started = true }
+	err := root.ExecuteContext(ctx)
+	if err == nil {
+		return 0
+	}
+	if !started {
+		_ = json.NewEncoder(errOut).Encode(failure{Error: "invalid command, use memberid --help"})
+		return 2
+	}
+	return report(errOut, err)
+}
+
+func (run *invocation) sessionCommands(root *cobra.Command, ctx context.Context, out, errOut io.Writer) {
+	cli := run.cli
+	var settings session
+	var fresh, manual bool
+	login := &cobra.Command{Use: "login", Short: "Sign in with a public workstation client", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
+		file, err := cli.profileFile(run.profile, true)
+		if err != nil {
+			return err
+		}
+		s, err := cli.login(ctx, file, settings, fresh, manual, errOut)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(map[string]any{"profile": run.profile, "issuer": s.Issuer, "api": s.API, "clientId": s.ClientID, "memberId": s.MemberID, "organizationId": s.OrganizationID, "expiresAt": s.ExpiresAt})
+	}}
+	login.Flags().StringVar(&settings.Issuer, "issuer", "", "issuer HTTPS origin")
+	login.Flags().StringVar(&settings.API, "api", "", "management HTTPS origin")
+	login.Flags().StringVar(&settings.ClientID, "client-id", "", "public workstation client ID")
+	login.Flags().BoolVar(&fresh, "fresh", false, "require a new authentication for a reviewed action")
+	login.Flags().BoolVar(&manual, "manual", false, "print the sign-in URL for the system browser instead of opening it")
+	root.AddCommand(login)
+	root.AddCommand(&cobra.Command{Use: "logout", Short: "Remove just the selected local session", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
+		file, err := cli.profileFile(run.profile, false)
+		if err != nil {
+			return err
+		}
+		if err = logout(file); err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(map[string]string{"loggedOut": run.profile})
+	}})
+}
+
+func (run *invocation) connect(*cobra.Command, []string) error {
+	file, err := run.cli.profileFile(run.profile, false)
+	if err != nil {
+		return err
+	}
+	s, err := load(file)
+	if err != nil {
+		return err
+	}
+	run.sdk, err = run.cli.client(s)
+	return err
+}
+
+func (run *invocation) requests(root *cobra.Command, ctx context.Context, out io.Writer) {
+	var confirmation string
+	root.AddCommand(&cobra.Command{Use: "me", Short: "Show the current administrator", Args: cobra.NoArgs, PreRunE: run.connect, RunE: func(*cobra.Command, []string) error {
+		r, err := run.sdk.GetCurrentAdministratorWithResponse(ctx, nil)
+		if err != nil {
+			return requestError(err)
+		}
+		if r.JSON200 == nil {
+			return errResult
+		}
+		return respond(out, r.HTTPResponse, r.Body)
+	}})
+	root.AddCommand(&cobra.Command{Use: "identities", Short: "List eligible administrator identities for the current sign-in", Args: cobra.NoArgs, PreRunE: run.connect, RunE: func(*cobra.Command, []string) error {
+		items := []api.EligibleIdentity{}
+		for item, err := range run.sdk.EligibleIdentities(ctx, 50) {
+			if err != nil {
+				return requestError(err)
+			}
+			items = append(items, item)
+		}
+		return json.NewEncoder(out).Encode(map[string]any{"items": items})
+	}})
+
+	var empty bool
+	request := &cobra.Command{Use: "request METHOD PATH", Short: "Call a documented /api/v1 operation, reading JSON mutations from stdin", Args: cobra.ExactArgs(2), PreRunE: run.connect, RunE: func(cmd *cobra.Command, args []string) error {
+		var body io.Reader
+		if args[0] != "GET" && !empty {
+			body = cmd.InOrStdin()
+		}
+		r, err := run.sdk.Request(ctx, args[0], args[1], body, confirmation)
+		if err != nil {
+			return requestError(err)
+		}
+		defer r.Body.Close()
+		data, err := io.ReadAll(r.Body)
+		if err != nil {
+			return errResult
+		}
+		return respond(out, r, data)
+	}}
+	request.Flags().BoolVar(&empty, "no-body", false, "submit a bodyless mutation without reading stdin")
+	confirmFlag(request, &confirmation)
+	root.AddCommand(request)
+}

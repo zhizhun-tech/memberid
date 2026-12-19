@@ -1,0 +1,133 @@
+//go:build integration
+
+package oidcprovider
+
+import (
+	"bytes"
+	"crypto/x509"
+	"encoding/json"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/zhizhun-tech/memberid/internal/identity"
+	"github.com/zhizhun-tech/memberid/internal/managementapi"
+	"github.com/zhizhun-tech/memberid/internal/managementcli/workstation"
+)
+
+func TestWorkstationManagement(t *testing.T) {
+	f, management := newServiceFixture(t, false, identity.Initialize, true)
+	ctx, op := t.Context(), identity.OperatorPrincipal()
+	if err := f.store.SetAdministrator(ctx, op, f.member.OrganizationID, f.member.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	reg, err := f.store.CreateOIDCClient(ctx, op, identity.OIDCClientRegistration{OwnerOrganizationID: f.store.SystemOrganizationID(), System: true, Client: identity.OIDCClient{
+		SubjectKind: "member", ManagementAccess: true, ManagementCLI: true, RedirectURIs: []string{identity.ManagementCLIRedirect},
+	}}, identity.OIDCURLPolicy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Start only the two HTTPS endpoints that a workstation is allowed to see.
+	f.server.Close()
+	f.server = httptest.NewUnstartedServer(nil)
+	installation := *f.service.configuration
+	installation.Issuer = "https://" + f.server.Listener.Addr().String()
+	installation.IssuerValidation.AllowLoopbackHTTP = false
+	f.service, err = New(&installation, f.service.store, f.service.phone, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.server.Config.Handler = f.service
+	f.server.StartTLS()
+	defer f.server.Close()
+	f.browser.Transport = f.server.Client().Transport
+	api := httptest.NewTLSServer(managementapi.BearerHandler(identity.NewManagementService(management, nil, nil, 0), &installation, ManagementTokenVerifier(&installation, management)))
+	defer api.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(f.server.Certificate())
+	roots.AddCert(api.Certificate())
+	cli := workstation.CLI{ProfileDir: filepath.Join(t.TempDir(), "sessions"), RootCAs: roots}
+	alterNonce := true
+	cli.OpenBrowser = func(address string) error {
+		u, err := url.Parse(address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := u.Query()
+		redirect, err := url.Parse(q.Get("redirect_uri"))
+		if err != nil || redirect.Hostname() != "127.0.0.1" || redirect.Port() == "" || redirect.Path != "/memberid/callback" ||
+			q.Get("code_challenge_method") != "S256" || q.Get("code_challenge") == "" || q.Get("nonce") == "" || q.Get("state") == "" ||
+			q.Get("prompt") != "login" || q.Get("client_id") != reg.ClientID || q.Get("resource") != installation.Issuer+"/management" {
+			t.Fatal("wrong public authorization request")
+		}
+		if alterNonce {
+			q.Set("nonce", "a-different-transaction")
+			u.RawQuery = q.Encode()
+		}
+		auth := f.call(f.browser, "GET", u.String(), nil, nil)
+		f.status(auth, 302)
+		page := f.selectOrganization(f.call(f.browser, "GET", auth.header.Get("Location"), nil, nil), f.member.OrganizationID)
+		page = f.verifyPhone(page)
+		accept := f.submit(page.body, "continue", url.Values{"member": {f.member.ID}, "consent": {"yes"}})
+		f.status(accept, 303)
+		redirectBack := f.call(f.browser, "GET", accept.header.Get("Location"), nil, nil)
+		f.status(redirectBack, 302)
+		f.status(f.call(f.browser, "GET", redirectBack.header.Get("Location"), nil, nil), 200)
+		return nil
+	}
+	invoke := func(want int, args ...string) map[string]any {
+		t.Helper()
+		var output, diagnostic bytes.Buffer
+		status := cli.Run(ctx, append([]string{"--profile", "work"}, args...), strings.NewReader(""), &output, &diagnostic)
+		if status != want {
+			t.Fatalf("%s exit %d, want %d: %s", args[0], status, want, diagnostic.String())
+		}
+		if want != 0 {
+			output = diagnostic
+		}
+		var result map[string]any
+		if err := json.Unmarshal(output.Bytes(), &result); err != nil {
+			t.Fatal("expected JSON", err)
+		}
+		return result
+	}
+	login := []string{"login", "--fresh", "--issuer", installation.Issuer, "--api", api.URL, "--client-id", reg.ClientID}
+	if failure := invoke(1, login...); failure["error"] != "could not verify the sign-in response" {
+		t.Fatal("expected a signed response from the wrong transaction")
+	}
+	if files, err := os.ReadDir(cli.ProfileDir); err != nil || len(files) != 0 {
+		t.Fatal("stored a session despite nonce mismatch")
+	}
+	eventSQL(t, f, "UPDATE phone_challenges SET created_at=created_at-interval '2 minutes' WHERE consumed_at IS NOT NULL")
+	f.browser = browserClient()
+	f.browser.Transport = f.server.Client().Transport
+	alterNonce = false
+	signed := invoke(0, login...)
+	if signed["memberId"] != f.member.ID || signed["clientId"] != reg.ClientID || signed["accessToken"] != nil {
+		t.Fatal("incorrect workstation identity")
+	}
+	me := invoke(0, "me")["result"].(map[string]any)
+	if me["platform"] != false || me["memberId"] != f.member.ID {
+		t.Fatal("wrong management actor")
+	}
+	if items := invoke(0, "identities")["items"].([]any); len(items) != 1 {
+		t.Fatal("unexpected administrator choices")
+	}
+	created := invoke(0, "member", "create", "--organization", f.member.OrganizationID, "--name", "Workstation creation")
+	if created["status"] != float64(201) {
+		t.Fatal("missing create status")
+	}
+	id := created["result"].(map[string]any)["id"].(string)
+	events, err := f.store.ManagementEvents(ctx, f.member.OrganizationID, id, 0)
+	if err != nil || len(events) != 1 || events[0].Actor != f.member.ID || events[0].Snapshot.CallingClientID != reg.ClientID || events[0].Snapshot.RequestID != created["requestId"] {
+		t.Fatal("missing Member, client or request attribution", err)
+	}
+	invoke(0, "request", "GET", "/api/v1/organizations/"+f.member.OrganizationID+"/members/"+id)
+	invoke(4, "member", "create", "--organization", f.otherMember.OrganizationID, "--name", "Not permitted")
+	invoke(4, "request", "GET", "/api/v1/organizations/"+f.otherMember.OrganizationID+"/members")
+	invoke(0, "logout")
+	invoke(1, "me")
+}

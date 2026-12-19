@@ -1,0 +1,66 @@
+package workstation
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+)
+
+func TestCallbackBindsLoopbackStateAndIssuerOnce(t *testing.T) {
+	const host = "127.0.0.1:12345"
+	const issuer = "https://issuer.example.test"
+	result := make(chan string, 2)
+	h := callback(host, issuer, "expected", result)
+	exercise := func(address, target string, want int) {
+		t.Helper()
+		r := httptest.NewRequest("GET", target, nil)
+		r.Host = address
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Referrer-Policy") != "no-referrer" {
+			t.Fatal("unexpected callback", target, w.Code)
+		}
+	}
+	const valid = "?code=example&state=expected"
+	exercise("localhost:12345", callbackPath+valid, 400)
+	exercise("127.0.0.1:54321", callbackPath+valid, 400)
+	exercise(host, callbackPath+"/other"+valid, 400)
+	exercise(host, callbackPath+"?code=example&state=other", 400)
+	exercise(host, callbackPath+valid+"&iss=other", 400)
+	exercise(host, callbackPath+valid+"&error=denied", 400)
+	exercise(host, callbackPath+valid+"&state=expected", 400)
+	exercise(host, callbackPath+valid+"&code=other", 400)
+	exercise(host, callbackPath+valid+"&iss="+issuer, 200)
+	exercise(host, callbackPath+valid, 409)
+	if len(result) != 1 || <-result != "example" {
+		t.Fatal("callback reused")
+	}
+}
+
+func TestForeignDiscoveryCannotRedirectSignIn(t *testing.T) {
+	var escaped atomic.Bool
+	foreign := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { escaped.Store(true) }))
+	defer foreign.Close()
+	c := workstation(t)
+	c.OpenBrowser = func(string) error { escaped.Store(true); return nil }
+	c.RootCAs.AddCert(foreign.Certificate())
+	for _, redirect := range []bool{false, true} {
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if redirect {
+				http.Redirect(w, r, foreign.URL, 302)
+				return
+			}
+			address := "https://" + r.Host
+			fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":%q,"token_endpoint":%q,"jwks_uri":%q,"token_endpoint_auth_methods_supported":["none"]}`,
+				address, address+"/oauth/authorize", foreign.URL+"/oauth/token", address+"/.well-known/jwks.json")
+		}))
+		c.RootCAs.AddCert(server.Certificate())
+		invoke(t, c, 1, "", "login", "--profile", "selected", "--client-id", client, "--api", foreign.URL, "--issuer", server.URL)
+		server.Close()
+		if escaped.Load() {
+			t.Fatal("contacted another origin or started browser before validation")
+		}
+	}
+}
