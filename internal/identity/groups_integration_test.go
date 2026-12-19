@@ -131,7 +131,7 @@ func TestGroupPagesAndEligibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	remaining := next.Items[0].ID
-	if candidates, err := api.GroupCandidates(ctx, p, org.ID, remaining, "", "", 1); err != nil || len(candidates.Items) != 1 || candidates.NextAfter != "" || candidates.Items[0].ID == person.ID || candidates.Items[0].ID == second.ID {
+	if candidates, err := api.GroupRoster(ctx, p, org.ID, remaining, "", "", 1, true); err != nil || len(candidates.Items) != 1 || candidates.NextAfter != "" || candidates.Items[0].ID == person.ID || candidates.Items[0].ID == second.ID {
 		t.Fatal("picker included an assigned Member", candidates, err)
 	}
 	a, err := api.Group(ctx, p, org.ID, remaining, "", 1)
@@ -141,6 +141,64 @@ func TestGroupPagesAndEligibility(t *testing.T) {
 	b, err := api.Group(ctx, p, org.ID, remaining, a.Members.NextAfter, 1)
 	if err != nil || len(b.Members.Items) != 1 || b.Members.Items[0].ID <= a.Members.NextAfter || b.Members.NextAfter != "" {
 		t.Fatal(b, err)
+	}
+}
+
+func TestGroupRosterBatch(t *testing.T) {
+	ctx, s := t.Context(), testStore(t)
+	api := NewManagementService(s, nil, nil, time.Hour)
+	org, m := organizationAndMember(t, s)
+	_, foreign := organizationAndMember(t, s)
+	p := groupAdmin(t, s, org.ID, 75)
+	g, err := api.CreateGroup(ctx, p, org.ID, "Readers", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{m.ID}
+	for range 50 {
+		other, err := s.CreateMember(ctx, OperatorPrincipal(), org.ID, "Reader")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, other.ID)
+	}
+	change := func(revision int64, add, remove []string, want error) GroupRosterResult {
+		t.Helper()
+		got, err := api.ChangeGroupMembers(ctx, p, org.ID, g.ID, revision, add, remove)
+		if !errors.Is(err, want) {
+			t.Fatalf("got %v, want %v", err, want)
+		}
+		return got
+	}
+	change(1, ids, nil, ErrInvalid)
+	change(1, ids[:2], ids[:1], ErrInvalid)
+	change(1, ids[:2], []string{foreign.ID}, ErrNotFound)
+	r := change(1, append(ids[:50:50], m.ID), nil, nil)
+	if len(r.Added) != 50 || r.Group.MemberCount != 50 || r.Group.Revision != 2 {
+		t.Fatal(r)
+	}
+	change(1, nil, ids[:2], ErrConflict)
+	r = change(2, ids[49:], ids[:2], nil)
+	if len(r.Added) != 1 || len(r.Removed) != 2 || len(r.Unchanged) != 1 || r.Group.MemberCount != 49 || r.Group.Revision != 3 {
+		t.Fatal(r)
+	}
+	r = change(3, ids[49:], ids[:2], nil)
+	if r.Group.Revision != 3 || len(r.Unchanged) != 4 {
+		t.Fatal(r)
+	}
+	groupAdmin(t, s, org.ID, 76)
+	if err := s.SetAdministrator(ctx, OperatorPrincipal(), org.ID, p.memberID.String(), false); err != nil {
+		t.Fatal(err)
+	}
+	change(3, ids[:2], nil, ErrForbidden)
+	events, err := s.ManagementEvents(ctx, org.ID, m.ID, 0)
+	if err != nil || len(events) < 2 || events[0].Action != "group.member.remove" || events[1].Action != "group.member.add" {
+		t.Fatal(events, err)
+	}
+	for _, e := range events[2:] {
+		if strings.HasPrefix(e.Action, "group.member.") {
+			t.Fatal("extra membership event", e)
+		}
 	}
 }
 

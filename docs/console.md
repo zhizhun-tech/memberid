@@ -107,6 +107,8 @@ Review the name, ID, membership count and affected applications before deleting.
 
 From a Member detail page, open **所属成员组** to search current memberships by group name or ID. Select a group name to inspect its roster in a separate tab. Use **加入成员组** to find groups outside the current list, or **移出** on a current group to review a removal. Each edit takes effect individually. If another administrator changes the group, review the refreshed list before trying again.
 
+Use **批量调整** in a group to select up to 50 Members across searches and pages. Switch between **选择加入** and **选择移出**, then open **核对** to check names and IDs or remove selections. Members already in the requested state cannot be selected for that action. Confirm once to apply the entire batch. If the roster changed or the outcome is uncertain, reload the group and review the remaining changes.
+
 ## Initial login usernames
 
 On an ordinary organization's identity source, choose the [initial username rule](management-api.md#initial-directory-usernames). Enable rejection only if every new employee needs a valid username. Check the read-only preview when adding a DingTalk employee. Edit the username afterward on the Member detail page. A later sign-in does not fill missing usernames.

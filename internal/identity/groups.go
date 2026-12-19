@@ -185,20 +185,20 @@ func (s *ManagementService) listGroups(ctx context.Context, p Principal, org, me
 }
 
 func (s *ManagementService) Group(ctx context.Context, p Principal, org, id, after string, limit int) (GroupDetail, error) {
-	return s.groupPage(ctx, p, org, id, after, limit, nil)
+	return s.groupPage(ctx, p, org, id, after, limit, nil, false)
 }
 
-// Filter before pagination so the picker excludes Members on every roster page.
-func (s *ManagementService) GroupCandidates(ctx context.Context, p Principal, org, id, query, after string, limit int) (Page[GroupMember], error) {
+// Filter before pagination so the two pickers never overlap.
+func (s *ManagementService) GroupRoster(ctx context.Context, p Principal, org, id, query, after string, limit int, candidates bool) (Page[GroupMember], error) {
 	query = strings.TrimSpace(query)
 	if query != "" && !validText(query, 128) {
 		return Page[GroupMember]{}, ErrInvalid
 	}
-	detail, err := s.groupPage(ctx, p, org, id, after, limit, &query)
+	detail, err := s.groupPage(ctx, p, org, id, after, limit, &query, candidates)
 	return detail.Members, err
 }
 
-func (s *ManagementService) groupPage(ctx context.Context, p Principal, org, id, after string, limit int, candidateQuery *string) (GroupDetail, error) {
+func (s *ManagementService) groupPage(ctx context.Context, p Principal, org, id, after string, limit int, search *string, candidates bool) (GroupDetail, error) {
 	var detail GroupDetail
 	cursor, ok := directoryCursor[Member](after, limit)
 	if !ok {
@@ -217,7 +217,7 @@ func (s *ManagementService) groupPage(ctx context.Context, p Principal, org, id,
 		detail.MemberGroup = g
 		detail.Members.Items = []GroupMember{}
 		var rows pgx.Rows
-		if candidateQuery == nil {
+		if search == nil {
 			detail.Applications, detail.ApplicationImpact, err = groupApplications(ctx, tx, organization, group, false, true)
 			if err != nil {
 				return err
@@ -229,9 +229,9 @@ func (s *ManagementService) groupPage(ctx context.Context, p Principal, org, id,
 		} else {
 			rows, err = tx.Query(ctx, `SELECT m.id,m.display_name FROM members m
  WHERE m.organization_id=$1 AND m.id>COALESCE($3,'00000000-0000-0000-0000-000000000000'::uuid)
- AND NOT EXISTS(SELECT FROM member_group_memberships gm WHERE gm.organization_id=$1 AND gm.group_id=$2 AND gm.member_id=m.id)
+ AND EXISTS(SELECT FROM member_group_memberships gm WHERE gm.organization_id=$1 AND gm.group_id=$2 AND gm.member_id=m.id) = $6
  AND ($5='' OR strpos(lower(m.display_name),lower($5))>0 OR strpos(m.id::text,lower($5))>0)
- ORDER BY m.id LIMIT $4`, organization, group, cursor, limit+1, *candidateQuery)
+ ORDER BY m.id LIMIT $4`, organization, group, cursor, limit+1, *search, !candidates)
 		}
 		if err != nil {
 			return err
@@ -288,7 +288,7 @@ func (s *ManagementService) CreateGroup(ctx context.Context, p Principal, org, n
 
 // Every change to a group or its roster shares one revision. A stale confirmation
 // cannot delete a group whose membership changed, even if its size is unchanged.
-func (s *ManagementService) changeGroup(ctx context.Context, p Principal, org, id string, revision int64, requirement authorization.Requirement, change func(pgx.Tx, OrganizationID, GroupID, MemberGroup) error) error {
+func (s *ManagementService) changeGroup(ctx context.Context, p Principal, org, id string, revision int64, requirements []authorization.Requirement, change func(pgx.Tx, OrganizationID, GroupID, MemberGroup) error) error {
 	if !p.management() {
 		return ErrForbidden
 	}
@@ -299,7 +299,7 @@ func (s *ManagementService) changeGroup(ctx context.Context, p Principal, org, i
 		if err := managementLock(ctx, tx); err != nil {
 			return err
 		}
-		if err := authorizeAll(ctx, tx, p, requirement); err != nil {
+		if err := authorizeAll(ctx, tx, p, requirements...); err != nil {
 			return err
 		}
 		organization, group := ParseKey[Organization](org), ParseKey[MemberGroup](id)
@@ -319,7 +319,7 @@ func (s *ManagementService) UpdateGroup(ctx context.Context, p Principal, org, i
 	if !validGroup(name, description) {
 		return result, ErrInvalid
 	}
-	err := s.changeGroup(ctx, p, org, id, revision, groupResource.require(actionUpdate, org, id), func(tx pgx.Tx, organization OrganizationID, group GroupID, current MemberGroup) error {
+	err := s.changeGroup(ctx, p, org, id, revision, []authorization.Requirement{groupResource.require(actionUpdate, org, id)}, func(tx pgx.Tx, organization OrganizationID, group GroupID, current MemberGroup) error {
 		result = current
 		if name == current.DisplayName && description == current.Description {
 			return nil
@@ -336,65 +336,143 @@ func (s *ManagementService) UpdateGroup(ctx context.Context, p Principal, org, i
 }
 
 func (s *ManagementService) SetGroupMember(ctx context.Context, p Principal, org, id, memberID string, revision int64, include bool) (MemberGroup, error) {
-	action, event := actionDelete, "group.member.remove"
+	var add, remove []string
 	if include {
-		action, event = actionCreate, "group.member.add"
+		add = []string{memberID}
+	} else {
+		remove = []string{memberID}
 	}
-	var result MemberGroup
-	err := s.changeGroup(ctx, p, org, id, revision, groupMemberResource.require(action, org, id, memberID), func(tx pgx.Tx, organization OrganizationID, group GroupID, current MemberGroup) error {
-		result = current
-		member := ParseKey[Member](memberID)
-		var present bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM member_group_memberships WHERE organization_id=$1 AND group_id=$2 AND member_id=$3)
- FROM members WHERE organization_id=$1 AND id=$3`, organization, group, member).Scan(&present); err != nil {
-			return err
-		}
-		if present == include {
-			return nil
-		}
-		if !include {
-			if err := removeAPIScopeGroup(ctx, tx, organization, group, &member); err != nil {
-				return err
-			}
-		}
-		sql := `DELETE FROM member_group_memberships WHERE organization_id=$1 AND group_id=$2 AND member_id=$3`
-		if include {
-			sql = `INSERT INTO member_group_memberships(organization_id,group_id,member_id) VALUES($1,$2,$3)`
-			result.MemberCount++
-		} else {
-			result.MemberCount--
-		}
-		if _, err := tx.Exec(ctx, sql, organization, group, member); err != nil {
-			return err
-		}
-		if !include {
-			apps, _, err := groupApplications(ctx, tx, organization, group, true, false)
-			if err != nil {
-				return err
-			}
-			for _, app := range apps {
-				if !app.Admission {
-					continue
+	result, err := s.ChangeGroupMembers(ctx, p, org, id, revision, add, remove)
+	return result.Group, err
+}
+
+type GroupRosterResult struct {
+	Group     MemberGroup `json:"group"`
+	Added     []string    `json:"added"`
+	Removed   []string    `json:"removed"`
+	Unchanged []string    `json:"unchanged"`
+}
+
+func (s *ManagementService) ChangeGroupMembers(ctx context.Context, p Principal, org, id string, revision int64, add, remove []string) (GroupRosterResult, error) {
+	var result GroupRosterResult
+	desired := make(map[string]bool)
+	var members []MemberID
+	var checks []authorization.Requirement
+	for _, list := range []struct {
+		ids    []string
+		action string
+	}{{add, actionCreate}, {remove, actionDelete}} {
+		for _, member := range list.ids {
+			include := list.action == actionCreate
+			if previous, ok := desired[member]; ok {
+				if previous != include {
+					return result, ErrInvalid
 				}
-				if err := revokeLostAdmissions(ctx, tx, organization, ParseKey[OIDCApplication](app.ID), false, []string{memberID}, nil); err != nil {
+				continue
+			}
+			key := ParseKey[Member](member)
+			if !key.Valid() {
+				return result, ErrInvalid
+			}
+			desired[member] = include
+			members = append(members, key)
+			checks = append(checks, groupMemberResource.require(list.action, org, id, member))
+		}
+	}
+	if len(members) == 0 || len(members) > 50 {
+		return result, ErrInvalid
+	}
+	err := s.changeGroup(ctx, p, org, id, revision, checks, func(tx pgx.Tx, organization OrganizationID, group GroupID, current MemberGroup) error {
+		rows, err := tx.Query(ctx, `SELECT m.id,gm.member_id IS NOT NULL FROM members m
+ LEFT JOIN member_group_memberships gm ON gm.organization_id=m.organization_id AND gm.member_id=m.id AND gm.group_id=$2
+ WHERE m.organization_id=$1 AND m.id=ANY($3::uuid[]) ORDER BY m.id`, organization, group, members)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		result = GroupRosterResult{Group: current, Added: []string{}, Removed: []string{}, Unchanged: []string{}}
+		for rows.Next() {
+			var member string
+			var present bool
+			if err := rows.Scan(ScanKey[Member](&member), &present); err != nil {
+				return err
+			}
+			switch {
+			case present == desired[member]:
+				result.Unchanged = append(result.Unchanged, member)
+			case present:
+				result.Removed = append(result.Removed, member)
+			default:
+				result.Added = append(result.Added, member)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if len(result.Added)+len(result.Removed)+len(result.Unchanged) != len(members) {
+			return ErrNotFound
+		}
+		return applyRoster(ctx, tx, p, organization, group, &result)
+	})
+	if err != nil {
+		return GroupRosterResult{}, err
+	}
+	return result, nil
+}
+
+func applyRoster(ctx context.Context, tx pgx.Tx, p Principal, organization OrganizationID, group GroupID, result *GroupRosterResult) error {
+	if len(result.Added)+len(result.Removed) == 0 {
+		return nil
+	}
+	if len(result.Added) > 0 {
+		if _, err := tx.Exec(ctx, `INSERT INTO member_group_memberships(organization_id,group_id,member_id)
+ SELECT $1,$2,unnest($3::uuid[])`, organization, group, ParseKeys[Member](result.Added)); err != nil {
+			return err
+		}
+	}
+	if len(result.Removed) > 0 {
+		keys := ParseKeys[Member](result.Removed)
+		if err := removeAPIScopeGroup(ctx, tx, organization, group, keys); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM member_group_memberships WHERE organization_id=$1 AND group_id=$2 AND member_id=ANY($3::uuid[])`, organization, group, keys); err != nil {
+			return err
+		}
+		apps, _, err := groupApplications(ctx, tx, organization, group, true, false)
+		if err != nil {
+			return err
+		}
+		for _, app := range apps {
+			if app.Admission {
+				if err := revokeLostAdmissions(ctx, tx, organization, ParseKey[OIDCApplication](app.ID), false, result.Removed, nil); err != nil {
 					return err
 				}
 			}
 		}
-		if _, err := tx.Exec(ctx, `UPDATE member_groups SET revision=revision+1 WHERE organization_id=$1 AND id=$2`, organization, group); err != nil {
+	}
+	if _, err := tx.Exec(ctx, `UPDATE member_groups SET revision=revision+1 WHERE organization_id=$1 AND id=$2`, organization, group); err != nil {
+		return err
+	}
+	result.Group.Revision++
+	result.Group.MemberCount += len(result.Added) - len(result.Removed)
+	for _, member := range result.Added {
+		if err := managementEvent(ctx, tx, p, result.Group.OrganizationID, member, "group.member.add", result.Group, nil); err != nil {
 			return err
 		}
-		result.Revision++
-		return managementEvent(ctx, tx, p, org, memberID, event, result, nil)
-	})
-	return result, err
+	}
+	for _, member := range result.Removed {
+		if err := managementEvent(ctx, tx, p, result.Group.OrganizationID, member, "group.member.remove", result.Group, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *ManagementService) DeleteGroup(ctx context.Context, p Principal, org, id string, revision int64, memberCount int, applicationImpact string) error {
 	if memberCount < 0 {
 		return ErrInvalid
 	}
-	return s.changeGroup(ctx, p, org, id, revision, groupResource.require(actionDelete, org, id), func(tx pgx.Tx, organization OrganizationID, group GroupID, current MemberGroup) error {
+	return s.changeGroup(ctx, p, org, id, revision, []authorization.Requirement{groupResource.require(actionDelete, org, id)}, func(tx pgx.Tx, organization OrganizationID, group GroupID, current MemberGroup) error {
 		if current.MemberCount != memberCount {
 			return ErrConflict
 		}

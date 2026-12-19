@@ -46,7 +46,7 @@ type Group = Entry & {
 }
 export type GroupDirectory = Page<Group> | (Group & { members: Page<Entry> })
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>
-type Panel = "create" | "edit" | "delete" | "add" | Entry
+type Panel = "create" | "edit" | "delete" | "add" | "batch" | Entry
 
 function isGroup(entry: Entry): entry is Group {
   return "memberCount" in entry
@@ -101,6 +101,7 @@ function RosterPicker<T extends Entry>({
   pending,
   groupOrg,
   version = 0,
+  selected,
   action,
   select,
 }: {
@@ -109,6 +110,7 @@ function RosterPicker<T extends Entry>({
   pending: boolean
   groupOrg?: string
   version?: number
+  selected?: ReadonlyMap<string, Entry>
   action: string
   select: (entry: T) => void
 }) {
@@ -183,10 +185,14 @@ function RosterPicker<T extends Entry>({
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={pending}
+                  disabled={
+                    pending ||
+                    (selected?.size === 50 && !selected.has(entry.id))
+                  }
+                  aria-pressed={selected?.has(entry.id)}
                   onClick={() => select(entry)}
                 >
-                  {action}
+                  {selected?.has(entry.id) ? "取消选择" : action}
                 </Button>
               </div>
             )
@@ -342,6 +348,101 @@ export function Memberships({
   )
 }
 
+function BatchRoster({
+  path,
+  request,
+  pending,
+  save,
+}: {
+  path: string
+  request: Request
+  pending: boolean
+  save: (add: string[], remove: string[]) => void
+}) {
+  const [mode, setMode] = useState<"add" | "remove" | "review">("add")
+  const [choices, setChoices] = useState(
+    new Map<string, Entry & { add: boolean }>()
+  )
+  const rows = Array.from(choices.values())
+  const add = rows.filter((row) => row.add).map((row) => row.id)
+  const remove = rows.filter((row) => !row.add).map((row) => row.id)
+  function toggle(entry: Entry) {
+    const next = new Map(choices)
+    if (!next.delete(entry.id))
+      next.set(entry.id, { ...entry, add: mode === "add" })
+    setChoices(next)
+  }
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-2">
+        {(["add", "remove", "review"] as const).map((value) => (
+          <Button
+            key={value}
+            size="sm"
+            disabled={pending}
+            aria-pressed={mode === value}
+            variant={value === mode ? "default" : "outline"}
+            onClick={() => setMode(value)}
+          >
+            {
+              {
+                add: "选择加入",
+                remove: "选择移出",
+                review: `核对（${choices.size}/50）`,
+              }[value]
+            }
+          </Button>
+        ))}
+      </div>
+      {mode !== "review" ? (
+        <RosterPicker
+          key={mode}
+          base={path + (mode === "add" ? "/candidates" : "/members")}
+          request={request}
+          pending={pending}
+          selected={choices}
+          action="选择"
+          select={toggle}
+        />
+      ) : (
+        <>
+          <div className="h-64 overflow-auto rounded-md border">
+            {!rows.length && <p className="p-3 text-sm">尚未选择成员</p>}
+            {rows.map((entry) => (
+              <div
+                key={entry.id}
+                className="flex items-center justify-between gap-2 border-b p-3 text-sm"
+              >
+                <div className="min-w-0 break-all">
+                  <strong className={entry.add ? "" : "text-destructive"}>
+                    {entry.add ? "加入" : "移出"}
+                  </strong>{" "}
+                  · {entry.displayName}
+                  <Identifier id={entry.id} />
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() => toggle(entry)}
+                >
+                  取消选择
+                </Button>
+              </div>
+            ))}
+          </div>
+          <Button
+            disabled={pending || !rows.length}
+            onClick={() => save(add, remove)}
+          >
+            确认加入 {add.length} 人，移出 {remove.length} 人
+          </Button>
+        </>
+      )}
+    </>
+  )
+}
+
 export function MemberGroups({
   org,
   directory,
@@ -378,7 +479,9 @@ export function MemberGroups({
           ? "删除成员组"
           : panel === "add"
             ? "添加成员"
-            : "移出成员组"
+            : panel === "batch"
+              ? "批量调整组内成员"
+              : "移出成员组"
   function open(next?: Panel) {
     setPanel(next)
     setError("")
@@ -390,8 +493,15 @@ export function MemberGroups({
     setPending(true)
     setError("")
     try {
-      const result = await request<Group | { deleted: true }>(
-        path + (member ? `/members/${member.id}` : ""),
+      const result = await request<
+        Group | { deleted: true } | { group: Group }
+      >(
+        path +
+          (member
+            ? `/members/${member.id}`
+            : panel === "batch"
+              ? "/members"
+              : ""),
         {
           method,
           headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
@@ -402,8 +512,9 @@ export function MemberGroups({
       if (lifetime.signal.aborted) return
       open()
       if ("deleted" in result) navigate(list, { replace: true })
-      else if (!group) navigate({ ...list, group: result.id })
-      else if (member && after) navigate({ ...list, group: group.id })
+      else if (!group && "id" in result) navigate({ ...list, group: result.id })
+      else if (group && (member || panel === "batch") && after)
+        navigate({ ...list, group: group.id })
       else refresh()
     } catch (e) {
       if (!lifetime.signal.aborted)
@@ -439,8 +550,11 @@ export function MemberGroups({
           {group.description && (
             <p className="text-sm break-all">{group.description}</p>
           )}
-          <div className="flex items-center justify-between gap-2">
-            <h2>组内成员（{group.memberCount}）</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="mr-auto">组内成员（{group.memberCount}）</h2>
+            <Button variant="outline" onClick={() => open("batch")}>
+              批量调整
+            </Button>
             <Button onClick={() => open("add")}>
               <Plus data-icon="inline-start" />
               添加成员
@@ -607,6 +721,13 @@ export function MemberGroups({
                 </Field>
               </FieldGroup>
             </form>
+          ) : panel === "batch" && group ? (
+            <BatchRoster
+              path={path}
+              request={request}
+              pending={pending}
+              save={(add, remove) => save("PATCH", { add, remove })}
+            />
           ) : panel === "add" && group ? (
             <RosterPicker
               base={path + "/candidates"}

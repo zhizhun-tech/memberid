@@ -17,7 +17,9 @@ func (s *operations) registerGroups() {
 	s.routes.HandleFunc("GET "+memberships+"/candidates", s.groupsForMember(true))
 	s.routes.HandleFunc("GET "+collection, s.readGroups)
 	s.routes.HandleFunc("GET "+group, s.readGroups)
-	s.routes.HandleFunc("GET "+group+"/candidates", s.groupCandidates)
+	s.routes.HandleFunc("GET "+group+"/candidates", s.groupRoster(true))
+	s.routes.HandleFunc("GET "+group+"/members", s.groupRoster(false))
+	s.routes.HandleFunc("PATCH "+group+"/members", s.writeGroup)
 	s.routes.HandleFunc("POST "+collection, s.writeGroup)
 	s.routes.HandleFunc("PUT "+group, s.writeGroup)
 	s.routes.HandleFunc("DELETE "+group, s.writeGroup)
@@ -49,10 +51,12 @@ func groupQuery(w http.ResponseWriter, r *http.Request, search bool) url.Values 
 	return query
 }
 
-func (s *operations) groupCandidates(w http.ResponseWriter, r *http.Request) {
-	if query := groupQuery(w, r, true); query != nil {
-		page, err := s.management.GroupCandidates(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("groupId"), query.Get("q"), query.Get("after"), 50)
-		Respond(w, page, err)
+func (s *operations) groupRoster(candidates bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if query := groupQuery(w, r, true); query != nil {
+			page, err := s.management.GroupRoster(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("groupId"), query.Get("q"), query.Get("after"), 50, candidates)
+			Respond(w, page, err)
+		}
 	}
 }
 
@@ -79,6 +83,17 @@ func (s *operations) writeGroup(w http.ResponseWriter, r *http.Request) {
 	ctx, p := r.Context(), s.principal(r)
 	org, id, member := r.PathValue("organizationId"), r.PathValue("groupId"), r.PathValue("memberId")
 	switch {
+	case r.Method == http.MethodPatch:
+		var input struct {
+			Revision int64    `json:"revision"`
+			Add      []string `json:"add"`
+			Remove   []string `json:"remove"`
+		}
+		if !management.DecodeRequest(w, r, &input) {
+			return
+		}
+		result, err := s.management.ChangeGroupMembers(ctx, p, org, id, input.Revision, input.Add, input.Remove)
+		Respond(w, result, err)
 	case member != "":
 		var input struct {
 			Revision int64 `json:"revision"`

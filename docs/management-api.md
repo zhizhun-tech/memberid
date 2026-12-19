@@ -52,6 +52,8 @@ The table uses paths relative to the collection. All successes return HTTP 200. 
 | POST collection | Send `{"displayName":"On call","description":"Evening shift"}`. Returns a new group with revision 1 and zero Members. |
 | GET `/{groupId}` | Group record with a `members` page of `{"id":"MEMBER_ID","displayName":"Example"}` entries and `applications` from the same snapshot. Use `after` for subsequent pages. Referenced groups include `applicationImpact`. |
 | GET `/{groupId}/candidates` | Page of Members outside this group in the same organization, with the same two fields. Optional `q` and `after`. Includes blocked and unbound Members. |
+| GET `/{groupId}/members` | Search the current roster with the same fields, `q` and `after` as candidates. |
+| PATCH `/{groupId}/members` | Apply a reviewed set of additions and removals at one group revision. |
 | PUT `/{groupId}` | Replace the metadata with `{"displayName":"Weekend","description":"","revision":1}`. Returns the current group record. |
 | PUT or DELETE `/{groupId}/members/{memberId}` | Send `{"revision":2}` to add or remove one Member. Returns the current group record. |
 | DELETE `/{groupId}` | Confirm the reviewed impact with `{"revision":3,"memberCount":1}`, adding `applicationImpact` when returned. Returns `{"deleted":true}`. |
@@ -65,6 +67,18 @@ For deletion, display the group ID, name, Member count and the detail's `applica
 Include the returned `applicationImpact` string in DELETE whenever present. Missing or mismatched confirmation for a referenced group returns 409, including a changed scope policy or set of Members losing their last path since preview. Cancel by sending no request. Confirmation atomically removes this group, its memberships and all admission, visibility and API scope references. Each affected policy advances its revision and records an event. Direct selections and other groups remain. An empty restricted list stays closed. Creating a namesake starts with a new ID and empty roster.
 
 The same transaction records `group.create`, `group.update`, `group.member.add`, `group.member.remove` or `group.delete` with the actor, organization and group record. Membership events identify the Member. Edits retain previous metadata and deletion retains the final name, ID and count.
+
+### Batch roster changes
+
+Send the current group revision and one or both arrays of Member IDs.
+
+```json
+{"revision":3,"add":["MEMBER_A","MEMBER_B"],"remove":["MEMBER_C"]}
+```
+
+One transaction accepts 1 to 50 distinct Members. Repeated IDs in one array count once. An ID in both arrays, an empty change request or an oversized batch returns 400. The server checks each membership operation under the same permissions as individual edits. A foreign or missing Member returns 404 for an authorized caller. A stale revision returns 409. Any failure rolls back the full batch.
+
+The response contains the updated `group` and three arrays of IDs, `added`, `removed` and `unchanged`. The group revision advances once if any membership changes. Each actual change records its own event. After a conflict or lost response, reload the roster and review any remaining differences before sending a new request.
 
 ### Groups for one Member
 

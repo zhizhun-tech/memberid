@@ -64,6 +64,18 @@ func TestConsoleMemberGroups(t *testing.T) {
 		}
 	}
 	call("PUT", one+"/members/"+member, `{"revision":2}`, 409)
+	batch := `{"revision":3,"add":["` + member + `","` + member + `"]}`
+	consoleJSON(t, f, server, "PATCH", path+one+"/members", "", batch, 403)
+	call("PATCH", one+"/members", `{"revision":3,"add":[]}`, 400)
+	call("PATCH", one+"/members", `{"revision":3,"add":["`+member+`","`+f.member.ID+`"]}`, 404)
+	if added := call("PATCH", one+"/members", batch, 200)["added"].([]any); len(added) != 1 || added[0] != member {
+		t.Fatal(added)
+	}
+	call("PATCH", one+"/members", batch, 409)
+	if members := call("GET", one+"/members?q="+member, "", 200)["items"].([]any); len(members) != 1 || members[0].(map[string]any)["id"] != member {
+		t.Fatal(members)
+	}
+	call("PATCH", one+"/members", `{"revision":4,"remove":["`+member+`"]}`, 200)
 	if items := call("GET", two+"/candidates?q="+member, "", 200)["items"].([]any); len(items) != 0 {
 		t.Fatal("Member still offered for addition", items)
 	}
