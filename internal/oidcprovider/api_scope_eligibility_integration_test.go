@@ -210,6 +210,36 @@ func (f *accessFixture) scopeLogin(org, scope, prompt string, targets ...string)
 	return r, proof
 }
 
+func TestAPIScopeUnfinishedSignIn(t *testing.T) {
+	f := newAccessFixture(t)
+	m := f.otherMember
+	org := m.OrganizationID
+	api := f.register(f.member.OrganizationID, "https://purchases.example.test")
+	f.decide(f.member.OrganizationID, api.ID, bothAPIScopes, 200)
+	f.decide(org, api.ID, `[{"authority":"consumer","scopes":["read","write"]}]`, 200)
+	f.selectScope(org, api, "read", []string{m.ID}, nil)
+	read := api.ScopeToken("read")
+	f.browser = browserClient()
+	eventSQL(t, f.fixture, "UPDATE phone_challenges SET created_at=created_at-interval '2 minutes' WHERE consumed_at IS NOT NULL")
+	page, _ := f.scopeLogin(org, read, "login", api.ResourceURI)
+	f.status(page, 200)
+	// No Member has been selected yet. Advance the same sign-in floor as
+	// departure and rehire, without changing the direct scope assignment.
+	for _, blocked := range []bool{true, false} {
+		if _, err := f.store.SetManualBlock(t.Context(), identity.OperatorPrincipal(), org, m.ID, blocked); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sent := f.submit(page.body, "send", url.Values{"phone": {"19900000001"}})
+	f.status(sent, 200)
+	verified := f.submit(sent.body, "verify", url.Values{"code": {f.sender.latest()}})
+	if verified.status == 200 && strings.Contains(verified.body, read) && strings.Contains(verified.body, `name="member"`) {
+		t.Fatal("a fresh sign-in revived the pending API consent")
+	}
+	requireAuthorizationError(t, verified, "access_denied")
+	f.selectToken(apiCodeForm(f.apiCode(m, read, api.ResourceURI)), api.ResourceURI, "", read)
+}
+
 func TestAPIScopeConsent(t *testing.T) {
 	f := newAccessFixture(t)
 	org, other := f.member.OrganizationID, f.otherMember.OrganizationID

@@ -216,13 +216,14 @@ type authorizationRequest struct {
 	grant
 	// The outer ID owns "id" in request documents. Only the issued grant
 	// has a grant.ID, serialized separately in grant and token documents.
-	ID             string `json:"id"`
-	entry          *oidcLoginEntry
-	entryToken     string
-	ClientRevision int64                     `json:"clientRevision,omitempty"`
-	Input          oidc.AuthRequest          `json:"input,omitempty"`
-	HintSubject    string                    `json:"hintSubject,omitempty"`
-	SAML           *samlprovider.Transaction `json:"saml,omitempty"`
+	ID              string `json:"id"`
+	entry           *oidcLoginEntry
+	entryToken      string
+	ClientRevision  int64                     `json:"clientRevision,omitempty"`
+	APIRequestOrder int64                     `json:"apiRequestOrder,omitempty"`
+	Input           oidc.AuthRequest          `json:"input,omitempty"`
+	HintSubject     string                    `json:"hintSubject,omitempty"`
+	SAML            *samlprovider.Transaction `json:"saml,omitempty"`
 }
 
 func (r *authorizationRequest) externalPending() bool { return r.DingTalk != nil || r.Feishu != nil }

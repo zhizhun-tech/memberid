@@ -100,8 +100,9 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 	}
 	request.ProviderOrganizationID = registered.registration.OrganizationID
 	if registered.localPolicy {
-		if err := s.service.store.Database().QueryRow(ctx, "SELECT admission_revision,scope_loss_revision FROM oidc_clients WHERE client_id=$1",
-			identity.ParseKey[identity.OIDCApplication](input.ClientID)).Scan(&request.AdmissionRevision, &request.ScopeLossRevision); err != nil {
+		if err := s.service.store.Database().QueryRow(ctx, `SELECT admission_revision,scope_loss_revision,
+ CASE WHEN $2 THEN nextval('authentication_order') ELSE 0 END FROM oidc_clients WHERE client_id=$1`,
+			identity.ParseKey[identity.OIDCApplication](input.ClientID), len(access) > 0).Scan(&request.AdmissionRevision, &request.ScopeLossRevision, &request.APIRequestOrder); err != nil {
 			return nil, oidc.ErrServerError()
 		}
 	}

@@ -90,6 +90,20 @@ func (service *Service) limitAPIRequest(ctx context.Context, r *authorizationReq
 	if err := view.checkAPIs(ctx, service.store.Database()); err != nil {
 		return false, err
 	}
+	// A browser can start an authorization before selecting a Member and
+	// authenticate after a departure and rehire. The new session does not
+	// make that older request current. Pre-upgrade requests have no order
+	// and retain their existing session and grant checks.
+	if r.APIRequestOrder != 0 {
+		var current bool
+		if err := service.store.Database().QueryRow(ctx, "SELECT sign_in_floor<=$2 FROM members WHERE id=$1",
+			identity.ParseKey[identity.Member](member), r.APIRequestOrder).Scan(&current); err != nil {
+			return false, err
+		}
+		if !current {
+			return false, oidc.ErrAccessDenied()
+		}
+	}
 	scopes, err := view.continuousScopes(ctx, service.store.Database())
 	if err != nil {
 		return false, err
