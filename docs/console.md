@@ -533,6 +533,8 @@ Each sign-in method in a Member detail opens read-only binding metadata: status 
 
 `GET /api/organizations/{organizationId}/members/{memberId}/grants` requires current Member-view and `M/grants:list` permission. Platform administrators can inspect any organization's Members; organization administrators stay within their organization. Ownership and both the grant's organization and Member subject are checked explicitly. Grants for another Member or a shared factor subject are excluded. Pages contain 50 records by default (maximum 100), ordered by opaque grant ID with an `after` cursor. Responses omit bearer/refresh tokens, credential verifiers, factor IDs and shared browser-session IDs. The console offers no grant-revocation action.
 
+Select **核对 API 权限** on a grant to compare its original permissions with the [current result for each API](management-api.md#inspect-an-existing-member-grant). **需重新授权** means that the Member qualifies again after a gap. The older grant still excludes those permissions. **当前不符合成员范围** identifies permissions outside the current selection. Use **重新核对** after an edit. A failed lookup gives no usable result.
+
 ## Restrict application sign-in methods
 
 Open an OIDC or SAML application under **本组织使用**. The publisher controls the list shared by all organizations. Review the effective methods and optionally select specific local DingTalk or Feishu sources before choosing **保存登录方式**. A disabled, revoked or deleted source cannot satisfy a restriction. Allow another method or replace the source to restore access. See [authentication methods](management-api.md#application-authentication-methods).

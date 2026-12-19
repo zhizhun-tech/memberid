@@ -61,6 +61,7 @@ func serveManagement(ctx context.Context, args []string, stdout, stderr io.Write
 		return err
 	}
 	operations := identity.NewManagementService(store, applications, feishuApps, loaded.AuthenticationEventRetention())
+	operations = operations.WithGrantScopeEvaluator(oidcprovider.GrantScopeEvaluator(loaded))
 	httpServer := server.New()
 	httpServer.Handler = managementapi.BearerHandler(operations, loaded, oidcprovider.ManagementTokenVerifier(loaded, store))
 	return serveHTTP(ctx, *address, httpServer, stdout)

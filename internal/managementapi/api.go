@@ -61,6 +61,7 @@ func Register(routes *http.ServeMux, service *identity.ManagementService, instal
 	s.routes.HandleFunc("POST /api/organizations/{organizationId}/members", s.mutate)
 	s.routes.HandleFunc("GET /api/organizations/{organizationId}/members/{memberId}", s.member)
 	s.routes.HandleFunc("GET /api/organizations/{organizationId}/members/{memberId}/grants", s.memberGrants)
+	s.routes.HandleFunc("GET /api/organizations/{organizationId}/members/{memberId}/grants/{grantId}/api-scopes", s.memberGrantScopes)
 	s.routes.HandleFunc("PATCH /api/organizations/{organizationId}/members/{memberId}", s.mutate)
 	s.routes.HandleFunc("PUT /api/organizations/{organizationId}/members/{memberId}/email", s.putMemberEmail)
 	s.routes.HandleFunc("GET /api/organizations/{organizationId}/members/{memberId}/sign-in-checks", func(w http.ResponseWriter, r *http.Request) {

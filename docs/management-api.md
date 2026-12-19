@@ -440,6 +440,18 @@ On the Member page, select **登录与权限检查**, search for the application
 - `resources.items` lists APIs with current three-party approval for this client and organization. Use `resources.nextAfter` as `resourceAfter` to read another page of up to 20 APIs. Each resource identifies its approved scopes, selection mode, direct match and all matching groups. Open the group links to inspect rosters.
 - A new request needs a clear sign-in check, a matching scope selection, actual authentication and any required consent. A blocked or undetermined sign-in still permits an administrator to inspect matching paths. A failed check gives no current answer. Review existing grants separately. The application determines access to its own data.
 
+### Inspect an existing Member grant
+
+Select an ID from the [Member grant list](console.md#member-application-grants). Use `GET /api/organizations/{organizationId}/members/{memberId}/grants/{grantId}/api-scopes`. The caller needs Member and grant reads, group and OIDC application listing and read access to each API policy in this organization. An out-of-scope caller receives 403. An authorized lookup of a grant outside the specified organization and Member returns 404.
+
+The read-only check evaluates the original grant against local issuance rules in one snapshot. It uses no Access or Refresh Token and changes no activity deadlines. The list continues to report stored scopes and lifecycle.
+
+- A `checked` response groups `resources` by `resourceId` and includes the API `displayName`. Each `original` array of local scope names is partitioned into `usable`, `requiresNewAuthorization` and `ineligible`. The second set currently matches the Member but lost continuity under this grant. The last set fails the current Member selection. Each recipient is independent, even when scope names match.
+- An empty `resources` array means the grant had no registered API scopes. An empty `usable` array for one API leaves other recipients, including UserInfo, to their own checks. Selecting a subset or a different recipient for one token does not change this view.
+- Status `expired` or `revoked` describes the stored lifecycle. Status `ineligible` means the grant fails current issuance checks. Status `unavailable` means required evidence is missing. In each case `resources` is null. A failed request also provides no current result.
+
+This is a point-in-time permission check. A particular bearer token, renewal credential, external directory entry or downstream session needs its own validation.
+
 ## Check a DingTalk directory source
 
 A management administrator with provider credential check, provider listing and Member creation permissions in an enabled ordinary organization can POST `{"query":"Example"}` to `/api/organizations/{organizationId}/providers/dingtalk/{providerId}/directory-check`. Choose an active, enabled source and supply a trimmed employee name of 1–128 UTF-8 bytes. Directory provisioning grants alone do not authorize this operation.

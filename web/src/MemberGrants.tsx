@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { Fragment, useEffect, useState } from "react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
@@ -35,6 +35,96 @@ type Props = {
 }
 const states = { active: "未到期", expired: "已过期", revoked: "已撤销" }
 
+const outcomes = {
+  unavailable: "缺少授权依据，无法核对",
+  expired: "授权已过期",
+  revoked: "授权已撤销",
+  ineligible: "授权已不符合签发条件",
+}
+
+type ScopeCheck =
+  | { status: keyof typeof outcomes }
+  | {
+      status: "checked"
+      resources: {
+        displayName: string
+        resourceId: string
+        original: string[]
+        usable: string[]
+        requiresNewAuthorization: string[]
+        ineligible: string[]
+      }[]
+    }
+
+function GrantScopeDetails({
+  path,
+  request,
+}: {
+  path: string
+  request: Props["request"]
+}) {
+  const [check, setCheck] = useState<ScopeCheck>()
+  const [failed, setFailed] = useState(false)
+  const [version, setVersion] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    request(path, { signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) setCheck(data as ScopeCheck)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true)
+      })
+    return () => controller.abort()
+  }, [path, request, version])
+  return (
+    <section className="space-y-2 break-all whitespace-normal">
+      <div className="flex items-center justify-between gap-2">
+        <strong>本次授权的 API 权限</strong>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!failed && !check}
+          onClick={() => {
+            setFailed(false)
+            setCheck(undefined)
+            setVersion((v) => v + 1)
+          }}
+        >
+          重新核对
+        </Button>
+      </div>
+      <div className="min-h-12 space-y-3" aria-live="polite">
+        {failed ? (
+          <span role="alert">无法核对权限，请稍后重试。</span>
+        ) : !check ? (
+          "正在核对…"
+        ) : check.status !== "checked" ? (
+          outcomes[check.status]
+        ) : !check.resources.length ? (
+          "原授权不含 API 权限"
+        ) : (
+          check.resources.map((r) => (
+            <div className="space-y-1" key={r.resourceId}>
+              <div className="font-medium">
+                {r.displayName} · {r.resourceId}
+              </div>
+              <div>原授权范围 · {r.original.join("、")}</div>
+              <div>仍可使用 · {r.usable.join("、") || "无"}</div>
+              {!!r.requiresNewAuthorization.length && (
+                <div>需重新授权 · {r.requiresNewAuthorization.join("、")}</div>
+              )}
+              {!!r.ineligible.length && (
+                <div>当前不符合成员范围 · {r.ineligible.join("、")}</div>
+              )}
+            </div>
+          ))
+        )}
+      </div>
+    </section>
+  )
+}
+
 export function MemberGrants(props: Props) {
   const [open, setOpen] = useState(false)
   return (
@@ -53,15 +143,14 @@ function GrantDialog({
   onClose,
 }: Props & { onClose: () => void }) {
   const [after, setAfter] = useState("")
+  const [selected, setSelected] = useState("")
+  const base = `/api/organizations/${encodeURIComponent(organizationId)}/members/${encodeURIComponent(memberId)}/grants`
   const [page, setPage] = useState<Page>()
   const [error, setError] = useState("")
   useEffect(() => {
     const controller = new AbortController()
     const query = after ? `?after=${encodeURIComponent(after)}` : ""
-    request(
-      `/api/organizations/${encodeURIComponent(organizationId)}/members/${encodeURIComponent(memberId)}/grants${query}`,
-      { signal: controller.signal }
-    )
+    request(base + query, { signal: controller.signal })
       .then((value) => {
         if (!controller.signal.aborted) setPage(value as Page)
       })
@@ -69,8 +158,9 @@ function GrantDialog({
         if (!controller.signal.aborted) setError(e.message)
       })
     return () => controller.abort()
-  }, [organizationId, memberId, after, request])
+  }, [base, after, request])
   function move(cursor: string) {
+    setSelected("")
     setPage(undefined)
     setError("")
     setAfter(cursor)
@@ -88,7 +178,7 @@ function GrantDialog({
         </DialogHeader>
         <Alert>
           <AlertDescription>
-            记录状态不代表业务应用当前的登录会话或权限。
+            授权记录和权限核对结果不能证明某个令牌或应用会话仍然有效。
           </AlertDescription>
         </Alert>
         <div className="min-h-52 overflow-auto">
@@ -106,7 +196,7 @@ function GrantDialog({
               <TableHeader>
                 <TableRow>
                   <TableHead>应用</TableHead>
-                  <TableHead>授权范围</TableHead>
+                  <TableHead>原授权范围</TableHead>
                   <TableHead>认证时间</TableHead>
                   <TableHead>到期时间</TableHead>
                   <TableHead>状态</TableHead>
@@ -114,26 +204,55 @@ function GrantDialog({
               </TableHeader>
               <TableBody>
                 {page.items.map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell>
-                      <div className="font-medium">{item.clientName}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {item.clientId}
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <span className="break-all whitespace-normal">
-                        {item.scopes.join(" ")}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      <RecordTime value={item.authenticatedAt} />
-                    </TableCell>
-                    <TableCell>
-                      <RecordTime value={item.expiresAt} />
-                    </TableCell>
-                    <TableCell>{states[item.state]}</TableCell>
-                  </TableRow>
+                  <Fragment key={item.id}>
+                    <TableRow>
+                      <TableCell>
+                        <div className="font-medium">{item.clientName}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {item.clientId}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <span className="break-all whitespace-normal">
+                          {item.scopes.join(" ")}
+                        </span>
+                      </TableCell>
+                      <TableCell>
+                        <RecordTime value={item.authenticatedAt} />
+                      </TableCell>
+                      <TableCell>
+                        <RecordTime value={item.expiresAt} />
+                      </TableCell>
+                      <TableCell>
+                        <div>{states[item.state]}</div>
+                        <Button
+                          size="sm"
+                          variant="link"
+                          aria-expanded={selected === item.id}
+                          onClick={() =>
+                            setSelected(selected === item.id ? "" : item.id)
+                          }
+                        >
+                          {selected === item.id ? "收起" : "核对 API 权限"}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                    {selected === item.id && (
+                      <TableRow>
+                        <TableCell colSpan={5}>
+                          <GrantScopeDetails
+                            path={
+                              base +
+                              "/" +
+                              encodeURIComponent(item.id) +
+                              "/api-scopes"
+                            }
+                            request={request}
+                          />
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </Fragment>
                 ))}
               </TableBody>
             </Table>

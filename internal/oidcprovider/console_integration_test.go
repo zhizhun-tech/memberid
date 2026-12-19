@@ -32,7 +32,7 @@ func consoleProviderFixture(t *testing.T, f *fixture, dingTalk identity.DingTalk
 		t.Fatal(err)
 	}
 	f.consoleID = app.ClientID
-	h, err := console.New(t.Context(), f.store, f.service.configuration, console.Settings{Origin: origin, ClientID: f.consoleID}, f.secret, dingTalk, feishu)
+	h, err := console.New(t.Context(), f.store, f.service.configuration, console.Settings{Origin: origin, ClientID: f.consoleID}, f.secret, dingTalk, feishu, GrantScopeEvaluator(f.service.configuration))
 	if err != nil {
 		t.Fatal(err)
 	}
