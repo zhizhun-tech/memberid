@@ -237,34 +237,51 @@ export function Memberships({
 }) {
   const [open, setOpen] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [transferring, setTransferring] = useState(false)
   const [removal, setRemoval] = useState<Group>()
   const [pending, setPending] = useState(false)
   const [message, setMessage] = useState("")
   const [error, setError] = useState("")
   const [version, setVersion] = useState(0)
   const base = `/api/organizations/${org}`
+  const memberships = `${base}/members/${member.id}/groups`
 
-  function show(candidates: boolean) {
+  function show(candidates: boolean, transfer = false) {
+    setTransferring(transfer)
     setAdding(candidates)
     setRemoval(undefined)
     setError("")
     setMessage("")
   }
-  async function save(group: Group, removalReview?: string) {
+  function save(group: Group, removalReview?: string) {
+    return submit(
+      `${base}/groups/${group.id}/members/${member.id}`,
+      adding ? "PUT" : "DELETE",
+      { revision: group.revision, removalReview },
+      `已${adding ? "加入" : "移出"}「${group.displayName}」`
+    )
+  }
+  async function submit(
+    path: string,
+    method: string,
+    body: object,
+    success: string
+  ) {
     if (pending) return
     setPending(true)
     setError("")
     setMessage("")
     try {
-      await request(`${base}/groups/${group.id}/members/${member.id}`, {
-        method: adding ? "PUT" : "DELETE",
+      await request(path, {
+        method,
         headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify({ revision: group.revision, removalReview }),
+        body: JSON.stringify(body),
       })
-      setMessage(`已${adding ? "加入" : "移出"}「${group.displayName}」`)
+      setMessage(success)
     } catch (e) {
       setError(e instanceof Error ? e.message : "操作未完成，请重新核对。")
     } finally {
+      setTransferring(false)
       setRemoval(undefined)
       setVersion((v) => v + 1)
       setPending(false)
@@ -290,23 +307,41 @@ export function Memberships({
         <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="break-all">
-              {adding ? "加入成员组" : "所属成员组"} · {member.displayName}
+              {transferring
+                ? "调动成员组"
+                : adding
+                  ? "加入成员组"
+                  : "所属成员组"}{" "}
+              · {member.displayName}
             </DialogTitle>
             <div className="text-sm break-all text-muted-foreground">
               {organizationName}
               <Identifier id={member.id} />
             </div>
           </DialogHeader>
-          <RosterPicker<Group>
-            key={String(adding)}
-            version={version}
-            base={`${base}/members/${member.id}/groups${adding ? "/candidates" : ""}`}
-            groupOrg={org}
-            request={request}
-            pending={pending || !!removal}
-            action={adding ? "加入" : "移出"}
-            select={adding ? save : setRemoval}
-          />
+          {transferring ? (
+            <BatchRoster
+              path={memberships}
+              transfer={{ org, member }}
+              request={request}
+              csrf={csrf}
+              pending={pending}
+              save={(body) =>
+                submit(memberships, "PATCH", body, "已更新所属成员组")
+              }
+            />
+          ) : (
+            <RosterPicker<Group>
+              key={String(adding)}
+              version={version}
+              base={memberships + (adding ? "/candidates" : "")}
+              groupOrg={org}
+              request={request}
+              pending={pending || !!removal}
+              action={adding ? "加入" : "移出"}
+              select={adding ? save : setRemoval}
+            />
+          )}
           <div className="min-h-6 text-sm break-all">
             {removal && (
               <>
@@ -331,7 +366,15 @@ export function Memberships({
             />
           )}
           <DialogFooter>
-            {removal ? (
+            {transferring ? (
+              <Button
+                variant="outline"
+                disabled={pending}
+                onClick={() => show(false)}
+              >
+                取消
+              </Button>
+            ) : removal ? (
               <Button
                 variant="outline"
                 disabled={pending}
@@ -340,9 +383,20 @@ export function Memberships({
                 取消
               </Button>
             ) : (
-              <Button disabled={pending} onClick={() => show(!adding)}>
-                {adding ? "查看已加入的组" : "加入成员组"}
-              </Button>
+              <>
+                {!adding && (
+                  <Button
+                    variant="outline"
+                    disabled={pending}
+                    onClick={() => show(false, true)}
+                  >
+                    调动成员组
+                  </Button>
+                )}
+                <Button disabled={pending} onClick={() => show(!adding)}>
+                  {adding ? "查看已加入的组" : "加入成员组"}
+                </Button>
+              </>
             )}
           </DialogFooter>
         </DialogContent>
@@ -354,25 +408,30 @@ export function Memberships({
 function BatchRoster({
   path,
   revision,
+  transfer,
   csrf,
   request,
   pending,
   save,
 }: {
   path: string
-  revision: number
+  revision?: number
+  transfer?: { org: string; member: Entry }
   csrf: string
   request: Request
   pending: boolean
-  save: (add: string[], remove: string[], review?: string) => void
+  save: (body: object) => void
 }) {
   const [mode, setMode] = useState<"add" | "remove" | "review">("add")
   const [choices, setChoices] = useState(
     new Map<string, Entry & { add: boolean }>()
   )
   const rows = Array.from(choices.values())
-  const add = rows.filter((row) => row.add).map((row) => row.id)
-  const remove = rows.filter((row) => !row.add).map((row) => row.id)
+  function reference(row: Entry) {
+    return isGroup(row) ? { id: row.id, revision: row.revision } : row.id
+  }
+  const add = rows.filter((row) => row.add).map(reference)
+  const remove = rows.filter((row) => !row.add).map(reference)
   function toggle(entry: Entry) {
     const next = new Map(choices)
     if (!next.delete(entry.id))
@@ -404,7 +463,10 @@ function BatchRoster({
       {mode !== "review" ? (
         <RosterPicker
           key={mode}
-          base={path + (mode === "add" ? "/candidates" : "/members")}
+          groupOrg={transfer?.org}
+          base={
+            path + (mode === "add" ? "/candidates" : transfer ? "" : "/members")
+          }
           request={request}
           pending={pending}
           selected={choices}
@@ -414,7 +476,11 @@ function BatchRoster({
       ) : (
         <>
           <div className="h-64 overflow-auto rounded-md border">
-            {!rows.length && <p className="p-3 text-sm">尚未选择成员</p>}
+            {!rows.length && (
+              <p className="p-3 text-sm">
+                {transfer ? "尚未选择成员组" : "尚未选择成员"}
+              </p>
+            )}
             {rows.map((entry) => (
               <div
                 key={entry.id}
@@ -438,23 +504,36 @@ function BatchRoster({
               </div>
             ))}
           </div>
-          {remove.length ? (
+          {remove.length || (transfer && add.length) ? (
             <RemovalReview
               path={path}
               revision={revision}
-              members={rows.filter((row) => !row.add)}
+              transfer={transfer && { add, remove }}
+              members={
+                transfer ? [transfer.member] : rows.filter((row) => !row.add)
+              }
               request={request}
               csrf={csrf}
               pending={pending}
-              confirm={(review) => save(add, remove, review)}
-              label={`确认加入 ${add.length} 人，移出 ${remove.length} 人`}
+              confirm={(review) =>
+                save({
+                  add,
+                  remove,
+                  ...(transfer ? { review } : { removalReview: review }),
+                })
+              }
+              label={
+                transfer
+                  ? `确认加入 ${add.length} 组，移出 ${remove.length} 组`
+                  : `确认加入 ${add.length} 人，移出 ${remove.length} 人`
+              }
             />
           ) : (
             <Button
               disabled={pending || !rows.length}
-              onClick={() => save(add, remove)}
+              onClick={() => save({ add, remove })}
             >
-              确认加入 {add.length} 人
+              {transfer ? "确认调动" : `确认加入 ${add.length} 人`}
             </Button>
           )}
         </>
@@ -748,9 +827,7 @@ export function MemberGroups({
               csrf={csrf}
               request={request}
               pending={pending}
-              save={(add, remove, removalReview) =>
-                save("PATCH", { add, remove, removalReview })
-              }
+              save={(body) => save("PATCH", body)}
             />
           ) : panel === "add" && group ? (
             <RosterPicker

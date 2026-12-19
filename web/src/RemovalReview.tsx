@@ -8,6 +8,8 @@ type Effect = {
   kind: "visibility" | "admission" | "scope"
   resourceId?: string
   resourceName?: string
+  visibleGroupId?: string
+  gained?: boolean
   scope?: string
   direct: boolean
   remaining: Entry[]
@@ -17,6 +19,7 @@ type Preview = { effects: Effect[]; review: string }
 export function RemovalReview({
   path,
   revision,
+  transfer,
   members,
   request,
   csrf,
@@ -25,7 +28,8 @@ export function RemovalReview({
   label = "确认移出",
 }: {
   path: string
-  revision: number
+  revision?: number
+  transfer?: object
   members: Entry[]
   request: <T>(path: string, init: RequestInit) => Promise<T>
   csrf: string
@@ -39,11 +43,14 @@ export function RemovalReview({
     error?: string
   }>()
   const [retry, setRetry] = useState(0)
-  const body = JSON.stringify({ revision, remove: members.map((m) => m.id) })
-  const key = path + body + retry
+  const body = JSON.stringify(
+    transfer ?? { revision, remove: members.map((m) => m.id) }
+  )
+  const endpoint = path + (transfer ? "/preview" : "/members/preview")
+  const key = endpoint + body + retry
   useEffect(() => {
     const controller = new AbortController()
-    request<Preview>(path + "/members/preview", {
+    request<Preview>(endpoint, {
       method: "POST",
       body,
       signal: controller.signal,
@@ -56,12 +63,12 @@ export function RemovalReview({
         if (!controller.signal.aborted) setResult({ key, error: e.message })
       })
     return () => controller.abort()
-  }, [body, csrf, path, request, key])
+  }, [body, csrf, endpoint, request, key])
   const current = result?.key === key ? result : undefined
   const preview = current?.preview
   return (
     <section className="space-y-2 text-sm break-all">
-      <h3 className="font-medium">移出影响</h3>
+      <h3 className="font-medium">{transfer ? "调动影响" : "移出影响"}</h3>
       <div className="h-40 space-y-2 overflow-auto" aria-live="polite">
         {!current ? (
           "正在检查…"
@@ -77,9 +84,14 @@ export function RemovalReview({
             const lost = !e.direct && !e.remaining.length
             return (
               <div
-                key={[e.memberId, app.id, e.kind, e.resourceId, e.scope].join(
-                  "/"
-                )}
+                key={[
+                  e.memberId,
+                  app.id,
+                  e.kind,
+                  e.resourceId,
+                  e.scope,
+                  e.visibleGroupId,
+                ].join("/")}
                 className="border-t pt-2"
               >
                 {members.length > 1 && (
@@ -92,7 +104,12 @@ export function RemovalReview({
                 {app.protocol.toUpperCase()}
                 <div className="text-xs text-muted-foreground">{app.id}</div>
                 {e.kind === "visibility" ? (
-                  <p>UserInfo 将不再披露此组</p>
+                  <p>
+                    {e.gained
+                      ? "UserInfo 可披露此组"
+                      : "UserInfo 将不再披露此组"}
+                    {transfer && <span> · {e.visibleGroupId}</span>}
+                  </p>
                 ) : (
                   <>
                     {e.kind === "scope" && (
@@ -102,12 +119,16 @@ export function RemovalReview({
                     )}
                     <div className={lost ? "text-destructive" : ""}>
                       {e.kind === "admission"
-                        ? lost
-                          ? "失去登录准入"
-                          : "保留登录准入"
-                        : lost
-                          ? "失去该权限的最后一条授权途径"
-                          : "仍符合该权限的成员范围"}
+                        ? e.gained
+                          ? "获得登录准入"
+                          : lost
+                            ? "失去登录准入"
+                            : "保留登录准入"
+                        : e.gained
+                          ? "新符合该权限的成员范围，需重新授权"
+                          : lost
+                            ? "失去该权限的最后一条授权途径"
+                            : "仍符合该权限的成员范围"}
                     </div>
                     {e.direct && <div>直接选中</div>}
                     {e.remaining.map((g) => (

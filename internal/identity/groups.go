@@ -434,7 +434,7 @@ func (s *ManagementService) ChangeGroupMembers(ctx context.Context, p Principal,
 				return ErrConflict
 			}
 		}
-		return applyRoster(ctx, tx, p, organization, group, &result)
+		return applyRoster(ctx, tx, p, organization, group, &result, nil)
 	})
 	if err != nil {
 		return GroupRosterResult{}, err
@@ -442,7 +442,7 @@ func (s *ManagementService) ChangeGroupMembers(ctx context.Context, p Principal,
 	return result, nil
 }
 
-func applyRoster(ctx context.Context, tx pgx.Tx, p Principal, organization OrganizationID, group GroupID, result *GroupRosterResult) error {
+func applyRoster(ctx context.Context, tx pgx.Tx, p Principal, organization OrganizationID, group GroupID, result *GroupRosterResult, transfer *GroupTransfer) error {
 	if len(result.Added)+len(result.Removed) == 0 {
 		return nil
 	}
@@ -477,13 +477,17 @@ func applyRoster(ctx context.Context, tx pgx.Tx, p Principal, organization Organ
 	}
 	result.Group.Revision++
 	result.Group.MemberCount += len(result.Added) - len(result.Removed)
+	event := struct {
+		MemberGroup
+		Transfer *GroupTransfer `json:"transfer,omitempty"`
+	}{result.Group, transfer}
 	for _, member := range result.Added {
-		if err := managementEvent(ctx, tx, p, result.Group.OrganizationID, member, "group.member.add", result.Group, nil); err != nil {
+		if err := managementEvent(ctx, tx, p, result.Group.OrganizationID, member, "group.member.add", event, nil); err != nil {
 			return err
 		}
 	}
 	for _, member := range result.Removed {
-		if err := managementEvent(ctx, tx, p, result.Group.OrganizationID, member, "group.member.remove", result.Group, nil); err != nil {
+		if err := managementEvent(ctx, tx, p, result.Group.OrganizationID, member, "group.member.remove", event, nil); err != nil {
 			return err
 		}
 	}
