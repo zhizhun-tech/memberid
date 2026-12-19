@@ -3,6 +3,7 @@
 package oidcprovider
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -109,6 +110,11 @@ type managementTest struct {
 
 func newManagementTest(t *testing.T) *managementTest {
 	t.Helper()
+	return newManagementTestWithProviders(t, new(testDingTalk), new(testFeishu))
+}
+
+func newManagementTestWithProviders(t *testing.T, dingTalk identity.DingTalkAuthorizationChecker, feishu identity.FeishuProvider) *managementTest {
+	t.Helper()
 	f, managementStore := newServiceFixture(t, false, identity.Initialize, true)
 	ctx, operator := t.Context(), identity.OperatorPrincipal()
 	platform, err := f.store.CreateMember(ctx, operator, f.store.SystemOrganizationID(), "Platform administrator")
@@ -130,7 +136,19 @@ func newManagementTest(t *testing.T) *managementTest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ops := identity.NewManagementService(managementStore, nil, nil, f.service.configuration.AuthenticationEventRetention()).WithGrantScopeEvaluator(GrantScopeEvaluator(f.service.configuration))
+	key, err := base64.StdEncoding.DecodeString(f.service.configuration.Secrets.ProviderKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dingTalkApps, err := identity.NewDingTalkApplications(managementStore, key, dingTalk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	feishuApps, err := identity.NewFeishuApplications(managementStore, key, feishu)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops := identity.NewManagementService(managementStore, dingTalkApps, feishuApps, f.service.configuration.AuthenticationEventRetention()).WithGrantScopeEvaluator(GrantScopeEvaluator(f.service.configuration))
 	api := httptest.NewServer(managementapi.BearerHandler(ops, f.service.configuration, ManagementTokenVerifier(f.service.configuration, managementStore)))
 	t.Cleanup(api.Close)
 
@@ -211,8 +229,8 @@ func (m *managementTest) call(method, path, token, body string, status int, conf
 		}
 		if err := content.Schema.Value.VisitJSON(result); err != nil {
 			// Credential responses must not appear in test output.
-			if strings.Contains(path, "/password") {
-				t.Fatal("invalid password response shape")
+			if strings.Contains(path, "/password") || result["clientSecret"] != nil || strings.Contains(path, "/providers") || strings.Contains(path, "directory/") {
+				t.Fatal("invalid sensitive response shape", pattern, status)
 			}
 			t.Fatalf("%s HTTP %d: %v", pattern, status, err)
 		}

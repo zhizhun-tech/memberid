@@ -171,6 +171,44 @@ global session and factor references. Expired, absent and out-of-scope
 events return 404 on detail. Only platform administrators can use
 `/api/v1/authentication-events` and its detail route.
 
+## Identity providers and employee provisioning under /api/v1
+
+Start at `/api/v1/organizations/{organizationId}`. These operations manage
+the upstream connections used by MemberID and import selected employees.
+They do not grant directory read access to a downstream application.
+
+- `GET …/providers` returns the providers and callback URLs. For example,
+  `POST …/providers/feishu` accepts
+  `{"displayName":"Team","tenantId":"TENANT","clientId":"APP","clientSecret":"SECRET","enabled":true}`.
+  Save the returned `id` and `revision`. Credentials are write-only. For a
+  settings change use `PUT …/providers/{kind}/{providerId}` with the original
+  tenant and client, the reviewed settings and `expectedRevision`. Omit
+  `clientSecret` to preserve the stored credential.
+- For a single DingTalk connection, `GET …/dingtalk-application` and
+  `PUT …/dingtalk-application` retain the narrower credential workflow.
+  Supply `corpId`, `clientId`, `clientSecret` and `expectedRevision` (0 on
+  creation). If multiple connections exist use the provider ID instead.
+- From the provider record, `POST …/check` tests the stored credentials.
+  `POST …/directory-check` with `{"query":"Example"}` separately tests the
+  directory. Inspect each diagnostic field even on HTTP 200.
+- Before `DELETE …/providers/{kind}/{providerId}`, read its
+  `/deletion-impact`. Send `revision` as `expectedRevision`, repeat
+  `affectedMembers` and `losingLastSignIn`, and send `confirmation` in
+  `MemberID-Confirm-Impact`. On 409 reload the preview and review the current
+  effects. Matching counts alone cannot authorize a deletion. A retry of
+  a confirmed deletion of that exact source is safe.
+
+Use the [employee import](#provision-a-member-from-the-dingtalk-directory)
+and [batch review](#review-and-add-up-to-50-employees) examples below with
+`/api/v1` in place of `/api`. Start with `GET …/directory/sources` and keep
+the same `providerId` for the whole selection. Search permission never
+includes provisioning. Direct provisioning grants exclude administrator
+previews and batch operations. A changed batch outcome yields HTTP 409
+with `review_changed`. Refresh the affected row before confirming again.
+Provider failures use the [standard error response](#request-correlation-and-failures).
+When present, `operation` names the failed step and `requestReference`
+identifies the provider diagnostic in local logs.
+
 ## Signed-in Member access
 
 Administrators on workstations can use the [remote CLI](administration.md#remote-management-cli) with a public CLI registration. Backend clients use the confidential client flow below.

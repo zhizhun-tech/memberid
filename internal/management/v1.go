@@ -36,6 +36,7 @@ func RegisterV1(routes RouteMux, service *identity.ManagementService, issuer str
 	h := &Handler{service: service, routes: routes}
 	h.registerApplicationsV1()
 	h.registerPeopleV1()
+	h.dingTalkRoutes("/api/v1")
 	routes.HandleFunc("GET /api/v1/me", h.currentAdministrator)
 	routes.HandleFunc("GET /api/v1/me/identities", h.eligibleIdentities)
 	routes.HandleFunc("POST /api/v1/me/identity-switch-checks", func(w http.ResponseWriter, r *http.Request) {
@@ -131,14 +132,36 @@ func withV1Responses(next http.Handler) http.Handler {
 	})
 }
 
-func (w *v1Writer) writeProblem(status int, code string, impact *identity.AdministratorImpact) {
+type problemExtensions struct {
+	Impact           *identity.AdministratorImpact `json:"impact,omitempty"`
+	Operation        string                        `json:"operation,omitempty"`
+	RequestReference string                        `json:"requestReference,omitempty"`
+}
+
+// WriteDirectoryProblem includes only the provider operation and safe local
+// diagnostic reference. Raw upstream errors can contain employee data.
+func WriteDirectoryProblem(w http.ResponseWriter, status int, code, operation, reference string) {
+	if response, ok := w.(*v1Writer); ok {
+		response.writeProblem(status, code, problemExtensions{Operation: operation, RequestReference: reference})
+		return
+	}
+	body := map[string]string{"error": code, "operation": operation}
+	if reference != "" {
+		body["requestReference"] = reference
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func (w *v1Writer) writeProblem(status int, code string, extensions problemExtensions) {
 	body := struct {
-		Title     string                        `json:"title"`
-		Status    int                           `json:"status"`
-		Code      string                        `json:"code"`
-		RequestID string                        `json:"requestId"`
-		Impact    *identity.AdministratorImpact `json:"impact,omitempty"`
-	}{http.StatusText(status), status, code, w.requestID, impact}
+		Title     string `json:"title"`
+		Status    int    `json:"status"`
+		Code      string `json:"code"`
+		RequestID string `json:"requestId"`
+		problemExtensions
+	}{http.StatusText(status), status, code, w.requestID, extensions}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)

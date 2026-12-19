@@ -1714,6 +1714,7 @@
           "401": { "$ref": "#/components/responses/Unauthorized" },
           "403": { "$ref": "#/components/responses/Forbidden" },
           "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
           "503": { "$ref": "#/components/responses/Unavailable" },
           "default": { "$ref": "#/components/responses/Error" }
         }
@@ -3051,6 +3052,579 @@
           "default": { "$ref": "#/components/responses/Error" }
         }
       }
+    },
+    "/api/v1/organizations/{organizationId}/providers": {
+      "get": {
+        "operationId": "listProviders",
+        "summary": "List identity providers and callback URLs",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "responses": {
+          "200": {
+            "description": "List identity providers and callback URLs",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/ProviderList"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/providers/{kind}": {
+      "post": {
+        "operationId": "createProvider",
+        "summary": "Check credentials and register an identity provider",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/Kind" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateProviderInput"}}} },
+        "responses": {
+          "200": {
+            "description": "Check credentials and register an identity provider",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/IdentityProvider"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/providers/{kind}/{providerId}": {
+      "put": {
+        "operationId": "updateProvider",
+        "summary": "Update provider settings at a reviewed revision",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/Kind" },
+          { "$ref": "#/components/parameters/ProviderId" },
+          { "$ref": "#/components/parameters/ConfirmImpact" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UpdateProviderInput"}}} },
+        "responses": {
+          "200": {
+            "description": "Update provider settings at a reviewed revision",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/IdentityProvider"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteProvider",
+        "summary": "Delete a provider after reviewing the current impact",
+        "description": "Send the preview confirmation in MemberID-Confirm-Impact and repeat the reviewed counts and revision. Recheck on conflict.",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/Kind" },
+          { "$ref": "#/components/parameters/ProviderId" },
+          { "$ref": "#/components/parameters/ConfirmImpact" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProviderDeletion"}}} },
+        "responses": {
+          "200": {
+            "description": "Delete a provider after reviewing the current impact",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/ProviderDeleted"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/providers/{kind}/{providerId}/check": {
+      "post": {
+        "operationId": "checkProviderCredentials",
+        "summary": "Test the stored credential independently of directory permissions",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/Kind" },
+          { "$ref": "#/components/parameters/ProviderId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Test the stored credential independently of directory permissions",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/ProviderCredentialCheck"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/providers/{kind}/{providerId}/directory-check": {
+      "post": {
+        "operationId": "checkProviderDirectory",
+        "summary": "Check directory permissions and search for a sample employee",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/Kind" },
+          { "$ref": "#/components/parameters/ProviderId" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProviderCheckQuery"}}} },
+        "responses": {
+          "200": {
+            "description": "Check directory permissions and search for a sample employee",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/ProviderDirectoryCheck"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/providers/{kind}/{providerId}/deletion-impact": {
+      "get": {
+        "operationId": "previewProviderDeletion",
+        "summary": "Review the effects of deleting a provider",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/Kind" },
+          { "$ref": "#/components/parameters/ProviderId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Review the effects of deleting a provider",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/ProviderDeletionImpact"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/dingtalk-application": {
+      "get": {
+        "operationId": "getDingTalkApplication",
+        "summary": "Read the single unambiguous DingTalk connection",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "responses": {
+          "200": {
+            "description": "Read the single unambiguous DingTalk connection",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/DingTalkApplication"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "put": {
+        "operationId": "configureDingTalkApplication",
+        "summary": "Configure DingTalk credentials without editing activation or creation settings",
+        "description": "Use revision zero to create or the observed revision to rotate. Multiple connections require the provider-specific workflow.",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DingTalkCredentials"}}} },
+        "responses": {
+          "200": {
+            "description": "Configure DingTalk credentials without editing activation or creation settings",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/DingTalkApplication"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/directory/sources": {
+      "get": {
+        "operationId": "listDirectorySources",
+        "summary": "List accessible directory connections",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "responses": {
+          "200": {
+            "description": "List accessible directory connections",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/DirectorySourceList"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/dingtalk-directory/sources": {
+      "get": {
+        "operationId": "listDingTalkDirectorySources",
+        "summary": "List accessible DingTalk directory connections",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "responses": {
+          "200": {
+            "description": "List accessible DingTalk directory connections",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/DirectorySourceList"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/dingtalk-directory/search": {
+      "post": {
+        "operationId": "searchDingTalkEmployees",
+        "summary": "Find employees in a DingTalk connection",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DingTalkSearch"}}} },
+        "responses": {
+          "200": {
+            "description": "Find employees in a DingTalk connection",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/EmployeeSearchResult"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/dingtalk-directory/preview": {
+      "post": {
+        "operationId": "previewDingTalkEmployee",
+        "summary": "Preview the selected DingTalk employee as an administrator",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DingTalkSelection"}}} },
+        "responses": {
+          "200": {
+            "description": "Preview the selected DingTalk employee as an administrator",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/EmployeePreview"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/dingtalk-directory/provision": {
+      "post": {
+        "operationId": "provisionDingTalkEmployee",
+        "summary": "Reverify a DingTalk employee and create or reuse a Member",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DingTalkSelection"}}} },
+        "responses": {
+          "200": {
+            "description": "Reverify a DingTalk employee and create or reuse a Member",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/EmployeeProvisioning"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/dingtalk-directory/batch-evidence": {
+      "post": {
+        "operationId": "verifyDingTalkBatchRow",
+        "summary": "Verify one DingTalk selection for batch review",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BatchSelection"}}} },
+        "responses": {
+          "200": {
+            "description": "Verify one DingTalk selection for batch review",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/BatchEvidence"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/dingtalk-directory/batch-preview": {
+      "post": {
+        "operationId": "reviewDingTalkBatchRows",
+        "summary": "Review up to 50 DingTalk selections without reserving usernames",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BatchReviewInput"}}} },
+        "responses": {
+          "200": {
+            "description": "Review up to 50 DingTalk selections without reserving usernames",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/BatchReview"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/dingtalk-directory/batch-confirm": {
+      "post": {
+        "operationId": "confirmDingTalkBatchRow",
+        "summary": "Reverify and commit one reviewed DingTalk row",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BatchConfirmation"}}} },
+        "responses": {
+          "200": {
+            "description": "Reverify and commit one reviewed DingTalk row",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/EmployeeProvisioning"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/feishu-directory/sources": {
+      "get": {
+        "operationId": "listFeishuDirectorySources",
+        "summary": "List accessible Feishu directory connections",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "responses": {
+          "200": {
+            "description": "List accessible Feishu directory connections",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/DirectorySourceList"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/feishu-directory/search": {
+      "post": {
+        "operationId": "searchFeishuEmployees",
+        "summary": "Find employees in a Feishu connection",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FeishuSearch"}}} },
+        "responses": {
+          "200": {
+            "description": "Find employees in a Feishu connection",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/EmployeeSearchResult"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/feishu-directory/preview": {
+      "post": {
+        "operationId": "previewFeishuEmployee",
+        "summary": "Preview the selected Feishu employee as an administrator",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FeishuSelection"}}} },
+        "responses": {
+          "200": {
+            "description": "Preview the selected Feishu employee as an administrator",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/EmployeePreview"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/feishu-directory/provision": {
+      "post": {
+        "operationId": "provisionFeishuEmployee",
+        "summary": "Reverify a Feishu employee and create or reuse a Member",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FeishuSelection"}}} },
+        "responses": {
+          "200": {
+            "description": "Reverify a Feishu employee and create or reuse a Member",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/EmployeeProvisioning"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/feishu-directory/batch-evidence": {
+      "post": {
+        "operationId": "verifyFeishuBatchRow",
+        "summary": "Verify one Feishu selection for batch review",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BatchSelection"}}} },
+        "responses": {
+          "200": {
+            "description": "Verify one Feishu selection for batch review",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/BatchEvidence"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/feishu-directory/batch-preview": {
+      "post": {
+        "operationId": "reviewFeishuBatchRows",
+        "summary": "Review up to 50 Feishu selections without reserving usernames",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BatchReviewInput"}}} },
+        "responses": {
+          "200": {
+            "description": "Review up to 50 Feishu selections without reserving usernames",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/BatchReview"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/feishu-directory/batch-confirm": {
+      "post": {
+        "operationId": "confirmFeishuBatchRow",
+        "summary": "Reverify and commit one reviewed Feishu row",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BatchConfirmation"}}} },
+        "responses": {
+          "200": {
+            "description": "Reverify and commit one reviewed Feishu row",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/EmployeeProvisioning"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "429": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
     }
   },
   "components": {
@@ -3119,7 +3693,9 @@
       "EventFrom": { "in": "query", "name": "from", "schema": {"type": "string", "format": "date-time"} },
       "EventTo": { "in": "query", "name": "to", "schema": {"type": "string", "format": "date-time"} },
       "EventAfter": { "in": "query", "name": "after", "schema": {"type": "string", "maxLength": 512}, "description": "Opaque cursor from nextAfter." },
-      "EventId": { "in": "path", "name": "eventId", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"} }
+      "EventId": { "in": "path", "name": "eventId", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"} },
+      "Kind": { "in": "path", "name": "kind", "required": true, "schema": {"$ref": "#/components/schemas/ProviderKind"} },
+      "ProviderId": { "in": "path", "name": "providerId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"} }
     },
     "headers": {
       "RequestID": { "required": true, "schema": { "$ref": "#/components/schemas/ResourceID" } }
@@ -3958,7 +4534,9 @@
           "status": { "type": "integer" },
           "code": { "type": "string" },
           "requestId": { "$ref": "#/components/schemas/ResourceID" },
-          "impact": { "$ref": "#/components/schemas/AdministratorImpact" }
+          "impact": { "$ref": "#/components/schemas/AdministratorImpact" },
+          "operation": { "type": "string", "description": "Directory operation that failed." },
+          "requestReference": { "type": "string", "description": "Safe provider diagnostic reference when available." }
         }
       },
       "Administrator": {
@@ -4947,6 +5525,326 @@
           "nextAfter": { "type": "string" },
           "organizationNames": { "type": "object", "additionalProperties": {"type": "string"} }
         }
+      },
+      "ProviderKind": { "type": "string", "enum": ["dingtalk", "feishu"] },
+      "UsernameSource": { "type": "string", "enum": ["none", "jobNumber", "email", "enterpriseEmail"] },
+      "IdentityProvider": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["displayName", "clientId", "enabled", "usernameSource", "rejectMissingUsername", "autoCreateMembers", "autoReactivateMembers", "revision", "authorizationStatus", "createdAt", "id", "type", "tenantId"],
+        "properties": {
+          "displayName": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "clientId": { "type": "string" },
+          "enabled": { "type": "boolean" },
+          "usernameSource": { "$ref": "#/components/schemas/UsernameSource" },
+          "rejectMissingUsername": { "type": "boolean" },
+          "autoCreateMembers": { "type": "boolean" },
+          "autoReactivateMembers": { "type": "boolean" },
+          "revision": { "type": "integer", "format": "int64", "minimum": 1 },
+          "authorizationStatus": { "type": "string" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "id": { "$ref": "#/components/schemas/ResourceID" },
+          "type": { "$ref": "#/components/schemas/ProviderKind" },
+          "tenantId": { "type": "string" }
+        }
+      },
+      "ProviderList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items", "feishuCallback", "dingTalkCallback", "feishuLinkCallback", "dingTalkLinkCallback"],
+        "properties": {
+          "items": { "type": "array", "items": {"$ref": "#/components/schemas/IdentityProvider"} },
+          "feishuCallback": { "type": "string" },
+          "dingTalkCallback": { "type": "string" },
+          "feishuLinkCallback": { "type": "string" },
+          "dingTalkLinkCallback": { "type": "string" }
+        }
+      },
+      "CreateProviderInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["displayName", "clientId", "enabled", "tenantId", "clientSecret"],
+        "properties": {
+          "displayName": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "clientId": { "type": "string" },
+          "enabled": { "type": "boolean" },
+          "usernameSource": { "$ref": "#/components/schemas/UsernameSource" },
+          "rejectMissingUsername": { "type": "boolean" },
+          "autoCreateMembers": { "type": "boolean" },
+          "autoReactivateMembers": { "type": "boolean" },
+          "tenantId": { "type": "string" },
+          "clientSecret": { "type": "string", "writeOnly": true, "format": "password" },
+          "expectedRevision": { "type": "integer", "maximum": 0, "minimum": 0 }
+        }
+      },
+      "UpdateProviderInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["displayName", "clientId", "enabled", "tenantId", "expectedRevision"],
+        "properties": {
+          "displayName": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "clientId": { "type": "string" },
+          "enabled": { "type": "boolean" },
+          "usernameSource": { "$ref": "#/components/schemas/UsernameSource" },
+          "rejectMissingUsername": { "type": "boolean" },
+          "autoCreateMembers": { "type": "boolean" },
+          "autoReactivateMembers": { "type": "boolean" },
+          "tenantId": { "type": "string" },
+          "clientSecret": { "type": "string", "writeOnly": true, "format": "password" },
+          "expectedRevision": { "type": "integer", "format": "int64", "minimum": 1 }
+        },
+        "description": "Preserve the tenant and public client identifier. Omit the secret to keep the current credential."
+      },
+      "ProviderCredentialCheck": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status", "revision", "checkedAt"],
+        "properties": {
+          "status": { "type": "string", "enum": ["accepted", "denied", "unavailable"] },
+          "revision": { "type": "integer", "format": "int64", "minimum": 1 },
+          "checkedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ProviderCheckQuery": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["query"],
+        "properties": { "query": {"type": "string", "minLength": 1, "maxLength": 128} }
+      },
+      "DirectoryObservation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status"],
+        "properties": { "status": {"type": "string"}, "checkedAt": {"type": "string", "format": "date-time"} }
+      },
+      "DingTalkDirectoryCheck": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sourceId", "revision", "applicationToken", "employeeSearch", "employeeDetail"],
+        "properties": {
+          "sourceId": { "$ref": "#/components/schemas/ResourceID" },
+          "revision": { "type": "integer", "format": "int64", "minimum": 1 },
+          "requestReference": { "type": "string" },
+          "applicationToken": { "$ref": "#/components/schemas/DirectoryObservation" },
+          "employeeSearch": { "$ref": "#/components/schemas/DirectoryObservation" },
+          "employeeDetail": { "$ref": "#/components/schemas/DirectoryObservation" },
+          "match": { "type": "string" }
+        }
+      },
+      "FeishuDirectoryCheck": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["checkedAt", "credentials", "search", "detail", "identityStatus"],
+        "properties": {
+          "checkedAt": { "type": "string", "format": "date-time" },
+          "credentials": { "type": "string" },
+          "search": { "type": "string" },
+          "detail": { "type": "string" },
+          "identityStatus": { "type": "string" },
+          "sample": { "type": "string" }
+        }
+      },
+      "ProviderDirectoryCheck": {
+        "oneOf": [{"$ref": "#/components/schemas/DingTalkDirectoryCheck"},{"$ref": "#/components/schemas/FeishuDirectoryCheck"}],
+        "description": "The path kind determines the diagnostic fields."
+      },
+      "ProviderDeletionImpact": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["organizationId", "organizationName", "providerId", "displayName", "revision", "affectedMembers", "losesOwnAccess", "losesLastAdministrator", "remainingAdministrators", "recovery", "confirmation", "losingLastSignIn"],
+        "properties": {
+          "organizationId": { "$ref": "#/components/schemas/ResourceID" },
+          "organizationName": { "type": "string" },
+          "providerId": { "$ref": "#/components/schemas/ResourceID" },
+          "displayName": { "type": "string" },
+          "revision": { "type": "integer", "format": "int64", "minimum": 1 },
+          "affectedMembers": { "type": "integer" },
+          "managedMembers": { "type": "integer" },
+          "losesOwnAccess": { "type": "boolean" },
+          "losesLastAdministrator": { "type": "boolean" },
+          "remainingAdministrators": { "type": "integer" },
+          "recovery": { "type": "string" },
+          "confirmation": { "type": "string" },
+          "losingLastSignIn": { "type": "integer" }
+        }
+      },
+      "ProviderDeletion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision", "affectedMembers", "losingLastSignIn"],
+        "properties": {
+          "expectedRevision": { "type": "integer", "format": "int64", "minimum": 1 },
+          "affectedMembers": { "type": "integer" },
+          "losingLastSignIn": { "type": "integer" }
+        }
+      },
+      "ProviderDeleted": { "type": "object", "additionalProperties": false, "required": ["deleted"], "properties": {"deleted": {"type": "boolean"}} },
+      "DingTalkApplication": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["displayName", "clientId", "enabled", "usernameSource", "rejectMissingUsername", "autoCreateMembers", "autoReactivateMembers", "revision", "authorizationStatus", "createdAt", "organizationId", "providerId", "corpId", "authorizationRevision", "authorizationVerifiedAt", "updatedAt"],
+        "properties": {
+          "displayName": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "clientId": { "type": "string" },
+          "enabled": { "type": "boolean" },
+          "usernameSource": { "$ref": "#/components/schemas/UsernameSource" },
+          "rejectMissingUsername": { "type": "boolean" },
+          "autoCreateMembers": { "type": "boolean" },
+          "autoReactivateMembers": { "type": "boolean" },
+          "revision": { "type": "integer", "format": "int64", "minimum": 1 },
+          "authorizationStatus": { "type": "string" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "organizationId": { "$ref": "#/components/schemas/ResourceID" },
+          "providerId": { "$ref": "#/components/schemas/ResourceID" },
+          "corpId": { "type": "string" },
+          "authorizationRevision": { "type": "integer", "format": "int64", "minimum": 0 },
+          "authorizationVerifiedAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "DingTalkCredentials": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["corpId", "clientId", "clientSecret", "expectedRevision"],
+        "properties": {
+          "corpId": { "type": "string" },
+          "clientId": { "type": "string" },
+          "clientSecret": { "type": "string", "writeOnly": true, "format": "password" },
+          "expectedRevision": { "type": "integer", "format": "int64", "minimum": 0 }
+        }
+      },
+      "DirectorySource": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "type", "displayName", "clientId", "canProvision"],
+        "properties": {
+          "id": { "$ref": "#/components/schemas/ResourceID" },
+          "type": { "$ref": "#/components/schemas/ProviderKind" },
+          "displayName": { "type": "string" },
+          "clientId": { "type": "string" },
+          "canProvision": { "type": "boolean" }
+        }
+      },
+      "DirectorySourceList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": { "items": {"type": "array", "items": {"$ref": "#/components/schemas/DirectorySource"}} }
+      },
+      "DirectoryCandidate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["selection", "displayName", "employeeId"],
+        "properties": {
+          "selection": { "type": "string" },
+          "displayName": { "type": "string" },
+          "employeeId": { "type": "string" },
+          "department": { "type": "string" },
+          "title": { "type": "string" },
+          "jobNumber": { "type": "string" }
+        }
+      },
+      "EmployeeSearchResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": { "items": {"type": "array", "items": {"$ref": "#/components/schemas/DirectoryCandidate"}}, "nextOffset": {"type": "integer"} }
+      },
+      "EmployeePreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "waiting": { "type": "string" },
+          "username": { "type": "string" },
+          "usernameIssue": { "type": "string" },
+          "rejectCreation": { "type": "boolean" },
+          "reuse": { "type": "boolean" }
+        }
+      },
+      "EmployeeProvisioning": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["memberId", "created"],
+        "properties": {
+          "memberId": { "$ref": "#/components/schemas/ResourceID" },
+          "created": { "type": "boolean" },
+          "waiting": { "type": "string" },
+          "usernameIssue": { "type": "string" }
+        }
+      },
+      "BatchEvidence": { "type": "object", "additionalProperties": false, "required": ["evidence"], "properties": {"evidence": {"type": "string"}} },
+      "BatchReviewInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["providerId", "evidence"],
+        "properties": {
+          "providerId": { "$ref": "#/components/schemas/ResourceID" },
+          "evidence": { "type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 50 }
+        }
+      },
+      "BatchPreviewRow": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["index"],
+        "properties": {
+          "waiting": { "type": "string" },
+          "username": { "type": "string" },
+          "usernameIssue": { "type": "string" },
+          "rejectCreation": { "type": "boolean" },
+          "reuse": { "type": "boolean" },
+          "index": { "type": "integer" },
+          "confirmation": { "type": "string" }
+        }
+      },
+      "BatchReview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": { "items": {"type": "array", "items": {"$ref": "#/components/schemas/BatchPreviewRow"}} }
+      },
+      "BatchSelection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["providerId", "selection"],
+        "properties": { "providerId": {"$ref": "#/components/schemas/ResourceID"}, "selection": {"type": "string"} }
+      },
+      "BatchConfirmation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["providerId", "selection", "confirmation"],
+        "properties": { "providerId": {"$ref": "#/components/schemas/ResourceID"}, "selection": {"type": "string"}, "confirmation": {"type": "string"} }
+      },
+      "DingTalkSearch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["query"],
+        "properties": {
+          "providerId": { "$ref": "#/components/schemas/ResourceID" },
+          "query": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "offset": { "type": "integer", "minimum": 0, "maximum": 10000, "default": 0 }
+        }
+      },
+      "DingTalkSelection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["selection"],
+        "properties": { "providerId": {"$ref": "#/components/schemas/ResourceID"}, "selection": {"type": "string"} }
+      },
+      "FeishuSearch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["providerId", "query"],
+        "properties": {
+          "providerId": { "$ref": "#/components/schemas/ResourceID" },
+          "query": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "offset": { "type": "integer", "minimum": 0, "maximum": 10000, "default": 0 }
+        }
+      },
+      "FeishuSelection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["providerId", "selection"],
+        "properties": { "providerId": {"$ref": "#/components/schemas/ResourceID"}, "selection": {"type": "string"} }
       }
     }
   }

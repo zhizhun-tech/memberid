@@ -76,6 +76,14 @@ func TestPeopleContract(t *testing.T) {
 	if err != nil || history.ApplicationProblemJSON403 == nil {
 		t.Fatal(history, err)
 	}
+	providers, err := c.ListProvidersWithResponse(t.Context(), org, nil, bearer)
+	if err != nil || providers.ApplicationProblemJSON403 == nil {
+		t.Fatal(providers, err)
+	}
+	sources, err := c.ListDirectorySourcesWithResponse(t.Context(), org, nil)
+	if err != nil || sources.ApplicationProblemJSON401 == nil {
+		t.Fatal(sources, err)
+	}
 	challenge, err := c.ListGrantAPIScopesWithResponse(t.Context(), org, member, grant, nil)
 	if err != nil || challenge.ApplicationProblemJSON401 == nil || challenge.HTTPResponse.Header.Get("WWW-Authenticate") == "" {
 		t.Fatal(challenge, err)

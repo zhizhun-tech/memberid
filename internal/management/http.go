@@ -57,7 +57,7 @@ func NewWithMux(service *identity.ManagementService, routes RouteMux) *Handler {
 	h.routes.HandleFunc("GET /v1/enrolled-organizations/{organizationId}", h.enrolledOrganization)
 	h.samlRoutes("/v1")
 	h.oidcRoutes("/v1")
-	h.dingTalkRoutes()
+	h.dingTalkRoutes("/v1")
 	return h
 }
 
@@ -103,7 +103,7 @@ func WriteImpact(w http.ResponseWriter, err error) bool {
 		return false
 	}
 	if response, ok := w.(*v1Writer); ok {
-		response.writeProblem(http.StatusConflict, "administrator_impact_required", impact)
+		response.writeProblem(http.StatusConflict, "administrator_impact_required", problemExtensions{Impact: impact})
 		return true
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -154,7 +154,7 @@ func respond(w http.ResponseWriter, status int, value any, err error) {
 
 func problem(w http.ResponseWriter, status int, code string) {
 	if response, ok := w.(*v1Writer); ok {
-		response.writeProblem(status, code, nil)
+		response.writeProblem(status, code, problemExtensions{})
 		return
 	}
 	w.WriteHeader(status)

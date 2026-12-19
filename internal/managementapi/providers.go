@@ -8,9 +8,13 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/management"
 )
 
-func (s *operations) registerProviderRoutes(installation *config.Loaded) {
-	const path = "/api/organizations/{organizationId}/providers"
-	s.routes.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
+func (s *operations) providerRoute(pattern string, next http.HandlerFunc) {
+	s.routes.HandleFunc(pattern, management.WithQuery(next))
+}
+
+func (s *operations) registerProviderRoutes(prefix string, installation *config.Loaded) {
+	path := prefix + "/organizations/{organizationId}/providers"
+	s.providerRoute("GET "+path, func(w http.ResponseWriter, r *http.Request) {
 		items, err := s.management.Providers(r.Context(), s.principal(r), r.PathValue("organizationId"))
 		Respond(w, map[string]any{
 			"items":                items,
@@ -29,14 +33,14 @@ func (s *operations) registerProviderRoutes(installation *config.Loaded) {
 		item, err := s.management.ConfigureProvider(r.Context(), principal, r.PathValue("organizationId"), r.PathValue("kind"), r.PathValue("providerId"), input)
 		Respond(w, item, err)
 	}
-	s.routes.HandleFunc("POST "+path+"/{kind}", configure)
-	s.routes.HandleFunc("PUT "+path+"/{kind}/{providerId}", configure)
-	s.routes.HandleFunc("GET "+path+"/{kind}/{providerId}/deletion-impact", func(w http.ResponseWriter, r *http.Request) {
+	s.providerRoute("POST "+path+"/{kind}", configure)
+	s.providerRoute("PUT "+path+"/{kind}/{providerId}", configure)
+	s.providerRoute("GET "+path+"/{kind}/{providerId}/deletion-impact", func(w http.ResponseWriter, r *http.Request) {
 		principal := s.principal(r)
 		impact, err := s.management.PreviewProviderDeletion(r.Context(), principal, r.PathValue("organizationId"), r.PathValue("kind"), r.PathValue("providerId"))
 		Respond(w, impact, err)
 	})
-	s.routes.HandleFunc("DELETE "+path+"/{kind}/{providerId}", func(w http.ResponseWriter, r *http.Request) {
+	s.providerRoute("DELETE "+path+"/{kind}/{providerId}", func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			ExpectedRevision int64 `json:"expectedRevision"`
 			AffectedMembers  *int  `json:"affectedMembers"`
@@ -53,7 +57,7 @@ func (s *operations) registerProviderRoutes(installation *config.Loaded) {
 		err := s.management.DeleteProvider(r.Context(), principal, r.PathValue("organizationId"), r.PathValue("kind"), r.PathValue("providerId"), input.ExpectedRevision, *input.AffectedMembers, *input.LosingLastSignIn)
 		Respond(w, map[string]bool{"deleted": true}, err)
 	})
-	s.routes.HandleFunc("POST "+path+"/{kind}/{providerId}/directory-check", func(w http.ResponseWriter, r *http.Request) {
+	s.providerRoute("POST "+path+"/{kind}/{providerId}/directory-check", func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			Query string `json:"query"`
 		}
@@ -66,13 +70,13 @@ func (s *operations) registerProviderRoutes(installation *config.Loaded) {
 			return
 		}
 		if r.PathValue("kind") != "dingtalk" {
-			http.NotFound(w, r)
+			Problem(w, http.StatusNotFound, "not_found")
 			return
 		}
 		result, err := s.management.CheckDingTalkDirectory(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("providerId"), input.Query)
 		Respond(w, result, err)
 	})
-	s.routes.HandleFunc("POST "+path+"/{kind}/{providerId}/check", func(w http.ResponseWriter, r *http.Request) {
+	s.providerRoute("POST "+path+"/{kind}/{providerId}/check", func(w http.ResponseWriter, r *http.Request) {
 		principal := s.principal(r)
 		result, err := s.management.CheckProviderCredentials(r.Context(), principal, r.PathValue("organizationId"), r.PathValue("kind"), r.PathValue("providerId"))
 		Respond(w, result, err)
