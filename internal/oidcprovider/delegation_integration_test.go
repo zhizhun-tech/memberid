@@ -226,6 +226,16 @@ func TestConstrainedDelegation(t *testing.T) {
 	a.status(revoke, 200)
 	exchange(key, raw, nil, 400, "invalid_request")
 	inspect(delegated, false)
+	// Withdrawing the source alone leaves write available to the original
+	// client but invalidates the delegated token, even after re-selection.
+	parent := acquire(a.otherMember, id)
+	raw = parent["access_token"].(string)
+	delegated = exchange(key, raw, nil, 200, "")["access_token"].(string)
+	a.selectScope(org, source, "read", nil, nil)
+	a.selectScope(org, source, "read", []string{a.otherMember.ID}, nil)
+	inspect(delegated, false)
+	exchange(key, raw, nil, 400, "invalid_request")
+	a.selectToken(apiRefreshForm(parent["refresh_token"].(string)), source.ResourceURI, "", source.ScopeToken("write"))
 	fresh := acquire(a.otherMember, id)
 	raw = fresh["access_token"].(string)
 	renew := func(targetURI, scope string) reply {

@@ -120,7 +120,7 @@ summary { margin-top: 1.25rem; color: var(--primary); cursor: pointer; font-weig
 </div>
 </header>
 {{if and (not .OrganizationRequired) .ProviderOrganizationName}}<small class="organization-name">{{.ProviderOrganizationName}}</small>{{end}}
-{{if and (or .ConsentRequired .Request.APIAccess) (not .NoEligibleMember)}}<small>{{if .Request.APIAccess}}Requested API access and shared data:{{else}}Requested identity information:{{end}} {{.Scopes}}</small>{{end}}
+{{if and (or .ConsentRequired .Request.APIAccess) (not .NoEligibleMember) (or (not .Request.APIAccess) .Verified)}}<small>{{if .Request.APIAccess}}Requested API access and shared data:{{else}}Requested identity information:{{end}} {{.Scopes}}</small>{{end}}
 {{if .Verified}}<div class="verified-account">{{.VerificationLabel}}{{if .AccountLabel}} · <strong><bdi>{{.AccountLabel}}</bdi></strong>{{end}}</div>{{end}}
 {{if .SignIns}}
 <form method="post" action="{{.Action}}">

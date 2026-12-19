@@ -183,6 +183,7 @@ type grant struct {
 
 	// Preserve the client revision captured at the start of authorization.
 	AdmissionRevision int64 `json:"admissionRevision,omitempty"`
+	ScopeLossRevision int64 `json:"scopeLossRevision,omitempty"`
 
 	// Older grants derive their audiences from scopes and narrow permanently on refresh.
 	ExplicitResources bool                    `json:"explicitResources,omitempty"`

@@ -293,6 +293,11 @@ func (s *ManagementService) SetGroupMember(ctx context.Context, p Principal, org
 		if present == include {
 			return nil
 		}
+		if !include {
+			if err := removeAPIScopeGroup(ctx, tx, organization, group, &member); err != nil {
+				return err
+			}
+		}
 		sql := `DELETE FROM member_group_memberships WHERE organization_id=$1 AND group_id=$2 AND member_id=$3`
 		if include {
 			sql = `INSERT INTO member_group_memberships(organization_id,group_id,member_id) VALUES($1,$2,$3)`
@@ -340,6 +345,9 @@ func (s *ManagementService) DeleteGroup(ctx context.Context, p Principal, org, i
 		}
 		if impact != applicationImpact {
 			return ErrConflict
+		}
+		if err := removeAPIScopeGroup(ctx, tx, organization, group, nil); err != nil {
+			return err
 		}
 		// Drop only this path, leaving the roster available to identify which
 		// Members need checking until the group itself is deleted.

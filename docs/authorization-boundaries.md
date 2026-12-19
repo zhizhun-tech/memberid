@@ -55,9 +55,10 @@ introspection do not decide whether an application business action is allowed.
 
 **Accepted design for 0.12.0 ([#541](https://github.com/zhizhun-tech/memberid/issues/541)).**
 Version 0.11.0 enforces application admission and [three-party API
-approval](management-api.md#api-access-decisions). The per-Member restrictions
-below still require [management controls](https://github.com/zhizhun-tech/memberid/issues/542)
-and [issuer enforcement](https://github.com/zhizhun-tech/memberid/issues/543).
+approval](management-api.md#api-access-decisions). The issuer now enforces the
+per-Member restrictions below. Existing approvals have no additional
+restrictions. Editing selections awaits [management controls and joint
+acceptance](https://github.com/zhizhun-tech/memberid/issues/542).
 
 The using organization can narrow each approved `{resourceId}/{localName}`
 for one client through [Member selection](management-api.md#member-selection-for-api-scopes).

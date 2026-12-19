@@ -1049,6 +1049,14 @@ func TestSchema51RequestReplay(t *testing.T) {
 }
 
 func TestSchema56ClientRevisions(t *testing.T) {
+	testClientRevisions(t, 56)
+}
+
+func TestSchema57ScopeEligibility(t *testing.T) {
+	testClientRevisions(t, 57)
+}
+
+func testClientRevisions(t *testing.T, source int) {
 	ctx, dsn := t.Context(), schema53Database(t)
 	db := recoveryConnection(t, dsn)
 	if _, err := db.Exec(ctx, upgrade54+"\n"+upgrade55+"\n"+upgrade56); err != nil {
@@ -1086,6 +1094,34 @@ func TestSchema56ClientRevisions(t *testing.T) {
 	clientKey := reviewKey("client", resourceKey, offer)
 	seed("client", clientKey, &selection)
 	seed("consumer", reviewKey("consumer", clientKey, selection, org, life, activation), &acceptance)
+	if source == 57 {
+		if _, err := db.Exec(ctx, upgrade57); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var member, grant, snapshot string
+	if err := db.QueryRow(ctx, `WITH person AS (
+ INSERT INTO members(id,organization_id,display_name) VALUES(gen_random_uuid(),$1,'Reader') RETURNING id
+ ), session AS (
+ INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at)
+ VALUES(gen_random_uuid(),gen_random_uuid()::text,'{}',now()+interval '1 hour',now()+interval '2 hours') RETURNING id
+ ), issued AS (
+ INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at)
+ SELECT gen_random_uuid(),$2::uuid,s.id,jsonb_build_object('organizationId',$1::uuid,'memberId',m.id,
+  'clientId',$2::uuid,'scopes',jsonb_build_array('openid','offline_access',$3::uuid::text||'/read'),
+  'audience',jsonb_build_array('https://example.test/api'),
+  'apiAccess',jsonb_build_object($3::uuid::text,jsonb_build_object('client',$4::text,'consumer',$5::text,
+     'organizationId',$1::uuid,'uri','https://example.test/api'))),
+  now()+interval '1 hour',now()+interval '2 hours' FROM person m,session s RETURNING *
+ ), linked AS (
+ INSERT INTO oidc_grant_api_resources(grant_id,resource_id) SELECT id,$3::uuid FROM issued
+ ), renewal AS (
+ INSERT INTO oidc_refresh_tokens(id,secret_hash,grant_id,data,created_at)
+ SELECT gen_random_uuid(),gen_random_uuid()::text,id,data,now() FROM issued
+ )
+ SELECT member_id,id,data::text FROM issued`, org, id, api, selection, acceptance).Scan(&member, &grant, &snapshot); err != nil {
+		t.Fatal(err)
+	}
 	backup := recoveryTool(t, db, nil, "pg_dump", "--format=custom", "--no-owner", "--no-acl")
 	closeUpgradeFixture(t, db)
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
@@ -1098,7 +1134,7 @@ func TestSchema56ClientRevisions(t *testing.T) {
 	defer store.Close()
 	approval, err := ReadApprovedAPI(ctx, store.pool, org, id, api)
 	if err != nil || approval.ClientRevision != selection || approval.ConsumerRevision != acceptance || approval.ClientVersion != 0 || approval.ConsumerVersion != 0 || len(approval.Resource.Scopes) != 1 {
-		t.Fatal("schema 56 decision bindings changed", err)
+		t.Fatal("decision bindings changed", err)
 	}
 	var valid bool
 	if err := store.pool.QueryRow(ctx, `SELECT count(*)=2 AND bool_and((`+currentVerifier+`)=(p.resource_revision=6)) FROM oauth_api_verifier_policies p JOIN oauth_api_resources r ON r.id=p.resource_id JOIN organizations o ON o.id=r.owner_organization_id WHERE r.resource_uri='https://example.test/api'`).Scan(&valid); err != nil || !valid {
@@ -1109,13 +1145,23 @@ func TestSchema56ClientRevisions(t *testing.T) {
 		t.Fatal("registration or pending login changed", err)
 	}
 	var revision int64
-	if err := store.pool.QueryRow(ctx, "SELECT recipient_revision FROM oidc_clients WHERE client_id=$1", id).Scan(&revision); err != nil || revision != 8 {
+	if err := store.pool.QueryRow(ctx, "SELECT recipient_revision FROM oidc_clients WHERE client_id=$1 AND scope_loss_revision=0", id).Scan(&revision); err != nil || revision != 8 {
 		t.Fatal("approval boundary changed", err)
+	}
+	if err := store.pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM oidc_grants g
+ JOIN oidc_refresh_tokens t ON t.grant_id=g.id JOIN oidc_grant_api_resources a ON a.grant_id=g.id
+ WHERE g.id=$1 AND a.resource_id=$2 AND g.revoked_at IS NULL AND t.consumed_at IS NULL
+ AND g.expires_at>now() AND g.data=$3::jsonb AND t.data=g.data)`, grant, api, snapshot).Scan(&valid); err != nil || !valid {
+		t.Fatal("existing API grant or renewal changed", err)
+	}
+	names, err := EligibleAPIScopes(ctx, store.pool, org, id, api, member, []string{"read"}, 0)
+	if err != nil || len(names) != 1 || names[0] != "read" {
+		t.Fatal("existing consumer restricted by upgrade", err)
 	}
 	assertFreshSchema(t, store)
 	restored := recoveryConnection(t, testdb.Create(t))
 	recoveryTool(t, restored, backup, "pg_restore", "--exit-on-error", "--no-owner", "--no-acl")
-	if err := restored.QueryRow(ctx, "SELECT revision FROM oidc_clients WHERE client_id=$1 AND (SELECT version FROM memberid_schema)=56", id).Scan(&revision); err != nil || revision != 8 {
+	if err := restored.QueryRow(ctx, "SELECT revision FROM oidc_clients WHERE client_id=$1 AND (SELECT version FROM memberid_schema)=$2", id, source).Scan(&revision); err != nil || revision != 8 {
 		t.Fatal("source backup", err)
 	}
 }

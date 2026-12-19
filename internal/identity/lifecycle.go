@@ -104,7 +104,15 @@ func departMember(ctx context.Context, tx pgx.Tx, member, org, binding string) e
 	if err = retireMemberAccess(ctx, tx, member, ""); err != nil {
 		return err
 	}
+	// All grants and pending codes for this Member are already retired.
+	// Drop direct API selections as well as group paths, keeping an empty
+	// selection restricted. An ordinary rehire must not restore either.
 	for _, q := range []string{
+		`WITH removed AS (DELETE FROM oauth_api_scope_members WHERE member_id=$1
+ RETURNING organization_id,client_id,resource_id,scope)
+ UPDATE oauth_api_scope_policies p SET revision=gen_random_uuid()
+ FROM removed r WHERE p.organization_id=r.organization_id AND p.client_id=r.client_id
+ AND p.resource_id=r.resource_id AND p.scope=r.scope`,
 		`WITH removed AS (DELETE FROM member_group_memberships WHERE member_id=$1 RETURNING *)
  INSERT INTO departed_group_memberships(member_id,organization_id,group_id) SELECT member_id,organization_id,group_id FROM removed`,
 		`UPDATE member_groups SET revision=revision+1 WHERE id IN (SELECT group_id FROM departed_group_memberships WHERE member_id=$1)`,
