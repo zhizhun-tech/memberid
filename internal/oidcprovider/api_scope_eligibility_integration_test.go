@@ -127,6 +127,30 @@ func TestAPIScopeContinuity(t *testing.T) {
 	f.selectToken(next, a, "", read)
 }
 
+func TestBatchRosterScopeLoss(t *testing.T) {
+	f := newAccessFixture(t)
+	org := f.member.OrganizationID
+	other, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), org, "Alternate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := f.register(org, "https://batch.example.test")
+	f.decide(org, r.ID, bothAPIScopes, 200)
+	path := "/api/organizations/" + org + "/groups"
+	id := f.manage("POST", path, `{"displayName":"Editors"}`, 200)["id"].(string)
+	ids := `["` + f.member.ID + `","` + other.ID + `"]`
+	f.manage("PATCH", path+"/"+id+"/members", `{"revision":1,"add":`+ids+`}`, 200)
+	f.selectScope(org, r, "write", []string{other.ID}, []string{id})
+	read, write := r.ScopeToken("read"), r.ScopeToken("write")
+	_, refresh := f.selectToken(apiCodeForm(f.apiCode(f.member, read+" "+write, r.ResourceURI)), r.ResourceURI, "", read+" "+write)
+	f.manage("PATCH", path+"/"+id+"/members", `{"revision":2,"remove":`+ids+`}`, 200)
+	f.selectToken(refresh, r.ResourceURI, "", read)
+	scopes, err := identity.EligibleAPIScopes(t.Context(), f.store.Database(), org, exampleClientID, r.ID, other.ID, []string{"write"}, 0)
+	if err != nil || !slices.Equal(scopes, []string{"write"}) {
+		t.Fatal(scopes, err)
+	}
+}
+
 func TestAPIScopeConcurrentRotation(t *testing.T) {
 	f := newAccessFixture(t)
 	org := f.member.OrganizationID

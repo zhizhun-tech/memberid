@@ -49,9 +49,9 @@ const recordScopeLosses = `, advanced AS (
      AND l.client_id=g.client_id AND l.member_id=g.member_id AND token=l.resource_id::text||'/'||l.scope
      AND l.revision>coalesce((g.data->>'scopeLossRevision')::bigint,0)))`
 
-// Check the old paths before removing one membership or deleting the
-// group. Direct selections have a NULL group_id and must survive.
-func removeAPIScopeGroup(ctx context.Context, tx pgx.Tx, org OrganizationID, group GroupID, member *MemberID) error {
+// A nil selection deletes the group. Otherwise check only departing Members.
+// Direct selections have a NULL group_id and must survive.
+func removeAPIScopeGroup(ctx context.Context, tx pgx.Tx, org OrganizationID, group GroupID, members []MemberID) error {
 	// Acquire before the next statement's snapshot so grants issued first
 	// are visible even when we had to wait for their transaction.
 	if _, err := tx.Exec(ctx, `SELECT client_id FROM oidc_clients WHERE client_id IN
@@ -61,12 +61,12 @@ func removeAPIScopeGroup(ctx context.Context, tx pgx.Tx, org OrganizationID, gro
 	}
 	_, err := tx.Exec(ctx, `WITH lost AS (
  SELECT p.client_id,p.resource_id,p.scope,p.member_id FROM oauth_api_scope_paths p
- WHERE p.organization_id=$1 AND p.group_id=$2 AND ($3::uuid IS NULL OR p.member_id=$3)
+ WHERE p.organization_id=$1 AND p.group_id=$2 AND ($3::uuid[] IS NULL OR p.member_id=ANY($3))
  AND NOT EXISTS (SELECT FROM oauth_api_scope_paths a WHERE a.organization_id=p.organization_id
    AND a.client_id=p.client_id AND a.resource_id=p.resource_id AND a.scope=p.scope
    AND a.member_id=p.member_id AND a.group_id IS DISTINCT FROM $2)
- )`+recordScopeLosses, org, group, member)
-	if err != nil || member != nil {
+ )`+recordScopeLosses, org, group, members)
+	if err != nil || members != nil {
 		return err
 	}
 	_, err = tx.Exec(ctx, `WITH removed AS (
