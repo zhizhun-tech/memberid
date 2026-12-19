@@ -164,8 +164,8 @@ Confidential registrations with explicit `clientCredentials` opt-in can request 
 
 The issuer reserves its exact `/scim/v2` resource for the
 [read-only SCIM directory](scim.md). Token issuance, introspection, revocation,
-SCIM discovery, User reads and Group reads support this audience. The enrollment
-scope is available for token requests ahead of its resource endpoint.
+SCIM discovery, Users, Groups and [EnrolledOrganizations](scim.md#enrolled-organization-reads)
+support this audience.
 The token grants no management or UserInfo access.
 
 Use an ordinary confidential Member application with Client Credentials

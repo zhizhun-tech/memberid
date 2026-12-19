@@ -110,8 +110,10 @@ func TestSCIMLimits(t *testing.T) {
 			}
 		}
 		a.OrganizationID = "two"
-		if l.take(now, a, "searchUsers") != 60 || l.take(now, a, "searchDirectoryGroups") != 60 || l.take(now, a, "listDirectoryGroups") != 60 {
-			t.Fatal("changed organization or POST bypassed client limit")
+		for _, op := range []string{"searchUsers", "searchDirectoryGroups", "listDirectoryGroups", "listEnrolledOrganizations", "searchEnrolledOrganizations"} {
+			if l.take(now, a, op) != 60 {
+				t.Fatal("changed organization or POST bypassed client limit", op)
+			}
 		}
 		a.OrganizationID = "one"
 	}
@@ -127,7 +129,7 @@ func TestSCIMLimits(t *testing.T) {
 			t.Fatal("group lookup counted against another budget")
 		}
 	}
-	if l.take(now.Add(time.Minute), a, "getUser") != 60 {
+	if l.take(now.Add(time.Minute), a, "getUser") != 60 || l.take(now.Add(time.Minute), a, "getEnrolledOrganization") != 60 {
 		t.Fatal("lookup cap bypassed by switching resource types")
 	}
 }

@@ -3,6 +3,7 @@
 package oidcprovider
 
 import (
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -20,9 +21,10 @@ import (
 // never uses the portal cookie, the BFF or a credential copied from either.
 func customerAdministration(t *testing.T, f *fixture) (string, func(method, path, body string, want int) map[string]any) {
 	t.Helper()
+	secret := rand.Text()
 	cfg := f.service.configuration
 	app, err := f.store.CreateOIDCClient(t.Context(), identity.OperatorPrincipal(), identity.OIDCClientRegistration{
-		Client:              config.Client{SecretSHA256: config.SecretHash(f.secret), RedirectURIs: []string{callback}, SubjectKind: "member", ManagementAccess: true, Preauthorized: true, SessionRefresh: true},
+		Client:              config.Client{SecretSHA256: config.SecretHash(secret), RedirectURIs: []string{callback}, SubjectKind: "member", ManagementAccess: true, Preauthorized: true, SessionRefresh: true},
 		OwnerOrganizationID: f.store.SystemOrganizationID(), System: true,
 	}, cfg.OIDCURLPolicy())
 	if err != nil {
@@ -42,7 +44,7 @@ func customerAdministration(t *testing.T, f *fixture) (string, func(method, path
 	}
 	grant := f.call(f.server.Client(), "POST", "/oauth/token", url.Values{
 		"grant_type": {"authorization_code"}, "code": {loc.Query().Get("code")}, "redirect_uri": {callback}, "code_verifier": {verifier},
-	}, map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte(app.ClientID+":"+f.secret))})
+	}, map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte(app.ClientID+":"+secret))})
 	f.status(grant, 200)
 	token := jsonObject(t, grant)["access_token"].(string)
 	return app.ClientID, func(method, path, body string, want int) map[string]any {

@@ -5,7 +5,6 @@
 .app-toolbar > * { min-width: 0; }
 .app-id { display: grid; min-width: 0; gap: .25rem; overflow-wrap: anywhere; }
 .app-id code, .app-panel code, .app-muted { color: var(--muted-foreground); overflow-wrap: anywhere; font-size: .8125rem; }
-.app-result { min-height: 1.75rem; color: var(--primary-hover); }
 .app-list { display: grid; margin: 0; padding: 0; list-style: none; }
 .app-list > li { border-top: 1px solid var(--border); padding-block: 1rem; display: flex; flex-wrap: wrap; gap: .875rem; align-items: center; }
 .app-list > li > :first-child { flex: 1 1 18rem; min-width: 0; }

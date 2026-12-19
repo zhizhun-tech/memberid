@@ -10,6 +10,10 @@ import "../../internal/oidcprovider/brand.css"
 import "./portal.css"
 
 const Applications = lazy(() => import("./applications/index.tsx"))
+const Organizations = lazy(() => import("./organizations.tsx"))
+const Members = lazy(() => import("./members.tsx"))
+const OrganizationPicker = lazy(() => import("./organization-picker.tsx"))
+
 const tokens = getComputedStyle(document.documentElement)
 const theme = {
   token: {
@@ -127,6 +131,9 @@ function Home({ workspace, controls }: { workspace: Workspace; controls: Control
   const { session, warning } = workspace
   const { actor } = session
   const [route, setRoute] = useState(location.pathname)
+  const [selected, select] = useState(actor.organizationId)
+  const organizationId = actor.platform ? selected : actor.organizationId
+  const scoped = ["/organizations", "/members", "/applications"].includes(route)
   useEffect(() => {
     const navigate = () => setRoute(location.pathname)
     window.addEventListener("popstate", navigate)
@@ -178,11 +185,13 @@ function Home({ workspace, controls }: { workspace: Workspace; controls: Control
         </div>
         <section className="detail">
           {signInError && <Alert showIcon type="error" title="未能完成身份验证，请重新操作" />}
-          <nav aria-label="我的账号">
+          <nav aria-label="管理门户">
             {Object.entries({
               "/": "身份信息",
               "/session": "登录会话",
               "/administrators": "管理员权限",
+              "/organizations": "组织",
+              "/members": "成员",
               "/applications": "应用管理",
             }).map(([path, name]) => (
               <a
@@ -200,6 +209,15 @@ function Home({ workspace, controls }: { workspace: Workspace; controls: Control
               </a>
             ))}
           </nav>
+          {scoped && (
+            <Suspense fallback={<Spin />}>
+              <OrganizationPicker
+                workspace={workspace}
+                organizationId={organizationId}
+                select={select}
+              />
+            </Suspense>
+          )}
           {route === "/" ? (
             <dl>
               <dt>成员 ID</dt>
@@ -224,9 +242,21 @@ function Home({ workspace, controls }: { workspace: Workspace; controls: Control
             </dl>
           ) : route === "/administrators" ? (
             <Administrator workspace={workspace} />
-          ) : route === "/applications" ? (
-            <Suspense fallback={<Spin />}>
-              <Applications workspace={workspace} organizationId={actor.organizationId} />
+          ) : scoped ? (
+            <Suspense key={organizationId} fallback={<Spin />}>
+              {route === "/organizations" && (
+                <Organizations
+                  workspace={workspace}
+                  organizationId={organizationId}
+                  select={select}
+                />
+              )}
+              {route === "/members" && (
+                <Members workspace={workspace} organizationId={organizationId} />
+              )}
+              {route === "/applications" && (
+                <Applications workspace={workspace} organizationId={organizationId} />
+              )}
             </Suspense>
           ) : (
             <p role="status">找不到此页面</p>

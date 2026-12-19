@@ -11,7 +11,7 @@ export function Destinations({ workspace }: Scope) {
   const item = editing === "new" ? undefined : editing
   const load = api.listLogoutDestinations()
   const { data, status, reload } = useQuery(workspace, "logout", load)
-  const { review, dialog, feedback } = useReview(workspace)
+  const { review, feedback } = useReview(workspace)
   const unchanged = (row: Destination) => (list: Models["LogoutDestinationList"]) =>
     list.items.some((current) => current.id === row.id && current.revision === row.revision)
   function done() {
@@ -126,7 +126,6 @@ export function Destinations({ workspace }: Scope) {
           </form>
         </Modal>
       )}
-      {dialog}
     </>
   )
 }

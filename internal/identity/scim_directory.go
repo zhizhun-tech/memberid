@@ -25,7 +25,7 @@ func SCIMUsers(ctx context.Context, tx pgx.Tx, access SCIMAccess, filter SCIMFil
 	if !access.Allows(SCIMMemberRead) {
 		return nil, 0, ErrForbidden
 	}
-	return scimPage[Member, DirectoryMember](ctx, tx, " FROM members d WHERE d.organization_id=@org",
+	return scimPage[Member, DirectoryMember](ctx, tx, scimIDAndName, " FROM members d WHERE d.organization_id=@org",
 		pgx.NamedArgs{"org": ParseKey[Organization](access.OrganizationID)}, filter, offset, limit)
 }
 
@@ -35,7 +35,7 @@ const selectedSCIMGroups = ` FROM oidc_visible_groups v
  JOIN member_groups d ON d.organization_id=v.organization_id AND d.id=v.group_id
  WHERE v.organization_id=@org AND v.client_id=@client`
 
-func scimGroupArgs(access SCIMAccess) pgx.NamedArgs {
+func scimClientArgs(access SCIMAccess) pgx.NamedArgs {
 	return pgx.NamedArgs{"org": ParseKey[Organization](access.OrganizationID), "client": ParseKey[OIDCApplication](access.ClientID)}
 }
 
@@ -48,7 +48,7 @@ func SCIMGroup(ctx context.Context, tx pgx.Tx, access SCIMAccess, id string) (Di
 	if !key.Valid() {
 		return group, ErrNotFound
 	}
-	args := scimGroupArgs(access)
+	args := scimClientArgs(access)
 	args["id"] = key
 	err := tx.QueryRow(ctx, "SELECT d.id::text,d.display_name"+selectedSCIMGroups+" AND d.id=@id", args).Scan(&group.ID, &group.DisplayName)
 	return group, storageError(err)
@@ -58,7 +58,40 @@ func SCIMGroups(ctx context.Context, tx pgx.Tx, access SCIMAccess, filter SCIMFi
 	if !access.Allows(SCIMGroupRead) {
 		return nil, 0, ErrForbidden
 	}
-	return scimPage[MemberGroup, DirectoryGroup](ctx, tx, selectedSCIMGroups, scimGroupArgs(access), filter, offset, limit)
+	return scimPage[MemberGroup, DirectoryGroup](ctx, tx, scimIDAndName, selectedSCIMGroups, scimClientArgs(access), filter, offset, limit)
+}
+
+// SCIMTokenAccess verifies that the token organization still owns this client.
+// The policy view includes the owner and current explicit enrollments, even
+// when interactive sign-in is blocked. Count each organization only once.
+const (
+	scimIDAndName        = "d.id::text,d.display_name"
+	scimEnrollmentFields = scimIDAndName + ",CASE WHEN d.id=@org THEN 'owner' ELSE 'consumer' END"
+	scimEnrollments      = ` FROM organizations d WHERE d.id IN
+ (SELECT organization_id FROM oidc_organization_application_policies WHERE client_id=@client)`
+)
+
+func SCIMEnrolledOrganization(ctx context.Context, tx pgx.Tx, access SCIMAccess, id string) (EnrolledOrganization, error) {
+	var org EnrolledOrganization
+	if !access.Allows(SCIMEnrollmentRead) {
+		return org, ErrForbidden
+	}
+	key := ParseKey[Organization](id)
+	if !key.Valid() {
+		return org, ErrNotFound
+	}
+	args := scimClientArgs(access)
+	args["id"] = key
+	err := tx.QueryRow(ctx, "SELECT "+scimEnrollmentFields+scimEnrollments+" AND d.id=@id", args).
+		Scan(&org.OrganizationID, &org.DisplayName, &org.Relationship)
+	return org, storageError(err)
+}
+
+func SCIMEnrolledOrganizations(ctx context.Context, tx pgx.Tx, access SCIMAccess, filter SCIMFilter, offset, limit int) ([]EnrolledOrganization, int, error) {
+	if !access.Allows(SCIMEnrollmentRead) {
+		return nil, 0, ErrForbidden
+	}
+	return scimPage[Organization, EnrolledOrganization](ctx, tx, scimEnrollmentFields, scimEnrollments, scimClientArgs(access), filter, offset, limit)
 }
 
 // SCIMFilter selects identifiers or compares a display name. Its zero value
@@ -68,7 +101,7 @@ type SCIMFilter struct {
 	NameOp, Name string
 }
 
-func scimPage[K resource, T any](ctx context.Context, tx pgx.Tx, where string, args pgx.NamedArgs, filter SCIMFilter, offset, limit int) ([]T, int, error) {
+func scimPage[K resource, T any](ctx context.Context, tx pgx.Tx, fields, where string, args pgx.NamedArgs, filter SCIMFilter, offset, limit int) ([]T, int, error) {
 	if filter.IDs != nil {
 		var keys []resourceKey[K]
 		for _, id := range filter.IDs {
@@ -99,7 +132,7 @@ func scimPage[K resource, T any](ctx context.Context, tx pgx.Tx, where string, a
 		return nil, total, err
 	}
 	args["limit"], args["offset"] = limit, offset
-	rows, err := tx.Query(ctx, "SELECT d.id::text,d.display_name"+where+" ORDER BY d.id LIMIT @limit OFFSET @offset", args)
+	rows, err := tx.Query(ctx, "SELECT "+fields+where+" ORDER BY d.id LIMIT @limit OFFSET @offset", args)
 	if err != nil {
 		return nil, 0, err
 	}

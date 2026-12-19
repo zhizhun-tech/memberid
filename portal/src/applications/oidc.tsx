@@ -26,7 +26,7 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
   const [secret, setSecret] = useState<Models["OIDCApplicationSecret"]>()
   const load = global ? api.listOIDCApplications() : api.listOwnedOIDCApplications(organizationId)
   const { data, status, reload } = useQuery(workspace, global ? "all" : organizationId, load)
-  const { dialog, feedback, review } = useReview(workspace)
+  const { feedback, review } = useReview(workspace)
   const item = panel && "app" in panel ? panel.app : undefined
   const filter = search.trim().toLowerCase()
   const records = data?.items.filter((app) =>
@@ -245,7 +245,6 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
           )}
         </Modal>
       )}
-      {dialog}
       {secret && (
         <OneTimeSecret
           label={secret.application.displayName}

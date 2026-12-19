@@ -138,6 +138,22 @@ for the same Member. The BFF queues the unused new grant for revocation and
 leaves the portal session unchanged. The issuer independently checks fresh
 SSO, the binding and the proof for each new login method.
 
+## Organization and Member operations
+
+The [browser contract](../internal/contracts/bff.json) lists each allowed
+operation. The [mapping](../internal/portalbff/people.go) uses the SDK's
+typed calls. Organization settings, Member lists and Member details select
+the login slug, administrator assignments and full detail respectively.
+The browser cannot override the selected view. The SDK supplies a management
+bearer and the BFF's request ID. Never send a bearer from the browser.
+
+All reads require the session CSRF value. Writes additionally require the
+portal Origin and follow the review rules below. A successful submission
+returns 200 with its result, including enrollment receipts or one-time
+credentials when applicable. Do not cache, log or persist these responses.
+Read paging follows the management cursor. Limits and business decisions
+are enforced by management.
+
 ## Application operations
 
 The [application screens](admin-portal.md#manage-applications) call the
@@ -145,8 +161,8 @@ explicit operations in the [browser contract](../internal/contracts/bff.json).
 Registration, audience, status and private logout operations use the same
 method and suffix as management with `/bff/v1` replacing `/api/v1`. The
 SDK supplies the signed-in Member's token only to management. The BFF checks
-identifiers, browser headers and allowed fields and preserves the exact JSON
-bytes for confirmation and strict management validation. It returns only
+identifiers, browser headers and allowed fields and binds the exact JSON
+bytes to confirmation before submitting a typed change. It returns only
 the owner's ID and display name from organization records. No client secret
 is stored or returned on a later read.
 

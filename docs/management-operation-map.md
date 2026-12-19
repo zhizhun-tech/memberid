@@ -472,8 +472,8 @@ queries with supported filters and one-based SCIM pages. An arbitrary ID
 substring has no exact replacement. Use equality for IDs. Never reuse the
 old cursor. Preserve hidden-resource 404, permission 403, invalid-token 401
 and SCIM errors. Record operation, outcome, tenant, client, request ID and time.
-The [profile](directory-access-design.md) also adds collection GET and
-discovery. Existing management tokens cannot cross audiences.
+The [issuer profile](scim.md#migrating-directory-readers) also supports
+collection GET and discovery. Existing management tokens cannot cross audiences.
 
 ## Caller map
 
@@ -489,7 +489,7 @@ and application-only operations off the browser listener.
 | Current workflow | Management operations or workflow family | Browser owner |
 | --- | --- | --- |
 | Open pages, resume, logout, switch identity, account link, cancel or complete confirmation | [Browser state and assets](#browser-state-and-assets) and issuer flows below | #622–#624 |
-| Organization navigation and settings, Member list, search and detail, administrator and credential changes | [Organization and Member operations](#organizations-and-members), including login slug, username, email, password and role changes | #625 |
+| Organization navigation and settings, Member list, search and detail, administrator and credential changes | [Organization and Member operations](#organizations-and-members), including login slug, username, email, password and role changes | [Portal](admin-portal.md#organizations-and-members) · [TestPortalPeople](../internal/oidcprovider/portal_people_integration_test.go) · #625 |
 | Member lifecycle, bindings, sign-in diagnostics and grant inspection | Review Member evidence, preview and change authority, read binding metadata, `checkMemberSignIn`, `listMemberGrants`, `listGrantAPIScopes` | #625 |
 | Edit groups and transfer Members, inspect impact and events | [Groups and history](#groups-and-history) including both roster directions and retained authentication detail | #625 |
 | Manage providers, verify connections and add employees | [Provider operations](#providers-and-provisioning) including all-source picker, single and batch review | #625 |
@@ -571,9 +571,18 @@ similar outcome remotely. Use #613 for normal remote administration.
 ## Acceptance traces
 
 Use an isolated PostgreSQL 18 instance and the [integration procedure](../CONTRIBUTING.md#postgresql-integration-tests).
-The named tests below exercise today's HTTP behavior. Repeat the indicated
-outcomes against the new contracts before cutover. They do not prove the
-future BFF, generated clients or SCIM implementation.
+Keep the baseline tests separate from evidence for the replacement
+contracts. Repeat the indicated outcomes before cutover.
+
+[`TestSCIMUsers`](../internal/oidcprovider/scim_users_integration_test.go)
+and [`TestSCIMGroups`](../internal/oidcprovider/scim_groups_integration_test.go)
+cover lookup restrictions, pagination, visibility changes and hidden data.
+[`TestSCIMEnrolledOrganizations`](../internal/oidcprovider/scim_enrollments_integration_test.go)
+checks issuer-only clients over direct and proxied HTTPS, including schema
+discovery, all three searches, denial, withdrawal and token revocation.
+[`TestWorkstationDirectoryMigration`](../internal/oidcprovider/workstation_directory_integration_test.go)
+rehearses the schema 58 preflight, upgrade and administrator decisions from
+the CLI without a portal.
 
 [`TestDirectoryGrantReview` and `TestDirectoryMigrationDecisions`](../internal/oidcprovider/directory_grant_integration_test.go)
 exercise list and detail agreement, scoped replacement, stale review,
