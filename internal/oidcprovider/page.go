@@ -101,6 +101,9 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 		http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	if len(request.APIAccess) > 0 && len(members) == 1 && !service.prepareAPIConsent(w, r, request, members[0], &client) {
+		return
+	}
 	choices := []memberChoice{}
 	for _, member := range members {
 		organization, err := service.store.Organization(r.Context(), identity.ParseKey[identity.Organization](member.OrganizationID))

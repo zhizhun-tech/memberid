@@ -151,7 +151,11 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET expires_at=$2 WHERE id=$1", identity.ParseRuntimeUUID(grantID), deadline); err != nil {
 			return err
 		}
-		accessGrant, err = registered.accessForResource(s.service.configuration.Issuer, request.grant, requestedResources(ctx), request.requestedScopes)
+		effective, err := request.effectiveGrant(ctx, tx, s.service.configuration.Issuer)
+		if err != nil {
+			return err
+		}
+		accessGrant, err = registered.accessForResource(s.service.configuration.Issuer, effective, requestedResources(ctx), request.requestedScopes)
 		if err != nil {
 			return err
 		}

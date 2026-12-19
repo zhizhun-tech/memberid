@@ -100,8 +100,9 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 	}
 	request.ProviderOrganizationID = registered.registration.OrganizationID
 	if registered.localPolicy {
-		if err := s.service.store.Database().QueryRow(ctx, "SELECT admission_revision FROM oidc_clients WHERE client_id=$1",
-			identity.ParseKey[identity.OIDCApplication](input.ClientID)).Scan(&request.AdmissionRevision); err != nil {
+		if err := s.service.store.Database().QueryRow(ctx, `SELECT admission_revision,scope_loss_revision,
+ CASE WHEN $2 THEN nextval('authentication_order') ELSE 0 END FROM oidc_clients WHERE client_id=$1`,
+			identity.ParseKey[identity.OIDCApplication](input.ClientID), len(access) > 0).Scan(&request.AdmissionRevision, &request.ScopeLossRevision, &request.APIRequestOrder); err != nil {
 			return nil, oidc.ErrServerError()
 		}
 	}
@@ -200,6 +201,9 @@ func (s *storage) SaveAuthCode(ctx context.Context, id, code string) error {
 			return err
 		}
 		if err := s.eligible(ctx, tx, &request.grant); err != nil {
+			return err
+		}
+		if _, err := request.effectiveGrant(ctx, tx, s.service.configuration.Issuer); err != nil {
 			return err
 		}
 		result, err := tx.Exec(ctx, "UPDATE authentication_requests SET code_hash=$2,expires_at=LEAST(expires_at,$3) WHERE id=$1 AND code_hash IS NULL AND consumed_at IS NULL AND expires_at>$4", identity.ParseRuntimeUUID(id), config.SecretHash(code), s.service.now().Add(time.Minute), s.service.now())
@@ -494,7 +498,11 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		if request.ExplicitResources && (len(request.APIAccess) > 0 || slices.Contains(request.Audience, s.service.configuration.Issuer+identity.UserInfoPath)) {
 			requested, _ = ctx.Value(originalScopesKey{}).([]string)
 		}
-		accessGrant, err = registered.accessForResource(s.service.configuration.Issuer, issued, requestedResources(ctx), requested)
+		effective, err := issued.effectiveGrant(ctx, tx, s.service.configuration.Issuer)
+		if err != nil {
+			return err
+		}
+		accessGrant, err = registered.accessForResource(s.service.configuration.Issuer, effective, requestedResources(ctx), requested)
 		if err != nil {
 			return err
 		}
@@ -523,6 +531,9 @@ func (s *storage) accessGrant(ctx context.Context, id, subject string) (*grant, 
 	}
 	if err == nil {
 		err = s.eligible(ctx, s.service.store.Database(), result)
+	}
+	if err == nil {
+		err = result.checkIssuedScopes(ctx, s.service.store.Database())
 	}
 	if err != nil {
 		if errors.Is(grantEligibilityError(err), oidc.ErrInvalidGrant()) || errors.Is(err, oidc.ErrInvalidClient()) {

@@ -160,9 +160,13 @@ Confidential registrations with explicit `clientCredentials` opt-in can request 
 
 ## Registered API identifiers
 
-For the accepted 0.12.0 design, see [Member eligibility for registered API
+MemberID validates the entire request against the registered resources and
+approvals before applying [Member eligibility for registered API
 scopes](authorization-boundaries.md#member-eligibility-for-registered-api-scopes).
-The behavior below describes the current profile before per-Member filtering.
+Only eligible permissions and their recipients reach consent. If no requested
+API permission is eligible, authorization returns `access_denied`, even when
+UserInfo was also requested. The same rules apply to `prompt=none`. Silent
+authorization still requires a valid sign-in and the applicable consent waiver.
 
 An [API registration](management-api.md#oauth-api-resources) defines a recipient and its vocabulary independently of OAuth clients. The wire name of a permission is `{resourceId}/{localName}`. Two resources can each have a local `read` permission. Their full names differ because each starts with its own immutable ID. The slash also excludes collisions with identity, management and authentication evidence scopes. A local name alone never selects a registered API.
 
@@ -182,6 +186,35 @@ Redeem the code once for the indicated API. Its access token carries the Member 
 A grant keeps a UUID reference to each directly approved API and a separate optional reference to its delegation. Resource, approval, client and delegation changes use those links for revocation. Selecting an audience or narrowing a token during refresh leaves the original grant links intact. The saved protocol snapshot retains the permissions and revisions reviewed at issuance.
 
 MemberID checks uninterrupted approval for the requested permissions at interaction, code redemption, renewal and online token validation. Expanding an offer or selection leaves existing grants and limits unchanged. Losing a required permission or disabling a registration stops affected pending authorizations, invalidates their codes and prevents renewal of the affected grants. Reapproval cannot revive them. Members can identify and revoke an individual grant in **My sign-ins**. That ends renewal and online acceptance for that grant. A subsequent authorization requires a new decision under the current consent policy. An API checking only an offline signature and claims may accept an already issued token until expiry. Its own business authorization rules still apply.
+
+### When a Member loses one permission
+
+The using organization can restrict an approved permission to selected
+Members and groups. Losing the last matching path ends that permission for
+pending requests, codes and grants. Rejoining requires a new authorization
+to regain it. Other continuously eligible permissions survive. If none
+remain and there is no separate UserInfo audience, redemption and renewal
+return `invalid_grant`. A withdrawal of application admission or a required
+approval still ends the entire affected grant.
+
+On redemption or rotation, request one resource. Omit `scope` to receive
+all still-effective permissions for that resource. Check the returned
+`scope` before using the token. If only other recipients remain usable,
+selecting the lost resource returns `invalid_target`. An explicit subset
+must contain only distinct, effective permissions for the chosen resource.
+After `invalid_target` or `invalid_scope`, retry a valid selection with
+the same unused code or Refresh Token before it expires. A successful
+rotation preserves the original grant ceiling and deadlines. Reuse of a
+consumed Refresh Token still revokes that family.
+
+Issuance and withdrawal serialize on the client. A committed withdrawal
+limits subsequent issuance. [Introspection](#resource-server-introspection)
+rejects an entire token containing a lost permission and delegated tokens
+that depend on it. A token containing only retained permissions stays
+usable. An offline API can still accept an already signed token until
+its expiry. It checks the audience and qualified scopes and enforces its
+own record-level rules without receiving group identifiers, polling or
+querying a directory.
 
 ## Combine UserInfo and registered APIs
 

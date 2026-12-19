@@ -121,6 +121,9 @@ func (service *Service) exchangeAPI(r *http.Request, policy, secret string) (*de
 		if err := service.storage.eligible(ctx, tx, &g); err != nil {
 			return oidc.ErrInvalidRequest()
 		}
+		if err := g.checkIssuedScopes(ctx, tx); err != nil {
+			return oidc.ErrInvalidRequest()
+		}
 		now := service.now()
 		expiry = minimum(minimum(expiry, limit), minimum(claims.Expiration.AsTime(), now.Add(delegationLifetime)))
 		if expiry.Unix() <= now.Unix() {

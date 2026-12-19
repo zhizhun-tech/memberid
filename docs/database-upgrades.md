@@ -57,7 +57,7 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 
 ## Support matrix
 
-The source target is **58**. The pending `57 → 58` step adds the [enrollment read grant](management-api.md#read-an-applications-enrolled-organizations). Existing application identities and tokens have no enrollment access. Verify that their IDs, other grants and token lifetimes are unchanged. Recover schema 57 using the original 0.11.0 executable, installation, keys and database.
+The source target is **58**. The pending `57 → 58` step adds the [enrollment read grant](management-api.md#read-an-applications-enrolled-organizations) and [per-Member API scope policies and loss records](authorization-boundaries.md#member-eligibility-for-registered-api-scopes). Existing application identities and tokens have no enrollment access. API policies and losses start empty, preserving access for all otherwise eligible Members. Clients and stored authorizations start at loss revision zero. Verify existing API renewal, independent sign-in, identifiers, other grants and token lifetimes before reopening traffic. Recover schema 57 using the original 0.11.0 executable, installation, keys and database.
 
 The frozen `56 → 57` step initializes the login and API recipient revisions from each client's current edit revision. It copies each API resource revision to its access revision without rewriting approvals, grants, delegations or verifier lifetimes. Existing approval revisions remain the original bindings at permission version zero. Removed permissions, withdrawn decisions and expired credentials stay unavailable. It creates an empty installation-wide [private logout policy](oidc.md#private-logout-destinations). Existing pending requests and approvals retain their exact comparison values, including stale ones. Verify an existing login and API renewal after the upgrade. Recover schema 56 with its original 0.10.0 executable, installation, keys and database.
 
@@ -100,7 +100,7 @@ The same step adds an empty table for [back-channel logout](oidc.md#back-channel
 | 54 | 58 | Migrate each API verifier to its own policy with the original consumer and credential state. |
 | 55 | 58 | Preserve existing names and disable automatic username assignment on all connections. |
 | 56 | 58 | Preserve pending login and API approval boundaries for existing OIDC registrations and API resources. |
-| 57 | 58 | Disable enrollment read for all existing application identities and preserve outstanding tokens. |
+| 57 | 58 | Disable enrollment read for existing application identities. Preserve outstanding tokens, API approvals and authorizations with no additional Member restrictions. |
 | 58 | 58 | Return `upgraded: false` without creating a recovery set or generating IDs. |
 | Earlier than 26, later than 58, missing/ambiguous version | 58 | Refuse the upgrade. |
 | 58 | Earlier version | Restore the matching source database, installation, consumer configurations and executable to new destinations. |

@@ -15,8 +15,8 @@ import (
 
 const oidcLoginPrefix = "oidc."
 
-// Request is a snapshot of the validated authorization input. Only navigation
-// choices and the identifier of the SSO session shown may change before storage.
+// The validated input stays intact. The grant can narrow when a Member
+// is selected and the verified consent screen is shown.
 type oidcLoginEntry struct {
 	Issuer    string               `json:"issuer"`
 	ExpiresAt time.Time            `json:"expiresAt"`
@@ -28,6 +28,9 @@ func (service *Service) sealLoginEntry(request *authorizationRequest) error {
 	entry.Request.ProviderOrganizationID = request.ProviderOrganizationID
 	entry.Request.EnablementID = request.EnablementID
 	entry.Request.APIAccess = request.APIAccess
+	entry.Request.Scopes = request.Scopes
+	entry.Request.Audience = request.Audience
+	entry.Request.Delegation = request.Delegation
 	entry.Request.SessionID = request.SessionID
 	entry.Request.SelectedMemberID = request.SelectedMemberID
 	entry.Request.Fresh = request.Fresh

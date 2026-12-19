@@ -216,6 +216,13 @@ func (service *Service) finish(w http.ResponseWriter, r *http.Request, request *
 	if err := service.storage.eligible(r.Context(), service.store.Database(), &request.grant); err != nil {
 		return err
 	}
+	if _, err := service.limitAPIRequest(r.Context(), request, request.OrganizationID, request.MemberID); err != nil {
+		if errors.Is(err, oidc.ErrAccessDenied()) {
+			service.loginError(w, r, request, "access_denied")
+			return nil
+		}
+		return err
+	}
 	request.Complete = true
 	if err := service.storage.saveRequest(r.Context(), request); err != nil {
 		return err
@@ -233,6 +240,8 @@ func (service *Service) loginError(w http.ResponseWriter, r *http.Request, reque
 	}
 	protocolError := &oidc.Error{ErrorType: "login_required"}
 	switch kind {
+	case "access_denied":
+		protocolError.ErrorType = "access_denied"
 	case "consent_required":
 		protocolError.ErrorType = "consent_required"
 	case "interaction_required":
@@ -707,7 +716,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			service.loginError(w, r, request, "login_required")
 			return
 		}
-		if !registered.registration.Preauthorized {
+		if len(request.APIAccess) == 0 && !registered.registration.Preauthorized {
 			service.loginError(w, r, request, "consent_required")
 			return
 		}
@@ -724,6 +733,15 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 				}
 			}
 			request.MemberID, request.OrganizationID = members[0].ID, members[0].OrganizationID
+			if len(request.APIAccess) > 0 {
+				if !service.prepareAPIConsent(w, r, request, members[0], &registered) {
+					return
+				}
+				if !registered.registration.Preauthorized {
+					service.loginError(w, r, request, "consent_required")
+					return
+				}
+			}
 		}
 		if err := service.finish(w, r, request); err != nil {
 			service.loginError(w, r, request, "login_required")

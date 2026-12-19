@@ -4,6 +4,7 @@ package identity
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -188,6 +189,102 @@ func TestLifecycleDepartureAndCorrection(t *testing.T) {
 	}
 	if err = CheckMemberAdmission(ctx, s.pool, org, client, m.ID, 0); !errors.Is(err, ErrIneligible) {
 		t.Fatal("restored discretionary access", err)
+	}
+}
+
+func TestLifecycleAPIScopeSelections(t *testing.T) {
+	ctx := t.Context()
+	s, apps, dir, _, app, m := reconciliationFixture(t)
+	org := m.OrganizationID
+	p := groupAdmin(t, s, org, 76)
+	service := NewManagementService(s, apps, nil, time.Hour)
+	client, err := service.CreateOIDCApplication(ctx, p, org, OIDCApplication{DisplayName: "Reader", RedirectURIs: []string{"https://app.example.test/callback"}, Audience: OIDCOwnerOnly}, strings.Repeat("a", 64), OIDCURLPolicy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := client.ClientID
+	api, err := service.CreateAPIResource(ctx, p, org, apiTestIssuer, apiTestInput("https://reports.example.test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := service.APIAccess(ctx, p, org, id, api.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := APIAccessChange{ExpectedReview: view.Review}
+	for _, role := range []string{"resource", "client", "consumer"} {
+		change.Decisions = append(change.Decisions, APIDecision{Authority: role, Scopes: []string{"read"}})
+	}
+	if err := service.SetAPIAccess(ctx, p, org, id, api.ID, change); err != nil {
+		t.Fatal(err)
+	}
+	g, err := service.CreateGroup(ctx, p, org, "Readers", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SetGroupMember(ctx, p, org, g.ID, m.ID, 1, true); err != nil {
+		t.Fatal(err)
+	}
+	SetAPIScopeFixture(t, s, org, id, api.ID, "read", true, []string{m.ID}, []string{g.ID})
+	paths := func(want int) string {
+		t.Helper()
+		var rev string
+		var n int
+		if err := s.pool.QueryRow(ctx, `SELECT p.revision,count(a.member_id)
+ FROM oauth_api_scope_policies p LEFT JOIN oauth_api_scope_paths a USING(organization_id,client_id,resource_id,scope)
+ WHERE p.organization_id=$1 AND p.client_id=$2 AND p.resource_id=$3 AND p.selected
+ GROUP BY p.revision`, org, id, api.ID).Scan(&rev, &n); err != nil || n != want {
+			t.Fatal("API paths", n, err)
+		}
+		return rev
+	}
+	rev := paths(2)
+	for _, pause := range []bool{true, false} {
+		if _, err := s.SetManualBlock(ctx, OperatorPrincipal(), org, m.ID, pause); err != nil || paths(2) != rev {
+			t.Fatal("pause changed selection", err)
+		}
+	}
+	var grant, pending string
+	if err := s.pool.QueryRow(ctx, `WITH session AS (
+ INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at)
+ VALUES(gen_random_uuid(),gen_random_uuid()::text,'{}',now()+interval '1 hour',now()+interval '2 hours') RETURNING id)
+ INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at)
+ SELECT gen_random_uuid(),$1,id,jsonb_build_object('organizationId',$2::uuid,'memberId',$3::uuid,'scopes',
+ jsonb_build_array($4::text)),now()+interval '1 hour',now()+interval '2 hours' FROM session RETURNING id`, id, org, m.ID, api.ScopeToken("read")).Scan(&grant); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.pool.QueryRow(ctx, `INSERT INTO authentication_requests(id,client_id,data,code_hash,expires_at)
+ SELECT gen_random_uuid(),client_id,data,gen_random_uuid()::text,now()+interval '1 minute'
+ FROM oidc_grants WHERE id=$1 RETURNING id`, grant).Scan(&pending); err != nil {
+		t.Fatal(err)
+	}
+	if err := dir.acceptDirectoryEvent(ctx, app, directoryEvent(app, "departure", "user_leave_org", time.Now().UnixMilli())); err != nil {
+		t.Fatal(err)
+	}
+	if paths(0) == rev {
+		t.Fatal("stale policy revision")
+	}
+	if _, err := dir.Reconcile(ctx, org); err != nil {
+		t.Fatal(err)
+	}
+	rehire := LifecycleChange{Action: "rehire"}
+	review, err := service.ChangeLifecycle(ctx, p, org, m.ID, rehire, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rehire.Confirmation = review.Confirmation
+	if _, err = service.ChangeLifecycle(ctx, p, org, m.ID, rehire, true); err != nil {
+		t.Fatal(err)
+	}
+	paths(0)
+	if _, err := service.SetGroupMember(ctx, p, org, g.ID, m.ID, 3, true); err != nil {
+		t.Fatal(err)
+	}
+	paths(1)
+	var revoked bool
+	if err := s.pool.QueryRow(ctx, `SELECT g.revoked_at IS NOT NULL AND r.consumed_at IS NOT NULL
+ FROM oidc_grants g, authentication_requests r WHERE g.id=$1 AND r.id=$2`, grant, pending).Scan(&revoked); err != nil || !revoked {
+		t.Fatal("rehire revived grant or code", err)
 	}
 }
 

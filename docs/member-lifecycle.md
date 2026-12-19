@@ -32,6 +32,8 @@ Offline verifiers can accept previously issued JWTs until expiry. MemberID canno
 
 On a confirmed authoritative departure, one transaction snapshots and removes all group memberships, direct application selections and management assignments, including the last administrator. It revokes affected grants, retires sessions and prevents pending issuance. Shared phone authentication may still serve an unrelated Member. The departed Member cannot reuse that old authentication on return. Permanent Member IDs, subjects and audit history remain. Duplicate notifications cannot replace an outstanding snapshot. Follow [administrator recovery](administration.md#availability-and-audit) if needed.
 
+Confirmed departure also removes direct [API scope selections](authorization-boundaries.md#member-eligibility-for-registered-api-scopes) and all paths through the former groups. Empty restricted selections stay closed. A temporary suspension preserves these assignments. Ordinary rehire does not restore them. A new assignment never reactivates a retired code or grant.
+
 Each connection has two independent switches, both initially off. `autoCreateMembers` admits new verified identities at first sign-in where permitted. `autoReactivateMembers` allows a new verified return through the authoritative binding at login or reconciliation to clear its departure block. With the second switch off an administrator must approve the return. A positive notification alone is insufficient. No switch replaces a blocked Member, clears a manual block or restores a revoked binding.
 
 - **Ordinary rehire** closes the snapshot. Current policies apply, including applications open to all eligible Members. No previous discretionary assignment or credential returns.

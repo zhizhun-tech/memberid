@@ -143,8 +143,13 @@ var upgrade56 string
 //go:embed migrations/0057_access.sql
 var upgrade57 string
 
+//go:embed migrations/0058_api_scope_eligibility.sql
+var apiScope58 string
+
 //go:embed migrations/0058_enrollment_directory.sql
-var upgrade58 string
+var enrollment58 string
+
+var upgrade58 = apiScope58 + "\n" + enrollment58
 
 var upgrade54 = directory54 + "\n" + lifecycle54
 
