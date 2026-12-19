@@ -154,6 +154,18 @@ credentials when applicable. Do not cache, log or persist these responses.
 Read paging follows the management cursor. Limits and business decisions
 are enforced by management.
 
+## Application operations
+
+The [application screens](admin-portal.md#manage-applications) call the
+explicit operations in the [browser contract](../internal/contracts/bff.json).
+Registration, audience, status and private logout operations use the same
+method and suffix as management with `/bff/v1` replacing `/api/v1`. The
+SDK supplies the signed-in Member's token only to management. The BFF checks
+identifiers, browser headers and allowed fields and binds the exact JSON
+bytes to confirmation before submitting a typed change. It returns only
+the owner's ID and display name from organization records. No client secret
+is stored or returned on a later read.
+
 ## Sensitive changes
 
 For administrator assignments use `GET` and `PUT` at

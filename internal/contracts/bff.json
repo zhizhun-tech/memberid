@@ -3,6 +3,329 @@
   "info": { "title": "MemberID Admin Portal BFF", "version": "1.0.0" },
   "security": [{ "browserSession": [] }],
   "paths": {
+    "/bff/v1/oidc-applications": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "listOIDCApplications",
+        "summary": "List platform OIDC registrations",
+        "description": "Requires platform authority. The unscoped create operation assigns the system organization.",
+        "parameters": [{"$ref": "#/components/parameters/CSRF"}],
+        "responses": {
+          "200": {
+            "description": "List platform OIDC registrations",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCApplicationList"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "post": {
+        "tags": ["OIDC applications"],
+        "operationId": "createOIDCApplication",
+        "summary": "Create a platform registration and return its one-time secret",
+        "description": "Requires platform authority. The unscoped create operation assigns the system organization. Supply exact redirect URIs or enable client credentials for a backend-only application.",
+        "parameters": [
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCRegistration"}}}},
+        "responses": {
+          "200": {
+            "description": "Create a platform registration and return its one-time secret",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCApplicationSecret"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/oidc-applications/{clientId}": {
+      "patch": {
+        "tags": ["OIDC applications"],
+        "operationId": "updateOIDCApplication",
+        "summary": "Update a platform registration at the reviewed revision",
+        "description": "Requires platform authority. The unscoped create operation assigns the system organization. Send enabled alone with expectedRevision for a status change. Otherwise send the complete display name, redirect lists and refresh selection. Omission clears redirects and turns off refresh.",
+        "parameters": [
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCApplicationChange"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Update a platform registration at the reviewed revision",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCApplicationResult"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/oidc-applications/{clientId}/rotate-secret": {
+      "post": {
+        "tags": ["OIDC applications"],
+        "operationId": "rotateOIDCSecret",
+        "summary": "Rotate a platform client secret once",
+        "description": "Requires platform authority. The unscoped create operation assigns the system organization. Requires recent Member authentication. Do not retry an uncertain rotation.",
+        "parameters": [
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationRevision"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Rotate a platform client secret once",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCApplicationSecret"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/oidc-applications": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "listOwnedOIDCApplications",
+        "summary": "List organization-owned OIDC registrations",
+        "description": "Act as an administrator for the owning organization.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "List organization-owned OIDC registrations",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCApplicationList"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "post": {
+        "tags": ["OIDC applications"],
+        "operationId": "createOwnedOIDCApplication",
+        "summary": "Create a organization-owned registration and return its one-time secret",
+        "description": "Act as an administrator for the owning organization. Supply exact redirect URIs or enable client credentials for a backend-only application.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCRegistration"}}}},
+        "responses": {
+          "200": {
+            "description": "Create a organization-owned registration and return its one-time secret",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCApplicationSecret"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/oidc-applications/{clientId}": {
+      "patch": {
+        "tags": ["OIDC applications"],
+        "operationId": "updateOwnedOIDCApplication",
+        "summary": "Update a organization-owned registration at the reviewed revision",
+        "description": "Act as an administrator for the owning organization. Send enabled alone with expectedRevision for a status change. Otherwise send the complete display name, redirect lists and refresh selection. Omission clears redirects and turns off refresh.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCApplicationChange"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Update a organization-owned registration at the reviewed revision",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCApplicationResult"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/oidc-applications/{clientId}/rotate-secret": {
+      "post": {
+        "tags": ["OIDC applications"],
+        "operationId": "rotateOwnedOIDCSecret",
+        "summary": "Rotate a organization-owned client secret once",
+        "description": "Act as an administrator for the owning organization. Requires recent Member authentication. Do not retry an uncertain rotation.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationRevision"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Rotate a organization-owned client secret once",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCApplicationSecret"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/oidc-applications/{clientId}/status": {
+      "put": {
+        "tags": ["OIDC applications"],
+        "operationId": "setOIDCStatus",
+        "summary": "Enable or disable the owned registration",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCStatusChange"}}}},
+        "responses": {
+          "200": {
+            "description": "Enable or disable the owned registration",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCStatus"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/oidc-applications/{clientId}/audience": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "getOIDCAudience",
+        "summary": "Read the owned client audience",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the owned client audience",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCAudience"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["OIDC applications"],
+        "operationId": "setOIDCAudience",
+        "summary": "Set the owned client audience",
+        "description": "Read the owned registration again for full client details.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCAudienceChange"}}}},
+        "responses": {
+          "200": {
+            "description": "Set the owned client audience",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCAudience"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/oidc-private-logout-destinations": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "listLogoutDestinations",
+        "summary": "List platform private logout destinations",
+        "parameters": [{"$ref": "#/components/parameters/CSRF"}],
+        "responses": {
+          "200": {
+            "description": "List platform private logout destinations",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LogoutDestinationList"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "post": {
+        "tags": ["OIDC applications"],
+        "operationId": "createLogoutDestination",
+        "summary": "Create a private logout destination as a platform administrator",
+        "description": "Requires recent Member authentication. Port defaults to 443.",
+        "parameters": [
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LogoutDestinationCreate"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Create a private logout destination as a platform administrator",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LogoutDestination"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/oidc-private-logout-destinations/{id}": {
+      "put": {
+        "tags": ["OIDC applications"],
+        "operationId": "replaceLogoutDestination",
+        "summary": "Replace a platform destination at the reviewed revision",
+        "description": "Requires recent Member authentication.",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LogoutDestinationUpdate"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Replace a platform destination at the reviewed revision",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LogoutDestination"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "delete": {
+        "tags": ["OIDC applications"],
+        "operationId": "deleteLogoutDestination",
+        "summary": "Delete a platform destination at the reviewed revision",
+        "description": "Send the revision in a JSON body. Requires recent Member authentication.",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationRevision"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Delete a platform destination at the reviewed revision",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LogoutDestinationDeleted"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/bff/v1/organizations": {
       "get": {
         "operationId": "listOrganizations",
@@ -587,6 +910,203 @@
       }
     },
     "schemas": {
+      "OIDCApplicationList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items", "organizations", "issuer", "allowLoopbackHttpRegistration", "allowLoopbackHttpForOtherUrls"],
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/OIDCApplication"}},
+          "organizations": {"type": "array", "items": {"$ref": "#/components/schemas/ApplicationOrganization"}},
+          "issuer": {"type": "string"},
+          "allowLoopbackHttpRegistration": {"type": "boolean"},
+          "allowLoopbackHttpForOtherUrls": {"type": "boolean"}
+        }
+      },
+      "OIDCApplication": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clientId", "displayName", "ownerOrganizationId", "redirectUris", "accountReturnUris", "preauthorized", "subjectKind", "refresh", "enabled", "system", "revision"],
+        "properties": {
+          "displayName": {"type": "string"},
+          "redirectUris": {"type": "array", "items": {"type": "string"}},
+          "postLogoutRedirectUris": {"type": "array", "items": {"type": "string"}},
+          "accountReturnUris": {"type": "array", "items": {"type": "string"}},
+          "backchannelLogoutUri": {"type": "string"},
+          "backchannelLogoutSessionRequired": {"type": "boolean"},
+          "grantIdleMinutes": {"type": "integer"},
+          "grantMaxAgeMinutes": {"type": "integer"},
+          "clientCredentials": {"type": "boolean"},
+          "audience": {"type": "string", "enum": ["ownerOnly", "enrollable"]},
+          "refresh": {"type": "boolean"},
+          "sessionRefresh": {"type": "boolean"},
+          "preauthorized": {"type": "boolean"},
+          "evidenceScope": {"type": "string"},
+          "evidenceAudience": {"type": "string"},
+          "clientId": {"$ref": "#/components/schemas/ResourceID"},
+          "ownerOrganizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "subjectKind": {"type": "string"},
+          "enabled": {"type": "boolean"},
+          "system": {"type": "boolean"},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1}
+        }
+      },
+      "ApplicationOrganization": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "displayName"],
+        "properties": {"id": {"$ref": "#/components/schemas/ResourceID"}, "displayName": {"type": "string"}}
+      },
+      "OIDCRegistration": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["displayName"],
+        "properties": {
+          "displayName": {"type": "string"},
+          "redirectUris": {"type": "array", "items": {"type": "string"}},
+          "postLogoutRedirectUris": {"type": "array", "items": {"type": "string"}},
+          "accountReturnUris": {"type": "array", "items": {"type": "string"}},
+          "backchannelLogoutUri": {"type": "string"},
+          "backchannelLogoutSessionRequired": {"type": "boolean"},
+          "grantIdleMinutes": {"type": "integer"},
+          "grantMaxAgeMinutes": {"type": "integer"},
+          "clientCredentials": {"type": "boolean"},
+          "audience": {"type": "string", "enum": ["ownerOnly", "enrollable"]},
+          "refresh": {"type": "boolean"},
+          "sessionRefresh": {"type": "boolean"},
+          "preauthorized": {"type": "boolean"},
+          "evidenceScope": {"type": "string"},
+          "evidenceAudience": {"type": "string"}
+        }
+      },
+      "OIDCApplicationSecret": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["application", "clientSecret"],
+        "properties": {
+          "application": {"$ref": "#/components/schemas/OIDCApplication"},
+          "clientSecret": {"type": "string", "description": "Shown once. Store securely before closing this response."}
+        }
+      },
+      "OIDCApplicationChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision"],
+        "properties": {
+          "displayName": {"type": "string"},
+          "redirectUris": {"type": "array", "items": {"type": "string"}},
+          "postLogoutRedirectUris": {"type": "array", "items": {"type": "string"}},
+          "accountReturnUris": {"type": "array", "items": {"type": "string"}},
+          "backchannelLogoutUri": {"type": "string"},
+          "backchannelLogoutSessionRequired": {"type": "boolean"},
+          "grantIdleMinutes": {"type": "integer"},
+          "grantMaxAgeMinutes": {"type": "integer"},
+          "clientCredentials": {"type": "boolean"},
+          "audience": {"type": "string", "enum": ["ownerOnly", "enrollable"]},
+          "refresh": {"type": "boolean"},
+          "sessionRefresh": {"type": "boolean"},
+          "preauthorized": {"type": "boolean"},
+          "evidenceScope": {"type": "string"},
+          "evidenceAudience": {"type": "string"},
+          "expectedRevision": {"type": "integer", "format": "int64", "minimum": 1},
+          "enabled": {"type": "boolean"}
+        }
+      },
+      "OIDCApplicationResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["application"],
+        "properties": {"application": {"$ref": "#/components/schemas/OIDCApplication"}}
+      },
+      "ApplicationRevision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision"],
+        "properties": {"expectedRevision": {"type": "integer", "format": "int64", "minimum": 1}}
+      },
+      "OIDCStatusChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision", "enabled"],
+        "properties": {"expectedRevision": {"type": "integer", "format": "int64", "minimum": 1}, "enabled": {"type": "boolean"}}
+      },
+      "OIDCStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["enabled", "revision"],
+        "properties": {"enabled": {"type": "boolean"}, "revision": {"type": "integer", "format": "int64", "minimum": 1}}
+      },
+      "OIDCAudience": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clientId", "ownerOrganizationId", "audience", "revision"],
+        "properties": {
+          "clientId": {"$ref": "#/components/schemas/ResourceID"},
+          "ownerOrganizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "audience": {"type": "string", "enum": ["ownerOnly", "enrollable"]},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1}
+        }
+      },
+      "OIDCAudienceChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision", "audience"],
+        "properties": {
+          "expectedRevision": {"type": "integer", "format": "int64", "minimum": 1},
+          "audience": {"type": "string", "enum": ["ownerOnly", "enrollable"]}
+        }
+      },
+      "LogoutDestinationList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/LogoutDestination"}}}
+      },
+      "LogoutDestination": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["hostname", "port", "networks", "enabled", "note", "id", "revision"],
+        "properties": {
+          "hostname": {"type": "string"},
+          "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+          "networks": {"type": "array", "items": {"type": "string"}},
+          "enabled": {"type": "boolean"},
+          "note": {"type": "string"},
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1}
+        }
+      },
+      "LogoutDestinationCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["hostname", "networks", "enabled"],
+        "properties": {
+          "hostname": {"type": "string"},
+          "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+          "networks": {"type": "array", "items": {"type": "string"}},
+          "enabled": {"type": "boolean"},
+          "note": {"type": "string"},
+          "expectedRevision": {"type": "integer", "format": "int64", "maximum": 0, "minimum": 0}
+        }
+      },
+      "LogoutDestinationUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["hostname", "networks", "enabled", "expectedRevision"],
+        "properties": {
+          "hostname": {"type": "string"},
+          "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+          "networks": {"type": "array", "items": {"type": "string"}},
+          "enabled": {"type": "boolean"},
+          "note": {"type": "string"},
+          "expectedRevision": {"type": "integer", "format": "int64", "minimum": 1}
+        }
+      },
+      "LogoutDestinationDeleted": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["deleted"],
+        "properties": {"deleted": {"type": "boolean"}}
+      },
       "ResourceID": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},
       "OrganizationPage": {
         "type": "object",

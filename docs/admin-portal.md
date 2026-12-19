@@ -3,7 +3,8 @@
 The static `memberid-admin-portal` build supports sign-in, the current
 administrator's identity at `/`, session deadlines at `/session`, local
 sign-out, Member administrator assignments at `/administrators`,
-organization settings at `/organizations` and Member management at `/members`.
+organization settings at `/organizations`, Member management at `/members`
+and application management at `/applications`.
 Use the existing [console](console.md) for other administration workflows
 during the transition. A portal installation is optional.
 
@@ -58,6 +59,27 @@ in a new tab. Return to the original tab and review the target again. Only
 review. **取消** discards the operation. If the verification tab closes early
 or the target changes, cancel and query again. If submission is interrupted,
 check the assignment and management history before starting another change.
+
+## Manage applications
+
+Open **应用管理**. **OIDC 应用** lists registrations owned by the selected
+organization. Search by name or ID, then verify the owner and client IDs.
+An application with no login redirect needs client credentials enabled.
+Registration alone does not grant management, provisioning or directory
+access. System registrations remain read-only.
+
+Use **允许接入** to let other organizations enroll. Changing back to
+owner-only withdraws their enrollments and dependent grants. Disabling a
+client stops access for all its organizations. Save a newly issued or
+rotated secret securely before closing the dialog. Rotation immediately
+invalidates the previous credential. If the result is uncertain, check the
+revision and history before deciding whether a new rotation is necessary.
+
+Platform administrators can use **平台应用** for installation-wide changes
+such as preauthorization and evidence scope. New registrations there belong
+to the system organization. **私网退出地址** lists the platform's explicit
+host, port and network exceptions for private back-channel logout delivery.
+Review changes to the destination and network scope before confirmation.
 
 ## Build from a clean checkout
 
