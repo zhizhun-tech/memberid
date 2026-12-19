@@ -161,6 +161,9 @@ func TestManagementAdministratorContext(t *testing.T) {
 	if err != nil || current.JSON200 == nil || current.JSON200.SourceGrantID != source || current.JSON200.MemberID != f.member.ID {
 		t.Fatal("management SDK read a different actor", err)
 	}
+	if !current.JSON200.GrantExpiresAt.After(time.Now()) || current.JSON200.GrantExpiresAt.After(current.JSON200.GrantAbsoluteExpiresAt) {
+		t.Fatal("invalid administrator grant deadlines")
+	}
 	seen := map[string]bool{}
 	for item, err := range sdk.EligibleIdentities(ctx, 1) {
 		if err != nil || seen[item.MemberID] {

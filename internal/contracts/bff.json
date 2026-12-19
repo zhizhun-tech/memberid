@@ -3,9 +3,43 @@
   "info": { "title": "MemberID Admin Portal BFF", "version": "1.0.0" },
   "security": [{ "browserSession": [] }],
   "paths": {
+    "/auth/login": {
+      "get": {
+        "operationId": "startLogin",
+        "security": [],
+        "summary": "Start a twelve-minute browser-bound authorization",
+        "parameters": [
+          { "in": "query", "name": "returnTo", "schema": { "type": "string" }, "description": "Local absolute path with optional query, default /." }
+        ],
+        "responses": {
+          "303": { "description": "Set a Lax login cookie and navigate to the configured issuer." },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/auth/callback": {
+      "get": {
+        "operationId": "completeLogin",
+        "summary": "Consume one login and return to a clean local URL",
+        "security": [{ "loginBinding": [] }],
+        "parameters": [
+          { "in": "query", "name": "state", "required": true, "schema": { "type": "string" } },
+          { "in": "query", "name": "code", "schema": { "type": "string" } },
+          { "in": "query", "name": "iss", "schema": { "type": "string" } },
+          { "in": "query", "name": "error", "schema": { "type": "string" } },
+          { "in": "query", "name": "error_description", "schema": { "type": "string" } },
+          { "in": "query", "name": "error_uri", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "303": { "description": "Set a Strict session and return to the local path on success. On failure return to / with a fixed loginError code." },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/bff/v1/session": {
       "get": {
         "operationId": "getSession",
+        "parameters": [{ "in": "header", "name": "X-CSRF-Token", "schema": { "type": "string" }, "description": "Omit only when bootstrapping a new view. An old tab must supply its original token." }],
         "summary": "Read the current actor and deadlines without extending the session",
         "responses": {
           "200": {
@@ -23,10 +57,45 @@
           }
         }
       }
+    },
+    "/bff/v1/session/activity": {
+      "post": {
+        "operationId": "recordSessionActivity",
+        "summary": "Verify live access and extend local idle time for foreground activity",
+        "parameters": [{ "$ref": "#/components/parameters/Origin" }, { "$ref": "#/components/parameters/CSRF" }],
+        "responses": {
+          "200": { "description": "Updated session", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Session" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/bff/v1/logout": {
+      "post": {
+        "operationId": "logout",
+        "summary": "End this local session and queue revocation of its grant",
+        "parameters": [{ "$ref": "#/components/parameters/Origin" }, { "$ref": "#/components/parameters/CSRF" }],
+        "responses": {
+          "204": { "description": "Local session ended" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
     }
   },
   "components": {
-    "securitySchemes": { "browserSession": { "type": "apiKey", "in": "cookie", "name": "__Host-memberid-admin" } },
+    "securitySchemes": {
+      "browserSession": { "type": "apiKey", "in": "cookie", "name": "__Host-memberid-admin" },
+      "loginBinding": { "type": "apiKey", "in": "cookie", "name": "__Host-memberid-login" }
+    },
+    "parameters": {
+      "Origin": { "in": "header", "name": "Origin", "required": true, "schema": { "type": "string" }, "description": "Exact Admin Portal HTTPS origin." },
+      "CSRF": { "in": "header", "name": "X-CSRF-Token", "required": true, "schema": { "type": "string", "minLength": 1 }, "description": "Session-bound value from the active view." }
+    },
+    "responses": {
+      "Error": {
+        "description": "400 invalid input, 401 sign-in or foreground activity required, 403 stale view or forbidden, 503 temporarily unavailable",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      }
+    },
     "schemas": {
       "Session": {
         "type": "object",

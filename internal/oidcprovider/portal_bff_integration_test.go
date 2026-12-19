@@ -1,0 +1,399 @@
+//go:build integration
+
+package oidcprovider
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/zhizhun-tech/memberid/internal/config"
+	"github.com/zhizhun-tech/memberid/internal/identity"
+	"github.com/zhizhun-tech/memberid/internal/managementapi"
+	"github.com/zhizhun-tech/memberid/internal/portalbff"
+	"github.com/zhizhun-tech/memberid/internal/portalstore"
+	"github.com/zhizhun-tech/memberid/internal/testdb"
+)
+
+// Two independent logins on the disposable cluster. Neither can connect to
+// the core database. Use the same CLI-generated storage format as production.
+func portalDatabase(t *testing.T, f *fixture) (string, string, *pgx.Conn) {
+	t.Helper()
+	ctx := t.Context()
+	core := f.store.Database()
+	name := core.Config().ConnConfig.Database
+	if _, err := core.Exec(ctx, "REVOKE ALL ON DATABASE "+pgx.Identifier{name}.Sanitize()+" FROM PUBLIC"); err != nil {
+		t.Fatal(err)
+	}
+	role := func() *url.Userinfo {
+		user := "portal_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+		password := rand.Text()
+		if _, err := core.Exec(ctx, "CREATE ROLE "+user+" LOGIN PASSWORD $1", pgx.QueryExecModeSimpleProtocol, password); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if _, err := core.Exec(context.Background(), "DROP ROLE "+user); err != nil {
+				t.Error(err)
+			}
+		})
+		return url.UserPassword(user, password)
+	}
+	owner, runtime := role(), role()
+	db, err := url.Parse(testdb.Create(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dbaURL := db.String()
+	admin, err := pgx.Connect(ctx, dbaURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close(context.Background())
+	dbName := pgx.Identifier{strings.TrimPrefix(db.Path, "/")}.Sanitize()
+	if _, err := admin.Exec(ctx, "ALTER DATABASE "+dbName+" OWNER TO "+owner.Username()+
+		"; REVOKE ALL ON DATABASE "+dbName+" FROM PUBLIC; GRANT CONNECT ON DATABASE "+dbName+" TO "+runtime.Username()); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "portal")
+	admin.Close(ctx)
+	db.User = owner
+	if err := portalstore.Initialize(ctx, db.String(), dir, runtime.Username(), name); err != nil {
+		t.Fatal(err)
+	}
+	db.User = runtime
+	admin, err = pgx.Connect(ctx, dbaURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { admin.Close(context.Background()) })
+	return dir, db.String(), admin
+}
+
+func TestPortalBFF(t *testing.T) {
+	ctx := t.Context()
+	op := identity.OperatorPrincipal()
+	f, store := newServiceFixture(t, false, identity.Initialize, true)
+	dir, dsn, admin := portalDatabase(t, f)
+	t.Setenv("MEMBERID_BFF_DATABASE_URL", dsn)
+	t.Setenv("MEMBERID_DATABASE_URL", "")
+	f.server.Close()
+	issuer := httptest.NewUnstartedServer(nil)
+	cfg := *f.service.configuration
+	cfg.Issuer = "https://" + issuer.Listener.Addr().String()
+	provider, err := New(&cfg, f.service.store, f.service.phone, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.service, f.server = provider, issuer
+	var requests atomic.Int32
+	var loseResponse, down, revocationDown atomic.Bool
+	type pair struct {
+		Access  string `json:"access_token"`
+		Refresh string `json:"refresh_token"`
+	}
+	issued := make(chan pair, 10)
+	issuer.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/oauth/revoke" && revocationDown.Load() {
+			w.WriteHeader(503)
+			return
+		}
+		if r.URL.Path != "/oauth/token" {
+			provider.ServeHTTP(w, r)
+			return
+		}
+		requests.Add(1)
+		recorded := httptest.NewRecorder()
+		provider.ServeHTTP(recorded, r)
+		if recorded.Code == 200 {
+			var response pair
+			if json.Unmarshal(recorded.Body.Bytes(), &response) != nil || response.Refresh == "" {
+				t.Error("expected rotating credentials")
+			}
+			issued <- response
+		}
+		if loseResponse.Load() {
+			w.WriteHeader(503)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(recorded.Code)
+		_, _ = w.Write(recorded.Body.Bytes())
+	})
+	issuer.StartTLS()
+	t.Cleanup(issuer.Close)
+	f.browser.Transport = issuer.Client().Transport
+	routes := managementapi.BearerHandler(identity.NewManagementService(store, nil, nil, 0), &cfg, ManagementTokenVerifier(&cfg, store))
+	management := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if down.Load() {
+			w.WriteHeader(503)
+			return
+		}
+		if r.URL.Path != "/api/v1/me" || r.Header.Get("Cookie") != "" || r.Header.Get("Origin") != "" || r.Header.Get("X-Request-ID") == "" {
+			t.Error("unexpected management request")
+		}
+		routes.ServeHTTP(w, r)
+	}))
+	t.Cleanup(management.Close)
+	portal := httptest.NewUnstartedServer(nil)
+	origin := "https://" + portal.Listener.Addr().String()
+	c := config.Client{SecretSHA256: config.SecretHash(f.secret), RedirectURIs: []string{origin + "/auth/callback"}, SubjectKind: "member", ManagementAccess: true, Preauthorized: true, SessionRefresh: true}
+	reg, err := f.store.CreateOIDCClient(ctx, op, identity.OIDCClientRegistration{Client: c, OwnerOrganizationID: f.store.SystemOrganizationID(), System: true}, cfg.OIDCURLPolicy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, _ := json.Marshal(map[string]any{"issuer": issuer.URL, "origin": origin, "managementOrigin": management.URL, "clientId": reg.ClientID})
+	for name, data := range map[string][]byte{"portal.json": settings, "client-secret": []byte(f.secret + "\n"), "ca.pem": pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: issuer.Certificate().Raw})} {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := func() http.Handler {
+		h, close, err := portalbff.Open(ctx, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(close)
+		return h
+	}
+	first, second := start(), start()
+	var replica atomic.Int32
+	portal.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if replica.Add(1)%2 == 0 {
+			second.ServeHTTP(w, r)
+		} else {
+			first.ServeHTTP(w, r)
+		}
+	})
+	portal.StartTLS()
+	t.Cleanup(portal.Close)
+	sessionDB, err := portalstore.Open(ctx, dsn, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(sessionDB.Close)
+	get := func(path string) reply { return f.call(f.browser, "GET", origin+path, nil, nil) }
+	login := func(member string) reply {
+		t.Helper()
+		start := get("/auth/login?returnTo=%2Fpeople")
+		f.status(start, 303)
+		correlation := (&http.Response{Header: start.header}).Cookies()[0]
+		if !correlation.HttpOnly || !correlation.Secure || correlation.SameSite != http.SameSiteLaxMode || correlation.MaxAge != 720 || correlation.Domain != "" || correlation.Path != "/" {
+			t.Fatal("login cookie")
+		}
+		location, _ := url.Parse(start.header.Get("Location"))
+		q := location.Query()
+		if q.Get("code_challenge_method") != "S256" || q.Get("max_age") != "14400" || q.Get("resource") != issuer.URL+"/management" || q.Get("scope") != "openid memberid.management" || q.Get("nonce") == "" || q.Get("state") == "" {
+			t.Fatal("unexpected authorization request")
+		}
+		response := f.call(f.browser, "GET", location.String(), nil, nil)
+		f.status(response, 302)
+		page := f.call(f.browser, "GET", response.header.Get("Location"), nil, nil)
+		f.status(page, 200)
+		page = f.selectOrganization(page, f.member.OrganizationID)
+		if strings.Contains(page.body, `id="phone"`) {
+			page = f.verifyPhone(page)
+		}
+		response = f.submit(page.body, "continue", url.Values{"member": {member}, "consent": {"yes"}})
+		f.status(response, 303)
+		response = f.call(f.browser, "GET", response.header.Get("Location"), nil, nil)
+		f.status(response, 302)
+		callback := response.header.Get("Location")
+		other := browserClient()
+		other.Transport = portal.Client().Transport
+		bad := f.call(other, "GET", callback, nil, map[string]string{"Cookie": "__Host-memberid-login=wrong"})
+		if bad.header.Get("Location") != "/?loginError=invalid_login" {
+			t.Fatal("callback accepted a different browser")
+		}
+		result := f.call(f.browser, "GET", callback, nil, nil)
+		f.status(result, 303)
+		replay := f.call(other, "GET", callback, nil, map[string]string{"Cookie": correlation.Name + "=" + correlation.Value})
+		if replay.header.Get("Location") != "/?loginError=invalid_login" {
+			t.Fatal("callback replay")
+		}
+		return result
+	}
+	if err := f.store.SetAdministrator(ctx, op, f.member.OrganizationID, f.member.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	response := login(f.member.ID)
+	if response.header.Get("Location") != "/people" {
+		t.Fatalf("login failed: %s (%d token calls)", response.header.Get("Location"), requests.Load())
+	}
+	tokens := <-issued
+	var cookie *http.Cookie
+	for _, c := range (&http.Response{Header: response.header}).Cookies() {
+		if c.Name == "__Host-memberid-admin" {
+			cookie = c
+		}
+	}
+	if cookie == nil || !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode || cookie.Domain != "" || cookie.Path != "/" {
+		t.Fatal("session cookie")
+	}
+	secret := cookie.Value
+	firstSession, err := sessionDB.Session(ctx, secret)
+	if err != nil || !firstSession.AbsoluteExpiresAt.Equal(firstSession.AuthenticatedAt.Add(24*time.Hour)) ||
+		firstSession.ExpiresAt.Sub(firstSession.ServerTime) > 4*time.Hour || firstSession.ExpiresAt.Sub(firstSession.ServerTime) < 4*time.Hour-time.Minute {
+		t.Fatal("local session limits", err)
+	}
+	const path = "/bff/v1/session"
+	view := get(path)
+	f.status(view, 200)
+	actor := jsonObject(t, view)
+	csrf := actor["csrf"].(string)
+	if actor["actor"].(map[string]any)["memberId"] != f.member.ID || view.header.Get("Cache-Control") != "no-store" || strings.Contains(view.body, tokens.Access) || strings.Contains(view.body, tokens.Refresh) || strings.Contains(view.body, "sourceGrant") {
+		t.Fatal("incorrect session projection")
+	}
+	post := func(path, from, key string) reply {
+		return f.call(f.browser, "POST", origin+path, nil, map[string]string{"Origin": from, "X-CSRF-Token": key})
+	}
+	const activity = path + "/activity"
+	f.status(post(activity, origin, "wrong"), 403)
+	f.status(post(activity, issuer.URL, csrf), 403)
+	f.status(f.call(f.browser, "POST", origin+activity, nil, map[string]string{"Origin": origin}), 403)
+	f.status(f.call(f.browser, "POST", origin+activity, nil, map[string]string{"X-CSRF-Token": csrf}), 403)
+	f.status(f.call(f.browser, "GET", origin+path, nil, map[string]string{"X-CSRF-Token": "wrong"}), 403)
+	f.status(get("/bff/v1/docs/openapi.json"), 404)
+	f.status(get("/api/v1/me"), 404)
+	f.status(f.call(f.browser, "GET", origin+path, nil, map[string]string{"Authorization": "Bearer ignored"}), 400)
+	down.Store(true)
+	f.status(get(path), 503)
+	down.Store(false)
+	if jsonObject(t, get(path))["expiresAt"] != actor["expiresAt"] {
+		t.Fatal("poll extended the deadline")
+	}
+	// A shorter live grant caps the view without changing the independent
+	// local deadlines. A successful rotation can renew this grant limit.
+	limit := time.Now().UTC().Truncate(time.Second).Add(time.Hour)
+	if _, err := f.store.Database().Exec(ctx, "UPDATE oidc_grants SET expires_at=$2 WHERE id=$1", identity.ParseRuntimeUUID(firstSession.GrantID), limit); err != nil {
+		t.Fatal(err)
+	}
+	if jsonObject(t, get(path))["expiresAt"] != limit.Format(time.RFC3339) {
+		t.Fatal("ignored the shorter grant deadline")
+	}
+
+	// Substitute a locally expired access deadline for the actual ten-minute
+	// wait. Keep the genuine refresh credential and all its issuer bindings.
+	expire := func(issued pair) {
+		t.Helper()
+		old, err := sessionDB.Session(ctx, secret)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := admin.Exec(ctx, "DELETE FROM admin_portal.sessions"); err != nil {
+			t.Fatal(err)
+		}
+		expired := portalstore.Tokens{Access: issued.Access, Refresh: issued.Refresh, AccessExpiresAt: time.Now().Add(-time.Minute)}
+		if err := sessionDB.CreateSession(ctx, secret, old.Identity, expired, old.AuthenticatedAt, old.AbsoluteExpiresAt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expire(tokens)
+	f.status(get(path), 401)
+	if requests.Load() != 1 {
+		t.Fatal("poll rotated the token")
+	}
+	done := make(chan reply, 2)
+	for range 2 {
+		go func() { done <- post(activity, origin, csrf) }()
+	}
+	for range 2 {
+		select {
+		case result := <-done:
+			f.status(result, 200)
+		case <-time.After(12 * time.Second):
+			t.Fatal("concurrent foreground requests did not complete")
+		}
+	}
+	if requests.Load() != 2 {
+		t.Fatal("more than one rotation")
+	}
+	next := <-issued
+	if jsonObject(t, get(path))["absoluteExpiresAt"] != actor["absoluteExpiresAt"] {
+		t.Fatal("refresh moved absolute expiry")
+	}
+	expire(next)
+	loseResponse.Store(true)
+	f.status(post(activity, origin, csrf), 401)
+	f.status(post(activity, origin, csrf), 401)
+	if requests.Load() != 3 {
+		t.Fatal("replayed uncertain request")
+	}
+	if _, err := sessionDB.Session(ctx, secret); !errors.Is(err, portalstore.ErrSession) {
+		t.Fatal("uncertain session was retained")
+	}
+	<-issued
+	loseResponse.Store(false)
+	response = login(f.member.ID)
+	if response.header.Get("Location") != "/people" {
+		t.Fatal("failed to authorize again")
+	}
+	<-issued
+	newCSRF := jsonObject(t, get(path))["csrf"].(string)
+	if csrf == newCSRF {
+		t.Fatal("CSRF value was reused")
+	}
+	f.status(post(activity, origin, csrf), 403)
+	f.status(f.call(f.browser, "GET", origin+path, nil, map[string]string{"X-CSRF-Token": csrf}), 403)
+	backup, err := f.store.CreateMember(ctx, op, f.member.OrganizationID, "Backup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.SetMemberPassword(ctx, op, backup.OrganizationID, backup.ID, "isolated-backup-password"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.SetAdministrator(ctx, op, backup.OrganizationID, backup.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.SetAdministrator(ctx, op, f.member.OrganizationID, f.member.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	f.status(get(path), 403)
+	f.status(post(activity, origin, newCSRF), 403)
+	revocationDown.Store(true)
+	down.Store(true)
+	logout := post("/bff/v1/logout", origin, newCSRF)
+	f.status(logout, 204)
+	if cookies := (&http.Response{Header: logout.header}).Cookies(); len(cookies) != 1 || cookies[0].MaxAge != -1 {
+		t.Fatal("logout did not expire the session cookie")
+	}
+	f.status(get(path), 401)
+	if pending, err := sessionDB.Revocations(ctx); err != nil || len(pending) == 0 {
+		t.Fatal("lost revocation during outage", err)
+	}
+	down.Store(false)
+	response = login(f.member.ID)
+	if response.header.Get("Location") != "/?loginError=forbidden" {
+		t.Fatalf("unauthorized Member: %s", response.header.Get("Location"))
+	}
+	f.status(get(path), 401)
+	revocationDown.Store(false)
+	// A new replica drains outstanding work immediately after restart.
+	start()
+	for until := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		pending, err := sessionDB.Revocations(ctx)
+		if err != nil || time.Now().After(until) {
+			t.Fatal("revocation not acknowledged", err)
+		}
+		if len(pending) == 0 {
+			break
+		}
+	}
+	var live int
+	if err := f.store.Database().QueryRow(ctx, "SELECT count(*) FROM oidc_grants WHERE client_id=$1 AND revoked_at IS NULL", identity.ParseRuntimeUUID(reg.ClientID)).Scan(&live); err != nil || live != 0 {
+		t.Fatalf("remaining portal grants %d: %v", live, err)
+	}
+}

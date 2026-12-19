@@ -24,6 +24,7 @@ import (
 	api "github.com/zhizhun-tech/memberid/internal/contracts/generated/grants"
 	"github.com/zhizhun-tech/memberid/internal/contracts/generated/scim"
 	"github.com/zhizhun-tech/memberid/internal/management"
+	"github.com/zhizhun-tech/memberid/internal/portalbff"
 )
 
 const (
@@ -139,16 +140,11 @@ func (fixture) GetSession(w http.ResponseWriter, r *http.Request) {
 		Csrf: "fixture", ServerTime: now, ExpiresAt: now.Add(4 * time.Hour), AbsoluteExpiresAt: now.Add(24 * time.Hour)})
 }
 
-func start(t *testing.T, s contracts.Surface) string {
+func startSCIM(t *testing.T) string {
 	t.Helper()
 	mux := new(contracttest.Mux)
-	switch s {
-	case contracts.SCIM:
-		scim.HandlerFromMux(fixture{}, mux)
-	case contracts.BFF:
-		bff.HandlerFromMux(fixture{}, mux)
-	}
-	if err := mux.Check(t.Context(), s); err != nil {
+	scim.HandlerFromMux(fixture{}, mux)
+	if err := mux.Check(t.Context(), contracts.SCIM); err != nil {
 		t.Fatal(err)
 	}
 	server := httptest.NewServer(mux)
@@ -161,7 +157,10 @@ func TestRouteDrift(t *testing.T) {
 	if err := mux.Check(t.Context(), contracts.BFF); err == nil || !strings.Contains(err.Error(), "missing route") {
 		t.Fatal(err)
 	}
-	bff.HandlerFromMux(fixture{}, mux)
+	new(portalbff.Service).Register(mux)
+	if err := mux.Check(t.Context(), contracts.BFF); err != nil {
+		t.Fatal(err)
+	}
 	mux.Handle("GET /bff/v1/extra", http.NotFoundHandler())
 	if err := mux.Check(t.Context(), contracts.BFF); err == nil || !strings.Contains(err.Error(), "undocumented route GET /bff/v1/extra") {
 		t.Fatal(err)
@@ -302,7 +301,7 @@ func TestReplaceDirectoryGrant(t *testing.T) {
 }
 
 func TestSCIMLookup(t *testing.T) {
-	c, err := scim.NewClientWithResponses(start(t, contracts.SCIM))
+	c, err := scim.NewClientWithResponses(startSCIM(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,7 +326,11 @@ func TestSCIMLookup(t *testing.T) {
 }
 
 func TestBrowserSession(t *testing.T) {
-	origin := start(t, contracts.BFF)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /bff/v1/session", fixture{}.GetSession)
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	origin := server.URL
 	cmd := exec.CommandContext(t.Context(), "node", "../../contracts/session.ts", origin)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, output)

@@ -12,7 +12,7 @@ Identity and management build as [separate Go executables](docs/service-boundari
 - **[Remote management CLI](docs/administration.md#remote-management-cli)** (`memberid remote`) signs in a Member and calls the management API over HTTP.
 - **[Internal Go Management SDK](docs/api-contracts.md#internal-go-management-sdk)** (`internal/managementsdk`) supplies typed HTTPS operations for the management CLI and Admin Portal backend as they migrate. It owns no sessions, persistence or authorization decisions and has no separate release.
 - **[Operator CLI](docs/operations.md)** (`memberid-operator`, also available through `memberid` during migration) uses protected local access for setup, client registration, database maintenance, keys and recovery. It can run with all HTTP services stopped.
-- **[Admin Portal BFF storage](docs/portal-storage.md)** uses an independent PostgreSQL database, key, schema history and recovery set. `memberid-operator bff` manages it offline. The existing console still uses its original session store pending the BFF rollout.
+- **[Admin Portal BFF](docs/portal-bff.md)** (`memberid-admin-portal-bff`) handles browser sign-in, session renewal and local logout through OIDC and the management SDK. Its [independent PostgreSQL database](docs/portal-storage.md) has its own key, schema history and recovery set. `memberid-operator bff` manages it offline. The existing console still uses its original session store during migration.
 
 ## Human approval for component changes
 

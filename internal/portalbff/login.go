@@ -1,0 +1,184 @@
+package portalbff
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/zitadel/oidc/v3/pkg/client/rp"
+	"github.com/zitadel/oidc/v3/pkg/oidc"
+	"golang.org/x/oauth2"
+
+	"github.com/zhizhun-tech/memberid/internal/portalstore"
+)
+
+const (
+	callbackPath  = "/auth/callback"
+	loginCookie   = "__Host-memberid-login"
+	sessionCookie = "__Host-memberid-admin"
+)
+
+func cookie(w http.ResponseWriter, name, secret string) {
+	c := &http.Cookie{Name: name, Value: secret, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode}
+	if name == loginCookie {
+		c.SameSite = http.SameSiteLaxMode
+		c.MaxAge = int(portalstore.LoginLifetime.Seconds())
+	}
+	if secret == "" {
+		c.MaxAge = -1
+	}
+	http.SetCookie(w, c)
+}
+
+func readCookie(r *http.Request, name string) string {
+	cookies := r.CookiesNamed(name)
+	if len(cookies) != 1 {
+		return ""
+	}
+	return cookies[0].Value
+}
+
+func validReturn(path string) bool {
+	u, err := url.ParseRequestURI(path)
+	return err == nil && strings.HasPrefix(path, "/") && !strings.HasPrefix(u.Path, "//") &&
+		!strings.ContainsAny(u.Path, "\\\r\n\t") && !strings.ContainsAny(path, "#\r\n") &&
+		!strings.HasPrefix(u.Path, "/auth/") && !strings.HasPrefix(u.Path, "/bff/")
+}
+
+func query(r *http.Request, names ...string) (url.Values, bool) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return nil, false
+	}
+	for k, values := range q {
+		if !slices.Contains(names, k) || len(values) != 1 || values[0] == "" {
+			return nil, false
+		}
+	}
+	return q, true
+}
+
+func (s *Service) login(w http.ResponseWriter, r *http.Request) {
+	q, ok := query(r, "returnTo")
+	path := q.Get("returnTo")
+	if path == "" {
+		path = "/"
+	}
+	if !ok || !validReturn(path) {
+		problem(w, 400, "invalid_return")
+		return
+	}
+	state, browser := rand.Text(), rand.Text()
+	login := portalstore.Login{Issuer: s.Issuer, ClientID: s.ClientID, Callback: s.Origin + callbackPath,
+		Verifier: oauth2.GenerateVerifier(), Nonce: rand.Text(), ReturnTo: path}
+	if err := s.store.BeginLogin(r.Context(), state, browser, login); err != nil {
+		problem(w, 503, "unavailable")
+		return
+	}
+	cookie(w, loginCookie, browser)
+	target := s.party.OAuthConfig().AuthCodeURL(state, oauth2.S256ChallengeOption(login.Verifier),
+		oauth2.SetAuthURLParam("resource", s.Issuer+"/management"), oauth2.SetAuthURLParam("max_age", "14400"),
+		oauth2.SetAuthURLParam("nonce", login.Nonce))
+	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+// Do not render a page at a URL containing an authorization response.
+func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
+	fail := func(code string) { http.Redirect(w, r, "/?loginError="+code, http.StatusSeeOther) }
+	q, ok := query(r, "state", "code", "iss", "error", "error_description", "error_uri")
+	browser := readCookie(r, loginCookie)
+	if !ok || browser == "" || q.Get("state") == "" {
+		fail("invalid_login")
+		return
+	}
+	login, err := s.store.ConsumeLogin(r.Context(), q.Get("state"), browser)
+	if err != nil {
+		if errors.Is(err, portalstore.ErrLogin) {
+			fail("invalid_login")
+		} else {
+			fail("unavailable")
+		}
+		return
+	}
+	cookie(w, loginCookie, "")
+	if login.Issuer != s.Issuer || login.ClientID != s.ClientID || login.Callback != s.Origin+callbackPath ||
+		!validReturn(login.ReturnTo) || q.Has("error") || !q.Has("code") || q.Has("iss") && q.Get("iss") != s.Issuer {
+		fail("invalid_login")
+		return
+	}
+	ctx := context.WithValue(r.Context(), nonceKey{}, login.Nonce)
+	response, err := rp.CodeExchange[*oidc.IDTokenClaims](ctx, q.Get("code"), s.party, rp.WithCodeVerifier(login.Verifier))
+	if err != nil {
+		fail("authorization_failed")
+		return
+	}
+	tokens, ok := s.credentials(response)
+	c := response.IDTokenClaims
+	if !ok || c.Nonce != login.Nonce || c.IssuedAt.AsTime().Sub(c.GetAuthTime()) > 4*time.Hour {
+		fail("invalid_login")
+		return
+	}
+	// If management denies access or storage fails, this valid new grant
+	// has no browser session. Do not retain it or affect an earlier login.
+	established := false
+	defer func() {
+		if !established {
+			s.revokeUnused(r.Context(), tokens.Refresh)
+		}
+	}()
+	me, err := s.me(r.Context(), tokens.Access, w.Header().Get("X-Request-ID"))
+	if err != nil {
+		_, code := classify(err)
+		fail(code)
+		return
+	}
+	if c.Subject != me.MemberID || c.Claims["org_id"] != me.OrganizationID {
+		fail("invalid_login")
+		return
+	}
+	secret := rand.Text()
+	actor := portalstore.Identity{Issuer: s.Issuer, ClientID: s.ClientID, Subject: c.Subject, OrganizationID: me.OrganizationID,
+		SID: c.SessionID, CSRF: rand.Text(), GrantID: me.SourceGrantID}
+	if err := s.store.CreateSession(r.Context(), secret, actor, tokens, c.GetAuthTime(), me.GrantAbsoluteExpiresAt); err != nil {
+		fail("unavailable")
+		return
+	}
+	established = true
+	cookie(w, sessionCookie, secret)
+	http.Redirect(w, r, login.ReturnTo, http.StatusSeeOther)
+}
+
+// CodeExchange and RefreshTokens verify the signature, nonce, issuer,
+// audience and at_hash. Restrict additional ID Token audiences to the
+// requested resource and require the MemberID session-renewal profile.
+func (s *Service) credentials(response *oidc.Tokens[*oidc.IDTokenClaims]) (portalstore.Tokens, bool) {
+	c := response.IDTokenClaims
+	if c == nil || c.AuthorizedParty != s.ClientID || c.AccessTokenHash == "" || c.SessionID == "" ||
+		c.GetAuthTime().Unix() <= 0 || c.GetAuthTime().After(c.IssuedAt.AsTime()) || c.GetAuthTime().After(time.Now()) ||
+		response.AccessToken == "" || response.RefreshToken == "" || !strings.EqualFold(response.TokenType, "Bearer") {
+		return portalstore.Tokens{}, false
+	}
+	for _, aud := range c.Audience {
+		if aud != s.ClientID && aud != s.Issuer+"/management" {
+			return portalstore.Tokens{}, false
+		}
+	}
+	var access oidc.AccessTokenClaims
+	if _, err := oidc.ParseToken(response.AccessToken, &access); err != nil || access.Issuer != s.Issuer ||
+		access.Subject != c.Subject || access.ClientID != s.ClientID || !slices.Equal(access.Audience, oidc.Audience{s.Issuer + "/management"}) ||
+		!access.Expiration.AsTime().After(time.Now()) {
+		return portalstore.Tokens{}, false
+	}
+	return portalstore.Tokens{Access: response.AccessToken, Refresh: response.RefreshToken, AccessExpiresAt: access.Expiration.AsTime()}, true
+}
+
+func validID(s string) bool {
+	id, err := uuid.Parse(s)
+	return err == nil && id.Version() == 4 && id.String() == s
+}

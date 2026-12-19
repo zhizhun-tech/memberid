@@ -1,24 +1,25 @@
 package identity
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // AdministratorContext is a point-in-time view. Neither the grant reference
 // nor the display hints can stand in for a verified access token.
 type AdministratorContext struct {
 	ManagementActor
-	SourceGrantID         string `json:"sourceGrantId"`
-	RecentlyAuthenticated bool   `json:"recentlyAuthenticated"`
+	SourceGrantID          string    `json:"sourceGrantId"`
+	RecentlyAuthenticated  bool      `json:"recentlyAuthenticated"`
+	GrantExpiresAt         time.Time `json:"grantExpiresAt"`
+	GrantAbsoluteExpiresAt time.Time `json:"grantAbsoluteExpiresAt"`
 }
 
 func (service *ManagementService) CurrentAdministrator(ctx context.Context, p Principal) (AdministratorContext, error) {
 	if p.kind != memberPrincipal || !p.clientID.Valid() {
 		return AdministratorContext{}, ErrForbidden
 	}
-	actor, recent, err := memberAuthority(ctx, service.store.pool, p, true)
-	if err != nil {
-		return AdministratorContext{}, err
-	}
-	return AdministratorContext{ManagementActor: actor, SourceGrantID: actor.GrantID, RecentlyAuthenticated: recent}, nil
+	return readMemberAuthority(ctx, service.store.pool, p, true)
 }
 
 // CheckIdentitySwitch checks both grants in one snapshot. The target bearer

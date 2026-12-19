@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const LoginLifetime = 12 * time.Minute
@@ -44,6 +45,7 @@ func (s *Store) decrypt(purpose string, key, sealed []byte, value any) error {
 // Login retains the relying party's validated authorization transaction.
 // The BFF checks the issuer, callback, nonce and redirect before using it.
 type Login struct {
+	ClientID          string `json:"clientId"`
 	Issuer            string `json:"issuer"`
 	Callback          string `json:"callback"`
 	Verifier          string `json:"verifier"`
@@ -271,14 +273,26 @@ func (s *Store) Logout(ctx context.Context, secret string) error {
 		if token == "" {
 			token = data.Access
 		}
-		id := uuid.New()
-		protected, err := s.encrypt("revocation", id[:], token)
-		if err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, `INSERT INTO admin_portal.revocations (id,sealed,expires_at) VALUES ($1,$2,$3)`, id, protected, deadline)
-		return err
+		return s.queueRevocation(ctx, tx, token, deadline)
 	})
+}
+
+// QueueRevocation also covers a completed exchange that could not be
+// attached to a local session, for example after a denied /me check.
+func (s *Store) QueueRevocation(ctx context.Context, token string, deadline time.Time) error {
+	return s.queueRevocation(ctx, s.pool, token, deadline)
+}
+
+func (s *Store) queueRevocation(ctx context.Context, db interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}, token string, deadline time.Time) error {
+	id := uuid.New()
+	protected, err := s.encrypt("revocation", id[:], token)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(ctx, `INSERT INTO admin_portal.revocations (id,sealed,expires_at) VALUES ($1,$2,$3)`, id, protected, deadline)
+	return err
 }
 
 func (s *Store) Revocations(ctx context.Context) ([]Revocation, error) {
