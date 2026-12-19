@@ -69,7 +69,3 @@ CREATE TABLE oauth_api_scope_losses (
     PRIMARY KEY (organization_id,client_id,resource_id,scope,member_id),
     FOREIGN KEY (member_id,organization_id) REFERENCES members(id,organization_id)
 );
-
-ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
-UPDATE memberid_schema SET version = 58;
-ALTER TABLE memberid_schema ADD CONSTRAINT memberid_schema_version_check CHECK (version = 58);

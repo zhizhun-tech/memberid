@@ -334,14 +334,23 @@ func TestSchema53UpgradePreservesSignInsUntilBlock(t *testing.T) {
 }
 
 func TestSchema53UpgradePreservesApplicationGrants(t *testing.T) {
+	testUpgradeApplicationGrants(t, 53)
+}
+
+func TestSchema57UpgradePreservesApplicationGrants(t *testing.T) {
+	testUpgradeApplicationGrants(t, 57)
+}
+
+func testUpgradeApplicationGrants(t *testing.T, version int) {
+	t.Helper()
 	ctx, dsn := t.Context(), schema53Database(t)
 	source := recoveryConnection(t, dsn)
 	var id, org, client string
 	if err := source.QueryRow(ctx, `WITH tenant AS (
 		INSERT INTO organizations(id,name) VALUES(gen_random_uuid(),'Consumer') RETURNING id
 	), app AS (
-		INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id)
-		SELECT gen_random_uuid(),'Worker',true,false,1,'{"clientCredentials":true}',id FROM tenant
+		INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id,login_organization_id)
+		SELECT gen_random_uuid(),'Worker',true,false,1,'{"subjectKind":"member","clientCredentials":true}',id,id FROM tenant
 		RETURNING client_id,owner_organization_id
 	)
 	INSERT INTO management_application_identities(id,organization_id,client_id,assigned,directory_provisioning,revision)
@@ -354,6 +363,15 @@ func TestSchema53UpgradePreservesApplicationGrants(t *testing.T) {
 		VALUES(gen_random_uuid(),$1,7,now()+interval '10 minutes') RETURNING id::text`, id).Scan(&token); err != nil {
 		t.Fatal(err)
 	}
+	if version == 57 {
+		if _, err := source.Exec(ctx, upgrade54+"\n"+upgrade55+"\n"+upgrade56+"\n"+upgrade57); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := source.Exec(ctx, "UPDATE management_application_identities SET member_directory_read=true WHERE id=$1", id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	backup := recoveryTool(t, source, nil, "pg_dump", "--format=custom", "--no-owner", "--no-acl")
 	closeUpgradeFixture(t, source)
 	result, err := UpgradeDatabase(ctx, dsn, syntheticBackup)
 	if err != nil || !result.Upgraded || result.CurrentVersion != SchemaVersion {
@@ -365,7 +383,7 @@ func TestSchema53UpgradePreservesApplicationGrants(t *testing.T) {
 	}
 	defer store.Close()
 	grant, err := store.AssignedApplicationIdentity(ctx, client, org)
-	if err != nil || grant.ID != id || !grant.Assigned || !grant.DirectoryProvisioning || grant.MemberDirectoryRead {
+	if err != nil || grant.ID != id || !grant.Assigned || !grant.DirectoryProvisioning || grant.MemberDirectoryRead != (version == 57) || grant.EnrollmentRead {
 		t.Fatalf("unexpected grants after upgrade: %+v %v", grant, err)
 	}
 	principal, target, err := store.VerifyApplicationToken(ctx, id, token, client)
@@ -373,10 +391,22 @@ func TestSchema53UpgradePreservesApplicationGrants(t *testing.T) {
 		t.Fatal("existing administrator token lost its assignment", err)
 	}
 	service := NewManagementService(store, nil, nil, 0)
-	if _, err := service.SearchDirectoryMembers(ctx, principal, org, "", "", 10); !errors.Is(err, ErrForbidden) {
-		t.Fatal("upgrade implicitly granted Member directory access", err)
+	_, err = service.SearchDirectoryMembers(ctx, principal, org, "", "", 10)
+	if (version == 53 && !errors.Is(err, ErrForbidden)) || (version == 57 && err != nil) {
+		t.Fatal("upgrade changed Member directory access", err)
+	}
+	if _, err := service.SearchEnrolledOrganizations(ctx, principal, "", "", 10); !errors.Is(err, ErrForbidden) {
+		t.Fatal("upgrade implicitly granted enrollment access", err)
 	}
 	assertFreshSchema(t, store)
+	restored := recoveryConnection(t, testdb.Create(t))
+	recoveryTool(t, restored, backup, "pg_restore", "--exit-on-error", "--no-owner", "--no-acl")
+	var preserved bool
+	if err := restored.QueryRow(ctx, `SELECT EXISTS(SELECT FROM management_application_identities i JOIN management_application_tokens t
+ ON t.identity_id=i.id AND t.identity_revision=i.revision WHERE i.id=$1 AND t.id=$2 AND i.assigned AND i.directory_provisioning)
+ AND (SELECT version FROM memberid_schema)=$3`, id, token, version).Scan(&preserved); err != nil || !preserved {
+		t.Fatal("source application token recovery", err)
+	}
 }
 
 func assertFreshSchema(t *testing.T, store *Store) {

@@ -15,15 +15,17 @@ type ApplicationIdentity struct {
 	Assigned              bool   `json:"assigned"`
 	DirectoryProvisioning bool   `json:"directoryProvisioning"`
 	MemberDirectoryRead   bool   `json:"memberDirectoryRead"`
+	EnrollmentRead        bool   `json:"enrollmentRead"`
 }
 
 func scanApplicationIdentity(row pgx.Row) (ApplicationIdentity, error) {
 	var value ApplicationIdentity
-	err := row.Scan(ScanKey[ApplicationIdentity](&value.ID), ScanKey[OIDCApplication](&value.ClientID), ScanKey[Organization](&value.OrganizationID), &value.Assigned, &value.DirectoryProvisioning, &value.MemberDirectoryRead)
+	err := row.Scan(ScanKey[ApplicationIdentity](&value.ID), ScanKey[OIDCApplication](&value.ClientID), ScanKey[Organization](&value.OrganizationID), &value.Assigned, &value.DirectoryProvisioning, &value.MemberDirectoryRead, &value.EnrollmentRead)
 	return value, storageError(err)
 }
 
-const applicationIdentityColumns = "SELECT i.id,i.client_id,i.organization_id,i.assigned,i.directory_provisioning,i.member_directory_read"
+const applicationIdentityFields = "SELECT i.id,i.client_id,i.organization_id,i.assigned,i.directory_provisioning,i.member_directory_read,"
+const applicationIdentityColumns = applicationIdentityFields + "i.enrollment_read_grant IS NOT NULL"
 
 func (service *ManagementService) ApplicationIdentity(ctx context.Context, principal Principal, org, clientID string) (ApplicationIdentity, error) {
 	var value ApplicationIdentity
@@ -42,6 +44,7 @@ const (
 	administratorGrant   applicationGrant = "administrator"
 	provisioningGrant    applicationGrant = "directoryProvisioning"
 	memberDirectoryGrant applicationGrant = "memberDirectoryRead"
+	enrollmentReadGrant  applicationGrant = "enrollmentRead"
 )
 
 // An application identity can hold the built-in role for its own organization.
@@ -57,6 +60,10 @@ func (service *ManagementService) SetDirectoryProvisioning(ctx context.Context, 
 
 func (service *ManagementService) SetMemberDirectoryRead(ctx context.Context, principal Principal, org, clientID string, enabled bool) (ApplicationIdentity, error) {
 	return service.setApplicationGrant(ctx, principal, org, clientID, enabled, memberDirectoryGrant)
+}
+
+func (service *ManagementService) SetEnrollmentRead(ctx context.Context, principal Principal, org, clientID string, enabled bool) (ApplicationIdentity, error) {
+	return service.setApplicationGrant(ctx, principal, org, clientID, enabled, enrollmentReadGrant)
 }
 
 func (service *ManagementService) setApplicationGrant(ctx context.Context, principal Principal, org, clientID string, assigned bool, grant applicationGrant) (ApplicationIdentity, error) {
@@ -75,7 +82,7 @@ func (service *ManagementService) setApplicationGrant(ctx context.Context, princ
 			return err
 		}
 		var id ApplicationIdentityID
-		err := tx.QueryRow(ctx, "SELECT id,assigned,directory_provisioning,member_directory_read FROM management_application_identities WHERE organization_id=$1 AND client_id=$2 FOR UPDATE", keyOf[Organization](org), keyOf[OIDCApplication](clientID)).Scan(&id, &result.Assigned, &result.DirectoryProvisioning, &result.MemberDirectoryRead)
+		err := tx.QueryRow(ctx, "SELECT id,assigned,directory_provisioning,member_directory_read,enrollment_read_grant IS NOT NULL FROM management_application_identities WHERE organization_id=$1 AND client_id=$2 FOR UPDATE", keyOf[Organization](org), keyOf[OIDCApplication](clientID)).Scan(&id, &result.Assigned, &result.DirectoryProvisioning, &result.MemberDirectoryRead, &result.EnrollmentRead)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -85,7 +92,8 @@ func (service *ManagementService) setApplicationGrant(ctx context.Context, princ
 			}
 			var available bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM oidc_clients c JOIN organizations o ON o.id=$1 WHERE c.client_id=$2 AND o.status='enabled'
- AND c.enabled AND c.registration @> '{"clientCredentials":true}' AND (c.owner_organization_id=o.id OR c.published))`, keyOf[Organization](org), keyOf[OIDCApplication](clientID)).Scan(&available); err != nil {
+ AND c.enabled AND c.registration @> '{"clientCredentials":true}' AND (c.owner_organization_id=o.id OR c.published)
+ AND (NOT $3 OR (c.owner_organization_id=o.id AND NOT c.system AND c.registration->>'subjectKind'='member')))`, keyOf[Organization](org), keyOf[OIDCApplication](clientID), grant == enrollmentReadGrant).Scan(&available); err != nil {
 				return err
 			}
 			if !available {
@@ -115,6 +123,8 @@ func (service *ManagementService) setApplicationGrant(ctx context.Context, princ
 			current = &result.DirectoryProvisioning
 		case memberDirectoryGrant:
 			current = &result.MemberDirectoryRead
+		case enrollmentReadGrant:
+			current = &result.EnrollmentRead
 		default:
 			return ErrInvalid
 		}
@@ -123,10 +133,20 @@ func (service *ManagementService) setApplicationGrant(ctx context.Context, princ
 			return nil
 		}
 		*current = assigned
-		if _, err := tx.Exec(ctx, `INSERT INTO management_application_identities(id,organization_id,client_id,assigned,revision,directory_provisioning,member_directory_read)
+		if grant == enrollmentReadGrant {
+			// This permission has its own generation. Toggling it neither
+			// upgrades existing tokens nor interrupts unrelated authority.
+			_, err = tx.Exec(ctx, `INSERT INTO management_application_identities(id,organization_id,client_id,assigned,revision,enrollment_read_grant)
+ VALUES($1,$2,$3,false,1,CASE WHEN $4 THEN gen_random_uuid() END)
+ ON CONFLICT (organization_id,client_id) DO UPDATE SET enrollment_read_grant=excluded.enrollment_read_grant`,
+				id, keyOf[Organization](org), keyOf[OIDCApplication](clientID), assigned)
+		} else {
+			_, err = tx.Exec(ctx, `INSERT INTO management_application_identities(id,organization_id,client_id,assigned,revision,directory_provisioning,member_directory_read)
  VALUES($1,$2,$3,$4,1,$5,$6)
  ON CONFLICT (organization_id,client_id) DO UPDATE SET assigned=excluded.assigned,directory_provisioning=excluded.directory_provisioning,
- member_directory_read=excluded.member_directory_read,revision=management_application_identities.revision+1`, id, keyOf[Organization](org), keyOf[OIDCApplication](clientID), result.Assigned, result.DirectoryProvisioning, result.MemberDirectoryRead); err != nil {
+ member_directory_read=excluded.member_directory_read,revision=management_application_identities.revision+1`, id, keyOf[Organization](org), keyOf[OIDCApplication](clientID), result.Assigned, result.DirectoryProvisioning, result.MemberDirectoryRead)
+		}
+		if err != nil {
 			return err
 		}
 		if grant == provisioningGrant {
@@ -147,11 +167,13 @@ func (service *ManagementService) setApplicationGrant(ctx context.Context, princ
 }
 
 // A stored grant survives changes in organization and client availability.
-const applicationIdentityHasGrant = "(i.assigned OR i.directory_provisioning OR i.member_directory_read OR EXISTS(SELECT FROM application_directory_grants g WHERE g.identity_id=i.id))"
+const otherApplicationGrants = "(i.assigned OR i.directory_provisioning OR i.member_directory_read OR EXISTS(SELECT FROM application_directory_grants g WHERE g.identity_id=i.id))"
+const applicationIdentityHasGrant = "(" + otherApplicationGrants + " OR i.enrollment_read_grant IS NOT NULL)"
 
-const availableApplicationIdentity = ` FROM management_application_identities i JOIN organizations o ON o.id=i.organization_id
- JOIN oidc_clients c ON c.client_id=i.client_id AND (c.owner_organization_id=o.id OR c.published)
- WHERE o.status='enabled' AND c.enabled AND c.registration @> '{"clientCredentials":true}'`
+const applicationIdentityFrom = ` FROM management_application_identities i JOIN organizations o ON o.id=i.organization_id
+ JOIN oidc_clients c ON c.client_id=i.client_id AND (c.owner_organization_id=o.id OR c.published)`
+const availableApplication = `o.status='enabled' AND c.enabled AND c.registration @> '{"clientCredentials":true}'`
+const availableApplicationIdentity = applicationIdentityFrom + " WHERE " + availableApplication
 
 const activeApplicationIdentity = availableApplicationIdentity + " AND " + applicationIdentityHasGrant
 
@@ -159,11 +181,11 @@ func (store *Store) AssignedApplicationIdentity(ctx context.Context, clientID, o
 	return scanApplicationIdentity(store.pool.QueryRow(ctx, applicationIdentityColumns+activeApplicationIdentity+" AND i.client_id=$1 AND o.id=$2", ParseKey[OIDCApplication](clientID), ParseKey[Organization](org)))
 }
 
-// IssueApplicationToken checks the current credential and records the identity
-// revision in the same snapshot. Revocation advances that revision.
+// IssueApplicationToken checks the current credential and records both the
+// identity revision and the independent enrollment grant in the same snapshot.
 func (store *Store) IssueApplicationToken(ctx context.Context, id, clientID, verifier, tokenID string, expiry time.Time) error {
-	tag, err := store.pool.Exec(ctx, `INSERT INTO management_application_tokens(id,identity_id,identity_revision,expires_at)
- SELECT $1,i.id,i.revision,$2`+activeApplicationIdentity+` AND i.id=$3 AND c.client_id=$4 AND c.registration->>'secret_sha256'=$5`, tokenID, expiry, ParseKey[ApplicationIdentity](id), ParseKey[OIDCApplication](clientID), verifier)
+	tag, err := store.pool.Exec(ctx, `INSERT INTO management_application_tokens(id,identity_id,identity_revision,expires_at,enrollment_read_grant)
+ SELECT $1,i.id,i.revision,$2,i.enrollment_read_grant`+activeApplicationIdentity+` AND i.id=$3 AND c.client_id=$4 AND c.registration->>'secret_sha256'=$5`, tokenID, expiry, ParseKey[ApplicationIdentity](id), ParseKey[OIDCApplication](clientID), verifier)
 	if err == nil && tag.RowsAffected() != 1 {
 		return ErrIneligible
 	}
@@ -204,8 +226,13 @@ func (store *Store) VerifyApplicationToken(ctx context.Context, subject, tokenID
 }
 
 func applicationTokenAuthority(ctx context.Context, db queryer, p Principal) (ApplicationIdentity, error) {
-	authority, err := scanApplicationIdentity(db.QueryRow(ctx, applicationIdentityColumns+activeApplicationIdentity+`
- AND i.id=$1 AND i.client_id=$2 AND EXISTS(SELECT 1 FROM management_application_tokens t WHERE t.id=$3 AND t.identity_id=i.id AND t.identity_revision=i.revision AND t.expires_at>clock_timestamp())`, p.applicationID, p.clientID, p.tokenID))
+	const enrollment = `coalesce(i.enrollment_read_grant=t.enrollment_read_grant AND i.organization_id=c.owner_organization_id
+ AND NOT c.system AND c.registration->>'subjectKind'='member',false)`
+	const query = applicationIdentityFields + enrollment + applicationIdentityFrom + `
+ JOIN management_application_tokens t ON t.identity_id=i.id AND t.identity_revision=i.revision
+ WHERE ` + availableApplication + ` AND i.id=$1 AND i.client_id=$2 AND t.id=$3 AND t.expires_at>clock_timestamp()
+ AND (` + otherApplicationGrants + " OR " + enrollment + ")"
+	authority, err := scanApplicationIdentity(db.QueryRow(ctx, query, p.applicationID, p.clientID, p.tokenID))
 	if errors.Is(err, ErrNotFound) {
 		return ApplicationIdentity{}, ErrManagementSession
 	}
