@@ -2,7 +2,21 @@
 
 MemberID is a self-hosted OpenID Connect provider with independent member identities for each organization. Use **MemberID** in documentation and UI, and `memberid` for repository, package, executable, and image names where appropriate.
 
-The repository is being bootstrapped. These guidelines define intended implementation boundaries; they do not imply that tooling, integrations, or protocol certification already exist.
+## Project components
+
+The `memberid` Go executable currently provides three HTTP entry points and two CLI workflows. PostgreSQL stores identity and management data.
+
+- **Identity service** (`serve`) handles sign-in, [OIDC and OAuth](docs/oidc.md), and optional [SAML](docs/saml.md).
+- **MemberID management service** exposes the [management API](docs/management-api.md) through `serve-management` and enforces management permissions and auditing.
+- **[MemberID Admin Portal](docs/console.md)** is the browser application for administrators. Today `serve-console` hosts the React and TypeScript frontend in `web/` and its Go backend. The backend still uses internal services and the identity store directly. The [client requirements](#product-and-identity-boundaries) describe the target architecture.
+- **[Remote management CLI](docs/administration.md#remote-management-cli)** (`memberid remote`) signs in a Member and calls the management API over HTTP.
+- **[Local operator commands](docs/operations.md)** use protected installation access for tasks including setup, database upgrades and recovery.
+
+## Human approval for component changes
+
+- Obtain explicit human approval before adding, removing, retiring, splitting, merging or replacing any application, service, CLI, library, SDK or other architectural component, or narrowing its responsibilities. This includes merging two API services or introducing a shared SDK. Agents may propose these changes but cannot authorize them.
+- Before implementation, explain the concrete problem, why the change is needed, what happens if the current design stays in place, and the alternatives and trade-offs for users, operators and maintainers. If the change is optional, say so. An explicit human request for that specific change counts as approval. A general feature request or permission to deliver a PR does not.
+- Keep this inventory current as approved changes are implemented. Distinguish the running components from design proposals.
 
 ## Product and Identity Boundaries
 
@@ -13,7 +27,7 @@ The repository is being bootstrapped. These guidelines define intended implement
 - Identify OIDC accounts by the standard `(iss, sub)` pair. Subjects must remain stable across profile or credential changes, must not be reassigned, and must distinguish different Members within an issuer.
 - MemberID owns organization and Member identity, authentication, provider bindings, and its own management access. Use **MemberID management service** for the product's management functionality. Its two **MemberID management roles** are platform administrator and organization administrator. Registered applications and services cannot learn those roles through OIDC or SAML sign-in. Consuming applications own their business roles, resource permissions, and authorization decisions. Do not import application-specific administrative roles or resource grants into identity claims.
 - Keep management interfaces separate from OIDC protocol interfaces. Document management authentication and authorization explicitly; being an authenticated Member must not imply administrative access.
-- Treat the official MemberID console and any backend acting for it as an ordinary client of the [documented management API](docs/management-api.md). Use OIDC for sign-in and the signed-in Member's OAuth management access token for every management operation. Make each operation available to other equally authorized clients under the same checks and audit rules. Do not give the console special privileges or let it bypass the API through direct access to the identity store or internal services.
+- Treat the MemberID Admin Portal and any backend acting for it as an ordinary client of the [documented management API](docs/management-api.md). Use OIDC for sign-in and the signed-in Member's OAuth management access token for every management operation. Make each operation available to other equally authorized clients under the same checks and audit rules. Do not give the portal special privileges or let it bypass the API through direct access to the identity store or internal services.
 - Keep external authentication providers optional and isolated behind their integration boundaries. Do not make a particular SMS vendor, enterprise platform, or downstream application a prerequisite for operating MemberID.
 
 ## UUID allocation
