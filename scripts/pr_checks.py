@@ -127,9 +127,12 @@ def select(paths, previous=None):
             "internal/interop/management-token.mjs", "scripts/pr_checks.py", ".github/workflows/ci.yml",
         ) for path in paths)
     tests = integration_tests(paths, previous, database_changed)
-    native = any(path.startswith("dev/") or path == "scripts/ci-postgres.sh" for path in paths)
+    native = any(path.startswith("dev/") or path in {
+        "scripts/ci-postgres.sh", ".github/workflows/ci.yml", ".github/workflows/full.yml", "scripts/package.sh",
+        "packaging/components.py", "packaging/components.json",
+    } for path in paths)
     return {"code": str(product).lower(), "automation": str(automation).lower(), "native": str(native).lower(),
-            "package": str(package or image or recovery).lower(), "image": str(image).lower(),
+            "package": str(package or image or recovery or native).lower(), "image": str(image).lower(),
             "recovery": str(recovery).lower(),
             "integration": json.dumps(tests, separators=(",", ":")) if tests else ""}
 

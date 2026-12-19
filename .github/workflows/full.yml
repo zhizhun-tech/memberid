@@ -112,6 +112,13 @@ jobs:
       - name: Select native PostgreSQL 18
         if: runner.os == 'Linux'
         run: sh scripts/ci-postgres.sh
+      - name: Verify native HTTPS with and without the packaged portal
+        if: runner.os == 'Linux'
+        run: |
+          if [ -f packaging/components.json ]; then
+            if ! command -v certutil >/dev/null; then sudo apt-get install -y libnss3-tools; fi
+            python3 -B dev/test_native_https.py dist/package
+          fi
       - name: Independent SAML consumer acceptance
         if: runner.os == 'Linux'
         env:

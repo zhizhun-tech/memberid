@@ -167,6 +167,7 @@ func newService(ctx context.Context, cfg settings, secret string, roots *x509.Ce
 	}
 	provider, _ := url.Parse(cfg.Issuer)
 	upstream := &http.Client{Timeout: 12 * time.Second, Transport: &issuerTransport{host: provider.Host, transport: &http.Transport{
+		DialContext:     managementsdk.DialContext,
 		TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}, IdleConnTimeout: 90 * time.Second,
 	}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	party, err := rp.NewRelyingPartyOIDC(ctx, cfg.Issuer, cfg.ClientID, secret, cfg.Origin+callbackPath,

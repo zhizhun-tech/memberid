@@ -12,6 +12,7 @@ import (
 	"io"
 	"iter"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"path"
@@ -52,6 +53,17 @@ func New(config Config) (*Client, error) {
 	return &Client{generated, doer}, nil
 }
 
+// DialContext connects reserved development names to the local TLS proxy
+// even on hosts that lack wildcard localhost resolution (RFC 6761 §6.3).
+// The HTTP authority, TLS server name and trust checks stay unchanged.
+func DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	if host, port, err := net.SplitHostPort(address); err == nil && strings.HasSuffix(strings.ToLower(host), ".memberid.localhost") {
+		address = net.JoinHostPort("127.0.0.1", port)
+	}
+	var dialer net.Dialer
+	return dialer.DialContext(ctx, network, address)
+}
+
 func newTransport(config Config) (*transport, error) {
 	u, err := url.Parse(config.Origin)
 	if err != nil || u.Hostname() == "" || strings.HasSuffix(u.Host, ":") || config.Origin != "https://"+u.Host {
@@ -65,6 +77,7 @@ func newTransport(config Config) (*transport, error) {
 		token: config.AccessToken,
 		http: &http.Client{
 			Transport: &http.Transport{
+				DialContext:       DialContext,
 				TLSClientConfig:   &tls.Config{RootCAs: config.RootCAs},
 				IdleConnTimeout:   90 * time.Second,
 				ForceAttemptHTTP2: true,
