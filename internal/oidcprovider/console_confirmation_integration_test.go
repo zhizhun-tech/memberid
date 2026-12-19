@@ -4,54 +4,12 @@ package oidcprovider
 
 import (
 	"net/http/httptest"
-	"net/url"
+
 	"strings"
 	"testing"
 
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
-
-// Move both copies of the original login time without aging the access token.
-func ageManagementLogin(t *testing.T, f *fixture) {
-	t.Helper()
-	_, err := f.store.Database().Exec(t.Context(), `WITH aged AS (
- UPDATE authentication_sessions SET verification=jsonb_set(verification,'{authenticatedAt}',to_jsonb(date_trunc('second',now())-interval '5 minutes'))
- RETURNING id,verification)
- UPDATE oidc_grants g SET data=jsonb_set(g.data,'{authTime}',a.verification->'authenticatedAt')
- FROM aged a WHERE g.session_id=a.id`)
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-func confirmationCallback(t *testing.T, f *fixture, challenge map[string]any, member identity.Member) string {
-	t.Helper()
-	u, err := url.Parse(challenge["authorizationUrl"].(string))
-	if err != nil || u.Query().Get("prompt") != "login" || u.Query().Get("max_age") != "300" ||
-		u.Query().Get("state") != challenge["state"] || u.Query().Get("login_hint") != f.member.ID {
-		t.Fatal("expected a fresh login for the initiating administrator")
-	}
-	if member.ID != f.member.ID {
-		q := u.Query()
-		q.Del("login_hint")
-		u.RawQuery = q.Encode()
-	}
-	if _, err := f.store.Database().Exec(t.Context(), "UPDATE phone_challenges SET created_at=created_at-interval '2 minutes' WHERE consumed_at IS NOT NULL"); err != nil {
-		t.Fatal(err)
-	}
-	r := f.call(f.browser, "GET", u.String(), nil, nil)
-	f.status(r, 302)
-	page := f.selectOrganization(f.call(f.browser, "GET", r.header.Get("Location"), nil, nil), member.OrganizationID)
-	if !strings.Contains(page.body, `id="phone"`) {
-		t.Fatal("reauthentication reused SSO")
-	}
-	page = f.verifyPhone(page)
-	r = f.submit(page.body, "continue", url.Values{"member": {member.ID}, "consent": {"yes"}})
-	f.status(r, 303)
-	r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
-	f.status(r, 302)
-	return r.header.Get("Location")
-}
 
 func confirmationFixture(t *testing.T) (*fixture, *httptest.Server, string, string) {
 	t.Helper()

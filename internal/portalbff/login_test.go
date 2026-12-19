@@ -5,7 +5,21 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 )
+
+func TestPortalFreshAuthentication(t *testing.T) {
+	now := time.Unix(1_750_000_000, 0)
+	for _, d := range []time.Duration{-time.Second, 0, 5*time.Minute - time.Second, 5 * time.Minute, 5*time.Minute + time.Second} {
+		start := now.Add(-10 * time.Minute)
+		if got := fresh(start.Unix(), now.Add(-d), now); got != (d >= 0 && d < 5*time.Minute) {
+			t.Errorf("authentication age %s accepted=%v", d, got)
+		}
+	}
+	if fresh(now.Unix(), now.Add(-time.Second), now) {
+		t.Fatal("authentication before the challenge")
+	}
+}
 
 func TestPortalReturnPath(t *testing.T) {
 	for _, path := range []string{"/", "/people?filter=members", "/org/one/two?query=%23test"} {

@@ -46,14 +46,17 @@ func (s *Store) decrypt(purpose string, key, sealed []byte, value any) error {
 // Login retains the relying party's validated authorization transaction.
 // The BFF checks the issuer, callback, nonce and redirect before using it.
 type Login struct {
-	ClientID          string `json:"clientId"`
-	Issuer            string `json:"issuer"`
-	Callback          string `json:"callback"`
-	Verifier          string `json:"verifier"`
-	Nonce             string `json:"nonce"`
-	ReturnTo          string `json:"returnTo"`
-	SwitchMemberID    string `json:"switchMemberId,omitempty"`
-	SourceSessionHash string `json:"sourceSessionHash,omitempty"`
+	ClientID             string `json:"clientId"`
+	Issuer               string `json:"issuer"`
+	Callback             string `json:"callback"`
+	Verifier             string `json:"verifier"`
+	Nonce                string `json:"nonce"`
+	ReturnTo             string `json:"returnTo"`
+	Action               string `json:"action,omitempty"`
+	TargetMemberID       string `json:"targetMemberId,omitempty"`
+	TargetOrganizationID string `json:"targetOrganizationId,omitempty"`
+	StartedAt            int64  `json:"startedAt,omitempty"`
+	Code                 string `json:"code,omitempty"`
 }
 
 func (s *Store) BeginLogin(ctx context.Context, state, browser string, login Login) error {
@@ -71,22 +74,52 @@ func (s *Store) BeginLogin(ctx context.Context, state, browser string, login Log
 }
 
 func (s *Store) ConsumeLogin(ctx context.Context, state, browser string) (Login, error) {
+	return s.advanceLogin(ctx, state, browser, false, "")
+}
+
+// StageAction keeps OAuth parameters off the clean return page. Only the
+// original session can reproduce the transaction binding on a same-site POST.
+func (s *Store) StageAction(ctx context.Context, state, browser, code string) error {
+	_, err := s.advanceLogin(ctx, state, browser, true, code)
+	return err
+}
+
+func (s *Store) advanceLogin(ctx context.Context, state, browser string, stage bool, code string) (Login, error) {
 	var login Login
 	key, binding := hash(state), hash(browser)
-	var sealed []byte
-	var expired bool
-	err := s.pool.QueryRow(ctx, `DELETE FROM admin_portal.logins WHERE state_hash=$1 AND browser_hash=$2
- RETURNING sealed,expires_at<=clock_timestamp()`, key, binding).Scan(&sealed, &expired)
-	if errors.Is(err, pgx.ErrNoRows) || expired {
-		return Login{}, ErrLogin
-	}
-	if err != nil {
-		return Login{}, err
-	}
-	if err := s.decrypt("login", append(key, binding...), sealed, &login); err != nil {
-		return Login{}, err
-	}
-	return login, nil
+	err := s.withSessionLock(ctx, key, func(tx pgx.Tx) error {
+		var sealed []byte
+		var expiry time.Time
+		err := tx.QueryRow(ctx, `DELETE FROM admin_portal.logins
+ WHERE state_hash=$1 AND browser_hash=$2 AND expires_at>clock_timestamp()
+ RETURNING sealed,expires_at`, key, binding).Scan(&sealed, &expiry)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrLogin
+		}
+		if err != nil {
+			return err
+		}
+		if err := s.decrypt("login", append(key, binding...), sealed, &login); err != nil {
+			return err
+		}
+		if !stage {
+			return nil
+		}
+		if login.Action == "" || login.Code != "" {
+			return ErrLogin
+		}
+		if code == "" {
+			return nil
+		}
+		login.Code = code
+		sealed, err = s.encrypt("login", append(key, binding...), login)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, "INSERT INTO admin_portal.logins (state_hash,browser_hash,sealed,expires_at) VALUES ($1,$2,$3,$4)", key, binding, sealed, expiry)
+		return err
+	})
+	return login, err
 }
 
 type Tokens struct {
@@ -124,6 +157,19 @@ type Session struct {
 // CreateSession starts one rotation stream per grant. A shorter issuer limit
 // or a preserved original deadline may further restrict the 24-hour ceiling.
 func (s *Store) CreateSession(ctx context.Context, secret string, actor Identity, tokens Tokens, authenticated, deadline time.Time) error {
+	return s.createSession(ctx, "", secret, actor, tokens, authenticated, deadline)
+}
+
+// SwitchSession consumes exactly one live source and queues only its grant
+// for revocation. A failed target insert rolls both changes back.
+func (s *Store) SwitchSession(ctx context.Context, source, secret string, actor Identity, tokens Tokens, authenticated, deadline time.Time) error {
+	if source == "" || source == secret {
+		return ErrSession
+	}
+	return s.createSession(ctx, source, secret, actor, tokens, authenticated, deadline)
+}
+
+func (s *Store) createSession(ctx context.Context, source, secret string, actor Identity, tokens Tokens, authenticated, deadline time.Time) error {
 	if secret == "" || actor.Issuer == "" || actor.ClientID == "" || actor.Subject == "" || actor.SID == "" || actor.GrantID == "" || actor.CSRF == "" || tokens.Access == "" || tokens.AccessExpiresAt.IsZero() || authenticated.IsZero() || deadline.IsZero() {
 		return ErrSession
 	}
@@ -135,6 +181,23 @@ func (s *Store) CreateSession(ctx context.Context, secret string, actor Identity
 	}
 	binding := tupleHash(actor.Issuer, actor.ClientID, actor.Subject, actor.SID)
 	return s.withSessionLock(ctx, binding, func(tx pgx.Tx) error {
+		if source != "" {
+			key := hash(source)
+			var original time.Time
+			err := tx.QueryRow(ctx, `WITH locked AS MATERIALIZED (
+ SELECT expires_at,absolute_expires_at FROM admin_portal.sessions WHERE secret_hash=$1 AND rotation_id IS NULL FOR UPDATE
+ ) SELECT absolute_expires_at FROM locked WHERE expires_at>clock_timestamp()`, key).Scan(&original)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrSession
+			}
+			if err != nil {
+				return err
+			}
+			deadline = minTime(deadline, original)
+			if err := s.logout(ctx, tx, key); err != nil {
+				return err
+			}
+		}
 		result, err := tx.Exec(ctx, `INSERT INTO admin_portal.sessions
  (secret_hash,grant_hash,sealed,authenticated_at,absolute_expires_at,expires_at,logout_hash)
  SELECT $1,$2,$3,$4,$5,least(clock_timestamp()+interval '4 hours',$5),$6
@@ -301,27 +364,30 @@ type Revocation struct {
 // for grant revocation. A rotation completing after logout cannot reinsert
 // the session. This queue is never a source of credentials for renewal.
 func (s *Store) Logout(ctx context.Context, secret string) error {
-	key := hash(secret)
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var sealed []byte
-		var deadline time.Time
-		err := tx.QueryRow(ctx, `DELETE FROM admin_portal.sessions WHERE secret_hash=$1 RETURNING sealed,absolute_expires_at`, key).Scan(&sealed, &deadline)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		var data payload
-		if err := s.decrypt("session", key, sealed, &data); err != nil {
-			return err
-		}
-		token := data.Refresh
-		if token == "" {
-			token = data.Access
-		}
-		return s.queueRevocation(ctx, tx, token, deadline)
+		return s.logout(ctx, tx, hash(secret))
 	})
+}
+
+func (s *Store) logout(ctx context.Context, tx pgx.Tx, key []byte) error {
+	var sealed []byte
+	var deadline time.Time
+	err := tx.QueryRow(ctx, `DELETE FROM admin_portal.sessions WHERE secret_hash=$1 RETURNING sealed,absolute_expires_at`, key).Scan(&sealed, &deadline)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var data payload
+	if err := s.decrypt("session", key, sealed, &data); err != nil {
+		return err
+	}
+	token := data.Refresh
+	if token == "" {
+		token = data.Access
+	}
+	return s.queueRevocation(ctx, tx, token, deadline)
 }
 
 // QueueRevocation also covers a completed exchange that could not be

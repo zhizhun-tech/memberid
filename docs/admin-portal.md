@@ -5,6 +5,23 @@ administrator's identity at `/`, session deadlines at `/session` and local
 sign-out. Use the existing [console](console.md) for administration workflows
 during the transition. A portal installation is optional.
 
+## Personal identity
+
+On **身份信息**, choose **切换身份** to select a different administrator
+bound to the phone used at sign-in. Check the organization, role and Member
+ID, especially for identical names. Password and external-provider sign-ins
+cannot switch by phone. Selecting an organization as a platform administrator
+does not change the signed-in Member.
+
+Save work before switching. Success replaces the session, returns to the
+new Member's home and locks older tabs. Reopen them to work as that Member.
+Missing SSO or a consent requirement stops the switch. Sign in explicitly
+if needed. A failed switch leaves a still-valid session usable.
+
+Choose **绑定登录方式** to sign in again as the current Member and open the
+issuer's personal account page. Complete proof of ownership there. An
+administrator cannot link an account for another Member.
+
 ## Build from a clean checkout
 
 Use the repository's [Node.js and npm versions](../CONTRIBUTING.md#setup)

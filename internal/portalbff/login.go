@@ -26,7 +26,7 @@ const (
 
 func cookie(w http.ResponseWriter, name, secret string) {
 	c := &http.Cookie{Name: name, Value: secret, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode}
-	if name == loginCookie {
+	if name == loginCookie || strings.HasPrefix(name, actionCookie) {
 		c.SameSite = http.SameSiteLaxMode
 		c.MaxAge = int(portalstore.LoginLifetime.Seconds())
 	}
@@ -74,24 +74,48 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "invalid_return")
 		return
 	}
-	state, browser := rand.Text(), rand.Text()
-	login := portalstore.Login{Issuer: s.Issuer, ClientID: s.ClientID, Callback: s.Origin + callbackPath,
-		Verifier: oauth2.GenerateVerifier(), Nonce: rand.Text(), ReturnTo: path}
-	if err := s.store.BeginLogin(r.Context(), state, browser, login); err != nil {
+	target, err := s.begin(w, r, portalstore.Login{ReturnTo: path})
+	if err != nil {
 		problem(w, 503, "unavailable")
 		return
 	}
-	cookie(w, loginCookie, browser)
-	target := s.party.OAuthConfig().AuthCodeURL(state, oauth2.S256ChallengeOption(login.Verifier),
-		oauth2.SetAuthURLParam("resource", s.Issuer+"/management"), oauth2.SetAuthURLParam("max_age", "14400"),
-		oauth2.SetAuthURLParam("nonce", login.Nonce))
 	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+func (s *Service) begin(w http.ResponseWriter, r *http.Request, login portalstore.Login) (string, error) {
+	state, browser, name := rand.Text(), rand.Text(), loginCookie
+	key := state
+	login.Issuer, login.ClientID, login.Callback = s.Issuer, s.ClientID, s.Origin+callbackPath
+	login.Verifier, login.Nonce = oauth2.GenerateVerifier(), rand.Text()
+	opts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(login.Verifier),
+		oauth2.SetAuthURLParam("resource", s.Issuer+"/management"), oauth2.SetAuthURLParam("nonce", login.Nonce)}
+	age := "14400"
+	if login.Action != "" {
+		login.StartedAt = time.Now().Unix()
+		state = "action." + state
+		key = actionReference(state)
+		name, browser = actionCookie+state, actionBinding(r, key)
+		prompt := "none"
+		if login.Action != switchMember {
+			prompt, age = "login", "300"
+		}
+		opts = append(opts, oauth2.SetAuthURLParam("login_hint", login.TargetMemberID), oauth2.SetAuthURLParam("prompt", prompt))
+	}
+	if err := s.store.BeginLogin(r.Context(), key, browser, login); err != nil {
+		return "", err
+	}
+	cookie(w, name, browser)
+	return s.party.OAuthConfig().AuthCodeURL(state, append(opts, oauth2.SetAuthURLParam("max_age", age))...), nil
 }
 
 // Do not render a page at a URL containing an authorization response.
 func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	fail := func(code string) { http.Redirect(w, r, "/?loginError="+code, http.StatusSeeOther) }
 	q, ok := query(r, "state", "code", "iss", "error", "error_description", "error_uri")
+	if ok && validAction(q.Get("state")) {
+		s.actionCallback(w, r, q)
+		return
+	}
 	browser := readCookie(r, loginCookie)
 	if !ok || browser == "" || q.Get("state") == "" {
 		fail("invalid_login")
@@ -107,23 +131,27 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cookie(w, loginCookie, "")
-	if login.Issuer != s.Issuer || login.ClientID != s.ClientID || login.Callback != s.Origin+callbackPath ||
+	if login.Action != "" || login.Issuer != s.Issuer || login.ClientID != s.ClientID || login.Callback != s.Origin+callbackPath ||
 		!validReturn(login.ReturnTo) || q.Has("error") || !q.Has("code") || q.Has("iss") && q.Get("iss") != s.Issuer {
 		fail("invalid_login")
 		return
 	}
+	s.exchange(w, r, login, q.Get("code"), nil, fail)
+}
+
+func (s *Service) exchange(w http.ResponseWriter, r *http.Request, login portalstore.Login, code string, source *portalstore.Session, fail func(string)) {
 	// A callback cannot outlive a logout receipt written during exchange.
 	ctx, cancel := context.WithTimeout(r.Context(), portalstore.LoginLifetime)
 	defer cancel()
 	ctx = context.WithValue(ctx, nonceKey{}, login.Nonce)
-	response, err := rp.CodeExchange[*oidc.IDTokenClaims](ctx, q.Get("code"), s.party, rp.WithCodeVerifier(login.Verifier))
+	response, err := rp.CodeExchange[*oidc.IDTokenClaims](ctx, code, s.party, rp.WithCodeVerifier(login.Verifier))
 	if err != nil {
 		fail("authorization_failed")
 		return
 	}
 	tokens, ok := s.credentials(response)
 	c := response.IDTokenClaims
-	if !ok || c.Nonce != login.Nonce || c.IssuedAt.AsTime().Sub(c.GetAuthTime()) > 4*time.Hour {
+	if !ok {
 		fail("invalid_login")
 		return
 	}
@@ -135,6 +163,10 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 			s.revokeUnused(r.Context(), tokens.Refresh)
 		}
 	}()
+	if c.Nonce != login.Nonce || c.IssuedAt.AsTime().Sub(c.GetAuthTime()) > 4*time.Hour {
+		fail("invalid_login")
+		return
+	}
 	me, err := s.me(ctx, tokens.Access, w.Header().Get("X-Request-ID"))
 	if err != nil {
 		_, code := classify(err)
@@ -148,6 +180,10 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	secret := rand.Text()
 	actor := portalstore.Identity{Issuer: s.Issuer, ClientID: s.ClientID, Subject: c.Subject, OrganizationID: me.OrganizationID,
 		SID: c.SessionID, CSRF: rand.Text(), GrantID: me.SourceGrantID}
+	if source != nil {
+		established = s.finishAction(w, r.WithContext(ctx), login, *source, actor, tokens, c.GetAuthTime(), me)
+		return
+	}
 	if err := s.store.CreateSession(ctx, secret, actor, tokens, c.GetAuthTime(), me.GrantAbsoluteExpiresAt); err != nil {
 		fail("unavailable")
 		return
