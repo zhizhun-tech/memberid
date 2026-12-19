@@ -3,6 +3,288 @@
   "info": { "title": "MemberID Admin Portal BFF", "version": "1.0.0" },
   "security": [{ "browserSession": [] }],
   "paths": {
+    "/bff/v1/organizations/{organizationId}/oidc-application-uses": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "listOIDCUses",
+        "summary": "List OIDC uses in the consuming organization",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "List OIDC uses in the consuming organization",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCUseList"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/oidc-application-uses/{clientId}": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "getOIDCUse",
+        "summary": "Inspect the OIDC use or enrollment opportunity",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Inspect the OIDC use or enrollment opportunity",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCUse"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/oidc-applications/{clientId}/enablement": {
+      "put": {
+        "tags": ["OIDC applications"],
+        "operationId": "setOIDCEnrollment",
+        "summary": "Enroll or withdraw the consuming organization",
+        "description": "Withdrawal removes dependent access. Enrolling again does not restore withdrawn authority.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationEnablement"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Enroll or withdraw the consuming organization",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationEnablement"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/oidc-sign-in-policy": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "getOIDCSignInDefault",
+        "summary": "Read the default for enrolled external clients",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the default for enrolled external clients",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCSignInDefault"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["OIDC applications"],
+        "operationId": "setOIDCSignInDefault",
+        "summary": "Set the default for enrolled external clients",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCSignInDefault"}}}},
+        "responses": {
+          "200": {
+            "description": "Set the default for enrolled external clients",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCSignInDefault"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/oidc-applications/{clientId}/sign-in-policy": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "getOIDCSignInPolicy",
+        "summary": "Read the current sign-in decision and policy",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the current sign-in decision and policy",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCSignInPolicy"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["OIDC applications"],
+        "operationId": "setOIDCSignInPolicy",
+        "summary": "Set a sign-in override for one use",
+        "description": "An owner can inherit or block. An enrolled consumer can also allow.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCSignInChoice"}}}},
+        "responses": {
+          "200": {
+            "description": "Set a sign-in override for one use",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCSignInChoice"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/oidc-applications/{applicationId}/authentication-policy": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "getOIDCAuthenticationPolicy",
+        "summary": "Read local and publisher authentication methods",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "applicationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read local and publisher authentication methods",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationAuthentication"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["OIDC applications"],
+        "operationId": "setOIDCAuthenticationPolicy",
+        "summary": "Replace allowed authentication methods",
+        "description": "Consumers must echo the publisher methods from the current review.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "applicationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationAuthentication"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Replace allowed authentication methods",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationAuthentication"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/oidc-applications/{applicationId}/member-admission": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "getOIDCAdmission",
+        "summary": "Read the admission rule for this use",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "applicationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the admission rule for this use",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmissionPolicy"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["OIDC applications"],
+        "operationId": "putOIDCAdmission",
+        "summary": "Replace the admission rule at the reviewed activation and revision",
+        "description": "Send both arrays. A selected rule with two empty lists admits nobody.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "applicationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmissionChange"}}}},
+        "responses": {
+          "200": {
+            "description": "Replace the admission rule at the reviewed activation and revision",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmissionPolicy"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/oidc-applications/{applicationId}/member-admission/members/{memberId}": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "evaluateOIDCAdmission",
+        "summary": "Evaluate direct and group admission for one Member",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "applicationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "memberId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Evaluate direct and group admission for one Member",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmissionMatch"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/oidc-applications/{clientId}/group-visibility": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "getGroupVisibility",
+        "summary": "Read selected groups and directory availability",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read selected groups and directory availability",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCGroupVisibility"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["OIDC applications"],
+        "operationId": "putGroupVisibility",
+        "summary": "Replace the group selection without granting directory access",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCGroupSelection"}}}},
+        "responses": {
+          "200": {
+            "description": "Replace the group selection without granting directory access",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCGroupVisibility"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/bff/v1/organizations/{organizationId}/members/{memberId}/sign-in-checks": {
       "get": {
         "operationId": "checkMemberSignIn",
@@ -1154,6 +1436,137 @@
       }
     },
     "schemas": {
+      "OIDCUseList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/OIDCUse"}}}
+      },
+      "OIDCUse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clientId", "displayName", "ownerOrganizationId", "ownerName", "enabled", "use"],
+        "properties": {
+          "clientId": {"$ref": "#/components/schemas/ResourceID"},
+          "displayName": {"type": "string"},
+          "ownerOrganizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "ownerName": {"type": "string"},
+          "enabled": {"type": "boolean"},
+          "use": {"type": "string", "enum": ["enabled", "included", "withdrawn", "available"]},
+          "memberAdmission": {"type": "string"},
+          "policy": {"type": "string", "enum": ["inherit", "allow", "block"]},
+          "signInAllowed": {"type": "boolean"}
+        }
+      },
+      "ApplicationEnablement": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["enabled"],
+        "properties": {"enabled": {"type": "boolean"}}
+      },
+      "OIDCSignInDefault": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["allowEnrolledExternal"],
+        "properties": {"allowEnrolledExternal": {"type": "boolean"}}
+      },
+      "OIDCSignInPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["policy", "signInAllowed"],
+        "properties": {"policy": {"type": "string", "enum": ["inherit", "allow", "block"]}, "signInAllowed": {"type": "boolean"}}
+      },
+      "OIDCSignInChoice": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["policy"],
+        "properties": {"policy": {"type": "string", "enum": ["inherit", "allow", "block"]}}
+      },
+      "ApplicationAuthentication": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["methods", "publisherMethods"],
+        "properties": {
+          "methods": {"type": "array", "items": {"type": "string", "enum": ["password", "phone", "dingtalk", "feishu"]}},
+          "dingTalkProviderIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "feishuProviderIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "publisherMethods": {"type": "array", "items": {"type": "string", "enum": ["password", "phone", "dingtalk", "feishu"]}}
+        }
+      },
+      "AdmissionPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mode", "revision", "activationId", "members", "groups"],
+        "properties": {
+          "mode": {"type": "string", "enum": ["all", "selected"]},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1},
+          "activationId": {
+            "type": "string",
+            "description": "Copy from the current use, including an empty value. Re-read after enrollment changes."
+          },
+          "members": {"type": "array", "items": {"$ref": "#/components/schemas/AdmissionEntry"}},
+          "groups": {"type": "array", "items": {"$ref": "#/components/schemas/AdmissionEntry"}}
+        }
+      },
+      "AdmissionEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "displayName"],
+        "properties": {"id": {"$ref": "#/components/schemas/ResourceID"}, "displayName": {"type": "string"}}
+      },
+      "AdmissionChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mode", "revision", "activationId", "memberIds", "groupIds"],
+        "properties": {
+          "mode": {"type": "string", "enum": ["all", "selected"]},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1},
+          "activationId": {
+            "type": "string",
+            "description": "Copy from the current use, including an empty value. Re-read after enrollment changes."
+          },
+          "memberIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "groupIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}}
+        }
+      },
+      "AdmissionMatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mode", "direct", "groups"],
+        "properties": {
+          "mode": {"type": "string", "enum": ["all", "selected"]},
+          "direct": {"type": "boolean"},
+          "groups": {"type": "array", "items": {"$ref": "#/components/schemas/AdmissionEntry"}}
+        }
+      },
+      "OIDCGroupVisibility": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision", "activationId", "groups", "groupDirectoryRead", "groupDirectoryAvailable"],
+        "properties": {
+          "revision": {"type": "integer", "format": "int64", "minimum": 1},
+          "activationId": {
+            "type": "string",
+            "description": "Copy from the current use, including an empty value. Re-read after enrollment changes."
+          },
+          "groups": {"type": "array", "items": {"$ref": "#/components/schemas/AdmissionEntry"}},
+          "groupDirectoryRead": {"type": "boolean"},
+          "groupDirectoryAvailable": {"type": "boolean"}
+        }
+      },
+      "OIDCGroupSelection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision", "activationId", "groupIds"],
+        "properties": {
+          "revision": {"type": "integer", "format": "int64", "minimum": 1},
+          "activationId": {
+            "type": "string",
+            "description": "Copy from the current use, including an empty value. Re-read after enrollment changes."
+          },
+          "groupIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}}
+        }
+      },
       "SignInPage": {
         "type": "object",
         "additionalProperties": false,

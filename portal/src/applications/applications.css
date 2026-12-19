@@ -19,4 +19,8 @@
 .app-secret code { user-select: all; background: var(--background, #f3f5fa); padding: .75rem; border-radius: .5rem; }
 .app-preview { display: grid; gap: .5rem; overflow-wrap: anywhere; white-space: pre-line; margin-block: 1rem; }
 .app-danger { color: #a1271d; }
+.app-disclosure { border-top: 1px solid var(--border); padding-block: 1rem; }
+.app-disclosure summary { cursor: pointer; font-weight: 600; }
+.app-fields fieldset { min-width: 0; }
+.app-fields .app-actions > * { min-width: 0; max-width: 100%; }
 @media (max-width: 35rem) { .app-toolbar > * { max-width: 100%; } .app-id code { font-size: .75rem; } }
