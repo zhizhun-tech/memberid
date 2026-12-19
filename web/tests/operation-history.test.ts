@@ -113,6 +113,21 @@ test("group history distinguishes namesakes and retains links after deletion", (
   ])
 })
 
+test("enrollment read events identify the application and grant change", () => {
+  for (const enrollmentRead of [true, false]) {
+    const view = describeEvent({
+      ...event,
+      action: "applicationIdentity.enrollmentRead",
+      changes: { clientId: "example-catalog", enrollmentRead },
+    })
+    assert.equal(
+      view.action,
+      enrollmentRead ? "授予应用接入组织只读权限" : "撤销应用接入组织只读权限",
+    )
+    assert.deepEqual(view.changes, ["example-catalog"])
+  }
+})
+
 test("Member directory read events identify the application and grant change", () => {
   for (const memberDirectoryRead of [true, false]) {
     const view = describeEvent({

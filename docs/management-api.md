@@ -236,6 +236,28 @@ Application management access tokens expire within ten minutes. The issuing clie
 | Rotate the client secret | All outstanding tokens for this client are immediately invalid. Only the new secret can obtain fresh tokens. |
 | Change the audience to owner-only | Tokens for external organizations are immediately invalid. Making the application enrollable again requires those callers to obtain fresh tokens. Owner-organization tokens retain their original expiry. |
 
+## Read an application's enrolled organizations
+
+Use this directory when an application operator selects an organization for a local service. No Member needs to sign in to the application first.
+
+1. Enable Client Credentials on the application's own ordinary confidential Member OIDC registration. The application and owner organization must be enabled. This permission defaults to off, including on upgrade. Neither an administrator assignment nor Member directory access implies it.
+2. As a signed-in administrator for the owner, send `PUT /api/organizations/OWNER_ID/application-identities/CLIENT_ID/enrollment-read` with `{"enabled":true}`. Inspect `enrollmentRead` in the response or with `GET /api/organizations/OWNER_ID/application-identities/CLIENT_ID`. A missing application identity returns 404. A consumer cannot grant this access. An application cannot grant it to itself.
+3. From the backend, use [Client Credentials](#unattended-application-access) with the same client, `memberid_organization=OWNER_ID`, `resource=ISSUER/management` and `scope=memberid.management`. Keep the secret and access token on the server. Send `Authorization: Bearer ACCESS_TOKEN` to the private listener. The service derives the client from the owner application token. The requests accept no client selector.
+4. To revoke, send `{"enabled":false}` to the same PUT path. Changes are audited. Revocation ends this access immediately and preserves unrelated grants on the token. A token with no remaining authority stops working. A new grant always requires a fresh token, including after revocation. Repeating an unchanged setting preserves tokens.
+
+| Operation | Request | HTTP 200 response |
+| --- | --- | --- |
+| Search | `POST /v1/enrolled-organizations/search` with JSON `{"query":"Library","limit":20}` | `{"items":[{"organizationId":"ORG_ID","displayName":"City Library","relationship":"consumer"}],"nextAfter":"ORG_ID"}` |
+| Verify before saving | `GET /v1/enrolled-organizations/ORG_ID` | `{"organizationId":"ORG_ID","displayName":"City Library","relationship":"consumer"}` |
+
+An unfiltered search (`{}`) includes the owner once (`owner`) and each current explicit enrollment (`consumer`). Eligibility or previewing a link alone reveals nothing. Sign-in blocks leave enrollments visible. Withdrawal removes a consumer from search and lookup. Switching to `ownerOnly` removes all consumers. Reopening enrollment requires each consumer to enroll again.
+
+Send `Content-Type: application/json` for search. The trimmed query matches a literal case-insensitive substring of the current display name or stable ID, up to 128 characters. Blank queries list all visible organizations. Pages follow ascending organization ID order with a limit of 1–100 (default 50). Repeat the query with the returned `nextAfter` as `after` for an exclusive boundary. Only matching visible rows determine the cursor. The last page omits it. There is no total count. Each request reads current state.
+
+Names can repeat and change. Show the ID alongside the name and save by ID. Recheck that ID at save time and stop if the check fails. Missing, unrelated and withdrawn organizations all return 404. Invalid IDs, cursors, limits, extra fields or query parameters return 400. Missing or invalid tokens return 401. A valid management token without this permission returns 403.
+
+A successful lookup confirms only the current relationship. It discloses no Members, groups, other applications, credentials or sign-in rules. The read grant provides no enrollment management or other directory rights. The application controls picker access and its own service entitlements.
+
 ## Read an organization's Member directory
 
 For a Member picker, register a confidential application as in [unattended application access](#unattended-application-access), step 1. Skip the administrator assignment in step 2. A signed-in Member administrator can grant access for an ordinary organization by sending the following request.
@@ -611,6 +633,8 @@ Use GET or PUT on `/v1/organizations/{organizationId}/oidc-applications/{clientI
 Send the complete policy. Both method lists must be nonempty and unique. Allowed values are `password`, `phone`, `dingtalk` and `feishu`. The publisher sets `publisherMethods` for all organizations. Consumers must echo the current list unchanged. Only methods present in both lists are eligible. A disjoint policy prevents sign-in. Each organization, including the owner, can limit its own enterprise methods with nonempty `dingTalkProviderIds` and `feishuProviderIds` from its provider list. Omission permits any eligible source of that type. Deleted source IDs remain ineffective until explicitly replaced or removed. An enrollment's local restrictions expire on withdrawal.
 
 ## Ordinary Member OIDC applications
+
+Enrolling shares the organization's stable ID, current display name and consumer relationship with the application's [authorized backend](#read-an-applications-enrolled-organizations), even before the first sign-in. Blocking sign-in keeps this information visible. Withdraw enrollment to end sharing.
 
 Client writes still advance the edit revision and reject conflicting saves. Reload any open approval form. Correcting a name, saving equivalent settings, updating logout endpoints or replacing the client secret preserves pending logins, codes, API approvals, delegations and grants. Use the new secret immediately. Existing management application tokens retain their separate credential cutover rules.
 

@@ -72,27 +72,7 @@ func TestApplicationMemberDirectory(t *testing.T) {
 	f.applicationToken(workerAuth, org, 400)
 	consoleJSON(t, f, console, "PUT", base+"/application-identities/"+worker+"/directory-provisioning", csrf, `{"enabled":true}`, 200)
 	provisioner := f.applicationToken(workerAuth, org, 200)
-	api := httptest.NewServer(managementapi.BearerHandler(identity.NewManagementService(f.store, nil, nil, 0), f.service.configuration, ManagementTokenVerifier(f.service.configuration, f.store)))
-	defer api.Close()
-	call := func(token, method, path, body string, status int) map[string]any {
-		t.Helper()
-		req, err := http.NewRequestWithContext(ctx, method, api.URL+path, strings.NewReader(body))
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("Content-Type", "application/json")
-		res, err := api.Client().Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer res.Body.Close()
-		var data map[string]any
-		if err := json.NewDecoder(res.Body).Decode(&data); err != nil || res.StatusCode != status {
-			t.Fatalf("%s %s: got %d, want %d: %v %v", method, path, res.StatusCode, status, data, err)
-		}
-		return data
-	}
+	call := directoryRequests(t, f)
 	v1 := "/v1/organizations/" + org
 	directory := v1 + "/member-directory/"
 	search, check := directory+"search", v1+"/member-eligibility"
@@ -188,4 +168,30 @@ func TestApplicationMemberDirectory(t *testing.T) {
 	call(fresh, "GET", lookup, "", 200)
 	consoleJSON(t, f, console, "POST", registration+"/rotate-secret", csrf, `{"expectedRevision":3}`, 200)
 	call(fresh, "GET", lookup, "", 401)
+}
+
+func directoryRequests(t *testing.T, f *fixture) func(token, method, path, body string, status int) map[string]any {
+	api := httptest.NewServer(managementapi.BearerHandler(identity.NewManagementService(f.store, nil, nil, 0), f.service.configuration, ManagementTokenVerifier(f.service.configuration, f.store)))
+	t.Cleanup(api.Close)
+	return func(token, method, path, body string, status int) map[string]any {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), method, api.URL+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		res, err := api.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		var data map[string]any
+		if err := json.NewDecoder(res.Body).Decode(&data); err != nil || res.StatusCode != status {
+			t.Fatalf("%s %s: got %d, want %d: %v %v", method, path, res.StatusCode, status, data, err)
+		}
+		return data
+	}
 }
