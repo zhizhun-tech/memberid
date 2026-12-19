@@ -12,7 +12,7 @@ The toolchain includes build-only third-party material, including its Go module 
 
 ## Operator CLI
 
-The Operator CLI and the transitional `memberid` dispatcher link the
+The Operator CLI, standalone management CLI and transitional `memberid` dispatcher link the
 unmodified [Cobra v1.10.2](https://github.com/spf13/cobra/releases/tag/v1.10.2)
 (Apache-2.0) and pflag v1.1.0 (BSD-3-Clause). Windows also links
 inconshreveable/mousetrap v1.1.0 (Apache-2.0). Retain the copyright,
@@ -169,8 +169,11 @@ and module metadata includes regexp2 v1.11.4, kr/text v0.2.0, go-jsoncommentstri
 v1.0.0, doublestar v1.1.1 and bom at 59b7046e48ad (MIT), gnuflag at
 2ce1bb71843d and x/net v0.63.0 (BSD-3-Clause), go-openapi/testify v2.8.0 and
 oapi-codegen/nullable v1.2.0 (Apache-2.0). The x/net checksums supersede
-v0.57.0. The current service binary does not import the generated packages.
-Retain the runtime and go-jsonmerge license texts with any binary linking them.
+v0.57.0. The standalone management CLI and Admin Portal BFF link the generated
+management client. Redistribute the unmodified oapi-codegen/runtime v1.10.0
+(Apache-2.0) and go-jsonmerge/v2 v2.0.0 (MIT) license texts in
+`third_party/modules/github.com/` with these binaries. Neither module includes
+a separate NOTICE file. The CLI build checks both Linux and Windows notices.
 
 The 37 locked npm packages include MIT, ISC, Apache-2.0 and Python-2.0
 (argparse 2.0.1) terms. Choose MIT for type-fest 4.41.0. The actual

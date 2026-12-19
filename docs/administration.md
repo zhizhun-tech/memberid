@@ -160,6 +160,10 @@ For installations running the console, stage into a new directory outside the ac
 
 ## Remote management CLI
 
+The [standalone workstation CLI](management-cli.md) uses the versioned API.
+The following instructions apply to the transitional launcher. See the
+[command migration table](management-cli.md#command-migration) to move a workflow.
+
 An installation operator runs this once in the protected deployment environment. Give administrators the returned public client ID, the issuer URL and the private management API origin.
 
 ```sh

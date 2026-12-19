@@ -514,10 +514,10 @@ existing binding by matching a contact attribute.
 
 ### Workstation
 
-For [remote commands](../internal/managementcli/commands.go), remove the
-`remote` prefix under #613. Keep the selected installation and Member
-explicit. Use the internal SDK and report status, errors, impact and receipts
-without falling back to installation access.
+The [standalone CLI](management-cli.md#command-migration) removes the
+`remote` prefix and uses explicit profiles and the internal SDK. The
+[remote commands](../internal/managementcli/commands.go) below describe
+the transitional launcher.
 
 | Current `memberid remote` command | Current request | Destination |
 | --- | --- | --- |
@@ -530,7 +530,10 @@ without falling back to installation access.
 
 [TestRemoteOrganizationCreate and TestRemoteMemberRouteUsesArgumentRoles](../internal/managementcli/commands_test.go)
 pin the six typed requests, including their verbs, paths and field values.
-Preserve the reviewed impact header for both typed and raw mutations.
+[Workstation tests](../internal/managementcli/workstation/commands_test.go)
+also exercise both typed and raw confirmations, isolated profiles, conflicts
+and interrupted writes. The [HTTPS integration](../internal/oidcprovider/workstation_integration_test.go)
+checks actual login, authorization and attribution without the portal.
 
 ### Services and installation commands
 

@@ -50,8 +50,12 @@ in the management document, the management client and Swagger UI.
 ## Internal Go Management SDK
 
 The [SDK](../internal/managementsdk/client.go) is a client of the versioned
-management contract. It ships only inside its consumers. The existing remote
-CLI and console retain their transports during migration.
+management contract. It ships only inside its consumers. The
+[standalone CLI](management-cli.md) uses generated calls for frequent operations.
+Its `request` command uses `Client.Request`, which checks the generated method
+and path patterns before reading JSON and acquiring the bearer. This is a
+workstation facility. Browser operations still need an explicit BFF allowlist.
+The transitional remote commands and console retain their transports.
 Run `go generate ./internal/contracts` before Go-only builds and tests. Full generation also
 checks the SDK's imports for unwanted links to the server or database.
 

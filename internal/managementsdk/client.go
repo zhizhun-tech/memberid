@@ -35,6 +35,7 @@ type Config struct {
 
 type Client struct {
 	api.ClientWithResponsesInterface
+	transport *transport
 }
 
 // New pins the generated operations to a single HTTPS origin. It never uses
@@ -48,7 +49,7 @@ func New(config Config) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{generated}, nil
+	return &Client{generated, doer}, nil
 }
 
 func newTransport(config Config) (*transport, error) {
