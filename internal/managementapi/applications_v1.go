@@ -14,4 +14,6 @@ func RegisterApplicationsV1(routes management.RouteMux, service *identity.Manage
 	s.oidcRegistrations("/api/v1", installation)
 	s.samlUses("/api/v1")
 	s.registerSAMLIdentityProviderRoute("/api/v1", installation.Issuer)
+	s.registerAPIResourceRoutes("/api/v1", installation.Issuer)
+	s.applicationIdentities("/api/v1")
 }

@@ -8,20 +8,28 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/management"
 )
 
-func (s *operations) registerAPIResourceRoutes(issuer string) {
-	const proposals = "/api/organizations/{organizationId}/api-delegations"
-	const delegation = proposals + "/{delegationId}"
+func (s *operations) registerAPIResourceRoutes(prefix, issuer string) {
+	// A pending proposal has no approvals yet. Return an empty array even
+	// when there are no rows to scan.
+	project := func(d identity.APIDelegation) identity.APIDelegation {
+		if prefix == "/api/v1" && d.ApprovedBy == nil {
+			d.ApprovedBy = []string{}
+		}
+		return d
+	}
+	proposals := prefix + "/organizations/{organizationId}/api-delegations"
+	delegation := proposals + "/{delegationId}"
 	s.routes.HandleFunc("POST "+proposals, func(w http.ResponseWriter, r *http.Request) {
 		var input identity.DelegationInput
 		if !management.DecodeRequest(w, r, &input) {
 			return
 		}
 		out, err := s.management.ProposeDelegation(r.Context(), s.principal(r), r.PathValue("organizationId"), input)
-		Respond(w, out, err)
+		Respond(w, project(out), err)
 	})
 	s.routes.HandleFunc("GET "+delegation, func(w http.ResponseWriter, r *http.Request) {
 		out, err := s.management.APIDelegation(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("delegationId"))
-		Respond(w, out, err)
+		Respond(w, project(out), err)
 	})
 	s.routes.HandleFunc("PUT "+delegation, func(w http.ResponseWriter, r *http.Request) {
 		var input identity.DelegationDecision
@@ -40,9 +48,9 @@ func (s *operations) registerAPIResourceRoutes(issuer string) {
 			}{out, out.ActorClientID(), secret}, nil)
 			return
 		}
-		Respond(w, out, err)
+		Respond(w, project(out), err)
 	})
-	const access = "/api/organizations/{organizationId}/api-access/{clientId}/{resourceId}"
+	access := prefix + "/organizations/{organizationId}/api-access/{clientId}/{resourceId}"
 	s.routes.HandleFunc("GET "+access, func(w http.ResponseWriter, r *http.Request) {
 		review, err := s.management.APIAccess(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.PathValue("resourceId"))
 		Respond(w, review, err)
@@ -63,9 +71,9 @@ func (s *operations) registerAPIResourceRoutes(issuer string) {
 		err := s.management.SetAPIAccess(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.PathValue("resourceId"), input)
 		Respond(w, map[string]bool{"saved": true}, err)
 	})
-	const collection = "/api/organizations/{organizationId}/api-resources"
-	const item = collection + "/{resourceId}"
-	const verifiers = item + "/verifiers"
+	collection := prefix + "/organizations/{organizationId}/api-resources"
+	item := collection + "/{resourceId}"
+	verifiers := item + "/verifiers"
 	s.routes.HandleFunc("GET "+verifiers, func(w http.ResponseWriter, r *http.Request) {
 		items, err := s.management.APIVerifiers(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("resourceId"))
 		Respond(w, map[string]any{"items": items}, err)

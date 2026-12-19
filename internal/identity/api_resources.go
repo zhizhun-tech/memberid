@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"encoding/json"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -28,17 +29,38 @@ type APIResource struct {
 	Revision            int64      `json:"revision"`
 }
 
+// APIScopeInputs applies the same strict field rules as nested access
+// decisions. Stored registrations continue to use []APIScope.
+type APIScopeInputs []APIScope
+
+func (in *APIScopeInputs) UnmarshalJSON(raw []byte) error {
+	var entries []json.RawMessage
+	if err := json.Unmarshal(raw, &entries); err != nil || entries == nil {
+		return ErrInvalid
+	}
+	scopes := make([]APIScope, len(entries))
+	for i, entry := range entries {
+		if err := decodeAccessFields(entry, map[string]any{
+			"name": &scopes[i].Name, "description": &scopes[i].Description,
+		}); err != nil {
+			return err
+		}
+	}
+	*in = scopes
+	return nil
+}
+
 type APIResourceInput struct {
-	ResourceURI string     `json:"resourceUri"`
-	DisplayName string     `json:"displayName"`
-	Scopes      []APIScope `json:"scopes"`
+	ResourceURI string         `json:"resourceUri"`
+	DisplayName string         `json:"displayName"`
+	Scopes      APIScopeInputs `json:"scopes"`
 }
 
 type APIResourceChange struct {
-	ExpectedRevision int64      `json:"expectedRevision"`
-	DisplayName      string     `json:"displayName"`
-	Scopes           []APIScope `json:"scopes"`
-	Enabled          *bool      `json:"enabled"`
+	ExpectedRevision int64          `json:"expectedRevision"`
+	DisplayName      string         `json:"displayName"`
+	Scopes           APIScopeInputs `json:"scopes"`
+	Enabled          *bool          `json:"enabled"`
 }
 
 // The slash separates the immutable resource ID from a local permission.
