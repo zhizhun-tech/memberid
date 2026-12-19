@@ -16,7 +16,29 @@ type oidcApplicationResult struct {
 
 func (s *operations) registerOIDCApplicationRoutes(installation *config.Loaded) {
 	management.RegisterOIDCSignInPolicies(s.routes, "/api", s.management, s.principal, Respond)
-	const destinations = "/api/oidc-private-logout-destinations"
+	s.oidcRegistrations("/api", installation)
+	const scopedCollection = "/api/organizations/{organizationId}/oidc-applications"
+	s.routes.HandleFunc("PUT "+scopedCollection+"/{clientId}/audience", func(w http.ResponseWriter, r *http.Request) {
+		var input management.OIDCAudienceInput
+		if !management.DecodeRequest(w, r, &input) {
+			return
+		}
+		value, err := s.management.SetOIDCAudience(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("clientId"), input.Audience, input.ExpectedRevision)
+		Respond(w, oidcApplicationResult{Application: value}, err)
+	})
+	s.routes.HandleFunc("PUT "+scopedCollection+"/{clientId}/enablement", s.sharingHandler("clientId", s.management.SetOIDCEnablement))
+}
+
+func (s *operations) oidcRegistrations(prefix string, installation *config.Loaded) {
+	// Required lists in the canonical contract are arrays, including when
+	// an existing registration predates the account return setting.
+	project := func(app identity.OIDCApplication) identity.OIDCApplication {
+		if prefix == "/api/v1" && app.AccountReturnURIs == nil {
+			app.AccountReturnURIs = []string{}
+		}
+		return app
+	}
+	destinations := prefix + "/oidc-private-logout-destinations"
 	s.routes.HandleFunc("GET "+destinations, func(w http.ResponseWriter, r *http.Request) {
 		items, err := s.management.LogoutDestinations(r.Context(), s.principal(r))
 		Respond(w, map[string]any{"items": items}, err)
@@ -41,10 +63,13 @@ func (s *operations) registerOIDCApplicationRoutes(installation *config.Loaded) 
 		err := s.management.RemoveLogoutDestination(r.Context(), s.principal(r), r.PathValue("id"), in.ExpectedRevision)
 		Respond(w, map[string]bool{"deleted": err == nil}, err)
 	})
-	const collection = "/api/oidc-applications"
-	const scopedCollection = "/api/organizations/{organizationId}/oidc-applications"
+	collection := prefix + "/oidc-applications"
+	scopedCollection := prefix + "/organizations/{organizationId}/oidc-applications"
 	list := func(w http.ResponseWriter, r *http.Request) {
 		value, err := s.management.OIDCApplications(r.Context(), s.principal(r), r.PathValue("organizationId"))
+		for i, app := range value.Items {
+			value.Items[i] = project(app)
+		}
 		Respond(w, struct {
 			identity.OIDCApplicationDirectory
 			Issuer string `json:"issuer"`
@@ -83,7 +108,7 @@ func (s *operations) registerOIDCApplicationRoutes(installation *config.Loaded) 
 				AccountReturnURIs: input.AccountReturnURIs, Preauthorized: input.Preauthorized,
 				EvidenceScope: input.EvidenceScope, EvidenceAudience: input.EvidenceAudience,
 			}, config.SecretHash(secret), installation.OIDCURLPolicy())
-		Respond(w, oidcApplicationResult{value, secret}, err)
+		Respond(w, oidcApplicationResult{project(value), secret}, err)
 	}
 	update := func(w http.ResponseWriter, r *http.Request) {
 		var input identity.OIDCApplicationChange
@@ -92,7 +117,7 @@ func (s *operations) registerOIDCApplicationRoutes(installation *config.Loaded) 
 		}
 		value, err := s.management.UpdateOIDCApplication(r.Context(), s.principal(r),
 			r.PathValue("organizationId"), r.PathValue("clientId"), input, installation.OIDCURLPolicy())
-		Respond(w, oidcApplicationResult{Application: value}, err)
+		Respond(w, oidcApplicationResult{Application: project(value)}, err)
 	}
 	rotate := func(w http.ResponseWriter, r *http.Request) {
 		var input struct {
@@ -104,9 +129,9 @@ func (s *operations) registerOIDCApplicationRoutes(installation *config.Loaded) 
 		secret := config.RandomSecret()
 		value, err := s.management.RotateOIDCApplicationSecret(r.Context(), s.principal(r),
 			r.PathValue("organizationId"), r.PathValue("clientId"), input.ExpectedRevision, config.SecretHash(secret))
-		Respond(w, oidcApplicationResult{value, secret}, err)
+		Respond(w, oidcApplicationResult{project(value), secret}, err)
 	}
-	const uses = "/api/organizations/{organizationId}/oidc-application-uses"
+	uses := prefix + "/organizations/{organizationId}/oidc-application-uses"
 	readUses := func(w http.ResponseWriter, r *http.Request) {
 		items, err := s.management.OIDCApplicationUses(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("clientId"))
 		if r.PathValue("clientId") != "" && err == nil {
@@ -117,15 +142,6 @@ func (s *operations) registerOIDCApplicationRoutes(installation *config.Loaded) 
 	}
 	s.routes.HandleFunc("GET "+uses, readUses)
 	s.routes.HandleFunc("GET "+uses+"/{clientId}", readUses)
-	s.routes.HandleFunc("PUT "+scopedCollection+"/{clientId}/audience", func(w http.ResponseWriter, r *http.Request) {
-		var input management.OIDCAudienceInput
-		if !management.DecodeRequest(w, r, &input) {
-			return
-		}
-		value, err := s.management.SetOIDCAudience(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("clientId"), input.Audience, input.ExpectedRevision)
-		Respond(w, oidcApplicationResult{Application: value}, err)
-	})
-	s.routes.HandleFunc("PUT "+scopedCollection+"/{clientId}/enablement", s.sharingHandler("clientId", s.management.SetOIDCEnablement))
 	for _, path := range []string{collection, scopedCollection} {
 		item := path + "/{clientId}"
 		s.routes.HandleFunc("GET "+path, list)

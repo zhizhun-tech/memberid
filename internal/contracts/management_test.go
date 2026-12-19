@@ -7,22 +7,25 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/contracts"
 	"github.com/zhizhun-tech/memberid/internal/contracts/contracttest"
 	api "github.com/zhizhun-tech/memberid/internal/contracts/generated/management"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zhizhun-tech/memberid/internal/management"
+	"github.com/zhizhun-tech/memberid/internal/managementapi"
 )
 
 func TestManagementContract(t *testing.T) {
 	const issuer = "https://issuer.example.test"
 	service := &identity.ManagementService{}
 	mux := new(contracttest.Mux)
-	management.RegisterV1(mux, service, issuer)
+	installation := &config.Loaded{Installation: config.Installation{Issuer: issuer}}
+	managementapi.RegisterV1(mux, service, installation)
 	if err := mux.Check(t.Context(), contracts.Management); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(management.NewV1(service, issuer, func(context.Context, string) (identity.Principal, error) {
+	server := httptest.NewServer(management.NewV1(&mux.ServeMux, func(context.Context, string) (identity.Principal, error) {
 		return identity.Principal{}, identity.ErrManagementVerificationUnavailable
 	}))
 	defer server.Close()

@@ -7,6 +7,1161 @@
   },
   "security": [{ "managementBearer": [] }],
   "paths": {
+    "/api/v1/oidc-applications": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "listOIDCApplications",
+        "summary": "List platform OIDC registrations",
+        "description": "Requires platform authority. The unscoped create operation assigns the system organization.",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}],
+        "responses": {
+          "200": {
+            "description": "List platform OIDC registrations",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCApplicationList"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "post": {
+        "tags": ["OIDC applications"],
+        "operationId": "createOIDCApplication",
+        "summary": "Create a platform registration and return its one-time secret",
+        "description": "Requires platform authority. The unscoped create operation assigns the system organization. Supply exact redirect URIs or enable client credentials for a backend-only application.",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCRegistration"}}}},
+        "responses": {
+          "200": {
+            "description": "Create a platform registration and return its one-time secret",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCApplicationSecret"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/oidc-applications/{clientId}": {
+      "patch": {
+        "tags": ["OIDC applications"],
+        "operationId": "updateOIDCApplication",
+        "summary": "Update a platform registration at the reviewed revision",
+        "description": "Requires platform authority. The unscoped create operation assigns the system organization. Send enabled alone with expectedRevision for a status change. Otherwise send the complete display name, redirect lists and refresh selection. Omission clears redirects and turns off refresh.",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/AppClientID"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCApplicationChange"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Update a platform registration at the reviewed revision",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCApplicationResult"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/oidc-applications/{clientId}/rotate-secret": {
+      "post": {
+        "tags": ["OIDC applications"],
+        "operationId": "rotateOIDCSecret",
+        "summary": "Rotate a platform client secret once",
+        "description": "Requires platform authority. The unscoped create operation assigns the system organization. Requires recent Member authentication. Do not retry an uncertain rotation.",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/AppClientID"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationRevision"}}}},
+        "responses": {
+          "200": {
+            "description": "Rotate a platform client secret once",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCApplicationSecret"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/oidc-applications": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "listOwnedOIDCApplications",
+        "summary": "List organization-owned OIDC registrations",
+        "description": "Act as an administrator for the owning organization.",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/AppOrganizationID"}],
+        "responses": {
+          "200": {
+            "description": "List organization-owned OIDC registrations",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCApplicationList"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "post": {
+        "tags": ["OIDC applications"],
+        "operationId": "createOwnedOIDCApplication",
+        "summary": "Create a organization-owned registration and return its one-time secret",
+        "description": "Act as an administrator for the owning organization. Supply exact redirect URIs or enable client credentials for a backend-only application.",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/AppOrganizationID"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCRegistration"}}}},
+        "responses": {
+          "200": {
+            "description": "Create a organization-owned registration and return its one-time secret",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCApplicationSecret"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/oidc-applications/{clientId}": {
+      "patch": {
+        "tags": ["OIDC applications"],
+        "operationId": "updateOwnedOIDCApplication",
+        "summary": "Update a organization-owned registration at the reviewed revision",
+        "description": "Act as an administrator for the owning organization. Send enabled alone with expectedRevision for a status change. Otherwise send the complete display name, redirect lists and refresh selection. Omission clears redirects and turns off refresh.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppClientID"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCApplicationChange"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Update a organization-owned registration at the reviewed revision",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCApplicationResult"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/oidc-applications/{clientId}/rotate-secret": {
+      "post": {
+        "tags": ["OIDC applications"],
+        "operationId": "rotateOwnedOIDCSecret",
+        "summary": "Rotate a organization-owned client secret once",
+        "description": "Act as an administrator for the owning organization. Requires recent Member authentication. Do not retry an uncertain rotation.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppClientID"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationRevision"}}}},
+        "responses": {
+          "200": {
+            "description": "Rotate a organization-owned client secret once",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCApplicationSecret"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/oidc-applications/{clientId}/status": {
+      "put": {
+        "tags": ["OIDC applications"],
+        "operationId": "setOIDCStatus",
+        "summary": "Enable or disable the owned registration",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppClientID"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCStatusChange"}}}},
+        "responses": {
+          "200": {
+            "description": "Enable or disable the owned registration",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCStatus"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/oidc-applications/{clientId}/audience": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "getOIDCAudience",
+        "summary": "Read the owned client audience",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppClientID"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the owned client audience",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCAudience"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["OIDC applications"],
+        "operationId": "setOIDCAudience",
+        "summary": "Set the owned client audience",
+        "description": "Read the owned registration again for full client details.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppClientID"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCAudienceChange"}}}},
+        "responses": {
+          "200": {
+            "description": "Set the owned client audience",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCAudience"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/oidc-application-uses": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "listOIDCUses",
+        "summary": "List OIDC uses in the consuming organization",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/AppOrganizationID"}],
+        "responses": {
+          "200": {
+            "description": "List OIDC uses in the consuming organization",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCUseList"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/oidc-application-uses/{clientId}": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "getOIDCUse",
+        "summary": "Inspect the OIDC use or enrollment opportunity",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppClientID"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Inspect the OIDC use or enrollment opportunity",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCUse"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/oidc-applications/{clientId}/enablement": {
+      "put": {
+        "tags": ["OIDC applications"],
+        "operationId": "setOIDCEnrollment",
+        "summary": "Enroll or withdraw the consuming organization",
+        "description": "Withdrawal removes dependent access. Enrolling again does not restore withdrawn authority.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppClientID"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationEnablement"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Enroll or withdraw the consuming organization",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationEnablement"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/oidc-sign-in-policy": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "getOIDCSignInDefault",
+        "summary": "Read the default for enrolled external clients",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/AppOrganizationID"}],
+        "responses": {
+          "200": {
+            "description": "Read the default for enrolled external clients",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCSignInDefault"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["OIDC applications"],
+        "operationId": "setOIDCSignInDefault",
+        "summary": "Set the default for enrolled external clients",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/AppOrganizationID"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCSignInDefault"}}}},
+        "responses": {
+          "200": {
+            "description": "Set the default for enrolled external clients",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCSignInDefault"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/oidc-applications/{clientId}/sign-in-policy": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "getOIDCSignInPolicy",
+        "summary": "Read the current sign-in decision and policy",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppClientID"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the current sign-in decision and policy",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCSignInPolicy"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["OIDC applications"],
+        "operationId": "setOIDCSignInPolicy",
+        "summary": "Set a sign-in override for one use",
+        "description": "An owner can inherit or block. An enrolled consumer can also allow.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppClientID"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCSignInChoice"}}}},
+        "responses": {
+          "200": {
+            "description": "Set a sign-in override for one use",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCSignInChoice"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/oidc-applications/{applicationId}/authentication-policy": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "getOIDCAuthenticationPolicy",
+        "summary": "Read local and publisher authentication methods",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppApplicationID"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read local and publisher authentication methods",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationAuthentication"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["OIDC applications"],
+        "operationId": "setOIDCAuthenticationPolicy",
+        "summary": "Replace allowed authentication methods",
+        "description": "Consumers must echo the publisher methods from the current review.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppApplicationID"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationAuthentication"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Replace allowed authentication methods",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationAuthentication"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/oidc-applications/{applicationId}/member-admission": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "getOIDCAdmission",
+        "summary": "Read the admission rule for this use",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppApplicationID"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the admission rule for this use",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmissionPolicy"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["OIDC applications"],
+        "operationId": "putOIDCAdmission",
+        "summary": "Replace the admission rule at the reviewed activation and revision",
+        "description": "Send both arrays. A selected rule with two empty lists admits nobody.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppApplicationID"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmissionChange"}}}},
+        "responses": {
+          "200": {
+            "description": "Replace the admission rule at the reviewed activation and revision",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmissionPolicy"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/oidc-applications/{applicationId}/member-admission/members/{memberId}": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "evaluateOIDCAdmission",
+        "summary": "Evaluate direct and group admission for one Member",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppApplicationID"},
+          {"$ref": "#/components/parameters/AppMemberID"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Evaluate direct and group admission for one Member",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmissionMatch"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/saml-service-providers/{applicationId}/authentication-policy": {
+      "get": {
+        "tags": ["SAML applications"],
+        "operationId": "getSAMLAuthenticationPolicy",
+        "summary": "Read local and publisher authentication methods",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppApplicationID"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read local and publisher authentication methods",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationAuthentication"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["SAML applications"],
+        "operationId": "setSAMLAuthenticationPolicy",
+        "summary": "Replace allowed authentication methods",
+        "description": "Consumers must echo the publisher methods from the current review.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppApplicationID"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationAuthentication"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Replace allowed authentication methods",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationAuthentication"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/saml-service-providers/{applicationId}/member-admission": {
+      "get": {
+        "tags": ["SAML applications"],
+        "operationId": "getSAMLAdmission",
+        "summary": "Read the admission rule for this use",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppApplicationID"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the admission rule for this use",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmissionPolicy"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["SAML applications"],
+        "operationId": "putSAMLAdmission",
+        "summary": "Replace the admission rule at the reviewed activation and revision",
+        "description": "Send both arrays. A selected rule with two empty lists admits nobody.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppApplicationID"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmissionChange"}}}},
+        "responses": {
+          "200": {
+            "description": "Replace the admission rule at the reviewed activation and revision",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmissionPolicy"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/saml-service-providers/{applicationId}/member-admission/members/{memberId}": {
+      "get": {
+        "tags": ["SAML applications"],
+        "operationId": "evaluateSAMLAdmission",
+        "summary": "Evaluate direct and group admission for one Member",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppApplicationID"},
+          {"$ref": "#/components/parameters/AppMemberID"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Evaluate direct and group admission for one Member",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdmissionMatch"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/oidc-applications/{clientId}/group-visibility": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "getGroupVisibility",
+        "summary": "Read selected groups and directory availability",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppClientID"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read selected groups and directory availability",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCGroupVisibility"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["OIDC applications"],
+        "operationId": "putGroupVisibility",
+        "summary": "Replace the group selection without granting directory access",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppClientID"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCGroupSelection"}}}},
+        "responses": {
+          "200": {
+            "description": "Replace the group selection without granting directory access",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCGroupVisibility"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/oidc-private-logout-destinations": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "listLogoutDestinations",
+        "summary": "List platform private logout destinations",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}],
+        "responses": {
+          "200": {
+            "description": "List platform private logout destinations",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LogoutDestinationList"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "post": {
+        "tags": ["OIDC applications"],
+        "operationId": "createLogoutDestination",
+        "summary": "Create a private logout destination as a platform administrator",
+        "description": "Requires recent Member authentication. Port defaults to 443.",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LogoutDestinationCreate"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Create a private logout destination as a platform administrator",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LogoutDestination"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/oidc-private-logout-destinations/{id}": {
+      "put": {
+        "tags": ["OIDC applications"],
+        "operationId": "replaceLogoutDestination",
+        "summary": "Replace a platform destination at the reviewed revision",
+        "description": "Requires recent Member authentication.",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/AppId"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LogoutDestinationUpdate"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Replace a platform destination at the reviewed revision",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LogoutDestination"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "delete": {
+        "tags": ["OIDC applications"],
+        "operationId": "deleteLogoutDestination",
+        "summary": "Delete a platform destination at the reviewed revision",
+        "description": "Send the revision in a JSON body. Requires recent Member authentication.",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/AppId"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationRevision"}}}},
+        "responses": {
+          "200": {
+            "description": "Delete a platform destination at the reviewed revision",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LogoutDestinationDeleted"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/saml-identity-provider": {
+      "get": {
+        "tags": ["SAML applications"],
+        "operationId": "getSAMLIdentityProvider",
+        "summary": "Inspect public metadata and the issuer signing certificate",
+        "description": "Uses only the fixed issuer metadata endpoint. An unavailable status carries no certificate.",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/AppOrganizationID"}],
+        "responses": {
+          "200": {
+            "description": "Inspect public metadata and the issuer signing certificate",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLIdentityProvider"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/saml-service-providers": {
+      "get": {
+        "tags": ["SAML applications"],
+        "operationId": "listSAMLServiceProviders",
+        "summary": "Page through owned service providers",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"in": "query", "name": "after", "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "query", "name": "limit", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 50}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Page through owned service providers",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLProviderPage"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "post": {
+        "tags": ["SAML applications"],
+        "operationId": "createSAMLServiceProvider",
+        "summary": "Register a service provider with a server-assigned ID",
+        "description": "Use revision zero and omit id. Supply signing certificates unless unsigned requests are allowed.",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/AppOrganizationID"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLCreate"}}}},
+        "responses": {
+          "201": {
+            "description": "Register a service provider with a server-assigned ID",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLProvider"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/saml-service-providers/{serviceProviderId}": {
+      "get": {
+        "tags": ["SAML applications"],
+        "operationId": "getSAMLServiceProvider",
+        "summary": "Read the owned registration",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppServiceProviderID"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the owned registration",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLProvider"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["SAML applications"],
+        "operationId": "replaceSAMLServiceProvider",
+        "summary": "Replace the full registration at the reviewed revision",
+        "description": "Echo the path ID and existing entity ID. Omitting editable fields resets them.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppServiceProviderID"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLReplacement"}}}},
+        "responses": {
+          "200": {
+            "description": "Replace the full registration at the reviewed revision",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLProvider"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/saml-service-providers/{serviceProviderId}/retire": {
+      "post": {
+        "tags": ["SAML applications"],
+        "operationId": "retireSAMLServiceProvider",
+        "summary": "Permanently retire a service provider",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppServiceProviderID"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLRetirement"}}}},
+        "responses": {
+          "200": {
+            "description": "Permanently retire a service provider",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLProvider"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/saml-application-uses": {
+      "get": {
+        "tags": ["SAML applications"],
+        "operationId": "listSAMLUses",
+        "summary": "List SAML uses in the consuming organization",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/AppOrganizationID"}],
+        "responses": {
+          "200": {
+            "description": "List SAML uses in the consuming organization",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLUseList"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/saml-application-uses/{serviceProviderId}": {
+      "get": {
+        "tags": ["SAML applications"],
+        "operationId": "getSAMLUse",
+        "summary": "Read one visible SAML use or enrollment opportunity",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppServiceProviderID"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read one visible SAML use or enrollment opportunity",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLUse"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/saml-service-providers/{serviceProviderId}/enablement": {
+      "put": {
+        "tags": ["SAML applications"],
+        "operationId": "setSAMLEnrollment",
+        "summary": "Enroll or withdraw the consuming organization",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppServiceProviderID"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationEnablement"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Enroll or withdraw the consuming organization",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationEnablement"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/saml-application-uses/{serviceProviderId}/name-ids/{memberId}": {
+      "get": {
+        "tags": ["SAML applications"],
+        "operationId": "inspectEnrolledSAMLNameID",
+        "summary": "Inspect the enrolled Member NameID without allocating it",
+        "description": "Requires a Member administrator of the enrolled organization.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppServiceProviderID"},
+          {"$ref": "#/components/parameters/AppMemberID"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Inspect the enrolled Member NameID without allocating it",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLEnrolledNameID"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["SAML applications"],
+        "operationId": "allocateEnrolledSAMLNameID",
+        "summary": "Allocate or return the existing enrolled Member NameID",
+        "description": "Submit an empty object as a Member administrator of the enrolled organization.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppServiceProviderID"},
+          {"$ref": "#/components/parameters/AppMemberID"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLNameIDAllocation"}}}},
+        "responses": {
+          "200": {
+            "description": "Allocate or return the existing enrolled Member NameID",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLNameID"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/api/v1/me": {
       "get": {
         "operationId": "getCurrentAdministrator",
@@ -83,6 +1238,12 @@
       }
     },
     "parameters": {
+      "AppClientID": {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+      "AppOrganizationID": {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+      "AppApplicationID": {"in": "path", "name": "applicationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+      "AppMemberID": {"in": "path", "name": "memberId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+      "AppId": {"in": "path", "name": "id", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+      "AppServiceProviderID": {"in": "path", "name": "serviceProviderId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
       "RequestID": {
         "in": "header", "name": "X-Request-ID", "schema": { "$ref": "#/components/schemas/ResourceID" },
         "description": "Optional correlation UUID. A missing, repeated or malformed value is replaced."
@@ -122,6 +1283,507 @@
       }
     },
     "schemas": {
+      "ApplicationOrganization": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "displayName", "status", "allowSelfServiceUsername", "createdAt", "updatedAt"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "displayName": {"type": "string"},
+          "status": {"type": "string"},
+          "allowSelfServiceUsername": {"type": "boolean"},
+          "createdAt": {"type": "string", "format": "date-time"},
+          "updatedAt": {"type": "string", "format": "date-time"},
+          "administratorStatus": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["available", "recovery", "warnings"],
+            "properties": {
+              "available": {"type": "integer"},
+              "recovery": {"type": "string"},
+              "warnings": {"type": "array", "items": {"type": "string"}}
+            }
+          }
+        }
+      },
+      "OIDCApplication": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clientId", "displayName", "ownerOrganizationId", "redirectUris", "accountReturnUris", "preauthorized", "subjectKind", "refresh", "enabled", "system", "revision"],
+        "properties": {
+          "displayName": {"type": "string"},
+          "redirectUris": {"type": "array", "items": {"type": "string"}},
+          "postLogoutRedirectUris": {"type": "array", "items": {"type": "string"}},
+          "accountReturnUris": {"type": "array", "items": {"type": "string"}},
+          "backchannelLogoutUri": {"type": "string"},
+          "backchannelLogoutSessionRequired": {"type": "boolean"},
+          "grantIdleMinutes": {"type": "integer"},
+          "grantMaxAgeMinutes": {"type": "integer"},
+          "clientCredentials": {"type": "boolean"},
+          "audience": {"type": "string", "enum": ["ownerOnly", "enrollable"]},
+          "refresh": {"type": "boolean"},
+          "sessionRefresh": {"type": "boolean"},
+          "preauthorized": {"type": "boolean"},
+          "evidenceScope": {"type": "string"},
+          "evidenceAudience": {"type": "string"},
+          "clientId": {"$ref": "#/components/schemas/ResourceID"},
+          "ownerOrganizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "subjectKind": {"type": "string"},
+          "enabled": {"type": "boolean"},
+          "system": {"type": "boolean"},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1}
+        }
+      },
+      "OIDCRegistration": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["displayName"],
+        "properties": {
+          "displayName": {"type": "string"},
+          "redirectUris": {"type": "array", "items": {"type": "string"}},
+          "postLogoutRedirectUris": {"type": "array", "items": {"type": "string"}},
+          "accountReturnUris": {"type": "array", "items": {"type": "string"}},
+          "backchannelLogoutUri": {"type": "string"},
+          "backchannelLogoutSessionRequired": {"type": "boolean"},
+          "grantIdleMinutes": {"type": "integer"},
+          "grantMaxAgeMinutes": {"type": "integer"},
+          "clientCredentials": {"type": "boolean"},
+          "audience": {"type": "string", "enum": ["ownerOnly", "enrollable"]},
+          "refresh": {"type": "boolean"},
+          "sessionRefresh": {"type": "boolean"},
+          "preauthorized": {"type": "boolean"},
+          "evidenceScope": {"type": "string"},
+          "evidenceAudience": {"type": "string"}
+        }
+      },
+      "OIDCApplicationChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision"],
+        "properties": {
+          "displayName": {"type": "string"},
+          "redirectUris": {"type": "array", "items": {"type": "string"}},
+          "postLogoutRedirectUris": {"type": "array", "items": {"type": "string"}},
+          "accountReturnUris": {"type": "array", "items": {"type": "string"}},
+          "backchannelLogoutUri": {"type": "string"},
+          "backchannelLogoutSessionRequired": {"type": "boolean"},
+          "grantIdleMinutes": {"type": "integer"},
+          "grantMaxAgeMinutes": {"type": "integer"},
+          "clientCredentials": {"type": "boolean"},
+          "audience": {"type": "string", "enum": ["ownerOnly", "enrollable"]},
+          "refresh": {"type": "boolean"},
+          "sessionRefresh": {"type": "boolean"},
+          "preauthorized": {"type": "boolean"},
+          "evidenceScope": {"type": "string"},
+          "evidenceAudience": {"type": "string"},
+          "expectedRevision": {"type": "integer", "format": "int64", "minimum": 1},
+          "enabled": {"type": "boolean"}
+        }
+      },
+      "OIDCApplicationList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items", "organizations", "issuer", "allowLoopbackHttpRegistration", "allowLoopbackHttpForOtherUrls"],
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/OIDCApplication"}},
+          "organizations": {"type": "array", "items": {"$ref": "#/components/schemas/ApplicationOrganization"}},
+          "issuer": {"type": "string"},
+          "allowLoopbackHttpRegistration": {"type": "boolean"},
+          "allowLoopbackHttpForOtherUrls": {"type": "boolean"}
+        }
+      },
+      "OIDCApplicationResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["application"],
+        "properties": {"application": {"$ref": "#/components/schemas/OIDCApplication"}}
+      },
+      "OIDCApplicationSecret": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["application", "clientSecret"],
+        "properties": {
+          "application": {"$ref": "#/components/schemas/OIDCApplication"},
+          "clientSecret": {"type": "string", "description": "Shown once. Store securely before closing this response."}
+        }
+      },
+      "ApplicationRevision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision"],
+        "properties": {"expectedRevision": {"type": "integer", "format": "int64", "minimum": 1}}
+      },
+      "ApplicationEnablement": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["enabled"],
+        "properties": {"enabled": {"type": "boolean"}}
+      },
+      "OIDCStatusChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision", "enabled"],
+        "properties": {"expectedRevision": {"type": "integer", "format": "int64", "minimum": 1}, "enabled": {"type": "boolean"}}
+      },
+      "OIDCStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["enabled", "revision"],
+        "properties": {"enabled": {"type": "boolean"}, "revision": {"type": "integer", "format": "int64", "minimum": 1}}
+      },
+      "OIDCAudienceChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision", "audience"],
+        "properties": {
+          "expectedRevision": {"type": "integer", "format": "int64", "minimum": 1},
+          "audience": {"type": "string", "enum": ["ownerOnly", "enrollable"]}
+        }
+      },
+      "OIDCAudience": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clientId", "ownerOrganizationId", "audience", "revision"],
+        "properties": {
+          "clientId": {"$ref": "#/components/schemas/ResourceID"},
+          "ownerOrganizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "audience": {"type": "string", "enum": ["ownerOnly", "enrollable"]},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1}
+        }
+      },
+      "OIDCUse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clientId", "displayName", "ownerOrganizationId", "ownerName", "enabled", "use"],
+        "properties": {
+          "clientId": {"$ref": "#/components/schemas/ResourceID"},
+          "displayName": {"type": "string"},
+          "ownerOrganizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "ownerName": {"type": "string"},
+          "enabled": {"type": "boolean"},
+          "use": {"type": "string", "enum": ["enabled", "included", "withdrawn", "available"]},
+          "memberAdmission": {"type": "string"},
+          "policy": {"type": "string", "enum": ["inherit", "allow", "block"]},
+          "signInAllowed": {"type": "boolean"}
+        }
+      },
+      "OIDCUseList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/OIDCUse"}}}
+      },
+      "OIDCSignInDefault": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["allowEnrolledExternal"],
+        "properties": {"allowEnrolledExternal": {"type": "boolean"}}
+      },
+      "OIDCSignInPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["policy", "signInAllowed"],
+        "properties": {"policy": {"type": "string", "enum": ["inherit", "allow", "block"]}, "signInAllowed": {"type": "boolean"}}
+      },
+      "OIDCSignInChoice": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["policy"],
+        "properties": {"policy": {"type": "string", "enum": ["inherit", "allow", "block"]}}
+      },
+      "ApplicationAuthentication": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["methods", "publisherMethods"],
+        "properties": {
+          "methods": {"type": "array", "items": {"type": "string", "enum": ["password", "phone", "dingtalk", "feishu"]}},
+          "dingTalkProviderIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "feishuProviderIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "publisherMethods": {"type": "array", "items": {"type": "string", "enum": ["password", "phone", "dingtalk", "feishu"]}}
+        }
+      },
+      "AdmissionEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "displayName"],
+        "properties": {"id": {"$ref": "#/components/schemas/ResourceID"}, "displayName": {"type": "string"}}
+      },
+      "AdmissionChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mode", "revision", "activationId", "memberIds", "groupIds"],
+        "properties": {
+          "mode": {"type": "string", "enum": ["all", "selected"]},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1},
+          "activationId": {
+            "type": "string",
+            "description": "Copy from the current use, including an empty value. Re-read after enrollment changes."
+          },
+          "memberIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "groupIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}}
+        }
+      },
+      "AdmissionPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mode", "revision", "activationId", "members", "groups"],
+        "properties": {
+          "mode": {"type": "string", "enum": ["all", "selected"]},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1},
+          "activationId": {
+            "type": "string",
+            "description": "Copy from the current use, including an empty value. Re-read after enrollment changes."
+          },
+          "members": {"type": "array", "items": {"$ref": "#/components/schemas/AdmissionEntry"}},
+          "groups": {"type": "array", "items": {"$ref": "#/components/schemas/AdmissionEntry"}}
+        }
+      },
+      "AdmissionMatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mode", "direct", "groups"],
+        "properties": {
+          "mode": {"type": "string", "enum": ["all", "selected"]},
+          "direct": {"type": "boolean"},
+          "groups": {"type": "array", "items": {"$ref": "#/components/schemas/AdmissionEntry"}}
+        }
+      },
+      "OIDCGroupVisibility": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision", "activationId", "groups", "groupDirectoryRead", "groupDirectoryAvailable"],
+        "properties": {
+          "revision": {"type": "integer", "format": "int64", "minimum": 1},
+          "activationId": {
+            "type": "string",
+            "description": "Copy from the current use, including an empty value. Re-read after enrollment changes."
+          },
+          "groups": {"type": "array", "items": {"$ref": "#/components/schemas/AdmissionEntry"}},
+          "groupDirectoryRead": {"type": "boolean"},
+          "groupDirectoryAvailable": {"type": "boolean"}
+        }
+      },
+      "OIDCGroupSelection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision", "activationId", "groupIds"],
+        "properties": {
+          "revision": {"type": "integer", "format": "int64", "minimum": 1},
+          "activationId": {
+            "type": "string",
+            "description": "Copy from the current use, including an empty value. Re-read after enrollment changes."
+          },
+          "groupIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}}
+        }
+      },
+      "LogoutDestination": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["hostname", "port", "networks", "enabled", "note", "id", "revision"],
+        "properties": {
+          "hostname": {"type": "string"},
+          "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+          "networks": {"type": "array", "items": {"type": "string"}},
+          "enabled": {"type": "boolean"},
+          "note": {"type": "string"},
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1}
+        }
+      },
+      "LogoutDestinationList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/LogoutDestination"}}}
+      },
+      "LogoutDestinationCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["hostname", "networks", "enabled"],
+        "properties": {
+          "hostname": {"type": "string"},
+          "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+          "networks": {"type": "array", "items": {"type": "string"}},
+          "enabled": {"type": "boolean"},
+          "note": {"type": "string"},
+          "expectedRevision": {"type": "integer", "format": "int64", "maximum": 0, "minimum": 0}
+        }
+      },
+      "LogoutDestinationUpdate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["hostname", "networks", "enabled", "expectedRevision"],
+        "properties": {
+          "hostname": {"type": "string"},
+          "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+          "networks": {"type": "array", "items": {"type": "string"}},
+          "enabled": {"type": "boolean"},
+          "note": {"type": "string"},
+          "expectedRevision": {"type": "integer", "format": "int64", "minimum": 1}
+        }
+      },
+      "LogoutDestinationDeleted": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["deleted"],
+        "properties": {"deleted": {"type": "boolean"}}
+      },
+      "SAMLCreate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["entityId", "acsUrl"],
+        "properties": {
+          "displayName": {"type": "string"},
+          "entityId": {"type": "string"},
+          "acsUrl": {"type": "string"},
+          "nameIdFormat": {"type": "string", "enum": ["persistent", "unspecified"]},
+          "enabled": {"type": "boolean"},
+          "allowUnsignedRequests": {"type": "boolean"},
+          "signingCertificates": {"type": "array", "items": {"type": "string"}},
+          "enrollmentMode": {"type": "string", "enum": ["ownerOnly", "open", "selected"]},
+          "approvedOrganizationIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "published": {"type": "boolean"},
+          "preauthorized": {"type": "boolean"},
+          "allowMissingUsername": {"type": "boolean"},
+          "usernameTemplates": {"type": "object", "additionalProperties": {"type": "string"}},
+          "attributes": {"type": "array", "items": {"type": "string", "enum": ["DisplayName", "Email", "OrganizationID"]}},
+          "revision": {"type": "integer", "format": "int64", "minimum": 0, "maximum": 0}
+        }
+      },
+      "SAMLReplacement": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "revision", "entityId", "acsUrl"],
+        "properties": {
+          "displayName": {"type": "string"},
+          "entityId": {"type": "string"},
+          "acsUrl": {"type": "string"},
+          "nameIdFormat": {"type": "string", "enum": ["persistent", "unspecified"]},
+          "enabled": {"type": "boolean"},
+          "allowUnsignedRequests": {"type": "boolean"},
+          "signingCertificates": {"type": "array", "items": {"type": "string"}},
+          "enrollmentMode": {"type": "string", "enum": ["ownerOnly", "open", "selected"]},
+          "approvedOrganizationIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "published": {"type": "boolean"},
+          "preauthorized": {"type": "boolean"},
+          "allowMissingUsername": {"type": "boolean"},
+          "usernameTemplates": {"type": "object", "additionalProperties": {"type": "string"}},
+          "attributes": {"type": "array", "items": {"type": "string", "enum": ["DisplayName", "Email", "OrganizationID"]}},
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1}
+        }
+      },
+      "SAMLProvider": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "organizationId", "displayName", "entityId", "acsUrl", "nameIdFormat", "enabled", "allowUnsignedRequests", "signingCertificates", "enrollmentMode", "preauthorized", "allowMissingUsername", "attributes", "revision", "retired"],
+        "properties": {
+          "displayName": {"type": "string"},
+          "entityId": {"type": "string"},
+          "acsUrl": {"type": "string"},
+          "nameIdFormat": {"type": "string", "enum": ["persistent", "unspecified"]},
+          "enabled": {"type": "boolean"},
+          "allowUnsignedRequests": {"type": "boolean"},
+          "signingCertificates": {"type": "array", "items": {"type": "string"}},
+          "enrollmentMode": {"type": "string", "enum": ["ownerOnly", "open", "selected"]},
+          "approvedOrganizationIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "published": {"type": "boolean"},
+          "preauthorized": {"type": "boolean"},
+          "allowMissingUsername": {"type": "boolean"},
+          "usernameTemplates": {"type": "object", "additionalProperties": {"type": "string"}},
+          "attributes": {"type": "array", "items": {"type": "string", "enum": ["DisplayName", "Email", "OrganizationID"]}},
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "organizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1},
+          "retired": {"type": "boolean"},
+          "usernameOrganizations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["organizationId", "displayName"],
+              "properties": {"organizationId": {"$ref": "#/components/schemas/ResourceID"}, "displayName": {"type": "string"}}
+            }
+          }
+        }
+      },
+      "SAMLProviderPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/SAMLProvider"}},
+          "nextAfter": {"$ref": "#/components/schemas/ResourceID"}
+        }
+      },
+      "SAMLRetirement": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision"],
+        "properties": {"revision": {"type": "integer", "format": "int64", "minimum": 1}}
+      },
+      "SAMLUse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["applicationId", "displayName", "ownerOrganizationId", "ownerName", "enabled", "use"],
+        "properties": {
+          "applicationId": {"$ref": "#/components/schemas/ResourceID"},
+          "displayName": {"type": "string"},
+          "ownerOrganizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "ownerName": {"type": "string"},
+          "enabled": {"type": "boolean"},
+          "use": {"type": "string", "enum": ["enabled", "included", "withdrawn", "available"]},
+          "memberAdmission": {"type": "string"}
+        }
+      },
+      "SAMLUseList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/SAMLUse"}}}
+      },
+      "SAMLPublicCertificate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["pem", "sha256", "notBefore", "notAfter", "status"],
+        "properties": {
+          "pem": {"type": "string"},
+          "sha256": {"type": "string"},
+          "notBefore": {"type": "string", "format": "date-time"},
+          "notAfter": {"type": "string", "format": "date-time"},
+          "status": {"type": "string", "enum": ["valid", "notYetValid", "expired", "expiring"]}
+        }
+      },
+      "SAMLIdentityProvider": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["entityId", "metadataUrl", "ssoUrl", "status", "checkedAt"],
+        "properties": {
+          "entityId": {"type": "string"},
+          "metadataUrl": {"type": "string"},
+          "ssoUrl": {"type": "string"},
+          "status": {"type": "string", "enum": ["available", "unavailable"]},
+          "checkedAt": {"type": "string", "format": "date-time"},
+          "certificate": {"$ref": "#/components/schemas/SAMLPublicCertificate"}
+        }
+      },
+      "SAMLEnrolledNameID": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["displayName", "nameIdFormat", "value"],
+        "properties": {
+          "displayName": {"type": "string"},
+          "nameIdFormat": {"type": "string"},
+          "value": {"type": "string", "description": "Empty until allocated."}
+        }
+      },
+      "SAMLNameIDAllocation": {"type": "object", "additionalProperties": false, "properties": {}},
+      "SAMLNameID": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["nameIdFormat", "value"],
+        "properties": {"nameIdFormat": {"type": "string"}, "value": {"type": "string"}}
+      },
       "ResourceID": {
         "type": "string",
         "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"

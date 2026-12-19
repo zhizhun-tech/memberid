@@ -1,6 +1,7 @@
 # Building the target API contracts
 
-The first [administrator context operations](management-api.md#administrator-context-under-apiv1)
+[Administrator context](management-api.md#administrator-context-under-apiv1)
+and [application management](management-api.md#oidc-and-saml-under-apiv1)
 use the live management listener. The transitional routes and existing
 document remain available. The SCIM and browser contracts still run in
 isolated HTTP tests.
@@ -110,7 +111,7 @@ The HTTP exchange also has a 30-second timeout.
    the difference between omission, explicit zero and null. Separate SCIM
    schema URIs and errors from management and browser Problem Details.
 2. Regenerate and implement the typed interface. For management register
-   handlers in [RegisterV1](../internal/management/v1.go) and test with
+   handlers in [RegisterV1](../internal/managementapi/bearer.go) and test with
    the generated client. The listener uses native HTTP registration so a
    clean Go build works without generated files and the strict decoder
    sees original query values, headers and bodies. Keep live authorization,
