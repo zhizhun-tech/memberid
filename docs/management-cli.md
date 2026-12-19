@@ -4,10 +4,7 @@ The standalone `memberid` program works from a workstation with HTTPS access to
 the issuer and management service. The Admin Portal can be absent. Keep
 installation keys and database credentials on the protected installation host.
 
-During the transition, [build the workstation binary](../CONTRIBUTING.md#setup)
-in its own directory. The examples below use `memberid` from `dist/workstation/`.
-The [older launcher](administration.md#remote-management-cli) in `dist/` still
-has the `remote` prefix and local installation commands.
+Build the [workstation binary](../CONTRIBUTING.md#setup) from `cmd/memberid` or use the verified CLI component of a [distribution](distribution.md).
 
 ## Sign in
 

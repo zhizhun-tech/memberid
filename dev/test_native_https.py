@@ -12,7 +12,7 @@ from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 
-def browser_login(origin, password, env, *, portal=False, authorization=None):
+def browser_login(origin, password, env, *, authorization=None):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -40,7 +40,7 @@ def browser_login(origin, password, env, *, portal=False, authorization=None):
         }}})["sessionId"]
         prefix = "/session/" + session
         try:
-            start = origin + "/auth/login" + ("?returnTo=%2Fsession" if portal else "")
+            start = origin + "/auth/login?returnTo=%2Fsession"
             call("POST", prefix + "/url", {"url": authorization or start})
 
             def submit(field, values, action):
@@ -72,7 +72,7 @@ def browser_login(origin, password, env, *, portal=False, authorization=None):
                 if authorization:
                     if page.startswith("http://127.0.0.1:") and "/memberid/callback" in page:
                         return
-                elif portal and page == origin + "/session":
+                elif page == origin + "/session":
                     if call("POST", prefix + "/execute/sync", {"script": """
                         const resources = performance.getEntriesByType("resource");
                         return document.querySelector("time[datetime]") !== null
@@ -82,12 +82,6 @@ def browser_login(origin, password, env, *, portal=False, authorization=None):
                                 return url.origin === location.origin && !url.pathname.startsWith("/api/");
                             });
                     """, "args": []}):
-                        return
-                elif not portal and page.startswith(origin + "/"):
-                    call("POST", prefix + "/url", {"url": origin + "/api/session"})
-                    actor = call("POST", prefix + "/execute/sync", {
-                        "script": "return Boolean(JSON.parse(document.body.innerText).actor)", "args": []})
-                    if actor:
                         return
                 time.sleep(0.1)
             raise RuntimeError("Browser did not reach the expected authenticated destination")
@@ -188,8 +182,8 @@ def main(package=None, without_portal=False):
                 if without_portal:
                     workstation_login(package, state, password, client_env)
                 else:
-                    browser_login(origin, password, client_env, portal=bool(package))
-                client = "workstation CLI without portal" if without_portal else "Admin Portal" if package else "console"
+                    browser_login(origin, password, client_env)
+                client = "workstation CLI without portal" if without_portal else "Admin Portal"
                 print("Verified Chrome login for", client, "after", command, flush=True)
         finally:
             if service.poll() is None:
@@ -201,7 +195,8 @@ def main(package=None, without_portal=False):
 
 
 if __name__ == "__main__":
-    main()
-    if len(sys.argv) > 1:
+    if len(sys.argv) == 2:
         main(Path(sys.argv[1]), without_portal=True)
         main(Path(sys.argv[1]))
+    else:
+        main()

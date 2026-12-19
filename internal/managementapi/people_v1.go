@@ -7,10 +7,10 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/management"
 )
 
-// RegisterPeopleV1 shares operation implementations with the transitional console.
+// RegisterPeopleV1 registers organization and Member operations.
 // Only the verifier can supply a principal on this listener.
 func RegisterPeopleV1(routes management.RouteMux, service *identity.ManagementService) {
-	s := &operations{routes: routes, management: service, principal: management.RequestPrincipal}
+	s := &operations{routes: routes, management: service}
 	const organization = "/api/v1/organizations/{organizationId}"
 	const member = organization + "/members/{memberId}"
 	s.registerGroups("/api/v1")
@@ -36,7 +36,7 @@ func (s *operations) signInChecks(w http.ResponseWriter, r *http.Request) {
 		Respond(w, nil, identity.ErrInvalid)
 		return
 	}
-	v, err := s.management.SignInChecks(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("memberId"), identity.SignInFilter{
+	v, err := s.management.SignInChecks(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"), identity.SignInFilter{
 		Query: q.Get("q"), After: q.Get("after"), Result: q.Get("result"), ApplicationID: q.Get("applicationId"),
 		IncludeAccess: q.Has("includeAccess"), ResourceAfter: q.Get("resourceAfter"),
 	})
@@ -46,7 +46,7 @@ func (s *operations) signInChecks(w http.ResponseWriter, r *http.Request) {
 // A checked grant has a partition for each resource, possibly none.
 // Unavailable evidence must never look like an empty set of permissions.
 func (s *operations) grantScopeReview(w http.ResponseWriter, r *http.Request) {
-	view, err := s.management.MemberGrantScopes(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("memberId"), r.PathValue("grantId"))
+	view, err := s.management.MemberGrantScopes(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"), r.PathValue("grantId"))
 	if err == nil && view.Status != "checked" {
 		Respond(w, map[string]string{"status": view.Status}, nil)
 		return

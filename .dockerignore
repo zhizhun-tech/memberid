@@ -1,18 +1,2 @@
+# Only the checksummed package directory is a distribution build context.
 *
-!cmd/
-!cmd/**
-!internal/
-!internal/**
-internal/console/static/*
-!internal/console/static/.gitkeep
-!web/
-!web/**
-web/node_modules/
-web/*.tsbuildinfo
-web/.env*
-!go.mod
-!go.sum
-!third_party/
-!third_party/**
-!dev/
-!dev/Dockerfile

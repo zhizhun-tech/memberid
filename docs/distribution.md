@@ -1,6 +1,6 @@
 # Distribution and deployment
 
-One release set contains three independent services, a static Admin Portal and two CLI programs. A portal-free installation runs only Identity and management. The workstation CLI consumes the same management API as the BFF. The Go SDK stays internal. During the transition the full package also includes the existing launcher at the package root for the [old console](console.md) and interoperability checks.
+One release set contains three independent services, a static Admin Portal and two CLI programs. A portal-free installation runs only Identity and management. The workstation CLI consumes the same management API as the BFF. The Go SDK stays internal.
 
 ## Build a local distribution
 
@@ -20,7 +20,7 @@ python3 -B packaging/components.py verify dist/management dev-example memberid-m
 
 The selected version appears in `memberid version` and `BUILDINFO`; it is an explicit build label, not a claim that a tagged release was published. Packaging currently supports `linux/amd64` and `windows/amd64`. It uses the current Go target by default; set `GOOS=linux GOARCH=amd64` before invoking the script when cross-building the Linux package from Windows. Use a different new output directory for each target or version.
 
-Use any row's component name as the optional third argument. A selected build omits the transitional launcher and builds only that component. Use separate clean worktrees for simultaneous builds because generators share local caches and outputs. A complete distribution puts the following payloads under `components/NAME/`.
+Use any row's component name as the optional third argument. A selected build builds only that component. Use separate clean worktrees for simultaneous builds because generators share local caches and outputs. A complete distribution puts the following payloads under `components/NAME/`.
 
 | Component | Linux image target | Installed content |
 | --- | --- | --- |
@@ -31,7 +31,7 @@ Use any row's component name as the optional third argument. A selected build om
 | `memberid` | `workstation` | Management CLI |
 | `memberid-operator` | `operator` | Operator CLI and core `runtime-grants.sql` |
 
-Each Go program has the same name as its directory, with `.exe` on Windows. Keep `third_party/` with any Go program. Each backend carries its own OpenAPI JSON and local Swagger UI files under `api/` for offline use. The packaged files are references. A service exposes only its [registered routes](api-contracts.md) under its documentation policy. Never publish the distribution directory itself through a static host. Only the portal directory is browser content. A full package additionally builds the old embedded UI from `web/`. No JavaScript package manager is required at runtime.
+Each Go program has the same name as its directory, with `.exe` on Windows. Keep `third_party/` with any Go program. Each backend carries its own OpenAPI JSON and local Swagger UI files under `api/` for offline use. The packaged files are references. A service exposes only its [registered routes](api-contracts.md) under its documentation policy. Never publish the distribution directory itself through a static host. Only the portal directory is browser content. No JavaScript package manager is required at runtime.
 
 Keep the original `release.json` with the protected recovery records. It pins the version, platform, two independent schema targets and every component file by SHA-256. Verify against that retained manifest before using recovered files. Run the verifier on the target OS with matching packaging tools. A version match alone cannot detect two builds with different contents. The verifier runs each selected executable's `version` command after checking its payload, so use only trusted builds and manifests.
 
@@ -43,9 +43,9 @@ The destination must not exist and its parent must already exist. Failed builds 
 
 A successful push to `main` or a `release/X.Y` stabilization branch publishes the Linux amd64 image to
 `ghcr.io/zhizhun-tech/memberid:sha-<full-commit-sha>`. Pull requests run validation without
-publishing. Publication waits for repository security. The Linux job packages the executable, checks
+publishing. Publication waits for repository security. The Linux job packages the components, checks
 its file hashes, builds the image, and verifies its version. Full CI independently pulls
-the published digest and compares its executable to the Linux package under test.
+the published digest and compares the packaged component tree, release manifest and notices with the image.
 
 Images published before the repository transfer remain under `ghcr.io/euyuil/memberid`.
 Keep the full image reference, including its original namespace and digest, when
@@ -58,7 +58,7 @@ public visibility in the package settings once to allow anonymous pulls. See
 [GitHub's container registry documentation](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
 
 The SHA image contains the release set at `/opt/memberid/NAME/`, the matching
-manifest at `/usr/share/memberid/release.json`, and the transitional launcher.
+manifest at `/usr/share/memberid/release.json`, and all six payloads. Its default entry point starts Identity.
 Deployment hostnames, addresses, credentials, configuration, and CA bundles stay
 outside the repository and workflow. Do not supply them through CI secrets,
 variables, build arguments, artifacts, or logs. CI has no deployment step or
@@ -72,12 +72,12 @@ published; there is no `latest` tag or multi-architecture image.
 
 The publishing job also retains an image digest receipt for its specific CI run
 and attempt. A maintainer can select that receipt to [publish a versioned release](releases.md).
-The executable and its OCI version label continue to identify the tested SHA build.
+The programs and the OCI version label continue to identify the tested SHA build.
 
 Before a manual rollout, back up the database, configuration, keys, and current
 image digest; follow the [explicit database upgrade procedure](database-upgrades.md)
 if required. Configure the installation and trust mounts separately, then verify
-the deployed issuer, console, and an actual login. Rolling back an image alone
+the deployed issuer, Admin Portal, and an actual login. Rolling back an image alone
 cannot undo a database migration: recovery requires the matching recovery set.
 The small Actions receipt follows repository artifact retention. The pushed image is a
 separate registry artifact. These CI snapshots do not create Git tags or GitHub
@@ -85,7 +85,7 @@ Releases, and do not select MemberID's project license.
 
 ## Run natively
 
-Place only the selected programs on each account's PATH. For the workstation CLI use `components/memberid/memberid` on Linux or `.\components\memberid\memberid.exe` in Windows PowerShell. The package root still contains the legacy launcher during migration.
+Place only the selected programs on each account's PATH. For the workstation CLI use `components/memberid/memberid` on Linux or `.\components\memberid\memberid.exe` in Windows PowerShell.
 
 Use [operator setup](operations.md) for an empty installation. Register a native client with `memberid-operator`. Set up [separate core database roles and service directories](service-boundaries.md). The grants script ships beside the operator executable. Each process gets its own protected environment. Run the following separately from the package root under the corresponding accounts.
 
@@ -116,7 +116,7 @@ docker run --rm --read-only --network none --cap-drop ALL \
 
 Use a Linux package for this command. The build context is the completed distribution directory, with an allowlist for its executable, notices, build information, and Docker recipe. The Dockerfile performs no compilation or network download: it copies the exact packaged Linux executable into Docker's [minimal scratch filesystem](https://docs.docker.com/build/building/base-images/#create-a-minimal-base-image-using-scratch). CI compares the copied executable byte-for-byte with the native package.
 
-The default image retains `/usr/local/bin/memberid` during migration. Build a single target for a minimal image or use `--entrypoint /opt/memberid/NAME/NAME` and the corresponding flags with the full image. Select the matching target when building from a single-component package. Runtime images use numeric UID/GID `65532:65532` and include `BUILDINFO` and notices under `/usr/share/memberid/`. They include no shell, CA bundle, database or writable application state. Use the native Operator CLI where PostgreSQL utilities are needed. The portal target is an export of files and requires a separate static host.
+The default image starts `/opt/memberid/memberid-identity/memberid-identity`. Build a single target for a minimal image or use `--entrypoint /opt/memberid/NAME/NAME` and the corresponding flags with the full image. Select the matching target when building from a single-component package. Runtime images use numeric UID/GID `65532:65532` and include `BUILDINFO` and notices under `/usr/share/memberid/`. They include no shell, CA bundle, database or writable application state. Use the native Operator CLI where PostgreSQL utilities are needed. The portal target is an export of files and requires a separate static host.
 
 ## Container configuration and trust
 
@@ -149,6 +149,6 @@ For management use the `management` target with its own environment, `/etc/membe
 
 Use the service manager or container runtime for restart policy, resource limits and secret injection. A read-only filesystem and dropped Linux capabilities are supported. Identity `/healthz` checks liveness. Preserve the issuer and Member identifiers across changes.
 
-Back up the dedicated PostgreSQL database and protected installation material together. File configuration changes require coordinated process restarts. OIDC signing-key rollover must retain verification keys for still-valid tokens; [SAML signing rollover and recovery](saml-signing.md) coordinates X.509 trust separately, and [management credential cutover](management-api.md#migrating-an-existing-installation) requires stopping every previous management replica. Startup refuses incompatible schemas without automatic migration or reset. [Explicit forward upgrades](database-upgrades.md) support schema 26 as the first baseline and require a matching recovery set and old executable. Preserve the old database and configuration when evaluating a new installation; do not treat deployment or rollback as authorization to replace data.
+Back up the dedicated PostgreSQL database and protected installation material together. File configuration changes require coordinated process restarts. OIDC signing-key rollover must retain verification keys for still-valid tokens; [SAML signing rollover and recovery](saml-signing.md) coordinates X.509 trust separately, and [management credential cutover](management-cutover.md) requires stopping every previous management replica. Startup refuses incompatible schemas without automatic migration or reset. [Explicit forward upgrades](database-upgrades.md) support schema 26 as the first baseline and require a matching recovery set and old executable. Preserve the old database and configuration when evaluating a new installation; do not treat deployment or rollback as authorization to replace data.
 
 The package and container checks establish the artifact's build and startup boundaries. They do not by themselves establish live SMS/DingTalk authorization, GitLab compatibility, OIDC certification, or any downstream application's acceptance.

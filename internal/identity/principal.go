@@ -15,17 +15,16 @@ const (
 // Principal identifies a server-authenticated caller, not a role or permission
 // snapshot. Its zero value grants no access. It is never decoded from HTTP input.
 type Principal struct {
-	kind                                 principalKind
-	impactConfirmation                   string
-	reviewedImpact                       *AdministratorImpact
-	memberID                             MemberID
-	factorID                             FactorID
-	bindingID                            BindingID
-	applicationID                        ApplicationIdentityID
-	clientID                             ApplicationID
-	requestID                            string
-	grantID, sessionID, tokenID          string
-	consoleSessionHash, confirmationHash string
+	kind                        principalKind
+	impactConfirmation          string
+	reviewedImpact              *AdministratorImpact
+	memberID                    MemberID
+	factorID                    FactorID
+	bindingID                   BindingID
+	applicationID               ApplicationIdentityID
+	clientID                    ApplicationID
+	requestID                   string
+	grantID, sessionID, tokenID string
 }
 
 // Principal retains the authenticated identity reference. Authorization resolves
@@ -34,7 +33,7 @@ func (actor ManagementActor) Principal() Principal {
 	return ManagementPrincipal(actor.MemberID, actor.GrantID)
 }
 
-// ManagementPrincipal retains references from a console session or verified management access token.
+// ManagementPrincipal retains references from a management grant.
 // Construction grants no authority: operation services resolve current identity,
 // grant/session validity, and administrator assignments at their check point.
 func ManagementPrincipal(memberID, grantID string) Principal {
@@ -59,17 +58,6 @@ func ManagementBearerPrincipal(memberID, grantID, clientID string) Principal {
 // WithRequestID retains a correlation value for audit, never authorization.
 func (p Principal) WithRequestID(id string) Principal {
 	p.requestID = id
-	return p
-}
-
-// ConsolePrincipal adds the local session and optional single-use confirmation
-// to the original grant. Neither can replace its current authority.
-func ConsolePrincipal(memberID, grantID, sessionHash, confirmationHash string) Principal {
-	if sessionHash == "" {
-		return Principal{}
-	}
-	p := ManagementPrincipal(memberID, grantID)
-	p.consoleSessionHash, p.confirmationHash = sessionHash, confirmationHash
 	return p
 }
 

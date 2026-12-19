@@ -6,8 +6,7 @@ sign-out, Member administrator assignments at `/administrators`,
 organization settings at `/organizations`, Member management at `/members`,
 groups at `/groups`, identity providers at `/providers`, read-only history at `/history`
 and application management at `/applications`.
-Use the existing [console](console.md) for other administration workflows
-during the transition. A portal installation is optional.
+The portal is optional. The [management CLI](management-cli.md) works independently.
 
 ## Organizations and Members
 
@@ -281,7 +280,7 @@ direct permissions intact.
 ## Build from a clean checkout
 
 Use the repository's [Node.js and npm versions](../CONTRIBUTING.md#setup)
-from the root. This sequence requires neither Go nor the legacy console.
+from the root. This sequence uses the browser contract without a Go build.
 
 ```sh
 npm --prefix contracts ci --ignore-scripts

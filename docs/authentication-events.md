@@ -4,7 +4,7 @@ This document records the agreed design for MemberID authentication events:
 event meaning, correlation, organization visibility, retention, and delivery
 failure behavior. **The store, bounded writer, retention cleanup, `sms.send`,
 supported-method `authentication.verify`, initial grant issuance, confirmed OIDC
-reuse, SAML request/issuance events, explicit session/grant revocation producers, authorized queries, and console views are
+reuse, SAML request/issuance events, explicit session/grant revocation producers, authorized queries, and Admin Portal views are
 implemented.**
 Authentication policy and token claims are unchanged.
 
@@ -20,7 +20,7 @@ Organization scope, links to preceding events and filters for recognized resourc
 
 Schema 53 separates the indexed lookup keys from recorded IDs. New evidence can carry canonical UUIDs or the original prefixed IDs. Only the evidence decoder accepts both. Live endpoints continue to require the current public format. A missing owner, a known Member in a different organization or contradictory ownership fields leave the event available only to platform readers. An organization view shows a Member actor only when the recorded actor matches the affected Member and the resolved Member belongs to that organization.
 
-The [planned reassignment](database-upgrades.md#permanent-resource-ids-pending-schema-53) translates lookup keys in the maintenance transaction. Current Member and application filters then match prior events. The response preserves each original ID, including the keys of `organizationNames`. The same resolved owner and retention cutoff govern list, detail and causal links. A recorded client name takes precedence over an eligible OIDC registration lookup.
+The [planned reassignment](database-upgrades.md#permanent-resource-ids-schema-53) translates lookup keys in the maintenance transaction. Current Member and application filters then match prior events. The response preserves each original ID, including the keys of `organizationNames`. The same resolved owner and retention cutoff govern list, detail and causal links. A recorded client name takes precedence over an eligible OIDC registration lookup.
 
 Events explain what happened, which verified identity or target was involved,
 why an operation reached its result, and what subsequent action was taken.
@@ -202,15 +202,15 @@ separate authority contracts; this design adds no credential or token claim.
 
 ## Query API
 
-The console's existing opaque session and current administrator eligibility protect
+The Admin Portal's existing opaque session and current administrator eligibility protect
 these GET endpoints. They do not accept installation management credentials:
 
 | Endpoint | View |
 | --- | --- |
-| `/api/authentication-events` | Platform collection. |
-| `/api/authentication-events/{eventId}` | Platform detail. |
-| `/api/organizations/{organizationId}/authentication-events` | Organization collection. |
-| `/api/organizations/{organizationId}/authentication-events/{eventId}` | Organization detail. |
+| `/api/v1/authentication-events` | Platform collection. |
+| `/api/v1/authentication-events/{eventId}` | Platform detail. |
+| `/api/v1/organizations/{organizationId}/authentication-events` | Organization collection. |
+| `/api/v1/organizations/{organizationId}/authentication-events/{eventId}` | Organization detail. |
 
 Lists return `{ "items": [], "organizationNames": {}, "nextAfter": "..." }`, omitting `nextAfter` on the
 last page. Optional exact filters are `type`, `outcome`, `method`, `memberId`,
@@ -243,7 +243,7 @@ query API returns only the typed event envelope, with the projection described a
 Default retention is **90 days from `occurredAt`**, with a positive,
 operator-configurable duration. This is a product default, not a legal retention
 claim. Set `authenticationEventRetentionDays` in `memberid.json` to 1–36500 days;
-omitting it or using zero selects 90. Restart the authentication and console processes to apply
+omitting it or using zero selects 90. Restart the authentication and Admin Portal processes to apply
 a change, and use the same policy for all replicas. The policy applies to persisted
 authentication events, not to
 the existing management history, business session/grant lifetimes, or SMS quotas.

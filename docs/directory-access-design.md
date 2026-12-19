@@ -1,10 +1,8 @@
 # MemberID read-only directory design
 
-**Proposed contract for [#595](https://github.com/zhizhun-tech/memberid/issues/595)
-and [#597](https://github.com/zhizhun-tech/memberid/issues/597).** This is a
-design for the [target architecture](management-architecture-design.md).
-The [current interfaces](management-api.md) still use management access tokens.
-No new endpoints or migrations are available from this document.
+The read-only [SCIM service](scim.md) and [directory authorization](management-api.md#directory-grants-under-apiv1)
+implement this design. See the [cutover guide](management-cutover.md) for
+existing readers and operators.
 
 An application that already knows a submitter's permanent Member ID can
 display their name. An application with a separately approved picker can

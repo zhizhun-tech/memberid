@@ -22,15 +22,6 @@ import (
 )
 
 func Open(ctx context.Context, directory string) (http.Handler, func(), error) {
-	return open(ctx, directory, false)
-}
-
-// OpenLegacy preserves the original serve command's installation credentials and proxy contract.
-func OpenLegacy(ctx context.Context, directory string) (http.Handler, func(), error) {
-	return open(ctx, directory, true)
-}
-
-func open(ctx context.Context, directory string, legacy bool) (http.Handler, func(), error) {
 	loaded, err := config.Load(directory)
 	if err != nil {
 		return nil, nil, err
@@ -51,11 +42,9 @@ func open(ctx context.Context, directory string, legacy bool) (http.Handler, fun
 	if err != nil {
 		return nil, nil, err
 	}
-	if !legacy {
-		if err := store.CheckRuntimeRole(ctx, identity.IdentityRuntime); err != nil {
-			store.Close()
-			return nil, nil, err
-		}
+	if err := store.CheckRuntimeRole(ctx, identity.IdentityRuntime); err != nil {
+		store.Close()
+		return nil, nil, err
 	}
 	capabilities, err := store.OIDCClientCapabilities(ctx)
 	if err != nil {
@@ -166,10 +155,8 @@ func open(ctx context.Context, directory string, legacy bool) (http.Handler, fun
 		}
 	}()
 	var handler http.Handler = provider
-	if !legacy {
-		issuer, _ := url.Parse(loaded.Issuer)
-		handler = server.RestrictHosts(handler, issuer.Host)
-	}
+	issuer, _ := url.Parse(loaded.Issuer)
+	handler = server.RestrictHosts(handler, issuer.Host)
 	return handler, func() {
 		cancel()
 		<-logoutFinished

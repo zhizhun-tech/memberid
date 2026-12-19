@@ -36,8 +36,8 @@ func portal(directory string, bff http.Handler) http.Handler {
 }
 
 func main() {
-	if len(os.Args) != 7 && len(os.Args) != 10 {
-		log.Fatal("usage: proxy PORT TLS_DIRECTORY AUTH_HOST AUTH_PORT ADMIN_HOST ADMIN_PORT [MANAGEMENT_HOST MANAGEMENT_PORT STATIC_DIRECTORY]")
+	if len(os.Args) != 10 {
+		log.Fatal("usage: proxy PORT TLS_DIRECTORY AUTH_HOST AUTH_PORT ADMIN_HOST ADMIN_PORT MANAGEMENT_HOST MANAGEMENT_PORT STATIC_DIRECTORY")
 	}
 	port, directory := os.Args[1], os.Args[2]
 	routes := map[string]http.Handler{}
@@ -52,7 +52,7 @@ func main() {
 			r.SetXForwarded()
 		}}
 		var handler http.Handler = upstream
-		if len(os.Args) == 10 && i == 5 {
+		if i == 5 {
 			handler = portal(os.Args[9], upstream)
 		}
 		if i == 7 {

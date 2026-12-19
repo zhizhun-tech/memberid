@@ -35,7 +35,7 @@ assert.deepEqual(sdk.filter(path => path.startsWith(internal)).sort(), [
 assert.ok(!sdk.some(path => path.startsWith("github.com/jackc/") || path === "database/sql"),
   "The management SDK cannot depend on the database")
 
-const workstation = execFileSync("go", ["list", "-mod=readonly", "-deps", "./cmd/management/memberid"],
+const workstation = execFileSync("go", ["list", "-mod=readonly", "-deps", "./cmd/memberid"],
   { cwd: "..", encoding: "utf8" }).split(/\r?\n/)
 assert.deepEqual(workstation.filter(path => path.startsWith(internal)).sort(), [
   internal + "contracts/generated/management", internal + "managementcli/workstation", internal + "managementsdk",

@@ -22,32 +22,21 @@ func Open(ctx context.Context, directory string) (http.Handler, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	handler, closeStore, err := open(ctx, loaded, false)
+	handler, closeStore, err := open(ctx, loaded)
 	if err != nil {
 		return nil, nil, err
 	}
 	return server.RestrictHosts(handler, hosts...), closeStore, nil
 }
 
-// OpenLegacy keeps the existing serve-management installation contract until cutover.
-func OpenLegacy(ctx context.Context, directory string) (http.Handler, func(), error) {
-	loaded, err := config.Load(directory)
-	if err != nil {
-		return nil, nil, err
-	}
-	return open(ctx, loaded, true)
-}
-
-func open(ctx context.Context, loaded *config.Loaded, legacy bool) (http.Handler, func(), error) {
+func open(ctx context.Context, loaded *config.Loaded) (http.Handler, func(), error) {
 	store, err := identity.Open(ctx, os.Getenv("MEMBERID_DATABASE_URL"))
 	if err != nil {
 		return nil, nil, err
 	}
-	if !legacy {
-		if err := store.CheckRuntimeRole(ctx, identity.ManagementRuntime); err != nil {
-			store.Close()
-			return nil, nil, err
-		}
+	if err := store.CheckRuntimeRole(ctx, identity.ManagementRuntime); err != nil {
+		store.Close()
+		return nil, nil, err
 	}
 	handler, err := handler(loaded, store)
 	if err != nil {

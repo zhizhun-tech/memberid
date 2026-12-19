@@ -5,24 +5,29 @@ MemberID runs as local processes with a dedicated PostgreSQL cluster. Install th
 ## First-time setup
 
 ```sh
-npm --prefix web ci
 python3 dev/local.py init-ca
 python3 dev/local.py start
 ```
 
 Run `init-ca` once per developer account. It prints the public root certificate path. The default state directory is `~/.local/share/memberid`. To select a different private directory, set `MEMBERID_DEV_HOME` consistently across commands and worktrees. On Windows, use a directory whose ACL restricts access to your account. Keep the CA private key, database credentials, bootstrap password and installation keys in that directory.
 
-To trust the two HTTPS origins, import only `dev-ca/root-ca.pem` into the development browser's trust store. On Windows, use the current user's Trusted Root Certification Authorities store. On macOS, use the login keychain and set trust for SSL. The development root constrains DNS names to `.memberid.localhost` and excludes IP addresses. Check those constraints in the verifier you use.
+To trust the three HTTPS origins, import only `dev-ca/root-ca.pem` into the development browser's trust store. On Windows, use the current user's Trusted Root Certification Authorities store. On macOS, use the login keychain and set trust for SSL. The development root constrains DNS names to `.memberid.localhost` and excludes IP addresses. Check those constraints in the verifier you use.
 
-`start` builds the embedded console and executables, initializes a dedicated database and installation on first use, and stays in the foreground. It prints the assigned issuer, console URL, private management listener and the path to the initial password file. Browsers resolve the two `.localhost` names to loopback. The console connects to its development issuer on IPv4 loopback and verifies its hostname against the certificate. For command-line clients whose resolver needs explicit mappings, use the names from the instance's `instance.env` with `127.0.0.1`.
+`start` builds the components from this checkout, starts a loopback HTTPS
+proxy and provisions an isolated core database and BFF database on first use.
+Leave it running in the foreground. Follow the printed Admin Portal URL,
+choose sign-in and enter `root` in the `system` organization with the generated
+password from the protected instance directory. The workstation CLI can use
+the registration printed at startup. See the [package procedure](#temporary-feature-deployments)
+for a verified release set or a CLI-only installation.
 
-Open the console, choose **Sign in with MemberID**, and enter organization `system`, username `root`, and the generated password. Remove the initial password file after storing it securely. External providers are optional. Supply the documented development settings in the launching environment for [phone verification](phone-authentication.md), [DingTalk](dingtalk.md) or [Feishu](feishu.md).
-
-The HTTPS proxy binds to IPv4 loopback. It routes the issuer and console by hostname. PostgreSQL, the issuer backend, the console backend and the private management API each listen on their own ephemeral loopback port. Use a [scoped management access token](management-api.md#signed-in-member-access) for the private management API. For deployment guidance, see [production hostnames](console.md#production-hostnames).
+An existing instance with the old launcher has a different topology. Leave
+its data intact. Use its original checkout to manage it and start the new
+components from a separate checkout with a fresh temporary instance.
 
 ## Temporary feature deployments
 
-A checkout gets one temporary instance. `start` automatically reserves a free public HTTPS port from **19001–19009** and distinct auth and admin hostnames. To request a particular port, use `start --port 19003`. A per-user SQLite registry serializes reservations across worktrees. The allocator checks registered reservations, listening ports and existing checkouts' legacy Compose configurations. It reports exhaustion when all nine ports are in use.
+A checkout gets one temporary instance. `start` automatically reserves a free public HTTPS port from **19001–19009** and distinct Identity, management and portal hostnames. To request a particular port, use `start --port 19003`. A per-user SQLite registry serializes reservations across worktrees. The allocator checks registered reservations, listening ports and existing checkouts' legacy Compose configurations. It reports exhaustion when all nine ports are in use.
 
 Run these commands in a second terminal using the same developer state directory:
 
@@ -78,9 +83,9 @@ python3 dev/local.py check
 python3 dev/local.py renew
 ```
 
-`check` verifies the live certificate, chain and hostname for each HTTPS origin. `renew` backs up the current leaf, key and public CA certificate under the instance directory, issues a new 90-day leaf under the same CA, and checks the new certificate on every configured origin. The proxy loads the certificate for each new handshake. If verification fails, renewal restores the previous files. For manual recovery, restore all three files from the printed backup and run `check`. The console uses its installation's public issuer CA file for OIDC requests.
+`check` verifies the live certificate, chain and hostname for each HTTPS origin. `renew` backs up the current leaf, key and public CA certificate under the instance directory, issues a new 90-day leaf under the same CA, and checks the new certificate on every configured origin. The proxy loads the certificate for each new handshake. If verification fails, renewal restores the previous files. For manual recovery, restore all three files from the printed backup and run `check`. The Admin Portal uses its installation's public issuer CA file for OIDC requests.
 
-Before changing a persistent installation's TLS setup, use a temporary instance. In the affected browser, sign in through the console, follow the redirect to the issuer and complete the callback. Renew the leaf, verify that the served fingerprint changed, and sign in again with the existing CA trust. Report browser results separately from the live TLS checks. Rotate the five-year root through an explicit trust change before expiry.
+Before changing a persistent installation's TLS setup, use a temporary instance. In the affected browser, sign in through the Admin Portal, follow the redirect to the issuer and complete the callback. Renew the leaf, verify that the served fingerprint changed, and sign in again with the existing CA trust. Report browser results separately from the live TLS checks. Rotate the five-year root through an explicit trust change before expiry.
 
 ## Database tests
 

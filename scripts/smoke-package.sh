@@ -7,7 +7,17 @@ directory=${2:?new package directory required}
 image=${3:-}
 sh scripts/package.sh "$version" "$directory"
 (cd "$directory" && sha256sum --check --quiet SHA256SUMS)
-test "$("$directory/memberid" version)" = "MemberID $version"
+test ! -e "$directory/memberid"
+for retired in serve serve-console serve-management remote database client; do
+  if result=$("$directory/components/memberid/memberid" "$retired" --help 2>&1); then
+    echo "Accepted retired command: $retired" >&2
+    exit 1
+  fi
+  case "$result" in
+    *"invalid command"*) ;;
+    *) echo "Unexpected response for $retired" >&2; exit 1 ;;
+  esac
+done
 python3 -B "$directory/packaging/components.py" verify "$directory" "$version"
 # A valid but differently versioned executable must fail against the retained set.
 different=$(mktemp -d)

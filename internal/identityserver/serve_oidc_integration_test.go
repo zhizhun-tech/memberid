@@ -1,6 +1,6 @@
 //go:build integration
 
-package main
+package identityserver_test
 
 import (
 	"io"
@@ -11,6 +11,7 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zhizhun-tech/memberid/internal/identityserver"
+	"github.com/zhizhun-tech/memberid/internal/operatorcli"
 	"github.com/zhizhun-tech/memberid/internal/testdb"
 )
 
@@ -30,10 +31,20 @@ func TestOIDCStartsWithoutPhoneCredentials(t *testing.T) {
 	if err := config.Initialize(directory, "https://login.example.invalid", false, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(t.Context(), []string{"client", "add", "--directory", directory, "--name", "example-web", "--redirect", "https://app.example.invalid/callback"}, io.Discard, io.Discard); err != nil {
+	if err := operatorcli.Run(t.Context(), []string{"client", "add", "--directory", directory, "--name", "example-web", "--redirect", "https://app.example.invalid/callback"}, io.Discard, io.Discard, "test"); err != nil {
 		t.Fatal(err)
 	}
-	handler, closeStore, err := identityserver.OpenLegacy(t.Context(), directory)
+	owner, err := identity.Open(t.Context(), databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(owner.Close)
+	issuer, _ := testdb.RuntimeRoles(t, databaseURL, owner.Database())
+	if issuer == "" {
+		t.Skip("requires disposable PostgreSQL with CREATEROLE")
+	}
+	t.Setenv("MEMBERID_DATABASE_URL", issuer)
+	handler, closeStore, err := identityserver.Open(t.Context(), directory)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,12 +56,12 @@ func TestOIDCStartsWithoutPhoneCredentials(t *testing.T) {
 		t.Fatal("DingTalk-only provider did not serve discovery")
 	}
 	t.Setenv("MEMBERID_DINGTALK_ENABLED", "invalid")
-	if _, closeStore, err := identityserver.OpenLegacy(t.Context(), directory); err == nil {
+	if _, closeStore, err := identityserver.Open(t.Context(), directory); err == nil {
 		closeStore()
 		t.Fatal("invalid provider switch accepted")
 	}
 	t.Setenv("MEMBERID_DINGTALK_ENABLED", "false")
-	handler, stopLocalOnly, err := identityserver.OpenLegacy(t.Context(), directory)
+	handler, stopLocalOnly, err := identityserver.Open(t.Context(), directory)
 	if err != nil {
 		t.Fatal("first-time setup must start without external authentication providers", err)
 	}
@@ -61,12 +72,12 @@ func TestOIDCStartsWithoutPhoneCredentials(t *testing.T) {
 		t.Fatal("local-only installation did not serve discovery")
 	}
 	t.Setenv("MEMBERID_FEISHU_ENABLED", "invalid")
-	if _, closeStore, err := identityserver.OpenLegacy(t.Context(), directory); err == nil {
+	if _, closeStore, err := identityserver.Open(t.Context(), directory); err == nil {
 		closeStore()
 		t.Fatal("invalid Feishu switch accepted")
 	}
 	t.Setenv("MEMBERID_FEISHU_ENABLED", "true")
-	handler, stopFeishu, err := identityserver.OpenLegacy(t.Context(), directory)
+	handler, stopFeishu, err := identityserver.Open(t.Context(), directory)
 	if err != nil {
 		t.Fatal(err)
 	}

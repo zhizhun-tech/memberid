@@ -24,12 +24,12 @@ class PRChecks(unittest.TestCase):
         for path in ("dev/local.py", "dev/test_native_https.py", "scripts/ci-postgres.sh", ".github/workflows/ci.yml"):
             result = select([path])
             self.assertEqual((result["native"], result["package"]), ("true", "true"))
-        self.assertEqual(select(["docs/releases.md", "web/src/app.tsx"])["code"], "true")
+        self.assertEqual(select(["docs/releases.md", "portal/src/app.tsx"])["code"], "true")
         recovery = json.loads(select(["docs/recovery-sessions.sql"])["integration"])
         self.assertIn("TestDatabaseInitRecordsInstalledVersion", recovery["internal/operatorcli"])
         self.assertIn("TestDatabaseUpgradeRecovery", recovery["internal/identity"])
         self.assertIn("TestBackupCheckIndependentOfMigrationTarget", recovery["internal/recovery"])
-        self.assertEqual(select(["web/package-lock.json"])["integration"], "")
+        self.assertEqual(select(["portal/package-lock.json"])["integration"], "")
         self.assertEqual(select(["scripts/publish_release.py"])["automation"], "true")
 
     def test_release_automation_and_package_selection(self):
@@ -47,7 +47,7 @@ class PRChecks(unittest.TestCase):
         self.assertEqual(checks("scripts/package.sh"), {"automation", "package", "image", "native"})
         self.assertEqual(checks("packaging/README.md"), {"package"})
         self.assertEqual(checks("unknown/input"), {"code"})
-        self.assertEqual(checks("web/package.json", "scripts/release_version.py", "packaging/Dockerfile"),
+        self.assertEqual(checks("portal/package.json", "scripts/release_version.py", "packaging/Dockerfile"),
                          {"code", "automation", "package", "image"})
         workflow = ".github/workflows/release.yml"
         self.assertEqual(select([workflow], {workflow: "run: docker build ."})["image"], "true")
@@ -69,15 +69,15 @@ class PRChecks(unittest.TestCase):
             with self.subTest(path=path):
                 result = select([path])
                 self.assertEqual((result["package"], result["recovery"]), ("true", "true"))
-        self.assertEqual(select(["web/package.json"])["recovery"], "false")
+        self.assertEqual(select(["portal/package.json"])["recovery"], "false")
 
     def test_organization_claim_changes(self):
-        changed = """internal/operatorcli/configure.go docs/console.md docs/oidc.md internal/console/oidc_applications.go
+        changed = """internal/operatorcli/configure.go docs/admin-portal.md docs/oidc.md internal/managementapi/oidc_applications.go
             internal/identity/oidc_client_policy.go internal/identity/oidc_clients.go
             internal/oidcprovider/application_launch_integration_test.go internal/oidcprovider/dingtalk_integration_test.go
             internal/oidcprovider/http.go internal/oidcprovider/http_integration_test.go internal/oidcprovider/model.go
             internal/oidcprovider/oidc_applications_integration_test.go internal/oidcprovider/organization_claim_integration_test.go
-            internal/oidcprovider/storage.go web/src/OIDCApplications.tsx""".split()
+            internal/oidcprovider/storage.go portal/src/OIDCApplications.tsx""".split()
         for paths in (changed, ["internal/oidcprovider/storage.go"], ["internal/oidcprovider/refresh.go"]):
             result = json.loads(select(paths)["integration"])
             self.assertIn("TestMemberTokenOrganization", result["internal/oidcprovider"])
@@ -91,7 +91,7 @@ class PRChecks(unittest.TestCase):
                                   "TestMemberTokenOrganization")):
             tests = json.loads(select([path], {path: before})["integration"])["internal/oidcprovider"]
             self.assertIn(expected, tests)
-            self.assertNotIn("TestConsoleBrowserFixture", tests)
+            self.assertNotIn("TestManagementQueryProfile", tests)
 
     def test_expected_results_require_named_pass_in_correct_package(self):
         selection = {"internal/example": ["TestSelected"]}

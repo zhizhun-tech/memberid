@@ -9,12 +9,9 @@ go build -o .local/ ./cmd/memberid-identity ./cmd/memberid-management
 | Process | Default upstream | Responsibilities |
 | --- | --- | --- |
 | `memberid-identity` | `127.0.0.1:8080` | Sign-in, account self-service, OIDC, OAuth, SAML, provider callbacks and synchronization, logout and protocol cleanup |
-| `memberid-management` | `127.0.0.1:8081` | [Bearer management API](management-api.md) under `/api/v1` and the transitional `/api` and `/v1`, authorization, administration of provider connections and audit |
+| `memberid-management` | `127.0.0.1:8081` | [Bearer management API](management-api.md) under `/api/v1`, authorization, administration of provider connections and audit |
 
-The existing `memberid serve`, `serve-management`, `serve-console`, operator
-commands and remote CLI remain available during migration. The old server
-commands still use the full installation. Use one process per responsibility
-when changing over. Use [component packaging](distribution.md) for builds
+See [switching an installation](management-cutover.md) before upgrading. Use [component packaging](distribution.md) for builds
 with local documentation assets and a common version.
 
 ## Prepare the database
@@ -53,7 +50,7 @@ cannot audit all PostgreSQL privileges or role memberships.
 
 Only Identity creates login sessions and issues tokens. Management can
 revoke grants, issue or reset passwords and administer roles. It cannot
-read password digests, insert token records or read console sessions with
+read password digests, insert token records or read Admin Portal sessions with
 these grants. Both services need current policy, provider reconciliation
 and departure handling. Departure removes dependent memberships and
 administrator access. Only management can add administrators. Some

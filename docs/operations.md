@@ -18,9 +18,7 @@ Use [`memberid-operator bff`](portal-storage.md) for the optional Admin Portal
 database. These commands use only `MEMBERID_BFF_DATABASE_URL` and the BFF's own
 protected directory. Keep both separate from the core installation.
 
-The [local command inventory](management-operation-map.md#services-and-installation-commands)
-also remains available through the existing `memberid` binary during migration.
-Use the [remote CLI](administration.md#remote-management-cli) for normal
+Use the [remote CLI](management-cli.md) for normal
 administration. Never use installation credentials to retry a denied request.
 
 ## Initialize an empty database
@@ -81,7 +79,7 @@ Each slug is 1–63 ASCII letters or digits, optionally separated by single inte
 
 These commands use the operator's explicit database access. They do not create an end-user password, bypass an authentication provider, or grant permissions in another application. Manual unblocking preserves any external-departure block.
 
-Administrators can maintain [Member email](member-email.md) through the console, private API, or `memberid-operator member email inspect|set`. These attributes do not change authentication factors or stable subjects. Include `member_emails` and its atomic management audit records in normal database backups.
+Administrators can maintain [Member email](member-email.md) through the Admin Portal, management API, or `memberid-operator member email inspect|set`. These attributes do not change authentication factors or stable subjects. Include `member_emails` and its atomic management audit records in normal database backups.
 
 Follow the [independent service setup](service-boundaries.md) to start Identity and the [management service](management-api.md) with restricted database roles. Identity serves the [OIDC web-client profile](oidc.md) and optional [native SAML IdP](saml.md). Optional phone-provider configuration is documented in [phone authentication](phone-authentication.md).
 
@@ -99,11 +97,11 @@ Initialization refuses an existing destination directory. It generates a 3072-bi
 
 On POSIX systems, the new directory uses mode `0700` and files use `0600`. On Windows, establish a restrictive directory ACL before running these commands; Go's mode argument does not configure Windows access-control lists. Protect installation backups as credentials. Supply database credentials separately through `MEMBERID_DATABASE_URL`.
 
-For local development only, use `--issuer http://127.0.0.1:8080 --allow-loopback-http-issuer`. This exception permits HTTP only for the explicit loopback address. Production issuers must be exact HTTPS origins, without paths, query strings, fragments, or user information. Choose a stable issuer before registering relying parties. For a production installation with a browser console, use the [separate login and console hostnames](console.md#production-hostnames).
+For local development only, use `--issuer http://127.0.0.1:8080 --allow-loopback-http-issuer`. This exception permits HTTP only for the explicit loopback address. Production issuers must be exact HTTPS origins, without paths, query strings, fragments, or user information. Choose a stable issuer before registering relying parties. Use separate HTTPS origins for [Identity, management and the Admin Portal](admin-portal.md).
 
-Pass `--directory` to `serve` to load this installation and enable OIDC. Omitting it retains health-only mode.
+Start `memberid-identity --directory DIR` with the Identity database role after registering a client.
 
-For existing installations, follow the [management credential cutover](management-api.md#migrating-an-existing-installation) before replacing the management service.
+For existing installations, follow the [management credential cutover](management-cutover.md) before replacing the management service.
 
 ### Installation footer
 
@@ -130,8 +128,7 @@ and styles are unsupported. Both text and URLs are public before sign-in.
 Keep credentials and private information out of them.
 
 Run `memberid-operator config check --directory .local/memberid` with your installation
-path. Restart `serve` and `serve-console` with the same configuration. Sign-in,
-account, sign-out, console login recovery and console pages show the items
+path. Restart `memberid-identity`. Sign-in, account and sign-out pages show the items
 in list order. Redirects, automatic form submissions and protocol responses
 are unchanged. To remove the footer, omit `footer` or set `items` to `[]`.
 
@@ -267,15 +264,15 @@ For a temporary organization-specific suspension, select the application under *
 
 Clients default to independent Member subjects. Ordinary Member registrations default to `--audience ownerOnly`. Use `--audience enrollable` to allow explicit external enrollment. To change this later, run `memberid-operator client set-audience --directory DIR --id CLIENT_ID --expected-revision REVISION --audience ownerOnly`. Read the current revision from the application details or the private audience endpoint. Returning to owner-only removes external enrollments and revokes their grants. An explicit `--subject factor` policy represents a verified authentication factor without asserting organization membership; it requires both `--evidence-scope` and `--evidence-audience` and cannot select an organization. Ordinary Member clients cannot accidentally become factor clients.
 
-An evidence policy uses a custom scope and a fixed resource URL audience. Configure both together with the CLI flags or, for Member clients, in the [administration console](console.md#oidc-applications). Clients cannot set their own audience or claim policy through authorization-request parameters. Standard scopes cannot be repurposed as evidence scopes. Evidence contains identity facts, not application roles or resource permissions. `--preauthorized` records an operator's explicit consent decision for the registered scope policy; omit it when interactive consent is required.
+An evidence policy uses a custom scope and a fixed resource URL audience. Configure both together with the CLI flags or, for Member clients, in the [Admin Portal](admin-portal.md#manage-applications). Clients cannot set their own audience or claim policy through authorization-request parameters. Standard scopes cannot be repurposed as evidence scopes. Evidence contains identity facts, not application roles or resource permissions. `--preauthorized` records an operator's explicit consent decision for the registered scope policy; omit it when interactive consent is required.
 
 Custom evidence scope names such as `member.evidence` and `member:evidence` are distinct, literal permissions. The built-in `organization.read` and the retired `memberid.organization` are reserved.
 
-The CLI, [console](console.md#oidc-applications), and authentication instances use the same PostgreSQL registry. Registration changes are available without a restart. Approved discovery metadata is computed from currently enabled clients. Registration is available to installation operators and platform administrators, and to organization administrators for their own Member clients, with Authorization Code flow, PKCE S256, and `client_secret_basic`.
+The management API and Identity use the same registry. The workstation CLI and [Admin Portal](admin-portal.md#manage-applications) access registrations through the management API. Registration changes are available without a restart. Approved discovery metadata is computed from currently enabled clients. Registration is available to installation operators and platform administrators, and to organization administrators for their own Member clients, with Authorization Code flow, PKCE S256, and `client_secret_basic`.
 
 Choose a [renewal policy](oidc.md#standard-refresh) on `client add`. Omit both flags to disable renewal. For a confidential Member web client that renews credentials during use, replace `--refresh` above with `--session-refresh`. Its backend receives rotating Refresh Tokens without requesting offline access. Keep `--refresh` for clients that need approved `offline_access`. The two flags are mutually exclusive. Public CLI, factor-only and machine-only clients cannot enable session renewal.
 
-A new installation registers the console client with `--system`. To rotate that protected client, use the operator CLI during coordinated console maintenance, replace the protected console secret file with the one-time output, and restart the console process to reload its credential. The new verifier is active when the command commits.
+Use [web client registration and secret rotation](#register-clients-by-stable-reference) for the Admin Portal. Update its protected client-secret file and restart the BFF during coordinated maintenance.
 
 ### Local HTTP login redirects
 
@@ -296,7 +293,7 @@ Turning registration off blocks additions, including a change of port or path, a
 
 **Upgrade from the single switch.** Existing installations can keep their old top-level `allowLoopbackHttp` until edited. False maps to both new settings being false. True maps to both being true, so that installation can register the additional loopback hosts on upgrade. Existing URI records stay as registered. To choose independently, remove the old field and write the two new settings together. For new installations, replace the former CLI option `--allow-loopback-http` with the appropriate new flag or both flags.
 
-The issuer setting retains the other development exceptions from the old switch. It permits an HTTP issuer only at literal `127.0.0.1` and controls the OIDC provider's insecure-issuer initialization. Post-logout redirects, account-link return URLs, evidence audiences and operator-configured SAML ACS URLs keep their original `127.0.0.1` validation. The console's HTTP origin still requires an IP loopback literal and its separately registered callback. Schema 26–28 client imports validate source URLs under the original rules. The management CLI keeps its dedicated native loopback callback and variable port.
+The issuer setting retains the other development exceptions from the old switch. It permits an HTTP issuer only at literal `127.0.0.1` and controls the OIDC provider's insecure-issuer initialization. Post-logout redirects, account-link return URLs, evidence audiences and operator-configured SAML ACS URLs keep their original `127.0.0.1` validation. The Admin Portal requires HTTPS. Schema 26–28 client imports validate source URLs under the original rules. The management CLI keeps its dedicated native loopback callback and variable port.
 
 ## Signing-key material
 

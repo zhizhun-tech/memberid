@@ -22,9 +22,9 @@ One SSO session can hold grants for independent Members or a factor-only applica
 
 ## Choose a login username
 
-When the organization [enables self-service](console.md#self-service-login-usernames), a Member authenticated within the last five minutes can set a first local username at `/account?memberId=<member-id>`. The default is off for both new and upgraded organizations. While off the page hides the form and rejects submissions, including forms opened before the change. The name is unique within the selected organization and is displayed in lowercase. The form is bound to the selected Member, source binding, browser and session. Concurrent first assignments share the same reservation as administrator provisioning.
+When the organization [enables self-service](admin-portal.md), a Member authenticated within the last five minutes can set a first local username at `/account?memberId=<member-id>`. The default is off for both new and upgraded organizations. While off the page hides the form and rejects submissions, including forms opened before the change. The name is unique within the selected organization and is displayed in lowercase. The form is bound to the selected Member, source binding, browser and session. Concurrent first assignments share the same reservation as administrator provisioning.
 
-Choosing a name does not issue a password. A platform administrator or installation operator can [issue the first password](administration.md#organization-scoped-passwords) for that name. Once a username exists, the account page displays it. Ask an administrator of the organization to rename it. Administrators also use the management console for later changes to their own names.
+Choosing a name does not issue a password. A platform administrator or installation operator can [issue the first password](administration.md#organization-scoped-passwords) for that name. Once a username exists, the account page displays it. Ask an administrator of the organization to rename it. Administrators also use the Admin Portal for later changes to their own names.
 
 ## Open the page
 
@@ -40,7 +40,7 @@ After authenticating through a registered OIDC application, navigate to:
 
 The selected Member must already be eligible through the browser session's verified factor. MemberID checks the explicit binding and displays the organization's name and identifier and the Member's name and identifier before starting verification. A caller-supplied Member identifier never establishes ownership. No session or an ineligible Member produces a generic error without exposing another Member's details.
 
-To return to a relying party, register a separate exact account destination with `memberid client add --account-return <url>` (or the corresponding client configuration), then supply both `client_id` and `returnUri`. URL-encode their values:
+To return to a relying party, register a separate exact account destination with `memberid-operator client add --account-return <url>` (or the corresponding client configuration), then supply both `client_id` and `returnUri`. URL-encode their values:
 
 ```text
 <issuer>/account/link/dingtalk?memberId=<member-id>&client_id=<client-id>&returnUri=<encoded-account-url>
@@ -105,7 +105,7 @@ Account views and final phone/DingTalk/Feishu binding creation use the shared
 account principal from the authenticated SSO session and selected Member's source
 binding. Authorization resolves current session and binding evidence and permits
 only `get` of that Member's fixed account-page context and `create` on its binding
-collection. It grants no console directories, Member updates, unbinding, or access
+collection. It grants no Admin Portal directories, Member updates, unbinding, or access
 to other Members that happen to share the source factor. Administrator assignments
 do not expand this account context.
 
@@ -114,4 +114,4 @@ Existing browser, request, source freshness, client, conflict and replay checks
 remain required. The initial page does not reserve permission for the later
 commit. Subjects, authentication time, grants and token lifetimes are unchanged.
 
-Administrators can start this flow from their own Member detail in the management console using **绑定本人的登录方式**. It first requests fresh authentication and rejects a different returned Member. The public `/account?memberId=...` chooser also independently checks session freshness and Member evidence, then links to the existing phone, DingTalk or Feishu flows supported by that installation and organization. It accepts no return destination and does not establish a binding itself.
+Administrators can start this flow from their own Member detail in the Admin Portal using **绑定本人的登录方式**. It first requests fresh authentication and rejects a different returned Member. The public `/account?memberId=...` chooser also independently checks session freshness and Member evidence, then links to the existing phone, DingTalk or Feishu flows supported by that installation and organization. It accepts no return destination and does not establish a binding itself.

@@ -1,7 +1,6 @@
 # Admin Portal BFF database
 
 `memberid-operator bff` manages optional Admin Portal backend storage offline.
-Existing console sessions still use the original store during the transition.
 No BFF listener, HTTP login or portal assets are required for these commands.
 
 ## Prepare two dedicated logins

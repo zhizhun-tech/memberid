@@ -3,8 +3,30 @@
 [Issue #628](https://github.com/zhizhun-tech/memberid/issues/628) verifies the
 [operation map](management-operation-map.md), [client design](management-architecture-design.md)
 and [SCIM scenarios](directory-access-design.md#acceptance-examples) before #629.
-The legacy entry points were still present throughout. No shared installation
+The legacy entry points were still present throughout this historical run. See the [cutover guide](management-cutover.md) for current commands. No shared installation
 was upgraded. This record covers synthetic acceptance only.
+
+## After the switch
+
+Use a fresh output directory and unset external database selection.
+The following commands exercise the current source, component manifest,
+protected probe, removed route inventory and paired recovery.
+
+```sh
+sh scripts/check.sh
+go test ./internal/managementapi ./internal/contracts
+sh scripts/package.sh cutover dist/package
+python3 -B packaging/components.py verify dist/package cutover
+node dev/test_recovery.mjs dist/package
+MEMBERID_TEST_SELECTION='{"internal/oidcprovider":["TestManagementClientParity","TestPortalDirectoryGrants","TestPortalDirectoryDecisions","TestSCIMUsers","TestSCIMGroups","TestSCIMEnrolledOrganizations","TestWorkstationDirectoryMigration"]}' sh scripts/test-integration.sh
+```
+
+`TestRetiredManagementRoutes` exercises the superseded paths both without
+a bearer and with a test verifier. `TestManagementClientParity` compares
+real authorized and denied calls. Use [the packaged upgrade test](database-upgrades.md)
+for historical recovery and [native HTTPS](local-development.md) for a
+fresh installation with or without the portal. The remaining sections
+describe the original pre-switch run.
 
 ## Reproduction
 

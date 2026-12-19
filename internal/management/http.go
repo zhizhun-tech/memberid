@@ -5,13 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"mime"
 	"net/http"
 	"net/url"
 	"reflect"
 	"strconv"
-	"strings"
 
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
@@ -28,121 +26,19 @@ type Handler struct {
 	routes  RouteMux
 }
 
-func New(service *identity.ManagementService) *Handler {
-	return NewWithMux(service, http.NewServeMux())
-}
-
-// NewWithMux attaches the versioned operations to a dedicated router.
-func NewWithMux(service *identity.ManagementService, routes RouteMux) *Handler {
-	h := &Handler{service: service, routes: routes}
-	h.routes.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		respond(w, http.StatusOK, map[string]string{"status": "ok"}, nil)
-	})
-	h.identityRoutes("/v1")
-	h.routes.HandleFunc("GET /v1/organizations/{organizationId}", func(w http.ResponseWriter, r *http.Request) {
-		value, err := h.service.Organization(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"))
-		respond(w, http.StatusOK, value.Organization, err)
-	})
-	h.routes.HandleFunc("GET /v1/organizations/{organizationId}/members", h.members)
-	h.routes.HandleFunc("GET /v1/organizations/{organizationId}/members/{memberId}", func(w http.ResponseWriter, r *http.Request) {
-		value, err := h.service.MemberRecord(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"))
-		respond(w, http.StatusOK, value, err)
-	})
-	h.routes.HandleFunc("POST /v1/organizations/{organizationId}/member-directory/search", h.searchDirectoryMembers)
-	h.routes.HandleFunc("GET /v1/organizations/{organizationId}/member-directory/{memberId}", h.directoryMember)
-	h.routes.HandleFunc("POST /v1/organizations/{organizationId}/group-directory/search", h.searchDirectoryGroups)
-	h.routes.HandleFunc("POST /v1/organizations/{organizationId}/group-directory/lookup", h.lookupDirectoryGroups)
-	h.routes.HandleFunc("GET /v1/organizations/{organizationId}/group-directory/{groupId}", h.directoryGroup)
-	h.routes.HandleFunc("POST /v1/enrolled-organizations/search", h.searchEnrolledOrganizations)
-	h.routes.HandleFunc("GET /v1/enrolled-organizations/{organizationId}", h.enrolledOrganization)
-	h.samlRoutes("/v1")
-	h.oidcRoutes("/v1")
-	h.dingTalkRoutes("/v1")
-	return h
-}
-
-func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodHead {
-		problem(w, http.StatusMethodNotAllowed, "method_not_allowed")
-		return
-	}
-	if r.URL.RawQuery != "" || r.URL.ForceQuery {
-		if r.Method != http.MethodGet || (r.URL.Path != "/v1/organizations" && !strings.HasSuffix(r.URL.Path, "/members") && !strings.HasSuffix(r.URL.Path, "/saml-service-providers")) {
-			problem(w, http.StatusBadRequest, "invalid_request")
-			return
-		}
-	}
-	response := &statusWriter{ResponseWriter: w, status: http.StatusOK}
-	h.routes.ServeHTTP(response, r)
-	if r.Method != http.MethodGet {
-		slog.Info("Management request", "principal", RequestPrincipal(r), "method", r.Method, "route", r.Pattern, "status", response.status)
-	}
-}
-
-type statusWriter struct {
-	http.ResponseWriter
-	status int
-}
-
-func (w *statusWriter) WriteHeader(status int) {
-	w.status = status
-	w.ResponseWriter.WriteHeader(status)
-}
-
 // ChallengeRecentAuthentication returns the RFC 9470 challenge for direct clients.
 func ChallengeRecentAuthentication(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_user_authentication", max_age="`+strconv.Itoa(int(identity.ManagementFreshness.Seconds()))+`"`)
 	problem(w, http.StatusUnauthorized, "insufficient_user_authentication")
 }
 
-// WriteImpact handles both management transports without exposing the
-// confirmation digest in logs or generic error strings.
-func WriteImpact(w http.ResponseWriter, err error) bool {
-	var impact *identity.AdministratorImpact
-	if !errors.As(err, &impact) {
-		return false
-	}
-	if response, ok := w.(*v1Writer); ok {
-		response.writeProblem(http.StatusConflict, "administrator_impact_required", problemExtensions{Impact: impact})
-		return true
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusConflict)
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": "administrator_impact_required", "impact": impact})
-	return true
-}
-
 func respond(w http.ResponseWriter, status int, value any, err error) {
-	if WriteImpact(w, err) {
-		return
-	}
 	if err != nil {
-		if response, ok := w.(*v1Writer); ok {
-			response.failure(err)
-			return
-		}
-		switch {
-		case errors.Is(err, identity.ErrRecentAuthentication):
-			ChallengeRecentAuthentication(w)
-		case errors.Is(err, identity.ErrManagementSession):
-			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
-			problem(w, http.StatusUnauthorized, "invalid_token")
-		case errors.Is(err, identity.ErrInvalid):
-			problem(w, http.StatusBadRequest, "invalid_request")
-		case errors.Is(err, identity.ErrNotFound):
-			problem(w, http.StatusNotFound, "not_found")
-		case errors.Is(err, identity.ErrConflict):
-			problem(w, http.StatusConflict, "conflict")
-		case errors.Is(err, identity.ErrMemberEmailTaken):
-			problem(w, http.StatusConflict, "email_taken")
-		case errors.Is(err, identity.ErrProviderUnavailable):
-			problem(w, http.StatusServiceUnavailable, "provider_unavailable")
-		case errors.Is(err, identity.ErrIneligible):
-			problem(w, http.StatusForbidden, "ineligible")
-		case errors.Is(err, identity.ErrForbidden):
-			problem(w, http.StatusForbidden, "forbidden")
-		default:
-			problem(w, http.StatusInternalServerError, "internal_error")
+		var impact *identity.AdministratorImpact
+		if errors.As(err, &impact) {
+			responseWriter(w).writeProblem(http.StatusConflict, "administrator_impact_required", problemExtensions{Impact: impact})
+		} else {
+			responseWriter(w).failure(err)
 		}
 		return
 	}
@@ -153,16 +49,10 @@ func respond(w http.ResponseWriter, status int, value any, err error) {
 }
 
 func problem(w http.ResponseWriter, status int, code string) {
-	if response, ok := w.(*v1Writer); ok {
-		response.writeProblem(status, code, problemExtensions{})
-		return
-	}
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
+	responseWriter(w).writeProblem(status, code, problemExtensions{})
 }
 
-// Management requests are flat JSON objects with exact, unique field names.
-// DecodeRequest shares the strict management JSON boundary with the console.
+// DecodeRequest requires a JSON object with exact, unique field names.
 func DecodeRequest(w http.ResponseWriter, r *http.Request, target any) bool {
 	return decode(w, r, target)
 }

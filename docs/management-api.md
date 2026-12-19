@@ -1,14 +1,15 @@
 # MemberID management API
 
-The [independent management service](service-boundaries.md) accepts explicitly configured HTTPS origins. A restricted and a public route can reach the same API. Both enforce the bearer, authorization and audit rules below. References to the private listener describe the existing deployment and examples.
+The [independent management service](service-boundaries.md) accepts explicitly configured HTTPS origins. A restricted and a public route can reach the same API. Both enforce the bearer, authorization and audit rules below.
 
-The administration console and direct clients share the MemberID management service's `/api` operations. Both use the signed-in Member's current management role, organization and audit identity. The private listener serves both `/api` and the versioned `/v1` integration contracts. It also accepts management access tokens issued to explicitly authorized organization-specific application identities.
+The [OpenAPI document](../internal/contracts/management.json) defines the supported
+`/api/v1` requests, response schemas and operation IDs. The [Admin Portal BFF](portal-bff.md),
+[workstation CLI](management-cli.md) and customer clients are subject to the same
+checks. See the [breaking-change guide](management-cutover.md) for replacements.
 
 ## Administrator context under /api/v1
 
-These are the first live operations in the [versioned contract](../internal/contracts/management.json).
-Keep using the existing routes for other workflows during migration. The
-[management service](service-boundaries.md) accepts these requests at either
+The [management service](service-boundaries.md) accepts these requests at either
 configured HTTPS entrance. Use the same signed-in Member flow described below.
 The exact resource stays `ISSUER/management`. Send only the Member access
 token in a single Authorization header. An Origin or Cookie header on a
@@ -75,13 +76,13 @@ with `application/problem+json`, `title`, numeric `status`, stable `code` and
 | 503 | The service could not verify the operation. Retain the session and retry reads after recovery. |
 
 Never automatically replay a write after renewal, sign-in or an uncertain
-result. The older paths retain their existing error formats.
+result.
 
 ## Organizations and Members under /api/v1
 
 Use the [management contract](../internal/contracts/management.json) for the
-exact request, response and error shapes. Existing `/api` and `/v1` clients
-can migrate one operation at a time. Use a management bearer for the target
+exact request, response and error shapes. Replace superseded clients at
+[cutover](management-cutover.md). Use a management bearer for the target
 operations, including the application candidate check. Omit unused query
 parameters. Only the explicitly documented fields are accepted.
 
@@ -145,12 +146,11 @@ Use `GET .../member-admission/members/{memberId}` to check direct and group
 matches. Withdrawal ends dependent rights. Re-enrollment requires a fresh
 review, even when the numeric revision matches an earlier decision.
 On HTTP 409, read the current registration or policy and review the change
-again. Retain the old routes only for existing clients during migration.
+again.
 
 ## Groups and history under /api/v1
 
-Use the [group operations](#member-groups) with `/api/v1` in place of
-`/api`. The two sides of the roster share the same revisions. For example,
+Use the [group operations](#member-groups). The two sides of the roster share the same revisions. For example,
 to remove a Member from one group, start at
 `/api/v1/organizations/{organizationId}/groups/{groupId}`.
 
@@ -202,8 +202,7 @@ They do not grant directory read access to a downstream application.
   a confirmed deletion of that exact source is safe.
 
 Use the [employee import](#provision-a-member-from-the-dingtalk-directory)
-and [batch review](#review-and-add-up-to-50-employees) examples below with
-`/api/v1` in place of `/api`. Start with `GET …/directory/sources` and keep
+and [batch review](#review-and-add-up-to-50-employees) examples below. Start with `GET …/directory/sources` and keep
 the same `providerId` for the whole selection. Search permission never
 includes provisioning. Direct provisioning grants exclude administrator
 previews and batch operations. A changed batch outcome yields HTTP 409
@@ -214,24 +213,21 @@ identifies the provider diagnostic in local logs.
 
 ## Signed-in Member access
 
-Administrators on workstations can use the [remote CLI](administration.md#remote-management-cli) with a public CLI registration. Backend clients use the confidential client flow below.
+Administrators on workstations can use the [remote CLI](management-cli.md) with a public CLI registration. Backend clients use the confidential client flow below.
 
-1. In the protected deployment environment, register a confidential Member client with `memberid client add --directory INSTALLATION --system --management-access --redirect https://admin-client.example.test/callback`. Deliver its generated client ID and secret to the client backend. The protected registration permits requesting management access. It assigns no management role.
+1. In the protected deployment environment, register a confidential Member client with `memberid-operator client add --directory INSTALLATION --system --management-access --redirect https://admin-client.example.test/callback`. Deliver its generated client ID and secret to the client backend. The protected registration permits requesting management access. It assigns no management role.
 2. Start the [Authorization Code flow with S256 PKCE](oidc.md). Include the registered callback, state, nonce, `scope=openid memberid.management` and `resource=ISSUER/management`. Replace `ISSUER` with the exact configured issuer. The administrator signs in as a specific Member.
-3. At the discovered token endpoint, authenticate with `client_secret_basic` and exchange the code with the original callback and PKCE verifier. Send the **access token** in `Authorization: Bearer ACCESS_TOKEN` to the private management origin, for example `GET /api/organizations`. The resource identifier in the token names the API independently of its private network address. Protect network connections with HTTPS.
-4. Send JSON mutations to the same paths used by the console. For instance, `POST /api/organizations` accepts `{"displayName":"Example organization"}`. A platform administrator can also send the [atomic enrollment](#atomic-organization-enrollment) body to `POST /api/organization-enrollments` and retrieve the original receipt with `GET /api/organizations/{organizationId}/enrollment`. These routes return HTTP 200 on success. A replay checks current authority before returning the original receipt.
+3. At the discovered token endpoint, authenticate with `client_secret_basic` and exchange the code with the original callback and PKCE verifier. Send the **access token** in `Authorization: Bearer ACCESS_TOKEN` to the management origin, for example `GET /api/v1/organizations`. The resource identifier in the token names the API independently of its network address. Protect network connections with HTTPS.
+4. Send JSON mutations to the management API. For instance, `POST /api/v1/organizations` accepts `{"displayName":"Example organization"}`. A platform administrator can also send the [atomic enrollment](#atomic-organization-enrollment) body to `POST /api/v1/organization-enrollments` and retrieve the original receipt with `GET /api/v1/organizations/{organizationId}/enrollment`. These routes return HTTP 200 on success. A replay checks current authority before returning the original receipt.
 
-The private listener verifies the issuer's signature, token type, expiry, intended audience, scope and live grant. The token ID must resolve to a single server-side token record. Its source selects the application or Member verification path, which also checks the subject, client and organization against the stored assignment or grant. Each operation checks the current role or the specific application grant it requires. Ordinary application tokens, ID Tokens, a client secret by itself, and console cookies cannot authenticate this interface. OIDC and SAML sign-in disclose no management role to registered applications.
+The management listener verifies the issuer's signature, token type, expiry, intended audience, scope and live grant. The token ID must resolve to a single server-side token record. Its source selects the application or Member verification path, which also checks the subject, client and organization against the stored assignment or grant. Each operation checks the current role or the specific application grant it requires. Ordinary application tokens, ID Tokens, a client secret by itself, and Admin Portal cookies cannot authenticate this interface. OIDC and SAML sign-in disclose no management role to registered applications.
 
-The console authenticates the same operations using its server-side session and checks Origin and CSRF on mutations. Login, session, logout, identity switching and account-link navigation remain browser session endpoints. The [operation catalog](management-operation-catalog.md) maps organization and Member operations, providers, application registrations, audit reads and legacy integration workflows to their authorized callers. Database initialization, schema upgrades, signing-key maintenance and local administrator recovery require protected deployment access.
-
-The self-contained [OpenAPI contract](management.openapi.json) describes the versioned `/v1` request and response schemas. API JSON uses exact lowerCamelCase field names. Unknown, repeated, incorrectly cased, or null request fields are rejected; each request must contain one JSON object of at most 32 KiB with `Content-Type: application/json`.
+The Admin Portal uses a separate [BFF session](portal-bff.md) to hold the Member credentials and protect browser operations.
 
 ## Recent authentication
 
-The [protected operations](console.md#recent-authentication-for-sensitive-changes)
-have the same five-minute requirement for Member access tokens on `/api` and
-`/v1`, including `PUT /v1/organizations/{organizationId}/dingtalk-application`.
+The [protected operations](admin-portal.md#review-a-sensitive-change)
+have the same five-minute requirement for Member access tokens on `/api/v1`, including `PUT /api/v1/organizations/{organizationId}/dingtalk-application`.
 The server checks the authentication that issued the grant. Refresh and token
 issuance times cannot satisfy this check independently.
 
@@ -250,7 +246,7 @@ Installation operators retain the [protected recovery path](administration.md#bo
 
 ## Member groups
 
-The [console](console.md#member-groups) and private listener share the following operations at `/api/organizations/{organizationId}/groups`. Platform administrators can manage any organization, including the system organization. Organization administrators can manage only their own ordinary organization. A [group directory grant](#read-an-organizations-group-directory) alone gives no access to these management operations. Ordinary Members cannot assign themselves.
+The [Admin Portal](admin-portal.md#groups-and-history) and management listener share the following operations at `/api/v1/organizations/{organizationId}/groups`. Platform administrators can manage any organization, including the system organization. Organization administrators can manage only their own ordinary organization. A [group directory grant](scim.md#group-reads) alone gives no access to these management operations. Ordinary Members cannot assign themselves.
 
 Groups are flat, manual rosters. A Member can belong to any number of groups within the same organization. A group can be empty. Use the permanent UUIDv4 `id` to distinguish groups, even when their display names match. Changing a Member’s sign-in methods preserves membership. Groups confer no management role, bypass no eligibility check and add no claims or attributes to sign-in responses.
 
@@ -281,7 +277,7 @@ The same transaction records `group.create`, `group.update`, `group.member.add`,
 
 ### Group operation history
 
-Use `GET /api/events` with the existing operation history permissions. Platform administrators may select `organizationId` or read across organizations. Organization administrators default to their own organization and cannot select another. Both listeners accept these optional filters together.
+Use `GET /api/v1/events` with the existing operation history permissions. Platform administrators may select `organizationId` or read across organizations. Organization administrators default to their own organization and cannot select another. Both listeners accept these optional filters together.
 
 | Parameter | Selection |
 | --- | --- |
@@ -296,7 +292,7 @@ Group events include `groupId` when the recorded group and organization can be r
 
 ### Preview membership removals
 
-Send the current group revision and the IDs of 1 to 50 distinct Members to remove. A duplicate counts once. The request requires the same organization access as reading the roster and removing those Members. The console sends its CSRF token. A preview uses one read-only snapshot and writes no membership, sign-in, grant or audit state.
+Send the current group revision and the IDs of 1 to 50 distinct Members to remove. A duplicate counts once. The request requires the same organization access as reading the roster and removing those Members. The Admin Portal sends its CSRF token. A preview uses one read-only snapshot and writes no membership, sign-in, grant or audit state.
 
 ```json
 {"revision":3,"remove":["MEMBER_A","MEMBER_B"]}
@@ -312,7 +308,7 @@ The response contains an opaque `review` and an `effects` array. Each effect ide
 
 For admission and scope rules, `direct` indicates a direct Member selection. The `remaining` array identifies other matching groups by ID and display name. When both are absent the Member loses the last path for that rule. Evaluate application admission separately from each scope. Existing blocks and grant requirements still apply. Applications control their own sessions and offline token checks may continue to succeed until expiry.
 
-The console always previews removals. API clients can omit `removalReview` to keep the existing behavior. The service still checks authority and revision, but changes to other qualifying paths can go unnoticed by that caller.
+The Admin Portal always previews removals. API clients can omit `removalReview` to keep the existing behavior. The service still checks authority and revision, but changes to other qualifying paths can go unnoticed by that caller.
 
 To confirm the reviewed change, copy `review` to `removalReview` in the single membership DELETE or the batch PATCH with the same revision and removal set. Other Members joining the group in this batch cannot affect those removals. The service rechecks authority, revision and the reviewed effects before writing anything. A changed path can cause a 409 even when counts match. Refresh and review again on conflict. Cancel by sending no write.
 
@@ -330,7 +326,7 @@ The response contains the updated `group` and three arrays of IDs, `added`, `rem
 
 ### Groups for one Member
 
-Use `GET /api/organizations/{organizationId}/members/{memberId}/groups` for current memberships. Append `/candidates` for groups the Member can join. Both return the group collection format, accept `q` and `after`, and filter by membership before paging. The caller needs permission to read the Member and list groups in that organization. A directory grant alone gives neither. A Member outside the selected organization returns 404 to an authorized caller.
+Use `GET /api/v1/organizations/{organizationId}/members/{memberId}/groups` for current memberships. Append `/candidates` for groups the Member can join. Both return the group collection format, accept `q` and `after`, and filter by membership before paging. The caller needs permission to read the Member and list groups in that organization. A directory grant alone gives neither. A Member outside the selected organization returns 404 to an authorized caller.
 
 Use the group record's revision with the existing single membership PUT or DELETE. On conflict, refresh and review the current membership before submitting again.
 
@@ -344,7 +340,7 @@ Use the same Member path ending in `/groups`. Send a POST to `/groups/preview` r
 
 Supply 1 to 50 distinct groups across both arrays. Other memberships stay unchanged. A duplicate or conflicting group returns 400. Each operation requires permission to read the Member and groups and to make every requested edit. A missing or foreign reference returns 404 for an authorized caller. A stale revision returns 409. Any failure rolls back every edit and event.
 
-Both operations return group ID arrays `added`, `removed` and `unchanged`. The read-only preview also returns `review` and [effects](#preview-membership-removals). These include the new groups in `remaining`. A rule with `gained: true` starts matching. For UserInfo, `visibleGroupId` identifies the group whose disclosure changes. The console sends the returned `review` alongside the original arrays on PATCH. API clients can omit it. A supplied review must still match the proposed changes and effects or the service returns 409.
+Both operations return group ID arrays `added`, `removed` and `unchanged`. The read-only preview also returns `review` and [effects](#preview-membership-removals). These include the new groups in `remaining`. A rule with `gained: true` starts matching. For UserInfo, `visibleGroupId` identifies the group whose disclosure changes. The Admin Portal sends the returned `review` alongside the original arrays on PATCH. API clients can omit it. A supplied review must still match the proposed changes and effects or the service returns 409.
 
 The final roster preserves shared admission and scope eligibility. Losing the last qualifying path can revoke grants or end individual permissions. A separate removal followed by a later addition cannot undo that loss. New eligibility requires new authorization for the additional permissions. The next authorized UserInfo read reflects the final visible groups. Downstream sessions, including SAML sessions, remain under application control. Offline tokens may still validate until expiry.
 
@@ -354,8 +350,7 @@ Each changed group advances one revision and records a membership event with the
 
 Start with `O = /api/v1/organizations/{organizationId}`. Use the organization
 acting in that step. The [live contract](../internal/contracts/management.json)
-lists the request fields, response types and errors. The earlier routes in
-the following sections continue to work during migration.
+lists the request fields, response types and errors.
 
 1. As API owner, `POST O/api-resources`. For example, register a permission
    with `{"displayName":"Reports","resourceUri":"https://reports.example.test","scopes":[{"name":"read","description":"Read totals"}]}`.
@@ -472,9 +467,9 @@ After an uncertain outcome reconcile the current state before resubmitting.
 
 ## OAuth API resources
 
-In **应用接入 → API 资源**, select the owning organization and register the API. Open its name to inspect its ID, URI and copyable permission names, edit its details or change its status. The same operations are available on the private management listener. Use the management access token described above or an authorized application identity. Organization administrators can act only for their own organization. Platform administrators select the organization explicitly. The console uses its normal session and CSRF checks.
+In **应用接入 → API 资源**, select the owning organization and register the API. Open its name to inspect its ID, URI and copyable permission names, edit its details or change its status. The same operations are available on the management listener. Use the management access token described above or an authorized application identity. Organization administrators can act only for their own organization. Platform administrators select the organization explicitly. The Admin Portal uses its normal session and CSRF checks.
 
-The collection is `/api/organizations/{organizationId}/api-resources`. All successful operations return HTTP 200.
+The collection is `/api/v1/organizations/{organizationId}/api-resources`. All successful operations return HTTP 200.
 
 | Request | Contract |
 | --- | --- |
@@ -505,7 +500,7 @@ Each successful mutation records an audit event. PATCH returns the resulting res
 
 Registration creates no approvals or grants and changes no existing login or evidence grants. An edit advances the revision for stale-write detection. Saving unchanged settings, changing names or descriptions, reordering permissions and adding new names preserve existing access, sessions, pending requests and verifier deadlines. A description cannot redefine the permission. Give new authority a new name and obtain all approvals and applicable consent.
 
-The console asks before removing names or disabling the API. The service rechecks the edit against the locked revision and records `changedFields`, `accessImpact` and any `removedScopes`. Removing a name prunes that permission from every approval and retires delegations using it on either side. A rename removes the old permission and adds an unapproved one. Affected combined grants and pending requests stop as a unit. Restart authorization with the remaining permissions. Restoring a name requires fresh approvals. Replace affected delegations and obtain fresh consent.
+The Admin Portal asks before removing names or disabling the API. The service rechecks the edit against the locked revision and records `changedFields`, `accessImpact` and any `removedScopes`. Removing a name prunes that permission from every approval and retires delegations using it on either side. A rename removes the old permission and adds an unapproved one. Affected combined grants and pending requests stop as a unit. Restart authorization with the remaining permissions. Restoring a name requires fresh approvals. Replace affected delegations and obtain fresh consent.
 
 Disabling the API also invalidates all its verifiers. Re-enabling requires fresh approvals, verifier issuance and delegation setup. A different audience requires entirely new approval. Offline verification alone cannot observe withdrawal before token expiry. Business roles, record ownership and access decisions remain with the API.
 
@@ -515,7 +510,7 @@ In **API 委托**, a consuming organization administrator proposes a single mapp
 
 Only Member administrators acting for a participant can review or decide. Each of the client owner, source owner, target owner and consuming organization must approve. One organization can explicitly approve all its displayed roles together. The source owner's approval returns the actor secret once. Store it only on the source service. The secret works only for [Token Exchange](oidc.md#constrained-service-delegation) after all approvals and Member consent. It cannot authorize ordinary login, renewal or introspection.
 
-Use `/api/organizations/{organizationId}/api-delegations` with the acting organization.
+Use `/api/v1/organizations/{organizationId}/api-delegations` with the acting organization.
 
 - POST a proposal as the consumer. Supply `clientId`, `sourceId`, `sourceScope`, `targetId` and `targetScopes` (an array). The source approval must already cover the input scope. The response includes the policy `id`, its `revision` and the details below.
 - GET `/{id}` returns the exact mapping with `clientName`, `clientOwnerId`, `organizationId`, `source`, `target`, `approvedBy` (organization IDs), `active`, `withdrawn` and `revision`. Only the mapped permissions are shown. There is no global directory.
@@ -527,7 +522,7 @@ Any participating organization can permanently withdraw the route. To change the
 
 Open an owned API and choose **令牌查询凭据**. Only a signed-in Member with the resource owner's management permission can manage verifiers. Create a named verifier for each independently operated deployment. Two may cover the same organization. Start with the smallest explicit list. Selecting **所有当前及未来授权的组织** also covers future consumers, so a compromised credential has a wider impact. Each request still needs a valid token and live authorization for its exact organization, application and API.
 
-Use GET and POST on `/api/organizations/{organizationId}/api-resources/{resourceId}/verifiers` with the **owner** organization in the path. GET returns `items`. Each record has a stable `id`, `displayName`, `revision`, `allOrganizations`, `organizationIds`, `invalidOrganizationIds`, `current`, `revoked` and a `credentialId` while issued. Current indicates usable configuration, independent of client approvals. The list never enumerates consumers of a broad verifier.
+Use GET and POST on `/api/v1/organizations/{organizationId}/api-resources/{resourceId}/verifiers` with the **owner** organization in the path. GET returns `items`. Each record has a stable `id`, `displayName`, `revision`, `allOrganizations`, `organizationIds`, `invalidOrganizationIds`, `current`, `revoked` and a `credentialId` while issued. Current indicates usable configuration, independent of client approvals. The list never enumerates consumers of a broad verifier.
 
 Use a descriptive deployment name. Names need not be unique.
 
@@ -544,7 +539,7 @@ Use a descriptive deployment name. Names need not be unique.
 
 ### Rotating introspection credentials
 
-Use **分阶段轮换** for rolling deployments. Select an overlap of 1 to 1440 whole minutes (console default 60). Allow time to roll back before the deadline. For example, POST to the verifier collection with the selected verifier's current revisions.
+Use **分阶段轮换** for rolling deployments. Select an overlap of 1 to 1440 whole minutes (Admin Portal default 60). Allow time to roll back before the deadline. For example, POST to the verifier collection with the selected verifier's current revisions.
 
 ```json
 {"operation":"stage","id":"VERIFIER_UUID","overlapMinutes":60,"expectedResourceRevision":1,"expectedRevision":1}
@@ -569,7 +564,7 @@ Use **应用接入 → API 资源 → API 授权** in the acting organization. E
 
 Roles can coincide. Review each role explicitly and save them in the order shown, in one transaction if desired. Only the consumer can check **免个人确认（仅在线访问）**. Leave it unchecked to require individual confirmation. Sign-in enrollment and the client's general sign-in preferences never supply API approvals. There is no automatic conversion of existing enrollments or grants.
 
-GET `/api/organizations/{organizationId}/api-access/{clientId}/{resourceId}` returns the client and API names, IDs, owners, exact `resourceUri`, descriptions in `available`, applicable `decisions` and an opaque `review` value. A consumer sees the selected permissions. The client owner sees the offer. Neither receives a list of consumers or another consumer's choices. There is no cross-organization search. A disabled registration or a pair with no applicable role returns 404. Review the [data shared with the client and API](oidc.md#registered-api-identifiers) before approval.
+GET `/api/v1/organizations/{organizationId}/api-access/{clientId}/{resourceId}` returns the client and API names, IDs, owners, exact `resourceUri`, descriptions in `available`, applicable `decisions` and an opaque `review` value. A consumer sees the selected permissions. The client owner sees the offer. Neither receives a list of consumers or another consumer's choices. There is no cross-organization search. A disabled registration or a pair with no applicable role returns 404. Review the [data shared with the client and API](oidc.md#registered-api-identifiers) before approval.
 
 Treat `review` as opaque. When a service update changes the review format, reload the decision before saving. An outdated `expectedReview` returns 409. New approvals and delegation proposals bind to canonical resource UUIDs and the relevant revisions. A change in how an ID is displayed does not require a new approval. Existing untagged digests are checked against their original encoding without changing approval revisions. Missing or mismatched digests confer no access.
 
@@ -592,7 +587,7 @@ PUT the same path with the latest review and one or more complete decisions. For
 
 An empty scope array withdraws that decision. An omitted role receives no new approval. Invalid scope sets return 400, an unauthorized role returns 403 and a stale review returns 409. Fetch and review again after a conflict. Success returns `{"saved":true}`. Each changed decision records its actor, organization, role, recipient, client, previous and current permissions, preauthorization and revision. Operation history distinguishes approval, narrowing and withdrawal.
 
-Extending an offer keeps existing selections and consumer approvals. Offering `publish` alongside `read` allows the client owner to select `publish`. Each enrolled organization must then approve it independently. An existing grant, delegation or preauthorization cannot acquire that scope. Request new permissions through fresh authorization. The console retains unaffected selections and clears the waiver when the consumer adds a permission. To waive individual confirmation on the expanded set, explicitly check it again.
+Extending an offer keeps existing selections and consumer approvals. Offering `publish` alongside `read` allows the client owner to select `publish`. Each enrolled organization must then approve it independently. An existing grant, delegation or preauthorization cannot acquire that scope. Request new permissions through fresh authorization. The Admin Portal retains unaffected selections and clears the waiver when the consumer adds a permission. To waive individual confirmation on the expanded set, explicitly check it again.
 
 Narrowing or withdrawing removes the affected downstream permissions. Re-adding them requires each affected participant to approve again. A combined grant or pending request that includes a lost permission ends as a unit, even if its most recent token was narrower. Restart with the retained subset. Replace affected delegations and obtain fresh consent. Other consumers and independent permissions keep their approvals. Re-enrollment requires a fresh consumer decision. A change to the client redirect set, client disablement, API disablement or owner lifecycle requires review from the start. This rule for API access does not change ordinary OIDC or SAML enrollment.
 
@@ -637,7 +632,7 @@ with the current `expectedReview`.
 
 Use **预览资格** on a Member search result, or POST the proposed PUT body
 to the same URL with `/preview/{memberId}` appended. This read-only operation
-requires the console CSRF token. It checks the same review, scope ceilings and
+requires the Admin Portal CSRF token. It checks the same review, scope ceilings and
 IDs as saving. The response distinguishes a Member block (`blocked`) from
 application admission (`admitted`). Arrays `before` and `after` list the approved
 scopes with `scope`, `mode`, `direct`, all matching `groupIds` and `eligible`.
@@ -666,8 +661,8 @@ For a confirmed departure, see [correcting direct selections](member-lifecycle.m
 
 ## Unattended application access
 
-1. Register an ordinary confidential OIDC application with `clientCredentials: true`, or enable **启用客户端凭据授权（Client Credentials）** in its OIDC registration. An operator can also use `memberid client add --directory INSTALLATION --client-credentials --owner-organization ORG_ID --name WORKER`. A backend-only application can omit redirect URIs. An application supporting both flows retains its registered login callbacks. Use `audience: "enrollable"` to make the registration available to other organizations.
-2. For full administrative access, a signed-in administrator grants the role with `PUT /api/organizations/ORG_ID/application-identities/CLIENT_ID/administrator` and JSON `{"enabled":true}`. An organization administrator can grant only in their own organization. Only a platform administrator can grant in the system organization. The system organization's assignment grants platform authority. The response includes the stable application identity ID, client ID, organization ID and assignment status. Inspect the record with `GET /api/organizations/ORG_ID/application-identities/CLIENT_ID`. Existing registrations and ordinary Member sign-in grant no application authority.
+1. Register an ordinary confidential OIDC application with `clientCredentials: true`, or enable **启用客户端凭据授权（Client Credentials）** in its OIDC registration. An operator can also use `memberid-operator client add --directory INSTALLATION --client-credentials --owner-organization ORG_ID --name WORKER`. A backend-only application can omit redirect URIs. An application supporting both flows retains its registered login callbacks. Use `audience: "enrollable"` to make the registration available to other organizations.
+2. For full administrative access, a signed-in administrator grants the role with `PUT /api/v1/organizations/ORG_ID/application-identities/CLIENT_ID/administrator` and JSON `{"enabled":true}`. An organization administrator can grant only in their own organization. Only a platform administrator can grant in the system organization. The system organization's assignment grants platform authority. The response includes the stable application identity ID, client ID, organization ID and assignment status. Inspect the record with `GET /api/v1/organizations/ORG_ID/application-identities/CLIENT_ID`. Existing registrations and ordinary Member sign-in grant no application authority.
 3. At the issuer's standard token endpoint, authenticate with the registered client's `client_secret_basic` credential and send these form fields:
 
    ```text
@@ -677,7 +672,7 @@ For a confirmed departure, see [correcting direct selections](member-lifecycle.m
    scope=memberid.management
    ```
 
-4. Present the returned access token to the private API in the Authorization header. Its subject is the acting organization's application identity. Each request resolves the token, current assignment, client and organization. The organization administrator role has the same routine resource permissions as a Member holding it. A platform application can perform platform operations. Assigning an application role requires a signed-in Member administrator. The assignment event identifies that Member and subsequent operations identify the application.
+4. Present the returned access token to the management API in the Authorization header. Its subject is the acting organization's application identity. Each request resolves the token, current assignment, client and organization. The organization administrator role has the same routine resource permissions as a Member holding it. A platform application can perform platform operations. Assigning an application role requires a signed-in Member administrator. The assignment event identifies that Member and subsequent operations identify the application.
 5. Send `{"enabled":false}` to the same assignment path to revoke authority for one organization. The role stops working immediately. A token can retain unrelated directory capabilities. Fresh tokens require at least one remaining grant in that organization. Reassigning the role preserves the identity ID and requires a fresh token. Other organizations keep their assignments and tokens.
 
 Application management access tokens expire within ten minutes. The issuing client can introspect and revoke its own tokens at the standard endpoints.
@@ -689,93 +684,18 @@ Application management access tokens expire within ten minutes. The issuing clie
 | Rotate the client secret | All outstanding tokens for this client are immediately invalid. Only the new secret can obtain fresh tokens. |
 | Change the audience to owner-only | Tokens for external organizations are immediately invalid. Republishing cannot restore external enrollments, directory grants, selections or tokens. Owner-organization tokens retain their original expiry. |
 
-## Read an application's enrolled organizations
+## Read directories
 
-For issuer-only access use [SCIM EnrolledOrganizations](scim.md#enrolled-organization-reads)
-with `memberid.enrollments.read` in the owner organization. The following
-management paths remain available during migration.
-
-Use this directory when an application operator selects an organization for a local service. No Member needs to sign in to the application first.
-
-1. Enable Client Credentials on the application's own ordinary confidential Member OIDC registration. The application and owner organization must be enabled. This permission defaults to off, including on upgrade. Neither an administrator assignment nor Member directory access implies it.
-2. As a signed-in administrator for the owner, send `PUT /api/organizations/OWNER_ID/application-identities/CLIENT_ID/enrollment-read` with `{"enabled":true}`. Inspect `enrollmentRead` in the response or with `GET /api/organizations/OWNER_ID/application-identities/CLIENT_ID`. A missing application identity returns 404. A consumer cannot grant this access. An application cannot grant it to itself.
-3. From the backend, use [Client Credentials](#unattended-application-access) with the same client, `memberid_organization=OWNER_ID`, `resource=ISSUER/management` and `scope=memberid.management`. Keep the secret and access token on the server. Send `Authorization: Bearer ACCESS_TOKEN` to the private listener. The service derives the client from the owner application token. The requests accept no client selector.
-4. To revoke, send `{"enabled":false}` to the same PUT path. Changes are audited. Revocation ends this access immediately and preserves unrelated grants on the token. A token with no remaining authority stops working. A new grant always requires a fresh token, including after revocation. Repeating an unchanged setting preserves tokens.
-
-| Operation | Request | HTTP 200 response |
-| --- | --- | --- |
-| Search | `POST /v1/enrolled-organizations/search` with JSON `{"query":"Library","limit":20}` | `{"items":[{"organizationId":"ORG_ID","displayName":"City Library","relationship":"consumer"}],"nextAfter":"ORG_ID"}` |
-| Verify before saving | `GET /v1/enrolled-organizations/ORG_ID` | `{"organizationId":"ORG_ID","displayName":"City Library","relationship":"consumer"}` |
-
-An unfiltered search (`{}`) includes the owner once (`owner`) and each current explicit enrollment (`consumer`). Eligibility or previewing a link alone reveals nothing. Sign-in blocks leave enrollments visible. Withdrawal removes a consumer from search and lookup. Switching to `ownerOnly` removes all consumers. Reopening enrollment requires each consumer to enroll again.
-
-Send `Content-Type: application/json` for search. The trimmed query matches a literal case-insensitive substring of the current display name or stable ID, up to 128 characters. Blank queries list all visible organizations. Pages follow ascending organization ID order with a limit of 1–100 (default 50). Repeat the query with the returned `nextAfter` as `after` for an exclusive boundary. Only matching visible rows determine the cursor. The last page omits it. There is no total count. Each request reads current state.
-
-Names can repeat and change. Show the ID alongside the name and save by ID. Recheck that ID at save time and stop if the check fails. Missing, unrelated and withdrawn organizations all return 404. Invalid IDs, cursors, limits, extra fields or query parameters return 400. Missing or invalid tokens return 401. A valid management token without this permission returns 403.
-
-A successful lookup confirms only the current relationship. It discloses no Members, groups, other applications, credentials or sign-in rules. The read grant provides no enrollment management or other directory rights. The application controls picker access and its own service entitlements.
-
-## Read an organization's group directory
-
-For issuer-only access use [SCIM Groups](scim.md#group-reads) with
-`memberid.groups.read`. The transitional management calls below use a
-different audience. Both read the same selection and grant.
-
-**Granting access lets the application read the ID and current name of every group on this organization's [visibility list](#oidc-group-visibility), including empty groups and groups the signed-in Member does not belong to.** Later selections become visible on the next request. An empty list exposes nothing. No Member needs to sign in to the application.
-
-1. Use an ordinary confidential Member OIDC registration with Client Credentials enabled. The organization must own or enroll the application. Backend-only registrations can omit login callbacks. The grant defaults to off for every organization and application, including on upgrade.
-2. A signed-in platform administrator or administrator of the using organization can review the list and grant access under **本组织使用** → **查看** → **应用可见成员组**. The equivalent request is `PUT /api/organizations/ORG_ID/application-identities/CLIENT_ID/group-directory-read` with `{"enabled":true}`. Inspect `groupDirectoryRead` in the response or via GET on the application identity. A missing identity returns 404. Applications cannot grant themselves access.
-3. Use [Client Credentials](#unattended-application-access) with `memberid_organization=ORG_ID`, `resource=ISSUER/management` and `scope=memberid.management`. Keep credentials and tokens on the backend. Send `Authorization: Bearer ACCESS_TOKEN` to the private listener. The token determines the client and must match the organization in the path.
-4. Revoke with `{"enabled":false}` on the same PUT path. Changes are audited. Revocation takes effect on the next request and preserves unrelated grants. A token with no remaining authority becomes invalid. A new or repeated grant after revocation requires a fresh token. Saving an unchanged setting preserves tokens. Withdrawing enrollment clears both the list and this grant.
-
-| Operation | Request | HTTP 200 response |
-| --- | --- | --- |
-| Search | `POST /v1/organizations/ORG_ID/group-directory/search` with `{"query":"Edit","limit":20}` | `{"items":[{"id":"GROUP_ID","displayName":"Editors"}],"nextAfter":"GROUP_ID"}` |
-| Exact lookup | `GET /v1/organizations/ORG_ID/group-directory/GROUP_ID` | `{"id":"GROUP_ID","displayName":"Editors"}` |
-| Batch lookup | `POST /v1/organizations/ORG_ID/group-directory/lookup` with `{"groupIds":["GROUP_ID","OTHER_ID"]}` | `{"items":[{"id":"GROUP_ID","displayName":"Editors"}]}` |
-
-Send POST requests as `application/json`. Search matches a literal case-insensitive substring of the ID or current display name (up to 128 characters after trimming). Use `{}` for all visible groups. Pages follow ascending group ID order with a limit of 1–100 (default 50). Repeat the query with `nextAfter` as the exclusive `after` cursor until a page omits it. Each request reads the current list. Batch lookup accepts 1–100 distinct canonical group UUIDs and returns matches in ID order.
-
-Hidden, retired, unknown and foreign IDs all return 404 on exact lookup and are omitted from search and batch results. No matches give `{"items":[]}`. Invalid IDs, duplicates, malformed cursors, invalid limits, unexpected fields and URL parameters return 400. Missing or invalid tokens return 401. A valid management token without this organization's grant returns 403. Treat a service failure (5xx) as an incomplete lookup and preserve existing mappings.
-
-The two fields follow the [SCIM Group model](https://www.rfc-editor.org/rfc/rfc7643.html#section-4.2). This API implements only the reads above. Store local role mappings by permanent ID. Names can change or repeat. Recreating a group gives it a new ID and requires explicit selection. The directory discloses no descriptions, rosters or counts. It grants no writes, Member reads, provisioning, enrollment lookup, management role or sign-in rights. Sign-in blocks, the OIDC `groups` scope and registered API scope policies do not control this grant.
-
-## Read an organization's Member directory
-
-For a Member picker, register a confidential application as in [unattended application access](#unattended-application-access), step 1. Skip the administrator assignment in step 2. A signed-in Member administrator can grant access for an ordinary organization by sending the following request.
-
-```http
-PUT /api/organizations/ORG_ID/application-identities/CLIENT_ID/member-directory-read
-Content-Type: application/json
-
-{"enabled":true}
-```
-
-The organization and ordinary confidential Member application must be enabled. The organization must own the application or explicitly enroll it. Merely publishing a registration grants no directory access. A backend can remain enrolled with interactive sign-in blocked. The system organization is excluded. An application cannot grant itself access. Review [historical decisions](database-upgrades.md#directory-grant-migration) before changing an older installation.
-
-Inspect the response or use `GET /api/organizations/ORG_ID/application-identities/CLIENT_ID`. An identity that has never had a grant returns 404. Check `memberDirectoryRead` independently of `assigned` (administrator) and `directoryProvisioning` (DingTalk). All three default to false. Send `{"enabled":false}` to the same PUT path to revoke only the read grant. Each change is audited. Revoking directory access preserves unrelated administrator, provider, group and enrollment authority. Repeating an unchanged setting leaves tokens and deadlines intact.
-
-The legacy switch selects full read or none. The underlying choices are `none`, `lookup` and `read`. Lookup alone authorizes only an exact ID request. Search and application candidate checks require an unbroken full-read grant. An independently authorized administrator keeps the usual management checks. Reducing full read to lookup preserves exact reads by existing tokens. Later expansion requires a new token to enumerate. Withdrawing enrollment ends external directory grants and clears the visible group selection. Re-enrollment requires new grants, selections and tokens.
-
-The application's backend obtains and presents an organization-specific management access token as in steps 3 and 4. Use the following paths under `/v1/organizations/ORG_ID` on the private listener. Send JSON requests with `Content-Type: application/json`.
-
-| Operation | Request | Success |
-| --- | --- | --- |
-| Search | `POST /member-directory/search` with `{"query":"Lin","limit":20}` | `{"items":[{"memberId":"MEMBER_ID","displayName":"Lin"}],"nextAfter":"MEMBER_ID"}` |
-| Exact lookup | `GET /member-directory/MEMBER_ID` | `{"memberId":"MEMBER_ID","displayName":"Lin"}`. Missing and out-of-organization IDs both return 404. |
-| Recheck before saving | `POST /member-eligibility` with `{"memberIds":["MEMBER_ID"]}` | `{"eligibleMemberIds":["MEMBER_ID"]}` under the [candidate eligibility rules](#candidate-member-eligibility). |
-
-Search matches a literal case-insensitive substring of the display name or Member ID. The trimmed query accepts up to 128 characters. An omitted or blank query lists the directory. Pages use ascending Member ID order and a `limit` of 1–100 (default 50). For another page, send the same query and the returned `nextAfter` as `after`. The last page omits the cursor. Exact lookups, cursors and eligibility checks require canonical Member IDs.
-
-Names may repeat or change. Keep the selected ID and use it for subsequent lookups. Search and lookup include existing Members regardless of eligibility and return only the two fields shown. They require the explicit read grant. Existing administrators retain access to the separate management records and eligibility operation. The read grant alone provides no access to contact data, factors, external identities, management roles, provisioning, or writes.
-
-Recheck 1–100 distinct IDs before assigning a role. HTTP 200 with `{"eligibleMemberIds":[]}` means none qualified. A failed request leaves eligibility unknown. For example, an invalidated token returns 401, a valid token outside its granted organization returns 403 and invalid input returns 400. Do not save an assignment on a failed check. The check does not validate a login session or subscribe the application to future changes. The application controls picker access and its own role assignments. See [pending assignments](pending-assignments.md) for preparation before first sign-in.
+Use [SCIM at the issuer](scim.md) with a separate access token and the
+approved directory scopes. The [directory grant](#directory-grants-under-apiv1)
+and the [eligibility check](#candidate-member-eligibility) remain management
+operations. Directory results alone convey no sign-in or administrator rights.
 
 ## Check a Member's sign-in
 
 Open **Sign-in check** from a Member, an interactive OIDC application, a SAML registration or an enrolled use. From an application, choose one Member in the organization using it. From a Member, review the organization's applications and open any row. **Check again** reads a new snapshot.
 
-`GET /api/organizations/{organizationId}/members/{memberId}/sign-in-checks` returns up to 20 `items` in application ID order. Use `q` for a partial application name or exact ID, `applicationId` for a single application, `result` for the outcome filter and `after` with the previous `nextAfter`. Only current administrators in scope may check the Member. Publishing an application grants no visibility into another organization's roster, policies or enrollment decisions. The response omits unavailable uses and service-only clients.
+`GET /api/v1/organizations/{organizationId}/members/{memberId}/sign-in-checks` returns up to 20 `items` in application ID order. Use `q` for a partial application name or exact ID, `applicationId` for a single application, `result` for the outcome filter and `after` with the previous `nextAfter`. Only current administrators in scope may check the Member. Publishing an application grants no visibility into another organization's roster, policies or enrollment decisions. The response omits unavailable uses and service-only clients.
 
 | Result | Interpretation |
 | --- | --- |
@@ -797,7 +717,7 @@ On the Member page, select **登录与权限检查**, search for the application
 
 ### Inspect an existing Member grant
 
-Select an ID from the [Member grant list](console.md#member-application-grants). Use `GET /api/organizations/{organizationId}/members/{memberId}/grants/{grantId}/api-scopes`. The caller needs Member and grant reads, group and OIDC application listing and read access to each API policy in this organization. An out-of-scope caller receives 403. An authorized lookup of a grant outside the specified organization and Member returns 404.
+Select an ID from the [Member grant list](admin-portal.md#member-access). Use `GET /api/v1/organizations/{organizationId}/members/{memberId}/grants/{grantId}/api-scopes`. The caller needs Member and grant reads, group and OIDC application listing and read access to each API policy in this organization. An out-of-scope caller receives 403. An authorized lookup of a grant outside the specified organization and Member returns 404.
 
 The read-only check evaluates the original grant against local issuance rules in one snapshot. It uses no Access or Refresh Token and changes no activity deadlines. The list continues to report stored scopes and lifecycle.
 
@@ -809,7 +729,7 @@ This is a point-in-time permission check. A particular bearer token, renewal cre
 
 ## Check a DingTalk directory source
 
-A management administrator with provider credential check, provider listing and Member creation permissions in an enabled ordinary organization can POST `{"query":"Example"}` to `/api/organizations/{organizationId}/providers/dingtalk/{providerId}/directory-check`. Choose an active, enabled source and supply a trimmed employee name of 1–128 UTF-8 bytes. Directory provisioning grants alone do not authorize this operation.
+A management administrator with provider credential check, provider listing and Member creation permissions in an enabled ordinary organization can POST `{"query":"Example"}` to `/api/v1/organizations/{organizationId}/providers/dingtalk/{providerId}/directory-check`. Choose an active, enabled source and supply a trimmed employee name of 1–128 UTF-8 bytes. Directory provisioning grants alone do not authorize this operation.
 
 The response identifies the selected `sourceId` and configuration `revision`. The `applicationToken`, `employeeSearch` and `employeeDetail` observations each have a `status` of `verified`, `denied`, `inconclusive` or `unchecked`. Attempted steps include a UTC `checkedAt`. They cover only that application, that query and the single matching employee, respectively. A successful search adds `match` with value `none`, `multiple` or `single`. Only `single` permits a detail request. See [check directory access](dingtalk.md#check-directory-access) for interpretation and revocation behavior.
 
@@ -827,13 +747,13 @@ Grant the application directory access to the employee and read permission for t
 
 First sign-in and explicit provisioning apply the rule only to a new Member. Use 1–64 ASCII letters, numbers, dots, hyphens or underscores starting with a letter or number. Store lowercase. Never use a fallback, append suffixes, update a reused Member, match accounts, issue a password or verify a mailbox. Missing, unreadable, invalid or occupied names leave the username unset by default. Strict mode rejects the entire creation. Authentication events distinguish `usernameMissing`, `usernameInvalid` and `usernameTaken` without recording source values. A later job number requires explicit assignment. See [SAML mapping](saml.md#username-mapping).
 
-An administrator can POST the provider ID and selection to `/api/organizations/{organizationId}/dingtalk-directory/preview`. A preview may report `reuse`, a proposed `username`, or a `usernameIssue` (`missing`, `invalid`, `taken`) with `rejectCreation` when applicable. It reserves nothing. The final request rechecks the employee and uniqueness and reports a nonfatal assignment failure in `usernameIssue`. Directory search never returns the proposed name or source address.
+An administrator can POST the provider ID and selection to `/api/v1/organizations/{organizationId}/dingtalk-directory/preview`. A preview may report `reuse`, a proposed `username`, or a `usernameIssue` (`missing`, `invalid`, `taken`) with `rejectCreation` when applicable. It reserves nothing. The final request rechecks the employee and uniqueness and reports a nonfatal assignment failure in `usernameIssue`. Directory search never returns the proposed name or source address.
 
 ## Review and add up to 50 employees
 
-In **Add from directory**, choose one ordinary organization and one connection. The console remembers selections across searches and pages, counts repeated employee IDs once and clears them when the connection changes. Review the list, remove entries to recompute the preview, then confirm. Search-only access does not include preview. Group membership and admission remain separate.
+In **Add from directory**, choose one ordinary organization and one connection. The Admin Portal remembers selections across searches and pages, counts repeated employee IDs once and clears them when the connection changes. Review the list, remove entries to recompute the preview, then confirm. Search-only access does not include preview. Group membership and admission remain separate.
 
-For administrators, use `POST /api/organizations/{organizationId}/{kind}-directory/` with `kind` set to `dingtalk` or `feishu` and the action below. Every request includes the same `providerId`. The console uses at most two concurrent requests. This keeps individual provider checks within the normal HTTP timeout and keeps the combined preview under the request body limit.
+For administrators, use `POST /api/v1/organizations/{organizationId}/{kind}-directory/` with `kind` set to `dingtalk` or `feishu` and the action below. Every request includes the same `providerId`. The Admin Portal uses at most two concurrent requests. This keeps individual provider checks within the normal HTTP timeout and keeps the combined preview under the request body limit.
 
 | Action | Other request fields | Response |
 | --- | --- | --- |
@@ -851,16 +771,16 @@ Closing the page can leave requests in flight. There is no stored queue. Committ
 
 Member and application administrators can use and delegate access to all available connections in their ordinary organization. Platform administrators have that access across ordinary organizations. Directory access alone grants no delegation, Member directory read, username previews or system organization provisioning.
 
-Use `GET` or `PUT /api/organizations/{organizationId}/application-identities/{clientId}/directory-access/{providerId}` for one direct grant. Send `{"access":"search"}` to allow only discovery, `{"access":"provision"}` to include confirmation or `{"access":"none"}` to revoke. The target must be a confidential client enabled for Client Credentials and available in the organization to receive a grant. Changing provider access requires a fresh management token for the new assignment. Existing directory generations remain independent. Roles and direct grants remain independent. Deleting a connection retires its grants permanently.
+Use `GET` or `PUT /api/v1/organizations/{organizationId}/application-identities/{clientId}/directory-access/{providerId}` for one direct grant. Send `{"access":"search"}` to allow only discovery, `{"access":"provision"}` to include confirmation or `{"access":"none"}` to revoke. The target must be a confidential client enabled for Client Credentials and available in the organization to receive a grant. Changing provider access requires a fresh management token for the new assignment. Existing directory generations remain independent. Roles and direct grants remain independent. Deleting a connection retires its grants permanently.
 
-Schema 56 migrates each previous `directoryProvisioning` grant to `provision` on that organization's existing DingTalk connections only. The legacy `PUT /api/organizations/{organizationId}/application-identities/{clientId}/directory-provisioning` switch applies a snapshot on the transition to `{"enabled":true}`. Switching it off clears that identity's DingTalk grants. Its boolean only describes the legacy switch. Read individual grants for current access. No future connection inherits direct grants.
+Schema 56 migrates each previous `directoryProvisioning` grant to `provision` on that organization's existing DingTalk connections only. The legacy `PUT /api/v1/organizations/{organizationId}/application-identities/{clientId}/directory-provisioning` switch applies a snapshot on the transition to `{"enabled":true}`. Switching it off clears that identity's DingTalk grants. Its boolean only describes the legacy switch. Read individual grants for current access. No future connection inherits direct grants.
 
-`GET /api/organizations/{organizationId}/directory/sources` returns the combined list with `type` and `canProvision`. Use the selected ID and provider-specific route below. For [Feishu](feishu.md#prepare-employees), replace `dingtalk-directory` with `feishu-directory` and always include `providerId`. Administrators may send the confirmation payload to `preview` first for the expected outcome. A pending Feishu result includes `waiting` set to `acceptance` or `activation`.
+`GET /api/v1/organizations/{organizationId}/directory/sources` returns the combined list with `type` and `canProvision`. Use the selected ID and provider-specific route below. For [Feishu](feishu.md#prepare-employees), replace `dingtalk-directory` with `feishu-directory` and always include `providerId`. Administrators may send the confirmation payload to `preview` first for the expected outcome. A pending Feishu result includes `waiting` set to `acceptance` or `activation`.
 
 Use a nonblank name, including a localized name, or an exact job number or connection employee identifier where the provider supports it. Upstream availability varies. A query cannot establish a match by department, title, phone or email. MemberID counts only independently matched rows toward `offset` and requires another verified match to return `nextOffset`. Display fields are `displayName`, `employeeId` and optional `department`, `title` and `jobNumber`. An unavailable department name is omitted. The employee identifier is scoped to this connection.
 
-1. List visible source IDs, display names and public DingTalk application client IDs (`clientId`) with `GET /api/organizations/{organizationId}/dingtalk-directory/sources`. POST `{"query":"Example","offset":0}` to `/api/organizations/{organizationId}/dingtalk-directory/search`. Set `providerId` to the organization's chosen DingTalk provider UUID when multiple sources exist. Use the same source when provisioning. The result contains `items` and, when available, `nextOffset`. Each item has a display name, an employee identifier, optional job number and title, and an opaque `selection` valid for five minutes from search start. Search does not import or create Members.
-2. Let the caller select the intended employee. POST `{"selection":"SELECTION"}` to `/api/organizations/{organizationId}/dingtalk-directory/provision`. MemberID rechecks the internal employee and both provider identifiers using the organization's credentials. A successful response contains `{"memberId":"MEMBER_ID","created":true}`. `created` is true only for the transaction that created the Member. A verified existing binding returns `created: false`. Keep the Member ID for the assignment. Repeated and concurrent requests for the same verified employee return that same ID.
+1. List visible source IDs, display names and public DingTalk application client IDs (`clientId`) with `GET /api/v1/organizations/{organizationId}/dingtalk-directory/sources`. POST `{"query":"Example","offset":0}` to `/api/v1/organizations/{organizationId}/dingtalk-directory/search`. Set `providerId` to the organization's chosen DingTalk provider UUID when multiple sources exist. Use the same source when provisioning. The result contains `items` and, when available, `nextOffset`. Each item has a display name, an employee identifier, optional job number and title, and an opaque `selection` valid for five minutes from search start. Search does not import or create Members.
+2. Let the caller select the intended employee. POST `{"selection":"SELECTION"}` to `/api/v1/organizations/{organizationId}/dingtalk-directory/provision`. MemberID rechecks the internal employee and both provider identifiers using the organization's credentials. A successful response contains `{"memberId":"MEMBER_ID","created":true}`. `created` is true only for the transaction that created the Member. A verified existing binding returns `created: false`. Keep the Member ID for the assignment. Repeated and concurrent requests for the same verified employee return that same ID.
 3. When the employee signs in, an ordinary Member client receives that Member ID as its OIDC subject. Provisioning does not authenticate the employee or issue tokens, sessions or business roles.
 
 Search and provisioning report upstream failures with an `error` code and an `operation` identifying the failed call: `applicationToken`, `employeeSearch`, `employeeDetail` or `membershipLookup`. Employee details are read during search and checked again during provisioning. No partial page is returned if a detail lookup fails.
@@ -882,47 +802,16 @@ A conflict or expired selection requires a new search. A departure since the sea
 
 ## Run and authenticate
 
-For independent processes and HTTPS routing, use the [service setup](service-boundaries.md). For the existing private deployment, initialize the [installation and empty database](operations.md), then run a separate process using the same executable and database.
-
-```sh
-memberid serve-management --directory .local/memberid --listen 127.0.0.1:8081
-```
-
-This process starts without an SMS provider, OIDC client, or authenticated Member. The public `serve` process does not route management requests, and `serve-management` does not route OIDC or login requests. Both use the same identity store and implementation.
-
-Every private route, including `/healthz`, requires `Authorization: Bearer ACCESS_TOKEN`. Use a signed-in Member or the explicitly authorized application identity described above. Requests with an Origin header are rejected. Keep this listener on a private network behind TLS.
-
-The default listener is loopback HTTP. An explicitly isolated private-network or container deployment may pass `--allow-private-listen` with a literal private or wildcard bind address. Terminate TLS at the proxy and restrict the upstream network to that proxy and trusted callers. Do not publish the management port or route it through public OIDC ingress. Hostnames and public bind addresses are refused. A 200 on `/healthz` requires successful live token verification. A failed verification lookup returns 503. The probe does not test external providers.
-
-Versioned non-GET operations log the named actor ID, HTTP method, route template and response status. Credential material, request and response bodies, and path identifiers are excluded.
-
-## Migrating an existing installation
-
-This is a breaking credential cutover. The standalone `/v1` paths, request bodies, status codes, idempotency keys and receipt formats are retained. The authorization scope and the actor recorded for new writes change.
-
-| Caller or workflow | Credential and required authority |
-| --- | --- |
-| Administrator using the console, workstation CLI or a confidential management client | Sign in as a Member with the applicable management role. Use the private API's dedicated access token for direct HTTP requests. |
-| Scheduled jobs and integration backends | Register a confidential client for Client Credentials. Grant its identity the required access in each organization. Use a directory-only grant when the workflow needs just [Member lookup](#read-an-organizations-member-directory) or [DingTalk provisioning](#provision-a-member-from-the-dingtalk-directory). Request one token for the selected organization. |
-| Organization and Member records, exact binding eligibility, batch Member eligibility, managed email, OIDC, SAML and DingTalk configuration | An organization administrator can manage authorized resources in their own organization. Platform authority is required for organization creation, organization status changes, global factor lookup and direct binding creation or revocation. |
-| Atomic organization enrollment, retry or receipt lookup | A platform administrator can create organizations and reconcile their enrollment receipts using either API representation. |
-| Member update and receipt | The caller needs current Member read authority to inspect a receipt and authority for every requested change to retry the update within the target organization. |
-| Private health probe | Use a named management token for the private listener's `/healthz`. A successful probe reports process availability. |
-
-1. Inventory callers, including monitoring. Record their target organizations, required operations, outstanding request bodies, enrollment keys, binding IDs and Member update IDs. Keep credential material out of these records.
-2. On the preparation version (commit `7bf73c7c26994a80ed6bc5931ae7a7033abc5fa9`) with signed-in management access, the remote CLI and application identities, register replacement clients. Grant each application its required role, then verify the named token on `/api/organizations` and exercise a representative authorized operation for each caller. Existing installations without this intermediate version can stage the transition on an isolated copy or use protected local operator access to provision an administrator and a protected client during downtime.
-3. Pause callers and drain in-flight requests. Preserve a matching database backup, installation configuration, signing keys and executable. Stop all previous management replicas before starting the cutover binaries. Mixed replicas could still accept the old credential.
-4. Resume with named management tokens. Check the expected organization scope and actor ID. Verify that the previous shared bearer receives 401 on `/healthz`, `/v1/organizations` and `/api/organizations`. Fresh installations no longer generate a shared credential. Existing verifier fields and plaintext files confer no authority. Retain protected historical recovery sets according to the operator's policy.
-5. For an uncertain enrollment, reuse the **same idempotency key** and follow the [enrollment instructions for the installed schema](#cut-over-callers-with-pending-enrollments), or retrieve the receipt by its known organization ID. For an uncertain Member update, GET the original update path or PUT the original body to that same path. A successful replay returns the stored result. A conflicting request returns 409. A 401 or 403 requires restoring the caller's authorized access before reconciliation. Never allocate a replacement key to resolve an unknown outcome.
-6. If recovery is required, restore the matching pre-cutover database and installation to separate destinations, use the matching executable, and reconcile subsequent writes and revocations before resuming callers. Historical audit rows keep the original `installation-manager` attribution. New management activity records the acting Member or application identity.
-
-The executable cutover rehearsal uses two ordinary binaries against an isolated PostgreSQL installation. Set `MEMBERID_PRE_CUTOVER_EXECUTABLE` to the preparation binary and `MEMBERID_CUTOVER_EXECUTABLE` to the target, then run `node --test --test-name-pattern "named management access" internal/interop/installation/cutover.test.mjs`. It obtains named access before switching, recovers both receipts through the target binary, checks foreign-organization denial and verifies the previous bearer is rejected.
+Start the [independent management service](service-boundaries.md) with its
+dedicated database role, public keys and `management.json`. Verify the
+protected `/healthz` probe and [bearer requests](#signed-in-member-access).
+Follow the [migration guide](management-cutover.md) when replacing old clients.
 
 ## Identity operations
 
 ### Organization display name migration
 
-Schema 54 introduces a breaking management API change. On both `/api` and `/v1`, send `{"displayName":"Example Team"}` in place of `{"name":"Example Team"}`. Update organization creation, edits, atomic enrollment and saved request bodies. Sending `name`, even alongside `displayName`, returns HTTP 400. Read `displayName` on organization records in create, update, detail and list responses, including nested `usernameOrganizations[]` entries in SAML registrations. The current-organization endpoint already uses `displayName`.
+Schema 54 introduces a breaking management API change. On `/api/v1`, send `{"displayName":"Example Team"}` in place of `{"name":"Example Team"}`. Update organization creation, edits, atomic enrollment and saved request bodies. Sending `name`, even alongside `displayName`, returns HTTP 400. Read `displayName` on organization records in create, update, detail and list responses, including nested `usernameOrganizations[]` entries in SAML registrations. The current-organization endpoint already uses `displayName`.
 
 Before upgrading, pause management writers and save outstanding enrollment requests. For a retry after a 53 to 54 upgrade, change only the key `name` to `displayName` in the [enrollment body](#atomic-organization-enrollment). Reuse the original `idempotencyKey`, original display name and `authenticationFactorId`, even if the organization has since been renamed. A previously accepted request returns its original receipt without changing the current name. Reusing the key with another value returns 409. When crossing earlier schema boundaries, also follow the [upgrade steps](database-upgrades.md#support-matrix) for binding and factor IDs.
 
@@ -940,22 +829,22 @@ Atomic enrollment allocates both IDs and has its own [retry contract](#atomic-or
 
 | Method and path | Input or result |
 | --- | --- |
-| `POST /v1/organizations` | Required `displayName`. Returns the Organization and allocated `id` with status 201. |
-| `GET /v1/organizations` | Paged organization identities. |
-| `GET /v1/organizations/{organizationId}` | One Organization. |
-| `PATCH /v1/organizations/{organizationId}` | At least one of `displayName` or `status` (`enabled` or `disabled`). |
-| `POST /v1/organizations/{organizationId}/members` | Required `displayName`. Returns the Member and allocated `id` with status 201. |
-| `GET /v1/organizations/{organizationId}/members` | Paged Members in exactly that organization, including blocked Members. |
-| `GET /v1/organizations/{organizationId}/members/{memberId}` | One Member in the specified organization. |
-| `PATCH /v1/organizations/{organizationId}/members/{memberId}` | At least one of `displayName` or boolean `manualBlocked`. |
-| `PUT /v1/organizations/{organizationId}/members/{memberId}/updates/{updateId}` | Apply a Member update once and retain its immutable receipt. |
-| `GET /v1/organizations/{organizationId}/members/{memberId}/updates/{updateId}` | Read that historical receipt without changing the Member. |
-| `GET /v1/organizations/{organizationId}/members/{memberId}/bindings` | All explicit relationships for this Member, including revoked ones. |
-| `POST /v1/organizations/{organizationId}/members/{memberId}/bindings` | `authenticationFactorId` of an existing, active, provider-verified factor. Returns the binding. |
-| `DELETE /v1/organizations/{organizationId}/members/{memberId}/bindings/{factorId}` | Revokes an existing relationship; 204, including a repeated revocation. |
-| `GET /v1/factors/{factorId}` | Existing factor identity and status. Contains sensitive provider subject data; restrict its disclosure. |
-| `POST /v1/eligibility` | Checks an explicit organization, Member, factor, and factor type. |
-| `POST /v1/organizations/{organizationId}/member-eligibility` | Returns requested Members with at least one currently eligible binding. |
+| `POST /api/v1/organizations` | Required `displayName`. Returns the Organization and allocated `id` with status 201. |
+| `GET /api/v1/organizations` | Paged organization identities. |
+| `GET /api/v1/organizations/{organizationId}` | One Organization. |
+| `PATCH /api/v1/organizations/{organizationId}` | At least one of `displayName` or `status` (`enabled` or `disabled`). |
+| `POST /api/v1/organizations/{organizationId}/members` | Required `displayName`. Returns the Member and allocated `id` with status 201. |
+| `GET /api/v1/organizations/{organizationId}/members` | Paged Members in exactly that organization, including blocked Members. |
+| `GET /api/v1/organizations/{organizationId}/members/{memberId}` | One Member in the specified organization. |
+| `PATCH /api/v1/organizations/{organizationId}/members/{memberId}` | At least one of `displayName` or boolean `manualBlocked`. |
+| `PUT /api/v1/organizations/{organizationId}/members/{memberId}/updates/{updateId}` | Apply a Member update once and retain its immutable receipt. |
+| `GET /api/v1/organizations/{organizationId}/members/{memberId}/updates/{updateId}` | Read that historical receipt without changing the Member. |
+| `GET /api/v1/organizations/{organizationId}/members/{memberId}/bindings` | All explicit relationships for this Member, including revoked ones. |
+| `POST /api/v1/organizations/{organizationId}/members/{memberId}/bindings` | `authenticationFactorId` of an existing, active, provider-verified factor. Returns the binding. |
+| `DELETE /api/v1/organizations/{organizationId}/members/{memberId}/bindings/{factorId}` | Revokes an existing relationship; 204, including a repeated revocation. |
+| `GET /api/v1/factors/{factorId}` | Existing factor identity and status. Contains sensitive provider subject data; restrict its disclosure. |
+| `POST /api/v1/eligibility` | Checks an explicit organization, Member, factor, and factor type. |
+| `POST /api/v1/organizations/{organizationId}/member-eligibility` | Returns requested Members with at least one currently eligible binding. |
 
 Display names are nonblank text of at most 128 Unicode code points without control characters. Changing a name preserves the stable Member subject.
 
@@ -963,7 +852,7 @@ Fresh initialization creates the enabled system organization with a generated or
 
 #### Administrator access review
 
-**Client migration.** Retire handling of `last_administrator`. A Member's direct attempt to remove their own assignment with `PUT /api/organizations/{organizationId}/members/{memberId}/administrator` returns 403 `self_revocation` regardless of the number of other administrators. No confirmation overrides this rule. Otherwise authorized operations can leave zero available administrators.
+**Client migration.** Retire handling of `last_administrator`. A Member's direct attempt to remove their own assignment with `PUT /api/v1/organizations/{organizationId}/members/{memberId}/administrator` returns 403 `self_revocation` regardless of the number of other administrators. No confirmation overrides this rule. Otherwise authorized operations can leave zero available administrators.
 
 When a role removal, manual block (including immutable updates) or binding revocation would end the caller's current management access or remove the last available administrator, the server returns HTTP 409 before committing. The same review applies to disabling a populated organization or a provider with active bindings, and to deleting a provider. The response has this shape.
 
@@ -983,7 +872,7 @@ When a role removal, manual block (including immutable updates) or binding revoc
 
 Show the impact to the caller. Only on explicit approval repeat the same method, path, body and any update ID with `MemberID-Confirm-Impact: <opaque digest>`. Never auto-confirm. The digest binds the actor, operation, target and affected access. It conveys no permission. The transaction rechecks current authority, required authentication freshness and impact under the manual management lock. A changed impact requires another review even if counts are unchanged. A stale resource revision or mismatched deletion count still returns 409 `conflict`. Refresh the resource and preview. Existing receipt and completed-deletion retries remain safe. A committed review is recorded in `snapshot.confirmedImpact` without the digest.
 
-For provider deletion, obtain `confirmation` directly from `GET /api/organizations/{organizationId}/providers/{kind}/{providerId}/deletion-impact`. Send it in the same header with the existing `expectedRevision`, `affectedMembers` and `losingLastSignIn` body fields. Active bindings determine affected Members even for a disabled source. Losing an active management binding can end the current session while leaving another sign-in method available.
+For provider deletion, obtain `confirmation` directly from `GET /api/v1/organizations/{organizationId}/providers/{kind}/{providerId}/deletion-impact`. Send it in the same header with the existing `expectedRevision`, `affectedMembers` and `losingLastSignIn` body fields. Active bindings determine affected Members even for a disabled source. Losing an active management binding can end the current session while leaving another sign-in method available.
 
 Organization list and detail reads include `administratorStatus` with `available`, `warnings` and `recovery`. Advisory warning codes are `no_administrator`, `one_platform_administrator`, `shared_provider` (all available platform administrators rely exclusively on one external identity provider) and `no_local_password`. [Recovery](administration.md#recover-management-access) is by `platform_administrator` for an ordinary organization and `installation_operator` for the platform.
 
@@ -995,13 +884,13 @@ Binding requires an existing verified factor ID. This API does not create a fact
 
 ## Administrator-managed email
 
-`GET /v1/organizations/{organizationId}/members/{memberId}/email` returns the current email record, including an unset record at revision zero. `PUT` at the same resource accepts required `address` and expected `revision`; empty address clears. The [managed email contract](member-email.md) defines its authority, provenance and validation rules.
+`GET /api/v1/organizations/{organizationId}/members/{memberId}/email` returns the current email record, including an unset record at revision zero. `PUT` at the same resource accepts required `address` and expected `revision`; empty address clears. The [managed email contract](member-email.md) defines its authority, provenance and validation rules.
 
 Email writes commit with their audit event and reject an address already assigned to another Member in that organization with 409 `email_taken`. Stale revisions return 409 `conflict`. Same-value writes at the current revision are no-ops. Missing or cleared addresses are omitted from SAML assertions. These values are administrator assertions, not mailbox-control verification, login identifiers, or automatic account links. Clients cannot submit provenance or verification fields.
 
 ## SAML NameID for an enrolled organization
 
-Use `/api/organizations/{organizationId}/saml-application-uses/{serviceProviderId}/name-ids/{memberId}` with the consumer organization's permanent ID and an exact local Member ID. Both operations require a signed-in Member with current management authority in that scope and an active enrollment in an enabled SP. Application identity tokens and SP ownership alone grant no access.
+Use `/api/v1/organizations/{organizationId}/saml-application-uses/{serviceProviderId}/name-ids/{memberId}` with the consumer organization's permanent ID and an exact local Member ID. Both operations require a signed-in Member with current management authority in that scope and an active enrollment in an enabled SP. Application identity tokens and SP ownership alone grant no access.
 
 - `GET` returns `displayName`, `nameIdFormat` and `value`. An empty value means there is no reservation. This lookup never allocates.
 - `PUT` with the JSON object `{}` reserves a generated identifier for an eligible Member or returns the same generated identifier on retry. It returns `value` and `nameIdFormat`. Supplying an identifier or any other field is invalid.
@@ -1010,7 +899,7 @@ Both return 200 on success. A foreign administrator receives 403. An unavailable
 
 ## SAML service provider registration
 
-Use `/v1/organizations/{organizationId}/saml-service-providers` for the organization-owned [SAML registry](saml.md). Registration is available even when protocol serving is disabled; adding a registration does not enable SAML or provision IdP signing keys.
+Use `/api/v1/organizations/{organizationId}/saml-service-providers` for the organization-owned [SAML registry](saml.md). Registration is available even when protocol serving is disabled; adding a registration does not enable SAML or provision IdP signing keys.
 
 | Method and suffix | Behavior |
 | --- | --- |
@@ -1032,13 +921,13 @@ Withdrawal advances the registration revision even if the organization later rej
 
 An explicit mode takes precedence over `published`. Legacy requests without a mode still map false or omission to owner-only and true to open. Replacing a selected registration without an explicit mode returns 409. Responses include the mode, nonempty approval lists and the legacy `published: true` flag for shared registrations. Preserve the mode and list when updating unrelated fields.
 
-Registration IDs contain 1–64 ASCII letters, digits, underscores, or hyphens and are installation-wide. Entity IDs are absolute URIs. Both remain reserved after retirement. Organization and entity ID cannot change on an existing registration. The implemented profile fixes input to HTTP-Redirect, output to one exact HTTPS HTTP-POST ACS, and NameID to `persistent` (default) or explicit `unspecified`. The format is immutable once any mapping exists; a change then returns 409 `conflict`. PUT must preserve the inspected format: omission selects the persistent default. Only the local operator CLI can [provision legacy mappings](saml-nameid.md); the `/v1` registration API cannot manage NameIDs. The attribute allowlist supports independent `DisplayName`, `Email`, and `OrganizationID` entries; duplicates and unknown attributes are rejected. Email comes only from the administrator-managed record and is omitted when missing or cleared. At least one RSA signing certificate is required unless `allowUnsignedRequests` explicitly permits unsigned requests. Up to four PEM public certificates are accepted; private-key material is rejected. See the protocol guide for trust and signing constraints.
+The service assigns registration IDs. Entity IDs are absolute URIs. Both remain reserved after retirement. Organization and entity ID cannot change on an existing registration. The implemented profile fixes input to HTTP-Redirect, output to one exact HTTPS HTTP-POST ACS, and NameID to `persistent` (default) or explicit `unspecified`. The format is immutable once any mapping exists; a change then returns 409 `conflict`. PUT must preserve the inspected format: omission selects the persistent default. Use the dedicated [NameID operations](saml-nameid.md) to provision mappings separately from registration. The attribute allowlist supports independent `DisplayName`, `Email`, and `OrganizationID` entries; duplicates and unknown attributes are rejected. Email comes only from the administrator-managed record and is omitted when missing or cleared. At least one RSA signing certificate is required unless `allowUnsignedRequests` explicitly permits unsigned requests. Up to four PEM public certificates are accepted; private-key material is rejected. See the protocol guide for trust and signing constraints.
 
 Malformed policy returns 400, foreign-organization item lookup returns 404, and duplicate entity IDs, stale revisions, or changes to a retired registration return 409. Every successful write increments the management revision. Changes to sign-in settings invalidate pending requests globally. Enrollment-only changes preserve requests for organizations that remain eligible and continuously enrolled. Retirement does not delete mappings or terminate an SP's existing application session. Inspect the latest registration after a conflict or uncertain response; do not retry writes automatically. Audit records identify the acting Member or application, preserve public before/after policy, and commit with the change.
 
 ## Retrying Member updates
 
-Use the immutable update resource when an integration must recover from an uncertain response. Generate and durably save a fresh UUID `updateId` and the complete intended request before sending `PUT /v1/organizations/{organizationId}/members/{memberId}/updates/{updateId}`. The body has the same allowed fields as Member PATCH: at least one of `displayName` and `manualBlocked`. The ID is installation-wide; reuse it only for the same organization, Member, and field values. UUID casing and JSON object field order do not change operation identity.
+Use the immutable update resource when an integration must recover from an uncertain response. Generate and durably save a fresh UUID `updateId` and the complete intended request before sending `PUT /api/v1/organizations/{organizationId}/members/{memberId}/updates/{updateId}`. The body has the same allowed fields as Member PATCH: at least one of `displayName` and `manualBlocked`. The ID is installation-wide; reuse it only for the same organization, Member, and field values. UUID casing and JSON object field order do not change operation identity.
 
 The update and receipt commit in one database transaction. The first success returns 201 and a canonical relative `Location`; exact retries return 200 with the same receipt. Reusing an accepted ID with different input returns 409. Concurrent identical requests apply the update once, while conflicting requests cannot replace an accepted operation. Invalid or failed transactions do not consume the ID or leave a partial Member change.
 
@@ -1075,13 +964,13 @@ Eligibility is not proof of a new authentication event and grants no business pe
 
 ### Candidate Member eligibility
 
-Trusted integrations can query `POST /v1/organizations/{organizationId}/member-eligibility` with `{"memberIds":["MEMBER_ID"]}`. Supply 1 through 100 distinct, valid Member IDs. Empty lists, duplicate IDs, malformed IDs, unknown fields, and query parameters are rejected with 400. The response is `{"eligibleMemberIds":["MEMBER_ID"]}` with unique identifiers in ascending order; it is an empty array when none qualify. Within an authorized request, a missing organization, missing Member, or Member belonging to another organization contributes no result. A directory grant for another organization does not authorize the request. This is a bounded candidate query, not an unrestricted directory or contact-attribute lookup.
+Trusted integrations can query `POST /api/v1/organizations/{organizationId}/member-eligibility` with `{"memberIds":["MEMBER_ID"]}`. Supply 1 through 100 distinct, valid Member IDs. Empty lists, duplicate IDs, malformed IDs, unknown fields, and query parameters are rejected with 400. The response is `{"eligibleMemberIds":["MEMBER_ID"]}` with unique identifiers in ascending order; it is an empty array when none qualify. Within an authorized request, a missing organization, missing Member, or Member belonging to another organization contributes no result. A directory grant for another organization does not authorize the request. This is a bounded candidate query, not an unrestricted directory or contact-attribute lookup.
 
 A Member qualifies when at least one of its explicit bindings passes the same stored eligibility rules used by login selection and the specific-binding query: an active binding and factor, an enabled organization, no manual or external-departure block, and an active application with the matching provider ID for a DingTalk or Feishu factor. Multiple usable factors produce one Member ID. A revoked factor binding does not make another independent binding unusable.
 
-The candidates and eligibility gates are evaluated in one SQL statement and therefore share one database snapshot. Separate requests or batches do not share a snapshot or reserve future eligibility. This query performs no fresh upstream provider verification and does not establish an authentication time, authenticate a token's specific factor, or grant application permissions. Resource servers must still verify the presented token and check its explicit binding through `POST /v1/eligibility`. Applications retain their own permission rules and coordination for subsequent changes.
+The candidates and eligibility gates are evaluated in one SQL statement and therefore share one database snapshot. Separate requests or batches do not share a snapshot or reserve future eligibility. This query performs no fresh upstream provider verification and does not establish an authentication time, authenticate a token's specific factor, or grant application permissions. Resource servers must still verify the presented token and check its explicit binding through `POST /api/v1/eligibility`. Applications retain their own permission rules and coordination for subsequent changes.
 
-Domain failures return a JSON `error` code with 400 (`invalid_request`), 401 (`unauthorized` or `invalid_token`), 403 (`forbidden`, `ineligible` or `browser_access_denied`), 404 (`not_found`), 409 (`conflict`), 415 (`json_required`), 500 (`internal_error`), or 503 (`provider_unavailable`). Internal database details are not returned. Unknown routes and unsupported methods may use ordinary HTTP errors. For enrollment, follow the receipt and retry rules below.
+Failures use [Problem Details](#request-correlation-and-failures) with a machine-readable `code` and `requestId`.
 
 ## Validation and current limits
 
@@ -1091,7 +980,7 @@ Grant inspection and revocation are available through the [operator CLI](operati
 
 ## Atomic organization enrollment
 
-A platform administrator can create an organization, its first Member and an explicit binding to an active verified phone factor with one `POST /v1/organization-enrollments`. Persist a fresh UUID for each logical enrollment before sending it. Supply it as `idempotencyKey` in the JSON body. Keys are unique across the installation. Supply the existing verified phone factor ID and the organization name. MemberID allocates the organization, Member and binding IDs. The server rejects a caller-supplied `bindingId`. The initial Member's display name is `Member`. Supplying `organizationId` or `memberId` returns 400.
+A platform administrator can create an organization, its first Member and an explicit binding to an active verified phone factor with one `POST /api/v1/organization-enrollments`. Persist a fresh UUID for each logical enrollment before sending it. Supply it as `idempotencyKey` in the JSON body. Keys are unique across the installation. Supply the existing verified phone factor ID and the organization name. MemberID allocates the organization, Member and binding IDs. The server rejects a caller-supplied `bindingId`. The initial Member's display name is `Member`. Supplying `organizationId` or `memberId` returns 400.
 
 ```json
 {
@@ -1103,7 +992,7 @@ A platform administrator can create an organization, its first Member and an exp
 
 First acceptance commits both identities, the binding, the key and the receipt together. The 200 receipt contains `organizationId`, `memberId`, `bindingId`, `authenticationFactorId`, and `createdAt`. If the response is lost, send the same body again, including after a restart. Concurrent submissions return the same original receipt. Idempotency key casing is normalized. Resource IDs require lowercase canonical UUIDv4 spelling. Reusing an accepted key with a different name or factor returns 409. A failed transaction leaves the key available.
 
-`GET /v1/organizations/{organizationId}/enrollment` retrieves a historical receipt, including one created before the upgrade. Replaying a receipt preserves subsequent renames, blocks and binding revocations. Check current eligibility separately. Enrollment grants no downstream application roles.
+`GET /api/v1/organizations/{organizationId}/enrollment` retrieves a historical receipt, including one created before the upgrade. Replaying a receipt preserves subsequent renames, blocks and binding revocations. Check current eligibility separately. Enrollment grants no downstream application roles.
 
 ### Cut over callers with pending enrollments
 
@@ -1124,7 +1013,7 @@ The upgrade stages receipts in the maintenance transaction. After verifying the 
 
 ## Application authentication methods
 
-Use GET or PUT on `/v1/organizations/{organizationId}/oidc-applications/{clientId}/authentication-policy` or `/v1/organizations/{organizationId}/saml-service-providers/{serviceProviderId}/authentication-policy`. The management console uses the same paths under `/api`. Both paths require a platform administrator or an administrator of the named organization, with an owned or enrolled application. System clients and factor-only clients are excluded.
+Use GET or PUT on `/api/v1/organizations/{organizationId}/oidc-applications/{clientId}/authentication-policy` or `/api/v1/organizations/{organizationId}/saml-service-providers/{serviceProviderId}/authentication-policy`. Both paths require a platform administrator or an administrator of the named organization, with an owned or enrolled application. System clients and factor-only clients are excluded.
 
 ```json
 {
@@ -1138,19 +1027,19 @@ Send the complete policy. Both method lists must be nonempty and unique. Allowed
 
 ## Ordinary Member OIDC applications
 
-Enrolling shares the organization's stable ID, current display name and consumer relationship with the application's [authorized backend](#read-an-applications-enrolled-organizations), even before the first sign-in. Blocking sign-in keeps this information visible. Withdraw enrollment to end sharing.
+Enrolling shares the organization's stable ID, current display name and consumer relationship with the application's [authorized backend](scim.md#enrolled-organization-reads), even before the first sign-in. Blocking sign-in keeps this information visible. Withdraw enrollment to end sharing.
 
 Client writes still advance the edit revision and reject conflicting saves. Reload any open approval form. Correcting a name, saving equivalent settings, updating logout endpoints or replacing the client secret preserves pending logins, codes, API approvals, delegations and grants. Use the new secret immediately. Existing management application tokens retain their separate credential cutover rules.
 
 For an emergency, disable the client to stop its outstanding grants and requests, then replace the secret. Re-enabling requires fresh sign-in and API review. Changing the set of login redirects also requires fresh API review because those approvals cover the registration's destinations together. Reversing the change cannot restore prior authority. Restart pending sign-ins after a destination, consent, evidence or renewal policy change. Existing grant limits, explicit withdrawals and organization-specific enrollment checks continue to apply.
 
-Use `/v1/organizations/{organizationId}/oidc-applications/{clientId}` with a named management access token. On the owner path, `GET /audience` returns `clientId`, `ownerOrganizationId`, `audience` and `revision`. `PUT /audience` accepts `{"audience":"enrollable","expectedRevision":1}`; `ownerOnly` withdraws all external enrollments and grants. `PUT /status` accepts `enabled` and `expectedRevision` to change global registration status. A stale revision returns 409. On the consumer organization path, `PUT /enablement` accepts `{"enabled":true}` to enroll or `{"enabled":false}` to withdraw. The console applies the same operations using its organization administrator session and CSRF checks.
+Use `/api/v1/organizations/{organizationId}/oidc-applications/{clientId}` with a named management access token. On the owner path, `GET /audience` returns `clientId`, `ownerOrganizationId`, `audience` and `revision`. `PUT /audience` accepts `{"audience":"enrollable","expectedRevision":1}`; `ownerOnly` withdraws all external enrollments and grants. `PUT /status` accepts `enabled` and `expectedRevision` to change global registration status. A stale revision returns 409. On the consumer organization path, `PUT /enablement` accepts `{"enabled":true}` to enroll or `{"enabled":false}` to withdraw. The Admin Portal applies the same operations using its organization administrator session and CSRF checks.
 
-Read or replace the organization's external-app default with `GET` or `PUT /v1/organizations/{organizationId}/oidc-sign-in-policy`. The JSON body and response contain `allowEnrolledExternal` (boolean). Use `GET` or `PUT /v1/organizations/{organizationId}/oidc-applications/{clientId}/sign-in-policy` for an owned or enrolled ordinary Member app. Send `{"policy":"inherit"}`, `{"policy":"block"}`, or (enrolled apps only) `{"policy":"allow"}`. The write returns the selected policy. The read also returns `signInAllowed` with the effective result including global status. An unenrolled external app returns 404. Repeated writes of the same value have no additional effect.
+Read or replace the organization's external-app default with `GET` or `PUT /api/v1/organizations/{organizationId}/oidc-sign-in-policy`. The JSON body and response contain `allowEnrolledExternal` (boolean). Use `GET` or `PUT /api/v1/organizations/{organizationId}/oidc-applications/{clientId}/sign-in-policy` for an owned or enrolled ordinary Member app. Send `{"policy":"inherit"}`, `{"policy":"block"}`, or (enrolled apps only) `{"policy":"allow"}`. The write returns the selected policy. The read also returns `signInAllowed` with the effective result including global status. An unenrolled external app returns 404. Repeated writes of the same value have no additional effect.
 
 ## OIDC group visibility
 
-Use GET and PUT on `/v1/organizations/{organizationId}/oidc-applications/{clientId}/group-visibility` or the corresponding console `/api` path. A platform administrator or the using organization's administrator may manage the list for an owned or enrolled ordinary Member client, including a backend-only application. Each organization has an independent list. The publisher cannot read another organization's selections by virtue of ownership.
+Use GET and PUT on `/api/v1/organizations/{organizationId}/oidc-applications/{clientId}/group-visibility`. A platform administrator or the using organization's administrator may manage the list for an owned or enrolled ordinary Member client, including a backend-only application. Each organization has an independent list. The publisher cannot read another organization's selections by virtue of ownership.
 
 GET returns `revision`, `activationId` and `groups`, with an `id` and `displayName` per selected group. It also reports the separate stored grant (`groupDirectoryRead`) and whether the client and organization support enabling it now (`groupDirectoryAvailable`). Echo the revision and activation ID with the complete replacement list on PUT. The following example clears a list whose activation ID is empty.
 
@@ -1160,11 +1049,11 @@ GET returns `revision`, `activationId` and `groups`, with an `id` and `displayNa
 
 Select up to 500 distinct permanent group IDs from the using organization. New groups require explicit selection. New uses and upgrades start with an empty list. The limit applies only to a visibility list. Withdrawal clears the consumer's selections, while temporary disablement preserves them. Invalid, oversized or duplicate lists return 400, foreign or missing groups return 404, unauthorized requests return 403 and stale edits return 409. Errors leave the list unchanged. Changes and deletion cleanup appear in management history.
 
-The list filters [UserInfo memberships](oidc.md#group-memberships-through-userinfo) to the signed-in Member's current groups. The [group directory](#read-an-organizations-group-directory) uses the entire list when separately authorized. Saving a list grants neither permission and leaves sign-in admission unchanged.
+The list filters [UserInfo memberships](oidc.md#group-memberships-through-userinfo) to the signed-in Member's current groups. The [group directory](scim.md#group-reads) uses the entire list when separately authorized. Saving a list grants neither permission and leaves sign-in admission unchanged.
 
 ## OIDC and SAML Member admission
 
-An organization administrator for the using organization or a platform administrator can manage an owned or enrolled interactive Member application. Use `/v1/organizations/{organizationId}/oidc-applications/{clientId}/member-admission` or `/v1/organizations/{organizationId}/saml-service-providers/{applicationId}/member-admission` on the management listener and the corresponding `/api` path in the console. The normal listener authentication, administrator permissions and console CSRF requirements apply. Publishing an application grants no access to another organization's selections. System, factor-only and machine-only registrations have no such rule.
+An organization administrator for the using organization or a platform administrator can manage an owned or enrolled interactive Member application. Use `/api/v1/organizations/{organizationId}/oidc-applications/{applicationId}/member-admission` or `/api/v1/organizations/{organizationId}/saml-service-providers/{applicationId}/member-admission` on the management listener. The normal listener authentication, administrator permissions and Admin Portal CSRF requirements apply. Publishing an application grants no access to another organization's selections. System, factor-only and machine-only registrations have no such rule.
 
 GET returns `mode`, `revision`, `activationId`, `members` and `groups`. Both arrays contain selected records with `id` and `displayName`. Echo the current revision and activation ID on PUT, including the empty activation ID when returned. Send the complete selection as two explicit arrays of distinct permanent IDs. For example, an owner can start with a closed list.
 
@@ -1184,13 +1073,13 @@ See [Member authority and employment](member-lifecycle.md#administration) for th
 
 ## Private logout destinations
 
-Platform administrators can use the console or the same management API through a [remote CLI session](administration.md). Member writes require recent authentication. Use `remote login --fresh` if prompted. Changes are audited in the system organization. Registration administrators manage the [endpoint and session requirement](oidc.md#register-a-destination) independently.
+Platform administrators can use the Admin Portal or the same management API through a [remote CLI session](administration.md). Member writes require recent authentication. Use `remote login --fresh` if prompted. Changes are audited in the system organization. Registration administrators manage the [endpoint and session requirement](oidc.md#register-a-destination) independently.
 
 ```sh
-route=/api/oidc-private-logout-destinations
-memberid remote --session SESSION_FILE request GET "$route"
+route=/api/v1/oidc-private-logout-destinations
+memberid --profile team request GET "$route"
 echo '{"hostname":"rp.example.org","networks":["10.20.30.5","fd12:3456::/64"],"enabled":true,"note":"RP gateway"}' |
-  memberid remote --session SESSION_FILE request POST "$route"
+  memberid --profile team request POST "$route"
 ```
 
 GET returns `items`. POST creates a unique host and port pair and returns the stored record with its `id` and `revision`. Supply 1–64 private IP addresses or CIDRs, an exact hostname and explicit `enabled`. The port defaults to 443. The optional note allows 256 characters. GET returns individual addresses as host prefixes.

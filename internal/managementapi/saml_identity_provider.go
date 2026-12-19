@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/pem"
 	"encoding/xml"
+	"github.com/zhizhun-tech/memberid/internal/management"
 	"io"
 	"net/http"
 	"strings"
@@ -35,7 +36,7 @@ type samlPublicCertificate struct {
 
 func (s *operations) registerSAMLIdentityProviderRoute(prefix, issuer string) {
 	s.routes.HandleFunc("GET "+prefix+"/organizations/{organizationId}/saml-identity-provider", func(w http.ResponseWriter, r *http.Request) {
-		principal := s.principal(r)
+		principal := management.RequestPrincipal(r)
 		if _, err := s.management.Organization(r.Context(), principal, r.PathValue("organizationId")); err != nil {
 			Respond(w, nil, err)
 			return

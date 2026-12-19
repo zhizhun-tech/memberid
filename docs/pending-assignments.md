@@ -10,9 +10,9 @@ and leaves Member directory visibility unchanged.
 ## What the application needs
 
 An organization can own or enroll in the application without granting
-[Member directory access](management-api.md#read-an-organizations-member-directory).
-Conversely, an application can have directory access without enrollment.
-The [organization lookup specified in #575](https://github.com/zhizhun-tech/memberid/issues/575)
+[Member directory access](scim.md#migrating-directory-readers).
+Directory access requires current ownership or enrollment. The owner's
+[organization lookup](scim.md#enrolled-organization-reads)
 covers only the relationship to the calling client. A temporary sign-in block
 can leave that relationship intact. With only a Member directory grant, the
 backend cannot verify enrollment. If it lacks an authorized source for this
@@ -20,9 +20,9 @@ check, stop before saving.
 
 | Step | Evidence and decision |
 | --- | --- |
-| Select | Check the operator's local authority and the organization's relationship to this client. Use the backend's organization-specific directory grant to search. Show `displayName` and `memberId` to distinguish namesakes. Bind the choice to the configured issuer, client, organization and exact Member ID. |
-| Save pending | Recheck the operator and relationship. Resolve the selection with `GET /v1/organizations/{organizationId}/member-directory/{memberId}`. A matching ID confirms existence even if no binding qualifies yet. If enrollment or read access was withdrawn since selection, the ID is missing or a check fails, reject the save. Never fall back to a search result. |
-| First successful [OIDC sign-in](oidc.md#login-and-independent-subjects) | Validate sign-in for the same client. Match `(iss, sub)` and `org_id` to the stored issuer, Member ID and organization. Recheck the organization's relationship to this client. Query [candidate eligibility](management-api.md#candidate-member-eligibility) with `POST /v1/organizations/{organizationId}/member-eligibility`. Require the selected ID in the result and current application approval before enabling the role. |
+| Select | Check the operator's local authority and the organization's relationship to this client. Use the backend's organization-specific `memberid.members.read` grant to search [SCIM Users](scim.md#user-reads). Show `displayName` and `id` to distinguish namesakes. Bind the choice to the configured issuer, client, organization and exact Member ID. |
+| Save pending | Recheck the operator and relationship. Resolve the selection with `GET /scim/v2/Users/{memberId}`. A matching ID confirms existence even if no binding qualifies yet. If enrollment or read access was withdrawn since selection, the ID is missing or a check fails, reject the save. Never fall back to a search result. |
+| First successful [OIDC sign-in](oidc.md#login-and-independent-subjects) | Validate sign-in for the same client. Match `(iss, sub)` and `org_id` to the stored issuer, Member ID and organization. Recheck the organization's relationship to this client. Query [candidate eligibility](management-api.md#candidate-member-eligibility) with `POST /api/v1/organizations/{organizationId}/member-eligibility`. Require the selected ID in the result and current application approval before enabling the role. |
 
 These checks capture separate snapshots. A failed or inconclusive check
 leaves the proposal inactive. A successful empty

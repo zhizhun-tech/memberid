@@ -28,8 +28,14 @@ type cutoverAccount struct {
 
 func (f *gitlabFixture) startProvider(phase, mount, installation, database string) {
 	name := "memberid-interop-" + phase + "-" + f.owner
-	f.start(name, "--network", "container:"+f.database, "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-		"--mount", mount+",readonly", "--env", "MEMBERID_DATABASE_URL="+database, f.image, "serve", "--directory", installation, "--listen", "0.0.0.0:18082")
+	args := []string{"--network", "container:" + f.database, "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+		"--mount", mount + ",readonly", "--env", "MEMBERID_DATABASE_URL=" + database, f.image}
+	if f.image == sourceRelease {
+		args = append(args, "serve")
+	} else {
+		args = append(args, "--allow-private-listen")
+	}
+	f.start(name, append(args, "--directory", installation, "--listen", "0.0.0.0:18082")...)
 }
 
 func (f *gitlabFixture) rehearseCutover(gitlab, dist, candidate, mount, client string, writeProvider func(string)) {
@@ -152,7 +158,7 @@ func (f *gitlabFixture) rehearseCutover(gitlab, dist, candidate, mount, client s
 		t.Fatal("wrong baseline")
 	}
 	sql("UPDATE oidc_access_tokens SET expires_at=now()-interval '1 hour'; UPDATE password_attempt_windows SET expires_at=now()-interval '1 hour'")
-	upgrade := append(base, "--mount", "type=bind,source="+filepath.Join(dist, "memberid")+",target=/memberid,readonly", "--env", "MEMBERID_DATABASE_URL="+f.databaseURL(), "--entrypoint", "/memberid", postgresImage,
+	upgrade := append(base, "--mount", "type=bind,source="+filepath.Join(dist, "components", "memberid-operator", "memberid-operator")+",target=/memberid,readonly", "--env", "MEMBERID_DATABASE_URL="+f.databaseURL(), "--entrypoint", "/memberid", postgresImage,
 		"database", "upgrade", "--directory", dir, "--backup-directory", backup, "--maintenance-confirmed", "--manifest", plan, "--manifest-sha256", digest, "--quiet-since", time.Now().Add(-time.Hour).UTC().Format(time.RFC3339))
 	if object(t, f.docker(upgrade...))["upgraded"] != true {
 		t.Fatal("expected an upgrade")
@@ -167,7 +173,7 @@ func (f *gitlabFixture) rehearseCutover(gitlab, dist, candidate, mount, client s
 		t.Fatal("old access survived")
 	}
 	t.Log("Verified the source backup, schema 59, session retirement and no-op retry")
-	f.startProvider("target", mount, dir, f.databaseURL())
+	f.startProvider("target", mount, dir, f.issuerDatabase(dist))
 	f.waitHTTP(issuer+"/.well-known/openid-configuration", "memberid-interop-target-"+f.owner)
 	switchLinks := func(back bool, clientID string) {
 		t.Helper()

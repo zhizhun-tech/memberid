@@ -12,7 +12,7 @@ func (s *operations) memberGrantScopes(w http.ResponseWriter, r *http.Request) {
 		Respond(w, nil, identity.ErrInvalid)
 		return
 	}
-	view, err := s.management.MemberGrantScopes(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("memberId"), r.PathValue("grantId"))
+	view, err := s.management.MemberGrantScopes(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"), r.PathValue("grantId"))
 	Respond(w, view, err)
 }
 
@@ -21,7 +21,7 @@ func (s *operations) memberGrants(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	principal := s.principal(r)
+	principal := management.RequestPrincipal(r)
 	page, err := s.management.MemberGrants(r.Context(), principal, r.PathValue("organizationId"), r.PathValue("memberId"), after, limit)
 	Respond(w, page, err)
 }

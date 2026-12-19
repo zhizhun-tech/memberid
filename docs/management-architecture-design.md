@@ -1,10 +1,8 @@
 # MemberID management architecture
 
-**Design proposal · implementation and deployment pending.** This is a target for the
-[management API](management-api.md), [Admin Portal](console.md), and
-[directory access](directory-access-design.md) work. The current operating guides
-remain authoritative for installed versions. Names and routes below describe the
-proposed release. No compatibility aliases are planned.
+This design describes the components on the main branch. Consult the
+[installation guide](service-boundaries.md) and [migration guide](management-cutover.md)
+before changing existing deployments.
 
 ## What users should be able to do
 
@@ -14,11 +12,9 @@ backend. Given the same Member, target, request and authorization conditions,
 all three get the same decision and change history. A directory integration
 can resolve a Member's name without reaching management or signing in a Member.
 
-Today the [console setup](../internal/console/setup.go) already registers an
-OIDC relying party. It requests `openid profile`, opens the core store and
-instantiates management services. The [remote CLI](administration.md#remote-management-cli)
-already calls a bearer API. The transition moves all interactive administration
-through that API and keeps session handling in the relying party.
+The [Admin Portal](admin-portal.md) signs in through its independently
+registered BFF. It shares the documented management contract with the
+[workstation CLI](management-cli.md) and customer clients.
 
 ## Runtime and data ownership
 

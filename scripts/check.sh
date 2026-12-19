@@ -7,10 +7,6 @@ if [ "${graph%% *}" != 33b8598663cfd9507e4de4825b89ab0958f7c13ab3b735edef6491322
   echo "Review the resolved Go module inventory and notices" >&2
   exit 1
 fi
-npm --prefix web ci
-npm --prefix web run lint
-npm --prefix web test
-npm --prefix web run build
 npm --prefix contracts ci --ignore-scripts
 npm --prefix contracts run assets
 npm --prefix contracts run generate
@@ -18,7 +14,7 @@ npm --prefix contracts run generate
 npm --prefix portal ci --ignore-scripts
 npm --prefix portal test
 npm --prefix portal run build
-node web/node_modules/typescript/bin/tsc -p contracts
+node portal/node_modules/typescript/bin/tsc -p contracts
 go test -tags contracts -count=1 ./internal/contracts
 unformatted=$(gofmt -l cmd internal packaging)
 if [ -n "$unformatted" ]; then
@@ -29,7 +25,6 @@ go vet ./...
 go test ./...
 go build -trimpath -buildvcs=false -o dist/ ./cmd/memberid ./cmd/memberid-operator \
   ./cmd/memberid-identity ./cmd/memberid-management ./cmd/memberid-admin-portal-bff
-go build -trimpath -buildvcs=false -o dist/workstation/ ./cmd/management/memberid
 mkdir -p dist/third_party
 cp -R third_party/. dist/third_party/
 # Check all shipped Go dependencies, including the Windows-only CLI module.

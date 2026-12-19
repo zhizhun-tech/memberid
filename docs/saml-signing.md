@@ -9,10 +9,10 @@ These commands require local operator access to the protected installation. They
 ## Inspect and export
 
 ```sh
-memberid saml signing inspect --directory ./installation
-memberid saml signing inspect --directory ./installation \
+memberid-operator saml signing inspect --directory ./installation
+memberid-operator saml signing inspect --directory ./installation \
   --key-file saml-next-key.pem --certificate-file saml-next.pem
-memberid saml signing export-certificate --directory ./installation \
+memberid-operator saml signing export-certificate --directory ./installation \
   --key-file saml-next-key.pem --certificate-file saml-next.pem > saml-next-public.pem
 ```
 
@@ -37,14 +37,14 @@ An expired or future certificate remains inspectable/exportable if its structure
 4. Stop concurrent configuration work. Activate using the inspected current fingerprint and a new backup filename:
 
    ```sh
-   memberid saml signing activate --directory ./installation \
+   memberid-operator saml signing activate --directory ./installation \
      --key-file saml-next-key.pem --certificate-file saml-next.pem \
      --expected-sha256 CURRENT_CERTIFICATE_SHA256 \
      --backup-file memberid-before-saml-rotation.json
    ```
 
    The command locks `.saml-signing.lock`, rechecks the current fingerprint, validates the candidate including its current validity, and saves the previous `memberid.json` byte for byte without overwriting an existing backup. It then replaces `memberid.json` with validated configuration referencing the candidate. It preserves unrelated settings and all key/certificate files. The output reports the selected certificate and `restartRequired: true`. A stale fingerprint, competing lock, unusable candidate, or unavailable/new-backup conflict fails without switching configuration.
-5. Restart every process that loads this installation, including authentication, management and console processes as applicable. Running processes retain their loaded signer until restart. For a single authentication process, new logins are unavailable during stop/start; plan a maintenance window that covers restart and verification. For an SP that cannot trust both certificates, pause new SAML logins, drain pending responses, update SP trust, then restart and verify within the same window. Do not promise uninterrupted service for that configuration.
+5. Restart every process that loads this installation, including authentication, management and Admin Portal processes as applicable. Running processes retain their loaded signer until restart. For a single authentication process, new logins are unavailable during stop/start; plan a maintenance window that covers restart and verification. For an SP that cannot trust both certificates, pause new SAML logins, drain pending responses, update SP trust, then restart and verify within the same window. Do not promise uninterrupted service for that configuration.
 6. Verify each replica's live metadata certificate fingerprint against the candidate, then complete a new SAML login in each affected SP. Verify the existing Member still reaches the same application account. A successful inspection or process start alone does not establish SP interoperability.
 7. Retain old SP trust until all old replicas have stopped signing and all assertions they could have issued have expired, allowing for the SP's accepted clock skew and actual queue/delivery delays. MemberID assertions have at most two minutes of validity, but that alone is not a complete SP trust-removal schedule. Retain protected old private material only for an explicitly bounded rollback window, provided it is still usable and not compromised. Remove old SP trust after verification; confirm an old-key signature is rejected. Key compromise requires coordinated removal of compromised trust rather than ordinary overlap.
 

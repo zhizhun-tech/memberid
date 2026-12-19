@@ -5,8 +5,6 @@ image=${2:?image required}
 work=$(mktemp -d)
 container=$(docker create "$image" version)
 trap 'docker rm "$container" >/dev/null' EXIT
-docker cp "$container:/usr/local/bin/memberid" "$work/memberid"
-cmp "$package/memberid" "$work/memberid"
 docker cp "$container:/opt/memberid" "$work/components"
 diff -r "$package/components" "$work/components"
 docker cp "$container:/usr/share/memberid/release.json" "$work/release.json"

@@ -11,7 +11,7 @@ Set `MEMBERID_PHONE_ENABLED=true` and supply all of these protected environment 
 - `MEMBERID_SMS_SIGN_NAME`
 - `MEMBERID_SMS_TEMPLATE_CODE`
 
-An absent enable flag or the explicit value `false` disables the provider without requiring SMS credentials. Other enable values and incomplete enabled configurations fail validation. `memberid config check --directory INSTALLATION_DIRECTORY` checks these settings without contacting the provider or sending messages.
+An absent enable flag or the explicit value `false` disables the provider without requiring SMS credentials. Other enable values and incomplete enabled configurations fail validation. `memberid-operator config check --directory INSTALLATION_DIRECTORY` checks these settings without contacting the provider or sending messages.
 
 Use PNVS-compatible signatures and templates with the `code` and `min` variables. The adapter supplies a literal six-digit code and a five-minute lifetime. The ordinary SMS `SendSms` product uses different configuration. Follow the provider's current [SendSmsVerifyCode reference](https://help.aliyun.com/en/pnvs/developer-reference/api-dypnsapi-2017-05-25-sendsmsverifycode) for account setup, templates, billing, and `dypns:SendSmsVerifyCode` permission. Provider activation and real-message delivery remain operator setup steps.
 
@@ -54,7 +54,7 @@ Optional fields in `memberid.json` override individual defaults:
 
 Add these fields to the existing installation object. Omitted fields and zero
 values select defaults; negative values are rejected. There is no unlimited
-setting. Validate with `memberid config check` and restart all authentication
+setting. Validate with `memberid-operator config check` and restart all authentication
 replicas after configuration changes. Use identical limits, phone-code keys and
 synchronized clocks across replicas. Keep the phone-code key stable: rotating it
 changes the hashed browser/source/client buckets and invalidates outstanding

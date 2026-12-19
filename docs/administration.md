@@ -4,15 +4,15 @@ A fresh installation creates an enabled system organization with a generated ID,
 
 An administrator is an explicitly assigned Member with at least one currently eligible authentication binding. Membership in the system organization alone grants no privileges. The [MemberID management roles](roles.md) apply only to the MemberID management service. A platform administrator can manage all organizations. An organization administrator manages their own organization. The identity store rechecks a Member administrator's current grant, SSO session, assignment, and eligibility when authorizing mutations.
 
-Administrators can use the [administration console](console.md) or the remote CLI with their individual Member identity. Both use the same management API operations.
+Administrators can use the [Admin Portal](admin-portal.md) or the remote CLI with their individual Member identity. Both use the same management API operations.
 
 ## Offline ID conversion
 
 Run either command without installation files, credentials or a database connection.
 
 ```sh
-memberid id decode mbr_00jsckx0jw4bb31md670kvqht64
-memberid id encode --kind member 019535d9-3df7-79fb-b466-fa907fa17f9b
+memberid-operator id decode mbr_00jsckx0jw4bb31md670kvqht64
+memberid-operator id encode --kind member 019535d9-3df7-79fb-b466-fa907fa17f9b
 ```
 
 Both print the same mapping.
@@ -28,7 +28,7 @@ Use `organization`, `member`, `authenticationFactor`, `application`, `applicatio
 Run the read-only report against the original schema 52 source using `MEMBERID_DATABASE_URL`. Allow for scans of the resource and protocol tables and memory proportional to the mapping count. Keep the JSON report private. It links public identities across formats.
 
 ```sh
-memberid database id-migration-plan --directory ./installation
+memberid-operator database id-migration-plan --directory ./installation
 ```
 
 The command reads `console.json` once and checks the configured client ID and callback against an enabled, protected, unrestricted Member client. It never opens the secret file. Omit `--directory` to inspect only the database. The report then sets `review.consoleConfigurationUnchecked`. An explicitly requested missing or unreadable file stops the command.
@@ -48,7 +48,7 @@ An empty blocker set does not establish external compatibility. This command nev
 Use the extended report to check every resource before planning a UUID reassignment. Omit `--extended` to keep the original six-kind output and checks.
 
 ```sh
-memberid database id-migration-plan --extended --directory ./installation
+memberid-operator database id-migration-plan --extended --directory ./installation
 ```
 
 Each mapping keeps its original `kind`, `id` and `uuid`. The `encoding` is `prefixed` for the six original kinds and `uuid` for native IDs, where `id` equals `uuid`. The report includes `protocol` where applicable and `sourceType` for providers, factors and bindings. Entries sort by UUID, kind and protocol.
@@ -67,14 +67,14 @@ The original kinds include organization and API enablement, Member blocking, fac
 
 ### UUID reassignment manifest
 
-Use the planning build with the database and installation directory that serve the same issuer. The source must be **schema 52**. For schemas 26–51, first follow the [forward upgrade and recovery procedure](database-upgrades.md) with MemberID 0.6.0, including its separate historical application ID step where needed. Verify the upgraded installation before planning. These commands never run an upgrade. The offline commands read schema 52 independently of the service version check. Keep using the matching 0.6.0 executable for normal service on that source. This build requires schema 54 for service and rejects schema 52 public spellings.
+Use the planning build with the database and installation directory that serve the same issuer. The source must be **schema 52**. For schemas 26–51, first follow the [forward upgrade and recovery procedure](database-upgrades.md) with MemberID 0.6.0, including its separate historical application ID step where needed. Verify the upgraded installation before planning. These commands never run an upgrade. The offline commands read schema 52 independently of the service version check. Keep using the matching 0.6.0 executable for normal service on that source. This build requires schema 59 for core service and rejects schema 52 public spellings.
 
 The manifest links identities across systems. Create a private directory outside the installation, restricted to the operator, including its Windows ACL. Keep the manifest, reports and backups encrypted at rest and in transit. Do not publish them, put them in logs or send the complete file to a relying party. Outputs use exclusive creation and mode `0600` where supported. The manifest is authenticated JSON in plaintext. Allow memory proportional to the inventory and file sizes.
 
 ```sh
-memberid database id-migration-plan create --directory ./installation \
+memberid-operator database id-migration-plan create --directory ./installation \
   --output-file ./private/plan.json
-memberid database id-migration-plan verify --directory ./installation \
+memberid-operator database id-migration-plan verify --directory ./installation \
   --manifest ./private/plan.json --report-file ./private/changes.json
 ```
 
@@ -83,9 +83,9 @@ memberid database id-migration-plan verify --directory ./installation \
 - If the inventory grew or a lifecycle, ownership, revision or verifier change needs review, inspect the differences. Run `reconcile` explicitly to write a new file, then review its digest and all downstream changes again. Existing assignments stay fixed. A missing source, incompatible identity or occupied target stops reconciliation. Investigate the source and the installation pairing before proceeding. Never drop a reservation to force a match.
 
 ```sh
-memberid database id-migration-plan reconcile --directory ./installation \
+memberid-operator database id-migration-plan reconcile --directory ./installation \
   --manifest ./private/plan.json --output-file ./private/revised.json
-memberid database id-migration-plan verify --directory ./installation \
+memberid-operator database id-migration-plan verify --directory ./installation \
   --manifest ./private/revised.json
 ```
 
@@ -125,10 +125,10 @@ Store a separate private JSON request for each client, organization and API rela
 - Requests are limited to 1 MiB. For larger sets, split the reviewed lists into disjoint files, check totals across all files and check destination uniqueness across the whole issuer. Omitted accounts are never discovered or added automatically.
 
 ```sh
-memberid database id-migration-plan export --directory ./installation \
+memberid-operator database id-migration-plan export --directory ./installation \
   --manifest ./private/plan.json --manifest-sha256 "$PLAN_SHA256" \
   --request ./private/request.json --mapping-file ./private/consumer.json
-memberid database id-migration-plan verify-export --directory ./installation \
+memberid-operator database id-migration-plan verify-export --directory ./installation \
   --manifest ./private/plan.json --manifest-sha256 "$PLAN_SHA256" \
   --request ./private/request.json --mapping-file ./private/consumer.json
 ```
@@ -140,10 +140,10 @@ The version 1 document separates `configuration` from `accounts`. Update setting
 #### Stage the installation pair
 
 ```sh
-memberid database id-migration-plan stage-config --directory ./installation \
+memberid-operator database id-migration-plan stage-config --directory ./installation \
   --manifest ./private/plan.json --manifest-sha256 "$PLAN_SHA256" \
   --stage-directory ./private/paired
-memberid database id-migration-plan verify-config --directory ./installation \
+memberid-operator database id-migration-plan verify-config --directory ./installation \
   --manifest ./private/plan.json --manifest-sha256 "$PLAN_SHA256" \
   --stage-directory ./private/paired
 ```
@@ -158,63 +158,36 @@ For installations running the console, stage into a new directory outside the ac
 4. Keep traffic stopped until the coordinated upgrade, paired settings and downstream changes are complete. Run the [reviewed upgrade](database-upgrades.md#apply-the-upgrade) before replacing the staged settings. Verify fresh sign-in to the same accounts and rejection of old credentials before reopening.
 5. On failure, keep traffic stopped. Restore the [matching MemberID recovery set](database-upgrades.md#recover-an-unusable-deployment) and downstream backups together, including old settings and executables. Reconcile intervening writes and revocations, clear sessions and verify account separation before resuming service. Never mix epochs or reverse a mapping by matching profile attributes.
 
-## Remote management CLI
+## Management CLI
 
-The [standalone workstation CLI](management-cli.md) uses the versioned API.
-The following instructions apply to the transitional launcher. See the
-[command migration table](management-cli.md#command-migration) to move a workflow.
-
-An installation operator runs this once in the protected deployment environment. Give administrators the returned public client ID, the issuer URL and the private management API origin.
-
-```sh
-memberid client add --directory INSTALLATION --management-cli --name 'Administrator workstations'
-```
-
-From a workstation with network access to both origins, choose a **new file in a directory accessible only to your OS account**. On Windows, restrict the directory ACL to your user. The session file contains a bearer token. Use a separate file for each installation or signed-in identity.
-
-```sh
-memberid remote login --issuer https://id.example.test --api https://management.example.test \
-  --client-id APP_ID --session SESSION_FILE
-memberid remote --session SESSION_FILE request GET /api/organizations
-memberid remote --session SESSION_FILE member create --organization ORGANIZATION_ID --name 'New member'
-memberid remote --session SESSION_FILE administrator grant --organization ORGANIZATION_ID --member MEMBER_ID
-```
-
-Open the printed URL in a browser **on the same workstation** and sign in as the intended Member. The CLI starts a temporary listener on a random IPv4 loopback port and uses Authorization Code with S256 PKCE. The protected public registration accepts the exact callback path on that loopback address. Only the port varies. The CLI sends no client secret and stores the access token only after the management API accepts it. The CLI prints the session expiry. Delete the session file when finished or expired. To sign in again, choose a new session file.
-
-The remote commands include `organization create`, `member create|block|unblock` and `administrator grant|revoke`. Use `remote --session SESSION_FILE request METHOD PATH` with an `/api/` or `/v1/` route for the other [documented management operations](management-operation-catalog.md), including directories, audit history, enrollment, providers and application registrations. Pass the JSON body on standard input for a mutation. For example, `memberid remote --session SESSION_FILE request POST /api/organization-enrollments < enrollment.json` submits a previously prepared enrollment request. Output is the API response. Handle retries according to the individual operation's receipt contract.
-
-The saved session selects the private API origin. The CLI checks HTTP errors, refuses redirects and performs no local fallback. An organization administrator can manage only their own organization. The server checks current assignments on each operation and records the same Member ID in history as the console.
-
-For [sensitive operations](management-api.md#recent-authentication) the administrator must have authenticated less than five minutes ago. If prompted, repeat the login command with `--fresh` and a new session file. Verify the signed-in Member and target before resubmitting the command. The CLI never repeats the write for you.
-
-Use the protected deployment environment for installation configuration and keys, database initialization and upgrades, backup or recovery, protected client registration, initial administrator setup, and local recovery when no administrator can sign in. The existing operator subcommands use deployment authority. The `remote` commands require only the workstation session and network access.
+Use the [workstation CLI](management-cli.md) for all network operations.
+See the [command and registration migration](management-cutover.md) before upgrading.
 
 ## First-time setup
 
-Database initialization and recovery when no administrator can sign in require a trusted installation operator in the protected deployment environment. Use the administration console or remote CLI for routine Member management.
+Database initialization and recovery when no administrator can sign in require a trusted installation operator in the protected deployment environment. Use the Admin Portal or workstation CLI for routine Member management.
 
 Successful initialization records one `database.initialize` event in the same transaction as the schema and system organization. Its organization ID identifies the system organization. The event records the schema version and whether the bootstrap Member was provisioned. If provisioned, the Member ID identifies the affected `root` account. The actor is always `installation-operator`. Correlate the event time with host access, deployment job, or privileged command logs to identify the person or job that ran the command. Rolled-back initialization and attempts against a populated database add no success event.
 
 During deployment, initialize the fresh database with an operator-owned password output path:
 
 ```sh
-memberid database init --initial-root-password-file /path/to/protected/initial-root-password
+memberid-operator database init --initial-root-password-file /path/to/protected/initial-root-password
 ```
 
-The command creates a Member with a generated ID in the system organization with the permanent username `root`, binds a generated password, and explicitly grants platform administrator access. The plaintext password is written only to the new file. Read access to that file is the deployment operator's credential for first login. Keep the parent directory private and outside serving containers. Use mode `0700` for the directory on POSIX or a restrictive ACL on Windows. MemberID checks for an existing output file before connecting to the database, then creates it exclusively with mode `0600` on POSIX. If the file appears after the check or writing fails, MemberID rolls back database initialization. If the connection fails after the file is written, preserve the file and run `memberid database check` to determine whether initialization committed before retrying.
+The command creates a Member with a generated ID in the system organization with the permanent username `root`, binds a generated password, and explicitly grants platform administrator access. The plaintext password is written only to the new file. Read access to that file is the deployment operator's credential for first login. Keep the parent directory private and outside serving containers. Use mode `0700` for the directory on POSIX or a restrictive ACL on Windows. MemberID checks for an existing output file before connecting to the database, then creates it exclusively with mode `0600` on POSIX. If the file appears after the check or writing fails, MemberID rolls back database initialization. If the connection fails after the file is written, preserve the file and run `memberid-operator database check` to determine whether initialization committed before retrying.
 
-After starting the services, open the standard administration console. Sign in with organization login name `system`, username `root`, and the password in the file. Save it in a password manager and remove the initial file when no longer needed. The password remains valid until it is rotated.
+After starting the services, open the Admin Portal. Sign in with organization login name `system`, username `root`, and the password in the file. Save it in a password manager and remove the initial file when no longer needed. The password remains valid until it is rotated.
 
-If the initial password is lost, run `memberid setup reset-password` from the protected deployment environment. Save the replacement from stdout and use the permanent login `system/root` reported on stderr. Recovery targets the same generated bootstrap Member ID. This rotates the same Member's credential and revokes its existing grants and password-authenticated SSO sessions. Offline JWT verifiers can still accept already-issued access tokens until expiry. The command preserves existing administrator assignments and blocks.
+If the initial password is lost, run `memberid-operator setup reset-password` from the protected deployment environment. Save the replacement from stdout and use the permanent login `system/root` reported on stderr. Recovery targets the same generated bootstrap Member ID. This rotates the same Member's credential and revokes its existing grants and password-authenticated SSO sessions. Offline JWT verifiers can still accept already-issued access tokens until expiry. The command preserves existing administrator assignments and blocks.
 
 ## Organization-scoped passwords
 
-Platform administrators can set or reset a Member's password from the console in any organization. Open **登录方式** on the Member detail page. Use the assigned username when creating the credential, or choose one if the Member has none. Reset uses the current username. The console shows the random password once in the success dialog. Save it before closing the dialog.
+Platform administrators can set or reset a Member's password from the Admin Portal in any organization. Open **登录方式** on the Member detail page. Use the assigned username when creating the credential, or choose one if the Member has none. Reset uses the current username. The portal shows the random password once in the success dialog. Save it before closing the dialog.
 
-Regardless of the [self-service policy](console.md#self-service-login-usernames), organization administrators can set a first login username or rename any Member in their own organization, including themselves. Platform administrators can do this across organizations. Setting the name alone creates no usable password. A rename immediately releases the old username and allows another Member in that organization to claim it. Update saved password-manager entries after a rename. The system bootstrap Member permanently retains `root`. The existing password, Member ID, authentication factor, bindings, administrator assignment, and active sessions are preserved. Subsequent password sign-ins require the new name. The console records the acting administrator and the operation without including the credential in the history.
+Regardless of the self-service policy, organization administrators can set a first login username or rename any Member in their own organization, including themselves. Platform administrators can do this across organizations. Setting the name alone creates no usable password. A rename immediately releases the old username and allows another Member in that organization to claim it. Update saved password-manager entries after a rename. The system bootstrap Member permanently retains `root`. The existing password, Member ID, authentication factor, bindings, administrator assignment, and active sessions are preserved. Subsequent password sign-ins require the new name. The management service records the acting administrator and the operation without including the credential in the history.
 
-An installation operator can provision or rotate an existing Member's password with `memberid member set-password --organization ORGANIZATION_ID --member MEMBER_ID --username USERNAME`. Save the generated password from stdout. Usernames contain 1–64 ASCII letters, digits, dots, underscores, or hyphens, beginning with a letter or digit. Input accepts either ASCII letter case. For example, `Casey` is stored and displayed as `casey`, and both spellings sign in to the same account. Each username is unique within its organization. A Member has one locally managed username. Repeating the command with the current username rotates the password and revokes prior grants and password sessions.
+An installation operator can provision or rotate an existing Member's password with `memberid-operator member set-password --organization ORGANIZATION_ID --member MEMBER_ID --username USERNAME`. Save the generated password from stdout. Usernames contain 1–64 ASCII letters, digits, dots, underscores, or hyphens, beginning with a letter or digit. Input accepts either ASCII letter case. For example, `Casey` is stored and displayed as `casey`, and both spellings sign in to the same account. Each username is unique within its organization. A Member has one locally managed username. Repeating the command with the current username rotates the password and revokes prior grants and password sessions.
 
 MemberID generates passwords from 24 bytes of cryptographic randomness and persists a PBKDF2-HMAC-SHA-256 hash with an independent 16-byte salt and a stored work factor. Sign-in throttles each organization and username to ten attempts in five minutes and bounds concurrent password derivations per process. Passwords and password hashes are excluded from event payloads. Use HTTPS and keep the database, deployment shell, and operator command output protected.
 
@@ -222,65 +195,65 @@ Password attempts use the organization UUID and canonical username. The schema 5
 
 ## Bootstrap and recovery
 
-To provision the first platform administrator through an external provider, initialize the fresh database with `memberid database init` without a password output path. Run `memberid setup identities` to read the generated `organizationId`. Use it as `SYSTEM_ORGANIZATION_ID` below. The command includes `rootMemberId` only if password bootstrap provisioned that Member. Create the intended platform Member explicitly:
+To provision the first platform administrator through an external provider, initialize the fresh database with `memberid-operator database init` without a password output path. Run `memberid-operator setup identities` to read the generated `organizationId`. Use it as `SYSTEM_ORGANIZATION_ID` below. The command includes `rootMemberId` only if password bootstrap provisioned that Member. Create the intended platform Member explicitly:
 
 ```sh
-memberid member create --organization SYSTEM_ORGANIZATION_ID --name "Installation administrator"
+memberid-operator member create --organization SYSTEM_ORGANIZATION_ID --name "Installation administrator"
 ```
 
 Retain the returned `id` as `MEMBER_ID`. Use an enabled authentication provider to establish an eligible binding.
 
-**Phone:** start a standard OIDC login with a registered Member client and complete phone verification. Verification persists the factor even before a Member is selectable. Inspect that already verified phone with `memberid factor inspect --phone PHONE_NUMBER`, then bind the returned factor ID explicitly:
+**Phone:** start a standard OIDC login with a registered Member client and complete phone verification. Verification persists the factor even before a Member is selectable. Inspect that already verified phone with `memberid-operator factor inspect --phone PHONE_NUMBER`, then bind the returned factor ID explicitly:
 
 ```sh
-memberid member bind-factor --organization SYSTEM_ORGANIZATION_ID --member MEMBER_ID --factor FACTOR_ID
+memberid-operator member bind-factor --organization SYSTEM_ORGANIZATION_ID --member MEMBER_ID --factor FACTOR_ID
 ```
 
 **DingTalk without SMS:** configure a dedicated DingTalk application for the system organization using the [provider commands](dingtalk.md). Independently confirm the intended person's exact union ID in that application's namespace and prepare admission to the existing Member:
 
 ```sh
-memberid dingtalk allow-system-member --member MEMBER_ID --union-id PROVIDER_UNION_ID
+memberid-operator dingtalk allow-system-member --member MEMBER_ID --union-id PROVIDER_UNION_ID
 ```
 
-This approval lasts 24 hours and is consumed atomically by successful fresh DingTalk verification of that exact identity. It creates neither authentication evidence nor an administrator assignment. The person then selects `system` in an OIDC DingTalk login and completes verification. Unapproved corporation employees cannot automatically create system Members. Approval cannot replace or restore an existing or revoked DingTalk binding. Repeating preparation replaces only that Member's pending approval; cancel it with `memberid dingtalk cancel-system-member --member MEMBER_ID`.
+This approval lasts 24 hours and is consumed atomically by successful fresh DingTalk verification of that exact identity. It creates neither authentication evidence nor an administrator assignment. The person then selects `system` in an OIDC DingTalk login and completes verification. Unapproved corporation employees cannot automatically create system Members. Approval cannot replace or restore an existing or revoked DingTalk binding. Repeating preparation replaces only that Member's pending approval; cancel it with `memberid-operator dingtalk cancel-system-member --member MEMBER_ID`.
 
 After a verified, eligible binding exists, explicitly assign administrator access:
 
 ```sh
-memberid administrator grant --organization SYSTEM_ORGANIZATION_ID --member MEMBER_ID
+memberid-operator administrator grant --organization SYSTEM_ORGANIZATION_ID --member MEMBER_ID
 ```
 
 For an ordinary organization, use its ID with the same command. Creating a Member does not verify a phone number or fabricate a provider binding. Another Member sharing a contact attribute or natural person receives no implied access.
 
-`memberid administrator revoke --organization ORGANIZATION_ID --member MEMBER_ID` removes an assignment. Trusted CLI/database operator access remains independent of MemberID management roles and must be protected. Recovery after provider departures requires provisioning another verified, eligible Member; commands cannot bypass authentication or silently restore revoked bindings. There is no default password or automatically privileged bootstrap Member.
+`memberid-operator administrator revoke --organization ORGANIZATION_ID --member MEMBER_ID` removes an assignment. Trusted CLI/database operator access remains independent of MemberID management roles and must be protected. Recovery after provider departures requires provisioning another verified, eligible Member; commands cannot bypass authentication or silently restore revoked bindings. There is no default password or automatically privileged bootstrap Member.
 
 ## Availability and audit
 
 Keep at least two platform administrators. Give at least one an independently usable local password and verify it periodically. These are recommendations. An installation can operate without a bootstrap account and can have zero available administrators. An [authoritative departure](member-lifecycle.md) removes management assignments immediately. A confirmed provider revocation disables the affected method immediately, even for the last administrator. Other eligible Members can continue to sign in. MemberID neither elects a replacement nor disables the organization.
 
-An administrator cannot directly revoke their own assignment, even with a backup administrator. Someone else with authority over the assignment must revoke it. Before confirming a [high-risk operation](management-api.md#administrator-access-review), check the affected Members, your own access, remaining administrators and the recovery route. The CLI prints the impact and exits without writing. To approve that exact impact, repeat the command with `--confirm-impact DIGEST`. For remote commands place the option before the operation, as in `memberid remote --session SESSION_FILE --confirm-impact DIGEST administrator revoke --organization ORGANIZATION_ID --member MEMBER_ID`. For local commands place it after `administrator revoke` or `member block`. Review any changed impact again.
+An administrator cannot directly revoke their own assignment, even with a backup administrator. Someone else with authority over the assignment must revoke it. Before confirming a [high-risk operation](management-api.md#administrator-access-review), check the affected Members, your own access, remaining administrators and the recovery route. The CLI prints the impact and exits without writing. To approve that exact impact, repeat the command with `--confirm-impact DIGEST`. Use the [management CLI review procedure](management-cli.md#results-and-review) for network operations. For local commands place it after `administrator revoke` or `member block`. Review any changed impact again.
 
 ### Recover management access
 
-The protected installation CLI requires database access and works without a management session. Run `memberid administrator status` to inspect the system organization or add `--organization ORGANIZATION_ID` for an ordinary organization. Monitor `administratorStatus.available` for zero. The count uses distinct assigned Members with an eligible binding. Multiple methods count once and application identities never count. The check uses stored eligibility and cannot verify live upstream availability or possession of a password.
+The protected installation CLI requires database access and works without a management session. Run `memberid-operator administrator status` to inspect the system organization or add `--organization ORGANIZATION_ID` for an ordinary organization. Monitor `administratorStatus.available` for zero. The count uses distinct assigned Members with an eligible binding. Multiple methods count once and application identities never count. The check uses stored eligibility and cannot verify live upstream availability or possession of a password.
 
 * For an ordinary organization with no available administrator, a platform administrator can appoint an eligible Member in that organization. If the organization was intentionally disabled, review its status separately.
 * When platform access is lost, verify an eligible system Member and explicitly grant the role. Alternatively, provision a replacement in the protected installation environment. Use the system ID returned by `administrator status` and the new Member ID returned by `member create`. Securely deliver the generated password printed once by `set-password`.
 
 ```sh
-memberid member create --organization SYSTEM_ORGANIZATION_ID --name "Recovery administrator"
-memberid member set-password --organization SYSTEM_ORGANIZATION_ID --member MEMBER_ID --username recovery
-memberid administrator grant --organization SYSTEM_ORGANIZATION_ID --member MEMBER_ID
-memberid administrator status
+memberid-operator member create --organization SYSTEM_ORGANIZATION_ID --name "Recovery administrator"
+memberid-operator member set-password --organization SYSTEM_ORGANIZATION_ID --member MEMBER_ID --username recovery
+memberid-operator administrator grant --organization SYSTEM_ORGANIZATION_ID --member MEMBER_ID
+memberid-operator administrator status
 ```
 
 Verify sign-in and the assignment in management history. This works with or without `system/root`. A password reset cannot restore a removed assignment or clear a block. If protected deployment access is also lost, use the deployment owner's infrastructure recovery procedure.
 
 ### Audit records
 
-Successful administrator changes, admission preparation, and selected organization/Member updates or binding revocations write atomic management events. Trusted CLI entry points use `installation-operator`; private API mutations use the acting Member ID or application identity ID. Operations accepted before the shared-credential cutover retain `installation-manager`. Management mutation services require an explicit server-created principal. An empty principal is denied, and HTTP input cannot select an installation identity. Rejected operations do not leave success events. Records contain target IDs, action, changed fields, and time; admission union IDs, tokens, codes, and provider secrets are excluded.
+Successful administrator changes, admission preparation, and selected organization/Member updates or binding revocations write atomic management events. Local Operator commands use `installation-operator`; management API mutations use the acting Member ID or application identity ID. Operations accepted before the shared-credential cutover retain `installation-manager`. Management mutation services require an explicit server-created principal. An empty principal is denied, and HTTP input cannot select an installation identity. Rejected operations do not leave success events. Records contain target IDs, action, changed fields, and time; admission union IDs, tokens, codes, and provider secrets are excluded.
 
-Each management history item keeps the original identifiers, changes, previous values and name snapshot. The separate `links` object carries available current identifiers (`organizationId`, `memberId`, `applicationId` or `providerId`) for navigation. The console leaves unresolved targets as text. A link never grants permission to open a resource. Use the current Member ID to filter history.
+Each management history item keeps the original identifiers, changes, previous values and name snapshot. The separate `links` object carries available current identifiers (`organizationId`, `memberId`, `applicationId` or `providerId`) for navigation. The portal leaves unresolved targets as text. A link never grants permission to open a resource. Use the current Member ID to filter history.
 
 These events are a limited management change history, not a complete authentication/security log. Historical actions, failed attempts, and provider reconciliation are not reconstructed. Administrators can read events within their scope through the console. Configure database access, backups, and retention for private identity data; automatic retention is not implemented.
 

@@ -34,12 +34,12 @@ ENTRYPOINT ["/opt/memberid/memberid-operator/memberid-operator"]
 FROM scratch AS portal
 COPY components/memberid-admin-portal /
 
-# One SHA receipt covers the complete set and the transitional launcher.
+# The complete distribution starts Identity by default. Select any other
+# program by its component path when running the same image.
 FROM runtime AS distribution
-COPY --chmod=0555 memberid /usr/local/bin/memberid
 COPY components /opt/memberid
 LABEL org.opencontainers.image.title="MemberID" \
       org.opencontainers.image.description="Self-hosted OpenID Connect with independent organization Member identities"
 EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/memberid"]
-CMD ["serve", "--directory", "/etc/memberid", "--listen", "0.0.0.0:8080"]
+ENTRYPOINT ["/opt/memberid/memberid-identity/memberid-identity"]
+CMD ["--directory", "/etc/memberid-identity", "--listen", "0.0.0.0:8080", "--allow-private-listen"]

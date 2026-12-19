@@ -10,7 +10,7 @@ Register the exact GitLab callback as a confidential Member client:
 
 ```sh
 umask 077
-memberid client add --directory .local/memberid \
+memberid-operator client add --directory .local/memberid \
   --name GitLab --redirect https://git.example.org/users/auth/openid_connect/callback \
   > .local/gitlab-client.json
 ```

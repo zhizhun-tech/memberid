@@ -21,7 +21,7 @@ type oidcAudience struct {
 func (h *Handler) oidcRoutes(prefix string) {
 	applications := prefix + "/organizations/{organizationId}/oidc-applications/{clientId}"
 	service := h.service
-	RegisterOIDCSignInPolicies(h.routes, prefix, service, RequestPrincipal, func(w http.ResponseWriter, v any, err error) { respond(w, 200, v, err) })
+	registerOIDCSignInPolicies(h.routes, prefix, service)
 	h.routes.HandleFunc("GET "+applications+"/audience", func(w http.ResponseWriter, r *http.Request) {
 		app, err := service.OwnedOIDCApplication(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"))
 		if err == nil && app.Audience == "" {

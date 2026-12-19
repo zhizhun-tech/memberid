@@ -4,29 +4,25 @@ This is the migration baseline for [#604](https://github.com/zhizhun-tech/member
 starting at `e38946cf`. The [operation catalog](management-operation-catalog.md)
 defines the resource checks. The [management design](management-architecture-design.md)
 and [directory design](directory-access-design.md) define the destinations.
-The target paths and IDs below are design inputs for the contract owners.
-Use the [current API](management-api.md) until the coordinated cutover in #629.
+The source columns and coverage refer to the pre-cutover listeners. Use
+[the current contract](../internal/contracts/management.json) and the
+[breaking-change guide](management-cutover.md) for new integrations.
 
 ## How to verify the inventory
 
-Run `go test ./internal/console -run '^TestManagementOperationMap$' -count=1`.
-The [test](../internal/console/operation_map_test.go) records production registrations
-on both listeners, including loops, shared helpers, static handlers and the
-versioned router. It consumes each registration and each method and operation ID
-in [today's OpenAPI](management.openapi.json) once, checking for gaps in both
-directions and conflicting target IDs. It counts explicit patterns, excluding
-implicit HEAD handling and the versioned router mount. It does not test response
-schemas or infer browser use from route availability. Review the [caller map](#caller-map)
-and [acceptance traces](#acceptance-traces) when changing a workflow. Update the
-affected row and its rules in the same PR. Keep old routes covered while adding
-separate parity checks for the new contracts in #606 and later issues.
+The [historical registration test](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/console/operation_map_test.go)
+checked the two listeners against the baseline. Its source links below are
+pinned to that checkout. The current [retirement test](../internal/managementapi/cutover_test.go)
+expands the same rows against the running management handler. It checks all
+196 retired patterns and the protected probe. Run `go test ./internal/managementapi`
+and [verify the current contracts](api-contracts.md) for live route coverage.
 
-| Source | Expand the request column | Current caller boundary |
+| Source | Expand the request column | Pre-cutover caller boundary |
 | --- | --- | --- |
-| api | Prefix with `/api` | [Shared handlers](../internal/managementapi/api.go) under either the portal session or the management bearer verifier |
-| v1 | Prefix with `/v1` | [Management bearer only](../internal/management/http.go) |
+| api | Prefix with `/api` | [Shared handlers](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/managementapi/api.go) under either the portal session or the management bearer verifier |
+| v1 | Prefix with `/v1` | [Management bearer only](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/management/http.go) |
 | both | Expand once for api and once for v1 | Two representations of one business operation |
-| web | Literal | [Portal only](../internal/console/setup.go), including issuer redirects and static files |
+| web | Literal | [Portal only](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/console/setup.go), including issuer redirects and static files |
 | probe | Literal | Management liveness behind the same bearer verifier, returning `status` |
 
 Expand `/O` to `/organizations/{organizationId}` and `/M` to
@@ -54,8 +50,8 @@ indicate convergence. The owner is the implementing issue in the tracker.
 
 ## Rules shared across the map
 
-* **Caller.** Today the [portal](../internal/console/http.go) uses the session
-  Member and checks Origin and CSRF on mutations. The [bearer listener](../internal/management/bearer.go)
+* **Caller.** Today the [portal](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/console/http.go) uses the session
+  Member and checks Origin and CSRF on mutations. The [bearer listener](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/management/bearer.go)
   rejects browser Origin and authenticates before dispatch, including the
   probe. Require the exact management audience, scope, issuer, expiry and
   current grant. For an application, check its organization, active client,
@@ -66,7 +62,7 @@ indicate convergence. The owner is the implementing issue in the tracker.
 * **Shape.** Accept exact JSON fields and distinguish omission from null.
   Preserve strict decoding, limits, selectors and query rules. Unless specified
   below, carry forward the method's typed input and 200 result from the
-  [shared](../internal/managementapi) or [versioned](../internal/management)
+  [shared](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/managementapi) or [versioned](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/management)
   handler. Preserve bounded pages, non-secret projections and the absence of
   a response body on 204. A read or preview confers no write authority.
 * **Failures.** Preserve 400 validation, 415 media type, 401 authentication,
@@ -77,7 +73,7 @@ indicate convergence. The owner is the implementing issue in the tracker.
   challenges distinct from browser reauthentication and avoid disclosing
   hidden eligibility. Use Problem Details with a stable code and request ID
   on management and BFF. Retain protocol errors on issuer routes.
-* **Review.** Enforce [five-minute Member freshness](console.md#recent-authentication-for-sensitive-changes)
+* **Review.** Enforce [five-minute Member freshness](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/docs/console.md#recent-authentication-for-sensitive-changes)
   for role and directory grant changes, password issuance or reset, client
   secret rotation, provider writes and other protected decisions below.
   A stale Member bearer gets the 401 challenge with `max_age="300"`. A
@@ -89,7 +85,7 @@ indicate convergence. The owner is the implementing issue in the tracker.
   needs a new review. No automatic replay of a write on timeout, login or
   conflict. Only explicit receipts support recovery of a previously accepted
   result. A revision or confirmation alone is no idempotency key.
-* **Audit.** Preserve [management history](../internal/identity/management_events.go)
+* **Audit.** Preserve [management history](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/identity/management_events.go)
   including actor, organization, target identifiers, action, changes, previous
   values, snapshot, confirmed impact and time where applicable. Keep distinct
   application and Member actors. Add authenticated calling client and request
@@ -116,7 +112,7 @@ indicate convergence. The owner is the implementing issue in the tracker.
 | web | `GET /assets/` | - | `static` | `servePortalAsset` | #623 |
 | probe | `GET /healthz` | probe | `probe` | `getManagementHealth` | #607 |
 
-The [session controller](../web/src/console-session.ts) reads deadlines and
+The [session controller](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/web/src/console-session.ts) reads deadlines and
 CSRF, reports trusted activity and reacts to logout or an identity change
 in another tab. Today the portal backend accesses core state directly. Move
 its own state to #621 and use these management calls under #609.
@@ -129,8 +125,8 @@ its own state to #621 and use these management calls under #609.
 | Account link | Authenticate the same Member again and navigate to issuer self-service. Never use administrator authority as proof of factor ownership |
 | Logout | Check local CSRF, end just this session and revoke its grant. Keep bounded revocation work if necessary, even after role loss |
 
-The [static handler](../internal/console/pages.go) accepts the home page,
-confirmation and the [portal routes](../web/src/routes.ts), including scoped
+The [static handler](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/console/pages.go) accepts the home page,
+confirmation and the [portal routes](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/web/src/routes.ts), including scoped
 Member and group details. Keep unknown paths, assets and API failures outside
 SPA fallback. Serve assets separately in #623.
 
@@ -193,9 +189,9 @@ platform-only. Check each submitted field even when unchanged.
 **Live in /api/v1.** All 32 target operations above are registered. Use the
 [canonical examples](management-api.md#organizations-and-members-under-apiv1)
 for view selection, receipts, grant evidence and the login-name replacement.
-[TestPeopleV1](../internal/oidcprovider/people_v1_integration_test.go) checks
+[TestPeopleV1](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/people_v1_integration_test.go) checks
 the real bearer listener with platform and organization administrators, response
-schemas, attribution, conflicts and revocation. [TestApplicationMemberDirectory](../internal/oidcprovider/member_directory_integration_test.go)
+schemas, attribution, conflicts and revocation. [TestApplicationMemberDirectory](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/member_directory_integration_test.go)
 checks application candidate eligibility and rejection after withdrawal.
 The two former prefixes remain available during migration.
 
@@ -225,7 +221,7 @@ The two former prefixes remain available during migration.
 | api | `GET /O/authentication-events/{eventId}` | - | `management` | `getOrganizationAuthenticationEvent` | #610 |
 
 All 20 rows are available under [`/api/v1`](management-api.md#groups-and-history-under-apiv1).
-[TestGroupsV1](../internal/oidcprovider/groups_v1_integration_test.go) checks the
+[TestGroupsV1](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/groups_v1_integration_test.go) checks the
 bearer API, changed application impact, transfer conflicts, audit attribution,
 retention and projection. The original `/api` registrations remain in place.
 
@@ -275,7 +271,7 @@ to detail as well as list. Foreign, expired and absent detail yield the same 404
 | api | `POST /O/feishu-directory/batch-confirm` | api | `management` | `confirmFeishuBatchRow` | #610 |
 
 All 24 rows are available under [`/api/v1`](management-api.md#identity-providers-and-employee-provisioning-under-apiv1).
-[TestProvidersV1](../internal/oidcprovider/providers_v1_integration_test.go)
+[TestProvidersV1](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/providers_v1_integration_test.go)
 checks real management HTTP and runtime roles with simulated providers,
 including credential checks, direct grants, review conflicts, retry and
 deletion. The earlier `/api` and `/v1` operations remain during migration.
@@ -305,7 +301,7 @@ deletion. The earlier `/api` and `/v1` operations remain during migration.
 The following operations are live under [`/api/v1`](management-api.md#oidc-and-saml-under-apiv1).
 Expand `/O` to `/organizations/{organizationId}`. Use the versioned audience
 and SAML registration responses below. The
-[application tests](../internal/oidcprovider/application_management_integration_test.go)
+[application tests](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/application_management_integration_test.go)
 exercise the owner, consumer, unrelated organization and platform roles,
 including enrollment changes and Member-only NameID allocation.
 
@@ -384,13 +380,13 @@ including enrollment changes and Member-only NameID allocation.
   check `revision` and `activationId` with explicit selections. Preserve
   restricted empty sets, Member-specific admission checks and scope-specific
   history. None of these reviews grants API access. Both representations
-  use the [same policy handlers](../internal/management/oidc_sign_in_policy.go).
+  use the [same policy handlers](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/management/oidc_sign_in_policy.go).
 
 ### API permissions and application identities
 
 The #611 operations below are live at
 [`/api/v1`](management-api.md#api-authorization-and-application-identities-under-apiv1).
-The [authorization tests](../internal/oidcprovider/api_management_integration_test.go)
+The [authorization tests](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/api_management_integration_test.go)
 check the distinct resource owner, client owner and consumer reviews, verifier
 rotation, delegation and connection grants. The three #616 rows share
 the [directory grant contract](management-api.md#directory-grants-under-apiv1).
@@ -431,7 +427,7 @@ the [directory grant contract](management-api.md#directory-grants-under-apiv1).
   [Delegation](management-api.md#api-delegations) uses a separate consumer
   proposal and participant decisions with `expectedRevision`. Reveal actor
   credentials only on source approval. Withdrawal is permanent.
-* **[Application identities](../internal/identity/application_identities.go).**
+* **[Application identities](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/identity/application_identities.go).**
   Read with assignment-list authority. Require Member administration for
   administrator and directory-read grants. Retain per-connection
   `none`, `search`, `provision` decisions for authorized administrators.
@@ -479,7 +475,7 @@ collection GET and discovery. Existing management tokens cannot cross audiences.
 
 ### Portal and issuer
 
-The [portal](../web/src/App.tsx) currently calls the shared surface through
+The [portal](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/web/src/App.tsx) currently calls the shared surface through
 its own listener. For the following actions use explicit BFF methods with
 the same management ID, method and suffix under `/bff/v1`. The BFF owns
 browser state and maps only the needed fields through the internal SDK
@@ -489,19 +485,19 @@ and application-only operations off the browser listener.
 | Current workflow | Management operations or workflow family | Browser owner |
 | --- | --- | --- |
 | Open pages, resume, logout, switch identity, account link, cancel or complete confirmation | [Browser state and assets](#browser-state-and-assets) and issuer flows below | #622–#624 |
-| Organization navigation and settings, Member list, search and detail, administrator and credential changes | [Organization and Member operations](#organizations-and-members), including login slug, username, email, password and role changes | [Portal](admin-portal.md#organizations-and-members) · [TestPortalPeople](../internal/oidcprovider/portal_people_integration_test.go) · #625 |
-| Member lifecycle, bindings, sign-in diagnostics and grant inspection | Review and change authority, inspect and change bindings, query eligibility and immutable updates, `checkMemberSignIn`, `listMemberGrants`, `listGrantAPIScopes` | [Member access](admin-portal.md#member-access) · [TestPortalMemberAccess](../internal/oidcprovider/portal_member_access_integration_test.go) · #625 |
-| Edit groups and transfer Members, inspect impact and events | [Groups and history](#groups-and-history) including both roster directions and retained authentication detail | [Portal](admin-portal.md#groups-and-history) · [TestPortalGroupsAndHistory](../internal/oidcprovider/portal_groups_integration_test.go) · #625 |
-| Manage providers and verify connections | [Provider operations](#providers-and-provisioning) through the single DingTalk credential workflow, including deletion review | [Portal](admin-portal.md#identity-providers) · [TestPortalProviders](../internal/oidcprovider/portal_providers_integration_test.go) · #625 |
-| Add employees | [Directory operations](#providers-and-provisioning) including all-source and per-platform lists, search, single provisioning and reviewed imports of 1–50 employees | [Portal](admin-portal.md#employee-import) · [TestPortalEmployees](../internal/oidcprovider/portal_employees_integration_test.go) · #625 |
-| Register, update, publish, disable and rotate OIDC clients. Manage private logout destinations | [Application management](admin-portal.md#manage-applications) covers all 15 matching registration, audience, status and logout operations. [Portal tests](../internal/oidcprovider/portal_registration_integration_test.go) compare an independent client, actor attribution, rejected revisions and one-time delivery | #626 |
-| Enroll or withdraw OIDC applications, set defaults, application login, authentication, admission and visible groups | [Consuming organization](admin-portal.md#manage-applications) covers all 14 OIDC use operations. [Portal tests](../internal/oidcprovider/portal_use_integration_test.go) cover two organizations, method restrictions, admission, lost access and stale activation IDs | #626 |
-| Inspect metadata, register, update, retire, enroll and withdraw SAML applications. Manage policies and NameIDs | [SAML applications](admin-portal.md#manage-applications) covers all 16 SAML operations. [Portal tests](../internal/oidcprovider/portal_federation_integration_test.go) cover owner revisions, consumer restrictions, admission, subject stability and retirement | #626 |
-| Manage API resources, verifiers, access and delegations | [API authorization](admin-portal.md#api-authorization) covers all 12 matching operations. [Portal tests](../internal/oidcprovider/portal_api_integration_test.go) cover review drift, Member previews, separate actors, rotation and withdrawal | #626 |
-| Manage application authority | [Application identities](admin-portal.md#application-identities) covers all five application identity operations. [Portal tests](../internal/oidcprovider/portal_authority_integration_test.go) cover administrative assignment and provider-specific grants | #626 |
-| Review and change directory access from application details or the organization grant list | [Directory grants](admin-portal.md#directory-grants) covers all four #616 operations. [Portal tests](../internal/oidcprovider/portal_directory_grants_integration_test.go) cover review conflicts, disabled clients, owner and consumer rights, pending decisions and caller attribution | #597 |
+| Organization navigation and settings, Member list, search and detail, administrator and credential changes | [Organization and Member operations](#organizations-and-members), including login slug, username, email, password and role changes | [Portal](admin-portal.md#organizations-and-members) · [TestPortalPeople](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/portal_people_integration_test.go) · #625 |
+| Member lifecycle, bindings, sign-in diagnostics and grant inspection | Review and change authority, inspect and change bindings, query eligibility and immutable updates, `checkMemberSignIn`, `listMemberGrants`, `listGrantAPIScopes` | [Member access](admin-portal.md#member-access) · [TestPortalMemberAccess](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/portal_member_access_integration_test.go) · #625 |
+| Edit groups and transfer Members, inspect impact and events | [Groups and history](#groups-and-history) including both roster directions and retained authentication detail | [Portal](admin-portal.md#groups-and-history) · [TestPortalGroupsAndHistory](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/portal_groups_integration_test.go) · #625 |
+| Manage providers and verify connections | [Provider operations](#providers-and-provisioning) through the single DingTalk credential workflow, including deletion review | [Portal](admin-portal.md#identity-providers) · [TestPortalProviders](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/portal_providers_integration_test.go) · #625 |
+| Add employees | [Directory operations](#providers-and-provisioning) including all-source and per-platform lists, search, single provisioning and reviewed imports of 1–50 employees | [Portal](admin-portal.md#employee-import) · [TestPortalEmployees](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/portal_employees_integration_test.go) · #625 |
+| Register, update, publish, disable and rotate OIDC clients. Manage private logout destinations | [Application management](admin-portal.md#manage-applications) covers all 15 matching registration, audience, status and logout operations. [Portal tests](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/portal_registration_integration_test.go) compare an independent client, actor attribution, rejected revisions and one-time delivery | #626 |
+| Enroll or withdraw OIDC applications, set defaults, application login, authentication, admission and visible groups | [Consuming organization](admin-portal.md#manage-applications) covers all 14 OIDC use operations. [Portal tests](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/portal_use_integration_test.go) cover two organizations, method restrictions, admission, lost access and stale activation IDs | #626 |
+| Inspect metadata, register, update, retire, enroll and withdraw SAML applications. Manage policies and NameIDs | [SAML applications](admin-portal.md#manage-applications) covers all 16 SAML operations. [Portal tests](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/portal_federation_integration_test.go) cover owner revisions, consumer restrictions, admission, subject stability and retirement | #626 |
+| Manage API resources, verifiers, access and delegations | [API authorization](admin-portal.md#api-authorization) covers all 12 matching operations. [Portal tests](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/portal_api_integration_test.go) cover review drift, Member previews, separate actors, rotation and withdrawal | #626 |
+| Manage application authority | [Application identities](admin-portal.md#application-identities) covers all five application identity operations. [Portal tests](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/portal_authority_integration_test.go) cover administrative assignment and provider-specific grants | #626 |
+| Review and change directory access from application details or the organization grant list | [Directory grants](admin-portal.md#directory-grants) covers all four #616 operations. [Portal tests](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/portal_directory_grants_integration_test.go) cover review conflicts, disabled clients, owner and consumer rights, pending decisions and caller attribution | #597 |
 
-[Issuer self-service](../internal/oidcprovider/http.go) stays at the issuer.
+[Issuer self-service](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/http.go) stays at the issuer.
 The following workflow IDs identify form handlers, with ownership for the
 portal handoff in #624. Use the Member selected by issuer evidence. Check
 session, binding, form Origin and CSRF as applicable. Never transfer an
@@ -519,7 +515,7 @@ existing binding by matching a contact attribute.
 
 The [standalone CLI](management-cli.md#command-migration) removes the
 `remote` prefix and uses explicit profiles and the internal SDK. The
-[remote commands](../internal/managementcli/commands.go) below describe
+[remote commands](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/managementcli/commands.go) below describe
 the transitional launcher.
 
 | Current `memberid remote` command | Current request | Destination |
@@ -531,16 +527,16 @@ the transitional launcher.
 | `administrator grant`, `administrator revoke` | PUT `/api/M/administrator` with `enabled` true or false | `setMemberAdministrator` |
 | `request METHOD PATH` | GET, POST, PUT, PATCH or DELETE on the configured origin under `/api` or `/v1`, JSON from stdin for writes | Look up the mapped management operation above, allow only its documented method and path. No arbitrary host, browser state, SCIM or operator fallback |
 
-[TestRemoteOrganizationCreate and TestRemoteMemberRouteUsesArgumentRoles](../internal/managementcli/commands_test.go)
+[TestRemoteOrganizationCreate and TestRemoteMemberRouteUsesArgumentRoles](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/managementcli/commands_test.go)
 pin the six typed requests, including their verbs, paths and field values.
-[Workstation tests](../internal/managementcli/workstation/commands_test.go)
+[Workstation tests](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/managementcli/workstation/commands_test.go)
 also exercise both typed and raw confirmations, isolated profiles, conflicts
-and interrupted writes. The [HTTPS integration](../internal/oidcprovider/workstation_integration_test.go)
+and interrupted writes. The [HTTPS integration](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/workstation_integration_test.go)
 checks actual login, authorization and attribution without the portal.
 
 ### Services and installation commands
 
-The [current dispatcher](../cmd/memberid/main.go) multiplexes service startup,
+The [current dispatcher](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/cmd/memberid/main.go) multiplexes service startup,
 remote access and direct installation commands. Under #607, `serve` starts
 as `memberid-identity`, `serve-management` as `memberid-management` and
 `serve-console` becomes the static `memberid-admin-portal` plus
@@ -581,28 +577,28 @@ Use an isolated PostgreSQL 18 instance and the [integration procedure](../CONTRI
 Keep the baseline tests separate from evidence for the replacement
 contracts. Repeat the indicated outcomes before cutover.
 
-[`TestSCIMUsers`](../internal/oidcprovider/scim_users_integration_test.go)
-and [`TestSCIMGroups`](../internal/oidcprovider/scim_groups_integration_test.go)
+[`TestSCIMUsers`](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/scim_users_integration_test.go)
+and [`TestSCIMGroups`](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/scim_groups_integration_test.go)
 cover lookup restrictions, pagination, visibility changes and hidden data.
-[`TestSCIMEnrolledOrganizations`](../internal/oidcprovider/scim_enrollments_integration_test.go)
+[`TestSCIMEnrolledOrganizations`](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/scim_enrollments_integration_test.go)
 checks issuer-only clients over direct and proxied HTTPS, including schema
 discovery, all three searches, denial, withdrawal and token revocation.
-[`TestWorkstationDirectoryMigration`](../internal/oidcprovider/workstation_directory_integration_test.go)
+[`TestWorkstationDirectoryMigration`](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/workstation_directory_integration_test.go)
 rehearses the schema 58 preflight, upgrade and administrator decisions from
 the CLI without a portal.
 
-[`TestDirectoryGrantReview` and `TestDirectoryMigrationDecisions`](../internal/oidcprovider/directory_grant_integration_test.go)
+[`TestDirectoryGrantReview` and `TestDirectoryMigrationDecisions`](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/directory_grant_integration_test.go)
 exercise list and detail agreement, scoped replacement, stale review,
 application denial, migration decisions and audit rollback over HTTPS.
-[`TestDirectoryReviewConcurrentWithdrawal`](../internal/identity/directory_grants_integration_test.go)
-races a review with withdrawal. [`TestDirectoryUpgradeFrom58`](../internal/identity/directory_migration_integration_test.go)
+[`TestDirectoryReviewConcurrentWithdrawal`](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/identity/directory_grants_integration_test.go)
+races a review with withdrawal. [`TestDirectoryUpgradeFrom58`](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/identity/directory_migration_integration_test.go)
 verifies a separate enrollment invalidates the historical preview.
 
 | Scenario | Existing test and observation | Target evidence |
 | --- | --- | --- |
-| Grant review | [TestConsoleMemberGrantsAreScopedMetadata](../internal/oidcprovider/console_member_grants_integration_test.go) checks the selected Member's grants. [TestMemberGrantScopes](../internal/oidcprovider/grant_scope_inspection_integration_test.go) compares usable scopes and rejects another subject without changing the grant | #606 and #610 exercise list → select ID → get scopes with exact resource partitions and unchanged deadlines |
-| Approval change | [TestAPIApprovalsAcrossOrganizations](../internal/oidcprovider/api_access_integration_test.go) covers distinct approving organizations and a stale review | #611 checks authorized reads, proposed decisions, conflict and reread. #616 and #617 separately test directory grant review, revision conflict and explicit migration resolution |
-| Sensitive write | [TestConsoleRecentAuthentication](../internal/oidcprovider/console_confirmation_integration_test.go) challenges administrator removal, rejects altered state, target and replay, then accepts the reviewed write once | #609 and #624 verify bearer challenge, same Member, explicit resubmission, single audit effect and cancellation |
-| Identity switch | [TestConsolePhoneIdentitySwitchPreservesIndependentAuthority and TestConsoleIdentitySwitchConsumesTheSourceSessionOnce](../internal/oidcprovider/console_identities_integration_test.go) check independent roles, stale CSRF and single consumption | #624 checks the new code flow and both identities. Failure leaves the previous valid session usable |
-| Application-only request | [TestApplicationMemberDirectory](../internal/oidcprovider/member_directory_integration_test.go) checks a granted application's search, lookup, candidate check, isolation and withdrawal of authority | #619 and #595 run SCIM lookup, denied enumeration, downgrade and audience isolation. #610 keeps eligibility on management |
-| Listener and create semantics | [TestManagementAuthenticationAndListenerSeparation and TestStandaloneCreatesAllocateIdentityIDs](../internal/management/http_integration_test.go) exercise bearer admission and server-assigned IDs. `TestManagementProbeRequiresBearer` verifies anonymous 401 and authenticated 200 with a stub verifier | #607 and #610 check listener boundaries, canonical create response and no implicit enrollment |
+| Grant review | [TestConsoleMemberGrantsAreScopedMetadata](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/console_member_grants_integration_test.go) checks the selected Member's grants. [TestMemberGrantScopes](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/grant_scope_inspection_integration_test.go) compares usable scopes and rejects another subject without changing the grant | #606 and #610 exercise list → select ID → get scopes with exact resource partitions and unchanged deadlines |
+| Approval change | [TestAPIApprovalsAcrossOrganizations](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/api_access_integration_test.go) covers distinct approving organizations and a stale review | #611 checks authorized reads, proposed decisions, conflict and reread. #616 and #617 separately test directory grant review, revision conflict and explicit migration resolution |
+| Sensitive write | [TestConsoleRecentAuthentication](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/console_confirmation_integration_test.go) challenges administrator removal, rejects altered state, target and replay, then accepts the reviewed write once | #609 and #624 verify bearer challenge, same Member, explicit resubmission, single audit effect and cancellation |
+| Identity switch | [TestConsolePhoneIdentitySwitchPreservesIndependentAuthority and TestConsoleIdentitySwitchConsumesTheSourceSessionOnce](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/console_identities_integration_test.go) check independent roles, stale CSRF and single consumption | #624 checks the new code flow and both identities. Failure leaves the previous valid session usable |
+| Application-only request | [TestApplicationMemberDirectory](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/oidcprovider/member_directory_integration_test.go) checks a granted application's search, lookup, candidate check, isolation and withdrawal of authority | #619 and #595 run SCIM lookup, denied enumeration, downgrade and audience isolation. #610 keeps eligibility on management |
+| Listener and create semantics | [TestManagementAuthenticationAndListenerSeparation and TestStandaloneCreatesAllocateIdentityIDs](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/internal/management/http_integration_test.go) exercise bearer admission and server-assigned IDs. `TestManagementProbeRequiresBearer` verifies anonymous 401 and authenticated 200 with a stub verifier | #607 and #610 check listener boundaries, canonical create response and no implicit enrollment |

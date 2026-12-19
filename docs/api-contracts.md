@@ -3,8 +3,7 @@
 [Administrator context](management-api.md#administrator-context-under-apiv1),
 [organization and Member operations](management-api.md#organizations-and-members-under-apiv1)
 and [application management](management-api.md#oidc-and-saml-under-apiv1)
-use the live management listener. The transitional routes and existing
-document remain available. The [Admin Portal BFF](portal-bff.md) serves
+use the live management listener. The [Admin Portal BFF](portal-bff.md) serves
 its own browser contract. The issuer serves [SCIM discovery, Users, Groups and EnrolledOrganizations](scim.md).
 The SCIM checks compare the real routes with the contract and exercise the
 generated client over HTTPS with an isolated database.
@@ -21,11 +20,11 @@ Use the [repository toolchain](../CONTRIBUTING.md#setup) from the root of a
 clean checkout. Set `GOWORK=off` when a parent workspace exists.
 
 ```sh
-npm --prefix web ci
+npm --prefix portal ci --ignore-scripts
 npm --prefix contracts ci --ignore-scripts
 npm --prefix contracts run assets
 npm --prefix contracts run generate
-node web/node_modules/typescript/bin/tsc -p contracts
+node portal/node_modules/typescript/bin/tsc -p contracts
 go test -tags contracts -count=1 ./internal/contracts
 ```
 
@@ -57,7 +56,7 @@ management contract. It ships only inside its consumers. The
 Its `request` command uses `Client.Request`, which checks the generated method
 and path patterns before reading JSON and acquiring the bearer. This is a
 workstation facility. Browser operations still need an explicit BFF allowlist.
-The transitional remote commands and console retain their transports.
+The Admin Portal reaches management through its separately registered BFF.
 Run `go generate ./internal/contracts` before Go-only builds and tests. Full generation also
 checks the SDK's imports for unwanted links to the server or database.
 

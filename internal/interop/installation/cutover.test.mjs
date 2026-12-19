@@ -24,6 +24,9 @@ import path from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
+// Historical fixtures only. These require retired commands and routes.
+// See docs/database-upgrades.md for the source and target revisions.
+// Current packages use dev/test_recovery.mjs and the packaged SAML suite.
 const source = process.env.MEMBERID_SCHEMA37_PACKAGE;
 const target = process.env.MEMBERID_UPGRADE_PACKAGE;
 async function origin() {
@@ -399,6 +402,7 @@ test(
   },
 );
 
+// Pre-retirement schema 43 to the UUID-converting schema 52 launcher.
 const previousManagement = process.env.MEMBERID_PRE_CUTOVER_EXECUTABLE;
 const currentManagement = process.env.MEMBERID_CUTOVER_EXECUTABLE;
 

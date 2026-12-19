@@ -60,8 +60,8 @@ A minimal callback page can expose the same destination to a user and to automat
 
 ## Verify the flow in a browser
 
-1. Use a fresh Chromium or Edge profile and a synthetic account. Open the Console and Network panels, preserve the network log, and start a new transaction in the application.
-2. Submit the form once. Include one additional origin after the provider endpoint or registered callback. Check which page the browser displays and whether the Console reports a `form-action` violation. A 302 or 303 in Network establishes only that the server issued a redirect.
+1. Use a fresh Chromium or Edge profile and a synthetic account. Open the Admin Portal and Network panels, preserve the network log, and start a new transaction in the application.
+2. Submit the form once. Include one additional origin after the provider endpoint or registered callback. Check which page the browser displays and whether the Admin Portal reports a `form-action` violation. A 302 or 303 in Network establishes only that the server issued a redirect.
 3. Follow the top-level document requests. Verify that the HTML page loads, the automatic navigation reaches the expected origin, and the registered callback receives the response once. Repeat in a fresh transaction using the visible link with automatic navigation disabled.
 4. Check the issuer’s verification result and acceptance of the consent POST, the client’s receipt of the callback, and access to a protected resource as the expected Member in the final application. For a desktop client, check the application after the loopback listener returns. Record the browser version, origins, paths, status and outcome. Redact callback queries and fragments, cookies, authorization codes, handoff tickets and tokens before sharing traces.
 
