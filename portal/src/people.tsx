@@ -47,7 +47,8 @@ export function message(error?: Problem) {
 export function useRead<T>(
   workspace: Workspace,
   key: string,
-  read: (signal: AbortSignal) => Call<T>
+  read: (signal: AbortSignal) => Call<T>,
+  describe: (error?: Problem) => string = message
 ) {
   const [revision, setRevision] = useState(0)
   const [result, setResult] = useState<{
@@ -64,13 +65,13 @@ export function useRead<T>(
     void query(AbortSignal.any([signal, controller.signal, AbortSignal.timeout(30000)]))
       .then(({ data, error }) => {
         if (current())
-          setResult({ key, revision, data, error: data == null ? message(error) : undefined })
+          setResult({ key, revision, data, error: data == null ? describe(error) : undefined })
       })
       .catch(() => {
         if (current()) setResult({ key, revision, error: message() })
       })
     return () => controller.abort()
-  }, [key, revision, signal])
+  }, [key, revision, signal, describe])
   const ready = result?.key === key && result.revision === revision
   const reload = () => setRevision((r) => r + 1)
   const status = !ready ? (

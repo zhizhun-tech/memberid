@@ -179,6 +179,22 @@ settings. Stored secrets are never returned. Deletion requires the preview's
 On a conflict, discard the preview and read the impact again. The single
 DingTalk credential endpoint retains its own narrower input shape.
 
+The [employee routes](../internal/portalbff/employees.go) expose the
+organization's visible sources together or by platform. Search and
+verification use same-origin POSTs with CSRF protection. The BFF passes
+typed selections, evidence and confirmations through the corresponding
+DingTalk or Feishu SDK method. The management service owns source access,
+employee verification, username decisions and creation. Keep these
+opaque values in memory and exclude them from logs.
+
+The [employee picker](admin-portal.md#employee-import) uses the reviewed
+batch protocol even for one employee. The separate single preview and
+provision routes also map to their management counterparts. Direct
+provisioning checks the current state without binding a prior preview,
+so the picker never falls back to it. A changed review requires a new
+decision. A provider problem can include the operation and opaque request
+reference for support. Raw upstream errors stay out of browser responses.
+
 ## Application operations
 
 The [application screens](admin-portal.md#manage-applications) call the

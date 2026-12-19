@@ -85,6 +85,27 @@ administrator recovery. Deletion clears the saved credential and revokes
 related bindings, sessions and grants. Members managed by the source move
 to blocked local management. A changed impact requires a new preview.
 
+### Employee import
+
+Open **从通讯录添加** from the Member list of an ordinary organization.
+The portal loads the visible connections immediately and selects a sole
+source. Otherwise choose a connection by platform, name and client ID.
+A search-only connection allows inspection without adding employees.
+Select up to 50 distinct employees across searches and pages. Switching
+the connection or organization clears the selection and pending reviews.
+
+Use **预览名单** to review even one employee. Check proposed usernames,
+skips, existing bindings and pending invitation or activation status.
+Removing a row recomputes username conflicts for the remaining selection.
+**确认添加** commits eligible rows individually. A successful row opens
+the resulting Member through **查看成员**. Filter to new Members with
+**仅显示新建成员**. No group or application access is assigned here.
+
+If a response is lost, check the Member list before continuing. A completed
+binding can appear as reuse on a fresh preview. **重新预览** checks only
+unfinished rows and still requires explicit confirmation. For a provider
+failure, give the operator the displayed operation and request reference.
+
 ## Personal identity
 
 On **身份信息**, choose **切换身份** to select a different administrator
