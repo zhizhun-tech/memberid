@@ -2,6 +2,9 @@
 
 Schema 26 is the first supported baseline. Upgrades are explicit operator operations during a maintenance window. Ordinary startup and `database check` never initialize, migrate, reset or downgrade a database.
 
+This guide covers the core database. The [Admin Portal BFF database](portal-storage.md)
+starts at its own schema 1 with independent checksums, backup and recovery.
+
 ## Operator client references
 
 The pending 58 → 59 step adds an empty `operator_client_registrations`

@@ -24,6 +24,7 @@ func TestDumpEnvironmentUsesProtectedFiles(t *testing.T) {
 		RawQuery: "sslrootcert=system&connect_timeout=8&channel_binding=require",
 	}
 	t.Setenv("MEMBERID_DATABASE_URL", connection.String())
+	t.Setenv("MEMBERID_BFF_DATABASE_URL", connection.String())
 	environment, cleanup, err := DumpEnvironment(connection.String())
 	if err != nil {
 		t.Fatal(err)
@@ -34,7 +35,7 @@ func TestDumpEnvironmentUsesProtectedFiles(t *testing.T) {
 		key, value, _ := strings.Cut(pair, "=")
 		variables[key] = value
 	}
-	for _, key := range []string{"MEMBERID_DATABASE_URL", "PGHOST", "PGUSER", "PGPASSWORD", "PGSSLMODE"} {
+	for _, key := range []string{"MEMBERID_DATABASE_URL", "MEMBERID_BFF_DATABASE_URL", "PGHOST", "PGUSER", "PGPASSWORD", "PGSSLMODE"} {
 		if _, present := variables[key]; present {
 			t.Errorf("inherited %s into pg_dump", key)
 		}

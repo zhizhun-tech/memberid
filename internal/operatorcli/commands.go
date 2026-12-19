@@ -25,6 +25,7 @@ func command(version string) *cobra.Command {
 	root.SilenceErrors, root.SilenceUsage = true, true
 	root.CompletionOptions.DisableDefaultCmd = true
 	root.Version = version
+	root.AddCommand(bffCommand(version))
 	root.AddCommand(&cobra.Command{
 		Use: "version", Short: "Print the MemberID version", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {

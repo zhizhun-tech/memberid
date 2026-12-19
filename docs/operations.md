@@ -14,6 +14,10 @@ protected environment. Keep the schema owner separate from [runtime logins](serv
 Never put passwords on a command line or in the repository. No HTTP service,
 OIDC sign-in or portal assets are required for bootstrap or recovery.
 
+Use [`memberid-operator bff`](portal-storage.md) for the optional Admin Portal
+database. These commands use only `MEMBERID_BFF_DATABASE_URL` and the BFF's own
+protected directory. Keep both separate from the core installation.
+
 The [local command inventory](management-operation-map.md#services-and-installation-commands)
 also remains available through the existing `memberid` binary during migration.
 Use the [remote CLI](administration.md#remote-management-cli) for normal
