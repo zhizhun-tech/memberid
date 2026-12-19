@@ -263,7 +263,7 @@ Search matches a literal case-insensitive substring of the display name or Membe
 
 Names may repeat or change. Keep the selected ID and use it for subsequent lookups. Search and lookup include existing Members regardless of eligibility and return only the two fields shown. They require the explicit read grant. Existing administrators retain access to the separate management records and eligibility operation. The read grant alone provides no access to contact data, factors, external identities, management roles, provisioning, or writes.
 
-Recheck 1–100 distinct IDs before assigning a role. HTTP 200 with `{"eligibleMemberIds":[]}` means none qualified. A failed request leaves eligibility unknown. For example, an invalidated token returns 401, a valid token outside its granted organization returns 403 and invalid input returns 400. Do not save an assignment on a failed check. The check does not validate a login session or subscribe the application to future changes. The application controls picker access and its own role assignments.
+Recheck 1–100 distinct IDs before assigning a role. HTTP 200 with `{"eligibleMemberIds":[]}` means none qualified. A failed request leaves eligibility unknown. For example, an invalidated token returns 401, a valid token outside its granted organization returns 403 and invalid input returns 400. Do not save an assignment on a failed check. The check does not validate a login session or subscribe the application to future changes. The application controls picker access and its own role assignments. See [pending assignments](pending-assignments.md) for preparation before first sign-in.
 
 ## Check a Member's sign-in
 
