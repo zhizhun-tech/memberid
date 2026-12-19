@@ -1,6 +1,6 @@
 # Native SAML identity provider
 
-MemberID implements a restricted, SP-initiated SAML 2.0 Web Browser SSO profile in the normal `memberid serve` executable. SAML is disabled by default. It shares the existing phone, password, DingTalk, Feishu, Member selection, consent, and browser session flows with OIDC. It does not create an internal OIDC client or exchange an intermediate login proof.
+MemberID implements a restricted, SP-initiated SAML 2.0 Web Browser SSO profile in the normal `memberid-identity` executable. SAML is disabled by default. It shares the existing phone, password, DingTalk, Feishu, Member selection, consent, and browser session flows with OIDC. It does not create an internal OIDC client or exchange an intermediate login proof.
 
 ## Enable signing and register an SP
 
@@ -41,14 +41,14 @@ Register one organization-scoped SP using a JSON file:
 ```
 
 ```sh
-memberid saml sp apply --directory ./installation --file ./sp.json
-memberid saml sp list --directory ./installation
-memberid saml sp inspect --directory ./installation --id "$SP_ID"
-memberid saml signing inspect --directory ./installation
-memberid saml sp disable --directory ./installation --id "$SP_ID" --revision 1
+memberid-operator saml sp apply --directory ./installation --file ./sp.json
+memberid-operator saml sp list --directory ./installation
+memberid-operator saml sp inspect --directory ./installation --id "$SP_ID"
+memberid-operator saml signing inspect --directory ./installation
+memberid-operator saml sp disable --directory ./installation --id "$SP_ID" --revision 1
 ```
 
-Commands use `MEMBERID_DATABASE_URL` and the local operator authority. Registrations can also be managed through the [administration console](console.md#saml-applications) and [private management API](management-api.md#saml-service-provider-registration). Platform administrators can manage any organization; organization administrators can manage only their own organization's registrations. Ordinary Members and account self-service sessions have no registration authority. The private API checks the acting Member or application identity against the target organization.
+Commands use `MEMBERID_DATABASE_URL` and the local operator authority. Registrations can also be managed through the [Admin Portal](admin-portal.md#manage-applications) and [management API](management-api.md#saml-service-provider-registration). Platform administrators can manage any organization; organization administrators can manage only their own organization's registrations. Ordinary Members and account self-service sessions have no registration authority. The management API checks the acting Member or application identity against the target organization.
 
 Use the returned `id` as `SP_ID` for subsequent commands. All writes are audited and require the inspected current revision; zero creates a registration. Organization, registration ID, and entity ID are immutable. Display names are optional, nonblank text of at most 128 Unicode code points; an omitted name is displayed as the registration ID. `saml sp retire` permanently disables the registration; its entity ID and subject mappings remain reserved and cannot be reassigned. Update the inspected JSON and apply it for other policy changes. Use disable for a reversible interruption. A stale revision or retired registration returns a conflict; reload and inspect before making a new intentional change. After an uncertain response, inspect the current registration rather than automatically retrying a write.
 
@@ -58,7 +58,7 @@ An enabled SAML installation can start without OIDC clients if it has at least o
 
 ## Sharing a registration
 
-One registration can serve multiple organizations with the same entity ID, exact ACS and signing trust. Set `enrollmentMode` in the console, the [management API](management-api.md#saml-service-provider-registration) or the registration file for `memberid saml sp apply`. The owner is always included while the application is enabled.
+One registration can serve multiple organizations with the same entity ID, exact ACS and signing trust. Set `enrollmentMode` in the Admin Portal, the [management API](management-api.md#saml-service-provider-registration) or the registration file for `memberid-operator saml sp apply`. The owner is always included while the application is enabled.
 
 | Mode | Who can enroll | Effect on existing external enrollments |
 | --- | --- | --- |
@@ -66,9 +66,9 @@ One registration can serve multiple organizations with the same entity ID, exact
 | `selected` | Organizations in `approvedOrganizationIds` | Retain only listed enrollments. An empty list admits no external organization. |
 | `open` | Any organization | Retain current enrollments and clear approvals. |
 
-Use permanent organization IDs. Inspect the current revision with `memberid saml sp inspect`. To restrict sharing, set `"enrollmentMode": "selected"` and supply the complete list, for example `"approvedOrganizationIds": ["<permanent organization ID>"]`. To leave selected mode, omit the list or send an empty array. Review the list before saving. Operation history records the actor and the previous and new policy.
+Use permanent organization IDs. Inspect the current revision with `memberid-operator saml sp inspect`. To restrict sharing, set `"enrollmentMode": "selected"` and supply the complete list, for example `"approvedOrganizationIds": ["<permanent organization ID>"]`. To leave selected mode, omit the list or send an empty array. Review the list before saving. Operation history records the actor and the previous and new policy.
 
-The share link identifies the application. Only an eligible consumer administrator can preview and enable it for their organization. Owner approval alone never enrolls anyone. Operators use `memberid saml sp enable-use` or `withdraw-use` with `--directory`, `--id` and `--organization`. Withdrawal retains approval. Losing eligibility removes enrollment. Reapproval or reopening always requires a fresh enrollment for a removed organization.
+The share link identifies the application. Only an eligible consumer administrator can preview and enable it for their organization. Owner approval alone never enrolls anyone. Operators use `memberid-operator saml sp enable-use` or `withdraw-use` with `--directory`, `--id` and `--organization`. Withdrawal retains approval. Losing eligibility removes enrollment. Reapproval or reopening always requires a fresh enrollment for a removed organization.
 
 At the common SSO endpoint a shared SP asks for the login organization before interactive authentication. Passive authentication requires a sole eligible Member from a preauthorized session. The signed `OrganizationID` attribute, when enabled, identifies the authenticated Member's organization. Withdrawal or revocation blocks new assertions, including pending and passive attempts. Re-enrollment cannot resume a revoked attempt. Other eligible organizations keep their pending sign-ins. Pairwise NameIDs remain reserved. See [NameID preallocation and inspection](saml-nameid.md#reserve-a-generated-nameid-before-first-sign-in) for applications that require a mapping before first login. Global disable suspends all sign-ins. The SP controls its existing sessions and application permissions.
 
@@ -172,7 +172,7 @@ The initial profile in [issue #99](https://github.com/zhizhun-tech/memberid/issu
 | Configuration, bindings, sessions, and limitations documented | This guide defines the protocol contract; [registration management](management-api.md#saml-service-provider-registration) and [signing operations](saml-signing.md) document administrative authority and lifecycle procedures. |
 | Focused success/error tests with explicit validation limits | Protocol/configuration tests, disposable PostgreSQL integration tests with the race detector, and independent packaged consumer acceptance cover the initial profile. The consumer guide distinguishes automated HTTP acceptance from browser inspection, real-provider validation, GitLab SAML compatibility, and certification. |
 
-The [dependency inventory](third-party-components.md#saml-idp-and-xml-signatures) records the pinned upstream SAML implementation, XML dependencies, reviewed licenses, retained notices, and advisory reachability limits. [Startup tests](../cmd/memberid/saml_integration_test.go) and HTTP admission tests cover configuration gating. Shared SAML/OIDC tests retain separate protocol transactions and the existing OIDC identity/session contract.
+The [dependency inventory](third-party-components.md#saml-idp-and-xml-signatures) records the pinned upstream SAML implementation, XML dependencies, reviewed licenses, retained notices, and advisory reachability limits. [Startup tests](../internal/identityserver/saml_integration_test.go) and HTTP admission tests cover configuration gating. Shared SAML/OIDC tests retain separate protocol transactions and the existing OIDC identity/session contract.
 
 [NameID mappings](saml-nameid.md) extend the initial persistent allocation with an explicit unspecified format and operator-provisioned legacy values. [Explicit forward upgrades and recovery](database-upgrades.md) start at schema 26. [Administrator-managed email](member-email.md) is an optional extension with its own authority and release rules.
 

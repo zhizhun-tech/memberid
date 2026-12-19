@@ -2,9 +2,8 @@
 
 The optional `memberid-admin-portal-bff` executable provides sign-in, session
 checks, foreground renewal and local logout. Serve the [static Admin Portal](admin-portal.md)
-at the same HTTPS origin. The existing
-[console](console.md) remains available during the transition. Do not mount
-its handlers or reuse its cookie or profile-only grant in the BFF.
+at the same HTTPS origin. Obtain fresh authorization. Never reuse
+a retired console cookie or profile-only grant in the BFF.
 
 ## Installation
 

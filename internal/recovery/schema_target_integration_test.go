@@ -31,7 +31,7 @@ func TestBackupCheckIndependentOfMigrationTarget(t *testing.T) {
 	// Compile the same operator command with just the migration target lowered
 	// below the backup's version. The checkout and the recovery set stay intact.
 	overlay := testbuild.MigrationTargetOverlay(t, 41)
-	command := exec.CommandContext(t.Context(), "go", "run", "-overlay", overlay, "../../cmd/memberid", "database", "backup-check", "--backup-directory", dir)
+	command := exec.CommandContext(t.Context(), "go", "run", "-overlay", overlay, "../../cmd/memberid-operator", "database", "backup-check", "--backup-directory", dir)
 	command.Stderr = os.Stderr
 	output, err := command.Output()
 	if err != nil {

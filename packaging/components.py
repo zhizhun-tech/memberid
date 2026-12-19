@@ -31,7 +31,7 @@ def files(directory):
     return result
 
 
-def build(root, version, target, names, complete):
+def build(root, version, target, names):
     # Generators execute on the host even when building for another OS.
     host = {k: v for k, v in os.environ.items() if k not in ("GOOS", "GOARCH")}
     npm = "npm.cmd" if os.name == "nt" else "npm"
@@ -39,9 +39,6 @@ def build(root, version, target, names, complete):
     def run(*args, env=host):
         subprocess.run(args, check=True, env=env)
 
-    if complete:
-        run(npm, "--prefix", "web", "ci")
-        run(npm, "--prefix", "web", "run", "build")
     with_docs = any("api" in COMPONENTS[name] for name in names)
     if with_docs or PORTAL in names:
         run(npm, "--prefix", "contracts", "ci", "--ignore-scripts")
@@ -59,8 +56,6 @@ def build(root, version, target, names, complete):
             "-X main.version=" + version, "-o", str(output), source, env=os.environ)
 
     extension = ".exe" if target == "windows" else ""
-    if complete:
-        compile_go(root / ("memberid" + extension), "./cmd/memberid")
     manifest = dict(SPEC, version=version, target=target + "/amd64", components={})
     for name in names:
         spec = COMPONENTS[name]
@@ -133,7 +128,7 @@ if __name__ == "__main__":
         if args.action == "build":
             if not args.target or not re.fullmatch(r"[a-zA-Z0-9._+-]+", args.version):
                 parser.error("Provide a target and a valid build version")
-            build(args.directory.resolve(), args.version, args.target, selected, not args.component)
+            build(args.directory.resolve(), args.version, args.target, selected)
         else:
             verify(args.directory.resolve(), args.manifest or args.directory / "release.json", args.version, selected)
     except (OSError, KeyError, ValueError, subprocess.CalledProcessError) as error:

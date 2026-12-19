@@ -12,13 +12,13 @@ import (
 var (
 	ErrForbidden                         = errors.New("management access denied")
 	ErrManagementVerificationUnavailable = errors.New("management token verification unavailable")
-	// ErrManagementSession distinguishes a lost console identity from a valid
+	// ErrManagementSession distinguishes a lost management grant from a valid
 	// administrator lacking permission. It remains an ErrForbidden for callers
 	// that only need to know whether management access was denied.
 	ErrManagementSession = fmt.Errorf("%w: administrator session is no longer eligible", ErrForbidden)
 )
 
-// ManagementActor is the console presentation of a currently eligible administrator.
+// ManagementActor is the API representation of a currently eligible administrator.
 // Its display and role fields are not authority; mutations accept Principal instead.
 type ManagementActor struct {
 	MemberID       string `json:"memberId"`
@@ -51,27 +51,15 @@ func readMemberAuthority(ctx context.Context, db queryer, p Principal, sensitive
 	var deadlines []time.Time
 	freshness := "true"
 	args := []any{p.memberID, ParseRuntimeUUID(p.grantID)}
-	// A bearer operation must work without privileges on browser session tables.
-	sessionCheck := ""
-	if p.consoleSessionHash != "" {
-		sessionCheck = ` AND EXISTS(SELECT 1 FROM console_sessions c
- WHERE c.secret_hash=$3 AND c.member_id=m.id AND c.grant_id=$2
- AND c.expires_at>clock_timestamp() AND c.absolute_expires_at>clock_timestamp())`
-		args = append(args, p.consoleSessionHash)
-	}
 	if sensitive {
 		freshness = recentBearerAuthentication
-		if p.consoleSessionHash != "" {
-			freshness = recentConsoleAuthentication
-			args = append(args, p.confirmationHash)
-		}
 		args = append(args, ManagementFreshness)
 	}
 	err := db.QueryRow(ctx, `SELECT m.id,m.organization_id,m.display_name,m.organization_id=system_organization_id(),`+freshness+`,
  (SELECT ARRAY[least(g.expires_at,s.expires_at),least(g.absolute_expires_at,s.absolute_expires_at)]`+activeMemberGrant+` AND g.id=$2)
  `+currentFormat.eligibleBindings()+`
  AND m.id=$1 AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)
- AND b.id=(SELECT binding_id FROM oidc_grants WHERE id=$2)`+sessionCheck, args...).
+ AND b.id=(SELECT binding_id FROM oidc_grants WHERE id=$2)`, args...).
 		Scan(ScanKey[Member](&actor.MemberID), ScanKey[Organization](&actor.OrganizationID), &actor.DisplayName, &actor.Platform, &actor.RecentlyAuthenticated, &deadlines)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && len(deadlines) != 2 {
 		return AdministratorContext{}, ErrManagementSession
@@ -174,7 +162,7 @@ func (store *Store) AdministratorIDs(ctx context.Context, organizationID string)
 	return ids, rows.Err()
 }
 
-// Manage performs a bounded console mutation with authorization and audit in
+// Manage performs a bounded management mutation with authorization and audit in
 // the same transaction. Only this fixed action set is available to browsers.
 func (service *ManagementService) Manage(ctx context.Context, principal Principal, action, organizationID, memberID string, change ManagementChange) (any, error) {
 	store := service.store

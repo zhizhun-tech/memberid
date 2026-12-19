@@ -60,16 +60,19 @@ func runGitLab(t *testing.T, cutover bool) {
 	if err != nil || !strings.Contains(string(build), "goos=linux\n") || !strings.Contains(string(build), "goarch=amd64\n") || !strings.Contains(string(build), "cgo=0\n") {
 		t.Fatal("a complete Linux amd64 distribution is required")
 	}
-	binary, err := os.ReadFile(filepath.Join(packageDirectory, "memberid"))
-	if err != nil {
-		t.Fatal("packaged executable unavailable")
-	}
-	digest := sha256.Sum256(binary)
-	checksums, err := os.ReadFile(filepath.Join(packageDirectory, "SHA256SUMS"))
-	lines := strings.Split(strings.ReplaceAll(string(checksums), "\r\n", "\n"), "\n")
-	hash := hex.EncodeToString(digest[:])
-	if err != nil || !(slices.Contains(lines, hash+"  ./memberid") || slices.Contains(lines, hash+" *./memberid")) {
-		t.Fatal("packaged executable checksum mismatch")
+	for _, name := range []string{"memberid-identity", "memberid-operator"} {
+		relative := "components/" + name + "/" + name
+		binary, err := os.ReadFile(filepath.Join(packageDirectory, relative))
+		if err != nil {
+			t.Fatal("packaged executable unavailable")
+		}
+		digest := sha256.Sum256(binary)
+		checksums, err := os.ReadFile(filepath.Join(packageDirectory, "SHA256SUMS"))
+		lines := strings.Split(strings.ReplaceAll(string(checksums), "\r\n", "\n"), "\n")
+		hash := hex.EncodeToString(digest[:])
+		if err != nil || !(slices.Contains(lines, hash+"  ./"+relative) || slices.Contains(lines, hash+" *./"+relative)) {
+			t.Fatal("packaged executable checksum mismatch")
+		}
 	}
 	owner := randomHex()
 	local := filepath.Join(root, ".local")
@@ -147,7 +150,7 @@ func runGitLab(t *testing.T, cutover bool) {
 	if !cutover {
 		f.start("memberid-interop-sms-"+owner, "--network", "container:"+f.database, "--read-only", "--cap-drop", "ALL", "--user", fixtureUser, "--entrypoint", "/fixture", "--mount", fixtureMount, "--mount", "type=bind,source="+directory+",target=/fixture-data", "--env", "MEMBERID_INTEROP_HELPER=sms", f.image, "-test.run=^TestFixture$", "-test.timeout=45m")
 		f.wait("SMS fixture", time.Minute, func() bool { _, err := os.Stat(filepath.Join(directory, "sms-ready")); return err == nil })
-		f.start("memberid-interop-login-"+owner, "--network", "container:"+f.database, "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--mount", configurationMount+",readonly", "--mount", "type=bind,source="+filepath.Join(directory, "sms.pem")+",target=/etc/memberid-ca.pem,readonly", "--env", "MEMBERID_DATABASE_URL="+f.databaseURL(), "--env", "MEMBERID_PHONE_ENABLED=true", "--env", "MEMBERID_SMS_ACCESS_KEY_ID=synthetic-access", "--env", "MEMBERID_SMS_ACCESS_KEY_SECRET="+randomHex(), "--env", "MEMBERID_SMS_SIGN_NAME=synthetic-sign", "--env", "MEMBERID_SMS_TEMPLATE_CODE=synthetic-template", "--env", "HTTPS_PROXY=http://127.0.0.1:18081", "--env", "SSL_CERT_FILE=/etc/memberid-ca.pem", f.image, "serve", "--directory", "/configuration/installation", "--listen", "0.0.0.0:18082")
+		f.start("memberid-interop-login-"+owner, "--network", "container:"+f.database, "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--mount", configurationMount+",readonly", "--mount", "type=bind,source="+filepath.Join(directory, "sms.pem")+",target=/etc/memberid-ca.pem,readonly", "--env", "MEMBERID_DATABASE_URL="+f.issuerDatabase(packageDirectory), "--env", "MEMBERID_PHONE_ENABLED=true", "--env", "MEMBERID_SMS_ACCESS_KEY_ID=synthetic-access", "--env", "MEMBERID_SMS_ACCESS_KEY_SECRET="+randomHex(), "--env", "MEMBERID_SMS_SIGN_NAME=synthetic-sign", "--env", "MEMBERID_SMS_TEMPLATE_CODE=synthetic-template", "--env", "HTTPS_PROXY=http://127.0.0.1:18081", "--env", "SSL_CERT_FILE=/etc/memberid-ca.pem", f.image, "--directory", "/configuration/installation", "--listen", "0.0.0.0:18082", "--allow-private-listen")
 	} else {
 		f.startProvider("source", configurationMount, "/configuration/installation", f.databaseURL())
 	}
@@ -241,6 +244,20 @@ func (f *gitlabFixture) label() string { return "memberid.interop=" + f.owner }
 func (f *gitlabFixture) databaseURL() string {
 	return "postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable"
 }
+
+// The disposable cluster has trust authentication within its network namespace.
+// Apply the packaged roles only after initializing or upgrading the target.
+func (f *gitlabFixture) issuerDatabase(dist string) string {
+	f.t.Helper()
+	script := filepath.Join(dist, "components", "memberid-operator", "runtime-grants.sql")
+	f.docker("cp", script, f.database+":/tmp/runtime-grants.sql")
+	f.docker("exec", f.database, "psql", "-X", "-U", "postgres", "-v", "ON_ERROR_STOP=1",
+		"-v", "identity_role=identity_runtime", "-v", "management_role=management_runtime",
+		"-c", "CREATE ROLE identity_runtime LOGIN; CREATE ROLE management_runtime LOGIN",
+		"-f", "/tmp/runtime-grants.sql")
+	return strings.Replace(f.databaseURL(), "postgres@", "identity_runtime@", 1)
+}
+
 func (f *gitlabFixture) tryDocker(args ...string) (string, error) {
 	command := exec.CommandContext(f.t.Context(), "docker", args...)
 	output, err := command.CombinedOutput()
@@ -267,6 +284,9 @@ func (f *gitlabFixture) operator(options []string, args ...string) string {
 	f.t.Helper()
 	command := []string{"run", "--rm", "--label", f.label(), "--network", "container:" + f.database, "--env", "MEMBERID_DATABASE_URL=" + f.databaseURL()}
 	command = append(command, options...)
+	if f.image != sourceRelease {
+		command = append(command, "--entrypoint", "/opt/memberid/memberid-operator/memberid-operator")
+	}
 	command = append(command, f.image)
 	return f.docker(append(command, args...)...)
 }

@@ -6,8 +6,8 @@ and the [catalog of existing operations](management-operation-catalog.md).
 The scope/action parser and evaluator implement these rules. Core management
 reads, organization/Member/provider writes, administrator assignments and account
 self-service use the shared check; the [catalog rollout status](management-operation-catalog.md#current-enforcement)
-identifies the enforced operations and separate installation/workflow contracts. The [console access
-matrix](console.md#first-version-access-model) and [private management API](management-api.md)
+identifies the enforced operations and separate installation/workflow contracts. The [Admin Portal access
+matrix](admin-portal.md) and [management API](management-api.md)
 continue to describe the available interfaces and their current access contracts.
 
 MemberID authorizes management of its own identities and configuration. Consuming
@@ -297,7 +297,7 @@ foreign Member. Wildcards do not bypass these restrictions or the existing
 
 The [operation catalog](management-operation-catalog.md) supplies mappings for
 existing functionality and identifies operator-only contracts. A permission match
-does not bypass interface admission or workflow verification: console services
+does not bypass interface admission or workflow verification: Admin Portal services
 require a management Member context, account services require the authenticated
 SSO context of the selected Member, and installation-only services require their
 explicit trusted principal. Account authority permits only the fixed self view

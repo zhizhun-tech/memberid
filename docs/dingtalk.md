@@ -1,6 +1,6 @@
 # DingTalk authentication
 
-An enabled MemberID organization may configure multiple DingTalk applications without SMS, Members, or OIDC clients. Use the [organization identity provider directory](console.md#organization-identity-providers) to add another application or edit an existing one. Interactive DingTalk login and verified Member admission are implemented. Explicit application-authorization synchronization, current employee-directory checks at token issuance, and periodic directory reconciliation are available. Outbound provider streams now persist membership event receipts and apply confirmed departures before acknowledging delivery.
+An enabled MemberID organization may configure multiple DingTalk applications without SMS, Members, or OIDC clients. Use the [organization identity provider directory](admin-portal.md#identity-providers) to add another application or edit an existing one. Interactive DingTalk login and verified Member admission are implemented. Explicit application-authorization synchronization, current employee-directory checks at token issuance, and periodic directory reconciliation are available. Outbound provider streams now persist membership event receipts and apply confirmed departures before acknowledging delivery.
 
 ## Configure and inspect
 
@@ -9,11 +9,11 @@ Create an organization using the [operator commands](operations.md). Obtain a Di
 Place the client secret in a protected local file outside version control. One final LF or CRLF is accepted; other leading/trailing whitespace and control characters are rejected. Do not put the secret on the command line, in query strings, or in retained logs.
 
 ```sh
-memberid dingtalk configure --directory .local/memberid \
+memberid-operator dingtalk configure --directory .local/memberid \
   --organization '<organization-id>' --corp '<dingtalk-corp-id>' \
   --client '<dingtalk-client-id>' --secret-file '<protected-secret-file>' \
   --expected-revision 0
-memberid dingtalk inspect --directory .local/memberid \
+memberid-operator dingtalk inspect --directory .local/memberid \
   --organization '<organization-id>'
 ```
 
@@ -21,16 +21,16 @@ Use `--provider <provider-id>` with `inspect`, `configure`, `sync`, or `reconcil
 
 The management operations are:
 
-- `GET /v1/organizations/{organizationId}/dingtalk-application`: inspect existing metadata, or 404 if unconfigured.
-- `PUT /v1/organizations/{organizationId}/dingtalk-application`: submit `corpId`, `clientId`, `clientSecret`, and `expectedRevision` in a JSON body. Successful creation, rotation, and unchanged-secret updates return 200 with metadata.
+- `GET /api/v1/organizations/{organizationId}/dingtalk-application`: inspect existing metadata, or 404 if unconfigured.
+- `PUT /api/v1/organizations/{organizationId}/dingtalk-application`: submit `corpId`, `clientId`, `clientSecret`, and `expectedRevision` in a JSON body. Successful creation, rotation, and unchanged-secret updates return 200 with metadata.
 
-These organization-only operations return 409 when multiple DingTalk applications are configured. Both require a named management token authorized for the target organization on the private listener. They are absent from the public OIDC listener. See the [management boundary](management-api.md) and [OpenAPI contract](management.openapi.json).
+These organization-only operations return 409 when multiple DingTalk applications are configured. Both require a named management token authorized for the target organization on the management listener. They are absent from the public OIDC listener. See the [management boundary](management-api.md) and [OpenAPI contract](../internal/contracts/management.json).
 
 ## Stable binding and rotation
 
 Initial configuration requires `expectedRevision: 0`; its accepted revision is 1. MemberID generates and retains an independent provider ID for each application. A DingTalk application client ID can be registered once per installation. Different application registrations can refer to the same corporation while retaining separate MemberID identities and provider IDs.
 
-The corporation and client identifiers cannot be replaced in place. Changing either returns 409 and does not reassign existing identity evidence. Applications can be disabled in the console while retaining their configuration and existing bindings.
+The corporation and client identifiers cannot be replaced in place. Changing either returns 409 and does not reassign existing identity evidence. Applications can be disabled in the Admin Portal while retaining their configuration and existing bindings.
 
 To rotate a secret, inspect the current revision, submit the same corporation and client IDs with the new secret, and set `expectedRevision` to that revision. A successful secret change advances the configuration revision. Authorization observations use a separate `authorizationRevision`. An unchanged secret is verified again. If authorization is already active, metadata remains unchanged; if it was revoked, a successful check restores authorization and advances only the authorization revision and its timestamps. Old revisions return 409. After an uncertain response, inspect current metadata before retrying; do not blindly overwrite a newer revision. Pending login attempts bind to configuration, authorization-observation, and organization-lifecycle revisions. Disabling and re-enabling an organization cannot restore a pending attempt from its earlier lifecycle. Rotating the secret invalidates those attempts; it does not change Member identifiers or reset existing grant authentication times.
 
@@ -70,7 +70,7 @@ For self-service linking, also register `<issuer>/account/dingtalk/callback` as 
 
 Open the ordinary organization's Member directory and choose **从钉钉通讯录添加**. The dialog loads the available DingTalk sources immediately. A single source is selected automatically. If several are available, select one before searching for the employee. Compare the returned name, job number, title and employee identifier before confirming. The source must have permission to [search user IDs](https://open.dingtalk.com/document/development/address-book-search-user-id), read employee details in the intended directory range and verify internal membership. Confirm those capabilities with the actual organization's application before deployment. Search returns at most ten candidates per page. A consumer backend can use the [directory provisioning contract](management-api.md#provision-a-member-from-the-dingtalk-directory) without receiving any DingTalk credential.
 
-If DingTalk denies the employee search permission, match the selected source's **Client ID** to the application in the [DingTalk developer console](https://open-dev.dingtalk.com/). Open **权限管理**, search for **企业通讯录搜索权限** (permission code `qyapi_addresslist_search`), and enable it. Publish the application version if DingTalk requires publication for the change to take effect. Return to the Member directory and choose **重新查询**. It repeats the search with the same source and employee name. Provisioning requires selecting an employee and confirming separately.
+If DingTalk denies the employee search permission, match the selected source's **Client ID** to the application in the [DingTalk developer Admin Portal](https://open-dev.dingtalk.com/). Open **权限管理**, search for **企业通讯录搜索权限** (permission code `qyapi_addresslist_search`), and enable it. Publish the application version if DingTalk requires publication for the change to take effect. Return to the Member directory and choose **重新查询**. It repeats the search with the same source and employee name. Provisioning requires selecting an employee and confirming separately.
 
 Searching and selecting an employee are read-only. Review the selected employee and choose **确认添加** to create a Member or reuse the verified binding. The dialog reports which occurred, offers the Member ID for copying and links to the Member. Concurrent confirmations resolve to the same Member. A conflicting identity requires a new lookup and verification.
 
@@ -92,7 +92,7 @@ Only recognized error codes and validated provider request IDs are included. Use
 
 A successful code exchange must report the configured corporation. MemberID resolves the verified `unionId`, obtains a fresh application token for that corporation, requires an internal employee (`contact_type=0`), and verifies consistent `userid` and `unionid` in the employee detail response. Missing visibility, unknown contact types, provider errors, and conflicting identifiers fail closed; they do not prove departure. See the provider's [subject mapping](https://developer.alibaba.com/docs/api.htm?apiId=52234) and [employee detail](https://jaq-doc.alibaba.com/docs/api.htm?apiId=52243) contracts.
 
-An unbound employee can sign in and create a new ordinary Member only when the selected source allows [automatic creation](console.md#automatic-member-creation). Otherwise contact an administrator for directory provisioning or link the identity from an existing account. Already bound employees can continue to sign in. Matching contacts, names, or identities in another organization never link Members. Repeated verification preserves the Member identifier. A verified change to an employee ID can retain the same `unionId` identity, but collisions with another identity are rejected. Provider profile updates do not overwrite an existing locally managed display name.
+An unbound employee can sign in and create a new ordinary Member only when the selected source allows [automatic creation](admin-portal.md). Otherwise contact an administrator for directory provisioning or link the identity from an existing account. Already bound employees can continue to sign in. Matching contacts, names, or identities in another organization never link Members. Repeated verification preserves the Member identifier. A verified change to an employee ID can retain the same `unionId` identity, but collisions with another identity are rejected. Provider profile updates do not overwrite an existing locally managed display name.
 
 Fresh verified employment can lift this connection's departure restriction under the [return policy](member-lifecycle.md#departure-and-return). It cannot clear a manual block or revoked binding. Member admission, local SSO session creation, and the OIDC login-request update commit in one transaction. An invalidated request leaves none of those partial results. Optional department evidence is retained in MemberID, with unavailable data distinguished from a verified empty list; it is not added to authentication tokens or converted into business permissions. Upstream contact fields are not treated as verified phone or email factors.
 
@@ -105,7 +105,7 @@ Current eligibility checks use stored organization, Member, factor, binding, pro
 Run an explicit fresh check against the stored application credentials:
 
 ```sh
-memberid dingtalk sync --directory .local/memberid --organization "$ORGANIZATION_ID"
+memberid-operator dingtalk sync --directory .local/memberid --organization "$ORGANIZATION_ID"
 ```
 
 The command returns metadata with `authorizationStatus` (`active` or `revoked`), `authorizationRevision`, and `authorizationVerifiedAt`. A confirmed revoked result is a successful synchronization operation with `authorizationStatus: revoked`; scripts must inspect that field. `inspect` and the management GET endpoint return the same metadata without contacting DingTalk. The synchronization command requires operator access to the protected installation and database. There is no public or browser-triggered synchronization endpoint.
@@ -146,7 +146,7 @@ Automated tests cover phone fallback, definitive denial, directory-only transpor
 
 ## Periodic reconciliation
 
-The configured authentication process (`serve --directory`) starts a reconciliation worker. The elected worker checks enabled DingTalk applications in enabled organizations on startup, then waits 15 minutes after each completed pass. Applications configured during a pass are picked up by that or a subsequent pass. It checks stored application credentials first, including recovery of previously revoked authorization. For an active application, it visits admitted external identities that retain an active DingTalk binding, in bounded pages. It does not enumerate arbitrary provider users, provision new Members, restore revoked bindings, or create login sessions and grants.
+The configured authentication process (`memberid-identity --directory`) starts a reconciliation worker. The elected worker checks enabled DingTalk applications in enabled organizations on startup, then waits 15 minutes after each completed pass. Applications configured during a pass are picked up by that or a subsequent pass. It checks stored application credentials first, including recovery of previously revoked authorization. For an active application, it visits admitted external identities that retain an active DingTalk binding, in bounded pages. It does not enumerate arbitrary provider users, provision new Members, restore revoked bindings, or create login sessions and grants.
 
 A matching internal employee refreshes optional department evidence and the directory verification timestamp. Automatic reactivation of an authoritative departure is opt-in. A manual block and locally managed display name remain unchanged. A definitive external-contact result establishes nonmembership. Only an authoritative connection blocks the entire Member. Unknown provider errors, missing visibility, and conflicting or changed identifiers leave the existing Member evidence unchanged; changed employee identifiers still require fresh login. In particular, a failed lookup is not proof of departure. Leave events can establish departure independently through the stream described below.
 
@@ -159,7 +159,7 @@ The worker logs a generic warning on incomplete work without recording credentia
 For an immediate one-organization pass, without starting OIDC:
 
 ```sh
-memberid dingtalk reconcile --directory .local/memberid --organization "$ORGANIZATION_ID"
+memberid-operator dingtalk reconcile --directory .local/memberid --organization "$ORGANIZATION_ID"
 ```
 
 The command requires the protected installation and operator database access. It returns current `application` metadata and `checked`, `present`, `departed`, `unavailable`, and `conflicts` counts. It emits available summary JSON even when some work failed, then exits unsuccessfully; inspect both the exit status and summary. A confirmed application revocation stops directory work for that source and is a successful observation with `application.authorizationStatus: revoked`. It is not a claim that every Member was checked. Counts describe the current pass, not a durable audit history. No credential, token, contact value, or individual Member identifier is returned.

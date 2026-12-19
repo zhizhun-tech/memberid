@@ -61,8 +61,7 @@ func (h *Handler) samlRoutes(prefix string) {
 	})
 }
 
-// DecodeSAMLRegistration shares the exact request shape between the private
-// integration API and console. Callers provide their own authenticated principal.
+// DecodeSAMLRegistration checks creation and update request invariants.
 func DecodeSAMLRegistration(w http.ResponseWriter, r *http.Request) (identity.SAMLServiceProviderInput, bool) {
 	var input identity.SAMLServiceProviderInput
 	if !decode(w, r, &input) {
@@ -75,8 +74,7 @@ func DecodeSAMLRegistration(w http.ResponseWriter, r *http.Request) (identity.SA
 	return input, true
 }
 
-// DecodePageRequest provides the same bounded, duplicate-free cursor contract
-// to console directories that share a private management collection.
+// DecodePageRequest validates the bounded, duplicate-free cursor parameters.
 func DecodePageRequest(w http.ResponseWriter, r *http.Request) (string, int, bool) {
 	return pageRequest(w, r)
 }

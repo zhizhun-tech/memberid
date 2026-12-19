@@ -39,7 +39,7 @@ Use the [native test prerequisites](../CONTRIBUTING.md) and leave `MEMBERID_TEST
 
 ```sh
 MEMBERID_TEST_SELECTION='{"internal/identity":["TestDatabaseUpgradeAtomicFailureAndRetry","TestFrozenIDCutover","TestDatabaseUpgradeRecovery"]}' sh scripts/test-integration.sh
-MEMBERID_TEST_SELECTION='{"cmd/memberid":["TestDatabaseIDHandoff"],"internal/identity":["TestBoundMemberCutover","TestIDExportDelegation","TestIDAuthenticationRetirement","TestResourceIDUpgrade"],"internal/oidcprovider":["TestConsoleLoginReturnsToRequestedPage","TestConsoleOIDCOrganizationScopeAndRevocation","TestRefreshSurvivesBrowserExpiryAndPreservesDeadline","TestEligibilityRevocationAndLogout"]}' sh scripts/test-integration.sh
+MEMBERID_TEST_SELECTION='{"internal/operatorcli":["TestDatabaseIDHandoff"],"internal/identity":["TestBoundMemberCutover","TestIDExportDelegation","TestIDAuthenticationRetirement","TestResourceIDUpgrade"],"internal/oidcprovider":["TestPortalBFF","TestManagementClientParity","TestRefreshSurvivesBrowserExpiryAndPreservesDeadline","TestEligibilityRevocationAndLogout"]}' sh scripts/test-integration.sh
 ```
 
 Also run the [packaged Node-SAML rehearsal](saml-interop.md#run) with both package variables set. Use the pinned schema 26 source `a7c3ebed19d4cfb7196108f80c6360fc9449f882` and confirm the upgrade and recovery subtest ran.

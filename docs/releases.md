@@ -14,7 +14,7 @@ Write PR titles as `type(scope)!: description` in English. The scope and breakin
 
 | Example title | Effect |
 | --- | --- |
-| `fix(console): preserve the login return path` | Patch. Performance improvements and behavior reverts also default to patch. |
+| `fix(portal): preserve the login return path` | Patch. Performance improvements and behavior reverts also default to patch. |
 | `feat(oidc): add an optional claim` | Minor. |
 | `fix(api)!: remove the obsolete binding field` | Major after 1.0, minor during 0.x. A breaking marker applies to every type. |
 | `docs: clarify the upgrade procedure` | Maintenance. Types `docs`, `ci`, `test`, `build`, `chore`, `style`, and `refactor` alone do not advance a stable version. Classify user-visible fixes by their effect. |
@@ -35,8 +35,8 @@ Every version tag requires a passing staging result for the **exact commit and i
 
 Apply the [schema version policy](database-upgrades.md#schema-version-policy) to each selected build. Keep the target schema and SHA-256 checksums of the fresh-install definition and each migration's executed SQL with the build evidence. Identify each accepted build by commit and digest. Revising a pending migration after a development snapshot or Alpha requires a new build and fresh acceptance.
 
-1. Have an authorized operator deploy the selected image by digest to staging using the installation's own tooling. Verify the running auth and console images and the database schema. For a schema change, follow the [upgrade and recovery procedure](database-upgrades.md).
-2. Check HTTPS discovery against the expected issuer and complete a fresh console sign-in. Verify the authenticated session and exercise the flows affected by the changes, including relevant external integrations.
+1. Have an authorized operator deploy the selected image by digest to staging using the installation's own tooling. Verify the Identity and management programs and core schema. For the Admin Portal, verify the static files, BFF program and separate BFF schema. For a schema change, follow the [upgrade and recovery procedure](database-upgrades.md).
+2. Check HTTPS discovery against the expected issuer and complete a fresh Admin Portal sign-in. Verify the authenticated session and exercise the flows affected by the changes, including relevant external integrations.
 3. Keep a dated operator record of the full commit, running digest, source and applied schemas, definition checksums, database outcome, service checks and results, unresolved issues and release decision. For an upgrade, verify the rehearsed starting state still matches the installation before deployment. Keep installation details, credentials and personal data out of this repository and workflow inputs.
 4. Stop at preview if the record is missing, any required check failed or was blocked, or the build differs. Resolve the problem and repeat the affected checks. A changed commit or digest requires fresh acceptance, including after a rebuild. A promotion may reuse a passing RC record when the commit, digest and tested conditions still match.
 

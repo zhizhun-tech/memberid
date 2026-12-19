@@ -1,6 +1,6 @@
 # Web session contract
 
-Use the [administration console](console.md#sessions-requests-and-audit) as a
+Use the [Admin Portal](admin-portal.md#session-behavior) as a
 reference for a confidential web relying party (RP). Serve the UI and its
 backend at one HTTPS origin. The issuer and resource APIs can have different
 origins. The application can host the callback and session store itself
@@ -13,8 +13,8 @@ installation to exercise these rules with a registered API and two tabs.
 
 | State | Owner and purpose | Current MemberID limits |
 | --- | --- | --- |
-| Browser SSO | The issuer recognizes a browser sign-in and checks whether it can authenticate a Member for this client. | Seven-day browser lifetime. The console requests `max_age=14400`, so reuse at sign-in requires an eligible authentication at most four hours old. |
-| Local session | The RP maps an opaque cookie to the signed-in Member and the RP's own session state. | The console allows four hours idle, capped at 24 hours from the original authentication. Only explicit foreground activity renews the idle time. |
+| Browser SSO | The issuer recognizes a browser sign-in and checks whether it can authenticate a Member for this client. | Seven-day browser lifetime. The Admin Portal requests `max_age=14400`, so reuse at sign-in requires an eligible authentication at most four hours old. |
+| Local session | The RP maps an opaque cookie to the signed-in Member and the RP's own session state. | The Admin Portal allows four hours idle, capped at 24 hours from the original authentication. Only explicit foreground activity renews the idle time. |
 | Client grant | The issuer records delegated access for a client, subject and approved scopes and resources. | By default, seven days from creation or last successful refresh, capped at 365 days from authentication. [Per-client limits](oidc.md#per-client-grant-limits) can shorten either window. Page views and introspection cannot extend it. |
 | Resource access token | The intended API accepts a Bearer credential for a particular resource and permissions. | At most ten minutes. Issuance, use and rotation give no evidence of user presence. |
 
@@ -52,7 +52,7 @@ policy. Each RP must enforce its own local limits.
    server-side. Retain the verified `sid` for back-channel logout when enabled.
    Redirect to a clean local page and check access there before showing data.
 
-The console's login cookie and pending transaction last **12 minutes** from
+The Admin Portal's login cookie and pending transaction last **12 minutes** from
 login start. This allows for the issuer's **10-minute** interaction plus
 redirects. A code expires at the earlier of the interaction deadline and
 **one minute** from issue. Neither a **five-minute** ID Token lifetime nor a
@@ -64,10 +64,11 @@ five-minute recent-authentication rule sets the callback deadline.
 `HttpOnly`, `SameSite=Lax`, `Path=/` and no `Domain`. Require the exact
 configured Origin and a session-bound CSRF header for mutations, including
 logout and explicit activity updates. Reject missing or mismatched values.
-Keep protected responses out of caches. The console requests `openid profile`
-without a Refresh Token. Its [management service](authorization-boundaries.md#when-management-authorization-is-checked)
-checks current eligibility, grant, source sign-in and management authority at
-the operation boundary. It can do so after the original access token expires.
+Keep protected responses out of caches. The Admin Portal BFF requests `openid memberid.management`
+for `ISSUER/management` and [renews the grant](portal-bff.md) during
+foreground use when refresh is enabled. Each call needs a valid access token.
+The [management service](authorization-boundaries.md#when-management-authorization-is-checked)
+checks eligibility, grant, source sign-in and management authority at the operation boundary.
 MemberID management roles stay private. Each application checks its own
 business permissions for the actual target on every operation.
 
@@ -123,8 +124,8 @@ revoked token until its signed expiry, up to ten minutes from issuance.
 
 ## Local session rules
 
-The following are acceptance requirements for RPs. See the [console's local
-session handling](console.md#sessions-requests-and-audit) for an example of
+The following are acceptance requirements for RPs. See the [Admin Portal's local
+session handling](admin-portal.md#session-behavior) for an example of
 activity reporting and recovery. Each RP supplies its own browser backend.
 
 - Use server time. Set the initial activity time at local sign-in and the
@@ -152,9 +153,9 @@ activity reporting and recovery. Each RP supplies its own browser backend.
   or verifier error leaves authorization unknown. Withhold protected data
   and writes, allow a safe retry and keep the original deadlines.
 - For a sensitive action, check recent authentication at the operation.
-  The console's [account-link entry](console.md#member-binding-details-and-self-service-entry)
+  The Admin Portal's [account-link entry](admin-portal.md)
   requests fresh login and checks the same Member and an authentication age
-  under five minutes. [Sensitive administration changes](console.md#recent-authentication-for-sensitive-changes)
+  under five minutes. [Sensitive administration changes](admin-portal.md#review-a-sensitive-change)
   also require authentication less than five minutes old. Bind any
   reauthentication to the initiating session, issuer, Member, organization,
   client, resource and intended action. Retain the target and form data
@@ -188,13 +189,7 @@ specifies expected outcomes.
 | Outage | At 09:00 the required verifier times out. Retry a read at 09:01 after recovery. | No protected result during the outage. Resume only after fresh checks succeed. Never retry a write automatically. |
 | Recent authentication | At 08:06 try an action requiring authentication within five minutes. The token was issued at 08:05 after authentication at 08:00. | Request reauthentication. Cancellation or a different Member leaves the target unchanged. With fresh matching proof, confirm and check permission again. |
 
-The [console handler](../internal/console/http.go), [session store](../internal/consolestate/store.go)
-and [provider interaction](../internal/browserauth/interaction.go) define the
-reference timings. In the [console integration tests](../internal/oidcprovider/console_integration_test.go),
-`TestConsoleLoginWindow` checks the delayed callback and login expiry,
-`TestConsoleSessionDeadlines` checks passive reads, explicit activity, identity
-switch and the absolute cap. `TestConsoleSessionActivityAfterLockWait` and
-`TestConsoleSessionLookupRecovery` exercise concurrent expiry and temporary
-failure. `TestConsoleInvalidatesExistingSession` checks expiry and loss of
-authority. Run them with the
-[isolated PostgreSQL procedure](../CONTRIBUTING.md#postgresql-integration-tests).
+See [Admin Portal session behavior](portal-bff.md) for the managed browser
+session, and the [acceptance matrix](management-cutover-acceptance.md)
+for sign-in, identity switch, logout, expiry and outage checks. Run them
+with the [isolated PostgreSQL procedure](../CONTRIBUTING.md#postgresql-integration-tests).

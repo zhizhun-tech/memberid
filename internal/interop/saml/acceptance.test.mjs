@@ -121,7 +121,9 @@ test(
     );
     const binaryName =
       process.platform === "win32" ? "memberid.exe" : "memberid";
-    let executable = path.join(distribution, binaryName);
+    const component = (name) => "components/" + name + "/" + name + (process.platform === "win32" ? ".exe" : "");
+    const operator = component("memberid-operator");
+    let executable = path.join(distribution, operator);
     const upgradedExecutable = executable;
     const build = readFileSync(path.join(distribution, "BUILDINFO"), "utf8");
     assert.ok(
@@ -137,8 +139,8 @@ test(
         .split(/\r?\n/)
         .some(
           (line) =>
-            line === `${digest}  ./${binaryName}` ||
-            line === `${digest} *./${binaryName}`,
+            line === `${digest}  ./${operator}` ||
+            line === `${digest} *./${operator}`,
         ),
       "packaged executable checksum",
     );
@@ -331,6 +333,31 @@ test(
       "--set", "ON_ERROR_STOP=1", "--command", sql,
     ], env);
     const cli = (...args) => command(executable, args, env);
+    // Keep ownership credentials in the operator. Restore grants separately
+    // because recovery deliberately omits database ACLs.
+    const passwords = { identity_runtime: randomBytes(32).toString("hex"), management_runtime: randomBytes(32).toString("hex") };
+    const installed = new Set();
+    function runtime(role) {
+      const url = new URL(env.MEMBERID_DATABASE_URL);
+      if (!installed.size) {
+        for (const [name, password] of Object.entries(passwords)) {
+          pg("CREATE ROLE " + name + " LOGIN PASSWORD '" + password + "'");
+        }
+      }
+      if (!installed.has(url.pathname)) {
+        command("psql", ["-X", "-d", url.pathname.slice(1), "-v", "ON_ERROR_STOP=1",
+          "-v", "identity_role=identity_runtime", "-v", "management_role=management_runtime",
+          "-f", path.join(distribution, "components/memberid-operator/runtime-grants.sql")], env);
+        installed.add(url.pathname);
+      }
+      url.username = role;
+      url.password = passwords[role];
+      const serviceEnv = { ...env, MEMBERID_DATABASE_URL: url.href };
+      for (const key of Object.keys(serviceEnv)) {
+        if (key.startsWith("PG")) delete serviceEnv[key];
+      }
+      return serviceEnv;
+    }
     let installation = path.join(directory, "installation");
     cli("config", "init", "--directory", installation, "--issuer", issuer);
     const configFile = path.join(installation, "memberid.json");
@@ -441,16 +468,17 @@ test(
     await new Promise((resolve) => probe.close(resolve));
     const browser = client(tls.cert);
     async function startProvider() {
+      const current = executable === upgradedExecutable;
       processHandle = spawn(
-        executable,
+        current ? path.join(distribution, component("memberid-identity")) : executable,
         [
-          "serve",
+          ...(current ? [] : ["serve"]),
           "--directory",
           installation,
           "--listen",
           `127.0.0.1:${upstreamPort}`,
         ],
-        { env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
+        { env: current ? runtime("identity_runtime") : env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] },
       );
       processHandle.stdout.on("data", (chunk) => {
         logs += chunk;
@@ -891,17 +919,29 @@ test(
           await new Promise((resolve) => probe.listen(0, "127.0.0.1", resolve));
           const address = "127.0.0.1:" + probe.address().port;
           await new Promise((resolve) => probe.close(resolve));
+          const current = executable === upgradedExecutable;
+          let settings = installation;
+          if (current) {
+            settings = mkdtempSync(path.join(directory, "management-"));
+            const read = (file) => JSON.parse(readFileSync(path.join(installation, file), "utf8"));
+            const { issuer, issuerValidation, oidc, authenticationEventRetentionDays, publicKeysFile, secretsFile } = read("memberid.json");
+            cpSync(path.join(installation, publicKeysFile), path.join(settings, publicKeysFile));
+            writeFileSync(path.join(settings, "management.json"), JSON.stringify({
+              issuer, issuerValidation, oidc, authenticationEventRetentionDays, publicKeysFile,
+              providerKey: read(secretsFile).providerKey, origins: ["https://" + address],
+            }), { mode: 0o600 });
+          }
           const processHandle = spawn(
-            executable,
+            current ? path.join(distribution, component("memberid-management")) : executable,
             [
-              "serve-management",
+              ...(current ? [] : ["serve-management"]),
               "--directory",
-              installation,
+              settings,
               "--listen",
               address,
             ],
             {
-              env,
+              env: current ? runtime("management_runtime") : env,
               windowsHide: true,
               stdio: "ignore",
             },
@@ -934,7 +974,7 @@ test(
             assert.ok(ready, "private management process ready");
             return await run(
               async (route, body, method = body ? "POST" : "GET") => {
-                const response = await fetch("http://" + address + route, {
+                const response = await fetch("http://" + address + (current ? "/api" : "") + route, {
                   headers,
                   method,
                   body: body && JSON.stringify(body),

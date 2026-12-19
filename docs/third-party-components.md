@@ -20,7 +20,7 @@ The toolchain includes build-only third-party material, including its Go module 
 
 ## Operator CLI
 
-The Operator CLI, standalone management CLI and transitional `memberid` dispatcher link the
+The Operator CLI and management CLI link the
 unmodified [Cobra v1.10.2](https://github.com/spf13/cobra/releases/tag/v1.10.2)
 (Apache-2.0) and pflag v1.1.0 (BSD-3-Clause). Windows also links
 inconshreveable/mousetrap v1.1.0 (Apache-2.0). Retain the copyright,
@@ -53,14 +53,6 @@ The checkout and setup-go action releases' actual `LICENSE` and `.licenses/npm/`
 Upstream records labelled `other` were inspected individually: the reviewed `@actions/http-client`, `balanced-match`, `brace-expansion`, and `concat-map` texts contain MIT grants. This is a finding about those exact bundled versions, not a blanket acceptance of unknown licenses. Blue Oak's notice/link obligation and patent grant apply to the reviewed minimatch package; Apache-2.0 notice and patent conditions apply to the reviewed Apache components. Preserve those terms if any action material is later redistributed.
 
 CI downloads the exact Gitleaks Linux x64 archive and verifies SHA-256 `551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb`. The archive contains the binary, README, and upstream MIT license; those files remain together in the runner's tool directory. Its compiled dependency versions and inspected license families are recorded in [the scanner inventory](gitleaks-components.md), including the conditions for external-tool-only MPL-2.0 usage. Review changes to the scanner and its distribution before updating this pin.
-
-The administration console now includes reviewed shadcn component source (including the Base Nova Sidebar, Sheet, and Tooltip), React, Base UI, Lucide icons, and generated local CSS/JavaScript. It uses system fonts. Exact frontend/toolchain versions, transitive packages, platform-specific optional packages, advisory assessments, and distribution boundaries are recorded in [the console inventory](web-components.md). Retained browser/source notices are in `third_party/web/NOTICES.txt` and accompany every distribution.
-
-## Local Compose development
-
-The local Compose build uses the official Node.js 26.13.1 and Go 1.27.4 images as build stages. They provide the reviewed toolchains and system dependencies. The Node.js release includes the [Node and bundled-components license file](https://github.com/nodejs/node/blob/v26.13.1/LICENSE). Build stages stay in their upstream distributions. The final local MemberID image contains the MemberID executable, embedded console build, and repository notices.
-
-Caddy 2.11.9 is Apache-2.0. Existing Compose installations use the unmodified [official Caddy Alpine image](https://github.com/caddyserver/caddy-docker/tree/d322e6686bbce5622d98a04c84fadd43b5eb8c58/2.11/alpine), pinned by its multi-platform digest in Compose. The [Caddy license](https://github.com/caddyserver/caddy/blob/v2.11.9/LICENSE) and [image recipe license](https://github.com/caddyserver/caddy-docker/blob/d322e6686bbce5622d98a04c84fadd43b5eb8c58/LICENSE) were reviewed. The image's Alpine system packages include GPL, MIT, MPL, BSD, Apache, curl, and other upstream license terms. Setup mounts the image's CA trust bundle as local configuration rather than copying it into the MemberID image. The proxy image and trust bundle are pulled or extracted locally and are not redistributed by MemberID.
 
 ## PostgreSQL driver and tests
 
@@ -102,7 +94,7 @@ Apache-2.0 preservation, notice, modification-marking, and patent conditions app
 
 The resolved module graph also includes upstream test/tool-only modules: their actual license files, including nested material, were inspected. They use MIT, BSD, ISC, and Apache terms, remain unmodified in the module cache, and are not linked into the MemberID executable or shipped in a browser. A checksum entry is not a distribution of that module. Reassess this boundary if future tests import those modules directly or if additional tooling is packaged.
 
-The console's relying-party import also adds checksum records for upstream tests using `github.com/jeremija/gosubmit` v0.2.8 (MIT) and `golang.org/x/net` v0.55.0 (BSD-3-Clause). Their exact module license files were reviewed; these packages are not imported by MemberID or distributed in its executable. Preserve their notices if that distribution boundary changes.
+The relying-party import also adds checksum records for upstream tests using `github.com/jeremija/gosubmit` v0.2.8 (MIT) and `golang.org/x/net` v0.55.0 (BSD-3-Clause). Their exact module license files were reviewed; these packages are not imported by MemberID or distributed in its executable. Preserve their notices if that distribution boundary changes.
 
 ## DingTalk stream transport
 
@@ -174,7 +166,7 @@ Build-only packages include TypeScript 6.0.3 and detect-libc 2.1.2
 @tybys/wasm-util 0.10.5, type declarations and other MIT tools, picocolors
 1.1.1 (ISC), tslib 2.9.1 (0BSD), source-map-js 1.3.0 (BSD-3-Clause) and
 Lightning CSS 1.33.0 with platform variants (MPL-2.0). See the
-[shared toolchain review](web-components.md) for native binding and
+[archived toolchain review](https://github.com/zhizhun-tech/memberid/blob/caf1944e5f49cafb9b15943fc5f0b3f563613b66/docs/web-components.md) for native binding and
 bundled dependency terms. The build includes Vite's complete license file
 for possible browser helpers. Build tools and native binaries stay out
 of the distribution. Recheck patent, notice, non-endorsement and MPL

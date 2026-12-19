@@ -1,6 +1,6 @@
 # OpenID Connect web-client profile
 
-MemberID implements confidential web-client login using the maintained `github.com/zitadel/oidc/v3` provider. Register each application separately, use an exact redirect URI, and keep its secret on the application's backend. The [management CLI](administration.md#remote-management-cli) uses a separate operator-registered public native client. Its loopback callback follows [RFC 8252 section 7.3](https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3). Browser-only public clients are not enabled in this profile.
+MemberID implements confidential web-client login using the maintained `github.com/zitadel/oidc/v3` provider. Register each application separately, use an exact redirect URI, and keep its secret on the application's backend. The [management CLI](management-cli.md) uses a separate operator-registered public native client. Its loopback callback follows [RFC 8252 section 7.3](https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3). Browser-only public clients are not enabled in this profile.
 
 For a same-origin application backend, see the [web session contract](web-sessions.md)
 and its [acceptance matrix](web-sessions.md#acceptance-matrix). For an HTTPS
@@ -86,7 +86,7 @@ authentication or membership evidence and cannot override `id_token_hint`.
 Unrecognized hint formats are ignored. With `prompt=none`, an unavailable hinted
 Member returns `interaction_required`; missing or expired authentication returns
 `login_required`. A preauthorized client can reuse valid SSO to select that one
-Member without another SMS challenge. The [console identity switch](console.md#switch-the-signed-in-member)
+Member without another SMS challenge. The [Admin Portal identity switch](admin-portal.md#personal-identity)
 uses this standard authorization flow and separately checks management access.
 
 A separately registered `subjectKind=factor` client may receive a verified phone-factor subject before membership exists. This policy requires an operator-selected evidence scope and fixed audience. It does not create a Member or grant access to an organization. Ordinary clients cannot request this subject mode themselves.
@@ -488,7 +488,7 @@ actually revoked organization grant; an idempotent no-op adds no state-change ev
 
 ### Per-client grant limits
 
-Use the [console](console.md#oidc-applications) or [operator CLI](operations.md#register-confidential-clients) to set whole minutes on a client with a login redirect. The settings apply to Authorization Code grants, including offline access. They do not enable refresh, change consent, alter browser SSO or local RP sessions, or apply to client credentials tokens.
+Use the [Admin Portal](admin-portal.md#manage-applications) or [operator CLI](operations.md#register-confidential-clients) to set whole minutes on a client with a login redirect. The settings apply to Authorization Code grants, including offline access. They do not enable refresh, change consent, alter browser SSO or local RP sessions, or apply to client credentials tokens.
 
 | Registration field | Accepted override | Default when omitted or zero at creation |
 | --- | --- | --- |
@@ -499,7 +499,7 @@ The earlier deadline wins, even when the idle window is longer than the maximum 
 
 The idle window starts at code redemption. Only a successful refresh replaces it. The absolute deadline starts at the original authentication, including when a client reuses SSO. At either deadline the grant is expired. With five minutes or less left before the absolute deadline, SSO reuse for this client, code issuance, redemption and rotation require fresh authentication. Access tokens issued on redemption or rotation cannot outlive either grant limit, even if a later refresh extends the idle deadline.
 
-For example, set `grantIdleMinutes` to 240 and `grantMaxAgeMinutes` to 1440. A Member authenticates at 08:00 and authorizes this client at 09:00. The grant expires at 13:00 without refresh. A refresh at 12:45 moves that deadline to 16:45. Further rotation cannot move the 08:00 deadline the next day. The RP must still [check its own user activity](web-sessions.md#local-session-rules). In particular, the console currently requests no refresh token, so local activity alone cannot renew its underlying grant.
+For example, set `grantIdleMinutes` to 240 and `grantMaxAgeMinutes` to 1440. A Member authenticates at 08:00 and authorizes this client at 09:00. The grant expires at 13:00 without refresh. A refresh at 12:45 moves that deadline to 16:45. Further rotation cannot move the 08:00 deadline the next day. The RP must still [check its own user activity](web-sessions.md#local-session-rules). The [Admin Portal BFF](portal-bff.md) can renew a refresh-enabled grant during foreground use within the original limits.
 
 Changing either stored setting, including resetting it or relaxing a limit, revokes the client's existing user grants atomically with the registration edit. The client must start a new authorization. Stale codes and revoked refresh tokens cannot revive a grant. Online checks reject the old grant immediately after commit. Offline JWT verification can continue until the signed expiry. Other clients keep their own deadlines.
 
@@ -517,10 +517,10 @@ Use online validation for immediate enforcement. A relying party that only verif
 
 An administrator can set **后通道登出地址** and the session requirement on an editable OIDC client in the console. The existing registration POST and PATCH routes accept `backchannelLogoutUri` and `backchannelLogoutSessionRequired`. Omit both on PATCH to preserve them. Clear the URI and set the flag to false to opt out. Editing a registration grants no network exception.
 
-An installation operator can add `--backchannel-logout-uri https://rp.example.org/logout` and optionally `--backchannel-logout-session-required` to `memberid client add`. These correspond to `backchannel_logout_uri` and `backchannel_logout_session_required` (default false). For an existing editable client, use its current revision from the client registry.
+An installation operator can add `--backchannel-logout-uri https://rp.example.org/logout` and optionally `--backchannel-logout-session-required` to `memberid-operator client add`. These correspond to `backchannel_logout_uri` and `backchannel_logout_session_required` (default false). For an existing editable client, use its current revision from the client registry.
 
 ```sh
-memberid client set-backchannel-logout --directory ./installation \
+memberid-operator client set-backchannel-logout --directory ./installation \
   --id "$CLIENT_ID" --expected-revision 3 \
   --backchannel-logout-uri https://rp.example.org/logout \
   --backchannel-logout-session-required
@@ -605,7 +605,7 @@ An application can refresh automatically when foreground activity needs an almos
 Follow [operator setup](operations.md) to initialize a new dedicated database and installation directory, register a client, and configure at least one of the optional [phone](phone-authentication.md), [DingTalk](dingtalk.md), and [Feishu](feishu.md) adapters. Then run:
 
 ```sh
-memberid serve --directory .local/memberid --listen 127.0.0.1:8080
+memberid-identity --directory .local/memberid --listen 127.0.0.1:8080
 ```
 
 Member clients can authenticate with an [organization-scoped password](administration.md#organization-scoped-passwords) and receive `amr=["pwd"]`. The username belongs to the password credential; subject and profile claims retain their existing Member semantics. The password form is part of the browser authorization flow. Token requests continue to use the documented Authorization Code and Refresh Token grants.
@@ -615,8 +615,8 @@ Phone, DingTalk, and Feishu can be enabled independently of password login. Omit
 For the first Member, create its organization and Member through the operator CLI, then let the person verify their phone in an application login. Verification creates only the factor. An authorized operator can inspect that existing factor and explicitly bind it:
 
 ```sh
-memberid factor inspect --phone PHONE_NUMBER
-memberid member bind-factor --organization ORGANIZATION_ID --member MEMBER_ID --factor FACTOR_ID
+memberid-operator factor inspect --phone PHONE_NUMBER
+memberid-operator member bind-factor --organization ORGANIZATION_ID --member MEMBER_ID --factor FACTOR_ID
 ```
 
 Confirm the intended organization and person through the administrator's enrollment process before binding. Start a new authorization request after enrollment; the retained SSO session can satisfy authentication. The lookup command never creates unverified factor evidence, and binding by an arbitrary phone number is not supported.

@@ -15,8 +15,8 @@ import tempfile
 CA_DIRECTORY = Path.home() / ".local/share/memberid/dev-ca"
 ROOT_CERTIFICATE = "root-ca.pem"
 ROOT_KEY = "root-ca-key.pem"
-COMPOSE_ENV = Path(".local/compose/compose.env")
-TLS_DIRECTORY = COMPOSE_ENV.parent / "tls"
+INSTANCE_ENV: Path
+TLS_DIRECTORY: Path
 TLS_FILES = ("ca.pem", "server.pem", "server-key.pem")
 LEAF_DAYS = 90
 
@@ -67,7 +67,7 @@ def initialize_ca(directory):
 
 def environment():
     values = {}
-    for line in COMPOSE_ENV.read_text(encoding="utf-8").splitlines():
+    for line in INSTANCE_ENV.read_text(encoding="utf-8").splitlines():
         name, _, value = line.partition("=")
         values[name] = value
     port = values.get("MEMBERID_LOCAL_HTTPS_PORT", "19000")
@@ -137,18 +137,6 @@ def check_served(hosts, port):
         print(f"Verified TLS for https://{host}:{port}")
 
 
-def recreate():
-    if COMPOSE_ENV.name == "instance.env":
-        # The native proxy reads the certificate pair on each new handshake.
-        return
-    subprocess.run(
-        ["docker", "compose", "--env-file", str(COMPOSE_ENV), "up", "-d", "--no-deps",
-         "--force-recreate", "--wait", "--wait-timeout", "45", "proxy", "console"],
-        env={**os.environ, "MSYS_NO_PATHCONV": "1", "MSYS2_ARG_CONV_EXCL": "*"},
-        check=True,
-    )
-
-
 @contextlib.contextmanager
 def tls_lock():
     lock = TLS_DIRECTORY / ".certificate-update"
@@ -175,7 +163,7 @@ def update(command, directory, hosts, port):
         issue_leaf(directory, output, hosts)
         backup = None
         if renewing:
-            backup = Path(tempfile.mkdtemp(prefix="previous-tls-", dir=COMPOSE_ENV.parent))
+            backup = Path(tempfile.mkdtemp(prefix="previous-tls-", dir=INSTANCE_ENV.parent))
             for name in TLS_FILES:
                 shutil.copy2(TLS_DIRECTORY / name, backup / name)
             print(f"Previous certificates and key: {backup}", flush=True)
@@ -186,7 +174,6 @@ def update(command, directory, hosts, port):
                 os.replace(output / name, TLS_DIRECTORY / name)
                 installed.append(name)
             if renewing:
-                recreate()
                 check_served(hosts, port)
         except (OSError, ValueError, subprocess.CalledProcessError, KeyboardInterrupt):
             for name in installed:
@@ -196,20 +183,20 @@ def update(command, directory, hosts, port):
                 else:
                     shutil.copy2(backup / name, output / name)
                     os.replace(output / name, destination)
-            if renewing and installed:
-                recreate()
             raise
 
 
 def main():
-    global COMPOSE_ENV, TLS_DIRECTORY
+    global INSTANCE_ENV, TLS_DIRECTORY
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ca-dir", type=Path, default=CA_DIRECTORY)
     parser.add_argument("--native-dir", type=Path, help="native instance directory")
     parser.add_argument("command", choices=("init", "issue", "renew", "check"))
     args = parser.parse_args()
+    if args.command != "init" and not args.native_dir:
+        parser.error("--native-dir is required for a native instance")
     if args.native_dir:
-        COMPOSE_ENV = args.native_dir / "instance.env"
+        INSTANCE_ENV = args.native_dir / "instance.env"
         TLS_DIRECTORY = args.native_dir / "tls"
     os.umask(0o077)
     try:

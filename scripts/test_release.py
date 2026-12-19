@@ -43,7 +43,7 @@ class ReleaseTests(unittest.TestCase):
         sha = self.commit("docs: add a guide")
         with self.assertRaisesRegex(ValueError, "No release-bearing"):
             plan("rc", sha)
-        sha = self.commit("fix(console): handle cancellation")
+        sha = self.commit("fix(portal): handle cancellation")
         self.assertEqual(plan("rc", sha)[0], "0.1.1-rc.1")
         git("tag", "0.1.1-rc.1")
         sha = self.commit("fix(api)!: remove obsolete field")

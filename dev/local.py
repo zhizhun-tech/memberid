@@ -12,6 +12,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -141,7 +142,7 @@ def main():
         return
     if args.command == "operator":
         connection = json.loads((state / "connection.json").read_text())
-        name = "memberid-operator" if "workstation" in connection else "memberid"
+        name = "memberid-operator"
         executable = state / (name + (".exe" if os.name == "nt" else ""))
         subprocess.run([str(executable), *cli_args], env={**os.environ, "MEMBERID_DATABASE_URL": connection["url"]},
                        cwd=state, check=True)
@@ -193,9 +194,8 @@ def main():
         if args.without_portal:
             hosts[1] = "-"
         settings = f"MEMBERID_LOCAL_AUTH_HOST={hosts[0]}\nMEMBERID_LOCAL_ADMIN_HOST={hosts[1]}\nMEMBERID_LOCAL_HTTPS_PORT={port}\n"
-        if args.package:
-            hosts.append("management" + suffix + ".memberid.localhost")
-            settings += f"MEMBERID_LOCAL_MANAGEMENT_HOST={hosts[2]}\n"
+        hosts.append("management" + suffix + ".memberid.localhost")
+        settings += f"MEMBERID_LOCAL_MANAGEMENT_HOST={hosts[2]}\n"
         instance = state / "instance.env"
         if instance.exists() and instance.read_text() != settings:
             raise ValueError("This instance has a different topology. Use a fresh temporary instance.")
@@ -204,29 +204,27 @@ def main():
             subprocess.run([*tls, "--native-dir", str(state), "issue"], check=True)
         (state / "stop").unlink(missing_ok=True)
         env = {**os.environ, "GOWORK": "off"}
-        builds = [("proxy", "./dev/proxy")]
-        serve_args = [str(state), str(port), *hosts]
-        if args.package:
-            serve_args.append(str(args.package / "components"))
-            name = "memberid-operator" + (".exe" if os.name == "nt" else "")
-            shutil.copy2(args.package / "components/memberid-operator" / name, state / name)
-        else:
-            npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
-            if not npm:
-                raise ValueError("npm is required to build the console")
-            subprocess.run([npm, "--prefix", "web", "run", "build"], cwd=ROOT, env=env, check=True)
-            builds.append(("memberid", "./cmd/memberid"))
-        for binary, package in builds:
-            target = state / (binary + (".exe" if os.name == "nt" else ""))
-            subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-o", str(target), package], cwd=ROOT, env=env, check=True)
-        child = subprocess.Popen(["node", str(ROOT / "dev/serve.mjs"), *serve_args], cwd=ROOT, env=env)
-        try:
-            code = child.wait()
-        except KeyboardInterrupt:
-            (state / "stop").touch()
-            code = child.wait()
-        if code:
-            raise ValueError(f"Native services exited with status {code}")
+        ext = ".exe" if os.name == "nt" else ""
+        subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-o", str(state / ("proxy" + ext)),
+                        "./dev/proxy"], cwd=ROOT, env=env, check=True)
+        with contextlib.ExitStack() as stack:
+            package = args.package
+            if not package:
+                package = Path(stack.enter_context(tempfile.TemporaryDirectory(dir=state)))
+                subprocess.run([sys.executable, "-B", "packaging/components.py", "build", str(package),
+                                "dev", "--target", "windows" if ext else "linux"], cwd=ROOT, env=env, check=True)
+            components = package / "components"
+            name = "memberid-operator" + ext
+            shutil.copy2(components / "memberid-operator" / name, state / name)
+            serve_args = [str(state), str(port), *hosts, str(components)]
+            child = subprocess.Popen(["node", str(ROOT / "dev/serve.mjs"), *serve_args], cwd=ROOT, env=env)
+            try:
+                code = child.wait()
+            except KeyboardInterrupt:
+                (state / "stop").touch()
+                code = child.wait()
+            if code:
+                raise ValueError(f"Native services exited with status {code}")
 
 
 if __name__ == "__main__":

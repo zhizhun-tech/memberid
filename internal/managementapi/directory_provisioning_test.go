@@ -21,16 +21,16 @@ func TestDirectoryFailureCorrelation(t *testing.T) {
 		output.Reset()
 		response := httptest.NewRecorder()
 		respondDirectory(response, nil, &dingtalk.DirectoryError{Operation: dingtalk.MembershipLookup, Cause: errors.New("private diagnostic")})
-		var problem map[string]string
+		var problem map[string]any
 		var event map[string]any
 		if response.Code != 503 || json.Unmarshal(response.Body.Bytes(), &problem) != nil || json.Unmarshal(output.Bytes(), &event) != nil {
 			t.Fatal("expected a public error and one diagnostic")
 		}
-		ref := problem["requestReference"]
+		ref, _ := problem["requestReference"].(string)
 		if ref == "" || ref == last || event["requestReference"] != ref || event["operation"] != "membershipLookup" || event["reason"] != "unavailable" {
 			t.Fatal("expected a fresh reference matching the operator event")
 		}
-		if len(problem) != 3 || problem["operation"] != "membershipLookup" || problem["error"] != "provider_unavailable" || bytes.Contains(output.Bytes(), []byte("private")) {
+		if len(problem) != 6 || problem["requestId"] != response.Header().Get("X-Request-ID") || problem["operation"] != "membershipLookup" || problem["code"] != "provider_unavailable" || bytes.Contains(output.Bytes(), []byte("private")) {
 			t.Fatal("unexpected exposure of diagnostic information")
 		}
 		last = ref

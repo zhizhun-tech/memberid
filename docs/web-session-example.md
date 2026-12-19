@@ -12,7 +12,6 @@ Use a clean checkout and a new temporary instance with synthetic data. Run
 from the repository root in a POSIX shell or Git Bash.
 
 ```sh
-npm --prefix web ci
 python3 dev/local.py start
 ```
 
@@ -125,9 +124,9 @@ four hours without activity, concurrent tabs, callback and CSRF bindings,
 rotation failure, permission loss and explicit confirmation. They run without
 the development CA or PostgreSQL.
 
-### Differences from the console
+### Differences from the Admin Portal
 
-- The console checks management authority and its underlying grant internally.
+- The Admin Portal checks management authority and its underlying grant internally.
   This RP uses the [public verifier](oidc.md#resource-server-introspection) on
   every protected operation. Only sensitive operations ask for
   `memberid_auth_time=true`. No response, a malformed response or a verifier

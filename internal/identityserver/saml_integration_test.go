@@ -1,6 +1,6 @@
 //go:build integration
 
-package main
+package identityserver_test
 
 import (
 	"bytes"
@@ -20,6 +20,7 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zhizhun-tech/memberid/internal/identityserver"
+	"github.com/zhizhun-tech/memberid/internal/operatorcli"
 	"github.com/zhizhun-tech/memberid/internal/testdb"
 )
 
@@ -66,15 +67,21 @@ func TestSAMLOnlyStartupAndOperatorCLI(t *testing.T) {
 		}
 	}
 	write("memberid.json", loaded.Installation)
-	if _, closeStore, err := identityserver.OpenLegacy(t.Context(), directory); err == nil {
-		closeStore()
-		t.Fatal("started SAML-only without an active SP")
-	}
 	store, err := identity.Open(t.Context(), database)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	t.Cleanup(store.Close)
+	issuer, _ := testdb.RuntimeRoles(t, database, store.Database())
+	if issuer == "" {
+		t.Skip("requires disposable PostgreSQL with CREATEROLE")
+	}
+	t.Setenv("MEMBERID_DATABASE_URL", issuer)
+	if _, closeStore, err := identityserver.Open(t.Context(), directory); err == nil {
+		closeStore()
+		t.Fatal("started SAML-only without an active SP")
+	}
+	t.Setenv("MEMBERID_DATABASE_URL", database)
 	organization, err := store.CreateOrganization(t.Context(), identity.OperatorPrincipal(), "Example")
 	if err != nil {
 		t.Fatal(err)
@@ -82,26 +89,28 @@ func TestSAMLOnlyStartupAndOperatorCLI(t *testing.T) {
 	sp := identity.SAMLServiceProvider{EntityID: "https://sp.example.test/metadata", OrganizationID: organization.ID, ACSURL: "https://sp.example.test/acs", Enabled: true, AllowUnsignedRequests: true}
 	write("sp.json", sp)
 	var created bytes.Buffer
-	if err := run(t.Context(), []string{"saml", "sp", "apply", "--directory", directory, "--file", filepath.Join(directory, "sp.json")}, &created, io.Discard); err != nil {
+	if err := operatorcli.Run(t.Context(), []string{"saml", "sp", "apply", "--directory", directory, "--file", filepath.Join(directory, "sp.json")}, &created, io.Discard, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if err := json.Unmarshal(created.Bytes(), &sp); err != nil {
 		t.Fatal(err)
 	}
-	handler, closeStore, err := identityserver.OpenLegacy(t.Context(), directory)
+	t.Setenv("MEMBERID_DATABASE_URL", issuer)
+	handler, closeStore, err := identityserver.Open(t.Context(), directory)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer closeStore()
+	t.Setenv("MEMBERID_DATABASE_URL", database)
 	response := httptest.NewRecorder()
 	handler.ServeHTTP(response, httptest.NewRequest("GET", "https://login.example.test/saml/metadata", nil))
 	if response.Code != 200 {
 		t.Fatal("SAML-only metadata unavailable")
 	}
-	if err := run(t.Context(), []string{"saml", "sp", "disable", "--directory", directory, "--id", sp.ID, "--revision", "1"}, io.Discard, io.Discard); err != nil {
+	if err := operatorcli.Run(t.Context(), []string{"saml", "sp", "disable", "--directory", directory, "--id", sp.ID, "--revision", "1"}, io.Discard, io.Discard, "test"); err != nil {
 		t.Fatal(err)
 	}
-	if err := run(t.Context(), []string{"saml", "sp", "retire", "--directory", directory, "--id", sp.ID, "--revision", "1"}, io.Discard, io.Discard); err == nil {
+	if err := operatorcli.Run(t.Context(), []string{"saml", "sp", "retire", "--directory", directory, "--id", sp.ID, "--revision", "1"}, io.Discard, io.Discard, "test"); err == nil {
 		t.Fatal("CLI accepted stale revision")
 	}
 }

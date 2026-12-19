@@ -43,7 +43,7 @@ func (s *operations) transferGroups(w http.ResponseWriter, r *http.Request) {
 	if !management.DecodeRequest(w, r, &input) {
 		return
 	}
-	result, err := s.management.TransferGroups(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("memberId"),
+	result, err := s.management.TransferGroups(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"),
 		identity.GroupTransfer{Add: input.Add, Remove: input.Remove}, r.Method == http.MethodPost, input.Review)
 	Respond(w, result, err)
 }
@@ -60,14 +60,14 @@ func (s *operations) previewGroupRemoval(w http.ResponseWriter, r *http.Request)
 	if !management.DecodeRequest(w, r, &input) {
 		return
 	}
-	result, err := s.management.PreviewGroupRemoval(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("groupId"), input.Revision, input.Remove)
+	result, err := s.management.PreviewGroupRemoval(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("groupId"), input.Revision, input.Remove)
 	Respond(w, result, err)
 }
 
 func (s *operations) groupsForMember(candidates bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if query := groupQuery(w, r, true); query != nil {
-			page, err := s.management.GroupsForMember(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("memberId"), candidates, query.Get("q"), query.Get("after"), 50)
+			page, err := s.management.GroupsForMember(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"), candidates, query.Get("q"), query.Get("after"), 50)
 			Respond(w, page, err)
 		}
 	}
@@ -91,7 +91,7 @@ func groupQuery(w http.ResponseWriter, r *http.Request, search bool) url.Values 
 func (s *operations) groupRoster(candidates bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if query := groupQuery(w, r, true); query != nil {
-			page, err := s.management.GroupRoster(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("groupId"), query.Get("q"), query.Get("after"), 50, candidates)
+			page, err := s.management.GroupRoster(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("groupId"), query.Get("q"), query.Get("after"), 50, candidates)
 			Respond(w, page, err)
 		}
 	}
@@ -104,11 +104,11 @@ func (s *operations) readGroups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if id == "" {
-		page, err := s.management.Groups(r.Context(), s.principal(r), org, query.Get("q"), query.Get("after"), 50)
+		page, err := s.management.Groups(r.Context(), management.RequestPrincipal(r), org, query.Get("q"), query.Get("after"), 50)
 		Respond(w, page, err)
 		return
 	}
-	detail, err := s.management.Group(r.Context(), s.principal(r), org, id, query.Get("after"), 50)
+	detail, err := s.management.Group(r.Context(), management.RequestPrincipal(r), org, id, query.Get("after"), 50)
 	Respond(w, detail, err)
 }
 
@@ -117,7 +117,7 @@ func (s *operations) writeGroup(w http.ResponseWriter, r *http.Request) {
 		Respond(w, nil, identity.ErrInvalid)
 		return
 	}
-	ctx, p := r.Context(), s.principal(r)
+	ctx, p := r.Context(), management.RequestPrincipal(r)
 	org, id, member := r.PathValue("organizationId"), r.PathValue("groupId"), r.PathValue("memberId")
 	switch {
 	case r.Method == http.MethodPatch:

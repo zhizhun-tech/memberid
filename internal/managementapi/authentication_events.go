@@ -1,6 +1,7 @@
 package managementapi
 
 import (
+	"github.com/zhizhun-tech/memberid/internal/management"
 	"net/http"
 	"strconv"
 
@@ -18,7 +19,7 @@ func (s *operations) authenticationEvents(w http.ResponseWriter, r *http.Request
 		}
 		limit = value
 	}
-	principal := s.principal(r)
+	principal := management.RequestPrincipal(r)
 	page, err := s.management.AuthenticationEvents(r.Context(), principal, r.PathValue("organizationId"), identity.AuthenticationEventFilter{
 		Type: query.Get("type"), Outcome: query.Get("outcome"), Method: query.Get("method"),
 		MemberID: query.Get("memberId"), ClientID: query.Get("clientId"), GrantID: query.Get("grantId"),
@@ -29,7 +30,7 @@ func (s *operations) authenticationEvents(w http.ResponseWriter, r *http.Request
 }
 
 func (s *operations) authenticationEvent(w http.ResponseWriter, r *http.Request) {
-	principal := s.principal(r)
+	principal := management.RequestPrincipal(r)
 	event, err := s.management.AuthenticationEvent(r.Context(), principal, r.PathValue("organizationId"), r.PathValue("eventId"))
 	Respond(w, event, err)
 }

@@ -1,6 +1,6 @@
 # MemberID management roles
 
-The **MemberID management service** manages organizations, Members, identity providers, and application registrations. **MemberID management roles** determine which of these operations a Member can perform. The [administration console](console.md) is the user interface. Its same-origin `/api` checks the signed-in Member's authority. Direct clients use the same operations with a [management access token](management-api.md#signed-in-member-access). The versioned `/v1` integration routes accept the same management tokens and check the same current authority.
+The **MemberID management service** manages organizations, Members, identity providers, and application registrations. **MemberID management roles** determine which of these operations a Member can perform. The [Admin Portal](admin-portal.md) is the user interface. Its same-origin BFF uses the signed-in Member's [management access token](management-api.md#signed-in-member-access). The management service applies the same checks to every client of `/api/v1`.
 
 Applications and services registered with MemberID cannot learn from sign-in whether a Member is a platform administrator or an organization administrator. MemberID omits management roles from [OIDC ID Tokens, access tokens, and UserInfo](oidc.md) and from [SAML assertions](saml.md). Each application defines and enforces its own roles and permissions.
 
@@ -34,7 +34,7 @@ The system organization can contain Members without administrator assignments. T
 3. An explicit administrator assignment makes that Member a platform administrator.
 4. Removing the assignment leaves the Member in the system organization without administrative authority.
 
-System organization membership alone never grants management access. An ordinary system Member cannot access the administration console as an administrator.
+System organization membership alone never grants management access. An ordinary system Member cannot access the Admin Portal as an administrator.
 
 Allowing ordinary system Members does not open system organization registration or automatic admission. The system organization remains reserved for explicitly provisioned platform-management identities; it is not a default organization for customers, unaffiliated people, or the operator's entire workforce. Existing [system admission and bootstrap requirements](administration.md#bootstrap-and-recovery) continue to apply.
 
@@ -54,7 +54,7 @@ An administrator cannot revoke their own assignment directly. An authorized admi
 
 The current implementation stores administrator assignments separately from Members. An assigned administrator in the system organization is a platform administrator; an assigned administrator in an ordinary organization administers that organization. Members without an assignment have no management authority. There is no generic role-definition or role-assignment API.
 
-The [console access matrix](console.md#first-version-access-model) describes current behavior. The [operation catalog](management-operation-catalog.md) supplies the complete scope/action mapping and enforcement boundaries for management roles, trusted CLI operations, and the installation-wide API credential.
+The [Admin Portal access matrix](admin-portal.md) describes current behavior. The [operation catalog](management-operation-catalog.md) supplies the complete scope/action mapping and enforcement boundaries for management roles, trusted CLI operations, and the installation-wide API credential.
 
 The [scope, CRUD, and wildcard rules](management-permissions.md) and
 [operation catalog](management-operation-catalog.md) are documented separately.

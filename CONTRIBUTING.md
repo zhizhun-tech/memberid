@@ -2,7 +2,7 @@
 
 ## Setup
 
-Use Git, Go 1.27.4, Node.js 26.13.1 LTS with npm 11.20.0, a POSIX shell, and Gitleaks 8.x (8.30.1 or newer). On Windows, Git Bash provides the shell. Reuse matching system or user installations and keep new toolchains outside temporary directories. If only Go is missing or mismatched, run `mise install go` from the repository root when mise is available. For Node.js, use `mise install node` in the same way. Each command installs only the named runtime at the version in `.mise.toml`. The [standalone Admin Portal](docs/admin-portal.md#build-from-a-clean-checkout) and legacy console use separate lockfiles in `portal/` and `web/`.
+Use Git, Go 1.27.4, Node.js 26.13.1 LTS with npm 11.20.0, a POSIX shell, and Gitleaks 8.x (8.30.1 or newer). On Windows, Git Bash provides the shell. Reuse matching system or user installations and keep new toolchains outside temporary directories. If only Go is missing or mismatched, run `mise install go` from the repository root when mise is available. For Node.js, use `mise install node` in the same way. Each command installs only the named runtime at the version in `.mise.toml`. The [standalone Admin Portal](docs/admin-portal.md#build-from-a-clean-checkout) uses the lockfile in `portal/`.
 
 From the repository root, inspect the existing hooks configuration and verify that `.githooks/pre-commit`, `commit-msg`, and `pre-push` exist before enabling them.
 
@@ -46,11 +46,11 @@ gitleaks git --redact --no-banner --no-color
 git diff --check
 ```
 
-The check script installs the locked frontend dependencies, lints, tests, and builds the console, disables parent Go workspaces, checks Go formatting, runs vet and tests, and builds `dist/memberid` (`memberid.exe` on Windows). The generated console assets are embedded into that same executable. Builds use `-trimpath -buildvcs=false` to omit local paths and implicit VCS metadata. The race detector requires a supported C toolchain; CI runs it on Linux.
+The check script installs the locked frontend dependencies, tests and builds the standalone Admin Portal under `portal/dist/`, disables parent Go workspaces, checks Go formatting, runs vet and tests, and builds the five Go programs under `dist/` (with `.exe` on Windows). Builds use `-trimpath -buildvcs=false` to omit local paths and implicit VCS metadata. The race detector requires a supported C toolchain; CI runs it on Linux.
 
-For a focused frontend change, run `npm --prefix web ci`, `npm --prefix web run lint`, `npm --prefix web test`, and `npm --prefix web run build` before rebuilding or running Go. The frontend tests use Node's built-in test runner with TypeScript support. Generated assets under `internal/console/static/` are ignored. A Go-only build without those assets can run protocol and operator functions, but `serve-console` requires a frontend build. See [console setup](docs/console.md) and the opt-in browser fixture there.
+For a focused frontend change, follow the [Admin Portal generation and build steps](docs/admin-portal.md#build-from-a-clean-checkout). Run `npm --prefix portal test` before packaging.
 
-The executable can serve process health alone or the configured [OIDC provider](docs/oidc.md), with an optional native [SAML IdP](docs/saml.md) sharing its browser authentication flow; operator commands and the separate [management process](docs/management-api.md) manage stored organizations, Members, and explicit factor bindings. See [the implementation plan](docs/implementation-plan.md) for the remaining identity and OIDC work.
+The independent Identity service hosts the [OIDC provider](docs/oidc.md), with an optional native [SAML IdP](docs/saml.md) sharing its browser authentication flow. Operator commands and the separate [management process](docs/management-api.md) manage stored organizations, Members, and explicit factor bindings. See [the implementation plan](docs/implementation-plan.md) for the remaining identity and OIDC work.
 
 Select focused checks for the affected behavior and preserve the required PR CI checks. Actual-browser inspection is targeted to UI or browser-specific uncertainty. Report automated real-client interoperability and interactive browser results separately.
 
@@ -60,7 +60,7 @@ Follow [the contract workflow](docs/api-contracts.md) for target management, SCI
 
 For Go-only work, run `go generate ./internal/contracts` on a clean checkout and after contract changes before testing all packages or building [Management SDK](docs/api-contracts.md#internal-go-management-sdk) consumers. Run `go test ./internal/managementsdk` for focused HTTPS tests. Run `MEMBERID_TEST_PATTERN='^TestManagementAdministratorContext$' sh scripts/test-integration.sh` for live grants, pagination, switching and revocation. Both the main check and the integration script generate the Go bindings.
 
-Build the [standalone workstation CLI](docs/management-cli.md) with `go build -trimpath -buildvcs=false -o dist/workstation/ ./cmd/management/memberid`. Keep that output separate from the transitional launcher. Run `go test ./internal/managementcli/workstation ./internal/managementsdk` and `MEMBERID_TEST_PATTERN='^TestWorkstationManagement$' sh scripts/test-integration.sh` for the public client, HTTPS callback flow, cross-organization denial and audit attribution.
+Build the [standalone workstation CLI](docs/management-cli.md) with `go build -trimpath -buildvcs=false -o dist/ ./cmd/memberid`. Run `go test ./internal/managementcli/workstation ./internal/managementsdk` and `MEMBERID_TEST_PATTERN='^TestWorkstationManagement$' sh scripts/test-integration.sh` for the public client, HTTPS callback flow, cross-organization denial and audit attribution.
 
 ### Reviewing access changes
 
@@ -88,7 +88,7 @@ After the checks, run `sh scripts/package.sh VERSION NEW_OUTPUT_DIRECTORY [COMPO
 
 Push CI publishes a smoke-tested Linux SHA image. Full CI verifies Linux and Windows packages and compares the pinned image's programs, assets, manifest and notices with the package under test. See [published images](docs/distribution.md#automatically-published-images) for tags, digests and package visibility.
 
-For [native packaged acceptance](docs/local-development.md#run-the-packaged-services), affected PRs and Linux Full CI run `python3 -B dev/test_native_https.py dist/package` with the candidate package path. Use a disposable Linux runner with Chrome, ChromeDriver, NSS certutil, PostgreSQL 18 tools, the development prerequisites and a checkout prepared by `sh scripts/check.sh`. The test uses temporary trust stores and verifies browser sign-in before and after certificate renewal for the existing console, a workstation without the portal installed, and the standalone Admin Portal.
+For [native packaged acceptance](docs/local-development.md#run-the-packaged-services), affected PRs and Linux Full CI run `python3 -B dev/test_native_https.py dist/package` with the candidate package path. Use a disposable Linux runner with Chrome, ChromeDriver, NSS certutil, PostgreSQL 18 tools, the development prerequisites and a checkout prepared by `sh scripts/check.sh`. The test uses temporary trust stores and verifies browser sign-in before and after certificate renewal for the existing Admin Portal, a workstation without the portal installed, and the standalone Admin Portal.
 
 ## Pull requests
 
@@ -114,19 +114,19 @@ Before committing, inspect the full staged diff and verify the configured human 
 
 The project license remains undecided. Review exact dependency and bundled-material licenses before adoption, record the outcome in [the component inventory](docs/third-party-components.md), and retain required notices.
 
-For changes to dependencies, inventories, or packaging, CI must compare resolved Go modules and npm lockfiles (`web`, `portal`, `contracts` and `internal/interop/saml`) with their reviewed inventories, including transitive and optional packages. It must flag missing, stale, or unreviewed entries and verify that distributions carry the required license and notice files. Review license terms and the intended use of each component manually.
+For changes to dependencies, inventories, or packaging, CI must compare resolved Go modules and npm lockfiles (`portal`, `contracts` and `internal/interop/saml`) with their reviewed inventories, including transitive and optional packages. It must flag missing, stale, or unreviewed entries and verify that distributions carry the required license and notice files. Review license terms and the intended use of each component manually.
 
 Review every change to the full `go list -mod=readonly -m all` graph and the Linux and Windows modules linked into `./cmd/...`. Review all lockfile changes including transitive and platform-specific packages. Record the results before updating the resolved graph fingerprint in `scripts/check.sh` or the reviewed input hashes in `packaging/reviewed.sha256`. Keep `packaging/components.json` aligned with both schema targets. Run `go test ./packaging` and the normal checks before packaging.
 
 ## PostgreSQL integration tests
 
-Run `sh scripts/test-integration.sh` with the pinned Go and Node.js toolchains, Git Bash or a POSIX shell, and a host installation of PostgreSQL 18 including the server and client utilities. Set `MEMBERID_PG_BINDIR` to its bin directory if `pg_config --bindir` selects another installation. The script builds the console, initializes a private SCRAM-authenticated cluster on an ephemeral loopback port, runs the tests and stops and removes the cluster. Each test creates and drops only its own randomly named database.
+Run `sh scripts/test-integration.sh` with the pinned Go and Node.js toolchains, Git Bash or a POSIX shell, and a host installation of PostgreSQL 18 including the server and client utilities. Set `MEMBERID_PG_BINDIR` to its bin directory if `pg_config --bindir` selects another installation. The script builds the Admin Portal, initializes a private SCRAM-authenticated cluster on an ephemeral loopback port, runs the tests and stops and removes the cluster. Each test creates and drops only its own randomly named database.
 
 For a focused run, set `MEMBERID_TEST_PATTERN` to a Go test name expression. The full suite uses the race detector where supported. Windows with cgo disabled runs without it. Linux CI runs the race-enabled suite. To use a pre-provisioned test service, explicitly set `MEMBERID_TEST_DATABASE_URL` for a dedicated role with permission to create test databases, and place PostgreSQL 18 `pg_dump` and `pg_restore` on PATH. Keep credentials in protected local settings. Never point the tests at a user's working database.
 
 With the disposable test database configured and Node.js on PATH, set `MEMBERID_TEST_BROWSER` to a local Chromium-based browser executable and run `go test -tags integration ./internal/oidcprovider -run TestFeishuTopLevelBrowser -count=1`. The test uses isolated browser profiles and synthetic provider redirects for sign-in and account linking, including cancellation after navigating back. When adding an identity provider, follow the [browser redirect guide](docs/browser-authorization-redirects.md#from-memberid-to-an-upstream-identity-provider) to test the form submission, additional origin and final application state.
 
-To measure console SQL calls and local HTTP latency, run
+To measure Admin Portal SQL calls and local HTTP latency, run
 `MEMBERID_TEST_QUERY_PROFILE=1 sh scripts/test-integration.sh`. This optional mode
 preloads the bundled `pg_stat_statements` extension in its disposable native PostgreSQL
 cluster and runs only the management API query profile, without the race detector.
@@ -140,4 +140,4 @@ See [the GitLab guide](docs/gitlab.md) for the pinned unmodified client, package
 
 ## SAML interoperability
 
-See [independent SAML consumer acceptance](docs/saml-interop.md) for the pinned Node-SAML consumer, ordinary packaged executable, temporary HTTPS environment, and replay/constraint checks. Its isolated npm lockfile is `internal/interop/saml/package-lock.json`; these dependencies are test-only and are not part of the console or MemberID distribution. Linux full CI runs this acceptance with its freshly built package.
+See [independent SAML consumer acceptance](docs/saml-interop.md) for the pinned Node-SAML consumer, ordinary packaged executable, temporary HTTPS environment, and replay/constraint checks. Its isolated npm lockfile is `internal/interop/saml/package-lock.json`; these dependencies are test-only and are not part of the Admin Portal or MemberID distribution. Linux full CI runs this acceptance with its freshly built package.

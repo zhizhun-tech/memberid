@@ -62,13 +62,18 @@ func WriteProblem(w http.ResponseWriter, status int, code string) {
 	problem(w, status, code)
 }
 
-// RespondV1 lets shared handlers retain the canonical bearer error semantics.
-func RespondV1(w http.ResponseWriter, value any, err error) bool {
-	if _, ok := w.(*v1Writer); !ok {
-		return false
-	}
+// RespondV1 returns a successful JSON representation or a management problem.
+func RespondV1(w http.ResponseWriter, value any, err error) {
 	respond(w, http.StatusOK, value, err)
-	return true
+}
+
+func responseWriter(w http.ResponseWriter) *v1Writer {
+	if response, ok := w.(*v1Writer); ok {
+		return response
+	}
+	id := uuid.NewString()
+	w.Header().Set(RequestIDHeader, id)
+	return &v1Writer{w, id}
 }
 
 func noQuery(w http.ResponseWriter, r *http.Request) bool {
@@ -92,7 +97,7 @@ func (h *Handler) eligibleIdentities(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	page, err := h.service.ConsoleIdentities(r.Context(), RequestPrincipal(r), after, limit)
+	page, err := h.service.EligibleIdentities(r.Context(), RequestPrincipal(r), after, limit)
 	respondAuthority(w, http.StatusOK, page, err)
 }
 
@@ -142,17 +147,7 @@ type problemExtensions struct {
 // WriteDirectoryProblem includes only the provider operation and safe local
 // diagnostic reference. Raw upstream errors can contain employee data.
 func WriteDirectoryProblem(w http.ResponseWriter, status int, code, operation, reference string) {
-	if response, ok := w.(*v1Writer); ok {
-		response.writeProblem(status, code, problemExtensions{Operation: operation, RequestReference: reference})
-		return
-	}
-	body := map[string]string{"error": code, "operation": operation}
-	if reference != "" {
-		body["requestReference"] = reference
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	responseWriter(w).writeProblem(status, code, problemExtensions{Operation: operation, RequestReference: reference})
 }
 
 func (w *v1Writer) writeProblem(status int, code string, extensions problemExtensions) {

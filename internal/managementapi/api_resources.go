@@ -24,11 +24,11 @@ func (s *operations) registerAPIResourceRoutes(prefix, issuer string) {
 		if !management.DecodeRequest(w, r, &input) {
 			return
 		}
-		out, err := s.management.ProposeDelegation(r.Context(), s.principal(r), r.PathValue("organizationId"), input)
+		out, err := s.management.ProposeDelegation(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), input)
 		Respond(w, project(out), err)
 	})
 	s.routes.HandleFunc("GET "+delegation, func(w http.ResponseWriter, r *http.Request) {
-		out, err := s.management.APIDelegation(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("delegationId"))
+		out, err := s.management.APIDelegation(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("delegationId"))
 		Respond(w, project(out), err)
 	})
 	s.routes.HandleFunc("PUT "+delegation, func(w http.ResponseWriter, r *http.Request) {
@@ -38,7 +38,7 @@ func (s *operations) registerAPIResourceRoutes(prefix, issuer string) {
 		}
 		org := r.PathValue("organizationId")
 		secret := config.RandomSecret()
-		out, err := s.management.DecideDelegation(r.Context(), s.principal(r), org, r.PathValue("delegationId"), input, config.SecretHash(secret))
+		out, err := s.management.DecideDelegation(r.Context(), management.RequestPrincipal(r), org, r.PathValue("delegationId"), input, config.SecretHash(secret))
 		w.Header().Set("Cache-Control", "no-store")
 		if err == nil && input.Operation == "approve" && org == out.Source.OwnerOrganizationID {
 			Respond(w, struct {
@@ -52,7 +52,7 @@ func (s *operations) registerAPIResourceRoutes(prefix, issuer string) {
 	})
 	access := prefix + "/organizations/{organizationId}/api-access/{clientId}/{resourceId}"
 	s.routes.HandleFunc("GET "+access, func(w http.ResponseWriter, r *http.Request) {
-		review, err := s.management.APIAccess(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.PathValue("resourceId"))
+		review, err := s.management.APIAccess(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.PathValue("resourceId"))
 		Respond(w, review, err)
 	})
 	s.routes.HandleFunc("POST "+access+"/preview/{memberId}", func(w http.ResponseWriter, r *http.Request) {
@@ -60,7 +60,7 @@ func (s *operations) registerAPIResourceRoutes(prefix, issuer string) {
 		if !management.DecodeRequest(w, r, &input) {
 			return
 		}
-		preview, err := s.management.PreviewAPIAccess(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.PathValue("resourceId"), r.PathValue("memberId"), input)
+		preview, err := s.management.PreviewAPIAccess(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.PathValue("resourceId"), r.PathValue("memberId"), input)
 		Respond(w, preview, err)
 	})
 	s.routes.HandleFunc("PUT "+access, func(w http.ResponseWriter, r *http.Request) {
@@ -68,14 +68,14 @@ func (s *operations) registerAPIResourceRoutes(prefix, issuer string) {
 		if !management.DecodeRequest(w, r, &input) {
 			return
 		}
-		err := s.management.SetAPIAccess(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.PathValue("resourceId"), input)
+		err := s.management.SetAPIAccess(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.PathValue("resourceId"), input)
 		Respond(w, map[string]bool{"saved": true}, err)
 	})
 	collection := prefix + "/organizations/{organizationId}/api-resources"
 	item := collection + "/{resourceId}"
 	verifiers := item + "/verifiers"
 	s.routes.HandleFunc("GET "+verifiers, func(w http.ResponseWriter, r *http.Request) {
-		items, err := s.management.APIVerifiers(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("resourceId"))
+		items, err := s.management.APIVerifiers(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("resourceId"))
 		Respond(w, map[string]any{"items": items}, err)
 	})
 	s.routes.HandleFunc("POST "+verifiers, func(w http.ResponseWriter, r *http.Request) {
@@ -88,7 +88,7 @@ func (s *operations) registerAPIResourceRoutes(prefix, issuer string) {
 			secret = config.RandomSecret()
 			hash = config.SecretHash(secret)
 		}
-		v, err := s.management.SetAPIVerifier(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("resourceId"), in, hash)
+		v, err := s.management.SetAPIVerifier(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("resourceId"), in, hash)
 		w.Header().Set("Cache-Control", "no-store")
 		Respond(w, struct {
 			identity.APIVerifier
@@ -96,11 +96,11 @@ func (s *operations) registerAPIResourceRoutes(prefix, issuer string) {
 		}{v, secret}, err)
 	})
 	s.routes.HandleFunc("GET "+collection, func(w http.ResponseWriter, r *http.Request) {
-		resources, err := s.management.APIResources(r.Context(), s.principal(r), r.PathValue("organizationId"))
+		resources, err := s.management.APIResources(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"))
 		Respond(w, map[string]any{"items": resources}, err)
 	})
 	s.routes.HandleFunc("GET "+item, func(w http.ResponseWriter, r *http.Request) {
-		resource, err := s.management.APIResource(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("resourceId"))
+		resource, err := s.management.APIResource(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("resourceId"))
 		Respond(w, resource, err)
 	})
 	s.routes.HandleFunc("POST "+collection, func(w http.ResponseWriter, r *http.Request) {
@@ -108,7 +108,7 @@ func (s *operations) registerAPIResourceRoutes(prefix, issuer string) {
 		if !management.DecodeRequest(w, r, &input) {
 			return
 		}
-		resource, err := s.management.CreateAPIResource(r.Context(), s.principal(r), r.PathValue("organizationId"), issuer, input)
+		resource, err := s.management.CreateAPIResource(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), issuer, input)
 		Respond(w, resource, err)
 	})
 	s.routes.HandleFunc("PATCH "+item, func(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +116,7 @@ func (s *operations) registerAPIResourceRoutes(prefix, issuer string) {
 		if !management.DecodeRequest(w, r, &input) {
 			return
 		}
-		resource, err := s.management.UpdateAPIResource(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("resourceId"), input)
+		resource, err := s.management.UpdateAPIResource(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("resourceId"), input)
 		Respond(w, resource, err)
 	})
 }

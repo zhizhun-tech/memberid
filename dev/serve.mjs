@@ -11,7 +11,7 @@ const [state, port, authHost, adminHost, managementHost, components] = process.a
 const file = (name) => path.join(state, name);
 function binary(name) {
   const program = name + (process.platform === "win32" ? ".exe" : "");
-  return components && name !== "proxy" ? path.join(components, name, program) : file(program);
+  return name !== "proxy" ? path.join(components, name, program) : file(program);
 }
 const issuer = `https://${authHost}:${port}`;
 const origin = `https://${adminHost}:${port}`;
@@ -54,38 +54,6 @@ async function ready(url, status) {
     await sleep(150);
   }
   throw new Error("Service did not become ready: " + url);
-}
-
-async function legacy() {
-  const env = { ...cluster.env, MEMBERID_DATABASE_URL: cluster.url };
-  const operator = (...args) => execFileSync(binary("memberid"), args, {
-    env, windowsHide: true, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"],
-  });
-  if (!existsSync(file("initialized"))) {
-    if (existsSync(installation)) throw new Error("Incomplete initialization; inspect the instance before retrying");
-    operator("config", "init", "--directory", installation, "--issuer", issuer);
-    operator("database", "init", "--initial-root-password-file", file("initial-root-password"));
-    const client = JSON.parse(operator("client", "add", "--directory", installation, "--system",
-      "--name", "MemberID 管理台", "--redirect", origin + "/auth/callback", "--preauthorized"));
-    writeFileSync(path.join(installation, "console-client-secret"), client.client_secret, { flag: "wx", mode: 0o600 });
-    copyFileSync(file("tls/ca.pem"), path.join(installation, "issuer-ca.pem"));
-    writeFileSync(path.join(installation, "console.json"), JSON.stringify({
-      origin, clientId: client.client_id, clientSecretFile: "console-client-secret", issuerCaFile: "issuer-ca.pem",
-    }), { flag: "wx", mode: 0o600 });
-    writeFileSync(file("initialized"), issuer, { flag: "wx", mode: 0o600 });
-  }
-  const authPort = await freeLoopbackPort();
-  launch("memberid", ["serve", "--directory", installation, "--listen", "127.0.0.1:" + authPort], env);
-  let adminPort = await freeLoopbackPort();
-  while (adminPort === authPort) adminPort = await freeLoopbackPort();
-  launch("proxy", [port, file("tls"), authHost, String(authPort), adminHost, String(adminPort)], process.env);
-  await ready(issuer + "/.well-known/openid-configuration", 200);
-  launch("memberid", ["serve-console", "--directory", installation, "--listen", "127.0.0.1:" + adminPort], env);
-  await ready(origin + "/api/session", 401);
-  const managementPort = await freeLoopbackPort();
-  launch("memberid", ["serve-management", "--directory", installation, "--listen", "127.0.0.1:" + managementPort], env);
-  console.log("Private management listener: http://127.0.0.1:" + managementPort);
-  return { url: cluster.url };
 }
 
 async function packaged() {
@@ -183,7 +151,7 @@ async function packaged() {
 writeFileSync(file("running"), String(process.pid), { flag: "wx", mode: 0o600 });
 try {
   cluster = await startPostgres(file("postgres"));
-  const connection = components ? await packaged() : await legacy();
+  const connection = await packaged();
   writeFileSync(file("connection.json"), JSON.stringify(connection), { flag: "wx", mode: 0o600 });
   console.log("MemberID ready:", issuer, adminHost === "-" ? "" : origin);
   console.log("Initial system/root password file:", file("initial-root-password"));

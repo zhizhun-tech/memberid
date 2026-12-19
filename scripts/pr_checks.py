@@ -14,7 +14,7 @@ ISOLATION = {
     "internal/management": ["TestManagementOrganizationIsolationAndEligibility"],
     "internal/oidcprovider": ["TestRefreshRotationAndScopeNarrowing", "TestConcurrentRefreshRevokesFamily"],
 }
-OPT_IN = {"TestConsoleBrowserFixture", "TestManagementQueryProfile", "TestFeishuTopLevelBrowser"}
+OPT_IN = {"TestManagementQueryProfile", "TestFeishuTopLevelBrowser"}
 CLAIM_PATHS = {"internal/oidcprovider/" + name + ".go" for name in ("http", "model", "storage", "refresh")}
 UPGRADE = re.compile(r"Test(?:DatabaseUpgrade|Schema[0-9]+Upgrade|InitializationRefuses)")
 DATABASE_INPUTS = (
@@ -58,7 +58,7 @@ def integration_tests(paths, previous, database_changed):
         selected.setdefault(directory, set()).update(names)
 
     if any(path.startswith(("internal/identity/", "internal/oidcprovider/", "internal/management/",
-                            "internal/console/", "internal/managementapi/")) and path.endswith(".go") for path in paths):
+                            "internal/portalbff/", "internal/managementapi/")) and path.endswith(".go") for path in paths):
         for directory, names in ISOLATION.items():
             add(directory, names)
     if CLAIM_PATHS.intersection(paths):

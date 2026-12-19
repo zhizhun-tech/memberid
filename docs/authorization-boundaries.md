@@ -7,8 +7,8 @@ roles](roles.md) and [management scopes and actions](management-permissions.md).
 The [operation catalog](management-operation-catalog.md) maps existing entry
 points to targets, required actions, role coverage, and authorization checkpoints.
 The [rollout status](management-operation-catalog.md#current-enforcement) records
-shared checks and separate installation/workflow contracts. The [OIDC profile](oidc.md), [console](console.md), and
-[private management API](management-api.md) describe the current interfaces.
+shared checks and separate installation/workflow contracts. The [OIDC profile](oidc.md), [Admin Portal](admin-portal.md), and
+[management API](management-api.md) describe the current interfaces.
 
 ## Token and service responsibilities
 
@@ -254,12 +254,12 @@ invariants.
 
 - OIDC ID Tokens and access tokens remain JWTs under the current profile;
   Refresh Tokens remain opaque credentials. A protected Member client can request the management API audience and scope. Management roles remain server-side.
-- Console handlers use `identity.ManagementService`, which exposes authorized
+- Admin Portal handlers use `identity.ManagementService`, which exposes authorized
   Member operations without embedding the identity store or exposing raw SQL,
-  unguarded reads, installation operations, or provider credentials. The console
+  unguarded reads, installation operations, or provider credentials. The Admin Portal
   constructor wires the dependencies; handlers keep only this service and the
-  bounded login/session methods in `consolestate.Store`. The private listener uses the same operation handlers and management service for Member requests.
-- The console authenticates through OIDC and gives the browser an opaque
+  bounded login/session methods in `consolestate.Store`. The management listener uses the same operation handlers and management service for Member requests.
+- The Admin Portal authenticates through OIDC and gives the browser an opaque
   server-side session cookie. Request entry resolves the cookie to Member/grant
   references and the local session hash. Resource services check the same live
   local session and read current administrator assignments, identity
@@ -267,11 +267,11 @@ invariants.
   response queries or inside mutation transactions. They do not repeat that read
   at request entry or cache it across requests. Provider configuration retains
   both its early admission check and its authoritative save check after upstream
-  verification. The session view also checks current authority. Console logout
+  verification. The session view also checks current authority. Admin Portal logout
   requires a valid local session, the configured Origin, and the session's CSRF
   token. It deletes only the session identified by the cookie, even after the
   Member loses administrator access.
-- The private listener authenticates both API representations with management access tokens issued to Members or organization-specific application identities. Protected local operator commands retain their deployment authority. Historical installation-manager records keep their original attribution.
+- The management listener authenticates management requests with management access tokens issued to Members or organization-specific application identities. Protected local operator commands retain their deployment authority. Historical installation-manager records keep their original attribution.
 - The scope/action evaluator enforces organization/Member writes, administrator
   assignments, provider configuration, management reads, and self-service binding.
   An account principal references the selected Member, SSO session, factor and

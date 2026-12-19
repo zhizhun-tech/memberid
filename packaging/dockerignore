@@ -1,7 +1,6 @@
 **
 !Dockerfile
 !.dockerignore
-!memberid
 !BUILDINFO
 !release.json
 !components/

@@ -57,7 +57,7 @@ func (s *operations) registerDirectoryAccess(prefix string) {
 				}
 				change = &in.Access
 			}
-			v, err := s.management.DirectoryAccess(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.PathValue("providerId"), change)
+			v, err := s.management.DirectoryAccess(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.PathValue("providerId"), change)
 			Respond(w, v, err)
 		})
 	}
@@ -71,7 +71,7 @@ func (s *operations) registerDirectoryProvisioning(prefix string) {
 			path = kind + "-" + path
 		}
 		s.providerRoute("GET "+root+path+"sources", func(w http.ResponseWriter, r *http.Request) {
-			items, err := s.management.DirectorySources(r.Context(), s.principal(r), r.PathValue("organizationId"), kind)
+			items, err := s.management.DirectorySources(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), kind)
 			Respond(w, map[string]any{"items": items}, err)
 		})
 		if kind == "" {
@@ -91,7 +91,7 @@ func (s *operations) registerDirectoryProvisioning(prefix string) {
 			if !management.DecodeRequest(w, r, &in) {
 				return
 			}
-			v, err := search(r.Context(), s.principal(r), r.PathValue("organizationId"), in.ProviderID, in.Query, in.Offset)
+			v, err := search(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), in.ProviderID, in.Query, in.Offset)
 			respondDirectory(w, v, err)
 		})
 		s.providerRoute(base+"batch-evidence", func(w http.ResponseWriter, r *http.Request) {
@@ -102,7 +102,7 @@ func (s *operations) registerDirectoryProvisioning(prefix string) {
 			if !management.DecodeRequest(w, r, &in) {
 				return
 			}
-			token, err := s.management.DirectoryBatchEvidence(r.Context(), s.principal(r), r.PathValue("organizationId"), kind, in.ProviderID, in.Selection)
+			token, err := s.management.DirectoryBatchEvidence(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), kind, in.ProviderID, in.Selection)
 			respondBatch(w, map[string]string{"evidence": token}, err)
 		})
 		s.providerRoute(base+"batch-preview", func(w http.ResponseWriter, r *http.Request) {
@@ -113,7 +113,7 @@ func (s *operations) registerDirectoryProvisioning(prefix string) {
 			if !management.DecodeRequest(w, r, &in) {
 				return
 			}
-			items, err := s.management.DirectoryBatchPreview(r.Context(), s.principal(r), r.PathValue("organizationId"), kind, in.ProviderID, in.Evidence)
+			items, err := s.management.DirectoryBatchPreview(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), kind, in.ProviderID, in.Evidence)
 			respondBatch(w, map[string]any{"items": items}, err)
 		})
 		s.providerRoute(base+"batch-confirm", func(w http.ResponseWriter, r *http.Request) {
@@ -125,7 +125,7 @@ func (s *operations) registerDirectoryProvisioning(prefix string) {
 			if !management.DecodeRequest(w, r, &in) {
 				return
 			}
-			result, err := s.management.ConfirmDirectoryRow(r.Context(), s.principal(r), r.PathValue("organizationId"), kind, in.ProviderID, in.Selection, in.Confirmation)
+			result, err := s.management.ConfirmDirectoryRow(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), kind, in.ProviderID, in.Selection, in.Confirmation)
 			respondBatch(w, result, err)
 		})
 		s.providerRoute(base+"preview", func(w http.ResponseWriter, r *http.Request) {
@@ -136,7 +136,7 @@ func (s *operations) registerDirectoryProvisioning(prefix string) {
 			if !management.DecodeRequest(w, r, &in) {
 				return
 			}
-			preview, err := previewEmployee(r.Context(), s.principal(r), r.PathValue("organizationId"), in.ProviderID, in.Selection)
+			preview, err := previewEmployee(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), in.ProviderID, in.Selection)
 			respondDirectory(w, preview, err)
 		})
 		s.providerRoute(base+"provision", func(w http.ResponseWriter, r *http.Request) {
@@ -147,7 +147,7 @@ func (s *operations) registerDirectoryProvisioning(prefix string) {
 			if !management.DecodeRequest(w, r, &in) {
 				return
 			}
-			result, err := provision(r.Context(), s.principal(r), r.PathValue("organizationId"), in.ProviderID, in.Selection)
+			result, err := provision(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), in.ProviderID, in.Selection)
 			respondDirectory(w, result, err)
 		})
 	}
