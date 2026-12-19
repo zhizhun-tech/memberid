@@ -59,7 +59,7 @@ func report(out io.Writer, err error) int {
 		exit, f.Error = 3, errExpired.Error()
 	} else if errors.Is(err, errResult) {
 		exit = 6
-	} else if err == errName || err == errMemberCreate || err == errTarget {
+	} else if err == errName || err == errMemberCreate || err == errTarget || errors.Is(err, errDirectory) {
 		exit = 2
 	} else if errors.Is(err, managementsdk.ErrRequest) {
 		exit, f.Error = 2, "use a documented management method, /api/v1 path and JSON body"
@@ -77,12 +77,17 @@ func requestError(err error) error {
 }
 
 func respond(out io.Writer, r *http.Response, body []byte) error {
+	return respondWithReview(out, r, body, nil)
+}
+
+func respondWithReview(out io.Writer, r *http.Response, body []byte, review []string) error {
 	result := struct {
 		Status    int             `json:"status"`
 		RequestID string          `json:"requestId,omitempty"`
 		Location  string          `json:"location,omitempty"`
 		Result    json.RawMessage `json:"result,omitempty"`
-	}{r.StatusCode, r.Header.Get("X-Request-ID"), r.Header.Get("Location"), body}
+		Review    []string        `json:"review,omitempty"`
+	}{r.StatusCode, r.Header.Get("X-Request-ID"), r.Header.Get("Location"), body, review}
 	if (r.StatusCode != 204 && !json.Valid(body)) || json.NewEncoder(out).Encode(result) != nil {
 		return errResult
 	}
@@ -111,6 +116,7 @@ func (cli CLI) Run(ctx context.Context, args []string, in io.Reader, out, errOut
 	run.sessionCommands(root, ctx, out, errOut)
 	run.requests(root, ctx, out)
 	run.members(root, ctx, out)
+	run.directory(root)
 	started := false
 	root.PersistentPreRun = func(*cobra.Command, []string) { started = true }
 	err := root.ExecuteContext(ctx)

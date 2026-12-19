@@ -90,6 +90,88 @@ memberid --profile team request POST /api/v1/organization-enrollments < enrollme
 memberid --profile team request GET "/api/v1/organizations/$ORG/members?limit=20"
 ```
 
+## Directory grant review
+
+The [operator preflight](database-upgrades.md#directory-grant-migration)
+identifies historical rights requiring a decision. Keep the report on the
+installation. Give each responsible administrator only the affected
+organization and client IDs through a protected channel. They can also find
+their pending decisions without the report. Sign in as an administrator with
+a workstation profile and check `me` before proceeding. No portal is needed.
+
+```sh
+memberid --profile team directory list --organization "$ORG" --status pendingReview
+memberid --profile team directory inspect --organization "$ORG" --client "$CLIENT"
+```
+
+`list` returns one page under `result.items`. Pass `--after` the returned
+`result.nextAfter` and keep the same filters. Use `--limit` (1–100, default
+50), `--client`, `--status` (active, inactive or pendingReview) and
+`--permission` (lookup, read, groupDirectoryRead or enrollmentRead). The
+permission filter matches configured rights. Read includes lookup. For a
+first grant, obtain the client ID from application inventory and inspect the
+pair directly.
+
+Check the organization, publisher and client IDs in `result`, the current
+relationship, `signInPolicy` and `policyAllowsSignIn`. Compare `configured`
+with `effective` and check `reason`, credential readiness and group selection.
+For a migration, read each historical status and reason under `pending`.
+The separate `review` field explains the effects of the available actions.
+Use `result.revision` from that inspection as `$REV`. A preflight report
+cannot authorize a decision.
+
+### Resolve a historical decision
+
+Choose **one** action listed in `pending.decisions`. Nothing is granted by
+default. A disabled application permits only revocation.
+
+| Decision | Effect |
+| --- | --- |
+| `revoke` | Discard the pending rights. Independent grants and login policy survive. |
+| `enroll` | **Reveals this organization to the application owner.** The new enrollment blocks sign-in from its first instant. Supply `--sign-in-policy block`. |
+| `grant` | Approve Member access on an existing enrollment. Leave the separately established sign-in policy alone. |
+
+For `enroll` and `grant`, choose `--member-access lookup` to resolve known
+Member IDs, or `--member-access read` to allow search and enumeration as
+well. Neither choice restores a group selection or grants enrollment read.
+These are alternatives for different reviewed states.
+
+```sh
+memberid --profile team directory resolve --organization "$ORG" --client "$CLIENT" \
+  --revision "$REV" --decision revoke
+
+memberid --profile team directory resolve --organization "$ORG" --client "$CLIENT" \
+  --revision "$REV" --decision enroll --member-access lookup --sign-in-policy block
+
+memberid --profile team directory resolve --organization "$ORG" --client "$CLIENT" \
+  --revision "$REV" --decision grant --member-access read
+```
+
+### Replace current settings
+
+Use `replace` for a pair without a pending decision. Specify the complete
+set of applicable [directory rights](management-api.md#directory-grants-under-apiv1).
+For example, restrict an enrolled consumer with a positive revision to
+lookup only, with group reads off.
+
+```sh
+memberid --profile team directory replace --organization "$ORG" --client "$CLIENT" \
+  --revision "$REV" --member-access lookup --group-read=false
+```
+
+Use `--member-access none` to remove Member access. Pass
+`--enrollment-read=true` or `--enrollment-read=false` for owners only.
+For a consumer at revision zero also pass `--activation-id` with the reviewed
+`activationId`. Before enabling `--group-read=true`, review the selected
+groups and pass `--group-selection-revision` with `groupSelectionRevision`.
+
+Check the committed result and retain its request ID for audit. After a
+conflict or authentication challenge, stop, sign in again if required and
+**inspect again** before choosing a new action. Never substitute the latest
+revision into an old command automatically. If a response was lost, check
+the current grant, pending list and audit history first. A revoked pending
+pair without a relationship may no longer be visible.
+
 ## Results and review
 
 Success exits with code 0. Single API operations return a JSON envelope on

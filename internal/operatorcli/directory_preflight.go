@@ -23,12 +23,6 @@ func reviewDirectoryUpgrade(path string) func(identity.DirectoryPreflight) error
 				return errors.New("directory inventory differs from the reviewed preflight, rerun database directory-preflight and review the changes")
 			}
 		}
-		// Remove this staging guard with the administrator resolution CLI (#617).
-		for _, pair := range actual.Pairs {
-			if pair.NeedsReview() {
-				return errors.New("upgrade paused until directory migration review is available in the management CLI, keep the current installation and run database directory-preflight")
-			}
-		}
 		return nil
 	}
 }
