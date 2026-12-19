@@ -17,13 +17,13 @@ import (
 )
 
 type operations struct {
-	routes     *http.ServeMux
+	routes     management.RouteMux
 	management *identity.ManagementService
 	principal  func(*http.Request) identity.Principal
 }
 
 // Register attaches operation handlers to a listener with its own authentication.
-func Register(routes *http.ServeMux, service *identity.ManagementService, installation *config.Loaded, principal func(*http.Request) identity.Principal) {
+func Register(routes management.RouteMux, service *identity.ManagementService, installation *config.Loaded, principal func(*http.Request) identity.Principal) {
 	s := &operations{routes: routes, management: service, principal: principal}
 	s.routes.HandleFunc("GET /api/organizations/{organizationId}/application-identities/{clientId}", func(w http.ResponseWriter, r *http.Request) {
 		result, err := service.ApplicationIdentity(r.Context(), principal(r), r.PathValue("organizationId"), r.PathValue("clientId"))

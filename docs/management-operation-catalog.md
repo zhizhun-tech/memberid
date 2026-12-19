@@ -380,14 +380,14 @@ Review must verify the following against the catalog and sources:
   constraints; manual status actions cannot erase external departure or fabricate
   provider verification. Self-service does not inherit operator privileges.
 
-All 36 catalog entries are covered by shared Member-operation checks or an
-explicit installation, session, or verification workflow contract above. Future
-operations need their own entry, service check, and focused tests. Existing
+Use the [management operation migration map](management-operation-map.md)
+to check both listeners, browser workflows, CLI commands and OpenAPI gaps.
+Catalog entries describe permission checks and workflows. A single route can
+require several entries and multiple routes can share one check. Future
+operations need their own mapping, service check and focused tests. Existing
 next-request revocation and administrator impact tests do not prove every possible
 in-flight interleaving. Public role-assignment API/ID representation, persistent
-permission storage, and new capabilities remain separate design work. No deletion of organizations,
-Members, or provider applications, custom roles, deny rules, or external policy
-service is introduced here.
+permission storage and new capabilities remain separate design work.
 
 ## SAML NameID operations
 

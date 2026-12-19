@@ -16,13 +16,25 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
+// RouteMux allows inventory checks to observe the same registrations as ServeMux.
+type RouteMux interface {
+	http.Handler
+	Handle(string, http.Handler)
+	HandleFunc(string, func(http.ResponseWriter, *http.Request))
+}
+
 type Handler struct {
 	service *identity.ManagementService
-	routes  *http.ServeMux
+	routes  RouteMux
 }
 
 func New(service *identity.ManagementService) *Handler {
-	h := &Handler{service: service, routes: http.NewServeMux()}
+	return NewWithMux(service, http.NewServeMux())
+}
+
+// NewWithMux attaches the versioned operations to a dedicated router.
+func NewWithMux(service *identity.ManagementService, routes RouteMux) *Handler {
+	h := &Handler{service: service, routes: routes}
 	h.routes.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, http.StatusOK, map[string]string{"status": "ok"}, nil)
 	})

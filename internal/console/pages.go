@@ -14,6 +14,7 @@ import (
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/consolestate"
+	"github.com/zhizhun-tech/memberid/internal/management"
 	"github.com/zhizhun-tech/memberid/internal/pagefooter"
 )
 
@@ -21,7 +22,7 @@ var pagePath = regexp.MustCompile(`^/(organizations(/[A-Za-z0-9_-]+(/((members|g
 
 // Only page routes receive the application entry point. API, authentication,
 // missing assets, and unknown paths retain their own HTTP responses.
-func registerPages(routes *http.ServeMux, static fs.FS, footer []config.FooterItem) {
+func registerPages(routes management.RouteMux, static fs.FS, footer []config.FooterItem) {
 	index, err := consoleIndex(static, footer)
 	routes.Handle("GET /assets/", http.FileServer(http.FS(static)))
 	routes.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
