@@ -16,6 +16,7 @@ import {
 import type { MemberPath } from "./bff.ts"
 
 const MemberAccess = lazy(() => import("./member-access.tsx"))
+const Employees = lazy(() => import("./employees.tsx"))
 
 type Filters = {
   q?: string
@@ -29,6 +30,7 @@ export default function Members({ workspace, organizationId }: Scope) {
   const [filters, setFilters] = useState<Filters>({})
   const [draft, setDraft] = useState<Filters>({})
   const [target, setTarget] = useState<MemberPath>()
+  const [importing, showImport] = useState(false)
   const [name, setName] = useState("")
   const { review, feedback } = useReview(workspace)
   const cursor = useCursor()
@@ -62,6 +64,7 @@ export default function Members({ workspace, organizationId }: Scope) {
     }
   )
   const platform = workspace.session.actor.platform
+  const ordinary = !platform || organizationId !== workspace.session.actor.organizationId
   if (target)
     return (
       <MemberProfile
@@ -73,6 +76,19 @@ export default function Members({ workspace, organizationId }: Scope) {
           reload()
         }}
       />
+    )
+  if (importing && ordinary)
+    return (
+      <Suspense fallback={<div role="status">正在加载通讯录</div>}>
+        <Employees
+          workspace={workspace}
+          organizationId={organizationId}
+          back={() => {
+            showImport(false)
+            reload()
+          }}
+        />
+      </Suspense>
     )
   function create() {
     const displayName = name.trim()
@@ -106,6 +122,7 @@ export default function Members({ workspace, organizationId }: Scope) {
         <h2>{global ? "全部组织的成员" : "组织成员"}</h2>
         {!global && (
           <div className="people-tools">
+            {ordinary && <Button onClick={() => showImport(true)}>从通讯录添加</Button>}
             <Input
               aria-label="新成员姓名"
               value={name}
@@ -212,12 +229,13 @@ function blockers(row: People["Member"]) {
 
 export type ProfileProps = Scope & MemberPath
 
-function MemberProfile({
+export function MemberProfile({
   workspace,
   organizationId,
   memberId,
   back,
-}: ProfileProps & { back: () => void }) {
+  backLabel = "返回成员列表",
+}: ProfileProps & { back: () => void; backLabel?: string }) {
   const path = { organizationId, memberId }
   const { data, status, reload } = useRead(workspace, memberId, (signal) =>
     client.GET(member, { params: { path, header: headers(workspace) }, signal })
@@ -226,7 +244,7 @@ function MemberProfile({
   return (
     <div className="people-section">
       <div className="people-title">
-        <Button onClick={back}>返回成员列表</Button>
+        <Button onClick={back}>{backLabel}</Button>
         <Button onClick={reload}>重新查询</Button>
       </div>
       {status}

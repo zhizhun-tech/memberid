@@ -114,6 +114,8 @@ func (s *Service) submit(w http.ResponseWriter, r *http.Request, body []byte, in
 	switch {
 	case err == nil:
 		respond(w, result)
+	case directoryProblem(w, err):
+		return
 	case errors.Is(err, managementsdk.ErrFreshAuthentication):
 		if ref != "" {
 			problem(w, 409, "invalid_action")

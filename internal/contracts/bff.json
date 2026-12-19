@@ -2096,6 +2096,273 @@
         }
       }
     },
+    "/bff/v1/organizations/{organizationId}/directory/sources": {
+      "get": {
+        "operationId": "listDirectorySources",
+        "summary": "List accessible directory connections",
+        "parameters": [{"$ref": "#/components/parameters/OrganizationId"},{"$ref": "#/components/parameters/CSRF"}],
+        "responses": {
+          "200": {"description": "List accessible directory connections", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DirectorySourceList"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/dingtalk-directory/sources": {
+      "get": {
+        "operationId": "listDingTalkDirectorySources",
+        "summary": "List accessible DingTalk directory connections",
+        "parameters": [{"$ref": "#/components/parameters/OrganizationId"},{"$ref": "#/components/parameters/CSRF"}],
+        "responses": {
+          "200": {
+            "description": "List accessible DingTalk directory connections",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DirectorySourceList"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/dingtalk-directory/search": {
+      "post": {
+        "operationId": "searchDingTalkEmployees",
+        "summary": "Find employees in a DingTalk connection",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true,"content": {"application/json": {"schema": {"$ref": "#/components/schemas/DingTalkSearch"}}}},
+        "responses": {
+          "200": {"description": "Find employees in a DingTalk connection", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EmployeeSearchResult"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/dingtalk-directory/preview": {
+      "post": {
+        "operationId": "previewDingTalkEmployee",
+        "summary": "Preview the selected DingTalk employee as an administrator",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true,"content": {"application/json": {"schema": {"$ref": "#/components/schemas/DingTalkSelection"}}}},
+        "responses": {
+          "200": {
+            "description": "Preview the selected DingTalk employee as an administrator",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EmployeePreview"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/dingtalk-directory/provision": {
+      "post": {
+        "operationId": "provisionDingTalkEmployee",
+        "summary": "Reverify a DingTalk employee and create or reuse a Member",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true,"content": {"application/json": {"schema": {"$ref": "#/components/schemas/DingTalkSelection"}}}},
+        "responses": {
+          "200": {
+            "description": "Reverify a DingTalk employee and create or reuse a Member",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EmployeeProvisioning"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/dingtalk-directory/batch-evidence": {
+      "post": {
+        "operationId": "verifyDingTalkBatchRow",
+        "summary": "Verify one DingTalk selection for batch review",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true,"content": {"application/json": {"schema": {"$ref": "#/components/schemas/BatchSelection"}}}},
+        "responses": {
+          "200": {"description": "Verify one DingTalk selection for batch review", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BatchEvidence"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/dingtalk-directory/batch-preview": {
+      "post": {
+        "operationId": "reviewDingTalkBatchRows",
+        "summary": "Review up to 50 DingTalk selections without reserving usernames",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true,"content": {"application/json": {"schema": {"$ref": "#/components/schemas/BatchReviewInput"}}}},
+        "responses": {
+          "200": {
+            "description": "Review up to 50 DingTalk selections without reserving usernames",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BatchReview"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/dingtalk-directory/batch-confirm": {
+      "post": {
+        "operationId": "confirmDingTalkBatchRow",
+        "summary": "Reverify and commit one reviewed DingTalk row",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true,"content": {"application/json": {"schema": {"$ref": "#/components/schemas/BatchConfirmation"}}}},
+        "responses": {
+          "200": {
+            "description": "Reverify and commit one reviewed DingTalk row",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EmployeeProvisioning"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/feishu-directory/sources": {
+      "get": {
+        "operationId": "listFeishuDirectorySources",
+        "summary": "List accessible Feishu directory connections",
+        "parameters": [{"$ref": "#/components/parameters/OrganizationId"},{"$ref": "#/components/parameters/CSRF"}],
+        "responses": {
+          "200": {
+            "description": "List accessible Feishu directory connections",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DirectorySourceList"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/feishu-directory/search": {
+      "post": {
+        "operationId": "searchFeishuEmployees",
+        "summary": "Find employees in a Feishu connection",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true,"content": {"application/json": {"schema": {"$ref": "#/components/schemas/FeishuSearch"}}}},
+        "responses": {
+          "200": {"description": "Find employees in a Feishu connection", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EmployeeSearchResult"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/feishu-directory/preview": {
+      "post": {
+        "operationId": "previewFeishuEmployee",
+        "summary": "Preview the selected Feishu employee as an administrator",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true,"content": {"application/json": {"schema": {"$ref": "#/components/schemas/FeishuSelection"}}}},
+        "responses": {
+          "200": {
+            "description": "Preview the selected Feishu employee as an administrator",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EmployeePreview"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/feishu-directory/provision": {
+      "post": {
+        "operationId": "provisionFeishuEmployee",
+        "summary": "Reverify a Feishu employee and create or reuse a Member",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true,"content": {"application/json": {"schema": {"$ref": "#/components/schemas/FeishuSelection"}}}},
+        "responses": {
+          "200": {
+            "description": "Reverify a Feishu employee and create or reuse a Member",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EmployeeProvisioning"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/feishu-directory/batch-evidence": {
+      "post": {
+        "operationId": "verifyFeishuBatchRow",
+        "summary": "Verify one Feishu selection for batch review",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true,"content": {"application/json": {"schema": {"$ref": "#/components/schemas/BatchSelection"}}}},
+        "responses": {
+          "200": {"description": "Verify one Feishu selection for batch review", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BatchEvidence"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/feishu-directory/batch-preview": {
+      "post": {
+        "operationId": "reviewFeishuBatchRows",
+        "summary": "Review up to 50 Feishu selections without reserving usernames",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true,"content": {"application/json": {"schema": {"$ref": "#/components/schemas/BatchReviewInput"}}}},
+        "responses": {
+          "200": {
+            "description": "Review up to 50 Feishu selections without reserving usernames",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BatchReview"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/feishu-directory/batch-confirm": {
+      "post": {
+        "operationId": "confirmFeishuBatchRow",
+        "summary": "Reverify and commit one reviewed Feishu row",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true,"content": {"application/json": {"schema": {"$ref": "#/components/schemas/BatchConfirmation"}}}},
+        "responses": {
+          "200": {
+            "description": "Reverify and commit one reviewed Feishu row",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EmployeeProvisioning"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/bff/v1/organizations": {
       "get": {
         "operationId": "listOrganizations",
@@ -2712,7 +2979,7 @@
     },
     "responses": {
       "Error": {
-        "description": "400 invalid input, 401 sign-in, foreground activity or fresh verification required, 403 stale view or forbidden, 404 missing target, 409 confirmation expired or impact review required, 503 temporarily unavailable",
+        "description": "400 invalid input, 401 sign-in, foreground activity or fresh verification required, 403 stale view or forbidden, 404 missing target, 409 confirmation expired, review changed or impact required, 429 rate limited, 503 temporarily unavailable",
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
       }
     },
@@ -4417,6 +4684,131 @@
           "expectedRevision": {"type": "integer", "format": "int64", "minimum": 0}
         }
       },
+      "DirectorySourceList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DirectorySource"}}}
+      },
+      "DirectorySource": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "type", "displayName", "clientId", "canProvision"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "type": {"$ref": "#/components/schemas/ProviderKind"},
+          "displayName": {"type": "string"},
+          "clientId": {"type": "string"},
+          "canProvision": {"type": "boolean"}
+        }
+      },
+      "DingTalkSearch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["query"],
+        "properties": {
+          "providerId": {"$ref": "#/components/schemas/ResourceID"},
+          "query": {"type": "string", "minLength": 1,"maxLength": 128},
+          "offset": {"type": "integer", "minimum": 0,"maximum": 10000,"default": 0}
+        }
+      },
+      "EmployeeSearchResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DirectoryCandidate"}}, "nextOffset": {"type": "integer"}}
+      },
+      "DirectoryCandidate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["selection", "displayName", "employeeId"],
+        "properties": {
+          "selection": {"type": "string"},
+          "displayName": {"type": "string"},
+          "employeeId": {"type": "string"},
+          "department": {"type": "string"},
+          "title": {"type": "string"},
+          "jobNumber": {"type": "string"}
+        }
+      },
+      "DingTalkSelection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["selection"],
+        "properties": {"providerId": {"$ref": "#/components/schemas/ResourceID"}, "selection": {"type": "string"}}
+      },
+      "EmployeePreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "waiting": {"type": "string"},
+          "username": {"type": "string"},
+          "usernameIssue": {"type": "string"},
+          "rejectCreation": {"type": "boolean"},
+          "reuse": {"type": "boolean"}
+        }
+      },
+      "EmployeeProvisioning": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["memberId", "created"],
+        "properties": {"memberId": {"$ref": "#/components/schemas/ResourceID"}, "created": {"type": "boolean"}, "waiting": {"type": "string"}, "usernameIssue": {"type": "string"}}
+      },
+      "BatchSelection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["providerId", "selection"],
+        "properties": {"providerId": {"$ref": "#/components/schemas/ResourceID"}, "selection": {"type": "string"}}
+      },
+      "BatchEvidence": {"type": "object", "additionalProperties": false,"required": ["evidence"],"properties": {"evidence": {"type": "string"}}},
+      "BatchReviewInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["providerId", "evidence"],
+        "properties": {"providerId": {"$ref": "#/components/schemas/ResourceID"}, "evidence": {"type": "array", "items": {"type": "string"}, "minItems": 1,"maxItems": 50}}
+      },
+      "BatchReview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/BatchPreviewRow"}}}
+      },
+      "BatchPreviewRow": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["index"],
+        "properties": {
+          "waiting": {"type": "string"},
+          "username": {"type": "string"},
+          "usernameIssue": {"type": "string"},
+          "rejectCreation": {"type": "boolean"},
+          "reuse": {"type": "boolean"},
+          "index": {"type": "integer"},
+          "confirmation": {"type": "string"}
+        }
+      },
+      "BatchConfirmation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["providerId", "selection", "confirmation"],
+        "properties": {"providerId": {"$ref": "#/components/schemas/ResourceID"}, "selection": {"type": "string"}, "confirmation": {"type": "string"}}
+      },
+      "FeishuSearch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["providerId", "query"],
+        "properties": {
+          "providerId": {"$ref": "#/components/schemas/ResourceID"},
+          "query": {"type": "string", "minLength": 1,"maxLength": 128},
+          "offset": {"type": "integer", "minimum": 0,"maximum": 10000,"default": 0}
+        }
+      },
+      "FeishuSelection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["providerId", "selection"],
+        "properties": {"providerId": {"$ref": "#/components/schemas/ResourceID"}, "selection": {"type": "string"}}
+      },
       "MemberDetail": {
         "type": "object",
         "additionalProperties": false,
@@ -4681,6 +5073,8 @@
           "code": { "type": "string" },
           "verification": { "$ref": "#/components/schemas/Verification" },
           "impact": { "$ref": "#/components/schemas/AdministratorImpact" },
+          "operation": { "type": "string", "description": "Directory step that failed." },
+          "requestReference": { "type": "string", "description": "Safe provider reference for troubleshooting." },
           "requestId": { "type": "string", "format": "uuid" }
         }
       }
