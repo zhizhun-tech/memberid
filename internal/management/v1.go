@@ -14,9 +14,7 @@ import (
 const RequestIDHeader = "X-Request-ID"
 
 // NewV1 authenticates the whole namespace, including unsupported requests.
-func NewV1(service *identity.ManagementService, issuer string, verify func(context.Context, string) (identity.Principal, error)) http.Handler {
-	routes := http.NewServeMux()
-	RegisterV1(routes, service, issuer)
+func NewV1(routes *http.ServeMux, verify func(context.Context, string) (identity.Principal, error)) http.Handler {
 	return withV1Responses(Authenticate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodHead {
 			problem(w, http.StatusMethodNotAllowed, "method_not_allowed")
@@ -36,6 +34,7 @@ func NewV1(service *identity.ManagementService, issuer string, verify func(conte
 // Keep the original request for exact JSON, paging and confirmation checks.
 func RegisterV1(routes RouteMux, service *identity.ManagementService, issuer string) {
 	h := &Handler{service: service, routes: routes}
+	h.registerApplicationsV1()
 	routes.HandleFunc("GET /api/v1/me", h.currentAdministrator)
 	routes.HandleFunc("GET /api/v1/me/identities", h.eligibleIdentities)
 	routes.HandleFunc("POST /api/v1/me/identity-switch-checks", func(w http.ResponseWriter, r *http.Request) {
@@ -52,6 +51,21 @@ func RegisterV1(routes RouteMux, service *identity.ManagementService, issuer str
 		err := service.CheckIdentitySwitch(r.Context(), RequestPrincipal(r), issuer, input.SourceGrantID, input.TargetMemberID)
 		respondAuthority(w, http.StatusNoContent, nil, err)
 	})
+}
+
+// WriteProblem preserves the machine code of a shared operation.
+func WriteProblem(w http.ResponseWriter, status int, code string) {
+	w.Header().Set("Content-Type", "application/json")
+	problem(w, status, code)
+}
+
+// RespondV1 lets shared handlers retain the canonical bearer error semantics.
+func RespondV1(w http.ResponseWriter, value any, err error) bool {
+	if _, ok := w.(*v1Writer); !ok {
+		return false
+	}
+	respond(w, http.StatusOK, value, err)
+	return true
 }
 
 func noQuery(w http.ResponseWriter, r *http.Request) bool {

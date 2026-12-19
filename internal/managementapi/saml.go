@@ -6,10 +6,8 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/management"
 )
 
-func (s *operations) registerSAMLRoutes() {
-	const collection = "/api/organizations/{organizationId}/saml-service-providers"
-	const item = collection + "/{serviceProviderId}"
-	const uses = "/api/organizations/{organizationId}/saml-application-uses"
+func (s *operations) samlUses(prefix string) {
+	uses := prefix + "/organizations/{organizationId}/saml-application-uses"
 	readUses := func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("serviceProviderId")
 		items, err := s.management.SAMLApplicationUses(r.Context(), s.principal(r), r.PathValue("organizationId"), id)
@@ -19,7 +17,7 @@ func (s *operations) registerSAMLRoutes() {
 		}
 		Respond(w, map[string]any{"items": items}, err)
 	}
-	const nameID = uses + "/{serviceProviderId}/name-ids/{memberId}"
+	nameID := uses + "/{serviceProviderId}/name-ids/{memberId}"
 	s.routes.HandleFunc("GET "+nameID, func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.management.InspectSAMLNameID(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("serviceProviderId"), r.PathValue("memberId"))
 		Respond(w, result, err)
@@ -33,7 +31,13 @@ func (s *operations) registerSAMLRoutes() {
 	})
 	s.routes.HandleFunc("GET "+uses, readUses)
 	s.routes.HandleFunc("GET "+uses+"/{serviceProviderId}", readUses)
-	s.routes.HandleFunc("PUT "+item+"/enablement", s.sharingHandler("serviceProviderId", s.management.SetSAMLEnablement))
+	s.routes.HandleFunc("PUT "+prefix+"/organizations/{organizationId}/saml-service-providers/{serviceProviderId}/enablement", s.sharingHandler("serviceProviderId", s.management.SetSAMLEnablement))
+}
+
+func (s *operations) registerSAMLRoutes() {
+	s.samlUses("/api")
+	const collection = "/api/organizations/{organizationId}/saml-service-providers"
+	const item = collection + "/{serviceProviderId}"
 	s.routes.HandleFunc("GET "+collection, func(w http.ResponseWriter, r *http.Request) {
 		after, limit, ok := management.DecodePageRequest(w, r)
 		if !ok {

@@ -74,6 +74,56 @@ with `application/problem+json`, `title`, numeric `status`, stable `code` and
 Never automatically replay a write after renewal, sign-in or an uncertain
 result. The older paths retain their existing error formats.
 
+## OIDC and SAML under /api/v1
+
+Use the [management contract](../internal/contracts/management.json) for the
+exact request, result and operation ID. The examples below use
+`O = /api/v1/organizations/{organizationId}`. Use the publishing organization's
+ID to manage a registration and the consuming organization's ID to manage
+its use. Each request needs its own authority. Knowing the client or service
+provider ID conveys none.
+
+| Task | Request | Review |
+| --- | --- | --- |
+| Register an OIDC application | `POST O/oidc-applications` | Read `GET O/oidc-applications` for owned registrations, issuer and URL rules. The unscoped `/api/v1/oidc-applications` collection requires platform authority. |
+| Edit or rotate a client | `PATCH O/oidc-applications/{clientId}` or `POST O/oidc-applications/{clientId}/rotate-secret` | Include `expectedRevision`. Send only `enabled` and the revision for a status edit. For a configuration edit send the name, redirect lists and refresh selection together. |
+| Inspect or enroll an OIDC application | `GET O/oidc-application-uses/{clientId}` then `PUT O/oidc-applications/{clientId}/enablement` | The owner controls `/audience` and `/status`. The enrollment body is `{"enabled":true}`. A shared client does not grant the consumer access to the owner's configuration. |
+| Manage OIDC policies | `GET` or `PUT O/oidc-sign-in-policy` and `O/oidc-applications/{clientId}/sign-in-policy` | The default applies to enrolled external applications. Per-use policy can inherit or block. A consumer can explicitly allow. Group visibility is a separate reviewed selection under `/group-visibility`. |
+| Configure private logout | `/api/v1/oidc-private-logout-destinations` | Requires platform authority. Use a fresh Member login for writes. PUT and DELETE take `expectedRevision` in the body. |
+| Read issuer metadata | `GET O/saml-identity-provider` | The service checks the configured issuer and returns only public certificate information. |
+| Register SAML | `POST O/saml-service-providers` | Creation returns 201. For PUT echo the full settings, assigned ID and revision. POST to `/{serviceProviderId}/retire` with the current revision for permanent retirement. |
+| Manage SAML enrollment | `GET O/saml-application-uses/{serviceProviderId}` then `PUT O/saml-service-providers/{serviceProviderId}/enablement` | An enrolled Member administrator can inspect `O/saml-application-uses/{serviceProviderId}/name-ids/{memberId}`. PUT `{}` there to allocate once. Operator-only legacy provisioning and recovery remain local. |
+
+For example, create an enrollable OIDC registration with this body.
+
+```json
+{"displayName":"Workspace","redirectUris":["https://rp.example.test/cb"],"audience":"enrollable"}
+```
+
+Save the returned `clientSecret` securely. Only create and rotation supply a
+secret. Rotation requires recent authentication. The following full SAML
+example permits unsigned requests for a synthetic test service provider.
+
+```json
+{"entityId":"urn:example:saml","acsUrl":"https://rp.example.test/acs","displayName":"Partner","allowUnsignedRequests":true,"enabled":true,"enrollmentMode":"open"}
+```
+
+For either protocol, read `/authentication-policy` under the application
+before replacing the complete method settings. Consumers echo the publisher
+methods. Read `/member-admission` and send its `activationId` and `revision`
+with the selected IDs. For example, a selected rule with two empty lists
+admits nobody.
+
+```json
+{"revision":1,"activationId":"11111111-1111-4111-8111-111111111111","mode":"selected","memberIds":[],"groupIds":[]}
+```
+
+Use `GET .../member-admission/members/{memberId}` to check direct and group
+matches. Withdrawal ends dependent rights. Re-enrollment requires a fresh
+review, even when the numeric revision matches an earlier decision.
+On HTTP 409, read the current registration or policy and review the change
+again. Retain the old routes only for existing clients during migration.
+
 ## Signed-in Member access
 
 Administrators on workstations can use the [remote CLI](administration.md#remote-management-cli) with a public CLI registration. Backend clients use the confidential client flow below.

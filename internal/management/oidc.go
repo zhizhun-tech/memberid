@@ -18,10 +18,10 @@ type oidcAudience struct {
 	Revision            int64  `json:"revision"`
 }
 
-func (h *Handler) oidcRoutes() {
-	const applications = "/v1/organizations/{organizationId}/oidc-applications/{clientId}"
+func (h *Handler) oidcRoutes(prefix string) {
+	applications := prefix + "/organizations/{organizationId}/oidc-applications/{clientId}"
 	service := h.service
-	RegisterOIDCSignInPolicies(h.routes, "/v1", service, RequestPrincipal, func(w http.ResponseWriter, v any, err error) { respond(w, 200, v, err) })
+	RegisterOIDCSignInPolicies(h.routes, prefix, service, RequestPrincipal, func(w http.ResponseWriter, v any, err error) { respond(w, 200, v, err) })
 	h.routes.HandleFunc("GET "+applications+"/audience", func(w http.ResponseWriter, r *http.Request) {
 		app, err := service.OwnedOIDCApplication(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"))
 		if err == nil && app.Audience == "" {

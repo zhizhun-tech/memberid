@@ -99,7 +99,7 @@ func Register(routes management.RouteMux, service *identity.ManagementService, i
 	s.routes.HandleFunc("GET /api/organizations/{organizationId}/authentication-events/{eventId}", s.authenticationEvent)
 	s.registerProviderRoutes(installation)
 	s.registerSAMLRoutes()
-	s.registerSAMLIdentityProviderRoute(installation.Issuer)
+	s.registerSAMLIdentityProviderRoute("/api", installation.Issuer)
 	s.registerOIDCApplicationRoutes(installation)
 	s.registerAPIResourceRoutes(installation.Issuer)
 }
@@ -298,11 +298,12 @@ func (s *operations) putMemberEmail(w http.ResponseWriter, r *http.Request) {
 }
 
 func Problem(w http.ResponseWriter, status int, code string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
+	management.WriteProblem(w, status, code)
 }
 func Respond(w http.ResponseWriter, value any, err error) {
+	if management.RespondV1(w, value, err) {
+		return
+	}
 	if management.WriteImpact(w, err) {
 		return
 	}

@@ -33,8 +33,8 @@ type samlPublicCertificate struct {
 	Status    string    `json:"status"`
 }
 
-func (s *operations) registerSAMLIdentityProviderRoute(issuer string) {
-	s.routes.HandleFunc("GET /api/organizations/{organizationId}/saml-identity-provider", func(w http.ResponseWriter, r *http.Request) {
+func (s *operations) registerSAMLIdentityProviderRoute(prefix, issuer string) {
+	s.routes.HandleFunc("GET "+prefix+"/organizations/{organizationId}/saml-identity-provider", func(w http.ResponseWriter, r *http.Request) {
 		principal := s.principal(r)
 		if _, err := s.management.Organization(r.Context(), principal, r.PathValue("organizationId")); err != nil {
 			Respond(w, nil, err)

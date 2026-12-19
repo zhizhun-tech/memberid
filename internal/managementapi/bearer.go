@@ -16,7 +16,9 @@ func BearerHandler(service *identity.ManagementService, installation *config.Loa
 	routes := http.NewServeMux()
 	RegisterBearerRoutes(routes, http.NewServeMux(), service, installation)
 	legacy := management.Authenticate(routes, verify)
-	v1 := management.NewV1(service, installation.Issuer, verify)
+	v1Routes := http.NewServeMux()
+	RegisterV1(v1Routes, service, installation)
+	v1 := management.NewV1(v1Routes, verify)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v1" || strings.HasPrefix(r.URL.Path, "/api/v1/") {
 			v1.ServeHTTP(w, r)
@@ -24,6 +26,12 @@ func BearerHandler(service *identity.ManagementService, installation *config.Loa
 		}
 		legacy.ServeHTTP(w, r)
 	})
+}
+
+// RegisterV1 registers the live operations and supplies the same set to contract tests.
+func RegisterV1(routes management.RouteMux, service *identity.ManagementService, installation *config.Loaded) {
+	management.RegisterV1(routes, service, installation.Issuer)
+	RegisterApplicationsV1(routes, service, installation)
 }
 
 // RegisterBearerRoutes mounts the versioned router behind the shared operations.
