@@ -84,6 +84,11 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		var system bool
 		var displayName, ownerOrganizationID, audience string
 		var expectedRevision int64
+		var secretFile string
+		if args[1] == "rotate-secret" {
+			flags.StringVar(&secretFile, "secret-file", "", "new file in a protected directory, requires --expected-revision")
+			flags.Int64Var(&expectedRevision, "expected-revision", 0, "reviewed revision for protected secret delivery")
+		}
 		if args[1] == "add" || args[1] == "set-audience" {
 			flags.StringVar(&audience, "audience", "", "ordinary Member application audience: ownerOnly or enrollable")
 		}
@@ -195,6 +200,24 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 				return err
 			}
 			return json.NewEncoder(stdout).Encode(app)
+		}
+		var fileRotation bool
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name == "secret-file" || f.Name == "expected-revision" {
+				fileRotation = true
+			}
+		})
+		if args[1] == "rotate-secret" && fileRotation {
+			if expectedRevision < 1 || secretFile == "" {
+				return errors.New("provide both --secret-file and --expected-revision")
+			}
+			app, err := store.RotateOperatorClientSecret(ctx, principal, client.ID, expectedRevision, client.SecretSHA256, func() error {
+				return config.WriteExclusive(secretFile, []byte(secret+"\n"))
+			})
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(stdout).Encode(identity.OperatorClientResult{ClientID: app.ClientID, Revision: app.Revision, Status: "rotated"})
 		}
 		if args[1] == "add" {
 			if audience != "" && ((audience != identity.OIDCOwnerOnly && audience != identity.OIDCEnrollable) || system || client.SubjectKind != "member") {

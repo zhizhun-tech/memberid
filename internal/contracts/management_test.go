@@ -12,6 +12,7 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/contracts/contracttest"
 	api "github.com/zhizhun-tech/memberid/internal/contracts/generated/management"
 	"github.com/zhizhun-tech/memberid/internal/identity"
+	"github.com/zhizhun-tech/memberid/internal/management"
 	"github.com/zhizhun-tech/memberid/internal/managementapi"
 )
 
@@ -24,7 +25,7 @@ func TestManagementContract(t *testing.T) {
 	if err := mux.Check(t.Context(), contracts.Management); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(managementapi.BearerHandler(service, installation, func(context.Context, string) (identity.Principal, error) {
+	server := httptest.NewServer(management.NewV1(&mux.ServeMux, func(context.Context, string) (identity.Principal, error) {
 		return identity.Principal{}, identity.ErrManagementVerificationUnavailable
 	}))
 	defer server.Close()

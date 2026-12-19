@@ -183,6 +183,13 @@ func TestDatabaseUpgradeAtomicFailureAndRetry(t *testing.T) {
 	if checksum != released53 {
 		t.Fatalf("52 → 53 migration SHA-256 = %s, want %s from 0.7.0", checksum, released53)
 	}
+	const released58 = "a43c8e480e08ab6eef21f116b0003a69aad6d6e9425b5dbad7961cff4ba772e0"
+	if err := store.pool.QueryRow(t.Context(), "SELECT migration_sha256 FROM database_upgrades WHERE from_version=57 AND to_version=58").Scan(&checksum); err != nil {
+		t.Fatal(err)
+	}
+	if checksum != released58 {
+		t.Fatalf("57 → 58 migration SHA-256 = %s, want %s from 0.12.0", checksum, released58)
+	}
 	if err := store.pool.QueryRow(t.Context(), "SELECT display_name FROM organizations WHERE id=system_organization_id()").Scan(&name); err != nil || name != "retained organization" {
 		t.Fatal(name, err)
 	}
@@ -1103,6 +1110,10 @@ func TestSchema57ScopeEligibility(t *testing.T) {
 	testClientRevisions(t, 57)
 }
 
+func TestSchema58UpgradePreservesClientRevisions(t *testing.T) {
+	testClientRevisions(t, 58)
+}
+
 func testClientRevisions(t *testing.T, source int) {
 	ctx, dsn := t.Context(), schema53Database(t)
 	db := recoveryConnection(t, dsn)
@@ -1141,7 +1152,7 @@ func testClientRevisions(t *testing.T, source int) {
 	clientKey := reviewKey("client", resourceKey, offer)
 	seed("client", clientKey, &selection)
 	seed("consumer", reviewKey("consumer", clientKey, selection, org, life, activation), &acceptance)
-	if source == 57 {
+	if source >= 57 {
 		if _, err := db.Exec(ctx, upgrade57); err != nil {
 			t.Fatal(err)
 		}
@@ -1169,6 +1180,11 @@ func testClientRevisions(t *testing.T, source int) {
  SELECT member_id,id,data::text FROM issued`, org, id, api, selection, acceptance).Scan(&member, &grant, &snapshot); err != nil {
 		t.Fatal(err)
 	}
+	if source == 58 {
+		if _, err := db.Exec(ctx, upgrade58); err != nil {
+			t.Fatal(err)
+		}
+	}
 	backup := recoveryTool(t, db, nil, "pg_dump", "--format=custom", "--no-owner", "--no-acl")
 	closeUpgradeFixture(t, db)
 	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
@@ -1191,6 +1207,10 @@ func testClientRevisions(t *testing.T, source int) {
 	if err != nil || app.Revision != 8 || app.LoginRevision != 8 {
 		t.Fatal("registration or pending login changed", err)
 	}
+	var references int
+	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM operator_client_registrations").Scan(&references); err != nil || references != 0 {
+		t.Fatal("upgrade assigned an operator reference to an existing client", err)
+	}
 	var revision int64
 	if err := store.pool.QueryRow(ctx, "SELECT recipient_revision FROM oidc_clients WHERE client_id=$1 AND scope_loss_revision=0", id).Scan(&revision); err != nil || revision != 8 {
 		t.Fatal("approval boundary changed", err)
@@ -1206,7 +1226,7 @@ func testClientRevisions(t *testing.T, source int) {
 		t.Fatal("existing consumer restricted by upgrade", err)
 	}
 	assertFreshSchema(t, store)
-	if source == 57 {
+	if source >= 57 {
 		admin := groupAdmin(t, store, org, 66)
 		before, err := NewManagementService(store, nil, nil, 0).APIAccess(ctx, admin, org, id, api)
 		if err != nil || len(before.Decisions) != 3 || before.Decisions[2].selection("read").Mode != "all" {

@@ -6,20 +6,34 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
-func (h *Handler) samlRoutes() {
-	const collection = "/v1/organizations/{organizationId}/saml-service-providers"
-	const item = collection + "/{serviceProviderId}"
+func (h *Handler) samlRoutes(prefix string) {
+	project := func(sp identity.SAMLServiceProvider) identity.SAMLServiceProvider {
+		if prefix == "/api/v1" {
+			if sp.SigningCertificates == nil {
+				sp.SigningCertificates = []string{}
+			}
+			if sp.Attributes == nil {
+				sp.Attributes = []string{}
+			}
+		}
+		return sp
+	}
+	collection := prefix + "/organizations/{organizationId}/saml-service-providers"
+	item := collection + "/{serviceProviderId}"
 	h.routes.HandleFunc("GET "+collection, func(w http.ResponseWriter, r *http.Request) {
 		after, limit, ok := pageRequest(w, r)
 		if !ok {
 			return
 		}
 		value, err := h.service.SAMLServiceProviders(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), after, limit)
+		for i, sp := range value.Items {
+			value.Items[i] = project(sp)
+		}
 		respond(w, http.StatusOK, value, err)
 	})
 	h.routes.HandleFunc("GET "+item, func(w http.ResponseWriter, r *http.Request) {
 		value, err := h.service.SAMLServiceProvider(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("serviceProviderId"))
-		respond(w, http.StatusOK, value, err)
+		respond(w, http.StatusOK, project(value), err)
 	})
 	configure := func(w http.ResponseWriter, r *http.Request) {
 		input, ok := DecodeSAMLRegistration(w, r)
@@ -31,7 +45,7 @@ func (h *Handler) samlRoutes() {
 		if r.Method == http.MethodPost {
 			status = http.StatusCreated
 		}
-		respond(w, status, value, err)
+		respond(w, status, project(value), err)
 	}
 	h.routes.HandleFunc("POST "+collection, configure)
 	h.routes.HandleFunc("PUT "+item, configure)
@@ -43,7 +57,7 @@ func (h *Handler) samlRoutes() {
 			return
 		}
 		value, err := h.service.RetireSAMLServiceProvider(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("serviceProviderId"), input.Revision)
-		respond(w, http.StatusOK, value, err)
+		respond(w, http.StatusOK, project(value), err)
 	})
 }
 

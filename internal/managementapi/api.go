@@ -88,7 +88,7 @@ func Register(routes management.RouteMux, service *identity.ManagementService, i
 	s.routes.HandleFunc("GET /api/organizations/{organizationId}/authentication-events/{eventId}", s.authenticationEvent)
 	s.registerProviderRoutes(installation)
 	s.registerSAMLRoutes()
-	s.registerSAMLIdentityProviderRoute(installation.Issuer)
+	s.registerSAMLIdentityProviderRoute("/api", installation.Issuer)
 	s.registerOIDCApplicationRoutes(installation)
 	s.registerAPIResourceRoutes(installation.Issuer)
 }
@@ -290,7 +290,10 @@ func Problem(w http.ResponseWriter, status int, code string) {
 	management.WriteProblem(w, status, code)
 }
 func Respond(w http.ResponseWriter, value any, err error) {
-	if management.RespondV1(w, value, err) || management.WriteImpact(w, err) {
+	if management.RespondV1(w, value, err) {
+		return
+	}
+	if management.WriteImpact(w, err) {
 		return
 	}
 	if err != nil {

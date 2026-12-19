@@ -291,6 +291,13 @@ to detail as well as list. Foreign, expired and absent detail yield the same 404
 
 ### OIDC and SAML
 
+The following operations are live under [`/api/v1`](management-api.md#oidc-and-saml-under-apiv1).
+Expand `/O` to `/organizations/{organizationId}`. Use the versioned audience
+and SAML registration responses below. The
+[application tests](../internal/oidcprovider/application_management_integration_test.go)
+exercise the owner, consumer, unrelated organization and platform roles,
+including enrollment changes and Member-only NameID allocation.
+
 | Source | Request | Spec | Target | Operation ID | Owner |
 | --- | --- | --- | --- | --- | --- |
 | api | `GET /oidc-applications` | - | `management` | `listOIDCApplications` | #611 |

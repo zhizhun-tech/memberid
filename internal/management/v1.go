@@ -34,6 +34,7 @@ func NewV1(routes *http.ServeMux, verify func(context.Context, string) (identity
 // Keep the original request for exact JSON, paging and confirmation checks.
 func RegisterV1(routes RouteMux, service *identity.ManagementService, issuer string) {
 	h := &Handler{service: service, routes: routes}
+	h.registerApplicationsV1()
 	h.registerPeopleV1()
 	routes.HandleFunc("GET /api/v1/me", h.currentAdministrator)
 	routes.HandleFunc("GET /api/v1/me/identities", h.eligibleIdentities)
@@ -53,20 +54,19 @@ func RegisterV1(routes RouteMux, service *identity.ManagementService, issuer str
 	})
 }
 
-// RespondV1 lets shared operations use the same error and impact semantics
-// as the rest of the bearer surface without changing the console wire format.
+// WriteProblem preserves the machine code of a shared operation.
+func WriteProblem(w http.ResponseWriter, status int, code string) {
+	w.Header().Set("Content-Type", "application/json")
+	problem(w, status, code)
+}
+
+// RespondV1 lets shared handlers retain the canonical bearer error semantics.
 func RespondV1(w http.ResponseWriter, value any, err error) bool {
 	if _, ok := w.(*v1Writer); !ok {
 		return false
 	}
 	respond(w, http.StatusOK, value, err)
 	return true
-}
-
-// WriteProblem preserves the machine code of a shared operation.
-func WriteProblem(w http.ResponseWriter, status int, code string) {
-	w.Header().Set("Content-Type", "application/json")
-	problem(w, status, code)
 }
 
 func noQuery(w http.ResponseWriter, r *http.Request) bool {

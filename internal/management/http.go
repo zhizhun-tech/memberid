@@ -55,8 +55,8 @@ func NewWithMux(service *identity.ManagementService, routes RouteMux) *Handler {
 	h.routes.HandleFunc("GET /v1/organizations/{organizationId}/group-directory/{groupId}", h.directoryGroup)
 	h.routes.HandleFunc("POST /v1/enrolled-organizations/search", h.searchEnrolledOrganizations)
 	h.routes.HandleFunc("GET /v1/enrolled-organizations/{organizationId}", h.enrolledOrganization)
-	h.samlRoutes()
-	h.oidcRoutes()
+	h.samlRoutes("/v1")
+	h.oidcRoutes("/v1")
 	h.dingTalkRoutes()
 	return h
 }

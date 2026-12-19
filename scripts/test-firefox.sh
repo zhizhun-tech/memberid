@@ -3,6 +3,8 @@ set -eu
 umask 077
 export GOWORK=off
 : "${MEMBERID_TEST_DATABASE_URL:?disposable PostgreSQL URL required}"
+# The shared integration package includes a Management SDK test on newer revisions.
+if [ -f internal/contracts/generate.go ]; then go generate ./internal/contracts; fi
 MEMBERID_FIREFOX_SCRIPT=$(cd "$(dirname "$0")" && pwd)/firefox_passwords.py
 MEMBERID_FIREFOX_DIR=$(mktemp -d)
 export MEMBERID_FIREFOX_SCRIPT MEMBERID_FIREFOX_DIR
