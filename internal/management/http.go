@@ -38,42 +38,16 @@ func NewWithMux(service *identity.ManagementService, routes RouteMux) *Handler {
 	h.routes.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		respond(w, http.StatusOK, map[string]string{"status": "ok"}, nil)
 	})
-	h.routes.HandleFunc("POST /v1/organizations", h.createOrganization)
-	h.routes.HandleFunc("POST /v1/organization-enrollments", h.enrollOrganization)
-	h.routes.HandleFunc("GET /v1/organizations/{organizationId}/enrollment", func(w http.ResponseWriter, r *http.Request) {
-		value, err := h.service.Enrollment(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"))
-		respond(w, http.StatusOK, value, err)
-	})
-	h.routes.HandleFunc("GET /v1/organizations", h.organizations)
+	h.identityRoutes("/v1")
 	h.routes.HandleFunc("GET /v1/organizations/{organizationId}", func(w http.ResponseWriter, r *http.Request) {
 		value, err := h.service.Organization(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"))
 		respond(w, http.StatusOK, value.Organization, err)
 	})
-	h.routes.HandleFunc("PATCH /v1/organizations/{organizationId}", h.updateOrganization)
-	h.routes.HandleFunc("POST /v1/organizations/{organizationId}/members", h.createMember)
 	h.routes.HandleFunc("GET /v1/organizations/{organizationId}/members", h.members)
 	h.routes.HandleFunc("GET /v1/organizations/{organizationId}/members/{memberId}", func(w http.ResponseWriter, r *http.Request) {
 		value, err := h.service.MemberRecord(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"))
 		respond(w, http.StatusOK, value, err)
 	})
-	h.routes.HandleFunc("PATCH /v1/organizations/{organizationId}/members/{memberId}", h.updateMember)
-	h.routes.HandleFunc("GET "+memberUpdateRoute, h.memberUpdate)
-	h.routes.HandleFunc("PUT "+memberUpdateRoute, h.putMemberUpdate)
-	h.routes.HandleFunc("GET /v1/organizations/{organizationId}/members/{memberId}/bindings", func(w http.ResponseWriter, r *http.Request) {
-		value, err := h.service.Bindings(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"))
-		respond(w, http.StatusOK, map[string]any{"items": value}, err)
-	})
-	h.routes.HandleFunc("POST /v1/organizations/{organizationId}/members/{memberId}/bindings", h.bind)
-	h.routes.HandleFunc("DELETE /v1/organizations/{organizationId}/members/{memberId}/bindings/{factorId}", func(w http.ResponseWriter, r *http.Request) {
-		err := h.service.RevokeBinding(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"), r.PathValue("factorId"))
-		respond(w, http.StatusNoContent, nil, err)
-	})
-	h.routes.HandleFunc("GET /v1/factors/{factorId}", func(w http.ResponseWriter, r *http.Request) {
-		value, err := h.service.Factor(r.Context(), RequestPrincipal(r), r.PathValue("factorId"))
-		respond(w, http.StatusOK, value, err)
-	})
-	h.routes.HandleFunc("POST /v1/eligibility", h.eligibility)
-	h.routes.HandleFunc("POST /v1/organizations/{organizationId}/member-eligibility", h.memberEligibility)
 	h.routes.HandleFunc("POST /v1/organizations/{organizationId}/member-directory/search", h.searchDirectoryMembers)
 	h.routes.HandleFunc("GET /v1/organizations/{organizationId}/member-directory/{memberId}", h.directoryMember)
 	h.routes.HandleFunc("POST /v1/organizations/{organizationId}/group-directory/search", h.searchDirectoryGroups)
@@ -83,22 +57,6 @@ func NewWithMux(service *identity.ManagementService, routes RouteMux) *Handler {
 	h.routes.HandleFunc("GET /v1/enrolled-organizations/{organizationId}", h.enrolledOrganization)
 	h.samlRoutes("/v1")
 	h.oidcRoutes("/v1")
-	h.memberEmailRoutes()
-	const lifecycle = "/v1/organizations/{organizationId}/members/{memberId}/lifecycle"
-	h.routes.HandleFunc("GET "+lifecycle, func(w http.ResponseWriter, r *http.Request) {
-		value, err := h.service.MemberLifecycle(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"))
-		respond(w, http.StatusOK, value, err)
-	})
-	changeLifecycle := func(w http.ResponseWriter, r *http.Request) {
-		var input identity.LifecycleChange
-		if !DecodeRequest(w, r, &input) {
-			return
-		}
-		value, err := h.service.ChangeLifecycle(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"), input, r.Method == http.MethodPut)
-		respond(w, http.StatusOK, value, err)
-	}
-	h.routes.HandleFunc("POST "+lifecycle+"/preview", changeLifecycle)
-	h.routes.HandleFunc("PUT "+lifecycle, changeLifecycle)
 	h.dingTalkRoutes()
 	return h
 }
@@ -322,7 +280,7 @@ func (h *Handler) members(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	value, err := h.service.MemberRecords(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), after, limit)
+	value, err := h.service.MemberRecords(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), after, limit, identity.MemberDirectoryFilter{})
 	respond(w, http.StatusOK, value, err)
 }
 func (h *Handler) bind(w http.ResponseWriter, r *http.Request) {

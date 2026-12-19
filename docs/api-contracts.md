@@ -1,6 +1,7 @@
 # Building the target API contracts
 
-[Administrator context](management-api.md#administrator-context-under-apiv1)
+[Administrator context](management-api.md#administrator-context-under-apiv1),
+[organization and Member operations](management-api.md#organizations-and-members-under-apiv1)
 and [application management](management-api.md#oidc-and-saml-under-apiv1)
 use the live management listener. The transitional routes and existing
 document remain available. The SCIM and browser contracts still run in

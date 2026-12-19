@@ -11,11 +11,15 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/getkin/kin-openapi/openapi3"
+
 	"github.com/zhizhun-tech/memberid/internal/config"
+	"github.com/zhizhun-tech/memberid/internal/contracts"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zhizhun-tech/memberid/internal/managementapi"
 	"github.com/zhizhun-tech/memberid/internal/managementcli"
@@ -58,8 +62,9 @@ func TestRefreshedManagementTokenRequiresRecentAuthentication(t *testing.T) {
 	base := "/api/organizations/" + org
 	f.status(f.call(api.Client(), "GET", api.URL+base, nil, map[string]string{"Authorization": "Bearer " + token}), 200)
 	for path, body := range map[string]string{
-		base + "/members/" + f.member.ID + "/administrator":  `{"enabled":false}`,
-		"/v1/organizations/" + org + "/dingtalk-application": `{"corpId":"example-corp","clientId":"example-client","clientSecret":"synthetic-provider-secret","expectedRevision":0}`,
+		base + "/members/" + f.member.ID + "/administrator":                           `{"enabled":false}`,
+		"/api/v1/organizations/" + org + "/members/" + f.member.ID + "/administrator": `{"enabled":false}`,
+		"/v1/organizations/" + org + "/dingtalk-application":                          `{"corpId":"example-corp","clientId":"example-client","clientSecret":"synthetic-provider-secret","expectedRevision":0}`,
 	} {
 		req, err := http.NewRequestWithContext(ctx, "PUT", api.URL+path, strings.NewReader(body))
 		if err != nil {
@@ -91,7 +96,19 @@ func TestRefreshedManagementTokenRequiresRecentAuthentication(t *testing.T) {
 	}
 }
 
-func TestMemberManagementAPI(t *testing.T) {
+type managementTest struct {
+	routes     http.ServeMux
+	operations map[string]*openapi3.Operation
+	f          *fixture
+	store      *identity.Store
+	api        *httptest.Server
+	clientID   string
+	platform   identity.Member
+	factor     identity.Factor
+}
+
+func newManagementTest(t *testing.T) *managementTest {
+	t.Helper()
 	f, managementStore := newServiceFixture(t, false, identity.Initialize, true)
 	ctx, operator := t.Context(), identity.OperatorPrincipal()
 	platform, err := f.store.CreateMember(ctx, operator, f.store.SystemOrganizationID(), "Platform administrator")
@@ -113,50 +130,121 @@ func TestMemberManagementAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ops := identity.NewManagementService(managementStore, nil, nil, 0)
+	ops := identity.NewManagementService(managementStore, nil, nil, 0).WithGrantScopeEvaluator(GrantScopeEvaluator(f.service.configuration))
 	api := httptest.NewServer(managementapi.BearerHandler(ops, f.service.configuration, ManagementTokenVerifier(f.service.configuration, managementStore)))
 	t.Cleanup(api.Close)
-	call := func(method, path, token, body string, status int) map[string]any {
-		t.Helper()
-		req, err := http.NewRequestWithContext(ctx, method, api.URL+path, strings.NewReader(body))
-		if err != nil {
-			t.Fatal(err)
+
+	m := &managementTest{operations: map[string]*openapi3.Operation{}, f: f, store: managementStore, api: api, clientID: app.ClientID, platform: platform, factor: factor}
+	data, err := contracts.Management.Document()
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := openapi3.NewLoader().LoadFromData(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for pattern, item := range doc.Paths.Map() {
+		for method, operation := range item.Operations() {
+			key := method + " " + pattern
+			m.routes.Handle(key, http.NotFoundHandler())
+			m.operations[key] = operation
 		}
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("Content-Type", "application/json")
-		res, err := api.Client().Do(req)
-		if err != nil {
-			t.Fatal(err)
+	}
+	return m
+}
+
+func (m *managementTest) call(method, path, token, body string, status int, confirmation ...string) map[string]any {
+	t, api := m.f.t, m.api
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), method, api.URL+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	if len(confirmation) == 1 {
+		req.Header.Set("MemberID-Confirm-Impact", confirmation[0])
+	}
+	res, err := api.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != status {
+		t.Fatalf("%s %s: HTTP %d, want %d", method, path, res.StatusCode, status)
+	}
+	v1 := strings.HasPrefix(path, "/api/v1/")
+	if v1 && (res.Header.Get("Cache-Control") != "no-store" || res.Header.Get("X-Request-ID") == "") {
+		t.Fatal("missing response headers", path)
+	}
+	if status == http.StatusNoContent {
+		if data, err := io.ReadAll(res.Body); err != nil || len(data) != 0 {
+			t.Fatal("expected empty response", path, err)
 		}
-		defer res.Body.Close()
-		if res.StatusCode != status {
-			t.Fatalf("%s %s: HTTP %d, want %d", method, path, res.StatusCode, status)
+		return nil
+	}
+	var result map[string]any
+	if status < 400 || v1 {
+		if err := json.NewDecoder(res.Body).Decode(&result); err != nil {
+			t.Fatal(path, err)
 		}
-		var result map[string]any
-		if status == 200 || status == 201 {
-			if err := json.NewDecoder(res.Body).Decode(&result); err != nil {
-				t.Fatal(err)
+	}
+	if v1 && status >= 400 && (res.Header.Get("Content-Type") != "application/problem+json" || result["requestId"] != res.Header.Get("X-Request-ID") || result["status"] != float64(status) || result["code"] == nil) {
+		t.Fatal("missing problem details", path)
+	}
+	if method == "PUT" && status == 201 && strings.Contains(path, "/updates/") && res.Header.Get("Location") != strings.ToLower(path) {
+		t.Fatal("unexpected receipt location", path)
+	}
+	if v1 {
+		_, pattern := m.routes.Handler(req)
+		operation := m.operations[pattern]
+		if operation == nil {
+			t.Fatal("missing operation", method, path)
+		}
+		response := operation.Responses.Value(strconv.Itoa(status))
+		if response == nil {
+			t.Fatal("undocumented response", pattern, status)
+		}
+		content := response.Value.Content.Get(res.Header.Get("Content-Type"))
+		if content == nil {
+			t.Fatal("undocumented media type", pattern)
+		}
+		if err := content.Schema.Value.VisitJSON(result); err != nil {
+			// Credential responses must not appear in test output.
+			if strings.Contains(path, "/password") {
+				t.Fatal("invalid password response shape")
 			}
+			t.Fatalf("%s HTTP %d: %v", pattern, status, err)
 		}
-		return result
 	}
-	authorize := func(m identity.Member) (access, id string) {
-		t.Helper()
-		password, err := f.store.SetMemberPassword(ctx, operator, m.OrganizationID, m.ID, "management-test")
-		if err != nil {
-			t.Fatal(err)
-		}
-		f.browser = browserClient()
-		r, verifier := f.authorization(app.ClientID, "openid "+identity.ManagementScope, url.Values{"resource": {f.server.URL + identity.ManagementResourcePath}})
-		f.status(r, 302)
-		page := f.selectOrganization(f.call(f.browser, "GET", r.header.Get("Location"), nil, nil), m.OrganizationID)
-		page = f.submit(page.body, "password", url.Values{"username": {"management-test"}, "password": {password}})
-		f.status(page, 200)
-		res := f.exchange(app.ClientID, f.complete(page, m.ID), verifier)
-		f.status(res, 200)
-		tokens := jsonObject(t, res)
-		return tokens["access_token"].(string), tokens["id_token"].(string)
+	return result
+}
+
+func (test *managementTest) authorize(m identity.Member) (access, id string) {
+	f, t := test.f, test.f.t
+	ctx, operator := t.Context(), identity.OperatorPrincipal()
+	t.Helper()
+	password, err := f.store.SetMemberPassword(ctx, operator, m.OrganizationID, m.ID, "management-test")
+	if err != nil {
+		t.Fatal(err)
 	}
+	f.browser = browserClient()
+	r, verifier := f.authorization(test.clientID, "openid "+identity.ManagementScope, url.Values{"resource": {f.server.URL + identity.ManagementResourcePath}})
+	f.status(r, 302)
+	page := f.selectOrganization(f.call(f.browser, "GET", r.header.Get("Location"), nil, nil), m.OrganizationID)
+	page = f.submit(page.body, "password", url.Values{"username": {"management-test"}, "password": {password}})
+	f.status(page, 200)
+	res := f.exchange(test.clientID, f.complete(page, m.ID), verifier)
+	f.status(res, 200)
+	tokens := jsonObject(t, res)
+	return tokens["access_token"].(string), tokens["id_token"].(string)
+}
+
+func TestMemberManagementAPI(t *testing.T) {
+	m := newManagementTest(t)
+	f, api, platform, factor := m.f, m.api, m.platform, m.factor
+	call, authorize := m.call, m.authorize
+	ctx, operator := t.Context(), identity.OperatorPrincipal()
 	const orgs = "/api/organizations"
 	ordinary := f.tokens()
 	call("GET", orgs, ordinary["access_token"].(string), "", 401)

@@ -16,11 +16,16 @@ func (service *ManagementService) MemberRecord(ctx context.Context, p Principal,
 	return service.store.Member(ctx, ParseKey[Organization](org), ParseKey[Member](member))
 }
 
-func (service *ManagementService) MemberRecords(ctx context.Context, p Principal, org, after string, limit int) (Page[Member], error) {
-	if err := service.store.authorizeManagementRead(ctx, p, membersResource.require(actionList, org)); err != nil {
+func (service *ManagementService) MemberRecords(ctx context.Context, p Principal, org, after string, limit int, filter MemberDirectoryFilter) (Page[Member], error) {
+	// Filtering by administrator status also discloses assignments.
+	if filter.Administrator != "" {
+		if err := service.store.authorizeManagementRead(ctx, p, memberReadRequirements(org, "")...); err != nil {
+			return Page[Member]{}, err
+		}
+	} else if err := service.store.authorizeManagementRead(ctx, p, membersResource.require(actionList, org)); err != nil {
 		return Page[Member]{}, err
 	}
-	return service.store.Members(ctx, org, after, limit)
+	return service.store.MemberDirectory(ctx, org, after, limit, filter)
 }
 
 func (service *ManagementService) Bindings(ctx context.Context, p Principal, org, member string) ([]Binding, error) {

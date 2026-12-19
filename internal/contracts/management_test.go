@@ -48,3 +48,28 @@ func TestManagementContract(t *testing.T) {
 		t.Fatal(check, err)
 	}
 }
+
+func TestPeopleContract(t *testing.T) {
+	installation := &config.Loaded{Installation: config.Installation{Issuer: "https://issuer.example.test"}}
+	server := httptest.NewServer(managementapi.BearerHandler(&identity.ManagementService{}, installation, func(context.Context, string) (identity.Principal, error) {
+		// The verifier carries no management assignment for this caller.
+		return identity.Principal{}, nil
+	}))
+	defer server.Close()
+	c, err := api.NewClientWithResponses(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := c.ListMembersWithResponse(t.Context(), org, &api.ListMembersParams{Limit: new(0)}, bearer)
+	if err != nil || list.ApplicationProblemJSON400 == nil || list.ApplicationProblemJSON400.Code != "invalid_request" {
+		t.Fatal(list, err)
+	}
+	denied, err := c.SetMemberAdministratorWithResponse(t.Context(), org, member, &api.SetMemberAdministratorParams{XRequestID: new(requestID)}, api.AdministratorAssignment{Enabled: false}, bearer)
+	if err != nil || denied.ApplicationProblemJSON403 == nil || denied.ApplicationProblemJSON403.RequestID != requestID || denied.ApplicationProblemJSON403.Code != "forbidden" {
+		t.Fatal(denied, err)
+	}
+	challenge, err := c.ListGrantAPIScopesWithResponse(t.Context(), org, member, grant, nil)
+	if err != nil || challenge.ApplicationProblemJSON401 == nil || challenge.HTTPResponse.Header.Get("WWW-Authenticate") == "" {
+		t.Fatal(challenge, err)
+	}
+}

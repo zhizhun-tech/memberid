@@ -74,6 +74,26 @@ with `application/problem+json`, `title`, numeric `status`, stable `code` and
 Never automatically replay a write after renewal, sign-in or an uncertain
 result. The older paths retain their existing error formats.
 
+## Organizations and Members under /api/v1
+
+Use the [management contract](../internal/contracts/management.json) for the
+exact request, response and error shapes. Existing `/api` and `/v1` clients
+can migrate one operation at a time. Use a management bearer for the target
+operations, including the application candidate check. Omit unused query
+parameters. Only the explicitly documented fields are accepted.
+
+| Workflow | Example requests and decisions |
+| --- | --- |
+| Organizations | `GET /api/v1/organizations?limit=10` lists the caller's scope. `GET /api/v1/organizations/{organizationId}?view=detail` also returns the login slug. Compare `expectedSlug` when replacing it. |
+| Creation | `POST /api/v1/organizations` and `POST /api/v1/organizations/{organizationId}/members` accept `{"displayName":"Example"}`. Expect 201 and a server-assigned record. A timeout does not make these safe to repeat. Use `POST /api/v1/organization-enrollments` for [atomic enrollment](#atomic-organization-enrollment) with a persisted idempotency key. |
+| Scoped search | `GET /api/v1/organizations/{organizationId}/members?q=Example&status=active&limit=10` returns a page of Member records. Pass `nextAfter` as `after`. The limit range is 1–100 with a default of 50. Add `view=assignments` for administrator IDs. Filtering by `administrator=yes` or `administrator=no` also requires assignment list permission. Only platform administrators can use `GET /api/v1/members`. |
+| Member details | `GET /api/v1/organizations/{organizationId}/members/{memberId}` returns the record alone. Add `view=detail` for the separately authorized bindings, login names, email, lifecycle and assignments. Read `/email` before changing the address. An explicit empty address clears the assertion at the supplied revision. |
+| Safe retries | `PUT /api/v1/organizations/{organizationId}/members/{memberId}/updates/{updateId}` with `{"manualBlocked":true}` returns 201 and the receipt in `Location`. GET that URL after uncertainty. An identical authorized retry returns 200 with the saved receipt. A different change under that ID returns 409. Ordinary PATCH does not carry this guarantee. |
+| Access review | Use the Member's `/administrator`, `/bindings`, `/login-name`, `/password` and `/password/reset` operations. Replace the old password PATCH with login-name PUT and an explicit `expectedUsername`. Password issuance and reset require fresh platform authority. Preserve the [impact confirmation](#administrator-access-review) on protected changes. Operator recovery stays local. |
+| Lifecycle | Read the Member's `/lifecycle`, POST the proposal to `/lifecycle/preview`, then PUT that same proposal with the reviewed `confirmation` to `/lifecycle`. Recheck the state on conflict. A rehire preserves independent manual blocks. |
+| Eligibility | `POST /api/v1/eligibility` checks a single exact binding. `POST /api/v1/organizations/{organizationId}/member-eligibility` accepts `{"memberIds":["22222222-2222-4222-8222-222222222222"]}`. It returns only eligible IDs under the caller's current Member list or full directory read permission. Keep the management audience. SCIM does not perform this check. |
+| Access diagnostics | Use the Member's `/sign-in-checks`, or list `/grants` and read `/grants/{grantId}/api-scopes`. Only `checked` includes the resource partitions. Treat `unavailable` as unknown. Expired, revoked and ineligible grants also omit the partitions. A read cannot grant or extend access. |
+
 ## OIDC and SAML under /api/v1
 
 Use the [management contract](../internal/contracts/management.json) for the

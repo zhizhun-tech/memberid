@@ -1228,13 +1228,832 @@
           "default": { "$ref": "#/components/responses/Error" }
         }
       }
+    },
+    "/api/v1/organizations": {
+      "get": {
+        "operationId": "listOrganizations",
+        "summary": "List organizations in the caller’s scope",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/PeopleAfter" },
+          { "$ref": "#/components/parameters/PeopleLimit" }
+        ],
+        "responses": {
+          "200": {
+            "description": "List organizations in the caller’s scope",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/OrganizationPage"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "operationId": "createOrganization",
+        "summary": "Create a standalone organization",
+        "description": "Platform only. The server allocates the ID. This operation does not enroll a Member or support blind retries.",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateOrganization"}}} },
+        "responses": {
+          "201": {
+            "description": "Create a standalone organization",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/Organization"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}": {
+      "get": {
+        "operationId": "getOrganization",
+        "summary": "Read an organization, optionally including its login slug",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "in": "query", "name": "view", "schema": {"type": "string", "enum": ["detail"]}, "description": "Omit for the narrow record." }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read an organization, optionally including its login slug",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/OrganizationView"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "patch": {
+        "operationId": "updateOrganization",
+        "summary": "Change the supplied organization fields",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/ConfirmImpact" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UpdateOrganization"}}} },
+        "responses": {
+          "200": {
+            "description": "Change the supplied organization fields",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/Organization"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/login-slug": {
+      "put": {
+        "operationId": "putOrganizationLoginSlug",
+        "summary": "Compare and replace the login slug",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ChangeLoginSlug"}}} },
+        "responses": {
+          "200": {
+            "description": "Compare and replace the login slug",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/LoginSlug"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organization-enrollments": {
+      "post": {
+        "operationId": "enrollOrganization",
+        "summary": "Enroll an organization and its first Member atomically",
+        "description": "Persist the caller key before submission. An exact retry returns the original receipt.",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationEnrollment"}}} },
+        "responses": {
+          "200": {
+            "description": "Enroll an organization and its first Member atomically",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/EnrollmentReceipt"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/enrollment": {
+      "get": {
+        "operationId": "getOrganizationEnrollment",
+        "summary": "Read the enrollment receipt as a platform administrator",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "responses": {
+          "200": {
+            "description": "Read the enrollment receipt as a platform administrator",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/EnrollmentReceipt"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/members": {
+      "get": {
+        "operationId": "listAllMembers",
+        "summary": "Search across organizations as a platform administrator",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/PeopleAfter" },
+          { "$ref": "#/components/parameters/PeopleLimit" },
+          { "$ref": "#/components/parameters/MemberSearch" },
+          { "$ref": "#/components/parameters/MemberStatus" },
+          { "$ref": "#/components/parameters/IsAdministrator" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Search across organizations as a platform administrator",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/DirectoryEntryPage"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/members": {
+      "get": {
+        "operationId": "listMembers",
+        "summary": "Search Members in one organization",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/PeopleAfter" },
+          { "$ref": "#/components/parameters/PeopleLimit" },
+          { "$ref": "#/components/parameters/MemberSearch" },
+          { "$ref": "#/components/parameters/MemberStatus" },
+          { "$ref": "#/components/parameters/IsAdministrator" },
+          {
+            "in": "query",
+            "name": "view",
+            "schema": { "type": "string", "enum": ["assignments"] },
+            "description": "Include administrator IDs only with assignment list authority."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Search Members in one organization",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/MemberList"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "operationId": "createMember",
+        "summary": "Create a Member with a server-assigned ID",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateMember"}}} },
+        "responses": {
+          "201": {
+            "description": "Create a Member with a server-assigned ID",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/Member"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/members/{memberId}": {
+      "get": {
+        "operationId": "getMember",
+        "summary": "Read a Member, optionally including bindings, email, lifecycle and assignments",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" },
+          { "in": "query", "name": "view", "schema": {"type": "string", "enum": ["detail"]}, "description": "Omit for the narrow record." }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read a Member, optionally including bindings, email, lifecycle and assignments",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/MemberView"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "patch": {
+        "operationId": "updateMember",
+        "summary": "Change a Member profile or manual block",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" },
+          { "$ref": "#/components/parameters/ConfirmImpact" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UpdateMember"}}} },
+        "responses": {
+          "200": {
+            "description": "Change a Member profile or manual block",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/Member"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/members/{memberId}/administrator": {
+      "put": {
+        "operationId": "setMemberAdministrator",
+        "summary": "Grant or withdraw an administrator assignment",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" },
+          { "$ref": "#/components/parameters/ConfirmImpact" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdministratorAssignment"}}} },
+        "responses": {
+          "200": {
+            "description": "Grant or withdraw an administrator assignment",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/AdministratorAssignment"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/members/{memberId}/email": {
+      "put": {
+        "operationId": "putMemberEmail",
+        "summary": "Set or clear the administrative email at its expected revision",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MemberEmailInput"}}} },
+        "responses": {
+          "200": {
+            "description": "Set or clear the administrative email at its expected revision",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/MemberEmail"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "get": {
+        "operationId": "getMemberEmail",
+        "summary": "Read the current administrative email assertion",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the current administrative email assertion",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/MemberEmail"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/members/{memberId}/password": {
+      "post": {
+        "operationId": "createMemberPassword",
+        "summary": "Issue a first password as a platform administrator",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MemberLoginName"}}} },
+        "responses": {
+          "200": {
+            "description": "One-time password disclosure. Never log the body.",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/GeneratedMemberPassword"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/members/{memberId}/password/reset": {
+      "post": {
+        "operationId": "resetMemberPassword",
+        "summary": "Rotate a Member password as a platform administrator",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResetPasswordInput"}}} },
+        "responses": {
+          "200": {
+            "description": "One-time password disclosure. Never log the body.",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/GeneratedMemberPassword"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/members/{memberId}/login-name": {
+      "put": {
+        "operationId": "putMemberLoginName",
+        "summary": "Compare and replace the login name",
+        "description": "Use an explicit empty expectedUsername only for the initial assignment.",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ChangeMemberLoginName"}}} },
+        "responses": {
+          "200": {
+            "description": "Compare and replace the login name",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/MemberLoginName"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/members/{memberId}/sign-in-checks": {
+      "get": {
+        "operationId": "checkMemberSignIn",
+        "summary": "Inspect sign-in blockers and optional per-application access",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" },
+          { "$ref": "#/components/parameters/MemberSearch" },
+          { "$ref": "#/components/parameters/PeopleAfter" },
+          { "in": "query", "name": "result", "schema": {"type": "string", "enum": ["clear", "blocked", "undetermined"]} },
+          { "in": "query", "name": "applicationId", "schema": {"$ref": "#/components/schemas/ResourceID"} },
+          {
+            "in": "query",
+            "name": "includeAccess",
+            "schema": { "type": "string", "enum": ["true"] },
+            "description": "Member administrators only. Requires one applicationId."
+          },
+          {
+            "in": "query",
+            "name": "resourceAfter",
+            "schema": { "$ref": "#/components/schemas/ResourceID" },
+            "description": "Only with includeAccess."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Inspect sign-in blockers and optional per-application access",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/SignInPage"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/members/{memberId}/lifecycle": {
+      "get": {
+        "operationId": "getMemberLifecycle",
+        "summary": "Read the current lifecycle authority and recovery options",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the current lifecycle authority and recovery options",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/MemberLifecycle"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "put": {
+        "operationId": "changeMemberLifecycle",
+        "summary": "Apply a reviewed lifecycle proposal with its confirmation",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" },
+          { "$ref": "#/components/parameters/ConfirmImpact" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LifecycleChange"}}} },
+        "responses": {
+          "200": {
+            "description": "Apply a reviewed lifecycle proposal with its confirmation",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/LifecycleReview"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/members/{memberId}/lifecycle/preview": {
+      "post": {
+        "operationId": "previewMemberLifecycle",
+        "summary": "Review a lifecycle proposal without applying it",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LifecycleChange"}}} },
+        "responses": {
+          "200": {
+            "description": "Review a lifecycle proposal without applying it",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/LifecycleReview"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/members/{memberId}/updates/{updateId}": {
+      "get": {
+        "operationId": "getMemberUpdateReceipt",
+        "summary": "Read an immutable update receipt",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" },
+          { "$ref": "#/components/parameters/UpdateId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read an immutable update receipt",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/MemberUpdateReceipt"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "put": {
+        "operationId": "applyMemberUpdateOnce",
+        "summary": "Apply one idempotent Member change or retrieve its receipt",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" },
+          { "$ref": "#/components/parameters/UpdateId" },
+          { "$ref": "#/components/parameters/ConfirmImpact" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UpdateMember"}}} },
+        "responses": {
+          "200": {
+            "description": "Already accepted with identical input. No second update.",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/MemberUpdateReceipt"}} }
+          },
+          "201": {
+            "description": "First acceptance. Location identifies the immutable receipt.",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"}, "Location": {"required": true, "schema": {"type": "string"}} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/MemberUpdateReceipt"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/members/{memberId}/bindings": {
+      "get": {
+        "operationId": "listMemberBindings",
+        "summary": "List scoped authentication bindings",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "List scoped authentication bindings",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/BindingList"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "operationId": "bindMemberFactor",
+        "summary": "Bind an existing factor to a Member",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BindFactor"}}} },
+        "responses": {
+          "200": {
+            "description": "Bind an existing factor to a Member",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/Binding"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/members/{memberId}/bindings/{factorId}": {
+      "delete": {
+        "operationId": "revokeMemberBinding",
+        "summary": "Revoke a binding by its factor ID",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" },
+          { "$ref": "#/components/parameters/FactorId" },
+          { "$ref": "#/components/parameters/ConfirmImpact" }
+        ],
+        "responses": {
+          "204": { "description": "Completed without content", "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}} },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/factors/{factorId}": {
+      "get": {
+        "operationId": "getFactor",
+        "summary": "Read a factor as a platform administrator",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/FactorId"}],
+        "responses": {
+          "200": {
+            "description": "Read a factor as a platform administrator",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/Factor"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/eligibility": {
+      "post": {
+        "operationId": "checkMemberEligibility",
+        "summary": "Check one exact binding and factor type",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EligibilityRequest"}}} },
+        "responses": {
+          "200": {
+            "description": "Check one exact binding and factor type",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/Eligibility"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/member-eligibility": {
+      "post": {
+        "operationId": "queryEligibleMembers",
+        "summary": "Return the eligible subset of candidate Member IDs",
+        "description": "Requires management authority to list Members or live full Member directory read in this organization. This is a separate management operation from SCIM lookup.",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MemberEligibilityRequest"}}} },
+        "responses": {
+          "200": {
+            "description": "Return the eligible subset of candidate Member IDs",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/MemberEligibilityResult"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/members/{memberId}/grants": {
+      "get": {
+        "operationId": "listMemberGrants",
+        "summary": "List grant metadata for one Member",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" },
+          { "$ref": "#/components/parameters/PeopleAfter" },
+          { "$ref": "#/components/parameters/PeopleLimit" }
+        ],
+        "responses": {
+          "200": {
+            "description": "List grant metadata for one Member",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/MemberGrantPage"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/members/{memberId}/grants/{grantId}/api-scopes": {
+      "get": {
+        "operationId": "listGrantAPIScopes",
+        "summary": "Review grant scope partitions by resource",
+        "description": "Only checked evidence carries resource partitions. Treat unavailable evidence as unknown.",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" },
+          { "$ref": "#/components/parameters/GrantId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Review grant scope partitions by resource",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/ScopeReview"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
     }
   },
   "components": {
     "securitySchemes": {
       "managementBearer": {
         "type": "http", "scheme": "bearer",
-        "description": "Member access token with memberid.management and the single audience ISSUER/management. Application grants cannot act as Members."
+        "description": "Management access token with memberid.management and the single audience ISSUER/management. Application grants are checked per operation and cannot act as Members."
       }
     },
     "parameters": {
@@ -1247,7 +2066,33 @@
       "RequestID": {
         "in": "header", "name": "X-Request-ID", "schema": { "$ref": "#/components/schemas/ResourceID" },
         "description": "Optional correlation UUID. A missing, repeated or malformed value is replaced."
-      }
+      },
+      "ConfirmImpact": {
+        "in": "header",
+        "name": "MemberID-Confirm-Impact",
+        "schema": { "type": "string" },
+        "description": "Repeat the exact reviewed change with the confirmation from the impact conflict. Never replay automatically."
+      },
+      "PeopleAfter": {
+        "in": "query",
+        "name": "after",
+        "schema": { "$ref": "#/components/schemas/ResourceID" },
+        "description": "Exclusive cursor from the preceding page."
+      },
+      "PeopleLimit": { "in": "query", "name": "limit", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 50} },
+      "MemberSearch": { "in": "query", "name": "q", "schema": {"type": "string", "maxLength": 128} },
+      "MemberStatus": { "in": "query", "name": "status", "schema": {"type": "string", "enum": ["active", "blocked"]} },
+      "IsAdministrator": {
+        "in": "query",
+        "name": "administrator",
+        "schema": { "type": "string", "enum": ["yes", "no"] },
+        "description": "Filtering by assignment requires permission to list assignments."
+      },
+      "OrganizationId": { "in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"} },
+      "MemberId": { "in": "path", "name": "memberId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"} },
+      "UpdateId": { "in": "path", "name": "updateId", "required": true, "schema": {"type": "string", "format": "uuid"} },
+      "FactorId": { "in": "path", "name": "factorId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"} },
+      "GrantId": { "in": "path", "name": "grantId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"} }
     },
     "headers": {
       "RequestID": { "required": true, "schema": { "$ref": "#/components/schemas/ResourceID" } }
@@ -1795,7 +2640,8 @@
           "title": { "type": "string" },
           "status": { "type": "integer" },
           "code": { "type": "string" },
-          "requestId": { "$ref": "#/components/schemas/ResourceID" }
+          "requestId": { "$ref": "#/components/schemas/ResourceID" },
+          "impact": { "$ref": "#/components/schemas/AdministratorImpact" }
         }
       },
       "Administrator": {
@@ -1833,6 +2679,647 @@
         "properties": {
           "sourceGrantId": { "$ref": "#/components/schemas/ResourceID" },
           "targetMemberId": { "$ref": "#/components/schemas/ResourceID" }
+        }
+      },
+      "Organization": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "#/components/schemas/ResourceID" },
+          "displayName": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "allowSelfServiceUsername": {
+            "type": "boolean",
+            "description": "Allow Members to set their own first login username. Defaults to false. Administrator assignments are independent."
+          },
+          "status": { "type": "string", "enum": ["enabled", "disabled"] },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "administratorStatus": { "$ref": "#/components/schemas/AdministratorStatus" }
+        },
+        "required": ["id", "displayName", "allowSelfServiceUsername", "status", "createdAt", "updatedAt"]
+      },
+      "Member": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "#/components/schemas/ResourceID" },
+          "organizationId": { "$ref": "#/components/schemas/ResourceID" },
+          "displayName": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "status": { "type": "string", "enum": ["active", "blocked"] },
+          "blockSources": { "type": "array", "items": {"type": "string", "enum": ["manual", "externalDeparture"]} },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "organizationId", "displayName", "status", "blockSources", "createdAt", "updatedAt"]
+      },
+      "Factor": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "#/components/schemas/ResourceID" },
+          "type": { "type": "string", "enum": ["phone", "dingtalk", "feishu", "password"] },
+          "subject": { "type": "string" },
+          "status": { "type": "string", "enum": ["active", "disabled"] },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "providerId": { "$ref": "#/components/schemas/ResourceID" },
+          "organizationId": { "$ref": "#/components/schemas/ResourceID" }
+        },
+        "required": ["id", "type", "subject", "status", "createdAt", "updatedAt"]
+      },
+      "Binding": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "#/components/schemas/ResourceID" },
+          "memberId": { "$ref": "#/components/schemas/ResourceID" },
+          "organizationId": { "$ref": "#/components/schemas/ResourceID" },
+          "authenticationFactorId": { "$ref": "#/components/schemas/ResourceID" },
+          "factorType": { "type": "string", "enum": ["phone", "dingtalk", "feishu", "password"] },
+          "status": { "type": "string", "enum": ["active", "revoked"] },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "revokedAt": { "type": ["string", "null"], "format": "date-time" }
+        },
+        "required": ["id", "memberId", "organizationId", "authenticationFactorId", "factorType", "status", "createdAt", "revokedAt"]
+      },
+      "Eligibility": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": { "eligible": {"type": "boolean"}, "bindingId": {"$ref": "#/components/schemas/ResourceID"} },
+        "required": ["eligible"]
+      },
+      "CreateOrganization": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": { "displayName": {"type": "string", "minLength": 1, "maxLength": 128} },
+        "required": ["displayName"]
+      },
+      "UpdateOrganization": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "displayName": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "allowSelfServiceUsername": {
+            "type": "boolean",
+            "description": "Allow Members to set their own first login username. Defaults to false. Administrator assignments are independent."
+          },
+          "status": { "type": "string", "enum": ["enabled", "disabled"] }
+        },
+        "minProperties": 1
+      },
+      "CreateMember": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": { "displayName": {"type": "string", "minLength": 1, "maxLength": 128} },
+        "required": ["displayName"]
+      },
+      "UpdateMember": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": { "displayName": {"type": "string", "minLength": 1, "maxLength": 128}, "manualBlocked": {"type": "boolean"} },
+        "minProperties": 1
+      },
+      "BindFactor": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": { "authenticationFactorId": {"$ref": "#/components/schemas/ResourceID"} },
+        "required": ["authenticationFactorId"]
+      },
+      "EligibilityRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "organizationId": { "$ref": "#/components/schemas/ResourceID" },
+          "memberId": { "$ref": "#/components/schemas/ResourceID" },
+          "authenticationFactorId": { "$ref": "#/components/schemas/ResourceID" },
+          "authenticationFactorType": { "type": "string", "enum": ["phone", "dingtalk", "feishu", "password"] }
+        },
+        "required": ["organizationId", "memberId", "authenticationFactorId", "authenticationFactorType"]
+      },
+      "OrganizationPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": { "type": "array", "items": {"$ref": "#/components/schemas/Organization"} },
+          "nextAfter": { "$ref": "#/components/schemas/ResourceID" }
+        },
+        "required": ["items"]
+      },
+      "MemberPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": { "type": "array", "items": {"$ref": "#/components/schemas/Member"} },
+          "nextAfter": { "$ref": "#/components/schemas/ResourceID" }
+        },
+        "required": ["items"]
+      },
+      "BindingList": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": { "items": {"type": "array", "items": {"$ref": "#/components/schemas/Binding"}} },
+        "required": ["items"]
+      },
+      "OrganizationEnrollment": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "idempotencyKey": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Installation-wide enrollment key. Persist before sending and reuse for every retry."
+          },
+          "displayName": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "authenticationFactorId": { "$ref": "#/components/schemas/ResourceID" }
+        },
+        "required": ["idempotencyKey", "displayName", "authenticationFactorId"]
+      },
+      "EnrollmentReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "organizationId": { "$ref": "#/components/schemas/ResourceID" },
+          "memberId": { "$ref": "#/components/schemas/ResourceID" },
+          "bindingId": { "$ref": "#/components/schemas/ResourceID" },
+          "authenticationFactorId": { "$ref": "#/components/schemas/ResourceID" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["organizationId", "memberId", "bindingId", "authenticationFactorId", "createdAt"]
+      },
+      "MemberUpdateReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "organizationId": { "$ref": "#/components/schemas/ResourceID" },
+          "memberId": { "$ref": "#/components/schemas/ResourceID" },
+          "member": { "$ref": "#/components/schemas/Member" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        },
+        "required": ["id", "organizationId", "memberId", "member", "createdAt"]
+      },
+      "MemberEligibilityRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "memberIds": { "type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}, "minItems": 1, "maxItems": 100, "uniqueItems": true }
+        },
+        "required": ["memberIds"]
+      },
+      "MemberEligibilityResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "eligibleMemberIds": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ResourceID" },
+            "maxItems": 100,
+            "uniqueItems": true,
+            "description": "Requested eligible Member IDs in ascending identifier order; an empty array when none qualify."
+          }
+        },
+        "required": ["eligibleMemberIds"]
+      },
+      "MemberEmail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["address", "source", "mailboxVerified", "revision", "updatedBy", "updatedAt"],
+        "properties": {
+          "address": { "type": "string", "maxLength": 254, "description": "Empty when unset or cleared; otherwise a single ASCII mailbox." },
+          "source": { "type": "string", "enum": ["administrator"] },
+          "mailboxVerified": { "type": "boolean" },
+          "revision": { "type": "integer", "format": "int64", "minimum": 0 },
+          "updatedBy": {
+            "type": "string",
+            "description": "Empty before first assignment; otherwise the authenticated Member ID or installation actor."
+          },
+          "updatedAt": { "type": ["string", "null"], "format": "date-time" }
+        }
+      },
+      "MemberEmailInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["address", "revision"],
+        "properties": {
+          "address": {
+            "type": "string",
+            "maxLength": 254,
+            "description": "Single ASCII mailbox; empty clears. Case-insensitive uniqueness within the organization. See member-email.md for the accepted profile."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "Expected current revision, including zero before first assignment. Stale writes return 409."
+          }
+        }
+      },
+      "LifecycleChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Assign local or one verified binding. Rehire closes recovery. Correction requires groupIds and clientIds. Only the API choices named in apiScopeReviews are restored. Supply confirmation only on PUT.",
+        "properties": {
+          "action": { "enum": ["assign", "rehire", "correct"], "type": "string" },
+          "authority": { "type": "string" },
+          "groupIds": { "type": "array", "items": {"$ref": "#/components/schemas/ResourceID"} },
+          "clientIds": { "type": "array", "items": {"$ref": "#/components/schemas/ResourceID"} },
+          "apiScopeReviews": {
+            "type": "array",
+            "description": "For correct only. Select the review values of the direct API permissions to restore for a new authorization. Omit to restore none.",
+            "uniqueItems": true,
+            "items": { "type": "string" }
+          },
+          "confirmation": { "type": "string" }
+        },
+        "required": ["action"]
+      },
+      "EmploymentSource": {
+        "type": "object",
+        "properties": {
+          "bindingId": { "$ref": "#/components/schemas/ResourceID" },
+          "providerId": { "$ref": "#/components/schemas/ResourceID" },
+          "type": { "enum": ["feishu", "dingtalk"], "type": "string" },
+          "displayName": { "type": "string" },
+          "confirmedAt": { "type": ["string", "null"], "format": "date-time" },
+          "current": { "type": "boolean" },
+          "departed": { "type": "boolean" },
+          "enabled": { "type": "boolean" },
+          "waiting": { "type": "string" }
+        },
+        "required": ["bindingId", "providerId", "type", "displayName", "confirmedAt", "current", "departed", "enabled"]
+      },
+      "RecoverySelection": {
+        "type": "object",
+        "properties": {
+          "id": { "$ref": "#/components/schemas/ResourceID" },
+          "displayName": { "type": "string" },
+          "revision": { "type": "integer", "format": "int64", "minimum": 0 },
+          "applications": { "type": "array", "items": {"$ref": "#/components/schemas/SignInEntry"} },
+          "protocol": { "type": "string" }
+        },
+        "required": ["id", "displayName", "revision"]
+      },
+      "RecoveryAPIScope": {
+        "type": "object",
+        "properties": {
+          "clientId": { "$ref": "#/components/schemas/ResourceID" },
+          "clientName": { "type": "string" },
+          "resourceId": { "$ref": "#/components/schemas/ResourceID" },
+          "displayName": { "type": "string" },
+          "resourceUri": { "type": "string" },
+          "scope": { "type": "string" },
+          "description": { "type": "string" },
+          "review": { "type": "string", "description": "Opaque choice bound to this departure, approval and policy." }
+        },
+        "required": ["clientId", "clientName", "resourceId", "displayName", "resourceUri", "scope", "description", "review"]
+      },
+      "MemberLifecycle": {
+        "type": "object",
+        "properties": {
+          "authority": { "type": "string" },
+          "creationSource": { "enum": ["unknown", "local", "external"], "type": "string" },
+          "creationProviderId": { "$ref": "#/components/schemas/ResourceID" },
+          "revision": { "type": "integer", "format": "int64", "minimum": 0 },
+          "manualBlock": { "type": "boolean" },
+          "departed": { "type": "boolean" },
+          "sources": { "type": "array", "items": {"$ref": "#/components/schemas/EmploymentSource"} },
+          "departureId": { "$ref": "#/components/schemas/ResourceID" },
+          "formerAdministrator": { "type": "boolean" },
+          "groups": { "type": "array", "items": {"$ref": "#/components/schemas/RecoverySelection"} },
+          "applications": { "type": "array", "items": {"$ref": "#/components/schemas/RecoverySelection"} },
+          "skippedGroups": { "type": "integer", "minimum": 0 },
+          "skippedApplications": { "type": "integer", "minimum": 0 },
+          "apiScopes": {
+            "type": "array",
+            "description": "Surviving direct assignments visible to an authorized Member administrator.",
+            "items": { "$ref": "#/components/schemas/RecoveryAPIScope" }
+          },
+          "skippedApiScopes": { "type": "integer", "minimum": 0 }
+        },
+        "required": ["authority", "creationSource", "revision", "manualBlock", "departed", "sources", "formerAdministrator", "groups", "applications", "skippedGroups", "skippedApplications"]
+      },
+      "AdministratorStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["available", "recovery", "warnings"],
+        "properties": { "available": {"type": "integer"}, "recovery": {"type": "string"}, "warnings": {"type": "array", "items": {"type": "string"}} }
+      },
+      "AdministratorImpact": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["affectedMembers", "losesOwnAccess", "losesLastAdministrator", "remainingAdministrators", "recovery"],
+        "properties": {
+          "affectedMembers": { "type": "integer" },
+          "managedMembers": { "type": "integer" },
+          "losesOwnAccess": { "type": "boolean" },
+          "losesLastAdministrator": { "type": "boolean" },
+          "remainingAdministrators": { "type": "integer" },
+          "recovery": { "type": "string" },
+          "confirmation": { "type": "string" }
+        }
+      },
+      "OrganizationDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "displayName", "allowSelfServiceUsername", "status", "createdAt", "updatedAt", "slug"],
+        "properties": {
+          "id": { "$ref": "#/components/schemas/ResourceID" },
+          "displayName": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "allowSelfServiceUsername": {
+            "type": "boolean",
+            "description": "Allow Members to set their own first login username. Defaults to false. Administrator assignments are independent."
+          },
+          "status": { "type": "string", "enum": ["enabled", "disabled"] },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "administratorStatus": { "$ref": "#/components/schemas/AdministratorStatus" },
+          "slug": { "type": "string" }
+        }
+      },
+      "OrganizationView": { "oneOf": [{"$ref": "#/components/schemas/Organization"},{"$ref": "#/components/schemas/OrganizationDetail"}] },
+      "ChangeLoginSlug": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedSlug", "slug"],
+        "properties": { "expectedSlug": {"type": "string"}, "slug": {"type": "string"} }
+      },
+      "LoginSlug": { "type": "object", "additionalProperties": false, "required": ["slug"], "properties": {"slug": {"type": "string"}} },
+      "DirectoryEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "organizationId", "displayName", "status", "blockSources", "createdAt", "updatedAt", "organizationName", "administrator"],
+        "properties": {
+          "id": { "$ref": "#/components/schemas/ResourceID" },
+          "organizationId": { "$ref": "#/components/schemas/ResourceID" },
+          "displayName": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "status": { "type": "string", "enum": ["active", "blocked"] },
+          "blockSources": { "type": "array", "items": {"type": "string", "enum": ["manual", "externalDeparture"]} },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "organizationName": { "type": "string" },
+          "administrator": { "type": "boolean" }
+        }
+      },
+      "DirectoryEntryPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": { "type": "array", "items": {"$ref": "#/components/schemas/DirectoryEntry"} },
+          "nextAfter": { "$ref": "#/components/schemas/ResourceID" }
+        }
+      },
+      "MemberAssignments": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items", "nextAfter", "administratorIds"],
+        "properties": {
+          "items": { "type": "array", "items": {"$ref": "#/components/schemas/Member"} },
+          "nextAfter": { "type": "string" },
+          "administratorIds": { "type": "array", "items": {"$ref": "#/components/schemas/ResourceID"} }
+        }
+      },
+      "MemberList": { "oneOf": [{"$ref": "#/components/schemas/MemberPage"},{"$ref": "#/components/schemas/MemberAssignments"}] },
+      "ManagementBinding": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "memberId", "organizationId", "authenticationFactorId", "factorType", "status", "createdAt", "revokedAt"],
+        "properties": {
+          "id": { "$ref": "#/components/schemas/ResourceID" },
+          "memberId": { "$ref": "#/components/schemas/ResourceID" },
+          "organizationId": { "$ref": "#/components/schemas/ResourceID" },
+          "authenticationFactorId": { "$ref": "#/components/schemas/ResourceID" },
+          "factorType": { "type": "string", "enum": ["phone", "dingtalk", "feishu", "password"] },
+          "status": { "type": "string", "enum": ["active", "revoked"] },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "revokedAt": { "type": ["string", "null"], "format": "date-time" },
+          "providerId": { "$ref": "#/components/schemas/ResourceID" },
+          "providerName": { "type": "string" },
+          "clientId": { "type": "string" },
+          "tenantId": { "type": "string" },
+          "externalSubject": { "type": "string" },
+          "externalMemberId": { "type": "string" }
+        }
+      },
+      "MemberDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["member", "lifecycle", "bindings", "administratorIds", "email"],
+        "properties": {
+          "member": { "$ref": "#/components/schemas/Member" },
+          "lifecycle": { "$ref": "#/components/schemas/MemberLifecycle" },
+          "bindings": { "type": "array", "items": {"$ref": "#/components/schemas/ManagementBinding"} },
+          "administratorIds": { "type": "array", "items": {"$ref": "#/components/schemas/ResourceID"} },
+          "loginUsername": { "type": "string" },
+          "passwordUsername": { "type": "string" },
+          "email": { "$ref": "#/components/schemas/MemberEmail" }
+        }
+      },
+      "MemberView": { "oneOf": [{"$ref": "#/components/schemas/Member"},{"$ref": "#/components/schemas/MemberDetail"}] },
+      "AdministratorAssignment": { "type": "object", "additionalProperties": false, "required": ["enabled"], "properties": {"enabled": {"type": "boolean"}} },
+      "MemberLoginName": { "type": "object", "additionalProperties": false, "required": ["username"], "properties": {"username": {"type": "string"}} },
+      "ChangeMemberLoginName": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedUsername", "username"],
+        "properties": { "expectedUsername": {"type": "string"}, "username": {"type": "string"} }
+      },
+      "GeneratedMemberPassword": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["username", "password"],
+        "properties": { "username": {"type": "string"}, "password": {"type": "string"} }
+      },
+      "ResetPasswordInput": { "type": "object", "additionalProperties": false, "properties": {} },
+      "SignInEntry": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "displayName"],
+        "properties": { "id": {"$ref": "#/components/schemas/ResourceID"}, "displayName": {"type": "string"}, "protocol": {"type": "string"} }
+      },
+      "ReviewedLifecycleChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["action", "authority", "groupIds", "clientIds", "apiScopeReviews", "confirmation"],
+        "properties": {
+          "action": { "type": "string" },
+          "authority": { "type": "string" },
+          "groupIds": { "type": ["array", "null"], "items": {"$ref": "#/components/schemas/ResourceID"} },
+          "clientIds": { "type": ["array", "null"], "items": {"$ref": "#/components/schemas/ResourceID"} },
+          "apiScopeReviews": { "type": ["array", "null"], "items": {"type": "string"} },
+          "confirmation": { "type": "string" }
+        }
+      },
+      "LifecycleReview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["authority", "creationSource", "revision", "manualBlock", "departed", "sources", "formerAdministrator", "groups", "applications", "skippedGroups", "skippedApplications", "change", "confirmation", "admissionAfter"],
+        "properties": {
+          "authority": { "type": "string" },
+          "creationSource": { "enum": ["unknown", "local", "external"], "type": "string" },
+          "creationProviderId": { "$ref": "#/components/schemas/ResourceID" },
+          "revision": { "type": "integer", "format": "int64", "minimum": 0 },
+          "manualBlock": { "type": "boolean" },
+          "departed": { "type": "boolean" },
+          "sources": { "type": "array", "items": {"$ref": "#/components/schemas/EmploymentSource"} },
+          "departureId": { "$ref": "#/components/schemas/ResourceID" },
+          "formerAdministrator": { "type": "boolean" },
+          "groups": { "type": "array", "items": {"$ref": "#/components/schemas/RecoverySelection"} },
+          "applications": { "type": "array", "items": {"$ref": "#/components/schemas/RecoverySelection"} },
+          "skippedGroups": { "type": "integer", "minimum": 0 },
+          "skippedApplications": { "type": "integer", "minimum": 0 },
+          "apiScopes": {
+            "type": "array",
+            "description": "Surviving direct assignments visible to an authorized Member administrator.",
+            "items": { "$ref": "#/components/schemas/RecoveryAPIScope" }
+          },
+          "skippedApiScopes": { "type": "integer", "minimum": 0 },
+          "change": { "$ref": "#/components/schemas/ReviewedLifecycleChange" },
+          "confirmation": { "type": "string" },
+          "admissionAfter": { "type": ["array", "null"], "items": {"$ref": "#/components/schemas/SignInEntry"} }
+        }
+      },
+      "SignInMatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mode", "direct", "groups"],
+        "properties": {
+          "mode": { "type": "string" },
+          "direct": { "type": "boolean" },
+          "groups": { "type": ["array", "null"], "items": {"$ref": "#/components/schemas/SignInEntry"} }
+        }
+      },
+      "MemberScopePath": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mode", "direct", "groups", "scope"],
+        "properties": {
+          "mode": { "type": "string" },
+          "direct": { "type": "boolean" },
+          "groups": { "type": ["array", "null"], "items": {"$ref": "#/components/schemas/SignInEntry"} },
+          "scope": { "type": "string" }
+        }
+      },
+      "MemberAPIResource": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "displayName", "scopes"],
+        "properties": {
+          "id": { "$ref": "#/components/schemas/ResourceID" },
+          "displayName": { "type": "string" },
+          "scopes": { "type": ["array", "null"], "items": {"$ref": "#/components/schemas/MemberScopePath"} }
+        }
+      },
+      "MemberAPIResourcePage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": { "type": "array", "items": {"$ref": "#/components/schemas/MemberAPIResource"} },
+          "nextAfter": { "$ref": "#/components/schemas/ResourceID" }
+        }
+      },
+      "MemberAccessReport": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["visibleGroups", "resources"],
+        "properties": {
+          "visibleGroups": { "type": ["array", "null"], "items": {"$ref": "#/components/schemas/SignInEntry"} },
+          "resources": { "$ref": "#/components/schemas/MemberAPIResourcePage" }
+        }
+      },
+      "SignInMethod": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["method", "authority", "reasons"],
+        "properties": {
+          "method": { "type": "string" },
+          "providerId": { "$ref": "#/components/schemas/ResourceID" },
+          "displayName": { "type": "string" },
+          "authority": { "type": "boolean" },
+          "confirmedAt": { "type": "string", "format": "date-time" },
+          "reasons": { "type": ["array", "null"], "items": {"type": "string"} }
+        }
+      },
+      "SignInCheck": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["member", "application", "checkedAt", "result", "blockers", "uncertain", "owner", "admission", "methods"],
+        "properties": {
+          "member": { "$ref": "#/components/schemas/SignInEntry" },
+          "application": { "$ref": "#/components/schemas/SignInEntry" },
+          "checkedAt": { "type": "string", "format": "date-time" },
+          "result": { "type": "string", "enum": ["clear", "blocked", "undetermined"] },
+          "blockers": { "type": ["array", "null"], "items": {"type": "string"} },
+          "uncertain": { "type": ["array", "null"], "items": {"type": "string"} },
+          "owner": { "type": "boolean" },
+          "admission": { "$ref": "#/components/schemas/SignInMatch" },
+          "methods": { "type": ["array", "null"], "items": {"$ref": "#/components/schemas/SignInMethod"} },
+          "username": { "type": "string" },
+          "optional": { "type": "boolean" },
+          "access": { "$ref": "#/components/schemas/MemberAccessReport" }
+        }
+      },
+      "SignInPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": { "type": "array", "items": {"$ref": "#/components/schemas/SignInCheck"} },
+          "nextAfter": { "$ref": "#/components/schemas/ResourceID" }
+        }
+      },
+      "MemberGrant": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "clientId", "clientName", "scopes", "state", "authenticatedAt", "expiresAt"],
+        "properties": {
+          "id": { "$ref": "#/components/schemas/ResourceID" },
+          "clientId": { "$ref": "#/components/schemas/ResourceID" },
+          "clientName": { "type": "string" },
+          "scopes": { "$ref": "#/components/schemas/Scopes" },
+          "state": { "type": "string", "enum": ["active", "expired", "revoked"] },
+          "authenticatedAt": { "type": "string", "format": "date-time" },
+          "expiresAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ScopeReview": { "oneOf": [{"$ref": "#/components/schemas/CheckedScopes"},{"$ref": "#/components/schemas/UnavailableScopes"}] },
+      "CheckedScopes": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status", "resources"],
+        "properties": {
+          "status": { "type": "string", "enum": ["checked"] },
+          "resources": { "type": "array", "items": {"$ref": "#/components/schemas/ResourceScopes"} }
+        }
+      },
+      "UnavailableScopes": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status"],
+        "properties": { "status": {"type": "string", "enum": ["expired", "revoked", "unavailable", "ineligible"]} }
+      },
+      "Scopes": { "type": "array", "items": {"type": "string"} },
+      "ResourceScopes": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["resourceId", "displayName", "original", "usable", "requiresNewAuthorization", "ineligible"],
+        "properties": {
+          "resourceId": { "$ref": "#/components/schemas/ResourceID" },
+          "displayName": { "type": "string" },
+          "original": { "$ref": "#/components/schemas/Scopes" },
+          "usable": { "$ref": "#/components/schemas/Scopes" },
+          "requiresNewAuthorization": { "$ref": "#/components/schemas/Scopes" },
+          "ineligible": { "$ref": "#/components/schemas/Scopes" }
+        }
+      },
+      "MemberGrantPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": { "type": "array", "items": {"$ref": "#/components/schemas/MemberGrant"} },
+          "nextAfter": { "$ref": "#/components/schemas/ResourceID" }
         }
       }
     }

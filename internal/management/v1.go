@@ -35,6 +35,7 @@ func NewV1(routes *http.ServeMux, verify func(context.Context, string) (identity
 func RegisterV1(routes RouteMux, service *identity.ManagementService, issuer string) {
 	h := &Handler{service: service, routes: routes}
 	h.registerApplicationsV1()
+	h.registerPeopleV1()
 	routes.HandleFunc("GET /api/v1/me", h.currentAdministrator)
 	routes.HandleFunc("GET /api/v1/me/identities", h.eligibleIdentities)
 	routes.HandleFunc("POST /api/v1/me/identity-switch-checks", func(w http.ResponseWriter, r *http.Request) {

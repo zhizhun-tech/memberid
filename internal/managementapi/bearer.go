@@ -32,6 +32,7 @@ func BearerHandler(service *identity.ManagementService, installation *config.Loa
 func RegisterV1(routes management.RouteMux, service *identity.ManagementService, installation *config.Loaded) {
 	management.RegisterV1(routes, service, installation.Issuer)
 	RegisterApplicationsV1(routes, service, installation)
+	RegisterPeopleV1(routes, service)
 }
 
 // RegisterBearerRoutes mounts the versioned router behind the shared operations.
