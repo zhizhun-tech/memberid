@@ -29,7 +29,7 @@ func readGroupVisibility(ctx context.Context, db queryer, org OrganizationID, cl
 	// A backend-only client can use the directory without a login callback.
 	// Only owned and enrolled uses have an organization-specific list.
 	err := db.QueryRow(ctx, `SELECT c.display_name,coalesce(v.revision,1),coalesce(u.activation_id::text,''),
- i.group_directory_read_grant IS NOT NULL, o.id<>system_organization_id() AND `+availableApplication+`,
+ i.group_directory_read_grant IS NOT NULL, `+directoryUse+` AND `+availableApplication+`,
  coalesce((SELECT jsonb_agg(jsonb_build_object('id',g.id,'displayName',g.display_name) ORDER BY g.id)
  FROM oidc_visible_groups vg JOIN member_groups g ON g.organization_id=vg.organization_id AND g.id=vg.group_id
  WHERE vg.organization_id=$1 AND vg.client_id=$2),'[]')

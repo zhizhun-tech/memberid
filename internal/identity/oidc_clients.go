@@ -531,7 +531,7 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 			}
 		}
 		if action == "credential.rotate" || (previous.Enabled && !registration.Enabled) || (previous.ClientCredentials && !registration.Client.ClientCredentials) {
-			if _, err := tx.Exec(ctx, "UPDATE management_application_identities i SET revision=revision+1 WHERE client_id=$1 AND "+applicationIdentityHasGrant, keyOf[OIDCApplication](id)); err != nil {
+			if _, err := tx.Exec(ctx, "UPDATE management_application_identities i SET revision=revision+1,token_floor=revision+1 WHERE client_id=$1 AND "+applicationIdentityHasGrant, keyOf[OIDCApplication](id)); err != nil {
 				return err
 			}
 		}

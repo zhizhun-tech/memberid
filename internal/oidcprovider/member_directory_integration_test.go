@@ -137,10 +137,16 @@ func TestApplicationMemberDirectory(t *testing.T) {
 	}
 	expect(call(a, "POST", check, input, 200), map[string]any{"eligibleMemberIds": []any{}})
 
-	// No sign-in enrollment is needed, even for the consuming organization.
+	// A consumer must enroll explicitly. Blocking interactive sign-in cannot
+	// revoke the backend grant or change its token generations.
 	login(f.otherMember.ID)
+	use := "/api/organizations/" + other + "/oidc-applications/" + client
+	grant(other, true, 403)
+	f.applicationToken(auth, other, 400)
+	consoleJSON(t, f, console, "PUT", use+"/enablement", csrf, `{"enabled":true}`, 200)
 	grant(other, true, 200)
 	b := f.applicationToken(auth, other, 200)
+	consoleJSON(t, f, console, "PUT", use+"/sign-in-policy", csrf, `{"policy":"block"}`, 200)
 	login(f.member.ID)
 	grant(org, false, 200)
 	call(a, "POST", search, `{}`, 401)
@@ -158,7 +164,8 @@ func TestApplicationMemberDirectory(t *testing.T) {
 	if grant(org, false, 200)["directoryProvisioning"] != true {
 		t.Fatal("revocation removed an independent grant")
 	}
-	call(both, "GET", directory+pick.ID, "", 401)
+	call(both, "GET", directory+pick.ID, "", 403)
+	call(both, "GET", base+"/dingtalk-directory/sources", "", 200)
 	remaining := f.applicationToken(auth, org, 200)
 	call(remaining, "GET", directory+pick.ID, "", 403)
 	call(remaining, "GET", base+"/dingtalk-directory/sources", "", 200)
@@ -170,8 +177,22 @@ func TestApplicationMemberDirectory(t *testing.T) {
 	}
 	lookup := "/v1/organizations/" + other + "/member-directory/" + f.otherMember.ID
 	call(b, "GET", lookup, "", 401)
+	f.applicationToken(auth, other, 400)
+	login(f.otherMember.ID)
+	consoleJSON(t, f, console, "PUT", use+"/enablement", csrf, `{"enabled":true}`, 200)
+	f.applicationToken(auth, other, 400)
+	grant(other, true, 200)
 	fresh := f.applicationToken(auth, other, 200)
 	call(fresh, "GET", lookup, "", 200)
+	call(b, "GET", lookup, "", 401)
+	consoleJSON(t, f, console, "PUT", use+"/enablement", csrf, `{"enabled":false}`, 200)
+	call(fresh, "GET", lookup, "", 401)
+	consoleJSON(t, f, console, "PUT", use+"/enablement", csrf, `{"enabled":true}`, 200)
+	f.applicationToken(auth, other, 400)
+	grant(other, true, 200)
+	call(fresh, "GET", lookup, "", 401)
+	fresh = f.applicationToken(auth, other, 200)
+	login(f.member.ID)
 	consoleJSON(t, f, console, "POST", registration+"/rotate-secret", csrf, `{"expectedRevision":3}`, 200)
 	call(fresh, "GET", lookup, "", 401)
 }

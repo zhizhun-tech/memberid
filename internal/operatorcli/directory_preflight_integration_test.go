@@ -7,9 +7,9 @@ import (
 	"encoding/json"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
@@ -30,7 +30,11 @@ func directoryReport(t *testing.T, dir string, collision bool) (identity.Directo
 }
 
 func TestDirectoryPreflight(t *testing.T) {
-	store, dir := registrationFixture(t)
+	store, dir := identity.Schema58Fixture(t), filepath.Join(t.TempDir(), "installation")
+	if err := config.Initialize(dir, operatorIssuer, false, false); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MEMBERID_DATABASE_URL", store.Database().Config().ConnString())
 	ctx, db, principal := t.Context(), store.Database(), identity.OperatorPrincipal()
 	exec := func(sql string, args ...any) {
 		t.Helper()
@@ -91,15 +95,10 @@ func TestDirectoryPreflight(t *testing.T) {
 
 	// A live legacy token keeps its unrelated role and provisioning access,
 	// even though this pair would require a decision under the new model.
-	before, err := store.AssignedApplicationIdentity(ctx, client, unjoined)
-	if err != nil || !before.MemberDirectoryRead || !before.Assigned || !before.DirectoryProvisioning {
-		t.Fatal("expected legacy authority", err)
-	}
 	var token string
-	if err := db.QueryRow(ctx, "SELECT gen_random_uuid()::text").Scan(&token); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.IssueApplicationToken(ctx, before.ID, client, verifier, token, time.Now().Add(time.Minute)); err != nil {
+	if err := db.QueryRow(ctx, `INSERT INTO management_application_tokens(id,identity_id,identity_revision,expires_at)
+ SELECT gen_random_uuid(),id,revision,now()+interval '10 minutes' FROM management_application_identities
+ WHERE organization_id=$1 AND client_id=$2 AND assigned AND directory_provisioning AND member_directory_read RETURNING id::text`, unjoined, client).Scan(&token); err != nil {
 		t.Fatal(err)
 	}
 	snapshot := func() string {
@@ -136,13 +135,13 @@ func TestDirectoryPreflight(t *testing.T) {
 			t.Fatal("unexpected Member or credential material in preflight")
 		}
 	}
-	if _, got, err := store.VerifyApplicationToken(ctx, before.ID, token, client); err != nil || got != unjoined {
-		t.Fatal("existing token stopped working", err)
+	var valid bool
+	if err := db.QueryRow(ctx, `SELECT EXISTS(SELECT FROM management_application_tokens t JOIN management_application_identities i
+ ON i.id=t.identity_id AND i.revision=t.identity_revision WHERE t.id=$1 AND t.expires_at>now() AND i.assigned AND i.directory_provisioning
+ AND i.member_directory_read AND i.organization_id=$2 AND i.client_id=$3)`, token, unjoined, client).Scan(&valid); err != nil || !valid {
+		t.Fatal("existing legacy token lost authority", err)
 	}
-	if after, err := store.AssignedApplicationIdentity(ctx, client, unjoined); err != nil || after != before {
-		t.Fatal("legacy authority changed", err)
-	}
-	if report.PairCount != 10 || len(report.Pairs) != 10 || report.SchemaVersion != identity.SchemaVersion || report.SCIMResource != operatorIssuer+"/scim/v2" {
+	if report.PairCount != 10 || len(report.Pairs) != 10 || report.SchemaVersion != 58 || report.SCIMResource != operatorIssuer+"/scim/v2" {
 		t.Fatal("incomplete directory inventory")
 	}
 	pairs := map[[2]string]identity.DirectoryPreflightPair{}
@@ -170,6 +169,18 @@ func TestDirectoryPreflight(t *testing.T) {
 	}
 	if counts := report.Counts["memberRead"]; counts["retained"] != 2 || counts["inactive"] != 4 || counts["pendingReview"] != 4 || counts["invalid"] != 0 {
 		t.Fatal("incorrect Member totals", counts)
+	}
+	file := filepath.Join(t.TempDir(), "reviewed.json")
+	if err := os.WriteFile(file, []byte(first), 0600); err != nil {
+		t.Fatal(err)
+	}
+	review := reviewDirectoryUpgrade(file)
+	if err := review(report); err == nil || !strings.Contains(err.Error(), "upgrade paused") {
+		t.Fatal("missing temporary review guard", err)
+	}
+	report.Pairs[0].GroupSelectionRevision++
+	if err := review(report); err == nil || !strings.Contains(err.Error(), "differs") {
+		t.Fatal("unreviewed drift", err)
 	}
 }
 

@@ -44,7 +44,11 @@ func testAPIReview(t *testing.T, original bool) {
 			t.Fatal(err)
 		}
 	}
-	enroll(true)
+	if original {
+		seedSourceEnrollment(t, s, org, client.ClientID)
+	} else {
+		enroll(true)
+	}
 	get := func(p Principal, id string, want error) APIAccessReview {
 		t.Helper()
 		v, err := service.APIAccess(ctx, p, id, client.ClientID, r.ID)

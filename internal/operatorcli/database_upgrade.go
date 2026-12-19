@@ -23,12 +23,13 @@ func databaseUpgrade(ctx context.Context, args []string, stdout, stderr io.Write
 	flags.SetOutput(stderr)
 	var directory, backup, pgDump, manifestFile, previousFile string
 	var maintenance bool
-	var manifest, digest, quiet, stage, report string
+	var manifest, digest, quiet, stage, report, directoryPreflightFile string
 	if args[0] == "application-id-plan" {
 		flags.StringVar(&directory, "directory", "", "protected installation directory")
 		flags.StringVar(&manifestFile, "output-file", "", "new application ID manifest file")
 		flags.StringVar(&previousFile, "previous-manifest", "", "retain assignments from an existing manifest")
 	} else if args[0] == "upgrade" {
+		flags.StringVar(&directoryPreflightFile, "directory-preflight", "", "compare the locked directory inventory with a reviewed preflight JSON file")
 		flags.StringVar(&manifest, "manifest", "", "reviewed resource ID manifest")
 		flags.StringVar(&digest, "manifest-sha256", "", "independently recorded manifest SHA-256")
 		flags.StringVar(&quiet, "quiet-since", "", "RFC3339 upper bound on pre-cutover token issuance")
@@ -165,7 +166,8 @@ func databaseUpgrade(ctx context.Context, args []string, stdout, stderr io.Write
 				return identity.UpgradePreparation{}, errors.New("unexpected --stage-directory without a console")
 			}
 		}
-		prepared := identity.UpgradePreparation{Cutover: cutover, ApplicationIDs: assignments, Backup: receipt, ProviderKey: key}
+		prepared := identity.UpgradePreparation{Cutover: cutover, ApplicationIDs: assignments, Backup: receipt, ProviderKey: key,
+			Issuer: installation.Installation.Issuer, ReviewDirectory: reviewDirectoryUpgrade(directoryPreflightFile)}
 		if version >= 29 {
 			return prepared, nil
 		}

@@ -619,7 +619,7 @@ For a confirmed departure, see [correcting direct selections](member-lifecycle.m
    ```
 
 4. Present the returned access token to the private API in the Authorization header. Its subject is the acting organization's application identity. Each request resolves the token, current assignment, client and organization. The organization administrator role has the same routine resource permissions as a Member holding it. A platform application can perform platform operations. Assigning an application role requires a signed-in Member administrator. The assignment event identifies that Member and subsequent operations identify the application.
-5. Send `{"enabled":false}` to the same assignment path to revoke authority for one organization. Its tokens stop working immediately. Fresh tokens require at least one remaining grant in that organization. Reassigning the role preserves the identity ID and requires a fresh token. Other organizations keep their assignments and tokens.
+5. Send `{"enabled":false}` to the same assignment path to revoke authority for one organization. The role stops working immediately. A token can retain unrelated directory capabilities. Fresh tokens require at least one remaining grant in that organization. Reassigning the role preserves the identity ID and requires a fresh token. Other organizations keep their assignments and tokens.
 
 Application management access tokens expire within ten minutes. The issuing client can introspect and revoke its own tokens at the standard endpoints.
 
@@ -628,7 +628,7 @@ Application management access tokens expire within ten minutes. The issuing clie
 | Rename the application or edit login redirect URIs | Existing tokens keep their original expiry and permissions. New sign-in requests use the updated redirect URI list. |
 | Disable the application or turn off `client_credentials` | All outstanding tokens for this client are immediately invalid in every organization. Re-enabling the application and grant permits fresh issuance wherever an application grant is active. |
 | Rotate the client secret | All outstanding tokens for this client are immediately invalid. Only the new secret can obtain fresh tokens. |
-| Change the audience to owner-only | Tokens for external organizations are immediately invalid. Making the application enrollable again requires those callers to obtain fresh tokens. Owner-organization tokens retain their original expiry. |
+| Change the audience to owner-only | Tokens for external organizations are immediately invalid. Republishing cannot restore external enrollments, directory grants, selections or tokens. Owner-organization tokens retain their original expiry. |
 
 ## Read an application's enrolled organizations
 
@@ -684,9 +684,11 @@ Content-Type: application/json
 {"enabled":true}
 ```
 
-The organization and application must be enabled. The organization must own the application or the application must be enrollable. Sign-in and enrollment neither grant nor require directory access. The system organization is excluded. An application cannot grant itself access.
+The organization and ordinary confidential Member application must be enabled. The organization must own the application or explicitly enroll it. Merely publishing a registration grants no directory access. A backend can remain enrolled with interactive sign-in blocked. The system organization is excluded. An application cannot grant itself access. Review [historical decisions](database-upgrades.md#directory-grant-migration) before changing an older installation.
 
-Inspect the response or use `GET /api/organizations/ORG_ID/application-identities/CLIENT_ID`. An identity that has never had a grant returns 404. Check `memberDirectoryRead` independently of `assigned` (administrator) and `directoryProvisioning` (DingTalk). All three default to false. Send `{"enabled":false}` to the same PUT path to revoke only the read grant. Each change is audited and invalidates outstanding tokens for this application in this organization, including when another grant remains. Other organizations keep their tokens. Repeating an unchanged setting leaves tokens valid.
+Inspect the response or use `GET /api/organizations/ORG_ID/application-identities/CLIENT_ID`. An identity that has never had a grant returns 404. Check `memberDirectoryRead` independently of `assigned` (administrator) and `directoryProvisioning` (DingTalk). All three default to false. Send `{"enabled":false}` to the same PUT path to revoke only the read grant. Each change is audited. Revoking directory access preserves unrelated administrator, provider, group and enrollment authority. Repeating an unchanged setting leaves tokens and deadlines intact.
+
+The legacy switch selects full read or none. The underlying choices are `none`, `lookup` and `read`. Lookup alone authorizes only an exact ID request. Search and application candidate checks require an unbroken full-read grant. An independently authorized administrator keeps the usual management checks. Reducing full read to lookup preserves exact reads by existing tokens. Later expansion requires a new token to enumerate. Withdrawing enrollment ends external directory grants and clears the visible group selection. Re-enrollment requires new grants, selections and tokens.
 
 The application's backend obtains and presents an organization-specific management access token as in steps 3 and 4. Use the following paths under `/v1/organizations/ORG_ID` on the private listener. Send JSON requests with `Content-Type: application/json`.
 
@@ -782,7 +784,7 @@ Closing the page can leave requests in flight. There is no stored queue. Committ
 
 Member and application administrators can use and delegate access to all available connections in their ordinary organization. Platform administrators have that access across ordinary organizations. Directory access alone grants no delegation, Member directory read, username previews or system organization provisioning.
 
-Use `GET` or `PUT /api/organizations/{organizationId}/application-identities/{clientId}/directory-access/{providerId}` for one direct grant. Send `{"access":"search"}` to allow only discovery, `{"access":"provision"}` to include confirmation or `{"access":"none"}` to revoke. The target must be a confidential client enabled for Client Credentials and available in the organization to receive a grant. A grant change invalidates outstanding identity tokens. Obtain a new management token. Roles and direct grants remain independent. Deleting a connection retires its grants permanently.
+Use `GET` or `PUT /api/organizations/{organizationId}/application-identities/{clientId}/directory-access/{providerId}` for one direct grant. Send `{"access":"search"}` to allow only discovery, `{"access":"provision"}` to include confirmation or `{"access":"none"}` to revoke. The target must be a confidential client enabled for Client Credentials and available in the organization to receive a grant. Changing provider access requires a fresh management token for the new assignment. Existing directory generations remain independent. Roles and direct grants remain independent. Deleting a connection retires its grants permanently.
 
 Schema 56 migrates each previous `directoryProvisioning` grant to `provision` on that organization's existing DingTalk connections only. The legacy `PUT /api/organizations/{organizationId}/application-identities/{clientId}/directory-provisioning` switch applies a snapshot on the transition to `{"enabled":true}`. Switching it off clears that identity's DingTalk grants. Its boolean only describes the legacy switch. Read individual grants for current access. No future connection inherits direct grants.
 

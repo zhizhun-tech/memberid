@@ -29,6 +29,13 @@ func (service *ManagementService) changeOIDCSharing(ctx context.Context, princip
 		if err := recordEnrollmentChange(ctx, tx, keyOf[Organization](organizationID), keyOf[OIDCApplication](clientID), enabled); err != nil {
 			return err
 		}
+		if enabled {
+			// Invalidate outstanding reviews of a pending pair without granting access.
+			if _, err := tx.Exec(ctx, `UPDATE management_application_identities SET directory_revision=directory_revision+1
+ WHERE client_id=$1 AND organization_id=$2 AND directory_revision>0`, keyOf[OIDCApplication](clientID), keyOf[Organization](organizationID)); err != nil {
+				return err
+			}
+		}
 		return managementEvent(ctx, tx, principal, organizationID, "", "oidc.application."+action, map[string]any{
 			"clientId": clientID, "displayName": app.DisplayName, "ownerOrganizationId": app.OwnerOrganizationID, "enabled": enabled,
 		}, map[string]any{"enabled": !enabled})
@@ -42,7 +49,9 @@ func withdrawExternalOrganizations(ctx context.Context, tx pgx.Tx, clientID, own
 	if _, err := tx.Exec(ctx, "DELETE FROM oidc_group_visibility WHERE client_id=$1 AND organization_id<>$2", keyOf[OIDCApplication](clientID), keyOf[Organization](ownerID)); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "UPDATE management_application_identities i SET revision=revision+1,group_directory_read_grant=NULL WHERE client_id=$1 AND organization_id<>$2 AND "+applicationIdentityHasGrant, keyOf[OIDCApplication](clientID), keyOf[Organization](ownerID)); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE management_application_identities i SET revision=revision+1,token_floor=revision+1,
+ directory_revision=directory_revision+1,member_lookup_grant=NULL,member_enumeration_grant=NULL,group_directory_read_grant=NULL
+ WHERE client_id=$1 AND organization_id<>$2 AND (`+applicationIdentityHasGrant+" OR directory_revision>0)", keyOf[OIDCApplication](clientID), keyOf[Organization](ownerID)); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, "DELETE FROM oidc_application_enablements WHERE client_id=$1", keyOf[OIDCApplication](clientID)); err != nil {
@@ -83,7 +92,9 @@ func (service *ManagementService) SetOIDCEnablement(ctx context.Context, princip
 		if _, err := tx.Exec(ctx, "DELETE FROM oidc_group_visibility WHERE client_id=$1 AND organization_id=$2", keyOf[OIDCApplication](clientID), keyOf[Organization](organizationID)); err != nil {
 			return false, err
 		}
-		if _, err := tx.Exec(ctx, "UPDATE management_application_identities SET group_directory_read_grant=NULL WHERE client_id=$1 AND organization_id=$2 AND group_directory_read_grant IS NOT NULL", keyOf[OIDCApplication](clientID), keyOf[Organization](organizationID)); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE management_application_identities SET directory_revision=directory_revision+1,
+ member_lookup_grant=NULL,member_enumeration_grant=NULL,group_directory_read_grant=NULL
+ WHERE client_id=$1 AND organization_id=$2 AND directory_revision>0`, keyOf[OIDCApplication](clientID), keyOf[Organization](organizationID)); err != nil {
 			return false, err
 		}
 		_, err = tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND organization_id=$2 AND revoked_at IS NULL", ParseKey[OIDCApplication](clientID), ParseKey[Organization](organizationID))

@@ -26,6 +26,24 @@ func useSourceFormat(t testing.TB) {
 func Schema52Fixture(t testing.TB) *Store {
 	t.Helper()
 	useSourceFormat(t)
+	return historicalStore(t, schema52+`
+        INSERT INTO organizations(id,name) VALUES(uuidv7(),'System organization');
+        INSERT INTO organization_login_slugs(slug,organization_id) SELECT 'system',id FROM organizations;
+        INSERT INTO installation_identities(slug,root_member_id) VALUES('system',uuidv7());`)
+}
+
+// Schema58Fixture seeds the last released directory and token definitions.
+func Schema58Fixture(t testing.TB) *Store {
+	t.Helper()
+	return historicalStore(t, schema52+"\n"+fresh53+"\n"+upgrade54+"\n"+upgrade55+"\n"+upgrade56+"\n"+upgrade57+"\n"+upgrade58+`
+        INSERT INTO organizations(id,display_name) VALUES(gen_random_uuid(),'System organization');
+        INSERT INTO organization_login_slugs(slug,organization_id) SELECT 'system',id FROM organizations;
+        INSERT INTO installation_identities(slug,root_member_id) VALUES('system',gen_random_uuid());
+        INSERT INTO resource_ids(id,kind,retired) SELECT root_member_id,'member',true FROM installation_identities;`)
+}
+
+func historicalStore(t testing.TB, schema string) *Store {
+	t.Helper()
 	ctx := t.Context()
 	pool, err := pgxpool.New(ctx, testdb.Create(t))
 	if err != nil {
@@ -33,11 +51,7 @@ func Schema52Fixture(t testing.TB) *Store {
 	}
 	store := &Store{pool: pool}
 	t.Cleanup(store.Close)
-	const installation = `
-        INSERT INTO organizations(id,name) VALUES(uuidv7(),'System organization');
-        INSERT INTO organization_login_slugs(slug,organization_id) SELECT 'system',id FROM organizations;
-        INSERT INTO installation_identities(slug,root_member_id) VALUES('system',uuidv7());`
-	if _, err := pool.Exec(ctx, schema52+installation); err != nil {
+	if _, err := pool.Exec(ctx, schema); err != nil {
 		t.Fatal(err)
 	}
 	if err := pool.QueryRow(ctx, "SELECT system_organization_id(),root_member_id FROM installation_identities").
