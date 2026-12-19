@@ -2,6 +2,14 @@
 
 The project license remains undecided. This inventory records third-party obligations without assigning a license to MemberID.
 
+The [component package](distribution.md) reuses the reviewed Go, Swagger UI and
+browser dependencies below. Keep `third_party/` with the Go programs and the
+local `NOTICES.txt` files with the static portal and each API reference. The
+static export has no bundled HTTP server. The scratch targets add no base
+system packages. Python 3.11+ and its standard library are host tools for
+packaging and verification. Only the repository's verification script and
+its input specification accompany the distribution.
+
 ## Runtime and toolchain
 
 The executable uses Go 1.27.4 and the reviewed PostgreSQL driver dependencies listed below. The [upstream stable release index](https://go.dev/dl/?mode=json) and exact `go1.27.4` license files were reviewed.

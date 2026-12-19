@@ -14,8 +14,8 @@ go build -o .local/ ./cmd/memberid-identity ./cmd/memberid-management
 The existing `memberid serve`, `serve-management`, `serve-console`, operator
 commands and remote CLI remain available during migration. The old server
 commands still use the full installation. Use one process per responsibility
-when changing over. The [target contracts and component packaging](management-architecture-design.md)
-are separate work.
+when changing over. Use [component packaging](distribution.md) for builds
+with local documentation assets and a common version.
 
 ## Prepare the database
 

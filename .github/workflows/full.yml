@@ -62,19 +62,22 @@ jobs:
         run: sh scripts/check.sh
       - name: Compile optional interoperability checks
         run: go test -tags=interop ./internal/interop
-      - name: Package native executable
+      - name: Verify the native release set
         shell: bash
         run: |
           sh scripts/package.sh "$PACKAGE_VERSION" dist/package
           (cd dist/package && sha256sum --check --quiet SHA256SUMS)
           if [ "$RUNNER_OS" = Windows ]; then binary=memberid.exe; else binary=memberid; fi
           test "$(./dist/package/$binary version)" = "MemberID $PACKAGE_VERSION"
+          if [ -f packaging/components.json ]; then
+            python3 -B packaging/components.py verify dist/package "$PACKAGE_VERSION"
+          fi
           if sh scripts/package.sh "$PACKAGE_VERSION" dist/package; then
             printf 'Packaging overwrote an existing destination.\n' >&2
             exit 1
           fi
           (cd dist/package && sha256sum --check --quiet SHA256SUMS)
-      - name: Verify the pinned image matches the tested executable
+      - name: Verify the pinned image matches the tested release set
         env:
           DIGEST: ${{ needs.select.outputs.digest }}
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -85,10 +88,15 @@ jobs:
           docker pull "$image"
           docker logout ghcr.io
           test "$(docker run --rm --read-only --network none --cap-drop ALL "$image" version)" = "MemberID $PACKAGE_VERSION"
-          container=$(docker create "$image" version)
-          trap 'docker rm "$container"' EXIT
-          docker cp "$container:/usr/local/bin/memberid" dist/from-container
-          cmp dist/package/memberid dist/from-container
+          if [ -f packaging/components.json ]; then
+            sh scripts/compare-image.sh dist/package "$image"
+          else
+            # A selected historical snapshot predating the component manifest.
+            container=$(docker create "$image" version)
+            trap 'docker rm "$container"' EXIT
+            docker cp "$container:/usr/local/bin/memberid" dist/from-container
+            cmp dist/package/memberid dist/from-container
+          fi
       - name: Check out the supported schema 26 baseline
         if: runner.os == 'Linux'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
