@@ -51,6 +51,104 @@ applications retain their own policy even when they use MemberID's documented
 eligibility queries for current identity facts. Eligibility and token
 introspection do not decide whether an application business action is allowed.
 
+## Member eligibility for registered API scopes
+
+**Accepted design for 0.12.0 ([#541](https://github.com/zhizhun-tech/memberid/issues/541)).**
+Version 0.11.0 enforces application admission and [three-party API
+approval](management-api.md#api-access-decisions). The per-Member restrictions
+below still require [management controls](https://github.com/zhizhun-tech/memberid/issues/542)
+and [issuer enforcement](https://github.com/zhizhun-tech/memberid/issues/543).
+
+The using organization can narrow each approved `{resourceId}/{localName}`
+for one client through [Member selection](management-api.md#member-selection-for-api-scopes).
+First require a valid sign-in, application admission and approval by the
+resource owner, client owner and using organization. Then filter the requested
+permissions by the selected Member's eligibility and applicable consent.
+An API still decides which records the Member can act on. This policy discloses
+no group IDs and grants no directory access or management role.
+
+### Authorization and token decisions
+
+**D1 and D2.** Validate the full request before filtering. The following
+decisions apply to interactive and silent flows for ordinary Member clients.
+They preserve the [registered API request format](oidc.md#registered-api-identifiers).
+
+| Request or condition | Decision |
+| --- | --- |
+| Unknown, mismatched or unapproved resource | Reject the request with `invalid_target`. |
+| Unknown, repeated or unapproved permission on an approved resource | Reject the request with `invalid_scope`. Never drop configuration errors to produce a partial success. |
+| Only some approved permissions match the Member | Present only eligible permissions and their recipients for consent. Bind the authorization to the permissions actually allowed. A later addition cannot expand that set. |
+| Consent check | Only an explicit consumer waiver can skip ordinary online confirmation. Honor `prompt=consent` and require separate offline consent. If `prompt=none` prevents required consent, return `consent_required`. Denying consent ends the request. |
+| Registered APIs requested, but none has an eligible permission | Return `access_denied` at authorization. Do not silently convert the request to identity-only sign-in. Separate sign-in and UserInfo requests keep their own rules. |
+| One API has no eligible permission, another does | Keep the eligible API. Never substitute it for the requested audience or issue an empty API token. |
+| Code redemption or refresh with a usable grant and no explicit `scope` | Issue only the still-effective permissions for the single selected resource. |
+| Explicit subset for a usable resource at redemption or refresh | Issue exactly that subset if every permission remains effective for the selected resource. Reject duplicates, foreign or withdrawn permissions with `invalid_scope`, even if some would succeed. |
+| Selected resource has no effective permission but a different resource remains usable | Return `invalid_target` before evaluating a subset. |
+| No authorized use remains | Invalidate the affected code or end the grant. Return `invalid_grant` on redemption or refresh. |
+| Cannot establish eligibility | Deny the affected operation. A failed lookup is neither a confirmed loss nor permission to issue a smaller token. Preserve unrelated access. |
+
+An invalid resource or subset selection must leave an otherwise valid, unused
+code or Refresh Token available for a valid selection within its lifetime.
+On success, return the actual access token `scope` for its audience. Clients
+must check it before enabling a feature. [RFC 6749 §3.3](https://www.rfc-editor.org/rfc/rfc6749.html#section-3.3)
+allows partial grants. [RFC 8707 §2.2](https://www.rfc-editor.org/rfc/rfc8707.html#section-2.2)
+and [RFC 9700 §2.3](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.3)
+guide audience and privilege restriction. The eligibility rules are MemberID policy.
+
+### Continuity after a Member loses a permission
+
+**D3 and D4.** Record the loss of the last qualifying path for the Member,
+organization, client and qualified permission when the change commits. A
+remaining direct selection or matching group preserves continuity. Recheck
+at code issuance, redemption and refresh against the reviewed set, current
+eligibility and any intervening loss. Rejoining before the next check still
+requires a new authorization for that permission. It may reuse a valid sign-in
+and proceed silently if the normal interaction and consent rules allow.
+
+Keep the original grant ceiling and the [Refresh Token scope across
+rotation](https://www.rfc-editor.org/rfc/rfc6749.html#section-6). Apply losses
+separately. Selecting a subset or switching resources narrows only that access
+token. Preserve other continuously eligible permissions in the same grant,
+independent grants and separately authorized UserInfo access. A loss of
+application admission or withdrawal of a required three-party decision still
+follows the existing rules for the whole affected grant.
+
+Serialize the eligibility change with issuance so a withdrawal that commits
+first limits the result. If issuance commits first, [online checks](oidc.md#resource-server-introspection)
+after withdrawal must return `{"active":false}` for a token containing the lost
+permission, even if it also carries a retained permission. A token containing
+only retained permissions stays usable. A delegated call still needs its
+approved source permission. An offline verifier may accept an already signed
+JWT until expiry. Preserve single-use codes, atomic rotation, replay handling
+and the original session and grant deadlines.
+
+### Worked examples and joint acceptance
+
+Two libraries share a portal. Both approve `{catalogId}/read`,
+`{purchasesId}/read` and `{purchasesId}/approve`. Both allow all admitted
+Members to read. North allows either of two purchasing groups or a directly
+selected substitute to approve. South allows only its own finance group.
+
+1. A North Member in both groups requests all three scopes. After consent,
+   redeem the code for the catalog and receive only catalog read. Refresh for
+   purchases and receive purchase read and approve. Leaving one group changes
+   neither permission. The substitute qualifies without joining a group.
+2. Remove the Member from the last group, then add them back before the next
+   request. A separate code issued before removal and the existing grant can
+   still yield either read permission. Explicitly requesting approval fails.
+   The former two-scope purchases token fails online. The catalog token and
+   an independent read grant remain valid. Only a fresh authorization can
+   include approval again.
+3. A South Member outside finance requests catalog read and purchase approval.
+   Only catalog read reaches consent. Selecting purchases fails. Requesting
+   approval alone fails at authorization. North's selections have no effect.
+
+Before enabling edits, compare the management preview with real S256 code
+flows, signed tokens and introspection for these cases. Also test silent
+requests, loss during rotation, replay, group deletion and recreation, stale
+edits, approval withdrawal and re-enrollment. Verify existing access across a
+populated upgrade, restart and [recovery](database-upgrades.md#recover-an-unusable-deployment).
+
 ## When management authorization is checked
 
 Before a protected management operation starts executing, the server must:
