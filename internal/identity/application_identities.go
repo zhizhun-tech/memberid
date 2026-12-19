@@ -233,9 +233,14 @@ func (p Principal) currentManagementActor(ctx context.Context, db queryer) (Mana
 	if p.kind != applicationPrincipal {
 		return actor, ErrForbidden
 	}
+	managementOnly := " AND t.scim_scopes IS NULL"
+	if currentFormat == source52 {
+		// The offline schema 52 checkpoint has only management tokens.
+		managementOnly = ""
+	}
 	err := db.QueryRow(ctx, "SELECT i.organization_id,c.display_name,i.organization_id=system_organization_id()"+availableApplicationIdentity+`
- AND i.assigned AND i.id=$1 AND i.client_id=$3 AND EXISTS(SELECT 1 FROM management_application_tokens t WHERE t.id=$2 AND t.identity_id=i.id
- AND t.scim_scopes IS NULL AND t.identity_revision=i.revision AND t.expires_at>clock_timestamp())`, p.applicationID, p.tokenID, p.clientID).Scan(ScanKey[Organization](&actor.OrganizationID), &actor.DisplayName, &actor.Platform)
+ AND i.assigned AND i.id=$1 AND i.client_id=$3 AND EXISTS(SELECT 1 FROM management_application_tokens t WHERE t.id=$2 AND t.identity_id=i.id`+managementOnly+`
+ AND t.identity_revision=i.revision AND t.expires_at>clock_timestamp())`, p.applicationID, p.tokenID, p.clientID).Scan(ScanKey[Organization](&actor.OrganizationID), &actor.DisplayName, &actor.Platform)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return actor, ErrManagementSession
 	}
