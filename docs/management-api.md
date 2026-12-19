@@ -66,6 +66,12 @@ Include the returned `applicationImpact` string in DELETE whenever present. Miss
 
 The same transaction records `group.create`, `group.update`, `group.member.add`, `group.member.remove` or `group.delete` with the actor, organization and group record. Membership events identify the Member. Edits retain previous metadata and deletion retains the final name, ID and count.
 
+### Groups for one Member
+
+Use `GET /api/organizations/{organizationId}/members/{memberId}/groups` for current memberships. Append `/candidates` for groups the Member can join. Both return the group collection format, accept `q` and `after`, and filter by membership before paging. The caller needs permission to read the Member and list groups in that organization. A directory grant alone gives neither. A Member outside the selected organization returns 404 to an authorized caller.
+
+Use the group record's revision with the existing single membership PUT or DELETE. On conflict, refresh and review the current membership before submitting again.
+
 ## OAuth API resources
 
 In **应用接入 → API 资源**, select the owning organization and register the API. Open its name to inspect its ID, URI and copyable permission names, edit its details or change its status. The same operations are available on the private management listener. Use the management access token described above or an authorized application identity. Organization administrators can act only for their own organization. Platform administrators select the organization explicitly. The console uses its normal session and CSRF checks.

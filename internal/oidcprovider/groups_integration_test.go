@@ -32,6 +32,18 @@ func TestConsoleMemberGroups(t *testing.T) {
 	}
 	one := "/" + call("POST", "", create, 200)["id"].(string)
 	two := "/" + call("POST", "", create, 200)["id"].(string)
+	memberships := func(organization, id, suffix string, status int) []any {
+		t.Helper()
+		body := consoleJSON(t, f, server, "GET", "/api/organizations/"+organization+"/members/"+id+"/groups"+suffix, "", "", status)
+		items, _ := body["items"].([]any)
+		return items
+	}
+	memberships(org, f.member.ID, "", 404)
+	memberships(f.member.OrganizationID, f.member.ID, "/candidates", 403)
+	memberships(org, member, "?q=a&q=b", 400)
+	if len(memberships(org, member, "", 200)) != 0 || len(memberships(org, member, "/candidates?q=SUPPORT", 200)) != 2 {
+		t.Fatal("initial membership or candidate list")
+	}
 	if one == two || len(call("GET", "?q=SUPPORT", "", 200)["items"].([]any)) != 2 {
 		t.Fatal("namesakes collapsed")
 	}
@@ -45,6 +57,13 @@ func TestConsoleMemberGroups(t *testing.T) {
 		call("PUT", group+"/members/"+member, `{"revision":1}`, 200)
 	}
 	call("DELETE", one+"/members/"+member, `{"revision":2}`, 200)
+	for suffix, expected := range map[string]string{"": two, "/candidates": one} {
+		items := memberships(org, member, suffix, 200)
+		if len(items) != 1 || "/"+items[0].(map[string]any)["id"].(string) != expected {
+			t.Fatal("wrong groups for Member", items)
+		}
+	}
+	call("PUT", one+"/members/"+member, `{"revision":2}`, 409)
 	if items := call("GET", two+"/candidates?q="+member, "", 200)["items"].([]any); len(items) != 0 {
 		t.Fatal("Member still offered for addition", items)
 	}

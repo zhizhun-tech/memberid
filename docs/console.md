@@ -105,6 +105,8 @@ Create an empty group or select a name to edit its details, add Members or remov
 
 Review the name, ID, membership count and affected applications before deleting. Cancel leaves the group intact. Confirmation removes the group, its memberships and its references in OIDC and SAML admission lists. Direct selections and other groups remain. An empty restricted list denies everyone. If the group or affected applications changed, refresh and review the impact again. See the [management contract](management-api.md#member-groups) for concurrency and audit details.
 
+From a Member detail page, open **所属成员组** to search current memberships by group name or ID. Select a group name to inspect its roster in a separate tab. Use **加入成员组** to find groups outside the current list, or **移出** on a current group to review a removal. Each edit takes effect individually. If another administrator changes the group, review the refreshed list before trying again.
+
 ## Initial login usernames
 
 On an ordinary organization's identity source, choose the [initial username rule](management-api.md#initial-directory-usernames). Enable rejection only if every new employee needs a valid username. Check the read-only preview when adding a DingTalk employee. Edit the username afterward on the Member detail page. A later sign-in does not fill missing usernames.

@@ -51,6 +51,9 @@ func TestGroupMembershipBoundaries(t *testing.T) {
 	if _, err = api.SetGroupMember(ctx, platform, org.ID, g.ID, person.ID, 2, true); err != nil {
 		t.Fatal(err)
 	}
+	if page, err := api.GroupsForMember(ctx, platform, org.ID, person.ID, false, g.ID, "", 1); err != nil || len(page.Items) != 1 || page.Items[0].ID != g.ID {
+		t.Fatal(page, err)
+	}
 	if _, err = api.SetGroupMember(ctx, local, org.ID, g.ID, person.ID, 2, false); err != nil {
 		t.Fatal(err)
 	}
@@ -115,6 +118,14 @@ func TestGroupPagesAndEligibility(t *testing.T) {
 	next, err := api.Groups(ctx, p, org.ID, "test", first.NextAfter, 1)
 	if err != nil || len(next.Items) != 1 || next.Items[0].ID <= first.NextAfter || next.NextAfter != "" {
 		t.Fatal(next, err)
+	}
+	for _, cursor := range []string{"", first.NextAfter} {
+		page, err := api.GroupsForMember(ctx, p, org.ID, person.ID, false, "TEST", cursor, 1)
+		if err != nil || len(page.Items) != 1 || page.Items[0].Revision != 3 ||
+			cursor == "" && page.NextAfter != first.NextAfter ||
+			cursor != "" && (page.NextAfter != "" || page.Items[0].ID != next.Items[0].ID) {
+			t.Fatal("unexpected membership page", page, err)
+		}
 	}
 	if err = api.DeleteGroup(ctx, p, org.ID, first.Items[0].ID, 3, 2, ""); err != nil {
 		t.Fatal(err)
