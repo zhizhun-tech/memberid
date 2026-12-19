@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client"
 import { Alert, Avatar, Button, ConfigProvider, Spin, Tag } from "antd"
 import zhCN from "antd/locale/zh_CN"
 import { watchSession, type Controls, type Screen, type Workspace } from "./session.ts"
+import { IdentityActions, Completion, finishState } from "./identities.tsx"
 import "../../internal/oidcprovider/brand.css"
 import "./portal.css"
 
@@ -66,7 +67,8 @@ function Gate({ screen, controls }: { screen: Screen; controls: Controls }) {
     logoutFailed: "无法确认是否已退出，请重试",
   }
   const pending = gate === "checking" || gate === "signingOut"
-  const login = "/auth/login?" + new URLSearchParams({ returnTo: location.pathname + location.search })
+  const login =
+    "/auth/login?" + new URLSearchParams({ returnTo: location.pathname + location.search })
   const error = !pending && gate !== "signedOut" && gate !== "resume" && !!messages[gate]
   return (
     <main className="gate">
@@ -108,11 +110,18 @@ function Gate({ screen, controls }: { screen: Screen; controls: Controls }) {
 
 function Expiry({ timestamp }: { timestamp: string }) {
   return (
-    <time dateTime={timestamp}>{new Date(timestamp).toLocaleString("zh-CN", { hour12: false })}</time>
+    <time dateTime={timestamp}>
+      {new Date(timestamp).toLocaleString("zh-CN", { hour12: false })}
+    </time>
   )
 }
 
 function Account({ workspace, controls }: { workspace: Workspace; controls: Controls }) {
+  if (finishState) return <Completion workspace={workspace} />
+  return <Home workspace={workspace} controls={controls} />
+}
+
+function Home({ workspace, controls }: { workspace: Workspace; controls: Controls }) {
   const { session, warning } = workspace
   const { actor } = session
   const [route, setRoute] = useState(location.pathname)
@@ -166,6 +175,7 @@ function Account({ workspace, controls }: { workspace: Workspace; controls: Cont
           )}
         </div>
         <section className="detail">
+          {signInError && <Alert showIcon type="error" title="未能完成身份验证，请重新操作" />}
           <nav aria-label="我的账号">
             {Object.entries({ "/": "身份信息", "/session": "登录会话" }).map(([path, name]) => (
               <a
@@ -208,6 +218,7 @@ function Account({ workspace, controls }: { workspace: Workspace; controls: Cont
           ) : (
             <p role="status">找不到此页面</p>
           )}
+          {route === "/" && <IdentityActions workspace={workspace} />}
         </section>
       </main>
     </>

@@ -101,6 +101,43 @@ at `/bff/v1/docs/openapi.json` and read-only Swagger UI at `/bff/v1/docs/`.
 All assets require an active session and the same live administrator check.
 Documentation reads never extend a session.
 
+## Changing identity and opening personal settings
+
+* Send the original view's CSRF header to `GET /bff/v1/identities`. Continue
+  with `after` from `nextAfter`. The [management service](management-api.md)
+  supplies eligible Member IDs, organizations, names and roles. It requires a
+  common verified phone factor and eligible administrator assignments.
+* Send `{"memberId":"…"}` to `POST /bff/v1/identity-switch` and navigate
+  to the returned `authorizationUrl`. The BFF checks the selection and sends
+  `login_hint` and `prompt=none` with the four-hour limit. Consent and SSO
+  failures stop here. Preauthorize the registration for silent switching.
+* `POST /bff/v1/account-link` accepts no body. It requests `prompt=login`
+  and `max_age=300` for the signed-in Member. The signed authentication
+  must be at least as recent as the request and under five minutes old.
+
+Each flow has a separate twelve-minute Lax cookie and encrypted transaction.
+Its binding is derived from the Strict cookie and the transaction's random
+state. The cross-site callback stages a code once, encrypted with the original
+deadline. It redirects to the portal with a local reference in the fragment.
+The browser immediately removes the fragment and sends the reference as
+`{"state":"…"}` to `POST /bff/v1/complete` with the Strict cookie, exact Origin
+and CSRF header. The BFF checks the original session, consumes the code once,
+then verifies the returned Member and organization through OIDC and `/me`.
+Start over on interruption. No code or token is sent to the static app.
+
+Switching requires a successful management identity-switch check using the
+target bearer and original grant reference. The management service checks
+the same client, current grants, phone factor and SSO session. A single BFF
+transaction replaces only the source session, preserves its absolute limit,
+checks logout receipts and queues its old grant for revocation. A failed
+insert restores the original session. Success rotates CSRF and returns
+`/` as the destination.
+
+Personal settings instead return the configured issuer's `/account` page
+for the same Member. The BFF queues the unused new grant for revocation and
+leaves the portal session unchanged. The issuer independently checks fresh
+SSO, the binding and the proof for each new login method.
+
 ## Optional back-channel logout
 
 Set `"backchannelLogout": true` in `portal.json` on every replica. At

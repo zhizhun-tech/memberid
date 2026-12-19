@@ -31,7 +31,7 @@
           { "in": "query", "name": "error_uri", "schema": { "type": "string" } }
         ],
         "responses": {
-          "303": { "description": "Set a Strict session and return to the local path on success. On failure return to / with a fixed loginError code." },
+          "303": { "description": "Sign in or return to the portal to finish an action under the original Strict cookie. A session action uses the per-state Lax correlation cookie. Errors redirect with a fixed loginError code." },
           "default": { "$ref": "#/components/responses/Error" }
         }
       }
@@ -95,6 +95,146 @@
         }
       }
     },
+    "/bff/v1/identities": {
+      "get": {
+        "operationId": "listIdentities",
+        "summary": "List eligible administrators for this verified phone",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CSRF"
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "$ref": "#/components/schemas/MemberId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/bff/v1/identity-switch": {
+      "post": {
+        "operationId": "switchIdentity",
+        "summary": "Start a silent code flow for another eligible administrator",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/CSRF"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Switch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Authorization"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/bff/v1/account-link": {
+      "post": {
+        "operationId": "beginAccountLink",
+        "summary": "Reauthenticate for personal account management at the issuer",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/CSRF"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Authorization"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/bff/v1/complete": {
+      "post": {
+        "operationId": "completeAction",
+        "summary": "Finish one authorization under the initiating browser session",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Origin"
+          },
+          {
+            "$ref": "#/components/parameters/CSRF"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Finish"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/bff/v1/logout": {
       "post": {
         "operationId": "logout",
@@ -123,6 +263,41 @@
       }
     },
     "schemas": {
+      "MemberId": { "type": "string", "format": "uuid" },
+      "IdentityPage": {
+        "type": "object", "additionalProperties": false, "required": ["items"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Identity" } },
+          "nextAfter": { "$ref": "#/components/schemas/MemberId" }
+        }
+      },
+      "Identity": {
+        "type": "object", "additionalProperties": false,
+        "required": ["memberId", "displayName", "organizationId", "organizationName", "platform"],
+        "properties": {
+          "memberId": { "$ref": "#/components/schemas/MemberId" },
+          "organizationId": { "type": "string", "format": "uuid" },
+          "displayName": { "type": "string" },
+          "organizationName": { "type": "string" },
+          "platform": { "type": "boolean" }
+        }
+      },
+      "Switch": {
+        "type": "object", "additionalProperties": false, "required": ["memberId"],
+        "properties": { "memberId": { "$ref": "#/components/schemas/MemberId" } }
+      },
+      "Authorization": {
+        "type": "object", "additionalProperties": false, "required": ["authorizationUrl"],
+        "properties": { "authorizationUrl": { "type": "string", "format": "uri" } }
+      },
+      "Finish": {
+        "type": "object", "additionalProperties": false, "required": ["state"],
+        "properties": { "state": { "type": "string", "pattern": "^action[.][A-Z2-7]{26,64}$" } }
+      },
+      "ActionResult": {
+        "type": "object", "additionalProperties": false, "required": ["destination"],
+        "properties": { "destination": { "type": "string", "description": "Portal home after switching or the issuer account page after reauthentication." } }
+      },
       "Session": {
         "type": "object",
         "additionalProperties": false,

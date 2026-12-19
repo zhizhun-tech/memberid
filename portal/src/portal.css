@@ -41,6 +41,12 @@ h1 { margin: 0; font-size: 1.5rem; letter-spacing: -.025em; line-height: 1.35; }
 .detail dt { color: var(--muted-foreground); }
 .detail dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .detail code { font-size: .9375rem; }
+.identity-actions { display: flex; gap: .75rem; flex-wrap: wrap; }
+.identity-feedback { min-height: 2rem; color: #a1271d; padding-block: .375rem; }
+.identity-choices { max-height: 55svh; overflow-y: auto; padding: .5rem; }
+.identity-choices label { display: flex; padding-block: .75rem; overflow-wrap: anywhere; }
+.identity-choices strong + span, .identity-choices code { display: block; color: var(--muted-foreground); }
+.identity-choices code { font-size: .8125rem; }
 @media (max-width: 40rem) {
   .detail dl { grid-template-columns: minmax(0, 1fr); row-gap: .375rem; }
   .detail dd + dt { margin-top: 1rem; }

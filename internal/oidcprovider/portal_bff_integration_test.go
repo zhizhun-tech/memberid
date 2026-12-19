@@ -86,6 +86,10 @@ func portalDatabase(t *testing.T, f *fixture) (string, string, *pgx.Conn) {
 }
 
 func TestPortalBFF(t *testing.T) {
+	runPortalBFF(t, nil)
+}
+
+func runPortalBFF(t *testing.T, actions func(*fixture, *httptest.Server, string)) {
 	ctx := t.Context()
 	op := identity.OperatorPrincipal()
 	f, store := newServiceFixture(t, false, identity.Initialize, true)
@@ -156,7 +160,7 @@ func TestPortalBFF(t *testing.T) {
 			w.WriteHeader(503)
 			return
 		}
-		if r.URL.Path != "/api/v1/me" || r.Header.Get("Cookie") != "" || r.Header.Get("Origin") != "" || r.Header.Get("X-Request-ID") == "" {
+		if actions == nil && r.URL.Path != "/api/v1/me" || r.Header.Get("Cookie") != "" || r.Header.Get("Origin") != "" || r.Header.Get("X-Request-ID") == "" {
 			t.Error("unexpected management request")
 		}
 		routes.ServeHTTP(w, r)
@@ -278,6 +282,10 @@ func TestPortalBFF(t *testing.T) {
 	f.status(view, 200)
 	actor := jsonObject(t, view)
 	csrf := actor["csrf"].(string)
+	if actions != nil {
+		actions(f, portal, csrf)
+		return
+	}
 	if actor["actor"].(map[string]any)["memberId"] != f.member.ID || view.header.Get("Cache-Control") != "no-store" || strings.Contains(view.body, tokens.Access) || strings.Contains(view.body, tokens.Refresh) || strings.Contains(view.body, "sourceGrant") {
 		t.Fatal("incorrect session projection")
 	}
