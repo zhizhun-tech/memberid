@@ -28,6 +28,23 @@ name. Only platform administrators can set or reset a password. Save the
 one-time result before closing it. Never repeat a write after losing a
 response without checking the current record and operation history.
 
+### Member access
+
+- **凭据绑定** lists active and revoked bindings. Check the specific binding
+  separately from overall Member eligibility. Only platform administrators
+  can look up an existing factor by ID, bind it or revoke a binding.
+- **在职管理** shows the source of employment status. Another administrator
+  can preview and confirm a [change](member-lifecycle.md#administration).
+  Rehiring restores no previous assignments. A correction restores only
+  selected entries. Check the resulting admission list and manual block.
+- **登录诊断** explains current sign-in conditions and admission for each
+  application. Inspect a single result for visible groups and API policy.
+  **登录授权** lists grants with their current scope evidence. Neither
+  inspection signs in the Member or grants access.
+- **带回执的更新** accepts a caller-supplied update ID. Save the ID before
+  submitting. Look it up after an interruption. Reload the Member for
+  current status because receipts describe the original acceptance.
+
 ## Personal identity
 
 On **身份信息**, choose **切换身份** to select a different administrator

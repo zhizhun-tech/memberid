@@ -154,6 +154,14 @@ credentials when applicable. Do not cache, log or persist these responses.
 Read paging follows the management cursor. Limits and business decisions
 are enforced by management.
 
+The [Member access routes](../internal/portalbff/member_access.go) include
+factor lookup, binding changes and eligibility, lifecycle review, update
+receipts, sign-in diagnostics and grant evidence. Eligibility queries and
+lifecycle previews use POST and require the same Origin and CSRF checks
+as writes. A successful binding revocation returns an empty JSON object.
+Only a checked scope report includes resources. A missing or unreadable
+report must never appear as an empty list of granted scopes.
+
 ## Sensitive changes
 
 For administrator assignments use `GET` and `PUT` at
