@@ -166,6 +166,13 @@ bytes to confirmation before submitting a typed change. It returns only
 the owner's ID and display name from organization records. No client secret
 is stored or returned on a later read.
 
+OIDC application use, sign-in defaults, authentication, Member admission and
+group visibility follow the same path mapping. The consumer looks up one
+published registration by client ID, without the owner's edit privileges.
+The BFF sends the reviewed revision and activation ID for admission and
+visibility updates, including an empty activation ID for an owned use.
+An enrollment never supplies a directory grant.
+
 ## Sensitive changes
 
 For administrator assignments use `GET` and `PUT` at

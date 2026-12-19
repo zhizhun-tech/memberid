@@ -81,6 +81,26 @@ to the system organization. **私网退出地址** lists the platform's explicit
 host, port and network exceptions for private back-channel logout delivery.
 Review changes to the destination and network scope before confirmation.
 
+Use **OIDC 接入** in the consuming organization. Search the local list by
+name or paste a complete client ID and choose **按 ID 查看接入** for a
+published application. Confirm the publisher, recipient and inherited
+sign-in policy before enrollment. An external application inherits the
+organization default until an administrator explicitly allows or blocks
+it. An owned application can inherit or block sign-in. System registrations
+do not expose these policy controls.
+
+Under **认证方式**, a method must be allowed by the publisher and the local
+organization. Provider selections are local. The publisher's method list is
+read-only for other organizations. **成员范围** allows everyone eligible or
+limits sign-in to selected Members and groups. An empty selection admits
+nobody. **核对成员** evaluates a saved rule against a Member. A match alone
+cannot establish eligibility to sign in.
+
+**可见成员组** controls which groups appear to a directory reader.
+This list grants neither sign-in nor directory access. Withdrawal ends
+dependent access. After a conflict or re-enrollment, read the current
+selection and review it again.
+
 ## Build from a clean checkout
 
 Use the repository's [Node.js and npm versions](../CONTRIBUTING.md#setup)
