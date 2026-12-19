@@ -32,6 +32,7 @@ func Register(routes *http.ServeMux, service *identity.ManagementService, instal
 	s.registerApplicationGrant("administrator", service.SetApplicationAdministrator)
 	s.registerApplicationGrant("directory-provisioning", service.SetDirectoryProvisioning)
 	s.registerApplicationGrant("member-directory-read", service.SetMemberDirectoryRead)
+	s.registerApplicationGrant("group-directory-read", service.SetGroupDirectoryRead)
 	s.registerApplicationGrant("enrollment-read", service.SetEnrollmentRead)
 	s.registerDirectoryProvisioning()
 	s.registerGroups()

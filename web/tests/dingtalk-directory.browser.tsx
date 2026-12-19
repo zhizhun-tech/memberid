@@ -1,4 +1,5 @@
 import { SignInCheck } from "../src/SignInCheck"
+import { GroupVisibility } from "../src/GroupVisibility"
 import { createRoot } from "react-dom/client"
 import { MemberDirectory } from "../src/MemberDirectory"
 import { RequestError } from "../src/request-error"
@@ -919,6 +920,52 @@ async function exerciseBatch(mode: "retry" | "revoked" | "closed") {
   )
     throw new Error("wrong created links")
 }
+async function exerciseGroupDirectory() {
+  const base = "/api/organizations/example"
+  const changes: boolean[] = []
+  async function request<T>(path: string, init?: RequestInit): Promise<T> {
+    if (
+      path === base + "/oidc-applications/app/group-visibility" &&
+      !init?.method
+    )
+      return {
+        groups: [{ id: "group", displayName: "Editors" }],
+        groupDirectoryAvailable: true,
+        groupDirectoryRead: false,
+        revision: 1,
+        activationId: "",
+      } as T
+    if (
+      path !== base + "/application-identities/app/group-directory-read" ||
+      init?.method !== "PUT" ||
+      new Headers(init.headers).get("X-CSRF-Token") !== "test"
+    )
+      throw new Error("unexpected group directory write")
+    const { enabled } = JSON.parse(String(init.body))
+    changes.push(enabled)
+    return { groupDirectoryRead: enabled } as T
+  }
+  root.render(
+    <GroupVisibility base={base} clientId="app" csrf="test" request={request} />
+  )
+  const grant = "授予组目录读取权限"
+  const revoke = "撤销组目录读取权限"
+  await until(() => !!button(grant), "missing directory control")
+  if (!document.body.textContent?.includes("空组和登录成员未加入的组"))
+    throw new Error("missing scope warning")
+  button(grant)!.click()
+  await until(() => !!button(revoke), "grant not shown")
+  button("移除")!.click()
+  await until(() => !button("移除"), "pending selection missing")
+  button(revoke)!.click()
+  await until(() => !!button(grant)?.disabled, "grant before saving selection")
+  if (
+    changes.join() !== "true,false" ||
+    button("保存可见范围")?.disabled !== false
+  )
+    throw new Error("grant changed the group selection")
+}
+
 void (async () => {
   for (const count of [2, 1, 0]) await exercise(count)
   await exercise(1, false)
@@ -931,6 +978,7 @@ void (async () => {
   await exerciseScopeSelection()
   await exerciseSignInCheck(true)
   await exerciseSignInCheck(false)
+  await exerciseGroupDirectory()
   document.body.dataset.verdict = "passed"
 })().catch((error: Error) => {
   document.body.dataset.verdict = error.message

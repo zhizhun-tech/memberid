@@ -350,7 +350,7 @@ func testUpgradeApplicationGrants(t *testing.T, version int) {
 		INSERT INTO organizations(id,name) VALUES(gen_random_uuid(),'Consumer') RETURNING id
 	), app AS (
 		INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id,login_organization_id)
-		SELECT gen_random_uuid(),'Worker',true,false,1,'{"subjectKind":"member","clientCredentials":true}',id,id FROM tenant
+		SELECT gen_random_uuid(),'Worker',true,false,1,'{"subjectKind":"member","clientCredentials":true,"redirect_uris":["https://app.example.test/callback"]}',id,id FROM tenant
 		RETURNING client_id,owner_organization_id
 	)
 	INSERT INTO management_application_identities(id,organization_id,client_id,assigned,directory_provisioning,revision)
@@ -363,11 +363,19 @@ func testUpgradeApplicationGrants(t *testing.T, version int) {
 		VALUES(gen_random_uuid(),$1,7,now()+interval '10 minutes') RETURNING id::text`, id).Scan(&token); err != nil {
 		t.Fatal(err)
 	}
+	var visible string
 	if version == 57 {
 		if _, err := source.Exec(ctx, upgrade54+"\n"+upgrade55+"\n"+upgrade56+"\n"+upgrade57); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := source.Exec(ctx, "UPDATE management_application_identities SET member_directory_read=true WHERE id=$1", id); err != nil {
+			t.Fatal(err)
+		}
+		if err := source.QueryRow(ctx, `WITH g AS (
+ INSERT INTO member_groups (id,organization_id,display_name) VALUES(gen_random_uuid(),$1,'Selected') RETURNING id
+ ), v AS (
+ INSERT INTO oidc_group_visibility VALUES($1,$2,2) RETURNING organization_id,client_id
+ ) INSERT INTO oidc_visible_groups SELECT organization_id,client_id,g.id FROM v,g RETURNING group_id::text`, org, client).Scan(&visible); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -383,7 +391,7 @@ func testUpgradeApplicationGrants(t *testing.T, version int) {
 	}
 	defer store.Close()
 	grant, err := store.AssignedApplicationIdentity(ctx, client, org)
-	if err != nil || grant.ID != id || !grant.Assigned || !grant.DirectoryProvisioning || grant.MemberDirectoryRead != (version == 57) || grant.EnrollmentRead {
+	if err != nil || grant.ID != id || !grant.Assigned || !grant.DirectoryProvisioning || grant.MemberDirectoryRead != (version == 57) || grant.EnrollmentRead || grant.GroupDirectoryRead {
 		t.Fatalf("unexpected grants after upgrade: %+v %v", grant, err)
 	}
 	principal, target, err := store.VerifyApplicationToken(ctx, id, token, client)
@@ -397,6 +405,15 @@ func testUpgradeApplicationGrants(t *testing.T, version int) {
 	}
 	if _, err := service.SearchEnrolledOrganizations(ctx, principal, "", "", 10); !errors.Is(err, ErrForbidden) {
 		t.Fatal("upgrade implicitly granted enrollment access", err)
+	}
+	if _, err := service.SearchDirectoryGroups(ctx, principal, org, "", "", 10); !errors.Is(err, ErrForbidden) {
+		t.Fatal("upgrade implicitly granted group directory access", err)
+	}
+	if version == 57 {
+		v, err := service.OIDCGroupVisibility(ctx, principal, org, client, nil)
+		if err != nil || len(v.Groups) != 1 || v.Groups[0].ID != visible || v.Revision != 2 || v.GroupDirectoryRead {
+			t.Fatal("upgrade changed group visibility", v, err)
+		}
 	}
 	assertFreshSchema(t, store)
 	restored := recoveryConnection(t, testdb.Create(t))

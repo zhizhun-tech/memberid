@@ -128,6 +128,21 @@ test("enrollment read events identify the application and grant change", () => {
   }
 })
 
+test("group directory events identify the application and grant change", () => {
+  for (const groupDirectoryRead of [true, false]) {
+    const view = describeEvent({
+      ...event,
+      action: "applicationIdentity.groupDirectoryRead",
+      changes: { clientId: "example-picker", groupDirectoryRead },
+    })
+    assert.equal(
+      view.action,
+      groupDirectoryRead ? "授予应用组目录只读权限" : "撤销应用组目录只读权限",
+    )
+    assert.deepEqual(view.changes, ["example-picker"])
+  }
+})
+
 test("Member directory read events identify the application and grant change", () => {
   for (const memberDirectoryRead of [true, false]) {
     const view = describeEvent({

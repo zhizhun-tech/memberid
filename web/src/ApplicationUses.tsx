@@ -404,7 +404,7 @@ export function ApplicationUses({
             refresh={refresh}
           />
         )}
-        {view === "oidc-applications" && preview.memberAdmission && (
+        {view === "oidc-applications" && preview.policy && (
           <GroupVisibility
             key={"visibility/" + org.id + "/" + applicationID(preview)}
             base={"/api/organizations/" + org.id}
