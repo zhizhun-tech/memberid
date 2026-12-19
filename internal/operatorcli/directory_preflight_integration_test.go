@@ -175,8 +175,8 @@ func TestDirectoryPreflight(t *testing.T) {
 		t.Fatal(err)
 	}
 	review := reviewDirectoryUpgrade(file)
-	if err := review(report); err == nil || !strings.Contains(err.Error(), "upgrade paused") {
-		t.Fatal("missing temporary review guard", err)
+	if err := review(report); err != nil {
+		t.Fatal("an isolated pending decision must not block a reviewed upgrade", err)
 	}
 	report.Pairs[0].GroupSelectionRevision++
 	if err := review(report); err == nil || !strings.Contains(err.Error(), "differs") {

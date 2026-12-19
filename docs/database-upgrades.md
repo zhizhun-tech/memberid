@@ -334,20 +334,13 @@ inconsistent results keep traffic stopped and follow [same-version recovery](#re
 
 ### Directory grant migration
 
-**Staged upgrade.** The Operator CLI pauses before committing an upgrade
-with any `pendingReview` or `invalid` capability until the administrator
-[review commands](https://github.com/zhizhun-tech/memberid/issues/617) are available.
-Continue using the original version in that case. Do not enroll an application
-just to make the check pass. Enrollment can disclose the consumer to the
-publisher and may inherit an allow policy for sign-in.
-
-Remove this temporary pause when the review commands land. Exercise the
-Operator CLI on an isolated copy with both pending and retained decisions,
-verify the retained reads, then resolve one pending grant and revoke another.
-Repeat during [combined acceptance](https://github.com/zhizhun-tech/memberid/issues/628).
-At [cutover](https://github.com/zhizhun-tech/memberid/issues/629), a pending
-pair affects only the rights requiring review. An audience collision still
-blocks the installation.
+**Rehearse on an isolated copy before cutover.** Have the
+[management CLI](management-cli.md#directory-grant-review) and an authorized
+administrator available. A `pendingReview` or `invalid` capability no longer
+stops the entire upgrade. It creates a pending record with the questionable
+rights isolated. The operator cannot approve them through migration. Do not
+enroll a client to clear the preflight. Enrollment can reveal the consumer
+to the publisher and may inherit an allow policy for sign-in.
 
 Save the [preflight](#directory-preflight) JSON in a protected file. Supply
 `--directory-preflight FILE` to `database upgrade` to require an exact match
@@ -357,12 +350,36 @@ recovery set. A changed report or a reserved SCIM audience stops the upgrade
 before commit. Review a new preflight and retain the original installation.
 Use a new recovery directory for the next attempt.
 
+For a schema 58 rehearsal, follow the maintenance and backup procedure
+below. After stopping writers, run the preflight again and review its
+protected output before issuing the upgrade.
+
+```sh
+memberid-operator database directory-preflight --directory DIR > REVIEWED_FILE
+memberid-operator database upgrade --directory DIR --backup-directory NEW_BACKUP_DIR \
+  --maintenance-confirmed --directory-preflight REVIEWED_FILE
+memberid-operator database backup-check --backup-directory NEW_BACKUP_DIR
+```
+
 The migration stores one snapshot per pair in `directory_grant_migrations`.
 It verifies every saved outcome and returns `directory.sourceVersion`,
 `pairCount`, `pendingPairs` and per-capability `counts`. Compare these with
 the reviewed report. Verify a known Member lookup, group selection, enrollment
 list, independent administrator and provisioning access, and a denied request
 before resuming traffic.
+
+After verifying the upgrade, [register the native workstation client](operations.md#register-clients-by-stable-reference)
+if necessary. Registration grants no administrator role. With the issuer
+and management service accessible to administrators, hand
+off only the relevant organization and client IDs. Keep the report and
+backup protected. A signed-in administrator can
+[inspect, resolve and revoke](management-cli.md#directory-grant-review)
+without the portal. During rehearsal verify a retained read, a pending
+lookup approval with login blocked, a separate enrollment with an unchanged
+login policy, and a revocation. Match each request ID to the Member and CLI
+client in audit history. Reproduce this handoff with
+[`TestWorkstationDirectoryMigration`](../internal/oidcprovider/workstation_directory_integration_test.go)
+using the [native integration workflow](local-development.md).
 
 - A proven Member read carries forward as full access, with separate
   generations for lookup and enumeration. Current unexpired management
@@ -406,7 +423,7 @@ memberid database backup-check --backup-directory ./protected-backups/before-sch
 memberid database check
 ```
 
-Verify version 59 and the empty operator reference table. From schema 58 check that existing directory grants and outstanding credentials are unchanged. Only for sources through 57 confirm that `enrollmentRead` and `groupDirectoryRead` are initially false. For sources through schema 56 verify the client revisions. For sources through schema 55 check the disabled username defaults. For sources through schema 54 check [the migrated verifiers](#api-verifier-upgrade). For a schema 53 source also check [Member authority, preserved restrictions and provider switches](member-lifecycle.md#upgrading). The automatic migration requires no operator mapping. Check that application identities retain their assignments and directory grants. Only a source before schema 54 initializes `memberDirectoryRead` to false. Test sign-in and existing application access before reopening traffic. If recovery is required, [restore the source database and installation together](#recover-an-unusable-deployment) using the source executable. Skip the UUID cutover instructions below.
+Verify version 59 and the empty operator reference table. Check retained grants and outstanding credentials against the [directory migration](#directory-grant-migration) report. Pending rights must be ineffective until an administrator acts. Only for sources through 57 confirm that `enrollmentRead` and `groupDirectoryRead` are initially false. For sources through schema 56 verify the client revisions. For sources through schema 55 check the disabled username defaults. For sources through schema 54 check [the migrated verifiers](#api-verifier-upgrade). For a schema 53 source also check [Member authority, preserved restrictions and provider switches](member-lifecycle.md#upgrading). The automatic migration requires no operator mapping. Check that application identities retain their independent administrator and provisioning assignments. Only a source before schema 54 initializes `memberDirectoryRead` to false. Test sign-in and existing application access before reopening traffic. If recovery is required, [restore the source database and installation together](#recover-an-unusable-deployment) using the source executable. Skip the UUID cutover instructions below.
 
 **For sources through schema 52, the following steps include the breaking change in schema 53.** Keep the same issuer. All clients must move together. Start with schema 52. Sources 26–51 first follow the historical steps to 52 with 0.6.0, including the application ID manifest for 26–31. The new upgrade tool also stops those sources at 52 for planning. Verify that checkpoint with 0.6.0 before continuing. Back it up separately. Startup with this executable requires 59.
 
