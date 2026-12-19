@@ -181,6 +181,18 @@ func TestUserInfoGroups(t *testing.T) {
 	if err := f.store.Database().QueryRow(ctx, "SELECT count(*) FROM management_events WHERE action LIKE 'oidc.application.groupVisibility.%' AND target_uuid=$1 AND organization_id=$2", exampleClientID, m.OrganizationID).Scan(&events); err != nil || events != 4 {
 		t.Fatal(events, err)
 	}
+	destination := call("POST", base+"/groups", `{"displayName":"Destination"}`, 200)["id"].(string)
+	save(secondClientID, []string{a, destination}, 200)
+	transfer := base + "/members/" + m.ID + "/groups"
+	change := fmt.Sprintf(`"add":[{"id":%q,"revision":1}],"remove":[{"id":%q,"revision":2}]`, destination, a)
+	plan := call("POST", transfer+"/preview", "{"+change+"}", 200)
+	if len(plan["effects"].([]any)) != 2 {
+		t.Fatal(plan)
+	}
+	check(second, m.ID, a)
+	call("PATCH", transfer, fmt.Sprintf(`{%s,"review":%q}`, change, plan["review"]), 200)
+	check(second, m.ID, destination)
+	check(access, m.ID, empty...)
 	// The disclosure limit applies only to the saved list. No cap applies
 	// to the organization or the Member's memberships.
 	var bulk []string
@@ -236,7 +248,7 @@ func TestUserInfoGroups(t *testing.T) {
 	join(bulk[2:])
 	check(second, m.ID, bulk[:500]...)
 	current := call("GET", visible(secondClientID), "", 200)
-	if current["revision"] != float64(3) || len(current["groups"].([]any)) != 500 {
+	if current["revision"] != float64(4) || len(current["groups"].([]any)) != 500 {
 		t.Fatal("oversize request changed policy")
 	}
 	stale := save(exampleClientID, []string{a}, 200)

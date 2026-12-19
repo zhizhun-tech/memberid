@@ -109,6 +109,22 @@ Use `GET /api/organizations/{organizationId}/members/{memberId}/groups` for curr
 
 Use the group record's revision with the existing single membership PUT or DELETE. On conflict, refresh and review the current membership before submitting again.
 
+### Transfer a Member between groups
+
+Use the same Member path ending in `/groups`. Send a POST to `/groups/preview` relative to the Member to inspect the proposed final memberships, then PATCH `/groups` to apply them in one transaction. Each entry identifies a group and its current revision.
+
+```json
+{"add":[{"id":"WEST_ID","revision":4}],"remove":[{"id":"EAST_ID","revision":8}]}
+```
+
+Supply 1 to 50 distinct groups across both arrays. Other memberships stay unchanged. A duplicate or conflicting group returns 400. Each operation requires permission to read the Member and groups and to make every requested edit. A missing or foreign reference returns 404 for an authorized caller. A stale revision returns 409. Any failure rolls back every edit and event.
+
+Both operations return group ID arrays `added`, `removed` and `unchanged`. The read-only preview also returns `review` and [effects](#preview-membership-removals). These include the new groups in `remaining`. A rule with `gained: true` starts matching. For UserInfo, `visibleGroupId` identifies the group whose disclosure changes. The console sends the returned `review` alongside the original arrays on PATCH. API clients can omit it. A supplied review must still match the proposed changes and effects or the service returns 409.
+
+The final roster preserves shared admission and scope eligibility. Losing the last qualifying path can revoke grants or end individual permissions. A separate removal followed by a later addition cannot undo that loss. New eligibility requires new authorization for the additional permissions. The next authorized UserInfo read reflects the final visible groups. Downstream sessions, including SAML sessions, remain under application control. Offline tokens may still validate until expiry.
+
+Each changed group advances one revision and records a membership event with the actor and Member. Each event includes the same `changes.transfer` with the actual group additions and removals and their pre-change revisions. Unchanged groups produce no events.
+
 ## OAuth API resources
 
 In **应用接入 → API 资源**, select the owning organization and register the API. Open its name to inspect its ID, URI and copyable permission names, edit its details or change its status. The same operations are available on the private management listener. Use the management access token described above or an authorized application identity. Organization administrators can act only for their own organization. Platform administrators select the organization explicitly. The console uses its normal session and CSRF checks.

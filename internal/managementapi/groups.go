@@ -15,6 +15,8 @@ func (s *operations) registerGroups() {
 	const memberships = "/api/organizations/{organizationId}/members/{memberId}/groups"
 	s.routes.HandleFunc("GET "+memberships, s.groupsForMember(false))
 	s.routes.HandleFunc("GET "+memberships+"/candidates", s.groupsForMember(true))
+	s.routes.HandleFunc("POST "+memberships+"/preview", s.transferGroups)
+	s.routes.HandleFunc("PATCH "+memberships, s.transferGroups)
 	s.routes.HandleFunc("GET "+collection, s.readGroups)
 	s.routes.HandleFunc("GET "+group, s.readGroups)
 	s.routes.HandleFunc("GET "+group+"/candidates", s.groupRoster(true))
@@ -26,6 +28,24 @@ func (s *operations) registerGroups() {
 	s.routes.HandleFunc("DELETE "+group, s.writeGroup)
 	s.routes.HandleFunc("PUT "+member, s.writeGroup)
 	s.routes.HandleFunc("DELETE "+member, s.writeGroup)
+}
+
+func (s *operations) transferGroups(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" || r.URL.ForceQuery {
+		Respond(w, nil, identity.ErrInvalid)
+		return
+	}
+	var input struct {
+		Add    []identity.GroupRevision `json:"add"`
+		Remove []identity.GroupRevision `json:"remove"`
+		Review *string                  `json:"review"`
+	}
+	if !management.DecodeRequest(w, r, &input) {
+		return
+	}
+	result, err := s.management.TransferGroups(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("memberId"),
+		identity.GroupTransfer{Add: input.Add, Remove: input.Remove}, r.Method == http.MethodPost, input.Review)
+	Respond(w, result, err)
 }
 
 func (s *operations) previewGroupRemoval(w http.ResponseWriter, r *http.Request) {
