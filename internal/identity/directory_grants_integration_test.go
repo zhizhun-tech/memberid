@@ -183,19 +183,27 @@ func TestDirectoryConcurrentWithdrawal(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		var token string
-		if err := store.pool.QueryRow(ctx, "SELECT gen_random_uuid()::text").Scan(&token); err != nil {
+		var token, directoryToken string
+		if err := store.pool.QueryRow(ctx, "SELECT gen_random_uuid()::text,gen_random_uuid()::text").Scan(&token, &directoryToken); err != nil {
 			t.Fatal(err)
 		}
-		issued := make(chan error, 1)
+		issued := make(chan error, 2)
 		go func() {
 			issued <- store.IssueApplicationToken(ctx, assignment.ID, client, verifier, token, time.Now().Add(time.Minute))
+		}()
+		go func() {
+			issued <- store.IssueSCIMToken(ctx, assignment, verifier, directoryToken, time.Now().Add(time.Minute), []string{SCIMMemberRead})
 		}()
 		if err := service.SetOIDCEnablement(ctx, admin, org.ID, client, false); err != nil {
 			t.Fatal(err)
 		}
-		if err := <-issued; err != nil && !errors.Is(err, ErrIneligible) {
-			t.Fatal(err)
+		for range 2 {
+			if err := <-issued; err != nil && !errors.Is(err, ErrIneligible) {
+				t.Fatal(err)
+			}
+		}
+		if _, err := SCIMTokenAccess(ctx, store.pool, assignment.ID, directoryToken, client); !errors.Is(err, ErrInvalidSCIMToken) {
+			t.Fatal("SCIM token usable after withdrawal", err)
 		}
 		if _, _, err := store.VerifyApplicationToken(ctx, assignment.ID, token, client); !errors.Is(err, ErrManagementSession) {
 			t.Fatal("issued token usable after withdrawal", err)

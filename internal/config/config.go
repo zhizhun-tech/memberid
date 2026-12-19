@@ -46,6 +46,7 @@ type OIDC struct {
 
 func (installation Installation) OIDCURLPolicy() identity.OIDCURLPolicy {
 	return identity.OIDCURLPolicy{
+		Issuer:                        installation.Issuer,
 		AllowLoopbackHTTPRegistration: installation.OIDC.LoginRedirectURIs.AllowLoopbackHTTPRegistration,
 		AllowLoopbackHTTPForOtherURLs: installation.IssuerValidation.AllowLoopbackHTTP,
 	}
