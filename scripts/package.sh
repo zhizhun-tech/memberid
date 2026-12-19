@@ -27,6 +27,8 @@ mkdir -- "$output"
 output=$(cd "$output" && pwd)
 npm --prefix web ci
 npm --prefix web run build
+npm --prefix contracts ci --ignore-scripts
+npm --prefix contracts run assets
 go build -mod=readonly -trimpath -buildvcs=false -ldflags "-X main.version=$version" -o "$output/$binary" ./cmd/memberid
 cp -R third_party "$output/third_party"
 cp -R docs "$output/docs"

@@ -1,5 +1,7 @@
 /dist/
 /.local/
+/internal/contracts/generated/
+/internal/contracts/swagger/dist/
 /internal/console/static/*
 !/internal/console/static/.gitkeep
 /coverage.out

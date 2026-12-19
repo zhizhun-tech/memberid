@@ -128,6 +128,52 @@ The isolated `internal/interop/saml/package-lock.json` pins Node-SAML 5.2.0, the
 
 These 18 resolved package instances remain unmodified test tools, installed with lifecycle scripts disabled. They are neither linked into the Go executable nor included in console/browser assets, native packages, or runtime images. Upstream notices remain in `node_modules` beside the unmodified packages. MIT copyright and permission notices must accompany redistributed copies; Blue Oak requires its license text or link and grants contributor patent rights. There are no application source-disclosure or commercial-use restrictions. Reassess and retain the complete notices before changing this distribution boundary. The existing OpenSSL tool and pinned PostgreSQL image are used externally under the previously recorded terms. No additional image or application license is introduced.
 
+## API contracts and Swagger UI
+
+The [contract inventory](../contracts/reviewed.json) records the exact Go
+tool and transport dependency versions, the reviewed [npm lock](../contracts/package-lock.json)
+digest and hashes of the browser files and notices. Generation compares the
+resolved Go packages with this inventory. The asset step checks the npm lock
+and shipped files. Review upstream terms and changed transitive contents
+before updating these values. Use the [contract workflow](api-contracts.md)
+to reproduce both checks.
+
+| Component | Version | Reviewed use and obligations |
+| --- | --- | --- |
+| [oapi-codegen](https://github.com/oapi-codegen/oapi-codegen/releases/tag/v2.9.0) and runtime | v2.9.0 and v1.10.0 | Apache-2.0. Go tool and generated transport tests. The tool stays on the build host |
+| kin-openapi | v0.153.0 | MIT. OpenAPI document and union validation in tests |
+| openapi-typescript and openapi-typescript-helpers | 7.13.0 and 0.1.0 | MIT. Generate TypeScript path types |
+| TypeScript | 5.9.3 | Apache-2.0. Isolated build peer required by openapi-typescript 7.13.0 (`^5.x`). Retain the package's third-party notices. Use the existing portal compiler for consumer checks |
+| openapi-fetch | 0.17.0 | MIT. Node HTTP test client. Include its copyright and permission notice before browser distribution |
+| swagger-ui-dist | 5.36.0 | Apache-2.0 with embedded component terms below. Only the unmodified browser bundle and CSS are used |
+
+Go module LICENSE, NOTICE and PATENTS files include MIT, BSD-3-Clause and
+Apache-2.0 terms. Preserve the libyaml MIT portions in both YAML ports, the
+jsonpointer and YAML notices and Go patent grants. Additional upstream test
+and module metadata includes regexp2 v1.11.4, kr/text v0.2.0, go-jsoncommentstrip
+v1.0.0, doublestar v1.1.1 and bom at 59b7046e48ad (MIT), gnuflag at
+2ce1bb71843d and x/net v0.63.0 (BSD-3-Clause), go-openapi/testify v2.8.0 and
+oapi-codegen/nullable v1.2.0 (Apache-2.0). The x/net checksums supersede
+v0.57.0. The current service binary does not import the generated packages.
+Retain the runtime and go-jsonmerge license texts with any binary linking them.
+
+The 37 locked npm packages include MIT, ISC, Apache-2.0 and Python-2.0
+(argparse 2.0.1) terms. Choose MIT for type-fest 4.41.0. The actual
+uri-js-replace 1.0.3 license is MIT No Attribution. For two tarballs with
+no license file, the [Redocly](https://github.com/Redocly/redocly-cli/blob/bf632129902389409c4a4d2936300cd8e6c5e3c8/LICENSE.md)
+and [change-case](https://github.com/blakeembrey/change-case/blob/8aaff31471c918d3eac2b40939c601bee37375dd/LICENSE)
+release commits confirm MIT. Disable install scripts including @scarf/scarf
+1.4.0. These build and test dependencies stay on the host with their notices.
+
+Serve Swagger's complete LICENSE, SmartBear NOTICE and extracted JavaScript
+license comments in `NOTICES.txt` alongside the assets. The bundle includes
+React 18.3.1 and other MIT material, DOMPurify 3.4.17 (choose Apache-2.0)
+and ieee754 (BSD-3-Clause). Retain the [full BSD text](../third_party/swagger-ui/ieee754-LICENSE.txt)
+in addition to the bundle's short notice. Preserve copyright, permission and
+disclaimer terms, non-endorsement conditions, applicable patent grants and
+change notices if modifying Apache material. No source disclosure or
+commercial-use restriction is introduced by this use.
+
 ## Native and container distributions
 
 The distribution builder uses the existing Go 1.27.4 toolchain with cgo disabled. Native packages retain the complete reviewed `third_party/` directory. The Linux container copies that same statically linked executable and its notices into `FROM scratch`; no base operating-system image, libc, shell, package manager, or extra dependency is incorporated. The image retains notices under `/usr/share/memberid/third_party/` and build metadata under `/usr/share/memberid/BUILDINFO`.
