@@ -1,0 +1,91 @@
+{
+  "openapi": "3.1.2",
+  "info": { "title": "MemberID SCIM", "version": "2.0.0" },
+  "security": [{ "directoryBearer": [] }],
+  "paths": {
+    "/scim/v2/Users/{id}": {
+      "get": {
+        "operationId": "getUser",
+        "summary": "Look up a Member by permanent ID in the token's organization",
+        "description": "Requires memberid.members.lookup or memberid.members.read.",
+        "parameters": [
+          { "in": "path", "name": "id", "required": true, "schema": { "$ref": "#/components/schemas/MemberID" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Projected User",
+            "headers": {
+              "Cache-Control": { "required": true, "schema": { "type": "string", "enum": ["no-store"] } },
+              "Content-Location": { "required": true, "schema": { "type": "string", "format": "uri" } }
+            },
+            "content": { "application/scim+json": { "schema": { "$ref": "#/components/schemas/User" } } }
+          },
+          "401": {
+            "description": "SCIM authentication required",
+            "headers": { "WWW-Authenticate": { "required": true, "schema": { "type": "string" } } },
+            "content": { "application/scim+json": { "schema": { "$ref": "#/components/schemas/SCIMError" } } }
+          },
+          "403": { "$ref": "#/components/responses/Error" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "429": {
+            "description": "Lookup budget exhausted",
+            "headers": { "Retry-After": { "required": true, "schema": { "type": "string" } } },
+            "content": { "application/scim+json": { "schema": { "$ref": "#/components/schemas/SCIMError" } } }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": { "directoryBearer": { "type": "http", "scheme": "bearer", "description": "SCIM audience only" } },
+    "responses": {
+      "Error": {
+        "description": "SCIM operation failed",
+        "content": { "application/scim+json": { "schema": { "$ref": "#/components/schemas/SCIMError" } } }
+      }
+    },
+    "schemas": {
+      "MemberID": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+      },
+      "User": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schemas", "id", "userName", "displayName", "meta"],
+        "properties": {
+          "schemas": {
+            "type": "array", "minItems": 1, "maxItems": 1,
+            "items": { "type": "string", "enum": ["urn:ietf:params:scim:schemas:core:2.0:User"] }
+          },
+          "id": { "$ref": "#/components/schemas/MemberID" },
+          "userName": { "$ref": "#/components/schemas/MemberID", "description": "Identical to id" },
+          "displayName": { "type": "string" },
+          "meta": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["resourceType", "location"],
+            "properties": {
+              "resourceType": { "type": "string", "enum": ["User"] },
+              "location": { "type": "string", "format": "uri" }
+            }
+          }
+        }
+      },
+      "SCIMError": {
+        "type": "object",
+        "required": ["schemas", "status"],
+        "properties": {
+          "schemas": {
+            "type": "array", "minItems": 1, "maxItems": 1,
+            "items": { "type": "string", "enum": ["urn:ietf:params:scim:api:messages:2.0:Error"] }
+          },
+          "status": { "type": "string", "pattern": "^[45][0-9]{2}$" },
+          "detail": { "type": "string" },
+          "scimType": { "type": "string" }
+        }
+      }
+    }
+  }
+}

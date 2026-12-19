@@ -1,0 +1,66 @@
+{
+  "openapi": "3.1.2",
+  "info": { "title": "MemberID Admin Portal BFF", "version": "1.0.0" },
+  "security": [{ "browserSession": [] }],
+  "paths": {
+    "/bff/v1/session": {
+      "get": {
+        "operationId": "getSession",
+        "summary": "Read the current actor and deadlines without extending the session",
+        "responses": {
+          "200": {
+            "description": "Browser session without OAuth credentials",
+            "headers": { "Cache-Control": { "required": true, "schema": { "type": "string", "enum": ["no-store"] } } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Session" } } }
+          },
+          "401": {
+            "description": "Sign-in required",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+          },
+          "default": {
+            "description": "Session check failed",
+            "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": { "browserSession": { "type": "apiKey", "in": "cookie", "name": "__Host-memberid-admin" } },
+    "schemas": {
+      "Session": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["actor", "csrf", "serverTime", "expiresAt", "absoluteExpiresAt"],
+        "properties": {
+          "actor": { "$ref": "#/components/schemas/Actor" },
+          "csrf": { "type": "string", "minLength": 1 },
+          "serverTime": { "type": "string", "format": "date-time" },
+          "expiresAt": { "type": "string", "format": "date-time" },
+          "absoluteExpiresAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Actor": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["memberId", "organizationId", "displayName", "platform"],
+        "properties": {
+          "memberId": { "type": "string", "format": "uuid" },
+          "organizationId": { "type": "string", "format": "uuid" },
+          "displayName": { "type": "string" },
+          "platform": { "type": "boolean" }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "required": ["title", "status", "code", "requestId"],
+        "properties": {
+          "title": { "type": "string" },
+          "status": { "type": "integer" },
+          "code": { "type": "string" },
+          "requestId": { "type": "string", "format": "uuid" }
+        }
+      }
+    }
+  }
+}

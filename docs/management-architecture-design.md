@@ -200,7 +200,7 @@ authority independently of notification delivery.
 
 ## Contract and UI decisions
 
-Design three OpenAPI 3.1.2 contracts first. Serve a self-hosted Swagger UI
+Design [three OpenAPI 3.1.2 contracts](api-contracts.md) first. Serve a self-hosted Swagger UI
 and JSON contract per interface under its own access policy. Disable external
 validation, credential persistence and interactive submissions in production
 using the [Swagger UI settings](https://swagger.io/docs/open-source-tools/swagger-ui/usage/configuration/).

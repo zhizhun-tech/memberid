@@ -48,6 +48,10 @@ The executable can serve process health alone or the configured [OIDC provider](
 
 Select focused checks for the affected behavior and preserve the required PR CI checks. Actual-browser inspection is targeted to UI or browser-specific uncertainty. Report automated real-client interoperability and interactive browser results separately.
 
+### API contracts
+
+Follow [the contract workflow](docs/api-contracts.md) for target management, SCIM and Admin Portal BFF operations. Run generation before building a generated client or tidying Go modules. The main check builds the local Swagger UI, validates all three documents and exercises generated HTTP transports. Use `npm --prefix contracts ci --ignore-scripts` for the isolated generator lockfile. Do not commit generated code or browser bundles.
+
 ### Reviewing access changes
 
 When a change can interrupt access, apply the [access invalidation rule](AGENTS.md#access-invalidation). Explain which condition changed, what must stop and what must keep working. Trace both explicit revocations and later checks that can reject previously valid state, including revision comparisons during sign-in, renewal and introspection.
@@ -98,7 +102,7 @@ Before committing, inspect the full staged diff and verify the configured human 
 
 The project license remains undecided. Review exact dependency and bundled-material licenses before adoption, record the outcome in [the component inventory](docs/third-party-components.md), and retain required notices.
 
-For changes to dependencies, inventories, or packaging, CI must compare resolved Go modules and both npm lockfiles (`web` and `internal/interop/saml`) with their reviewed inventories, including transitive and optional packages. It must flag missing, stale, or unreviewed entries and verify that distributions carry the required license and notice files. Review license terms and the intended use of each component manually.
+For changes to dependencies, inventories, or packaging, CI must compare resolved Go modules and npm lockfiles (`web`, `contracts` and `internal/interop/saml`) with their reviewed inventories, including transitive and optional packages. It must flag missing, stale, or unreviewed entries and verify that distributions carry the required license and notice files. Review license terms and the intended use of each component manually.
 
 These automated comparisons are pending implementation. Until available, perform the affected comparisons during review and record the results in the PR. For Go, use the resolved module graph and the modules linked into the distribution. For npm, include nested versions and packages for other platforms in each lockfile.
 
