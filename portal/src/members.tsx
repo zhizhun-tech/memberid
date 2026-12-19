@@ -1,5 +1,5 @@
 import { Alert, Button, Checkbox, Empty, Input, Modal, Select, Tag } from "antd"
-import { useState } from "react"
+import { lazy, Suspense, useState } from "react"
 import { AssignmentReview } from "./administrator.tsx"
 import {
   client,
@@ -14,6 +14,8 @@ import {
   type Scope,
 } from "./people.tsx"
 import type { MemberPath } from "./bff.ts"
+
+const MemberAccess = lazy(() => import("./member-access.tsx"))
 
 type Filters = {
   q?: string
@@ -519,6 +521,9 @@ function Profile({
         </div>
         {feedback}
       </div>
+      <Suspense fallback={<div role="status">正在加载成员权限</div>}>
+        <MemberAccess workspace={workspace} {...path} record={record} reload={reload} />
+      </Suspense>
     </>
   )
 }

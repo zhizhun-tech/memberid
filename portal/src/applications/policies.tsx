@@ -1,5 +1,6 @@
 import { Alert, Button, Checkbox, Input, Radio, Tabs } from "antd"
 import { useState } from "react"
+import { Access } from "../member-diagnostics.tsx"
 import type { Change, Models, Query } from "./transport.ts"
 import { type Scope, lines, useQuery, useReview, uuid } from "./tasks.tsx"
 import { ChooseMember, type Entry, Groups, Selection } from "./selection.tsx"
@@ -229,6 +230,13 @@ function Check(props: Policy) {
       {member && (
         <>
           <Selection items={[member]} />
+          <Access
+            key={member.id}
+            workspace={props.workspace}
+            organizationId={props.organizationId}
+            memberId={member.id}
+            applicationId={props.id}
+          />
           <Match {...props} member={member.id} />
         </>
       )}
