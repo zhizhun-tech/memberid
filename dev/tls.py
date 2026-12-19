@@ -79,6 +79,15 @@ def environment():
     suffix = match[1] or ""
     expected_admin = f"admin{suffix}.memberid.localhost"
     valid_port = re.fullmatch(r"1900[1-9]", port) if suffix else port == "19000"
+    management = values.get("MEMBERID_LOCAL_MANAGEMENT_HOST")
+    if management is not None:
+        if not suffix or not valid_port or management != f"management{suffix}.memberid.localhost":
+            raise ValueError("Invalid MemberID management hostname or port")
+        if admin_host == "-":
+            return (auth_host, management), int(port)
+        if admin_host == expected_admin:
+            return (auth_host, admin_host, management), int(port)
+        raise ValueError("Invalid MemberID package hostname")
     if admin_host != expected_admin or not valid_port:
         raise ValueError("Expected MemberID's matching local auth/admin hostnames and HTTPS port")
     return (auth_host, admin_host), int(port)
@@ -101,7 +110,7 @@ def issue_leaf(directory, output, hosts):
         "basicConstraints=critical,CA:FALSE\n"
         "keyUsage=critical,digitalSignature,keyEncipherment\n"
         "extendedKeyUsage=serverAuth\n"
-        f"subjectAltName=DNS:{hosts[0]},DNS:{hosts[1]}\n",
+        f"subjectAltName={','.join('DNS:' + host for host in hosts)}\n",
         encoding="ascii",
     )
     serial = "0x" + openssl("rand", "-hex", "16").strip()

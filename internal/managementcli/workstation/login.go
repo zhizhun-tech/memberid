@@ -21,6 +21,8 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/client/rp"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"golang.org/x/oauth2"
+
+	"github.com/zhizhun-tech/memberid/internal/managementsdk"
 )
 
 const callbackPath = "/memberid/callback"
@@ -94,7 +96,7 @@ func (cli CLI) login(ctx context.Context, file string, s session, fresh, manual 
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	h := &http.Client{Timeout: 30 * time.Second,
-		Transport:     &http.Transport{TLSClientConfig: &tls.Config{RootCAs: cli.RootCAs}},
+		Transport:     &http.Transport{DialContext: managementsdk.DialContext, TLSClientConfig: &tls.Config{RootCAs: cli.RootCAs}},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer h.CloseIdleConnections()
 	d, err := discover(ctx, h, s.Issuer)

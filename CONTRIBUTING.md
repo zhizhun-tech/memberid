@@ -88,6 +88,8 @@ After the checks, run `sh scripts/package.sh VERSION NEW_OUTPUT_DIRECTORY [COMPO
 
 Push CI publishes a smoke-tested Linux SHA image. Full CI verifies Linux and Windows packages and compares the pinned image's programs, assets, manifest and notices with the package under test. See [published images](docs/distribution.md#automatically-published-images) for tags, digests and package visibility.
 
+For [native packaged acceptance](docs/local-development.md#run-the-packaged-services), affected PRs and Linux Full CI run `python3 -B dev/test_native_https.py dist/package` with the candidate package path. Use a disposable Linux runner with Chrome, ChromeDriver, NSS certutil, PostgreSQL 18 tools, the development prerequisites and a checkout prepared by `sh scripts/check.sh`. The test uses temporary trust stores and verifies browser sign-in before and after certificate renewal for the existing console, a workstation without the portal installed, and the standalone Admin Portal.
+
 ## Pull requests
 
 Create a focused purpose-named branch from current `main`. For each independent issue, implement and validate the fix, submit one PR, wait for required checks, resolve blocking findings, and squash-merge it. Verify the merge, then start the next issue from the updated `main`. Do not accumulate completed, unmerged PRs unless the owner explicitly requests that workflow.

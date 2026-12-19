@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
 const (
@@ -21,6 +23,7 @@ const (
 )
 
 type scimQuery struct {
+	schema       string
 	start, count int
 	filter       *string
 	projection   map[string]bool
@@ -42,7 +45,7 @@ func (q *scimQuery) project(paths []string, exclude bool) bool {
 	q.exclude = exclude
 	for _, path := range paths {
 		name := strings.ToLower(strings.TrimSpace(path))
-		name = strings.TrimPrefix(name, strings.ToLower(scimUserSchema)+":")
+		name = strings.TrimPrefix(name, strings.ToLower(q.schema)+":")
 		if name == "" || len(name) > 256 {
 			return false
 		}
@@ -54,8 +57,8 @@ func (q *scimQuery) project(paths []string, exclude bool) bool {
 	return true
 }
 
-func parseSCIMQuery(r *http.Request, body []byte, collection bool) (scimQuery, *scimError) {
-	q := scimQuery{start: 1, count: 50}
+func parseSCIMQuery(r *http.Request, body []byte, schema string, collection bool) (scimQuery, *scimError) {
+	q := scimQuery{schema: schema, start: 1, count: 50}
 	invalid := &scimError{400, "invalidSyntax"}
 	if r.Method == http.MethodPost {
 		if r.URL.RawQuery != "" || !q.search(body) {
@@ -185,28 +188,50 @@ func scimInput(w http.ResponseWriter, r *http.Request) ([]byte, *scimError) {
 	return data, nil
 }
 
-// A single string comparison, never a partial match or a SQL expression.
-var scimComparison = regexp.MustCompile(`(?i)^([^\s]+) +(eq|sw|co) +(".*")$`)
+// Consume one quoted comparison at a time so an "or" inside a name or
+// escaped string cannot introduce a second filter. Only Group IDs may be joined.
+var (
+	scimComparison = regexp.MustCompile(`(?i)^([^\s]+) +(eq|sw|co) +("(?:[^"\\]|\\.)*")`)
+	scimOr         = regexp.MustCompile(`(?i)^ +or +`)
+)
 
-func (q scimQuery) userComparison() (string, string, *scimError) {
+func (q scimQuery) comparison() (identity.SCIMFilter, *scimError) {
+	var filter identity.SCIMFilter
 	if q.filter == nil {
-		return "", "", nil
+		return filter, nil
 	}
 	invalid := &scimError{400, "invalidFilter"}
-	parts := scimComparison.FindStringSubmatch(strings.TrimSpace(*q.filter))
-	var value string
-	if len(parts) != 4 || json.Unmarshal([]byte(parts[3]), &value) != nil || strings.ContainsRune(value, 0) || utf8.RuneCountInString(value) > 256 {
-		return "", "", invalid
-	}
-	attr := strings.TrimPrefix(strings.ToLower(parts[1]), strings.ToLower(scimUserSchema)+":")
-	op := strings.ToLower(parts[2])
-	switch attr {
-	case "id", "username":
-		if op == "eq" {
-			return "id", value, nil
+	rest := strings.TrimSpace(*q.filter)
+	seen := make(map[string]bool)
+	for {
+		parts := scimComparison.FindStringSubmatch(rest)
+		var value string
+		if len(parts) != 4 || json.Unmarshal([]byte(parts[3]), &value) != nil || strings.ContainsRune(value, 0) || utf8.RuneCountInString(value) > 256 {
+			return filter, invalid
 		}
-	case "displayname":
-		return op, value, nil
+		rest = rest[len(parts[0]):]
+		attr := strings.TrimPrefix(strings.ToLower(parts[1]), strings.ToLower(q.schema)+":")
+		op := strings.ToLower(parts[2])
+		if attr == "displayname" && len(seen) == 0 && rest == "" {
+			return identity.SCIMFilter{NameOp: op, Name: value}, nil
+		}
+		if op != "eq" || (attr != "id" && !(q.schema == scimUserSchema && attr == "username")) {
+			return filter, invalid
+		}
+		if !seen[value] {
+			seen[value] = true
+			if len(seen) > 100 {
+				return filter, invalid
+			}
+			filter.IDs = append(filter.IDs, value)
+		}
+		if rest == "" {
+			return filter, nil
+		}
+		join := scimOr.FindString(rest)
+		if q.schema != scimGroupSchema || join == "" {
+			return filter, invalid
+		}
+		rest = rest[len(join):]
 	}
-	return "", "", invalid
 }

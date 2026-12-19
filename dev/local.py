@@ -91,11 +91,26 @@ def main():
     parser.add_argument("command", choices=("init-ca", "start", "stop", "list", "clean", "check", "renew", "operator"))
     parser.add_argument("--port", type=int, choices=range(19000, 19010))
     parser.add_argument("--preview", action="store_true")
+    parser.add_argument("--package", type=Path, help="start a trusted native component package")
+    parser.add_argument("--without-portal", action="store_true", help="omit BFF, portal and their database")
     parser.add_argument("--confirm", action="store_true", help="remove the listed temporary instance")
     cli_args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     args = parser.parse_args(sys.argv[1:sys.argv.index("--")] if "--" in sys.argv else None)
     if bool(cli_args) != (args.command == "operator"):
         parser.error("use operator -- COMMAND [ARGS...] to run an operator command")
+    if args.without_portal and not args.package:
+        parser.error("--without-portal requires --package")
+    if args.package:
+        if args.command != "start" or args.preview:
+            parser.error("--package is for a temporary start")
+        args.package = args.package.resolve()
+        version = json.loads((args.package / "release.json").read_text())["version"]
+        verify = [sys.executable, "-B", str(ROOT / "packaging/components.py"), "verify", str(args.package), version]
+        if args.without_portal:
+            for name in ("memberid-identity", "memberid-management", "memberid-operator", "memberid"):
+                subprocess.run([*verify, name], check=True)
+        else:
+            subprocess.run(verify, check=True)
     os.umask(0o077)
     tls = [sys.executable, str(ROOT / "dev/tls.py"), "--ca-dir", str(HOME / "dev-ca")]
     if args.command == "init-ca":
@@ -125,9 +140,10 @@ def main():
         subprocess.run([*tls, "--native-dir", str(state), args.command], check=True)
         return
     if args.command == "operator":
-        connection = json.loads((state / "connection.json").read_text())["url"]
-        executable = state / ("memberid.exe" if os.name == "nt" else "memberid")
-        subprocess.run([str(executable), *cli_args], env={**os.environ, "MEMBERID_DATABASE_URL": connection},
+        connection = json.loads((state / "connection.json").read_text())
+        name = "memberid-operator" if "workstation" in connection else "memberid"
+        executable = state / (name + (".exe" if os.name == "nt" else ""))
+        subprocess.run([str(executable), *cli_args], env={**os.environ, "MEMBERID_DATABASE_URL": connection["url"]},
                        cwd=state, check=True)
         return
     if args.command == "stop":
@@ -174,21 +190,36 @@ def main():
             marker.write_text(key)
         suffix = "" if row["preview"] else "-dev-" + key[:10]
         hosts = ["auth" + suffix + ".memberid.localhost", "admin" + suffix + ".memberid.localhost"]
-        (state / "instance.env").write_text(
-            f"MEMBERID_LOCAL_AUTH_HOST={hosts[0]}\nMEMBERID_LOCAL_ADMIN_HOST={hosts[1]}\nMEMBERID_LOCAL_HTTPS_PORT={port}\n"
-        )
+        if args.without_portal:
+            hosts[1] = "-"
+        settings = f"MEMBERID_LOCAL_AUTH_HOST={hosts[0]}\nMEMBERID_LOCAL_ADMIN_HOST={hosts[1]}\nMEMBERID_LOCAL_HTTPS_PORT={port}\n"
+        if args.package:
+            hosts.append("management" + suffix + ".memberid.localhost")
+            settings += f"MEMBERID_LOCAL_MANAGEMENT_HOST={hosts[2]}\n"
+        instance = state / "instance.env"
+        if instance.exists() and instance.read_text() != settings:
+            raise ValueError("This instance has a different topology. Use a fresh temporary instance.")
+        instance.write_text(settings)
         if not (state / "tls/server.pem").exists():
             subprocess.run([*tls, "--native-dir", str(state), "issue"], check=True)
         (state / "stop").unlink(missing_ok=True)
         env = {**os.environ, "GOWORK": "off"}
-        npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
-        if not npm:
-            raise ValueError("npm is required to build the console")
-        subprocess.run([npm, "--prefix", "web", "run", "build"], cwd=ROOT, env=env, check=True)
-        for binary, package in [("memberid", "./cmd/memberid"), ("proxy", "./dev/proxy")]:
+        builds = [("proxy", "./dev/proxy")]
+        serve_args = [str(state), str(port), *hosts]
+        if args.package:
+            serve_args.append(str(args.package / "components"))
+            name = "memberid-operator" + (".exe" if os.name == "nt" else "")
+            shutil.copy2(args.package / "components/memberid-operator" / name, state / name)
+        else:
+            npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
+            if not npm:
+                raise ValueError("npm is required to build the console")
+            subprocess.run([npm, "--prefix", "web", "run", "build"], cwd=ROOT, env=env, check=True)
+            builds.append(("memberid", "./cmd/memberid"))
+        for binary, package in builds:
             target = state / (binary + (".exe" if os.name == "nt" else ""))
             subprocess.run(["go", "build", "-trimpath", "-buildvcs=false", "-o", str(target), package], cwd=ROOT, env=env, check=True)
-        child = subprocess.Popen(["node", str(ROOT / "dev/serve.mjs"), str(state), str(port), *hosts], cwd=ROOT, env=env)
+        child = subprocess.Popen(["node", str(ROOT / "dev/serve.mjs"), *serve_args], cwd=ROOT, env=env)
         try:
             code = child.wait()
         except KeyboardInterrupt:

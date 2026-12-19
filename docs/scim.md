@@ -22,8 +22,8 @@ capabilities. A client still needs the applicable grant and token scope.
 | Method and path under `/scim/v2` | Response |
 | --- | --- |
 | `GET /ServiceProviderConfig` | Bearer authentication, filter support and maximum page size |
-| `GET /ResourceTypes` and `GET /ResourceTypes/User` | Resource type list or the User endpoint and schema |
-| `GET /Schemas` and `GET /Schemas/urn:ietf:params:scim:schemas:core:2.0:User` | Schema list or the individual read-only attributes |
+| `GET /ResourceTypes` and `GET /ResourceTypes/{type}` | List or one resource type. Use `User` or `Group` |
+| `GET /Schemas` and `GET /Schemas/{schemaId}` | List or one schema. Use `urn:ietf:params:scim:schemas:core:2.0:User` or `urn:ietf:params:scim:schemas:core:2.0:Group` |
 
 Discovery ignores paging and sorting parameters. A filter on discovery
 returns 403. The server does not offer cross-resource searches, bulk
@@ -67,6 +67,58 @@ names can change and need not be unique. Never use them as identifiers.
 The server omits login names, contact data, credentials, sign-in state,
 roles and group memberships.
 
+## Group reads
+
+Use `memberid.groups.read` for `GET /Groups/{id}`, `GET /Groups` and
+`POST /Groups/.search`. The organization must grant
+[`groupDirectoryRead`](management-api.md#directory-grants-under-apiv1)
+and select the groups on its [visibility list](management-api.md#oidc-group-visibility).
+The interactive `groups` scope and Member directory access grant no Group
+reads. Blocking sign-in alone leaves the directory available.
+
+The application sees all selected groups including empty ones. No membership
+is required. The server omits rosters, membership counts and descriptions.
+An omitted roster says nothing about whether the group is empty.
+An empty selection returns an empty list. A valid token sees selection
+changes and renames on the next read. Deleting and recreating a group
+requires selecting the new ID. Withdrawal ends access and clears the selection.
+
+For batch lookup, join `id eq` comparisons with `or`. Duplicate values
+count once. The limit is 100 distinct IDs. The response includes each
+matching visible group once in ID order, subject to normal pagination.
+Request `count: 100` to retrieve up to 100 matches in one page.
+
+```http
+POST /scim/v2/Groups/.search HTTP/1.1
+Host: id.example.test
+Authorization: Bearer <access-token>
+Content-Type: application/scim+json
+
+{
+  "schemas": ["urn:ietf:params:scim:api:messages:2.0:SearchRequest"],
+  "filter": "id eq \"33333333-3333-4333-8333-333333333333\" or id eq \"44444444-4444-4444-8444-444444444444\"",
+  "attributes": ["displayName"],
+  "count": 100
+}
+```
+
+If only the first ID is selected, the result is the same whether the second
+group exists or not.
+
+```json
+{
+  "schemas": ["urn:ietf:params:scim:api:messages:2.0:ListResponse"],
+  "startIndex": 1,
+  "totalResults": 1,
+  "itemsPerPage": 1,
+  "Resources": [{
+    "schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"],
+    "id": "33333333-3333-4333-8333-333333333333",
+    "displayName": "Editors"
+  }]
+}
+```
+
 ## Search and pagination
 
 Prefer POST for names so they stay out of URLs. Use one JSON SearchRequest.
@@ -91,9 +143,10 @@ Content-Type: application/scim+json
   Use comma-separated projection paths on GET or an array on POST.
   Specify at most 32 paths of up to 256 bytes using either `attributes`
   or `excludedAttributes`. Unknown and undisclosed fields never appear.
-  `schemas` and `id` are always returned for Users.
-* A filter is one string comparison on `id` or `userName` with `eq`, or
-  `displayName` with `eq`, `co` (contains) or `sw` (starts with).
+  `schemas` and `id` are always returned for Users and Groups.
+* Use one comparison on `id` with `eq`, or `displayName` with `eq`,
+  `co` (contains) or `sw` (starts with). Users also accept `userName eq`.
+  Only Groups accept the flat ID disjunction above.
   Names use the database's lowercase comparison. Percent and underscore
   characters are literal. Use a JSON-quoted string of at most 256 Unicode
   code points. The query string and request body each have a 16 KiB limit.
@@ -112,10 +165,10 @@ requests return 400, excessive bodies or URLs return 413 or 414 and an
 unsupported POST media type returns 415. An absent, expired, wrong-audience
 or fully revoked token returns 401. A valid token with insufficient scope
 returns 403. Both include a Bearer challenge. For an authorized lookup,
-missing and foreign IDs share the same 404. An unavailable authorization
+missing, retired, unselected and foreign IDs share the same 404. An unavailable authorization
 store returns 503. All protocol responses set `Cache-Control: no-store`.
 
-Each issuer process uses independent one-minute budgets. GET collection
+Each issuer process uses one-minute budgets shared by Users and Groups. GET collection
 and POST search share one budget, including count-only calls.
 
 | Operations | Per client | Per organization | Per process |
