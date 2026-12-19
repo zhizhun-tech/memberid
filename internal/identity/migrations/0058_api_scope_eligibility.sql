@@ -69,3 +69,18 @@ CREATE TABLE oauth_api_scope_losses (
     PRIMARY KEY (organization_id,client_id,resource_id,scope,member_id),
     FOREIGN KEY (member_id,organization_id) REFERENCES members(id,organization_id)
 );
+
+-- Keep corrections tied to the original restricted policy. Replacing it
+-- or withdrawing approval drops the choice, even if the scope returns.
+ALTER TABLE member_departures ADD COLUMN api_scope_count integer NOT NULL DEFAULT 0;
+CREATE TABLE departed_api_scope_members (
+    member_id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    client_id uuid NOT NULL,
+    resource_id uuid NOT NULL,
+    scope text NOT NULL,
+    PRIMARY KEY (member_id,client_id,resource_id,scope),
+    FOREIGN KEY (member_id,organization_id) REFERENCES member_departures(member_id,organization_id) ON DELETE CASCADE,
+    FOREIGN KEY (organization_id,client_id,resource_id,scope) REFERENCES oauth_api_scope_policies ON DELETE CASCADE
+);
+CREATE INDEX departed_api_scopes_by_policy ON departed_api_scope_members(organization_id,client_id,resource_id,scope);

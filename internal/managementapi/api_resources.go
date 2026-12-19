@@ -47,6 +47,14 @@ func (s *operations) registerAPIResourceRoutes(issuer string) {
 		review, err := s.management.APIAccess(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.PathValue("resourceId"))
 		Respond(w, review, err)
 	})
+	s.routes.HandleFunc("POST "+access+"/preview/{memberId}", func(w http.ResponseWriter, r *http.Request) {
+		var input identity.APIAccessChange
+		if !management.DecodeRequest(w, r, &input) {
+			return
+		}
+		preview, err := s.management.PreviewAPIAccess(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.PathValue("resourceId"), r.PathValue("memberId"), input)
+		Respond(w, preview, err)
+	})
 	s.routes.HandleFunc("PUT "+access, func(w http.ResponseWriter, r *http.Request) {
 		var input identity.APIAccessChange
 		if !management.DecodeRequest(w, r, &input) {

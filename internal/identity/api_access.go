@@ -11,9 +11,10 @@ import (
 )
 
 type APIDecision struct {
-	Authority     string   `json:"authority"`
-	Scopes        []string `json:"scopes"`
-	Preauthorized bool     `json:"preauthorized"`
+	Authority     string              `json:"authority"`
+	Scopes        []string            `json:"scopes"`
+	Preauthorized bool                `json:"preauthorized"`
+	Selections    []APIScopeSelection `json:"selections,omitempty"`
 }
 
 type APIAccessChange struct {
@@ -22,20 +23,21 @@ type APIAccessChange struct {
 }
 
 type APIAccessReview struct {
-	OrganizationID    string        `json:"organizationId"`
-	ClientID          string        `json:"clientId"`
-	ClientName        string        `json:"clientName"`
-	ClientOwnerID     string        `json:"clientOwnerId"`
-	ClientOwnerName   string        `json:"clientOwnerName"`
-	ResourceID        string        `json:"resourceId"`
-	DisplayName       string        `json:"displayName"`
-	ResourceOwnerID   string        `json:"resourceOwnerId"`
-	ResourceOwnerName string        `json:"resourceOwnerName"`
-	ResourceURI       string        `json:"resourceUri"`
-	Selected          []string      `json:"selected,omitempty"`
-	Available         []APIScope    `json:"available"`
-	Decisions         []APIDecision `json:"decisions"`
-	Review            string        `json:"review"`
+	OrganizationID    string            `json:"organizationId"`
+	ClientID          string            `json:"clientId"`
+	ClientName        string            `json:"clientName"`
+	ClientOwnerID     string            `json:"clientOwnerId"`
+	ClientOwnerName   string            `json:"clientOwnerName"`
+	ResourceID        string            `json:"resourceId"`
+	DisplayName       string            `json:"displayName"`
+	ResourceOwnerID   string            `json:"resourceOwnerId"`
+	ResourceOwnerName string            `json:"resourceOwnerName"`
+	ResourceURI       string            `json:"resourceUri"`
+	Selected          []string          `json:"selected,omitempty"`
+	Available         []APIScope        `json:"available"`
+	Decisions         []APIDecision     `json:"decisions"`
+	SelectionNames    map[string]string `json:"selectionNames,omitempty"`
+	Review            string            `json:"review"`
 }
 
 type storedDecision struct {
@@ -216,28 +218,32 @@ func (service *ManagementService) APIAccess(ctx context.Context, principal Princ
 	if principal.kind != memberPrincipal {
 		return APIAccessReview{}, ErrForbidden
 	}
-	if err := service.store.authorizeManagementRead(ctx, principal, apiAccessResource.require(actionGet, org, clientID, resourceID)); err != nil {
-		return APIAccessReview{}, err
-	}
-	policy, err := readAPIPolicy(ctx, service.store.pool, org, clientID, resourceID)
-	if err != nil {
-		return APIAccessReview{}, err
-	}
-	return policy.review()
+	var view APIAccessReview
+	err := pgx.BeginTxFunc(ctx, service.store.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		if err := authorizeAll(ctx, tx, principal, apiAccessResource.require(actionGet, org, clientID, resourceID),
+			membersResource.require(actionList, org), groupsResource.require(actionList, org)); err != nil {
+			return err
+		}
+		policy, err := readAPIPolicy(ctx, tx, org, clientID, resourceID)
+		if err != nil {
+			return err
+		}
+		view, err = policy.reviewSelections(ctx, tx)
+		return err
+	})
+	return view, err
 }
 
 func (service *ManagementService) SetAPIAccess(ctx context.Context, principal Principal, org, clientID, resourceID string, in APIAccessChange) error {
 	if principal.kind != memberPrincipal {
 		return ErrForbidden
 	}
-	if in.ExpectedReview == "" || len(in.Decisions) == 0 || len(in.Decisions) > 3 {
-		return ErrInvalid
-	}
 	return pgx.BeginFunc(ctx, service.store.pool, func(tx pgx.Tx) error {
 		if err := managementLock(ctx, tx); err != nil {
 			return err
 		}
-		if err := authorizeAll(ctx, tx, principal, apiAccessResource.require(actionUpdate, org, clientID, resourceID)); err != nil {
+		if err := authorizeAll(ctx, tx, principal, apiAccessResource.require(actionUpdate, org, clientID, resourceID),
+			membersResource.require(actionList, org), groupsResource.require(actionList, org)); err != nil {
 			return err
 		}
 		// Issuance takes the matching shared client lock before touching grants.
@@ -248,68 +254,56 @@ func (service *ManagementService) SetAPIAccess(ctx context.Context, principal Pr
 		if err != nil {
 			return err
 		}
-		view, err := p.review()
+		edits, err := p.prepareDecisions(ctx, tx, in)
 		if err != nil {
 			return err
 		}
-		if in.ExpectedReview != view.Review {
-			return ErrConflict
-		}
-		p.Review = view.Review
-		pending := in.Decisions
-		for _, before := range view.Decisions {
-			if len(pending) == 0 || pending[0].Authority != before.Authority {
-				continue
-			}
-			next := pending[0]
-			pending = pending[1:]
-			if err := p.decide(ctx, tx, principal, before, next); err != nil {
+		for _, edit := range edits {
+			if err := p.decide(ctx, tx, principal, edit.before, edit.next); err != nil {
 				return err
 			}
-		}
-		if len(pending) != 0 {
-			return ErrForbidden
 		}
 		return nil
 	})
 }
 
 func (p *apiPolicy) decide(ctx context.Context, tx pgx.Tx, principal Principal, before, next APIDecision) error {
-	if next.Scopes == nil || next.Preauthorized && (next.Authority != "consumer" || len(next.Scopes) == 0) {
-		return ErrInvalid
-	}
 	var key string
 	var dest *storedDecision
-	var available []string
 	switch next.Authority {
 	case "resource":
 		key, dest = p.resourceKey(), &p.resource
-		for _, scope := range p.Available {
-			available = append(available, scope.Name)
-		}
 	case "client":
-		key, dest, available = p.clientKey(), &p.client, p.resource.current(p.resourceKey())
+		key, dest = p.clientKey(), &p.client
 	case "consumer":
-		key, dest, available = p.consumerKey(), &p.consumer, p.client.current(p.clientKey())
+		key, dest = p.consumerKey(), &p.consumer
 	default:
 		return ErrForbidden
-	}
-	for i, name := range next.Scopes {
-		if !slices.Contains(available, name) || slices.Contains(next.Scopes[:i], name) {
-			return ErrInvalid
-		}
 	}
 	if len(next.Scopes) == 0 && len(before.Scopes) == 0 {
 		return nil
 	}
-	slices.Sort(next.Scopes)
-	if dest.Reviewed == key && slices.Equal(dest.Scopes, next.Scopes) && dest.Preauthorized == next.Preauthorized {
+	sameApproval := dest.Reviewed == key && slices.Equal(dest.Scopes, next.Scopes) && dest.Preauthorized == next.Preauthorized
+	if sameApproval && slices.EqualFunc(before.Selections, next.Selections, sameScopeSelection) {
 		return nil
 	}
 	removed := slices.DeleteFunc(slices.Clone(before.Scopes), func(name string) bool { return slices.Contains(next.Scopes, name) })
 	waiverLost := before.Preauthorized && !next.Preauthorized
-	if err := p.saveDecision(ctx, tx, dest, key, next); err != nil {
-		return err
+	// Policy revisions participate in the review independently. Avoid
+	// changing approval or consent versions for selection-only edits.
+	if !sameApproval {
+		if err := p.saveDecision(ctx, tx, dest, key, next); err != nil {
+			return err
+		}
+	}
+	for _, selection := range next.Selections {
+		if sameScopeSelection(before.selection(selection.Scope), selection) {
+			continue
+		}
+		if err := replaceAPIScopePolicy(ctx, tx, *p.consumerID, p.applicationID, p.apiID, selection.Scope,
+			selection.Mode == "selected", selection.MemberIDs, selection.GroupIDs); err != nil {
+			return err
+		}
 	}
 	if currentFormat != source52 && (len(removed) > 0 || waiverLost) {
 		loss := apiAccessLoss{resource: p.apiID, client: &p.applicationID, removed: removed, waiverLost: waiverLost, authority: next.Authority}
@@ -331,6 +325,8 @@ func (p *apiPolicy) decide(ctx context.Context, tx pgx.Tx, principal Principal, 
 		action = "oauth.access.withdraw"
 	} else if len(removed) > 0 || waiverLost {
 		action = "oauth.access.narrow"
+	} else if sameApproval {
+		action = "oauth.access.selection"
 	}
 	return managementEvent(ctx, tx, principal, p.OrganizationID, "", action, map[string]any{
 		"displayName": p.DisplayName, "resourceId": p.ResourceID, "resourceUri": p.ResourceURI, "clientId": p.ClientID, "clientName": p.ClientName,
@@ -394,12 +390,16 @@ func approvedAPI(ctx context.Context, db queryer, org, clientID, resourceID stri
 	if err != nil {
 		return ApprovedAPI{}, err
 	}
+	return p.approved()
+}
+
+func (p *apiPolicy) approved() (ApprovedAPI, error) {
 	names := p.client.current(p.clientKey())
 	if len(p.resource.current(p.resourceKey())) == 0 || len(names) == 0 {
 		return ApprovedAPI{}, ErrIneligible
 	}
 	out := ApprovedAPI{ClientRevision: p.client.binding(), ClientVersion: p.client.Version, ClientScopes: p.client.ScopeVersions, Resource: APIResource{ID: p.ResourceID, DisplayName: p.DisplayName, OwnerOrganizationID: p.ResourceOwnerID, ResourceURI: p.ResourceURI, Revision: p.resourceEdit, Enabled: true}}
-	if org != "" {
+	if p.consumerID != nil {
 		names = p.consumer.current(p.consumerKey())
 		if !p.enrolled || len(names) == 0 {
 			return ApprovedAPI{}, ErrIneligible

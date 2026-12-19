@@ -53,12 +53,10 @@ introspection do not decide whether an application business action is allowed.
 
 ## Member eligibility for registered API scopes
 
-**Accepted design for 0.12.0 ([#541](https://github.com/zhizhun-tech/memberid/issues/541)).**
-Version 0.11.0 enforces application admission and [three-party API
-approval](management-api.md#api-access-decisions). The issuer now enforces the
-per-Member restrictions below. Existing approvals have no additional
-restrictions. Editing selections awaits [management controls and joint
-acceptance](https://github.com/zhizhun-tech/memberid/issues/542).
+**Policy for 0.12.0 ([#541](https://github.com/zhizhun-tech/memberid/issues/541)).**
+Existing [three-party approvals](management-api.md#api-access-decisions)
+retain their reach on upgrade. Each newly approved permission requires an
+explicit consumer choice. An empty restricted list admits nobody.
 
 The using organization can narrow each approved `{resourceId}/{localName}`
 for one client through [Member selection](management-api.md#member-selection-for-api-scopes).
@@ -144,7 +142,7 @@ selected substitute to approve. South allows only its own finance group.
    Only catalog read reaches consent. Selecting purchases fails. Requesting
    approval alone fails at authorization. North's selections have no effect.
 
-Before enabling edits, compare the management preview with real S256 code
+Compare the management preview with real S256 code
 flows, signed tokens and introspection for these cases. Also test silent
 requests, loss during rotation, replay, group deletion and recreation, stale
 edits, approval withdrawal and re-enrollment. Verify existing access across a

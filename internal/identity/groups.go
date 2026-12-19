@@ -28,8 +28,16 @@ type GroupMember struct {
 
 type GroupApplication struct {
 	AdmissionEntry
-	Admission  bool `json:"admission"`
-	Visibility bool `json:"visibility"`
+	Admission  bool               `json:"admission"`
+	Visibility bool               `json:"visibility"`
+	APIScopes  []GroupScopeImpact `json:"apiScopes,omitempty"`
+}
+
+type GroupScopeImpact struct {
+	ResourceID    string `json:"resourceId"`
+	DisplayName   string `json:"displayName"`
+	Scope         string `json:"scope"`
+	LosingMembers int    `json:"losingMembers"`
 }
 
 type GroupDetail struct {
@@ -41,22 +49,45 @@ type GroupDetail struct {
 
 // Use one bounded confirmation value even for groups referenced by many
 // applications. The list is ordered by permanent ID, including for namesakes.
-func groupApplications(ctx context.Context, tx pgx.Tx, org OrganizationID, group GroupID, lock bool) ([]GroupApplication, string, error) {
-	sql := `SELECT refs.client_id,coalesce(c.display_name,nullif(s.data->>'displayName',''),refs.client_id::text),
- CASE WHEN s.id IS NOT NULL THEN 'saml' ELSE 'oidc' END,refs.admission,refs.visibility
- FROM (SELECT client_id,a.group_id IS NOT NULL AS admission,v.group_id IS NOT NULL AS visibility
+func groupApplications(ctx context.Context, tx pgx.Tx, org OrganizationID, group GroupID, lock, removingGroup bool) ([]GroupApplication, string, error) {
+	sql := `WITH affected AS MATERIALIZED (
+ SELECT a.client_id,a.resource_id,r.display_name,a.scope,p.revision,
+ ARRAY(SELECT m.member_id FROM member_group_memberships m
+  WHERE m.organization_id=$1 AND m.group_id=$2 AND NOT EXISTS (
+    SELECT FROM oauth_api_scope_paths path WHERE path.organization_id=$1
+      AND path.client_id=a.client_id AND path.resource_id=a.resource_id AND path.scope=a.scope
+      AND path.member_id=m.member_id AND path.group_id IS DISTINCT FROM $2)
+  ORDER BY m.member_id) AS lost
+ FROM oauth_api_scope_groups a JOIN oauth_api_scope_policies p USING (organization_id,client_id,resource_id,scope)
+ JOIN oauth_api_resources r ON r.id=a.resource_id WHERE a.organization_id=$1 AND a.group_id=$2 AND $3
+ ), api AS (
+ SELECT $1::uuid AS organization_id,client_id,$2::uuid AS group_id,
+ jsonb_agg(jsonb_build_object('resourceId',resource_id,'displayName',display_name,'scope',scope,
+   'losingMembers',cardinality(lost)) ORDER BY resource_id,scope) AS scopes,
+ jsonb_agg(jsonb_build_array(revision,sha256(convert_to(lost::text,'UTF8'))) ORDER BY resource_id,scope) AS review
+ FROM affected GROUP BY client_id
+ )
+ SELECT refs.client_id,coalesce(c.display_name,nullif(s.data->>'displayName',''),refs.client_id::text),
+ CASE WHEN s.id IS NOT NULL THEN 'saml' ELSE 'oidc' END,refs.admission,refs.visibility,refs.scopes,refs.review
+ FROM (SELECT client_id,a.group_id IS NOT NULL AS admission,v.group_id IS NOT NULL AS visibility,api.scopes,api.review
  FROM admission_groups a FULL JOIN oidc_visible_groups v USING(organization_id,client_id,group_id)
+ FULL JOIN api USING(organization_id,client_id,group_id)
  WHERE organization_id=$1 AND group_id=$2) refs
  LEFT JOIN oidc_clients c ON refs.client_id=c.client_id
  LEFT JOIN saml_service_providers s ON refs.client_id=s.id
  ORDER BY refs.client_id`
-	rows, err := tx.Query(ctx, sql, org, group)
+	rows, err := tx.Query(ctx, sql, org, group, removingGroup)
 	if err != nil {
 		return nil, "", err
 	}
+	var reviews []string
 	apps, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (GroupApplication, error) {
 		var app GroupApplication
-		err := row.Scan(ScanKey[OIDCApplication](&app.ID), &app.DisplayName, &app.Protocol, &app.Admission, &app.Visibility)
+		var review []byte
+		err := row.Scan(ScanKey[OIDCApplication](&app.ID), &app.DisplayName, &app.Protocol, &app.Admission, &app.Visibility, &app.APIScopes, &review)
+		if len(review) > 0 {
+			reviews = append(reviews, reviewHash(review))
+		}
 		return app, err
 	})
 	if err != nil || len(apps) == 0 {
@@ -71,6 +102,9 @@ func groupApplications(ctx context.Context, tx pgx.Tx, org OrganizationID, group
 				return nil, "", err
 			}
 		}
+	}
+	if len(reviews) > 0 {
+		return apps, reviewKey("group removal", apps, reviews), nil
 	}
 	data, err := json.Marshal(apps)
 	if err != nil {
@@ -159,7 +193,7 @@ func (s *ManagementService) groupPage(ctx context.Context, p Principal, org, id,
 		detail.Members.Items = []GroupMember{}
 		var rows pgx.Rows
 		if candidateQuery == nil {
-			detail.Applications, detail.ApplicationImpact, err = groupApplications(ctx, tx, organization, group, false)
+			detail.Applications, detail.ApplicationImpact, err = groupApplications(ctx, tx, organization, group, false, true)
 			if err != nil {
 				return err
 			}
@@ -309,7 +343,7 @@ func (s *ManagementService) SetGroupMember(ctx context.Context, p Principal, org
 			return err
 		}
 		if !include {
-			apps, _, err := groupApplications(ctx, tx, organization, group, true)
+			apps, _, err := groupApplications(ctx, tx, organization, group, true, false)
 			if err != nil {
 				return err
 			}
@@ -339,7 +373,7 @@ func (s *ManagementService) DeleteGroup(ctx context.Context, p Principal, org, i
 		if current.MemberCount != memberCount {
 			return ErrConflict
 		}
-		apps, impact, err := groupApplications(ctx, tx, organization, group, true)
+		apps, impact, err := groupApplications(ctx, tx, organization, group, true, true)
 		if err != nil {
 			return err
 		}
@@ -359,6 +393,13 @@ func (s *ManagementService) DeleteGroup(ctx context.Context, p Principal, org, i
 		}
 		for _, app := range apps {
 			client := ParseKey[OIDCApplication](app.ID)
+			if len(app.APIScopes) > 0 {
+				if err := managementEvent(ctx, tx, p, org, "", "oauth.access.groupRemoved", map[string]any{
+					"clientId": app.ID, "displayName": app.DisplayName, "groupId": id, "apiScopes": app.APIScopes,
+				}, nil); err != nil {
+					return err
+				}
+			}
 			if app.Visibility {
 				if _, err := tx.Exec(ctx, "UPDATE oidc_group_visibility SET revision=revision+1 WHERE organization_id=$1 AND client_id=$2", organization, client); err != nil {
 					return err

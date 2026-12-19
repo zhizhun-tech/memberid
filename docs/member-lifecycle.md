@@ -50,7 +50,32 @@ For the [private management API](management-api.md), use `GET /v1/organizations/
 | --- | --- |
 | `assign` | `authority` is `local` or a current `sources[].bindingId` belonging to this Member. |
 | `rehire` | None. A local restriction retained during upgrade requires explicit review. |
-| `correct` | Both `groupIds` and `clientIds` arrays, even when empty. Only entries from the current departure are allowed. |
+| `correct` | Both `groupIds` and `clientIds` arrays, even when empty. Optionally add `apiScopeReviews` for direct API choices. Only entries from the current departure are allowed. |
+
+### Correcting direct API scope selections
+
+Choose **纠正误判，仅恢复勾选项**. Under **直接授予的 API 申请资格**, review
+the client, API, recipient URI and local permission. Select each direct
+assignment to restore. The list starts unchecked. Review group selections
+and application admission separately. A restored group can independently
+qualify the Member under current policy. An API selection cannot override
+application admission, a manual block or consent.
+
+For signed-in administrators, the lifecycle response lists surviving choices
+in `apiScopes` and reports unavailable entries in `skippedApiScopes` when
+nonzero. Pass only the chosen `apiScopes[].review` values in `apiScopeReviews`
+on preview and confirmation. Omission restores none. After a conflict reload
+the Member and review again. The server checks authority, the departure,
+continuous enrollment, all three [approvals](management-api.md#api-access-decisions)
+and current policies again at commit. Editing a restricted list requires a
+fresh preview. Switching to all Members, withdrawing a scope or ending
+enrollment cancels the affected choice. Recreating the same permission
+cannot recover it.
+
+Both ordinary rehire and correction close the snapshot. History records the
+removed permissions, the restored choices and counts of skipped and unselected
+items. Selected Members need fresh authorization. No prior code, grant,
+token or administrator role is restored.
 
 ## Upgrading
 

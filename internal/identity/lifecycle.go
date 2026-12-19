@@ -94,11 +94,16 @@ func retireMemberAccess(ctx context.Context, tx pgx.Tx, member, binding string) 
 }
 
 func departMember(ctx context.Context, tx pgx.Tx, member, org, binding string) error {
-	tag, err := tx.Exec(ctx, `INSERT INTO member_departures(member_id,organization_id,binding_id,administrator,group_count,application_count)
+	tag, err := tx.Exec(ctx, `INSERT INTO member_departures(member_id,organization_id,binding_id,administrator,group_count,application_count,api_scope_count)
  SELECT $1,$2,$3,EXISTS(SELECT FROM administrators WHERE member_id=$1),
  (SELECT count(*) FROM member_group_memberships WHERE member_id=$1),
- (SELECT count(*) FROM admission_members WHERE member_id=$1) ON CONFLICT(member_id) DO NOTHING`, member, org, binding)
+ (SELECT count(*) FROM admission_members WHERE member_id=$1),
+ (SELECT count(*) FROM oauth_api_scope_members WHERE member_id=$1) ON CONFLICT(member_id) DO NOTHING`, member, org, binding)
 	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO departed_api_scope_members(member_id,organization_id,client_id,resource_id,scope)
+ SELECT member_id,organization_id,client_id,resource_id,scope FROM oauth_api_scope_members WHERE member_id=$1`, member); err != nil {
 		return err
 	}
 	if err = retireMemberAccess(ctx, tx, member, ""); err != nil {
@@ -130,6 +135,8 @@ func departMember(ctx context.Context, tx pgx.Tx, member, org, binding string) e
 	var evidence map[string]any
 	if err = tx.QueryRow(ctx, `SELECT jsonb_build_object('departureId',departure_id,'bindingId',binding_id,'administrator',administrator,
  'groupIds',(SELECT jsonb_agg(group_id ORDER BY group_id) FROM departed_group_memberships WHERE member_id=$1),
+ 'apiScopes',(SELECT jsonb_agg(jsonb_build_object('clientId',client_id,'resourceId',resource_id,'scope',scope)
+ ORDER BY client_id,resource_id,scope) FROM departed_api_scope_members WHERE member_id=$1),
  'clientIds',(SELECT jsonb_agg(client_id ORDER BY client_id) FROM departed_application_admissions WHERE member_id=$1))
  FROM member_departures WHERE member_id=$1`, member).Scan(&evidence); err != nil {
 		return err

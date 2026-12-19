@@ -66,6 +66,9 @@ func testAPIReview(t *testing.T, original bool) {
 	offer := APIDecision{Authority: "resource", Scopes: []string{"read"}}
 	selectRead := APIDecision{Authority: "client", Scopes: []string{"read"}}
 	accept := APIDecision{Authority: "consumer", Scopes: []string{"read"}}
+	if !original {
+		accept.Selections = []APIScopeSelection{{Scope: "read", Mode: "all"}}
+	}
 	v := get(resourceAdmin, owner, nil)
 	put(clientAdmin, v, ErrForbidden, offer)
 	put(resourceAdmin, v, ErrForbidden, offer, selectRead)

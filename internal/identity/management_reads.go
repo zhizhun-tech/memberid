@@ -137,7 +137,7 @@ func (service *ManagementService) Member(ctx context.Context, principal Principa
 	if err != nil {
 		return ManagementMemberDetail{}, err
 	}
-	lifecycle, err := readLifecycle(ctx, store.pool, ParseKey[Organization](organizationID), ParseKey[Member](memberID))
+	lifecycle, err := lifecycleForActor(ctx, store.pool, principal, ParseKey[Organization](organizationID), ParseKey[Member](memberID))
 	if err != nil {
 		return ManagementMemberDetail{}, err
 	}

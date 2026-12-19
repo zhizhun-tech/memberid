@@ -197,6 +197,71 @@ test("API decisions identify the client, recipient and acting authority", () => 
   assert.equal(view.targetURL, "/organizations/org_example/api-resources")
 })
 
+test("API selection history distinguishes a closed list and group removal", () => {
+  const closed = {
+    scope: "read",
+    mode: "selected",
+    memberIds: [],
+    groupIds: [],
+  }
+  const view = describeEvent({
+    ...event,
+    action: "oauth.access.selection",
+    changes: {
+      clientId: "web",
+      resourceUri: "https://api.example.test",
+      decision: {
+        authority: "consumer",
+        scopes: ["read"],
+        selections: [closed],
+      },
+    },
+    previous: {
+      decision: { selections: [{ ...closed, groupIds: ["finance"] }] },
+    },
+  })
+  assert.equal(view.action, "调整 API 成员范围")
+  assert.equal(view.changes.at(-1), "read · 组 finance → 无人")
+  const removed = describeEvent({
+    ...event,
+    action: "oauth.access.groupRemoved",
+    changes: {
+      clientId: "web",
+      groupId: "finance",
+      apiScopes: [{ resourceId: "reports", scope: "read", losingMembers: 2 }],
+    },
+  })
+  assert.deepEqual(removed.changes, [
+    "web",
+    "组 finance",
+    "reports · read · 2 人失去最后一条授权途径",
+  ])
+})
+
+test("departure and correction name each affected API permission", () => {
+  const apiScopes = [{ clientId: "web", resourceId: "reports", scope: "read" }]
+  assert.deepEqual(
+    describeEvent({
+      ...event,
+      action: "member.departure",
+      changes: { apiScopes },
+    }).changes,
+    ["撤销 API 申请资格 · web → reports/read"]
+  )
+  assert.deepEqual(
+    describeEvent({
+      ...event,
+      action: "member.lifecycle.correct",
+      changes: { apiScopes, skippedApiScopes: 2, unselectedApiScopes: 1 },
+    }).changes,
+    [
+      "恢复 API 申请资格 · web → reports/read",
+      "API 申请资格已失效 2 项",
+      "API 申请资格未恢复 1 项",
+    ]
+  )
+})
+
 test("API resource status identifies the owner and the exact recipient", () => {
   const view = describeEvent({
     ...event,

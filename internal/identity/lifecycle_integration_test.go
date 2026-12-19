@@ -215,9 +215,6 @@ func TestLifecycleAPIScopeSelections(t *testing.T) {
 	for _, role := range []string{"resource", "client", "consumer"} {
 		change.Decisions = append(change.Decisions, APIDecision{Authority: role, Scopes: []string{"read"}})
 	}
-	if err := service.SetAPIAccess(ctx, p, org, id, api.ID, change); err != nil {
-		t.Fatal(err)
-	}
 	g, err := service.CreateGroup(ctx, p, org, "Readers", "")
 	if err != nil {
 		t.Fatal(err)
@@ -225,7 +222,10 @@ func TestLifecycleAPIScopeSelections(t *testing.T) {
 	if _, err := service.SetGroupMember(ctx, p, org, g.ID, m.ID, 1, true); err != nil {
 		t.Fatal(err)
 	}
-	SetAPIScopeFixture(t, s, org, id, api.ID, "read", true, []string{m.ID}, []string{g.ID})
+	change.Decisions[2].Selections = []APIScopeSelection{{Scope: "read", Mode: "selected", MemberIDs: []string{m.ID}, GroupIDs: []string{g.ID}}}
+	if err := service.SetAPIAccess(ctx, p, org, id, api.ID, change); err != nil {
+		t.Fatal(err)
+	}
 	paths := func(want int) string {
 		t.Helper()
 		var rev string

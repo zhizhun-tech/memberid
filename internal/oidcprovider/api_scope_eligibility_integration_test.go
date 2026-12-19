@@ -120,7 +120,9 @@ func TestAPIScopeContinuity(t *testing.T) {
 	f.selectScope(org, first, "write", []string{f.member.ID}, nil)
 	active(verifier, fresh, true)
 	f.selectScope(org, first, "write", nil, []string{right})
-	f.manage("DELETE", path+right, `{"revision":4,"memberCount":1}`, 200)
+	impact := f.manage("GET", path+right, "", 200)["applicationImpact"].(string)
+	f.manage("DELETE", path+right, `{"revision":4,"memberCount":1}`, 409)
+	f.manage("DELETE", path+right, `{"revision":4,"memberCount":1,"applicationImpact":"`+impact+`"}`, 200)
 	active(verifier, fresh, false)
 	f.selectToken(next, a, "", read)
 }

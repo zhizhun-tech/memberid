@@ -17,7 +17,12 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 
-type Choice = { id: string; displayName: string; applications?: Choice[] }
+type Choice = {
+  id: string
+  displayName: string
+  details?: string
+  applications?: Choice[]
+}
 export type Lifecycle = {
   authority: string
   revision: number
@@ -42,12 +47,24 @@ export type Lifecycle = {
   applications: Choice[]
   skippedGroups: number
   skippedApplications: number
+  apiScopes?: {
+    clientId: string
+    clientName: string
+    resourceId: string
+    displayName: string
+    resourceUri: string
+    scope: string
+    description: string
+    review: string
+  }[]
+  skippedApiScopes?: number
 }
 type Change = {
   action: "assign" | "rehire" | "correct"
   authority?: string
   groupIds?: string[]
   clientIds?: string[]
+  apiScopeReviews?: string[]
   confirmation?: string
 }
 type Review = Lifecycle & {
@@ -71,6 +88,7 @@ export function MemberLifecycle({
   const [correct, setCorrect] = useState(false)
   const [groups, setGroups] = useState<string[]>([])
   const [apps, setApps] = useState<string[]>([])
+  const [scopeReviews, setScopeReviews] = useState<string[]>([])
   const [review, setReview] = useState<Review>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState("")
@@ -92,7 +110,12 @@ export function MemberLifecycle({
     : authority !== state.authority
   const change: Change = state.departed
     ? correct
-      ? { action: "correct", groupIds: groups, clientIds: apps }
+      ? {
+          action: "correct",
+          groupIds: groups,
+          clientIds: apps,
+          apiScopeReviews: scopeReviews,
+        }
       : { action: "rehire" }
     : { action: "assign", authority }
   async function submit() {
@@ -146,7 +169,9 @@ export function MemberLifecycle({
             />
             <span>
               {item.displayName}
-              <small className="block text-muted-foreground">{item.id}</small>
+              <small className="block text-muted-foreground">
+                {item.details ?? item.id}
+              </small>
               {item.applications?.length ? (
                 <small>
                   当前关联应用
@@ -201,6 +226,7 @@ export function MemberLifecycle({
               setCorrect(false)
               setGroups([])
               setApps([])
+              setScopeReviews([])
               setReview(undefined)
               setError("")
             }}
@@ -222,7 +248,7 @@ export function MemberLifecycle({
                     ? "旧会话、授权和管理员角色不会恢复。"
                     : authority === "local"
                       ? "外部身份源确认离职时，仅停用对应的登录方式。"
-                      : "所选来源确认离职时，所有登录方式将停用，并撤销分组、直接应用准入和管理员角色。"}
+                      : "所选来源确认离职时，所有登录方式将停用，并撤销分组、直接应用准入、直接授予的 API 权限和管理员角色。"}
                 </DialogDescription>
               </DialogHeader>
               {state.departed ? (
@@ -256,15 +282,35 @@ export function MemberLifecycle({
                         groups,
                         setGroups
                       )}
+                      {groups.length > 0 && (
+                        <p>
+                          恢复组成员关系后，当前按组授予的 API
+                          申请资格也会生效。
+                        </p>
+                      )}
                       {checklist(
                         "直接应用准入",
                         (review ?? state).applications,
                         apps,
                         setApps
                       )}
+                      {checklist(
+                        "直接授予的 API 申请资格",
+                        ((review ?? state).apiScopes ?? []).map((item) => ({
+                          id: item.review,
+                          displayName: `${item.clientName} → ${item.displayName} · ${item.scope}（${item.description}）`,
+                          details: `${item.resourceUri} · 客户端 ${item.clientId} · API ${item.resourceId}`,
+                        })),
+                        scopeReviews,
+                        setScopeReviews
+                      )}
+                      {scopeReviews.length > 0 && (
+                        <p>仅恢复申请资格，成员仍需重新授权。</p>
+                      )}
                       <p>
                         跳过不可恢复项 成员组 {(review ?? state).skippedGroups}{" "}
-                        个，应用 {(review ?? state).skippedApplications} 个
+                        个，应用 {(review ?? state).skippedApplications} 个，API
+                        申请资格 {(review ?? state).skippedApiScopes ?? 0} 项
                       </p>
                     </>
                   )}
@@ -317,7 +363,9 @@ export function MemberLifecycle({
                         groups.length +
                         " 个组、" +
                         apps.length +
-                        " 项直接准入，关闭恢复记录"
+                        " 项直接准入、" +
+                        scopeReviews.length +
+                        " 项 API 申请资格，关闭恢复记录"
                       : "仅解除离职限制，按当前应用策略准入"}
                 </p>
               )}

@@ -31,7 +31,16 @@ type Page<T> = { items: T[]; nextAfter?: string }
 type Group = Entry & {
   description: string
   memberCount: number
-  applications?: (Entry & { admission: boolean; visibility: boolean })[]
+  applications?: (Entry & {
+    admission: boolean
+    visibility: boolean
+    apiScopes?: {
+      resourceId: string
+      displayName: string
+      scope: string
+      losingMembers: number
+    }[]
+  })[]
   applicationImpact?: string
   revision: number
 }
@@ -477,10 +486,18 @@ export function MemberGroups({
                         {[
                           app.admission && "登录准入",
                           app.visibility && "分组披露",
+                          app.apiScopes?.length && "API 权限",
                         ]
                           .filter(Boolean)
                           .join("、")}
                         <Identifier id={app.id} />
+                        {app.apiScopes?.map((item) => (
+                          <div key={item.resourceId + "/" + item.scope}>
+                            {item.displayName} · {item.scope} ·{" "}
+                            {item.losingMembers} 人失去最后一条授权途径
+                            <Identifier id={item.resourceId} />
+                          </div>
+                        ))}
                       </li>
                     ))}
                   </ul>

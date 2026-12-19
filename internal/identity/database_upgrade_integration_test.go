@@ -1206,6 +1206,28 @@ func testClientRevisions(t *testing.T, source int) {
 		t.Fatal("existing consumer restricted by upgrade", err)
 	}
 	assertFreshSchema(t, store)
+	if source == 57 {
+		admin := groupAdmin(t, store, org, 66)
+		before, err := NewManagementService(store, nil, nil, 0).APIAccess(ctx, admin, org, id, api)
+		if err != nil || len(before.Decisions) != 3 || before.Decisions[2].selection("read").Mode != "all" {
+			t.Fatal("existing approval must remain open to admitted Members", err)
+		}
+		store.Close()
+		restarted, err := Open(ctx, dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer restarted.Close()
+		svc := NewManagementService(restarted, nil, nil, 0)
+		change := APIAccessChange{before.Review, []APIDecision{{Authority: "consumer", Scopes: []string{"read"}}}}
+		if err := svc.SetAPIAccess(ctx, admin, org, id, api, change); err != nil {
+			t.Fatal(err)
+		}
+		after, err := svc.PreviewAPIAccess(ctx, admin, org, id, api, member, change)
+		if err != nil || len(after.After) != 1 || !after.After[0].Eligible {
+			t.Fatal("upgrade changed preview after restart", err)
+		}
+	}
 	restored := recoveryConnection(t, testdb.Create(t))
 	recoveryTool(t, restored, backup, "pg_restore", "--exit-on-error", "--no-owner", "--no-acl")
 	if err := restored.QueryRow(ctx, "SELECT revision FROM oidc_clients WHERE client_id=$1 AND (SELECT version FROM memberid_schema)=$2", id, source).Scan(&revision); err != nil || revision != 8 {

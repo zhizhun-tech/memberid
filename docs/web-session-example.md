@@ -61,6 +61,7 @@ a convenience for this empty installation only.
    Bearer endpoint on the browser origin.
 3. In **API 授权** enter both IDs and [approve](management-api.md#api-access-decisions)
    `publish` as resource owner, client owner and consuming organization.
+   For this isolated example choose **全部符合条件的成员** for `publish`.
    Leave **免个人确认（仅在线访问）** unchecked.
 4. Open the resource and **令牌查询凭据**. [Issue a verifier](management-api.md#resource-verifiers)
    named `Reports` for the same organization. Put its **credential ID** (`credentialId`) in the example's `verifierId` field. Keep it and the one-time secret separately from
