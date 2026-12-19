@@ -173,7 +173,7 @@ function Members(props: Policy & { current: Rule }) {
               <ChooseMember {...props} selected={members} choose={(entry) => select([...members, entry])} />
             </div>
           </fieldset>
-          <Groups value={groups} change={change} />
+          <Groups {...props} value={groups} change={change} />
         </>
       )}
       {empty && <Alert type="warning" title="所选范围为空，将阻止所有成员登录" />}

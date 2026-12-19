@@ -159,6 +159,33 @@ Reading does not allocate a subject. Preallocation reserves it permanently.
 Withdrawal blocks new sign-ins and does not sign out an existing SP session.
 See [SAML sharing and Username rules](saml.md).
 
+### API authorization
+
+- In **API 资源**, register an HTTPS resource URI with named scopes and
+  descriptions. Check the revision before saving changes. Disabling an API
+  ends dependent access. Use **令牌查询凭据** to set each verifier's deployment
+  name and organizations. Review broad coverage carefully. Save the ID and
+  secret once. For rolling deployments, inspect both generations, recent
+  usage and the deadline before finishing or cancelling a staged rotation.
+  Revoking one credential leaves the other's deadline intact.
+- In **API 授权**, use the exact client and resource IDs exchanged by the
+  administrators. The API owner offers scopes. The client owner selects a
+  subset. The consuming organization makes a separate decision and chooses
+  all eligible Members or an explicit list for each scope. An empty list
+  admits nobody. Choose Members and groups by name or ID. Bulk changes
+  can replace or extend lists. A departed Member can be inspected but
+  cannot be added to a direct selection. Compare the current and proposed
+  lists and preview eligibility for a Member before saving. A preview grants
+  no access. Adding a permission clears the individual consent waiver.
+  After a conflict, read the current review before preparing a new change.
+- In **API 委托**, the consumer proposes the source scope and target scopes.
+  Give the resulting ID to the other participants. Each organization must
+  review all of its roles. Only the source approval shows the actor
+  credential. Withdrawal is permanent.
+
+See the [management API](management-api.md#api-access-decisions) for
+decision lifetimes, revocation and credential recovery.
+
 ## Build from a clean checkout
 
 Use the repository's [Node.js and npm versions](../CONTRIBUTING.md#setup)

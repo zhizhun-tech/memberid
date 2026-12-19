@@ -3,6 +3,263 @@
   "info": { "title": "MemberID Admin Portal BFF", "version": "1.0.0" },
   "security": [{ "browserSession": [] }],
   "paths": {
+    "/bff/v1/organizations/{organizationId}/api-resources": {
+      "get": {
+        "tags": ["API resources and permissions"],
+        "operationId": "listAPIResources",
+        "summary": "List the API registrations owned by this organization",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "List the API registrations owned by this organization",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIResourceList"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "post": {
+        "tags": ["API resources and permissions"],
+        "operationId": "createAPIResource",
+        "summary": "Register a unique resource and named permissions",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIResourceRegistration"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Register a unique resource and named permissions",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIResource"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/api-resources/{resourceId}": {
+      "get": {
+        "tags": ["API resources and permissions"],
+        "operationId": "getAPIResource",
+        "summary": "Read an owned resource and its revision",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "resourceId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read an owned resource and its revision",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIResource"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "patch": {
+        "tags": ["API resources and permissions"],
+        "operationId": "updateAPIResource",
+        "summary": "Change an API registration at the reviewed revision",
+        "description": "Send either enabled alone or displayName and the complete scopes list alongside expectedRevision. The audience URI is permanent.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "resourceId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIResourceChange"}}}},
+        "responses": {
+          "200": {
+            "description": "Change an API registration at the reviewed revision",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIResource"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/api-resources/{resourceId}/verifiers": {
+      "get": {
+        "tags": ["API resources and permissions"],
+        "operationId": "listAPIVerifiers",
+        "summary": "Review verifier policies and credential status",
+        "description": "Requires a Member administrator of the API owner.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "resourceId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Review verifier policies and credential status",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIVerifierList"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "post": {
+        "tags": ["API resources and permissions"],
+        "operationId": "createAPIVerifier",
+        "summary": "Issue, change, rotate or revoke an API verifier",
+        "description": "A Member administrator must submit the resource revision. Supply explicit organization coverage and a display name to issue or update a policy. Existing policies also require id and expectedRevision. Stage with overlapMinutes. Use credentialId only with revokeCredential.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "resourceId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIVerifierCommand"}}}},
+        "responses": {
+          "200": {
+            "description": "Issue, change, rotate or revoke an API verifier",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIVerifierResult"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/api-access/{clientId}/{resourceId}": {
+      "get": {
+        "tags": ["API resources and permissions"],
+        "operationId": "getAPIAccess",
+        "summary": "Review the decisions this Member can make",
+        "description": "The path organization determines the role in the review. Resource owners offer permissions, client owners select within the offer and consumers accept within the selection.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "resourceId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Review the decisions this Member can make",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIAccessReview"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["API resources and permissions"],
+        "operationId": "putAPIAccess",
+        "summary": "Save decisions against the reviewed authority and selections",
+        "description": "Send decisions in review order. Only consumers can preauthorize and select Members or groups. For selected mode include both ID lists. Send an empty scopes list to withdraw. A conflict requires another review.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "resourceId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIAccessChange"}}}},
+        "responses": {
+          "200": {
+            "description": "Save decisions against the reviewed authority and selections",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIAccessSaved"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/api-access/{clientId}/{resourceId}/preview/{memberId}": {
+      "post": {
+        "tags": ["API resources and permissions"],
+        "operationId": "previewMemberAPIAccess",
+        "summary": "Evaluate one consumer Member before and after the proposal",
+        "description": "A preview stores no decision. Submit the same evidence and proposed changes separately to save.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "resourceId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "memberId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIAccessChange"}}}},
+        "responses": {
+          "200": {
+            "description": "Evaluate one consumer Member before and after the proposal",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIScopePreview"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/api-delegations": {
+      "post": {
+        "tags": ["API resources and permissions"],
+        "operationId": "createAPIDelegation",
+        "summary": "Propose a downstream delegation for the consumer",
+        "description": "The source scope must already be approved. A proposal grants no authority.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIDelegationProposal"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Propose a downstream delegation for the consumer",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIDelegation"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/api-delegations/{delegationId}": {
+      "get": {
+        "tags": ["API resources and permissions"],
+        "operationId": "getAPIDelegation",
+        "summary": "Read a delegation as a participating organization",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "delegationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read a delegation as a participating organization",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIDelegation"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["API resources and permissions"],
+        "operationId": "replaceAPIDelegation",
+        "summary": "Approve or permanently withdraw the reviewed delegation",
+        "description": "Only source approval returns actor credentials. All parties must approve before use.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "delegationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIDelegationDecision"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Approve or permanently withdraw the reviewed delegation",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIDelegationResult"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/bff/v1/organizations/{organizationId}/saml-identity-provider": {
       "get": {
         "tags": ["SAML applications"],
@@ -2172,6 +2429,266 @@
       }
     },
     "schemas": {
+      "APIResourceList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/APIResource"}}}
+      },
+      "APIResource": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "ownerOrganizationId", "displayName", "resourceUri", "scopes", "enabled", "revision"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "ownerOrganizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "displayName": {"type": "string"},
+          "resourceUri": {"type": "string"},
+          "scopes": {"type": "array", "items": {"$ref": "#/components/schemas/APIScope"}, "minItems": 1, "maxItems": 64},
+          "enabled": {"type": "boolean"},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1}
+        }
+      },
+      "APIScope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "description"],
+        "properties": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$"}, "description": {"type": "string"}}
+      },
+      "APIResourceRegistration": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["displayName", "resourceUri", "scopes"],
+        "properties": {
+          "displayName": {"type": "string"},
+          "resourceUri": {"type": "string"},
+          "scopes": {"type": "array", "items": {"$ref": "#/components/schemas/APIScope"}, "minItems": 1, "maxItems": 64}
+        }
+      },
+      "APIResourceChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision"],
+        "properties": {
+          "expectedRevision": {"type": "integer", "format": "int64", "minimum": 1},
+          "displayName": {"type": "string"},
+          "scopes": {"type": "array", "items": {"$ref": "#/components/schemas/APIScope"}, "minItems": 1, "maxItems": 64},
+          "enabled": {"type": "boolean"}
+        }
+      },
+      "APIVerifierList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/APIVerifier"}}}
+      },
+      "APIVerifier": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "displayName", "allOrganizations", "organizationIds", "invalidOrganizationIds", "revision", "current", "revoked", "overlapping"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "displayName": {"type": "string"},
+          "allOrganizations": {"type": "boolean"},
+          "organizationIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "invalidOrganizationIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1},
+          "current": {"type": "boolean"},
+          "revoked": {"type": "boolean"},
+          "overlapping": {"type": "boolean"},
+          "credentialId": {"$ref": "#/components/schemas/ResourceID"},
+          "lastUsedAt": {"type": "string", "format": "date-time"},
+          "previousCredentialId": {"$ref": "#/components/schemas/ResourceID"},
+          "previousLastUsedAt": {"type": "string", "format": "date-time"},
+          "retireAt": {"type": "string", "format": "date-time"}
+        }
+      },
+      "APIVerifierCommand": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["operation", "expectedResourceRevision"],
+        "properties": {
+          "operation": {"type": "string", "enum": ["issue", "update", "stage", "finish", "cancel", "revokeCredential", "revoke"]},
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "displayName": {"type": "string"},
+          "allOrganizations": {"type": "boolean"},
+          "organizationIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "expectedResourceRevision": {"type": "integer", "format": "int64", "minimum": 1},
+          "expectedRevision": {"type": "integer", "format": "int64"},
+          "overlapMinutes": {"type": "integer", "minimum": 1, "maximum": 1440},
+          "credentialId": {"$ref": "#/components/schemas/ResourceID"}
+        }
+      },
+      "APIVerifierResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "displayName", "allOrganizations", "organizationIds", "invalidOrganizationIds", "revision", "current", "revoked", "overlapping"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "displayName": {"type": "string"},
+          "allOrganizations": {"type": "boolean"},
+          "organizationIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "invalidOrganizationIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1},
+          "current": {"type": "boolean"},
+          "revoked": {"type": "boolean"},
+          "overlapping": {"type": "boolean"},
+          "credentialId": {"$ref": "#/components/schemas/ResourceID"},
+          "lastUsedAt": {"type": "string", "format": "date-time"},
+          "previousCredentialId": {"$ref": "#/components/schemas/ResourceID"},
+          "previousLastUsedAt": {"type": "string", "format": "date-time"},
+          "retireAt": {"type": "string", "format": "date-time"},
+          "secret": {"type": "string", "description": "One-time credential returned on issue or stage only."}
+        }
+      },
+      "APIAccessReview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["organizationId", "clientId", "clientName", "clientOwnerId", "clientOwnerName", "resourceId", "displayName", "resourceOwnerId", "resourceOwnerName", "resourceUri", "available", "decisions", "review"],
+        "properties": {
+          "organizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "clientId": {"$ref": "#/components/schemas/ResourceID"},
+          "clientName": {"type": "string"},
+          "clientOwnerId": {"$ref": "#/components/schemas/ResourceID"},
+          "clientOwnerName": {"type": "string"},
+          "resourceId": {"$ref": "#/components/schemas/ResourceID"},
+          "displayName": {"type": "string"},
+          "resourceOwnerId": {"$ref": "#/components/schemas/ResourceID"},
+          "resourceOwnerName": {"type": "string"},
+          "resourceUri": {"type": "string"},
+          "selected": {"type": "array", "items": {"type": "string"}},
+          "available": {"type": "array", "items": {"$ref": "#/components/schemas/APIScope"}},
+          "decisions": {"type": "array", "items": {"$ref": "#/components/schemas/APIDecision"}},
+          "selectionNames": {"type": "object", "additionalProperties": {"type": "string"}},
+          "review": {"type": "string", "description": "Opaque decision evidence to copy into expectedReview."}
+        }
+      },
+      "APIDecision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["authority", "scopes"],
+        "properties": {
+          "authority": {
+            "type": "string",
+            "enum": ["resource", "client", "consumer"],
+            "x-enum-varnames": ["APIResourceAuthority", "APIClientAuthority", "APIConsumerAuthority"]
+          },
+          "scopes": {"type": "array", "items": {"type": "string"}},
+          "preauthorized": {"type": "boolean"},
+          "selections": {"type": "array", "items": {"$ref": "#/components/schemas/APIScopeSelection"}}
+        }
+      },
+      "APIScopeSelection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["scope", "mode"],
+        "properties": {
+          "scope": {"type": "string"},
+          "mode": {"type": "string", "enum": ["all", "selected"]},
+          "memberIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "groupIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}}
+        }
+      },
+      "APIAccessChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedReview", "decisions"],
+        "properties": {
+          "expectedReview": {"type": "string"},
+          "decisions": {"type": "array", "items": {"$ref": "#/components/schemas/APIDecision"}, "minItems": 1, "maxItems": 3}
+        }
+      },
+      "APIAccessSaved": {"type": "object", "additionalProperties": false, "required": ["saved"], "properties": {"saved": {"type": "boolean"}}},
+      "APIScopePreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["blocked", "admitted", "before", "after"],
+        "properties": {
+          "blocked": {"type": "boolean"},
+          "admitted": {"type": "boolean"},
+          "before": {"type": "array", "items": {"$ref": "#/components/schemas/APIScopeMatch"}},
+          "after": {"type": "array", "items": {"$ref": "#/components/schemas/APIScopeMatch"}}
+        }
+      },
+      "APIScopeMatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["scope", "mode", "direct", "groupIds", "eligible"],
+        "properties": {
+          "scope": {"type": "string"},
+          "mode": {"type": "string", "enum": ["all", "selected"]},
+          "direct": {"type": "boolean"},
+          "groupIds": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "eligible": {"type": "boolean"}
+        }
+      },
+      "APIDelegationProposal": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clientId", "sourceId", "sourceScope", "targetId", "targetScopes"],
+        "properties": {
+          "clientId": {"$ref": "#/components/schemas/ResourceID"},
+          "sourceId": {"$ref": "#/components/schemas/ResourceID"},
+          "sourceScope": {"type": "string"},
+          "targetId": {"$ref": "#/components/schemas/ResourceID"},
+          "targetScopes": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 64}
+        }
+      },
+      "APIDelegation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clientId", "sourceId", "sourceScope", "targetId", "targetScopes", "id", "organizationId", "clientOwnerId", "clientName", "source", "target", "approvedBy", "revision", "active", "withdrawn"],
+        "properties": {
+          "clientId": {"$ref": "#/components/schemas/ResourceID"},
+          "sourceId": {"$ref": "#/components/schemas/ResourceID"},
+          "sourceScope": {"type": "string"},
+          "targetId": {"$ref": "#/components/schemas/ResourceID"},
+          "targetScopes": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 64},
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "organizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "clientOwnerId": {"$ref": "#/components/schemas/ResourceID"},
+          "clientName": {"type": "string"},
+          "source": {"$ref": "#/components/schemas/APIResource"},
+          "target": {"$ref": "#/components/schemas/APIResource"},
+          "approvedBy": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1},
+          "active": {"type": "boolean"},
+          "withdrawn": {"type": "boolean"}
+        }
+      },
+      "APIDelegationDecision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision", "operation"],
+        "properties": {
+          "expectedRevision": {"type": "integer", "format": "int64", "minimum": 1},
+          "operation": {"type": "string", "enum": ["approve", "withdraw"]}
+        }
+      },
+      "APIDelegationResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clientId", "sourceId", "sourceScope", "targetId", "targetScopes", "id", "organizationId", "clientOwnerId", "clientName", "source", "target", "approvedBy", "revision", "active", "withdrawn"],
+        "properties": {
+          "clientId": {"$ref": "#/components/schemas/ResourceID"},
+          "sourceId": {"$ref": "#/components/schemas/ResourceID"},
+          "sourceScope": {"type": "string"},
+          "targetId": {"$ref": "#/components/schemas/ResourceID"},
+          "targetScopes": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 64},
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "organizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "clientOwnerId": {"$ref": "#/components/schemas/ResourceID"},
+          "clientName": {"type": "string"},
+          "source": {"$ref": "#/components/schemas/APIResource"},
+          "target": {"$ref": "#/components/schemas/APIResource"},
+          "approvedBy": {"type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1},
+          "active": {"type": "boolean"},
+          "withdrawn": {"type": "boolean"},
+          "actorClientId": {"type": "string"},
+          "secret": {"type": "string", "description": "One-time secret for the actor, returned only on source approval."}
+        }
+      },
       "SAMLIdentityProvider": {
         "type": "object",
         "additionalProperties": false,

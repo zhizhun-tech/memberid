@@ -1,0 +1,94 @@
+package portalbff
+
+import (
+	"context"
+
+	api "github.com/zhizhun-tech/memberid/internal/contracts/generated/management"
+)
+
+func (s *Service) registerAPIPolicy(routes routeMux) {
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/api-resources", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.ListAPIResourcesWithResponse(ctx, p.org, &api.ListAPIResourcesParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("POST /bff/v1/organizations/{organizationId}/api-resources", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.CreateAPIResourceJSONRequestBody) (any, error) {
+		result, err := s.sdk.CreateAPIResourceWithResponse(ctx, p.org, &api.CreateAPIResourceParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/api-resources/{resourceId}", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.GetAPIResourceWithResponse(ctx, p.org, p.PathValue("resourceId"), &api.GetAPIResourceParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("PATCH /bff/v1/organizations/{organizationId}/api-resources/{resourceId}", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.UpdateAPIResourceJSONRequestBody) (any, error) {
+		result, err := s.sdk.UpdateAPIResourceWithResponse(ctx, p.org, p.PathValue("resourceId"), &api.UpdateAPIResourceParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/api-resources/{resourceId}/verifiers", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.ListAPIVerifiersWithResponse(ctx, p.org, p.PathValue("resourceId"), &api.ListAPIVerifiersParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("POST /bff/v1/organizations/{organizationId}/api-resources/{resourceId}/verifiers", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.CreateAPIVerifierJSONRequestBody) (any, error) {
+		result, err := s.sdk.CreateAPIVerifierWithResponse(ctx, p.org, p.PathValue("resourceId"), &api.CreateAPIVerifierParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/api-access/{clientId}/{resourceId}", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.GetAPIAccessWithResponse(ctx, p.org, p.PathValue("clientId"), p.PathValue("resourceId"), &api.GetAPIAccessParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("PUT /bff/v1/organizations/{organizationId}/api-access/{clientId}/{resourceId}", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.PutAPIAccessJSONRequestBody) (any, error) {
+		result, err := s.sdk.PutAPIAccessWithResponse(ctx, p.org, p.PathValue("clientId"), p.PathValue("resourceId"), &api.PutAPIAccessParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("POST /bff/v1/organizations/{organizationId}/api-access/{clientId}/{resourceId}/preview/{memberId}", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.PreviewMemberAPIAccessJSONRequestBody) (any, error) {
+		result, err := s.sdk.PreviewMemberAPIAccessWithResponse(ctx, p.org, p.PathValue("clientId"), p.PathValue("resourceId"), p.member, &api.PreviewMemberAPIAccessParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("POST /bff/v1/organizations/{organizationId}/api-delegations", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.CreateAPIDelegationJSONRequestBody) (any, error) {
+		result, err := s.sdk.CreateAPIDelegationWithResponse(ctx, p.org, &api.CreateAPIDelegationParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/api-delegations/{delegationId}", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.GetAPIDelegationWithResponse(ctx, p.org, p.PathValue("delegationId"), &api.GetAPIDelegationParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("PUT /bff/v1/organizations/{organizationId}/api-delegations/{delegationId}", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.ReplaceAPIDelegationJSONRequestBody) (any, error) {
+		result, err := s.sdk.ReplaceAPIDelegationWithResponse(ctx, p.org, p.PathValue("delegationId"), &api.ReplaceAPIDelegationParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+}
