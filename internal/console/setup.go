@@ -23,7 +23,7 @@ import (
 )
 
 // New wires protected management operations and bounded session persistence.
-func New(ctx context.Context, store *identity.Store, installation *config.Loaded, settings Settings, secret string, dingTalk identity.DingTalkAuthorizationChecker, feishu identity.FeishuProvider) (*Service, error) {
+func New(ctx context.Context, store *identity.Store, installation *config.Loaded, settings Settings, secret string, dingTalk identity.DingTalkAuthorizationChecker, feishu identity.FeishuProvider, grantScopes identity.GrantScopeEvaluator) (*Service, error) {
 	if err := installation.Footer.Validate(); err != nil {
 		return nil, err
 	}
@@ -84,6 +84,7 @@ func New(ctx context.Context, store *identity.Store, installation *config.Loaded
 		return nil, err
 	}
 	s := &Service{management: identity.NewManagementService(store, dingTalkApps, feishuApps, installation.AuthenticationEventRetention()), sessions: consolestate.New(store.Database()), origin: settings.Origin, clientID: settings.ClientID, party: party, routes: http.NewServeMux()}
+	s.management = s.management.WithGrantScopeEvaluator(grantScopes)
 	s.issuer = installation.Issuer
 	s.footer = installation.Footer.Items
 	s.routes.HandleFunc("GET /auth/login", s.login)

@@ -35,7 +35,8 @@ func validHint(hint *oidc.IDTokenClaims, clientID string) bool {
 
 // Token snapshots can narrow scopes or audiences. Their identity references
 // must agree with the parent grant, including the absence of a Member.
-const tokenGrantColumns = `t.id,t.data,g.id,g.client_id,g.session_id,g.member_id,g.organization_id,g.authentication_factor_id,g.binding_id,g.delegation_id`
+const grantBindingColumns = `g.id,g.client_id,g.session_id,g.member_id,g.organization_id,g.authentication_factor_id,g.binding_id,g.delegation_id`
+const tokenGrantColumns = `t.id,t.data,` + grantBindingColumns
 
 const accessTokenGrant = `SELECT ` + tokenGrantColumns + `
  FROM oidc_access_tokens t JOIN oidc_grants g ON g.id=t.grant_id

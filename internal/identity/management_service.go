@@ -10,6 +10,7 @@ import (
 // It does not embed Store or expose raw queries, provider credentials or SQL.
 type ManagementService struct {
 	store                        *Store
+	grantScopes                  GrantScopeEvaluator
 	dingTalk                     *DingTalkApplications
 	feishu                       *FeishuApplications
 	authenticationEventRetention time.Duration

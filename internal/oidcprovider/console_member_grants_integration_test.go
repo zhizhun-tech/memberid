@@ -101,6 +101,14 @@ func TestConsoleMemberGrantsAreScopedMetadata(t *testing.T) {
 		t.Fatal(remaining)
 	}
 	consoleJSON(t, f, server, "GET", base+"?limit=101", "", "", 400)
+	inspect := func(id string) map[string]any {
+		t.Helper()
+		return consoleJSON(t, f, server, "GET", base+"/"+id+"/api-scopes", "", "", 200)
+	}
+	if result := inspect(appIDs[0]); result["status"] != "checked" || len(result["resources"].([]any)) != 0 {
+		t.Fatal(result)
+	}
+	consoleJSON(t, f, server, "GET", "/api/organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/grants/"+appIDs[0]+"/api-scopes", "", "", 403)
 	consoleJSON(t, f, server, "GET", base+"?after="+strings.ReplaceAll(after, "-", ""), "", "", 400)
 	consoleJSON(t, f, server, "GET", "/api/organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/grants", "", "", 403)
 	consoleJSON(t, f, server, "GET", "/api/organizations/"+f.member.OrganizationID+"/members/"+f.otherMember.ID+"/grants", "", "", 404)
@@ -117,6 +125,9 @@ func TestConsoleMemberGrantsAreScopedMetadata(t *testing.T) {
 	}
 	if _, err := f.store.Database().Exec(t.Context(), `UPDATE oidc_grants SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1`, appIDs[1]); err != nil {
 		t.Fatal(err)
+	}
+	if inspect(appIDs[0])["status"] != "revoked" || inspect(appIDs[1])["status"] != "expired" {
+		t.Fatal("inactive grant state")
 	}
 	result = consoleJSON(t, f, server, "GET", base, "", "", 200)
 	for _, raw := range result["items"].([]any) {

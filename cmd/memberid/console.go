@@ -14,6 +14,7 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
 	"github.com/zhizhun-tech/memberid/internal/feishu"
 	"github.com/zhizhun-tech/memberid/internal/identity"
+	"github.com/zhizhun-tech/memberid/internal/oidcprovider"
 	"github.com/zhizhun-tech/memberid/internal/server"
 )
 
@@ -44,7 +45,7 @@ func serveConsole(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		return err
 	}
 	defer store.Close()
-	h, err := console.New(ctx, store, loaded, settings, secret, dingtalk.New(), feishu.New())
+	h, err := console.New(ctx, store, loaded, settings, secret, dingtalk.New(), feishu.New(), oidcprovider.GrantScopeEvaluator(loaded))
 	if err != nil {
 		return err
 	}
