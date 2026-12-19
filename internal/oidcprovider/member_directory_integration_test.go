@@ -80,6 +80,10 @@ func TestApplicationMemberDirectory(t *testing.T) {
 	call(provisioner, "POST", search, `{}`, 403)
 	call(provisioner, "GET", directory+pick.ID, "", 403)
 	call(provisioner, "POST", check, input, 403)
+	canonical := "/api" + check
+	call(provisioner, "POST", canonical, input, 403)
+	call(a, "POST", "/api/v1/organizations/"+other+"/member-eligibility", input, 403)
+	call(a, "GET", "/api/v1/organizations/"+org+"/members", "", 403)
 	for _, denied := range [][3]string{
 		{"GET", "/api/organizations", ""},
 		{"GET", base + "/members", ""},
@@ -122,6 +126,7 @@ func TestApplicationMemberDirectory(t *testing.T) {
 	}
 	call(a, "POST", check, `{"memberIds":[]}`, 400)
 	expect(call(a, "POST", check, input, 200), map[string]any{"eligibleMemberIds": []any{pick.ID}})
+	expect(call(a, "POST", canonical, input, 200), map[string]any{"eligibleMemberIds": []any{pick.ID}})
 	name := "Renamed Member"
 	if _, err := f.store.UpdateMember(ctx, op, org, pick.ID, identity.MemberChange{DisplayName: &name}); err != nil {
 		t.Fatal(err)
@@ -141,6 +146,7 @@ func TestApplicationMemberDirectory(t *testing.T) {
 	call(a, "POST", search, `{}`, 401)
 	call(a, "GET", directory+pick.ID, "", 401)
 	call(a, "POST", check, input, 401)
+	call(a, "POST", canonical, input, 401)
 	f.applicationToken(auth, org, 400)
 	expect(call(b, "GET", "/v1/organizations/"+other+"/member-directory/"+f.otherMember.ID, "", 200), item(f.otherMember.ID, f.otherMember.DisplayName))
 	expect(grant(org, true, 200), granted)

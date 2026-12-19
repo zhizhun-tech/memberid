@@ -7,22 +7,24 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/contracts"
 	"github.com/zhizhun-tech/memberid/internal/contracts/contracttest"
 	api "github.com/zhizhun-tech/memberid/internal/contracts/generated/management"
 	"github.com/zhizhun-tech/memberid/internal/identity"
-	"github.com/zhizhun-tech/memberid/internal/management"
+	"github.com/zhizhun-tech/memberid/internal/managementapi"
 )
 
 func TestManagementContract(t *testing.T) {
 	const issuer = "https://issuer.example.test"
 	service := &identity.ManagementService{}
 	mux := new(contracttest.Mux)
-	management.RegisterV1(mux, service, issuer)
+	installation := &config.Loaded{Installation: config.Installation{Issuer: issuer}}
+	managementapi.RegisterV1(mux, service, installation)
 	if err := mux.Check(t.Context(), contracts.Management); err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(management.NewV1(service, issuer, func(context.Context, string) (identity.Principal, error) {
+	server := httptest.NewServer(managementapi.BearerHandler(service, installation, func(context.Context, string) (identity.Principal, error) {
 		return identity.Principal{}, identity.ErrManagementVerificationUnavailable
 	}))
 	defer server.Close()
@@ -43,5 +45,30 @@ func TestManagementContract(t *testing.T) {
 	check, err := c.CheckIdentitySwitchWithResponse(t.Context(), nil, api.SwitchCheck{SourceGrantID: grant, TargetMemberID: member}, bearer)
 	if err != nil || check.ApplicationProblemJSON503 == nil || check.ApplicationProblemJSON503.Code != "temporarily_unavailable" {
 		t.Fatal(check, err)
+	}
+}
+
+func TestPeopleContract(t *testing.T) {
+	installation := &config.Loaded{Installation: config.Installation{Issuer: "https://issuer.example.test"}}
+	server := httptest.NewServer(managementapi.BearerHandler(&identity.ManagementService{}, installation, func(context.Context, string) (identity.Principal, error) {
+		// The verifier carries no management assignment for this caller.
+		return identity.Principal{}, nil
+	}))
+	defer server.Close()
+	c, err := api.NewClientWithResponses(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := c.ListMembersWithResponse(t.Context(), org, &api.ListMembersParams{Limit: new(0)}, bearer)
+	if err != nil || list.ApplicationProblemJSON400 == nil || list.ApplicationProblemJSON400.Code != "invalid_request" {
+		t.Fatal(list, err)
+	}
+	denied, err := c.SetMemberAdministratorWithResponse(t.Context(), org, member, &api.SetMemberAdministratorParams{XRequestID: new(requestID)}, api.AdministratorAssignment{Enabled: false}, bearer)
+	if err != nil || denied.ApplicationProblemJSON403 == nil || denied.ApplicationProblemJSON403.RequestID != requestID || denied.ApplicationProblemJSON403.Code != "forbidden" {
+		t.Fatal(denied, err)
+	}
+	challenge, err := c.ListGrantAPIScopesWithResponse(t.Context(), org, member, grant, nil)
+	if err != nil || challenge.ApplicationProblemJSON401 == nil || challenge.HTTPResponse.Header.Get("WWW-Authenticate") == "" {
+		t.Fatal(challenge, err)
 	}
 }

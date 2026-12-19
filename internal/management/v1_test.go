@@ -25,7 +25,9 @@ func TestV1Boundary(t *testing.T) {
 		}
 		return identity.Principal{}, identity.ErrManagementSession
 	}
-	h := NewV1(&identity.ManagementService{}, "https://issuer.example.test", verify)
+	routes := http.NewServeMux()
+	RegisterV1(routes, &identity.ManagementService{}, "https://issuer.example.test")
+	h := NewV1(routes, verify)
 	const me = "/api/v1/me"
 	const check = me + "/identity-switch-checks"
 	const invalid = `Bearer error="invalid_token"`

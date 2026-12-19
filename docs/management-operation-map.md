@@ -190,8 +190,14 @@ platform-only. Check each submitted field even when unchanged.
 | [Lifecycle](member-lifecycle.md#administration) | Read provenance and authority. Require a fresh Member administrator other than the subject for preview and change. Echo the same proposal and confirmation. Recheck evidence and resulting admission before commit |
 | Grant and sign-in inspection | Scope by actual organization and Member. Require Member get and grant list for paged grant metadata. Require group and OIDC application list plus each API policy read for per-grant evidence. Keep sign-in checks read-only. Restrict additional `includeAccess` diagnostics to Member administrators and a single application. Never expose a shared session or token |
 
-The existing [handlers](../internal/managementapi/api.go) and [receipt rules](management-api.md#retrying-member-updates)
-are the reference for translating callers during #610.
+**Live in /api/v1.** All 32 target operations above are registered. Use the
+[canonical examples](management-api.md#organizations-and-members-under-apiv1)
+for view selection, receipts, grant evidence and the login-name replacement.
+[TestPeopleV1](../internal/oidcprovider/people_v1_integration_test.go) checks
+the real bearer listener with platform and organization administrators, response
+schemas, attribution, conflicts and revocation. [TestApplicationMemberDirectory](../internal/oidcprovider/member_directory_integration_test.go)
+checks application candidate eligibility and rejection after withdrawal.
+The two former prefixes remain available during migration.
 
 ### Groups and history
 
