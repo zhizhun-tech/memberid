@@ -393,6 +393,14 @@ Each result includes `checkedAt`, Member and application identifiers and names, 
 
 The read-only transaction uses stored evidence only. It never performs a provider lookup, allocates a NameID, updates employment, grants admission or starts an application session. Sign-in rechecks current rules and requires a working authentication service and any interactive challenge or consent. The check cannot establish availability of an external service or access inside a downstream application.
 
+### Inspect access for one application
+
+On the Member page, select **登录与权限检查**, search for the application and open its details. An administrator signed in as a Member can request `includeAccess=true` with a single `applicationId` on the sign-in check. OIDC details include an `access` object from the same read snapshot. SAML keeps its admission and username checks. Application principals cannot request the additional information.
+
+- `visibleGroups` lists the Member's groups that an authorized UserInfo request with the groups scope could disclose.
+- `resources.items` lists APIs with current three-party approval for this client and organization. Use `resources.nextAfter` as `resourceAfter` to read another page of up to 20 APIs. Each resource identifies its approved scopes, selection mode, direct match and all matching groups. Open the group links to inspect rosters.
+- A new request needs a clear sign-in check, a matching scope selection, actual authentication and any required consent. A blocked or undetermined sign-in still permits an administrator to inspect matching paths. A failed check gives no current answer. Review existing grants separately. The application determines access to its own data.
+
 ## Check a DingTalk directory source
 
 A management administrator with provider credential check, provider listing and Member creation permissions in an enabled ordinary organization can POST `{"query":"Example"}` to `/api/organizations/{organizationId}/providers/dingtalk/{providerId}/directory-check`. Choose an active, enabled source and supply a trimmed employee name of 1–128 UTF-8 bytes. Directory provisioning grants alone do not authorize this operation.

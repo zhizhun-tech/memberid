@@ -65,7 +65,14 @@ func Register(routes *http.ServeMux, service *identity.ManagementService, instal
 	s.routes.HandleFunc("PUT /api/organizations/{organizationId}/members/{memberId}/email", s.putMemberEmail)
 	s.routes.HandleFunc("GET /api/organizations/{organizationId}/members/{memberId}/sign-in-checks", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		v, err := service.SignInChecks(r.Context(), principal(r), r.PathValue("organizationId"), r.PathValue("memberId"), identity.SignInFilter{Query: q.Get("q"), After: q.Get("after"), Result: q.Get("result"), ApplicationID: q.Get("applicationId")})
+		if q.Has("includeAccess") && (len(q["includeAccess"]) != 1 || q.Get("includeAccess") != "true") {
+			Respond(w, nil, identity.ErrInvalid)
+			return
+		}
+		v, err := service.SignInChecks(r.Context(), principal(r), r.PathValue("organizationId"), r.PathValue("memberId"), identity.SignInFilter{
+			Query: q.Get("q"), After: q.Get("after"), Result: q.Get("result"), ApplicationID: q.Get("applicationId"),
+			IncludeAccess: q.Has("includeAccess"), ResourceAfter: q.Get("resourceAfter"),
+		})
 		Respond(w, v, err)
 	})
 	const lifecycle = "/api/organizations/{organizationId}/members/{memberId}/lifecycle"

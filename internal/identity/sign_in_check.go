@@ -8,19 +8,24 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-type SignInFilter struct{ Query, Result, After, ApplicationID string }
+type SignInFilter struct {
+	Query, Result, After, ApplicationID string
+	IncludeAccess                       bool
+	ResourceAfter                       string
+}
 type SignInCheck struct {
-	Member      AdmissionEntry `json:"member"`
-	Application AdmissionEntry `json:"application"`
-	CheckedAt   time.Time      `json:"checkedAt"`
-	Result      string         `json:"result"`
-	Blockers    []string       `json:"blockers"`
-	Uncertain   []string       `json:"uncertain"`
-	Owner       bool           `json:"owner"`
-	Admission   AdmissionMatch `json:"admission"`
-	Methods     []SignInMethod `json:"methods"`
-	Username    string         `json:"username,omitempty"`
-	Optional    bool           `json:"optional,omitempty"`
+	Member      AdmissionEntry           `json:"member"`
+	Application AdmissionEntry           `json:"application"`
+	CheckedAt   time.Time                `json:"checkedAt"`
+	Result      string                   `json:"result"`
+	Blockers    []string                 `json:"blockers"`
+	Uncertain   []string                 `json:"uncertain"`
+	Owner       bool                     `json:"owner"`
+	Admission   AdmissionMatch           `json:"admission"`
+	Methods     []SignInMethod           `json:"methods"`
+	Username    string                   `json:"username,omitempty"`
+	Optional    bool                     `json:"optional,omitempty"`
+	Access      *MemberApplicationAccess `json:"access,omitempty"`
 }
 type SignInMethod struct {
 	Method      string     `json:"method"`
@@ -213,6 +218,12 @@ func (s *ManagementService) SignInChecks(ctx context.Context, p Principal, org, 
 	if !p.management() {
 		return page, ErrForbidden
 	}
+	if f.IncludeAccess && p.kind != memberPrincipal {
+		return page, ErrForbidden
+	}
+	if f.IncludeAccess && f.ApplicationID == "" || f.ResourceAfter != "" && (!f.IncludeAccess || !ParseKey[APIResource](f.ResourceAfter).Valid()) {
+		return page, ErrInvalid
+	}
 	if !ValidID(org, OrganizationKind) || !ValidID(member, MemberKind) || f.Query != "" && !validText(f.Query, 128) || f.After != "" && !ValidID(f.After, ApplicationKind) || f.ApplicationID != "" && !ValidID(f.ApplicationID, ApplicationKind) {
 		return page, ErrInvalid
 	}
@@ -252,7 +263,14 @@ func (s *ManagementService) SignInChecks(ctx context.Context, p Principal, org, 
 			}
 			page.Items = append(page.Items, check)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if f.IncludeAccess && len(page.Items) == 1 && page.Items[0].Application.Protocol == "oidc" {
+			page.Items[0].Access, err = memberApplicationAccess(ctx, tx, p, org, member, f.ApplicationID, f.ResourceAfter)
+			return err
+		}
+		return nil
 	})
 	if err != nil {
 		return Page[SignInCheck]{}, err

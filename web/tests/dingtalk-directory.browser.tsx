@@ -713,11 +713,12 @@ async function exerciseSignInCheck(fromMember: boolean) {
       <SignInCheck key="app" request={request} org="org" application="app" />
     )
   )
+  const checkLabel = fromMember ? "登录与权限检查" : "登录检查"
   await until(
-    () => !!button("登录检查") && !document.querySelector("[role=dialog]"),
+    () => !!button(checkLabel) && !document.querySelector("[role=dialog]"),
     "missing sign-in check"
   )
-  button("登录检查")!.click()
+  button(checkLabel)!.click()
   const row = () =>
     [...document.querySelectorAll("button")].find((b) =>
       b.textContent?.includes(fromMember ? "Analytics" : "Alex")

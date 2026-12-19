@@ -20,6 +20,76 @@ func checkApplication(t *testing.T, f *fixture, server *httptest.Server, org, me
 	return page.Items[0]
 }
 
+func TestMemberApplicationAccess(t *testing.T) {
+	f := newAccessFixture(t)
+	org, member := f.member.OrganizationID, f.member.ID
+	base := "/api/organizations/" + org
+	path := base + "/members/" + member + "/sign-in-checks?includeAccess=true"
+	f.manage("GET", path, "", 400)
+	path += "&applicationId=" + exampleClientID
+	f.manage("GET", path+"&resourceAfter=invalid", "", 400)
+	get := func(suffix string) identity.SignInCheck {
+		t.Helper()
+		raw, err := json.Marshal(f.manage("GET", path+suffix, "", 200))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var page identity.Page[identity.SignInCheck]
+		if err := json.Unmarshal(raw, &page); err != nil || len(page.Items) != 1 || page.Items[0].Access == nil {
+			t.Fatal(err, string(raw))
+		}
+		return page.Items[0]
+	}
+	if r := get(""); r.Result != "clear" || len(r.Access.Resources.Items) != 0 {
+		t.Fatal(r)
+	}
+	one := f.register(org, "https://purchases.example.test")
+	two := f.register(org, "https://catalog.example.test")
+	f.decide(org, one.ID, bothAPIScopes, 200)
+	f.decide(org, two.ID, bothAPIScopes, 200)
+	group := f.manage("POST", base+"/groups", `{"displayName":"Editors"}`, 200)["id"].(string)
+	roster := base + "/groups/" + group + "/members/" + member
+	f.manage("PUT", roster, `{"revision":1}`, 200)
+	f.selectScope(org, one, "read", []string{member}, []string{group})
+	f.selectScope(org, one, "write", nil, nil)
+	f.selectScope(org, two, "write", nil, []string{group})
+	view := get("").Access
+	if len(view.Resources.Items) != 2 || len(view.VisibleGroups) != 0 {
+		t.Fatal(view)
+	}
+	for _, r := range view.Resources.Items {
+		if len(r.Scopes) != 2 || r.Scopes[0].Scope != "read" || r.Scopes[1].Scope != "write" {
+			t.Fatal(r)
+		}
+		read, write := r.Scopes[0], r.Scopes[1]
+		if r.ID == one.ID {
+			if !read.Direct || len(read.Groups) != 1 || read.Groups[0].ID != group || write.Mode != "selected" || write.Direct || len(write.Groups) != 0 {
+				t.Fatal(r)
+			}
+		} else if r.ID != two.ID || read.Mode != "all" || len(write.Groups) != 1 {
+			t.Fatal(r)
+		}
+	}
+	first := view.Resources.Items[0].ID
+	if r := get("&resourceAfter=" + first); len(r.Access.Resources.Items) != 1 || r.Access.Resources.Items[0].ID == first {
+		t.Fatal(r)
+	}
+	read, write := one.ScopeToken("read"), one.ScopeToken("write")
+	page, proof := f.scopeLogin(org, read+" "+write, "consent", one.ResourceURI)
+	f.status(page, 200)
+	form := apiCodeForm(f.complete(page, member), proof)
+	f.expectSelectionError(form, one.ResourceURI, write, "invalid_scope")
+	f.selectToken(form, one.ResourceURI, "", read)
+	f.manage("DELETE", roster, `{"revision":2}`, 200)
+	for _, r := range get("").Access.Resources.Items {
+		for _, scope := range r.Scopes {
+			if len(scope.Groups) != 0 {
+				t.Fatal("stale group", scope)
+			}
+		}
+	}
+}
+
 func TestSignInCheck(t *testing.T) {
 	f := newConfiguredFixture(t, true)
 	m := f.member
@@ -37,6 +107,10 @@ func TestSignInCheck(t *testing.T) {
 	}
 	get(base+f.otherMember.ID+"/sign-in-checks", 404)
 	get("/api/organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/sign-in-checks", 403)
+	get("/api/organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/sign-in-checks?includeAccess=true&applicationId="+exampleClientID, 403)
+	if row := get(path+"?includeAccess=true&applicationId="+sp.ID, 200)["items"].([]any)[0].(map[string]any); row["access"] != nil {
+		t.Fatal("OIDC access on SAML", row)
+	}
 	get(path+"?result=invalid", 400)
 	if rows := get(path+"?q="+sp.ID+"&result=blocked", 200)["items"].([]any); len(rows) != 1 {
 		t.Fatal(rows)
