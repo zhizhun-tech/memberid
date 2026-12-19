@@ -130,7 +130,7 @@ func newManagementTest(t *testing.T) *managementTest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ops := identity.NewManagementService(managementStore, nil, nil, 0).WithGrantScopeEvaluator(GrantScopeEvaluator(f.service.configuration))
+	ops := identity.NewManagementService(managementStore, nil, nil, f.service.configuration.AuthenticationEventRetention()).WithGrantScopeEvaluator(GrantScopeEvaluator(f.service.configuration))
 	api := httptest.NewServer(managementapi.BearerHandler(ops, f.service.configuration, ManagementTokenVerifier(f.service.configuration, managementStore)))
 	t.Cleanup(api.Close)
 

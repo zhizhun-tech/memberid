@@ -2513,6 +2513,544 @@
           "default": { "$ref": "#/components/responses/Error" }
         }
       }
+    },
+    "/api/v1/organizations/{organizationId}/groups": {
+      "get": {
+        "operationId": "listGroups",
+        "summary": "Search groups in one organization",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "in": "query", "name": "q", "schema": {"type": "string", "maxLength": 128} },
+          { "$ref": "#/components/parameters/PeopleAfter" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Search groups in one organization",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/MemberGroupPage"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "post": {
+        "operationId": "createGroup",
+        "summary": "Create a Member group",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/OrganizationId"}],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateGroup"}}} },
+        "responses": {
+          "200": {
+            "description": "Create a Member group",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/MemberGroup"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/groups/{groupId}": {
+      "get": {
+        "operationId": "getGroup",
+        "summary": "Read a group, roster page and current application impact",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/GroupId" },
+          { "$ref": "#/components/parameters/PeopleAfter" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read a group, roster page and current application impact",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/GroupDetail"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "put": {
+        "operationId": "replaceGroup",
+        "summary": "Replace the name and description at a reviewed revision",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/GroupId" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReplaceGroup"}}} },
+        "responses": {
+          "200": {
+            "description": "Replace the name and description at a reviewed revision",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/MemberGroup"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteGroup",
+        "summary": "Delete a group after comparing revision, roster size and application impact",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/GroupId" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DeleteGroup"}}} },
+        "responses": {
+          "200": {
+            "description": "Delete a group after comparing revision, roster size and application impact",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/GroupDeleted"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/groups/{groupId}/candidates": {
+      "get": {
+        "operationId": "listGroupCandidates",
+        "summary": "List Members who can be added",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/GroupId" },
+          { "in": "query", "name": "q", "schema": {"type": "string", "maxLength": 128} },
+          { "$ref": "#/components/parameters/PeopleAfter" }
+        ],
+        "responses": {
+          "200": {
+            "description": "List Members who can be added",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/GroupMemberPage"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/groups/{groupId}/members": {
+      "get": {
+        "operationId": "listGroupMembers",
+        "summary": "Search the current roster",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/GroupId" },
+          { "in": "query", "name": "q", "schema": {"type": "string", "maxLength": 128} },
+          { "$ref": "#/components/parameters/PeopleAfter" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Search the current roster",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/GroupMemberPage"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "patch": {
+        "operationId": "changeGroupMembers",
+        "summary": "Change the roster atomically",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/GroupId" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RosterChange"}}} },
+        "responses": {
+          "200": {
+            "description": "Change the roster atomically",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/RosterResult"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/groups/{groupId}/members/preview": {
+      "post": {
+        "operationId": "previewGroupMembers",
+        "summary": "Review access affected by Member removals",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/GroupId" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GroupRemovalInput"}}} },
+        "responses": {
+          "200": {
+            "description": "Review access affected by Member removals",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/GroupRemovalPreview"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/groups/{groupId}/members/{memberId}": {
+      "put": {
+        "operationId": "addGroupMember",
+        "summary": "Add one Member at a reviewed revision",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/GroupId" },
+          { "$ref": "#/components/parameters/MemberId" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RosterAdd"}}} },
+        "responses": {
+          "200": {
+            "description": "Add one Member at a reviewed revision",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/MemberGroup"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "delete": {
+        "operationId": "removeGroupMember",
+        "summary": "Remove one Member at a reviewed revision",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/GroupId" },
+          { "$ref": "#/components/parameters/MemberId" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RosterRemove"}}} },
+        "responses": {
+          "200": {
+            "description": "Remove one Member at a reviewed revision",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/MemberGroup"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/members/{memberId}/groups": {
+      "get": {
+        "operationId": "listMemberGroups",
+        "summary": "List groups containing the Member",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" },
+          { "in": "query", "name": "q", "schema": {"type": "string", "maxLength": 128} },
+          { "$ref": "#/components/parameters/PeopleAfter" }
+        ],
+        "responses": {
+          "200": {
+            "description": "List groups containing the Member",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/MemberGroupPage"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "patch": {
+        "operationId": "changeMemberGroups",
+        "summary": "Apply the transfer in one transaction",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GroupTransferCommit"}}} },
+        "responses": {
+          "200": {
+            "description": "Apply the transfer in one transaction",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/GroupTransferResult"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/members/{memberId}/groups/candidates": {
+      "get": {
+        "operationId": "listMemberGroupCandidates",
+        "summary": "List groups the Member may join",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" },
+          { "in": "query", "name": "q", "schema": {"type": "string", "maxLength": 128} },
+          { "$ref": "#/components/parameters/PeopleAfter" }
+        ],
+        "responses": {
+          "200": {
+            "description": "List groups the Member may join",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/MemberGroupPage"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/members/{memberId}/groups/preview": {
+      "post": {
+        "operationId": "previewMemberGroups",
+        "summary": "Review access after the proposed transfer",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GroupTransferInput"}}} },
+        "responses": {
+          "200": {
+            "description": "Review access after the proposed transfer",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/GroupTransferPreview"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/events": {
+      "get": {
+        "operationId": "listManagementEvents",
+        "summary": "Read management history and attribution",
+        "description": "Without an organization selector, organization administrators see only their own history. Global history requires platform authority.",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "in": "query", "name": "organizationId", "schema": {"$ref": "#/components/schemas/ResourceID"} },
+          { "in": "query", "name": "memberId", "schema": {"$ref": "#/components/schemas/ResourceID"} },
+          { "in": "query", "name": "groupId", "schema": {"$ref": "#/components/schemas/ResourceID"} },
+          {
+            "in": "query",
+            "name": "action",
+            "schema": {
+              "type": "string",
+              "enum": ["group.create", "group.update", "group.delete", "group.member", "group.member.add", "group.member.remove"]
+            }
+          },
+          {
+            "in": "query",
+            "name": "before",
+            "schema": { "type": "integer", "format": "int64", "minimum": 1 },
+            "description": "Exclusive event ID. Read up to 50 events newest first."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read management history and attribution",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/ManagementHistory"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/authentication-events": {
+      "get": {
+        "operationId": "listAuthenticationEvents",
+        "summary": "List retained authentication events as a platform administrator",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/EventType" },
+          { "$ref": "#/components/parameters/EventOutcome" },
+          { "$ref": "#/components/parameters/EventMethod" },
+          { "$ref": "#/components/parameters/EventMember" },
+          { "$ref": "#/components/parameters/EventClient" },
+          { "$ref": "#/components/parameters/EventGrant" },
+          { "$ref": "#/components/parameters/EventRequest" },
+          { "$ref": "#/components/parameters/EventInteraction" },
+          { "$ref": "#/components/parameters/EventFrom" },
+          { "$ref": "#/components/parameters/EventTo" },
+          { "$ref": "#/components/parameters/EventAfter" },
+          { "$ref": "#/components/parameters/PeopleLimit" }
+        ],
+        "responses": {
+          "200": {
+            "description": "List retained authentication events as a platform administrator",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/AuthenticationEventPage"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/authentication-events/{eventId}": {
+      "get": {
+        "operationId": "getAuthenticationEvent",
+        "summary": "Read a retained event as a platform administrator",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"},{"$ref": "#/components/parameters/EventId"}],
+        "responses": {
+          "200": {
+            "description": "Read a retained event as a platform administrator",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/AuthenticationEvent"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/authentication-events": {
+      "get": {
+        "operationId": "listOrganizationAuthenticationEvents",
+        "summary": "List retained events in an organization",
+        "description": "Scope before pagination. Exclude global session and factor references.",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/EventType" },
+          { "$ref": "#/components/parameters/EventOutcome" },
+          { "$ref": "#/components/parameters/EventMethod" },
+          { "$ref": "#/components/parameters/EventMember" },
+          { "$ref": "#/components/parameters/EventClient" },
+          { "$ref": "#/components/parameters/EventGrant" },
+          { "$ref": "#/components/parameters/EventRequest" },
+          { "$ref": "#/components/parameters/EventInteraction" },
+          { "$ref": "#/components/parameters/EventFrom" },
+          { "$ref": "#/components/parameters/EventTo" },
+          { "$ref": "#/components/parameters/EventAfter" },
+          { "$ref": "#/components/parameters/PeopleLimit" }
+        ],
+        "responses": {
+          "200": {
+            "description": "List retained events in an organization",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/AuthenticationEventPage"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/authentication-events/{eventId}": {
+      "get": {
+        "operationId": "getOrganizationAuthenticationEvent",
+        "summary": "Read the organization-safe authentication event",
+        "description": "Expired, missing and out-of-scope events return 404.",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/EventId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the organization-safe authentication event",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/AuthenticationEvent"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
     }
   },
   "components": {
@@ -2561,7 +3099,27 @@
       "MemberId": { "in": "path", "name": "memberId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"} },
       "UpdateId": { "in": "path", "name": "updateId", "required": true, "schema": {"type": "string", "format": "uuid"} },
       "FactorId": { "in": "path", "name": "factorId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"} },
-      "GrantId": { "in": "path", "name": "grantId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"} }
+      "GrantId": { "in": "path", "name": "grantId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"} },
+      "GroupId": { "in": "path", "name": "groupId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"} },
+      "EventType": {
+        "in": "query",
+        "name": "type",
+        "schema": {
+          "type": "string",
+          "enum": ["sms.send", "authentication.verify", "oidc.grant.issue", "oidc.token.exchange", "saml.request", "saml.assertion.issue", "saml.request.reuse", "oidc.authorizationCode.reuse", "oidc.refreshToken.reuse", "session.revoke", "grant.revoke"]
+        }
+      },
+      "EventOutcome": { "in": "query", "name": "outcome", "schema": {"type": "string", "enum": ["succeeded", "rejected", "failed", "detected"]} },
+      "EventMethod": { "in": "query", "name": "method", "schema": {"type": "string", "enum": ["sms", "dingtalk", "feishu", "pwd"]} },
+      "EventMember": { "in": "query", "name": "memberId", "schema": {"$ref": "#/components/schemas/ResourceID"} },
+      "EventClient": { "in": "query", "name": "clientId", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"} },
+      "EventGrant": { "in": "query", "name": "grantId", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"} },
+      "EventRequest": { "in": "query", "name": "requestId", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"} },
+      "EventInteraction": { "in": "query", "name": "interactionId", "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"} },
+      "EventFrom": { "in": "query", "name": "from", "schema": {"type": "string", "format": "date-time"} },
+      "EventTo": { "in": "query", "name": "to", "schema": {"type": "string", "format": "date-time"} },
+      "EventAfter": { "in": "query", "name": "after", "schema": {"type": "string", "maxLength": 512}, "description": "Opaque cursor from nextAfter." },
+      "EventId": { "in": "path", "name": "eventId", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"} }
     },
     "headers": {
       "RequestID": { "required": true, "schema": { "$ref": "#/components/schemas/ResourceID" } }
@@ -4079,6 +4637,315 @@
         "properties": {
           "items": { "type": "array", "items": {"$ref": "#/components/schemas/MemberGrant"} },
           "nextAfter": { "$ref": "#/components/schemas/ResourceID" }
+        }
+      },
+      "MemberGroup": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "organizationId", "displayName", "description", "revision", "memberCount"],
+        "properties": {
+          "id": { "$ref": "#/components/schemas/ResourceID" },
+          "organizationId": { "$ref": "#/components/schemas/ResourceID" },
+          "displayName": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "description": { "type": "string", "maxLength": 512 },
+          "revision": { "type": "integer", "format": "int64", "minimum": 1 },
+          "memberCount": { "type": "integer" }
+        }
+      },
+      "GroupMember": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "displayName"],
+        "properties": { "id": {"$ref": "#/components/schemas/ResourceID"}, "displayName": {"type": "string"} }
+      },
+      "GroupScopeImpact": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["resourceId", "displayName", "scope", "losingMembers"],
+        "properties": {
+          "resourceId": { "$ref": "#/components/schemas/ResourceID" },
+          "displayName": { "type": "string" },
+          "scope": { "type": "string" },
+          "losingMembers": { "type": "integer" }
+        }
+      },
+      "GroupApplication": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "displayName", "protocol", "admission", "visibility"],
+        "properties": {
+          "id": { "$ref": "#/components/schemas/ResourceID" },
+          "displayName": { "type": "string" },
+          "protocol": { "type": "string" },
+          "admission": { "type": "boolean" },
+          "visibility": { "type": "boolean" },
+          "apiScopes": { "type": "array", "items": {"$ref": "#/components/schemas/GroupScopeImpact"} }
+        }
+      },
+      "MemberGroupPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": { "type": "array", "items": {"$ref": "#/components/schemas/MemberGroup"} },
+          "nextAfter": { "$ref": "#/components/schemas/ResourceID" }
+        }
+      },
+      "GroupMemberPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": { "type": "array", "items": {"$ref": "#/components/schemas/GroupMember"} },
+          "nextAfter": { "$ref": "#/components/schemas/ResourceID" }
+        }
+      },
+      "GroupDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "organizationId", "displayName", "description", "revision", "memberCount", "members", "applications"],
+        "properties": {
+          "id": { "$ref": "#/components/schemas/ResourceID" },
+          "organizationId": { "$ref": "#/components/schemas/ResourceID" },
+          "displayName": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "description": { "type": "string", "maxLength": 512 },
+          "revision": { "type": "integer", "format": "int64", "minimum": 1 },
+          "memberCount": { "type": "integer" },
+          "members": { "$ref": "#/components/schemas/GroupMemberPage" },
+          "applications": { "type": "array", "items": {"$ref": "#/components/schemas/GroupApplication"} },
+          "applicationImpact": { "type": "string" }
+        }
+      },
+      "CreateGroup": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["displayName"],
+        "properties": { "displayName": {"type": "string", "minLength": 1, "maxLength": 128}, "description": {"type": "string", "maxLength": 512} }
+      },
+      "ReplaceGroup": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["displayName", "revision"],
+        "properties": {
+          "displayName": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "description": { "type": "string", "maxLength": 512 },
+          "revision": { "type": "integer", "format": "int64", "minimum": 1 }
+        }
+      },
+      "DeleteGroup": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision", "memberCount"],
+        "properties": {
+          "revision": { "type": "integer", "format": "int64", "minimum": 1 },
+          "memberCount": { "type": "integer", "minimum": 0 },
+          "applicationImpact": { "type": "string" }
+        }
+      },
+      "GroupDeleted": { "type": "object", "additionalProperties": false, "required": ["deleted"], "properties": {"deleted": {"type": "boolean"}} },
+      "GroupRemovalEffect": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["memberId", "application", "kind", "direct", "remaining"],
+        "properties": {
+          "memberId": { "$ref": "#/components/schemas/ResourceID" },
+          "application": { "$ref": "#/components/schemas/SignInEntry" },
+          "kind": { "type": "string", "enum": ["admission", "visibility", "scope"] },
+          "resourceId": { "$ref": "#/components/schemas/ResourceID" },
+          "resourceName": { "type": "string" },
+          "scope": { "type": "string" },
+          "visibleGroupId": { "$ref": "#/components/schemas/ResourceID" },
+          "gained": { "type": "boolean" },
+          "direct": { "type": "boolean" },
+          "remaining": { "type": "array", "items": {"$ref": "#/components/schemas/GroupMember"} }
+        }
+      },
+      "GroupRemovalPreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["effects", "review"],
+        "properties": { "effects": {"type": "array", "items": {"$ref": "#/components/schemas/GroupRemovalEffect"}}, "review": {"type": "string"} }
+      },
+      "GroupRemovalInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision", "remove"],
+        "properties": {
+          "revision": { "type": "integer", "format": "int64", "minimum": 1 },
+          "remove": { "type": "array", "items": {"$ref": "#/components/schemas/ResourceID"}, "minItems": 1 }
+        }
+      },
+      "RosterChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision"],
+        "properties": {
+          "revision": { "type": "integer", "format": "int64", "minimum": 1 },
+          "add": { "type": "array", "items": {"$ref": "#/components/schemas/ResourceID"} },
+          "remove": { "type": "array", "items": {"$ref": "#/components/schemas/ResourceID"} },
+          "removalReview": { "type": "string" }
+        },
+        "description": "Add or remove 1 to 50 distinct Members. Submit the removal preview review with the same revision and removal set."
+      },
+      "RosterResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["group", "added", "removed", "unchanged"],
+        "properties": {
+          "group": { "$ref": "#/components/schemas/MemberGroup" },
+          "added": { "type": "array", "items": {"$ref": "#/components/schemas/ResourceID"} },
+          "removed": { "type": "array", "items": {"$ref": "#/components/schemas/ResourceID"} },
+          "unchanged": { "type": "array", "items": {"$ref": "#/components/schemas/ResourceID"} }
+        }
+      },
+      "RosterAdd": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision"],
+        "properties": { "revision": {"type": "integer", "format": "int64", "minimum": 1} }
+      },
+      "RosterRemove": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["revision"],
+        "properties": { "revision": {"type": "integer", "format": "int64", "minimum": 1}, "removalReview": {"type": "string"} }
+      },
+      "GroupRevision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "revision"],
+        "properties": { "id": {"$ref": "#/components/schemas/ResourceID"}, "revision": {"type": "integer", "format": "int64", "minimum": 1} }
+      },
+      "GroupTransferInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "add": { "type": "array", "items": {"$ref": "#/components/schemas/GroupRevision"} },
+          "remove": { "type": "array", "items": {"$ref": "#/components/schemas/GroupRevision"} }
+        },
+        "minProperties": 1,
+        "description": "Choose 1 to 50 distinct groups across both arrays. Supply each current revision once."
+      },
+      "GroupTransferCommit": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "add": { "type": "array", "items": {"$ref": "#/components/schemas/GroupRevision"} },
+          "remove": { "type": "array", "items": {"$ref": "#/components/schemas/GroupRevision"} },
+          "review": { "type": "string" }
+        },
+        "minProperties": 1,
+        "description": "Repeat the exact group changes with the transfer preview review."
+      },
+      "GroupTransferPreview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["effects", "review", "added", "removed", "unchanged"],
+        "properties": {
+          "effects": { "type": "array", "items": {"$ref": "#/components/schemas/GroupRemovalEffect"} },
+          "review": { "type": "string" },
+          "added": { "type": "array", "items": {"$ref": "#/components/schemas/ResourceID"} },
+          "removed": { "type": "array", "items": {"$ref": "#/components/schemas/ResourceID"} },
+          "unchanged": { "type": "array", "items": {"$ref": "#/components/schemas/ResourceID"} }
+        }
+      },
+      "GroupTransferResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["added", "removed", "unchanged"],
+        "properties": {
+          "added": { "type": "array", "items": {"$ref": "#/components/schemas/ResourceID"} },
+          "removed": { "type": "array", "items": {"$ref": "#/components/schemas/ResourceID"} },
+          "unchanged": { "type": "array", "items": {"$ref": "#/components/schemas/ResourceID"} }
+        }
+      },
+      "ManagementEventLinks": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "organizationId": { "$ref": "#/components/schemas/ResourceID" },
+          "memberId": { "$ref": "#/components/schemas/ResourceID" },
+          "applicationId": { "$ref": "#/components/schemas/ResourceID" },
+          "providerId": { "$ref": "#/components/schemas/ResourceID" }
+        }
+      },
+      "ManagementEventSnapshot": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["actorName", "organizationName", "targetName"],
+        "properties": {
+          "callingClientId": { "$ref": "#/components/schemas/ResourceID" },
+          "requestId": { "$ref": "#/components/schemas/ResourceID" },
+          "confirmedImpact": { "$ref": "#/components/schemas/AdministratorImpact" },
+          "actorName": { "type": "string" },
+          "organizationName": { "type": "string" },
+          "targetName": { "type": "string" }
+        }
+      },
+      "ManagementEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["links", "id", "actor", "organizationId", "memberId", "action", "changes", "previous", "snapshot", "createdAt"],
+        "properties": {
+          "links": { "$ref": "#/components/schemas/ManagementEventLinks" },
+          "id": { "type": "integer", "format": "int64", "minimum": 0 },
+          "actor": { "type": "string" },
+          "organizationId": { "type": "string" },
+          "memberId": { "type": "string" },
+          "groupId": { "$ref": "#/components/schemas/ResourceID" },
+          "action": { "type": "string" },
+          "changes": { "type": ["object", "null"], "additionalProperties": true, "description": "Operation-specific historical fields." },
+          "previous": { "type": ["object", "null"], "additionalProperties": true, "description": "Operation-specific historical fields." },
+          "snapshot": { "$ref": "#/components/schemas/ManagementEventSnapshot" },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ManagementHistory": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": { "items": {"type": "array", "items": {"$ref": "#/components/schemas/ManagementEvent"}} }
+      },
+      "AuthenticationActor": { "type": "object", "additionalProperties": false, "properties": {"kind": {"type": "string"}, "id": {"type": "string"}} },
+      "AuthenticationEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["eventId", "type", "outcome", "occurredAt", "recordedAt"],
+        "properties": {
+          "eventId": { "type": "string" },
+          "type": { "type": "string" },
+          "outcome": { "type": "string" },
+          "occurredAt": { "type": "string", "format": "date-time" },
+          "recordedAt": { "type": "string", "format": "date-time" },
+          "reasonCode": { "type": "string" },
+          "interactionId": { "type": "string" },
+          "requestId": { "type": "string" },
+          "actor": { "$ref": "#/components/schemas/AuthenticationActor" },
+          "organizationId": { "type": "string" },
+          "memberId": { "type": "string" },
+          "clientId": { "type": "string" },
+          "clientName": { "type": "string" },
+          "factorId": { "type": "string" },
+          "bindingId": { "type": "string" },
+          "sessionId": { "type": "string" },
+          "delegationId": { "type": "string" },
+          "targetResourceId": { "type": "string" },
+          "grantId": { "type": "string" },
+          "providerId": { "type": "string" },
+          "method": { "type": "string" },
+          "purpose": { "type": "string" },
+          "trigger": { "type": "string" },
+          "causationId": { "type": "string" }
+        }
+      },
+      "AuthenticationEventPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items", "organizationNames"],
+        "properties": {
+          "items": { "type": "array", "items": {"$ref": "#/components/schemas/AuthenticationEvent"} },
+          "nextAfter": { "type": "string" },
+          "organizationNames": { "type": "object", "additionalProperties": {"type": "string"} }
         }
       }
     }

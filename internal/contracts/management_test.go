@@ -68,6 +68,14 @@ func TestPeopleContract(t *testing.T) {
 	if err != nil || denied.ApplicationProblemJSON403 == nil || denied.ApplicationProblemJSON403.RequestID != requestID || denied.ApplicationProblemJSON403.Code != "forbidden" {
 		t.Fatal(denied, err)
 	}
+	groups, err := c.ListGroupsWithResponse(t.Context(), org, nil, bearer)
+	if err != nil || groups.ApplicationProblemJSON403 == nil || groups.ApplicationProblemJSON403.Code != "forbidden" {
+		t.Fatal(groups, err)
+	}
+	history, err := c.ListAuthenticationEventsWithResponse(t.Context(), nil, bearer)
+	if err != nil || history.ApplicationProblemJSON403 == nil {
+		t.Fatal(history, err)
+	}
 	challenge, err := c.ListGrantAPIScopesWithResponse(t.Context(), org, member, grant, nil)
 	if err != nil || challenge.ApplicationProblemJSON401 == nil || challenge.HTTPResponse.Header.Get("WWW-Authenticate") == "" {
 		t.Fatal(challenge, err)

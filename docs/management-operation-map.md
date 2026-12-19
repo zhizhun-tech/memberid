@@ -224,6 +224,11 @@ The two former prefixes remain available during migration.
 | api | `GET /O/authentication-events` | - | `management` | `listOrganizationAuthenticationEvents` | #610 |
 | api | `GET /O/authentication-events/{eventId}` | - | `management` | `getOrganizationAuthenticationEvent` | #610 |
 
+All 20 rows are available under [`/api/v1`](management-api.md#groups-and-history-under-apiv1).
+[TestGroupsV1](../internal/oidcprovider/groups_v1_integration_test.go) checks the
+bearer API, changed application impact, transfer conflicts, audit attribution,
+retention and projection. The original `/api` registrations remain in place.
+
 [G1–G4 and the roster extensions](management-api.md#member-groups) require
 platform or own-organization authority. A group directory token cannot manage
 membership. List/search groups, roster and candidates separately. Check the

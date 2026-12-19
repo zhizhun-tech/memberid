@@ -14,6 +14,10 @@ type GroupRevision struct {
 	Revision int64  `json:"revision"`
 }
 
+func (g *GroupRevision) UnmarshalJSON(raw []byte) error {
+	return decodeAccessFields(raw, map[string]any{"id": &g.ID, "revision": &g.Revision})
+}
+
 type GroupTransfer struct {
 	Add    []GroupRevision `json:"add"`
 	Remove []GroupRevision `json:"remove"`

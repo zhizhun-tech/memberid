@@ -144,6 +144,33 @@ review, even when the numeric revision matches an earlier decision.
 On HTTP 409, read the current registration or policy and review the change
 again. Retain the old routes only for existing clients during migration.
 
+## Groups and history under /api/v1
+
+Use the [group operations](#member-groups) with `/api/v1` in place of
+`/api`. The two sides of the roster share the same revisions. For example,
+to remove a Member from one group, start at
+`/api/v1/organizations/{organizationId}/groups/{groupId}`.
+
+1. Read the group. With revision 2, send
+   `{"revision":2,"remove":["MEMBER_ID"]}` to `POST …/members/preview`.
+2. Review the effects and send the same request with
+   `"removalReview":"REVIEW_FROM_PREVIEW"` to `PATCH …/members`.
+   A change to application access can invalidate the review even when the
+   group revision stays 2. On 409 reload the group and review again.
+3. For a transfer across groups, preview and commit once on the
+   [Member side](#transfer-a-member-between-groups). For group deletion,
+   supply the displayed revision, count and any `applicationImpact`.
+   After a timeout, reread the roster before deciding whether to retry.
+
+Use `GET /api/v1/events?groupId=GROUP_ID&action=group.member` for
+[group history](#group-operation-history). For retained sign-in events,
+use `GET /api/v1/organizations/{organizationId}/authentication-events?limit=10`.
+Append `/{eventId}` to the collection for detail. Keep the same filters and
+pass `nextAfter` as `after` to continue a list. Both organization views omit
+global session and factor references. Expired, absent and out-of-scope
+events return 404 on detail. Only platform administrators can use
+`/api/v1/authentication-events` and its detail route.
+
 ## Signed-in Member access
 
 Administrators on workstations can use the [remote CLI](administration.md#remote-management-cli) with a public CLI registration. Backend clients use the confidential client flow below.

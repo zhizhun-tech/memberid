@@ -8,11 +8,11 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/management"
 )
 
-func (s *operations) registerGroups() {
-	const collection = "/api/organizations/{organizationId}/groups"
-	const group = collection + "/{groupId}"
-	const member = group + "/members/{memberId}"
-	const memberships = "/api/organizations/{organizationId}/members/{memberId}/groups"
+func (s *operations) registerGroups(prefix string) {
+	collection := prefix + "/organizations/{organizationId}/groups"
+	group := collection + "/{groupId}"
+	member := group + "/members/{memberId}"
+	memberships := prefix + "/organizations/{organizationId}/members/{memberId}/groups"
 	s.routes.HandleFunc("GET "+memberships, s.groupsForMember(false))
 	s.routes.HandleFunc("GET "+memberships+"/candidates", s.groupsForMember(true))
 	s.routes.HandleFunc("POST "+memberships+"/preview", s.transferGroups)
