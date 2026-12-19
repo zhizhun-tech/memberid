@@ -187,6 +187,30 @@ Narrowing or withdrawing removes the affected downstream permissions. Re-adding 
 
 Removing the waiver ends online access that relied on it. Separately confirmed offline access and delegated access survive this change. Older online requests and grants can lack individual confirmation evidence. In that case restart authorization and confirm access. Offline validation cannot observe withdrawal before token expiry.
 
+### Member selection for API scopes
+
+**Accepted design for 0.12.0, pending implementation.** These rules extend the
+consumer decision above. The [authorization contract](authorization-boundaries.md#member-eligibility-for-registered-api-scopes)
+defines partial grants, loss of eligibility and joint acceptance. The current
+request example does not configure Member selection.
+
+| Change | Required behavior |
+| --- | --- |
+| Upgrade (D5) | Preserve existing valid approvals for all otherwise eligible Members. Keep existing restrictions, consent requirements and withdrawals in force. |
+| Offer a new scope (D5) | Start unapproved. At first consumer approval require an explicit choice of all eligible Members or selected Members and groups for each new scope. An omitted choice cannot grant access. |
+| Edit selections | A direct selection or membership in any selected group qualifies. An empty restricted set admits nobody. Keep unchanged scopes intact. |
+| Rename or delete a group | Use permanent IDs. Preview the affected scopes and last matching paths before deletion. Remove deleted references without opening a restricted set. A namesake inherits nothing. |
+| Withdraw approval or end enrollment (D6) | Retain history for audit. Previous selections can serve as a starting point for review only. Revalidate enrollment, approvals and every selected Member and group and require explicit confirmation before applying the selection again. Old grants stay revoked. |
+
+Only administrators acting for the using organization can inspect or change
+its selections. Preview the exact scopes under review by client and API,
+including how a Member qualifies and which paths would remain. Check current
+authority on reads and writes. Bind each save to the reviewed enrollment,
+approval and policy revisions. Reject the entire edit on a conflict, foreign
+identity or unapproved scope. Record the actor, affected scopes and selection
+changes in management history. Keep API and console edits unavailable until
+the issuer enforces the policy and the joint checks pass.
+
 ## Unattended application access
 
 1. Register an ordinary confidential OIDC application with `clientCredentials: true`, or enable **启用客户端凭据授权（Client Credentials）** in its OIDC registration. An operator can also use `memberid client add --directory INSTALLATION --client-credentials --owner-organization ORG_ID --name WORKER`. A backend-only application can omit redirect URIs. An application supporting both flows retains its registered login callbacks. Use `audience: "enrollable"` to make the registration available to other organizations.

@@ -160,6 +160,10 @@ Confidential registrations with explicit `clientCredentials` opt-in can request 
 
 ## Registered API identifiers
 
+For the accepted 0.12.0 design, see [Member eligibility for registered API
+scopes](authorization-boundaries.md#member-eligibility-for-registered-api-scopes).
+The behavior below describes the current profile before per-Member filtering.
+
 An [API registration](management-api.md#oauth-api-resources) defines a recipient and its vocabulary independently of OAuth clients. The wire name of a permission is `{resourceId}/{localName}`. Two resources can each have a local `read` permission. Their full names differ because each starts with its own immutable ID. The slash also excludes collisions with identity, management and authentication evidence scopes. A local name alone never selects a registered API.
 
 The multi-resource convention pairs one exact `resource` parameter per destination with one space-separated `scope` parameter containing qualified names. Each prefix must identify one of the selected resources. A name from one API never grants the same local permission on another. Ordinary API permissions do not request login evidence or identity claims.
