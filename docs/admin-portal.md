@@ -1,8 +1,9 @@
 # MemberID Admin Portal
 
 The static `memberid-admin-portal` build supports sign-in, the current
-administrator's identity at `/`, session deadlines at `/session` and local
-sign-out. Use the existing [console](console.md) for administration workflows
+administrator's identity at `/`, session deadlines at `/session`, local
+sign-out and Member administrator assignments at `/administrators`.
+Use the existing [console](console.md) for other administration workflows
 during the transition. A portal installation is optional.
 
 ## Personal identity
@@ -21,6 +22,20 @@ if needed. A failed switch leaves a still-valid session usable.
 Choose **绑定登录方式** to sign in again as the current Member and open the
 issuer's personal account page. Complete proof of ownership there. An
 administrator cannot link an account for another Member.
+
+## Review a sensitive change
+
+Open **管理员权限**, enter the Member ID and choose **查询**. Platform
+administrators can also select the organization by ID without changing
+identity. Check the returned name and both IDs before granting or revoking
+management access. The portal omits removal of your own role.
+
+If prompted, choose **验证身份** to sign in again as the same administrator
+in a new tab. Return to the original tab and review the target again. Only
+**确认提交** sends the reviewed change. An impact warning requires its own
+review. **取消** discards the operation. If the verification tab closes early
+or the target changes, cancel and query again. If submission is interrupted,
+check the assignment and management history before starting another change.
 
 ## Build from a clean checkout
 
@@ -115,3 +130,6 @@ portal origins and synthetic administrators. In a clean browser profile:
    read. Inspect the network for background activity writes.
 4. Sign out from a second tab. The first tab must not show the previous
    administrator or apply a response to a discarded workspace.
+5. After five minutes, start an administrator change and cancel. Repeat,
+   verify in the other tab and check the original role is still present.
+   Submit once by keyboard and query the Member again.

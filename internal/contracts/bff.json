@@ -235,6 +235,46 @@
         }
       }
     },
+    "/bff/v1/cancel-confirmation": {
+      "post": {
+        "operationId": "cancelConfirmation",
+        "summary": "Discard a pending or verified confirmation in the initiating session",
+        "parameters": [{ "$ref": "#/components/parameters/Origin" }, { "$ref": "#/components/parameters/CSRF" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Finish" } } } },
+        "responses": {
+          "204": { "description": "Discarded or already absent" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/members/{memberId}/administrator": {
+      "parameters": [
+        { "in": "path", "name": "organizationId", "required": true, "schema": { "type": "string", "format": "uuid" } },
+        { "in": "path", "name": "memberId", "required": true, "schema": { "$ref": "#/components/schemas/MemberId" } }
+      ],
+      "get": {
+        "operationId": "getAdministratorAssignment",
+        "summary": "Review a Member and current administrator assignment",
+        "parameters": [{ "$ref": "#/components/parameters/CSRF" }],
+        "responses": {
+          "200": { "description": "Current assignment", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AdministratorTarget" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      },
+      "put": {
+        "operationId": "setMemberAdministrator",
+        "summary": "Submit a reviewed administrator assignment once",
+        "parameters": [
+          { "$ref": "#/components/parameters/Origin" }, { "$ref": "#/components/parameters/CSRF" },
+          { "$ref": "#/components/parameters/Confirmation" }, { "$ref": "#/components/parameters/Impact" }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Assignment" } } } },
+        "responses": {
+          "200": { "description": "Submitted assignment", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Assignment" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/bff/v1/logout": {
       "post": {
         "operationId": "logout",
@@ -253,12 +293,14 @@
       "loginBinding": { "type": "apiKey", "in": "cookie", "name": "__Host-memberid-login" }
     },
     "parameters": {
+      "Confirmation": { "in": "header", "name": "X-Portal-Confirmation", "schema": { "type": "string", "pattern": "^action[.][A-Z2-7]{26,64}$" }, "description": "Single-use reference after verification and explicit review of the unchanged operation." },
+      "Impact": { "in": "header", "name": "MemberID-Confirm-Impact", "schema": { "type": "string", "pattern": "^[a-f0-9]{64}$" }, "description": "Only after reviewing the current impact conflict." },
       "Origin": { "in": "header", "name": "Origin", "required": true, "schema": { "type": "string" }, "description": "Exact Admin Portal HTTPS origin." },
       "CSRF": { "in": "header", "name": "X-CSRF-Token", "required": true, "schema": { "type": "string", "minLength": 1 }, "description": "Session-bound value from the active view." }
     },
     "responses": {
       "Error": {
-        "description": "400 invalid input, 401 sign-in or foreground activity required, 403 stale view or forbidden, 503 temporarily unavailable",
+        "description": "400 invalid input, 401 sign-in, foreground activity or fresh verification required, 403 stale view or forbidden, 404 missing target, 409 confirmation expired or impact review required, 503 temporarily unavailable",
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
       }
     },
@@ -295,8 +337,41 @@
         "properties": { "state": { "type": "string", "pattern": "^action[.][A-Z2-7]{26,64}$" } }
       },
       "ActionResult": {
-        "type": "object", "additionalProperties": false, "required": ["destination"],
-        "properties": { "destination": { "type": "string", "description": "Portal home after switching or the issuer account page after reauthentication." } }
+        "type": "object", "additionalProperties": false,
+        "properties": {
+          "destination": { "type": "string", "description": "Portal home after switching or the issuer account page after reauthentication." },
+          "verified": { "type": "boolean", "description": "Ready for review in the initiating tab. No write has been made." }
+        }
+      },
+      "Assignment": {
+        "type": "object", "additionalProperties": false, "required": ["enabled"],
+        "properties": { "enabled": { "type": "boolean" } }
+      },
+      "AdministratorTarget": {
+        "type": "object", "additionalProperties": false, "required": ["memberId", "organizationId", "displayName", "enabled"],
+        "properties": {
+          "memberId": { "$ref": "#/components/schemas/MemberId" },
+          "organizationId": { "type": "string", "format": "uuid" },
+          "displayName": { "type": "string" },
+          "enabled": { "type": "boolean" }
+        }
+      },
+      "Verification": {
+        "type": "object", "additionalProperties": false, "required": ["state", "authorizationUrl"],
+        "properties": {
+          "state": { "type": "string", "pattern": "^action[.][A-Z2-7]{26,64}$" },
+          "authorizationUrl": { "type": "string", "format": "uri" }
+        }
+      },
+      "AdministratorImpact": {
+        "type": "object", "additionalProperties": false,
+        "required": ["affectedMembers", "losesOwnAccess", "losesLastAdministrator", "remainingAdministrators", "recovery"],
+        "properties": {
+          "affectedMembers": { "type": "integer" }, "managedMembers": { "type": "integer" },
+          "losesOwnAccess": { "type": "boolean" }, "losesLastAdministrator": { "type": "boolean" },
+          "remainingAdministrators": { "type": "integer" }, "recovery": { "type": "string" },
+          "confirmation": { "type": "string" }
+        }
       },
       "Session": {
         "type": "object",
@@ -328,6 +403,8 @@
           "title": { "type": "string" },
           "status": { "type": "integer" },
           "code": { "type": "string" },
+          "verification": { "$ref": "#/components/schemas/Verification" },
+          "impact": { "$ref": "#/components/schemas/AdministratorImpact" },
           "requestId": { "type": "string", "format": "uuid" }
         }
       }

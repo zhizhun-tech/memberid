@@ -15,6 +15,7 @@ export function Completion({ workspace }: { workspace: Workspace }) {
     signal,
   } = workspace
   const [failed, setFailed] = useState(false)
+  const [verified, setVerified] = useState(false)
   useEffect(() => {
     async function finish() {
       try {
@@ -24,6 +25,14 @@ export function Completion({ workspace }: { workspace: Workspace }) {
           finishState!
         )
         if (signal.aborted) return
+        if (data?.verified) {
+          const channel = new BroadcastChannel("memberid-review-" + finishState)
+          channel.postMessage("verified")
+          channel.close()
+          setVerified(true)
+          window.close()
+          return
+        }
         if (data?.destination) {
           const channel = new BroadcastChannel("memberid-admin-portal")
           channel.postMessage("verify")
@@ -39,7 +48,9 @@ export function Completion({ workspace }: { workspace: Workspace }) {
   return (
     <main className="gate">
       <section>
-        {failed ? (
+        {verified ? (
+          <h1 role="status">身份已验证，请返回原页面核对并提交</h1>
+        ) : failed ? (
           <>
             <h1>身份验证未完成</h1>
             <div className="feedback" role="alert">

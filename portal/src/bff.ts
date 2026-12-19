@@ -3,6 +3,11 @@ import type { components, paths } from "../../contracts/generated/bff.js"
 
 export type Session = components["schemas"]["Session"]
 export type Identity = components["schemas"]["Identity"]
+export type Problem = components["schemas"]["Problem"]
+export type AdministratorTarget = components["schemas"]["AdministratorTarget"]
+export type MemberPath = Pick<AdministratorTarget, "memberId" | "organizationId">
+export type Confirmation = { state?: string; impact?: string }
+const assignment = "/bff/v1/organizations/{organizationId}/members/{memberId}/administrator"
 
 export function browserAPI() {
   const origin = window.location.origin
@@ -14,12 +19,44 @@ export function browserAPI() {
     redirect: "error",
   })
 
-  // The user agent supplies the actual Origin on same-origin POSTs.
+  // The user agent supplies the actual Origin on same-origin writes.
   function writeHeaders(csrf: string) {
     return { header: { Origin: origin, "X-CSRF-Token": csrf } }
   }
 
   return {
+    administrator(csrf: string, signal: AbortSignal, path: MemberPath) {
+      return client.GET(assignment, { params: { header: { "X-CSRF-Token": csrf }, path }, signal })
+    },
+    async assign(
+      csrf: string,
+      signal: AbortSignal,
+      path: MemberPath,
+      enabled: boolean,
+      confirmation: Confirmation
+    ) {
+      const { data, error } = await client.PUT(assignment, {
+        params: {
+          header: {
+            ...writeHeaders(csrf).header,
+            "X-Portal-Confirmation": confirmation.state,
+            "MemberID-Confirm-Impact": confirmation.impact,
+          },
+          path,
+        },
+        signal,
+        body: { enabled },
+      })
+      if (!error && data?.enabled !== enabled) throw new Error("Unconfirmed assignment")
+      return error
+    },
+    cancelConfirmation(csrf: string, signal: AbortSignal, state: string) {
+      return client.POST("/bff/v1/cancel-confirmation", {
+        params: writeHeaders(csrf),
+        signal,
+        body: { state },
+      })
+    },
     identities(csrf: string, signal: AbortSignal, after?: string) {
       return client.GET("/bff/v1/identities", {
         params: { header: { "X-CSRF-Token": csrf }, query: { after } },
