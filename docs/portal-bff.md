@@ -138,6 +138,18 @@ for the same Member. The BFF queues the unused new grant for revocation and
 leaves the portal session unchanged. The issuer independently checks fresh
 SSO, the binding and the proof for each new login method.
 
+## Application operations
+
+The [application screens](admin-portal.md#manage-applications) call the
+explicit operations in the [browser contract](../internal/contracts/bff.json).
+Registration, audience, status and private logout operations use the same
+method and suffix as management with `/bff/v1` replacing `/api/v1`. The
+SDK supplies the signed-in Member's token only to management. The BFF checks
+identifiers, browser headers and allowed fields and preserves the exact JSON
+bytes for confirmation and strict management validation. It returns only
+the owner's ID and display name from organization records. No client secret
+is stored or returned on a later read.
+
 ## Sensitive changes
 
 For administrator assignments use `GET` and `PUT` at

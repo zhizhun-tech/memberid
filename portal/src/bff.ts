@@ -9,15 +9,19 @@ export type MemberPath = Pick<AdministratorTarget, "memberId" | "organizationId"
 export type Confirmation = { state?: string; impact?: string }
 const assignment = "/bff/v1/organizations/{organizationId}/members/{memberId}/administrator"
 
-export function browserAPI() {
-  const origin = window.location.origin
-  const client = createClient<paths>({
-    baseUrl: origin,
+export function browserClient() {
+  return createClient<paths>({
+    baseUrl: window.location.origin,
     mode: "same-origin",
     credentials: "same-origin",
     cache: "no-store",
     redirect: "error",
   })
+}
+
+export function browserAPI() {
+  const origin = window.location.origin
+  const client = browserClient()
 
   // The user agent supplies the actual Origin on same-origin writes.
   function writeHeaders(csrf: string) {

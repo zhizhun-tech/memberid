@@ -113,6 +113,8 @@ export function SensitiveReview({ workspace, title, children, check, submit, clo
       setMessage(
         error.status === 409
           ? "确认已失效，请重新查询"
+          : error.status === 400
+            ? "请求无效，请核对输入和当前设置"
           : error.status === 403
             ? "当前身份无权提交，请核对权限"
             : error.status === 401

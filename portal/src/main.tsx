@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import { createPortal } from "react-dom"
 import { createRoot } from "react-dom/client"
 import { Alert, Avatar, Button, ConfigProvider, Spin, Tag } from "antd"
@@ -9,6 +9,7 @@ import { Administrator } from "./administrator.tsx"
 import "../../internal/oidcprovider/brand.css"
 import "./portal.css"
 
+const Applications = lazy(() => import("./applications/index.tsx"))
 const tokens = getComputedStyle(document.documentElement)
 const theme = {
   token: {
@@ -182,6 +183,7 @@ function Home({ workspace, controls }: { workspace: Workspace; controls: Control
               "/": "身份信息",
               "/session": "登录会话",
               "/administrators": "管理员权限",
+              "/applications": "应用管理",
             }).map(([path, name]) => (
               <a
                 key={path}
@@ -222,6 +224,10 @@ function Home({ workspace, controls }: { workspace: Workspace; controls: Control
             </dl>
           ) : route === "/administrators" ? (
             <Administrator workspace={workspace} />
+          ) : route === "/applications" ? (
+            <Suspense fallback={<Spin />}>
+              <Applications workspace={workspace} organizationId={actor.organizationId} />
+            </Suspense>
           ) : (
             <p role="status">找不到此页面</p>
           )}

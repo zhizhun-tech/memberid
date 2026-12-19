@@ -1,0 +1,23 @@
+.app-panel { min-width: 0; padding-block: .75rem 1.5rem; }
+.app-panel h2, .app-panel h3 { font-size: 1.0625rem; margin: 0; }
+.app-toolbar, .app-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .625rem; }
+.app-toolbar { justify-content: space-between; margin-block: .5rem 1rem; }
+.app-toolbar > * { min-width: 0; }
+.app-id { display: grid; min-width: 0; gap: .25rem; overflow-wrap: anywhere; }
+.app-id code, .app-panel code, .app-muted { color: var(--muted-foreground); overflow-wrap: anywhere; font-size: .8125rem; }
+.app-result { min-height: 1.75rem; color: var(--primary-hover); }
+.app-list { display: grid; margin: 0; padding: 0; list-style: none; }
+.app-list > li { border-top: 1px solid var(--border); padding-block: 1rem; display: flex; flex-wrap: wrap; gap: .875rem; align-items: center; }
+.app-list > li > :first-child { flex: 1 1 18rem; min-width: 0; }
+.app-fields { display: grid; gap: 1rem; margin-block: 1rem; overflow-wrap: anywhere; }
+.app-fields > label { display: grid; gap: .375rem; }
+.app-fields label, .app-fields > * { min-width: 0; }
+.app-fields fieldset { display: grid; gap: .625rem; border: 1px solid var(--border); border-radius: .5rem; padding: .875rem; }
+.app-fields legend { color: var(--muted-foreground); }
+.app-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(14rem,100%),1fr)); }
+.app-grid > label, .app-grid > div { display: grid; min-width: 0; gap: .375rem; }
+.app-secret { display: grid; gap: .625rem; overflow-wrap: anywhere; margin-block: 1rem; }
+.app-secret code { user-select: all; background: var(--background, #f3f5fa); padding: .75rem; border-radius: .5rem; }
+.app-preview { display: grid; gap: .5rem; overflow-wrap: anywhere; white-space: pre-line; margin-block: 1rem; }
+.app-danger { color: #a1271d; }
+@media (max-width: 35rem) { .app-toolbar > * { max-width: 100%; } .app-id code { font-size: .75rem; } }
