@@ -111,13 +111,17 @@ export function SensitiveReview({ workspace, title, children, check, submit, clo
         return
       }
       setMessage(
-        error.status === 409
-          ? "确认已失效，请重新查询"
-          : error.status === 403
-            ? "当前身份无权提交，请核对权限"
-            : error.status === 401
-              ? "请重新登录后核对结果"
-              : "提交结果未知，请核对目标和操作记录"
+        error.status === 400 || error.status === 422
+          ? "输入有误，请检查后重新操作"
+          : error.status === 429
+            ? "操作频繁，请稍后核对结果"
+            : error.status === 409
+              ? "确认已失效，请重新查询"
+              : error.status === 403
+                ? "当前身份无权提交，请核对权限"
+                : error.status === 401
+                  ? "请重新登录后核对结果"
+                  : "提交结果未知，请核对目标和操作记录"
       )
       setPhase("error")
     } catch {

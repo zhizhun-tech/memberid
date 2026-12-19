@@ -2,9 +2,31 @@
 
 The static `memberid-admin-portal` build supports sign-in, the current
 administrator's identity at `/`, session deadlines at `/session`, local
-sign-out and Member administrator assignments at `/administrators`.
+sign-out, Member administrator assignments at `/administrators`,
+organization settings at `/organizations` and Member management at `/members`.
 Use the existing [console](console.md) for other administration workflows
 during the transition. A portal installation is optional.
+
+## Organizations and Members
+
+Use **组织** to review the selected organization's name, username policy,
+login slug and administrator availability. Only the platform administrator
+can create organizations, change their status or change a previously
+assigned login slug. Changing an existing slug frees it for reuse.
+To enroll with an initial Member, save the request ID before submitting
+the verified phone factor ID. After an interruption use the saved key
+and identical input to reconcile the receipt. Ordinary creation has no
+such guarantee. Check the organization list before trying again.
+
+Under **成员**, search by name, status or administrator assignment.
+Platform administrators can search across organizations. Check both IDs
+on the detail page. Selecting a different organization discards the old
+page and its drafts without changing the signed-in Member. A manual unblock
+does not undo a departure. Email changes compare the current revision
+and do not verify mailbox ownership. A username change frees the previous
+name. Only platform administrators can set or reset a password. Save the
+one-time result before closing it. Never repeat a write after losing a
+response without checking the current record and operation history.
 
 ## Personal identity
 

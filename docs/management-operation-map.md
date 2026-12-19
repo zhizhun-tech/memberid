@@ -489,7 +489,7 @@ and application-only operations off the browser listener.
 | Current workflow | Management operations or workflow family | Browser owner |
 | --- | --- | --- |
 | Open pages, resume, logout, switch identity, account link, cancel or complete confirmation | [Browser state and assets](#browser-state-and-assets) and issuer flows below | #622–#624 |
-| Organization navigation and settings, Member list, search and detail, administrator and credential changes | [Organization and Member operations](#organizations-and-members), including login slug, username, email, password and role changes | #625 |
+| Organization navigation and settings, Member list, search and detail, administrator and credential changes | [Organization and Member operations](#organizations-and-members), including login slug, username, email, password and role changes | [Portal](admin-portal.md#organizations-and-members) · [TestPortalPeople](../internal/oidcprovider/portal_people_integration_test.go) · #625 |
 | Member lifecycle, bindings, sign-in diagnostics and grant inspection | Review Member evidence, preview and change authority, read binding metadata, `checkMemberSignIn`, `listMemberGrants`, `listGrantAPIScopes` | #625 |
 | Edit groups and transfer Members, inspect impact and events | [Groups and history](#groups-and-history) including both roster directions and retained authentication detail | #625 |
 | Manage providers, verify connections and add employees | [Provider operations](#providers-and-provisioning) including all-source picker, single and batch review | #625 |

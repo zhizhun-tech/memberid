@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import { createPortal } from "react-dom"
 import { createRoot } from "react-dom/client"
 import { Alert, Avatar, Button, ConfigProvider, Spin, Tag } from "antd"
@@ -8,6 +8,10 @@ import { IdentityActions, Completion, finishState } from "./identities.tsx"
 import { Administrator } from "./administrator.tsx"
 import "../../internal/oidcprovider/brand.css"
 import "./portal.css"
+
+const Organizations = lazy(() => import("./organizations.tsx"))
+const Members = lazy(() => import("./members.tsx"))
+const OrganizationPicker = lazy(() => import("./organization-picker.tsx"))
 
 const tokens = getComputedStyle(document.documentElement)
 const theme = {
@@ -126,6 +130,9 @@ function Home({ workspace, controls }: { workspace: Workspace; controls: Control
   const { session, warning } = workspace
   const { actor } = session
   const [route, setRoute] = useState(location.pathname)
+  const [selected, select] = useState(actor.organizationId)
+  const organizationId = actor.platform ? selected : actor.organizationId
+  const scoped = ["/organizations", "/members"].includes(route)
   useEffect(() => {
     const navigate = () => setRoute(location.pathname)
     window.addEventListener("popstate", navigate)
@@ -177,11 +184,13 @@ function Home({ workspace, controls }: { workspace: Workspace; controls: Control
         </div>
         <section className="detail">
           {signInError && <Alert showIcon type="error" title="未能完成身份验证，请重新操作" />}
-          <nav aria-label="我的账号">
+          <nav aria-label="管理门户">
             {Object.entries({
               "/": "身份信息",
               "/session": "登录会话",
               "/administrators": "管理员权限",
+              "/organizations": "组织",
+              "/members": "成员",
             }).map(([path, name]) => (
               <a
                 key={path}
@@ -198,6 +207,15 @@ function Home({ workspace, controls }: { workspace: Workspace; controls: Control
               </a>
             ))}
           </nav>
+          {scoped && (
+            <Suspense fallback={<Spin />}>
+              <OrganizationPicker
+                workspace={workspace}
+                organizationId={organizationId}
+                select={select}
+              />
+            </Suspense>
+          )}
           {route === "/" ? (
             <dl>
               <dt>成员 ID</dt>
@@ -222,6 +240,19 @@ function Home({ workspace, controls }: { workspace: Workspace; controls: Control
             </dl>
           ) : route === "/administrators" ? (
             <Administrator workspace={workspace} />
+          ) : scoped ? (
+            <Suspense key={organizationId} fallback={<Spin />}>
+              {route === "/organizations" && (
+                <Organizations
+                  workspace={workspace}
+                  organizationId={organizationId}
+                  select={select}
+                />
+              )}
+              {route === "/members" && (
+                <Members workspace={workspace} organizationId={organizationId} />
+              )}
+            </Suspense>
           ) : (
             <p role="status">找不到此页面</p>
           )}

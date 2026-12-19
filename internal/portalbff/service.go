@@ -207,6 +207,7 @@ func (s *Service) Register(routes routeMux) {
 	const assignment = "/bff/v1/organizations/{organizationId}/members/{memberId}/administrator"
 	routes.HandleFunc("GET "+assignment, s.administrator)
 	routes.HandleFunc("PUT "+assignment, s.administrator)
+	s.registerPeople(routes)
 }
 
 func (s *Service) handler() (http.Handler, error) {

@@ -52,6 +52,10 @@ func classify(err error) (int, string) {
 	}
 	if upstream, ok := errors.AsType[*managementsdk.HTTPError](err); ok {
 		switch upstream.StatusCode {
+		case 400, 422:
+			return upstream.StatusCode, "invalid_request"
+		case 429:
+			return 429, "rate_limited"
 		case 401:
 			return 401, "sign_in_required"
 		case 403:
