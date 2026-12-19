@@ -97,9 +97,28 @@ func runPortalBFF(t *testing.T, actions func(*fixture, *httptest.Server, string)
 
 func runPortalWithProviders(t *testing.T, ding identity.DingTalkAuthorizationChecker, fei identity.FeishuProvider, actions func(*fixture, *httptest.Server, string)) {
 	t.Helper()
+	runPortalAs(t, false, ding, fei, actions)
+}
+
+func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizationChecker, fei identity.FeishuProvider, actions func(*fixture, *httptest.Server, string)) {
+	t.Helper()
 	ctx := t.Context()
 	op := identity.OperatorPrincipal()
 	f, store := newServiceFixture(t, false, identity.Initialize, true)
+	if platform {
+		member, err := f.store.CreateMember(ctx, op, f.store.SystemOrganizationID(), "Platform administrator")
+		if err != nil {
+			t.Fatal(err)
+		}
+		factor, err := f.store.EnsureFactor(ctx, "phone", "", "+8619900000001")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.store.BindFactor(ctx, op, member.OrganizationID, member.ID, factor.ID); err != nil {
+			t.Fatal(err)
+		}
+		f.member = member
+	}
 	// Preserve both runtime logins when portalDatabase revokes PUBLIC
 	// access. Either pool can open another connection during logout.
 	for _, db := range []*identity.Store{f.service.store, store} {
@@ -143,7 +162,9 @@ func runPortalWithProviders(t *testing.T, ding identity.DingTalkAuthorizationChe
 		requests.Add(1)
 		recorded := httptest.NewRecorder()
 		provider.ServeHTTP(recorded, r)
-		if recorded.Code == 200 {
+		// Only the lifecycle test consumes subsequent rotations. A workflow
+		// may also sign in a public workstation without refresh permission.
+		if recorded.Code == 200 && (actions == nil || requests.Load() == 1) {
 			var response pair
 			if json.Unmarshal(recorded.Body.Bytes(), &response) != nil || response.Refresh == "" {
 				t.Error("expected rotating credentials")
@@ -173,7 +194,8 @@ func runPortalWithProviders(t *testing.T, ding identity.DingTalkAuthorizationChe
 	if err != nil {
 		t.Fatal(err)
 	}
-	routes := managementapi.BearerHandler(identity.NewManagementService(store, dingTalk, feishu, cfg.AuthenticationEventRetention()), &cfg, ManagementTokenVerifier(&cfg, store))
+	ops := identity.NewManagementService(store, dingTalk, feishu, cfg.AuthenticationEventRetention()).WithGrantScopeEvaluator(GrantScopeEvaluator(&cfg))
+	routes := managementapi.BearerHandler(ops, &cfg, ManagementTokenVerifier(&cfg, store))
 	management := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if down.Load() {
 			w.WriteHeader(503)
@@ -185,6 +207,7 @@ func runPortalWithProviders(t *testing.T, ding identity.DingTalkAuthorizationChe
 		routes.ServeHTTP(w, r)
 	}))
 	t.Cleanup(management.Close)
+	f.managementAPI = management
 	portal := httptest.NewUnstartedServer(nil)
 	origin := "https://" + portal.Listener.Addr().String()
 	c := config.Client{SecretSHA256: config.SecretHash(f.secret), RedirectURIs: []string{origin + "/auth/callback"}, SubjectKind: "member", ManagementAccess: true, Preauthorized: true, SessionRefresh: true}
@@ -193,6 +216,7 @@ func runPortalWithProviders(t *testing.T, ding identity.DingTalkAuthorizationChe
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.portalClientID = reg.ClientID
 	settings, _ := json.Marshal(map[string]any{"issuer": issuer.URL, "origin": origin, "managementOrigin": management.URL, "clientId": reg.ClientID, "backchannelLogout": true})
 	for name, data := range map[string][]byte{"portal.json": settings, "client-secret": []byte(f.secret + "\n"), "ca.pem": pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: issuer.Certificate().Raw})} {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {

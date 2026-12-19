@@ -54,6 +54,9 @@ jobs:
       - name: Select native PostgreSQL 18
         if: steps.scope.outputs.integration != '' || steps.scope.outputs.recovery == 'true' || steps.scope.outputs.native == 'true'
         run: sh scripts/ci-postgres.sh
+      - name: Recover the packaged core and portal together
+        if: steps.scope.outputs.native == 'true' || steps.scope.outputs.recovery == 'true'
+        run: node dev/test_recovery.mjs "$RUNNER_TEMP/memberid-package"
       - name: Sign in through native HTTPS, with and without the packaged portal
         if: steps.scope.outputs.native == 'true'
         run: |

@@ -112,6 +112,9 @@ jobs:
       - name: Select native PostgreSQL 18
         if: runner.os == 'Linux'
         run: sh scripts/ci-postgres.sh
+      - name: Recover the packaged core and portal together
+        if: runner.os == 'Linux' && hashFiles('dev/test_recovery.mjs') != ''
+        run: node dev/test_recovery.mjs dist/package
       - name: Verify native HTTPS with and without the packaged portal
         if: runner.os == 'Linux'
         run: |

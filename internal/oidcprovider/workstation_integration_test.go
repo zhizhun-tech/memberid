@@ -64,12 +64,6 @@ func signInWorkstation(t *testing.T, f *fixture, management *identity.Store, alt
 	if err := f.store.SetAdministrator(ctx, op, f.member.OrganizationID, f.member.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	reg, err := f.store.CreateOIDCClient(ctx, op, identity.OIDCClientRegistration{OwnerOrganizationID: f.store.SystemOrganizationID(), System: true, Client: identity.OIDCClient{
-		SubjectKind: "member", ManagementAccess: true, ManagementCLI: true, RedirectURIs: []string{identity.ManagementCLIRedirect},
-	}}, identity.OIDCURLPolicy{})
-	if err != nil {
-		t.Fatal(err)
-	}
 	// Start only the two HTTPS endpoints that a workstation is allowed to see.
 	installation := f.service.configuration
 	f.server.Config.Handler = f.service
@@ -78,6 +72,19 @@ func signInWorkstation(t *testing.T, f *fixture, management *identity.Store, alt
 	f.browser.Transport = f.server.Client().Transport
 	api := httptest.NewTLSServer(managementapi.BearerHandler(identity.NewManagementService(management, nil, nil, 0), installation, ManagementTokenVerifier(installation, management)))
 	t.Cleanup(api.Close)
+	return loginWorkstation(t, f, api, alterNonce)
+}
+
+func loginWorkstation(t *testing.T, f *fixture, api *httptest.Server, alterNonce bool) (func(int, string, ...string) map[string]any, string) {
+	t.Helper()
+	ctx := t.Context()
+	installation := f.service.configuration
+	reg, err := f.store.CreateOIDCClient(ctx, identity.OperatorPrincipal(), identity.OIDCClientRegistration{OwnerOrganizationID: f.store.SystemOrganizationID(), System: true, Client: identity.OIDCClient{
+		SubjectKind: "member", ManagementAccess: true, ManagementCLI: true, RedirectURIs: []string{identity.ManagementCLIRedirect},
+	}}, identity.OIDCURLPolicy{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	roots := x509.NewCertPool()
 	roots.AddCert(f.server.Certificate())
 	roots.AddCert(api.Certificate())
