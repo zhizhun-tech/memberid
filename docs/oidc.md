@@ -163,9 +163,10 @@ Confidential registrations with explicit `clientCredentials` opt-in can request 
 ## Directory application access tokens
 
 The issuer reserves its exact `/scim/v2` resource for the
-[read-only directory](directory-access-design.md). The token, introspection
-and revocation endpoints support this audience. Resource handlers are being
-delivered separately. The token grants no management or UserInfo access.
+[read-only SCIM directory](scim.md). Token issuance, introspection, revocation,
+SCIM discovery and User reads support this audience. Group and enrollment
+scopes are available for token requests ahead of their resource endpoints.
+The token grants no management or UserInfo access.
 
 Use an ordinary confidential Member application with Client Credentials
 enabled. An administrator must grant each permission in the organization

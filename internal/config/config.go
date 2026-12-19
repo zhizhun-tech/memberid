@@ -20,6 +20,7 @@ const MaximumFileSize = 1 << 20
 
 // Installation contains references to protected local files, not database credentials.
 type Installation struct {
+	SCIMDocumentation                bool                     `json:"scimDocumentation,omitempty"`
 	Footer                           Footer                   `json:"footer,omitzero"`
 	SAML                             *SAML                    `json:"saml,omitempty"`
 	AuthenticationEventRetentionDays int                      `json:"authenticationEventRetentionDays,omitempty"`
