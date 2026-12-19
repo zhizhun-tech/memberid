@@ -233,6 +233,16 @@ bulk provisioning and per-provider direct access. The caller remains a
 Member using the management API, including when a platform administrator
 acts in another organization.
 
+Both [directory grant views](admin-portal.md#directory-grants) use the
+four [management operations](management-api.md#directory-grants-under-apiv1)
+with the same suffix under `/bff/v1/organizations/{organizationId}/directory-grants`.
+The BFF forwards the selected list filters and exclusive cursor. The browser
+supplies reviewed revisions and any required first-enrollment reference.
+Decode each migration decision as its own closed request shape. The BFF
+cannot enroll a consumer by resolving a grant on its own. Only management
+checks the administrator, current relationship and scope and records the
+decision.
+
 ## Sensitive changes
 
 For administrator assignments use `GET` and `PUT` at

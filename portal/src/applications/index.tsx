@@ -6,6 +6,7 @@ import { Resources } from "./resources.tsx"
 import { Approvals } from "./approvals.tsx"
 import { Delegations } from "./delegations.tsx"
 import { Authority } from "./authority.tsx"
+import { DirectoryGrants } from "./directory.tsx"
 import { Destinations } from "./destinations.tsx"
 import { enrollmentLink, type Scope } from "./tasks.tsx"
 import "./applications.css"
@@ -24,6 +25,7 @@ export default function Applications(props: Scope) {
         items={[
           { key: "owned", label: "OIDC 应用", children: <Registrations {...props} /> },
           { key: "use", label: "OIDC 接入", children: <OIDCUses {...props} /> },
+          { key: "directory", label: "目录授权", children: <DirectoryGrants {...props} /> },
           { key: "saml", label: "SAML 应用", children: <Federation {...props} /> },
           { key: "samlUse", label: "SAML 接入", children: <SAMLUses {...props} /> },
           { key: "resources", label: "API 资源", children: <Resources {...props} /> },

@@ -201,6 +201,43 @@ Reading does not allocate a subject. Preallocation reserves it permanently.
 Withdrawal blocks new sign-ins and does not sign out an existing SP session.
 See [SAML sharing and Username rules](saml.md).
 
+### Directory grants
+
+Open **应用管理 → 目录授权** in the organization disclosing data. Filter
+by exact client ID, status or configured permission. The list includes
+disabled registrations and decisions awaiting review. Compare names and
+permanent IDs for the application, its owner and the acting organization.
+The owner's list does not aggregate customer grants.
+
+For a first grant, open a client with Client Credentials enabled under
+**OIDC 应用 → 查看 → 目录授权** or use **OIDC 接入 → 接入详情 → 目录授权**
+for an enrolled client. Both open the same review. Check configured and
+effective rights separately. Enabling credentials alone grants no rights.
+Blocking sign-in does not block directory reads.
+
+- **仅按 ID 查姓名** resolves known Member IDs. **完整读取** allows
+  searching and listing even Members who never signed in to the app.
+- **读取所选成员组** exposes only group names and IDs. Inspect the
+  selection before granting access. An empty selection exposes no groups.
+  Edit it in **OIDC 接入 → 可见成员组**.
+- Only the application owner can enable **读取接入组织**. This discloses
+  the owner and current consumer organizations, including those blocking
+  sign-in. It grants no access to a consumer's Member directory.
+
+For **待审核**, inspect the historical reason for each permission. Revocation
+discards the pending record and preserves independent grants. A new enrollment
+reveals the organization to the owner and explicitly blocks login. Approving
+Member access after a separate enrollment preserves its login policy.
+Review the exact change before confirming. To revoke ordinary access, turn
+off the relevant rights even if the client is disabled. Withdrawing the
+enrollment also ends dependent sign-in and authorization.
+
+After a conflict, close the failed confirmation and choose **刷新授权**.
+The form keeps edited fields and incorporates current values for untouched
+rights. Compare the draft with the refreshed record before confirming again.
+After a lost response check operation history first. See the equivalent
+[CLI decisions](management-cli.md#directory-grant-review).
+
 ### API authorization
 
 - In **API 资源**, register an HTTPS resource URI with named scopes and

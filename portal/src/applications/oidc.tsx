@@ -12,6 +12,7 @@ import {
   useReview,
 } from "./tasks.tsx"
 import { registrationError } from "./registration-values.ts"
+import { DirectoryButton } from "./directory.tsx"
 
 type App = Models["OIDCApplication"]
 type Directory = Models["OIDCApplicationList"]
@@ -256,6 +257,13 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
                     编辑
                   </Button>
                   <Button onClick={() => rotate(panel.app)}>轮换密钥</Button>
+                  {panel.app.clientCredentials && panel.app.subjectKind === "member" && (
+                    <DirectoryButton
+                      workspace={workspace}
+                      organizationId={panel.app.ownerOrganizationId}
+                      clientId={panel.app.clientId}
+                    />
+                  )}
                   {panel.app.audience && (
                     <Button onClick={() => publish(panel.app)}>
                       {panel.app.audience === "enrollable" ? "停止开放" : "允许接入"}

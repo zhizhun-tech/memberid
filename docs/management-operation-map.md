@@ -499,7 +499,7 @@ and application-only operations off the browser listener.
 | Inspect metadata, register, update, retire, enroll and withdraw SAML applications. Manage policies and NameIDs | [SAML applications](admin-portal.md#manage-applications) covers all 16 SAML operations. [Portal tests](../internal/oidcprovider/portal_federation_integration_test.go) cover owner revisions, consumer restrictions, admission, subject stability and retirement | #626 |
 | Manage API resources, verifiers, access and delegations | [API authorization](admin-portal.md#api-authorization) covers all 12 matching operations. [Portal tests](../internal/oidcprovider/portal_api_integration_test.go) cover review drift, Member previews, separate actors, rotation and withdrawal | #626 |
 | Manage application authority | [Application identities](admin-portal.md#application-identities) covers all five application identity operations. [Portal tests](../internal/oidcprovider/portal_authority_integration_test.go) cover administrative assignment and provider-specific grants | #626 |
-| Current individual read switches, future application detail and organization grant list | The four #616 operations, including pending decisions. The consolidated views are new | #597 |
+| Review and change directory access from application details or the organization grant list | [Directory grants](admin-portal.md#directory-grants) covers all four #616 operations. [Portal tests](../internal/oidcprovider/portal_directory_grants_integration_test.go) cover review conflicts, disabled clients, owner and consumer rights, pending decisions and caller attribution | #597 |
 
 [Issuer self-service](../internal/oidcprovider/http.go) stays at the issuer.
 The following workflow IDs identify form handlers, with ownership for the

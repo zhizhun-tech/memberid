@@ -4,6 +4,7 @@ import { enrollmentLink, Identifier, type Scope, useQuery, useReview, uuid } fro
 import type { Models, Query, Change } from "./transport.ts"
 import { Groups, Selection } from "./selection.tsx"
 import { Policies } from "./policies.tsx"
+import { DirectoryButton } from "./directory.tsx"
 import * as api from "./uses.ts"
 
 type Use = Models["OIDCUse"]
@@ -196,7 +197,7 @@ export function OIDCUses(props: Scope) {
       }
       warning={(app) =>
         app.use === "enabled"
-          ? "成员将无法登录或续期。依赖此接入的授权将被撤销，重新接入时需要重新设置成员范围和授权。"
+          ? "成员将无法登录或续期。目录读取和依赖此接入的授权将被撤销，重新接入不会恢复原授权和成员范围。"
           : allow
             ? "继承默认允许，所有符合条件的成员可以登录。"
             : "继承默认阻止，成员暂时无法登录。"
@@ -205,6 +206,9 @@ export function OIDCUses(props: Scope) {
         app.policy ? (
           <>
             <SignIn {...props} app={app} reload={refresh} />
+            <div className="app-actions">
+              <DirectoryButton {...props} clientId={app.clientId} refresh={refresh} />
+            </div>
             <Policies
               {...props}
               id={app.clientId}
