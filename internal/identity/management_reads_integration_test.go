@@ -83,7 +83,7 @@ func TestManagementReadServicesEnforceScope(t *testing.T) {
 			return err
 		},
 		func() error {
-			_, err := NewManagementService(s, nil, nil, 90*24*time.Hour).History(t.Context(), principal, otherOrg.ID, "", 0)
+			_, err := NewManagementService(s, nil, nil, 90*24*time.Hour).History(t.Context(), principal, HistoryFilter{OrganizationID: otherOrg.ID})
 			return err
 		},
 		func() error {
@@ -99,15 +99,15 @@ func TestManagementReadServicesEnforceScope(t *testing.T) {
 			t.Fatal("service read escaped principal scope", err)
 		}
 	}
-	events, err := NewManagementService(s, nil, nil, 90*24*time.Hour).History(t.Context(), principal, "", "", 0)
+	events, err := NewManagementService(s, nil, nil, 90*24*time.Hour).History(t.Context(), principal, HistoryFilter{})
 	if err != nil || len(events) != 1 || events[0].OrganizationID != org.ID {
 		t.Fatal(events, err)
 	}
-	filtered, err := NewManagementService(s, nil, nil, 90*24*time.Hour).History(t.Context(), principal, "", otherTarget.ID, 0)
+	filtered, err := NewManagementService(s, nil, nil, 90*24*time.Hour).History(t.Context(), principal, HistoryFilter{MemberID: otherTarget.ID})
 	if err != nil || len(filtered) != 0 {
 		t.Fatal("Member filter widened event scope", filtered, err)
 	}
-	global, err := NewManagementService(s, nil, nil, 90*24*time.Hour).History(t.Context(), platformPrincipal, "", "", 0)
+	global, err := NewManagementService(s, nil, nil, 90*24*time.Hour).History(t.Context(), platformPrincipal, HistoryFilter{})
 	if err != nil || len(global) != 4 || global[3].Action != "database.initialize" {
 		t.Fatal(global, err)
 	}

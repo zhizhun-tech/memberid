@@ -8,6 +8,29 @@ import {
   routeURL,
 } from "../src/routes.ts"
 
+test("operation history keeps intersecting filters across pages and drops them when switching organization", () => {
+  const route = {
+    view: "events" as const,
+    org: "org_a",
+    target: "member_a",
+    group: "group_a",
+    action: "group.member.remove",
+  }
+  const latest = routeURL(route)
+  assert.equal(
+    latest,
+    "/organizations/org_a/events?memberId=member_a&groupId=group_a&action=group.member.remove"
+  )
+  const earlier = routeURL({ ...route, before: "55" })
+  assert.equal(earlier, latest + "&before=55")
+  const parsed = parseRoute(earlier)!
+  assert.equal(parsed.query.get("groupId"), "group_a")
+  assert.equal(
+    routeURL(organizationSwitchRoute(parsed, "org_b")),
+    "/organizations/org_b/events"
+  )
+})
+
 test("page paths identify resources independently of query parameters", () => {
   for (const [path, view, org, member] of [
     ["/organizations", "organization", "", ""],

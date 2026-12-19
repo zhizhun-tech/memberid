@@ -24,6 +24,7 @@ export type Route = {
   provider?: string
   serviceProvider?: string
   target?: string
+  action?: string
 }
 
 export function routeURL(route: Route): string {
@@ -56,6 +57,8 @@ export function routeURL(route: Route): string {
       query.set("serviceProviderId", route.serviceProvider)
   } else if (view === "events") {
     if (route.target) query.set("memberId", route.target)
+    if (route.group) query.set("groupId", route.group)
+    if (route.action) query.set("action", route.action)
     if (route.before) query.set("before", route.before)
   } else if (!org && route.after) query.set("after", route.after)
   return path + (query.size ? `?${query}` : "")

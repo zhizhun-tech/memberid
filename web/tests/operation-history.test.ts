@@ -107,6 +107,38 @@ test("group history distinguishes namesakes and retains links after deletion", (
   })
   assert.equal(deleted.targetName, "On call")
   assert.equal(deleted.targetURL, "/organizations/org_example/groups")
+  const resolved = describeEvent({
+    ...group,
+    groupId: "group_a",
+    action: "group.delete",
+    memberId: "",
+  })
+  assert.equal(
+    resolved.targetURL,
+    "/organizations/org_example/events?groupId=group_a"
+  )
+  const moved = describeEvent({
+    ...group,
+    action: "group.member.remove",
+    groupId: "group_a",
+    changes: {
+      ...group.changes,
+      transfer: {
+        add: [{ id: "group_b", revision: 1 }],
+        remove: [{ id: "group_a", revision: 3 }],
+      },
+    },
+  })
+  assert.equal(moved.action, "调动移出成员组")
+  assert.equal(moved.targetURL, resolved.targetURL)
+  assert.equal(
+    describeEvent({
+      ...group,
+      action: "group.member.add",
+      changes: { displayName: "On call" },
+    }).targetURL,
+    "/organizations/org_example/groups"
+  )
   assert.deepEqual(deleted.changes, [
     "成员组 ID group_a",
     "移除 1 条组内成员关系",

@@ -127,6 +127,32 @@ func TestConsoleMemberGroups(t *testing.T) {
 	if "/"+fresh["id"].(string) == two || fresh["memberCount"] != float64(0) || fresh["revision"] != float64(1) {
 		t.Fatal("recreated group inherited identity or members")
 	}
+	history := func(query string, n int) []any {
+		t.Helper()
+		items := consoleJSON(t, f, server, "GET", "/api/events?organizationId="+org+"&"+query, "", "", 200)["items"].([]any)
+		if len(items) != n {
+			t.Fatal(query, len(items), n)
+		}
+		return items
+	}
+	retired := "groupId=" + two[1:]
+	timeline := history(retired, 4)
+	for i, action := range []string{"group.delete", "group.update", "group.member.add", "group.create"} {
+		row := timeline[i].(map[string]any)
+		if row["action"] != action || row["groupId"] != two[1:] || row["actor"] != member {
+			t.Fatal(row)
+		}
+	}
+	if timeline[0].(map[string]any)["snapshot"].(map[string]any)["targetName"] != "Renamed" || timeline[3].(map[string]any)["snapshot"].(map[string]any)["targetName"] != "Support" {
+		t.Fatal("group names were not preserved")
+	}
+	history(retired+"&memberId="+member, 1)
+	history(retired+"&action=group.member.remove", 0)
+	history("groupId="+one[1:]+"&action=group.member.add&memberId="+member, 2)
+	history("groupId="+fresh["id"].(string), 1)
+	for _, query := range []string{"groupId=bad", "action=unknown", retired + "&groupId=" + one[1:]} {
+		consoleJSON(t, f, server, "GET", "/api/events?"+query, "", "", 400)
+	}
 	call("GET", one, "", 200)
 	consoleJSON(t, f, server, "GET", "/api/organizations/"+org+"/members/"+member, "", "", 200)
 }

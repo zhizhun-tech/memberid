@@ -233,11 +233,23 @@ func TestMemberManagementAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	call("GET", own, local, "", 200)
-	group := own + "/groups/" + call("POST", own+"/groups", local, create, 200)["id"].(string)
+	groupID := call("POST", own+"/groups", local, create, 200)["id"].(string)
+	group := own + "/groups/" + groupID
 	call("GET", orgs+"/"+org+"/groups", local, "", 403)
 	call("PUT", group+"/members/"+f.member.ID, root, `{"revision":1}`, 200)
 	if call("GET", group, local, "", 200)["memberCount"] != float64(1) {
 		t.Fatal("missing Member on private management API")
+	}
+	filtered := "/api/events?groupId=" + groupID + "&memberId=" + f.member.ID + "&action=group.member.add"
+	for _, reader := range []string{root, local} {
+		rows := call("GET", filtered, reader, "", 200)["items"].([]any)
+		if len(rows) != 1 || rows[0].(map[string]any)["actor"] != platform.ID || rows[0].(map[string]any)["groupId"] != groupID {
+			t.Fatal(rows)
+		}
+	}
+	call("GET", filtered+"&organizationId="+org, local, "", 403)
+	if rows := call("GET", filtered+"&organizationId="+org, root, "", 200)["items"].([]any); len(rows) != 0 {
+		t.Fatal(rows)
 	}
 	call("PATCH", own, local, `{"displayName":"Renamed by administrator"}`, 200)
 	call("GET", orgs+"/"+org, local, "", 403)

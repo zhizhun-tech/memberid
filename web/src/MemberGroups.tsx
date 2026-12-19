@@ -101,6 +101,7 @@ function RosterPicker<T extends Entry>({
   request,
   pending,
   groupOrg,
+  historyMember,
   version = 0,
   selected,
   action,
@@ -110,6 +111,7 @@ function RosterPicker<T extends Entry>({
   request: Request
   pending: boolean
   groupOrg?: string
+  historyMember?: string
   version?: number
   selected?: ReadonlyMap<string, Entry>
   action: string
@@ -182,6 +184,20 @@ function RosterPicker<T extends Entry>({
                     entry.displayName
                   )}
                   <Identifier id={entry.id} />
+                  {groupOrg && historyMember && (
+                    <Link
+                      className="text-xs text-primary hover:underline"
+                      href={routeURL({
+                        view: "events",
+                        org: groupOrg,
+                        group: entry.id,
+                        target: historyMember,
+                        action: "group.member",
+                      })}
+                    >
+                      变更记录
+                    </Link>
+                  )}
                 </div>
                 <Button
                   size="sm"
@@ -336,6 +352,7 @@ export function Memberships({
               version={version}
               base={memberships + (adding ? "/candidates" : "")}
               groupOrg={org}
+              historyMember={adding ? undefined : member.id}
               request={request}
               pending={pending || !!removal}
               action={adding ? "加入" : "移出"}
@@ -384,6 +401,25 @@ export function Memberships({
               </Button>
             ) : (
               <>
+                {!adding && (
+                  <Button
+                    variant="outline"
+                    disabled={pending}
+                    nativeButton={false}
+                    render={
+                      <Link
+                        href={routeURL({
+                          view: "events",
+                          org,
+                          target: member.id,
+                          action: "group.member",
+                        })}
+                      />
+                    }
+                  >
+                    全部组变更
+                  </Button>
+                )}
                 {!adding && (
                   <Button
                     variant="outline"
@@ -651,6 +687,17 @@ export function MemberGroups({
           )}
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="mr-auto">组内成员（{group.memberCount}）</h2>
+            <Button
+              variant="outline"
+              nativeButton={false}
+              render={
+                <Link
+                  href={routeURL({ view: "events", org, group: group.id })}
+                />
+              }
+            >
+              操作记录
+            </Button>
             <Button variant="outline" onClick={() => open("batch")}>
               批量调整
             </Button>

@@ -206,16 +206,16 @@ func TestEventReferenceMixedHistory(t *testing.T) {
 	if page, err := service.AuthenticationEvents(ctx, remote, other.ID, filter); err != nil || len(page.Items) != 0 {
 		t.Fatal("foreign filter", page, err)
 	}
-	history, err := service.History(ctx, local, org.ID, member.ID, 0)
+	history, err := service.History(ctx, local, HistoryFilter{OrganizationID: org.ID, MemberID: member.ID})
 	if err != nil || len(history) < 2 {
 		t.Fatal(history, err)
 	}
-	page, err := service.History(ctx, local, org.ID, member.ID, history[0].ID)
+	page, err := service.History(ctx, local, HistoryFilter{OrganizationID: org.ID, MemberID: member.ID, Before: history[0].ID})
 	if err != nil || len(page) == 0 || page[0].MemberID != oldMember || page[0].Snapshot.TargetName != "Original name" ||
 		page[0].Links != (ManagementEventLinks{OrganizationID: org.ID, MemberID: member.ID}) || !reflect.DeepEqual(page, history[1:]) {
 		t.Fatal("management navigation", page, err)
 	}
-	if rows, err := service.History(ctx, remote, other.ID, member.ID, 0); err != nil || len(rows) != 0 {
+	if rows, err := service.History(ctx, remote, HistoryFilter{OrganizationID: other.ID, MemberID: member.ID}); err != nil || len(rows) != 0 {
 		t.Fatal("foreign history", rows, err)
 	}
 	if _, err := service.Member(ctx, local, org.ID, oldMember); !errors.Is(err, ErrInvalid) {
