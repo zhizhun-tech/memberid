@@ -74,7 +74,7 @@ func TestRefreshedManagementTokenRequiresRecentAuthentication(t *testing.T) {
 }
 
 func TestMemberManagementAPI(t *testing.T) {
-	f := newFixture(t)
+	f, managementStore := newServiceFixture(t, false, identity.Initialize, true)
 	ctx, operator := t.Context(), identity.OperatorPrincipal()
 	platform, err := f.store.CreateMember(ctx, operator, f.store.SystemOrganizationID(), "Platform administrator")
 	if err != nil {
@@ -95,8 +95,8 @@ func TestMemberManagementAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ops := identity.NewManagementService(f.store, nil, nil, 0)
-	api := httptest.NewServer(managementapi.BearerHandler(ops, f.service.configuration, ManagementTokenVerifier(f.service.configuration, f.store)))
+	ops := identity.NewManagementService(managementStore, nil, nil, 0)
+	api := httptest.NewServer(managementapi.BearerHandler(ops, f.service.configuration, ManagementTokenVerifier(f.service.configuration, managementStore)))
 	t.Cleanup(api.Close)
 	call := func(method, path, token, body string, status int) map[string]any {
 		t.Helper()
@@ -261,9 +261,10 @@ func TestMemberManagementAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.store.SetMemberPassword(ctx, operator, backup.OrganizationID, backup.ID, "backup"); err != nil {
-		t.Fatal(err)
-	}
+	passwordPath := own + "/members/" + backup.ID + "/password"
+	call("POST", passwordPath, local, `{"username":"backup"}`, 403)
+	call("POST", passwordPath, root, `{"username":"backup"}`, 200)
+	call("POST", passwordPath+"/reset", root, `{}`, 200)
 	if err := f.store.SetAdministrator(ctx, operator, backup.OrganizationID, backup.ID, true); err != nil {
 		t.Fatal(err)
 	}

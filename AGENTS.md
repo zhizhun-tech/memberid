@@ -4,10 +4,10 @@ MemberID is a self-hosted OpenID Connect provider with independent member identi
 
 ## Project components
 
-The `memberid` Go executable currently provides three HTTP entry points and two CLI workflows. PostgreSQL stores identity and management data.
+Identity and management build as [separate Go executables](docs/service-boundaries.md) and share one authoritative PostgreSQL database through distinct runtime roles. The `memberid` executable retains the existing HTTP commands and both CLI workflows during migration.
 
-- **Identity service** (`serve`) handles sign-in, [OIDC and OAuth](docs/oidc.md), and optional [SAML](docs/saml.md).
-- **MemberID management service** exposes the [management API](docs/management-api.md) through `serve-management` and enforces management permissions and auditing.
+- **Identity service** (`memberid-identity`, also `memberid serve`) owns sign-in, account self-service, [OIDC and OAuth](docs/oidc.md), issuer signing keys and optional [SAML](docs/saml.md).
+- **MemberID management service** (`memberid-management`, also `memberid serve-management`) exposes the [management API](docs/management-api.md) and enforces management permissions and auditing. The independent executable loads a dedicated configuration and public verification keys.
 - **[MemberID Admin Portal](docs/console.md)** is the browser application for administrators. Today `serve-console` hosts the React and TypeScript frontend in `web/` and its Go backend. The backend still uses internal services and the identity store directly. The [client requirements](#product-and-identity-boundaries) describe the target architecture.
 - **[Remote management CLI](docs/administration.md#remote-management-cli)** (`memberid remote`) signs in a Member and calls the management API over HTTP.
 - **[Local operator commands](docs/operations.md)** use protected installation access for tasks including setup, database upgrades and recovery.

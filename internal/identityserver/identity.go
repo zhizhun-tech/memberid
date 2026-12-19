@@ -1,4 +1,5 @@
-package main
+// Package identityserver wires the issuer's protocols and background workers.
+package identityserver
 
 import (
 	"context"
@@ -6,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"time"
 
@@ -15,10 +17,20 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/feishu"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zhizhun-tech/memberid/internal/oidcprovider"
+	"github.com/zhizhun-tech/memberid/internal/server"
 	"github.com/zhizhun-tech/memberid/internal/sms"
 )
 
-func authenticationHandler(ctx context.Context, directory string) (http.Handler, func(), error) {
+func Open(ctx context.Context, directory string) (http.Handler, func(), error) {
+	return open(ctx, directory, false)
+}
+
+// OpenLegacy preserves the original serve command's installation credentials and proxy contract.
+func OpenLegacy(ctx context.Context, directory string) (http.Handler, func(), error) {
+	return open(ctx, directory, true)
+}
+
+func open(ctx context.Context, directory string, legacy bool) (http.Handler, func(), error) {
 	loaded, err := config.Load(directory)
 	if err != nil {
 		return nil, nil, err
@@ -38,6 +50,12 @@ func authenticationHandler(ctx context.Context, directory string) (http.Handler,
 	store, err := identity.Open(ctx, os.Getenv("MEMBERID_DATABASE_URL"))
 	if err != nil {
 		return nil, nil, err
+	}
+	if !legacy {
+		if err := store.CheckRuntimeRole(ctx, identity.IdentityRuntime); err != nil {
+			store.Close()
+			return nil, nil, err
+		}
 	}
 	capabilities, err := store.OIDCClientCapabilities(ctx)
 	if err != nil {
@@ -147,7 +165,12 @@ func authenticationHandler(ctx context.Context, directory string) (http.Handler,
 			}
 		}
 	}()
-	return provider, func() {
+	var handler http.Handler = provider
+	if !legacy {
+		issuer, _ := url.Parse(loaded.Issuer)
+		handler = server.RestrictHosts(handler, issuer.Host)
+	}
+	return handler, func() {
 		cancel()
 		<-logoutFinished
 		<-finished

@@ -176,8 +176,8 @@ func (installation Installation) Validate() error {
 	if err := installation.Footer.Validate(); err != nil {
 		return err
 	}
-	if installation.AuthenticationEventRetentionDays < 0 || installation.AuthenticationEventRetentionDays > 36500 {
-		return errors.New("authentication event retention must be 1 through 36500 days; zero selects 90 days")
+	if err := installation.validateShared(); err != nil {
+		return err
 	}
 	if _, err := installation.PhoneSendLimitsPerHour.WithDefaults(); err != nil {
 		return errors.New("phone send limits must be nonnegative; zero selects defaults")
@@ -188,16 +188,26 @@ func (installation Installation) Validate() error {
 			return errors.New("phone trusted proxies must be explicit IPv4 or IPv6 CIDRs, not all addresses")
 		}
 	}
+	if !localFileName(installation.SigningKeyFile) || !localFileName(installation.SecretsFile) ||
+		installation.ClientsFile != "" && !localFileName(installation.ClientsFile) {
+		return errors.New("configuration references must be local file names")
+	}
+	return nil
+}
+
+func localFileName(file string) bool {
+	return file != "" && !filepath.IsAbs(file) && filepath.Base(file) == file && file != "." && file != ".." && !strings.ContainsAny(file, `/\:`)
+}
+
+func (installation Installation) validateShared() error {
+	if installation.AuthenticationEventRetentionDays < 0 || installation.AuthenticationEventRetentionDays > 36500 {
+		return errors.New("authentication event retention must be 1 through 36500 days; zero selects 90 days")
+	}
 	issuer, err := identity.ParseExactURL(installation.Issuer, installation.IssuerValidation.AllowLoopbackHTTP)
 	if err != nil || issuer.Path != "" || issuer.RawQuery != "" || issuer.ForceQuery {
 		return errors.New("issuer must be an exact HTTPS origin; loopback HTTP requires explicit development configuration")
 	}
-	for _, file := range []string{installation.SigningKeyFile, installation.PublicKeysFile, installation.SecretsFile} {
-		if file == "" || filepath.IsAbs(file) || filepath.Base(file) != file || file == "." || file == ".." || strings.ContainsAny(file, `/\:`) {
-			return errors.New("configuration references must be local file names")
-		}
-	}
-	if file := installation.ClientsFile; file != "" && (filepath.IsAbs(file) || filepath.Base(file) != file || file == "." || file == ".." || strings.ContainsAny(file, `/\:`)) {
+	if !localFileName(installation.PublicKeysFile) {
 		return errors.New("configuration references must be local file names")
 	}
 	return nil

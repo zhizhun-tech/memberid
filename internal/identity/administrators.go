@@ -9,7 +9,8 @@ import (
 )
 
 var (
-	ErrForbidden = errors.New("management access denied")
+	ErrForbidden                         = errors.New("management access denied")
+	ErrManagementVerificationUnavailable = errors.New("management token verification unavailable")
 	// ErrManagementSession distinguishes a lost console identity from a valid
 	// administrator lacking permission. It remains an ErrForbidden for callers
 	// that only need to know whether management access was denied.
@@ -43,17 +44,26 @@ func memberAuthority(ctx context.Context, db queryer, p Principal, sensitive boo
 	var actor ManagementActor
 	var recent bool
 	freshness := "true"
-	args := []any{p.memberID, ParseRuntimeUUID(p.grantID), p.consoleSessionHash}
+	args := []any{p.memberID, ParseRuntimeUUID(p.grantID)}
+	// A bearer operation must work without privileges on browser session tables.
+	sessionCheck := ""
+	if p.consoleSessionHash != "" {
+		sessionCheck = ` AND EXISTS(SELECT 1 FROM console_sessions c
+ WHERE c.secret_hash=$3 AND c.member_id=m.id AND c.grant_id=$2
+ AND c.expires_at>clock_timestamp() AND c.absolute_expires_at>clock_timestamp())`
+		args = append(args, p.consoleSessionHash)
+	}
 	if sensitive {
-		freshness = recentAuthentication
-		args = append(args, p.confirmationHash, ManagementFreshness)
+		freshness = recentBearerAuthentication
+		if p.consoleSessionHash != "" {
+			freshness = recentConsoleAuthentication
+			args = append(args, p.confirmationHash)
+		}
+		args = append(args, ManagementFreshness)
 	}
 	err := db.QueryRow(ctx, `SELECT m.id,m.organization_id,m.display_name,m.organization_id=system_organization_id(),`+freshness+currentFormat.eligibleBindings()+`
  AND m.id=$1 AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)
- AND EXISTS(SELECT 1`+activeMemberGrant+` AND g.id=$2)
- AND ($3::text='' OR EXISTS(SELECT 1 FROM console_sessions c
- WHERE c.secret_hash=$3 AND c.member_id=m.id AND c.grant_id=$2
- AND c.expires_at>clock_timestamp() AND c.absolute_expires_at>clock_timestamp()))`, args...).
+ AND EXISTS(SELECT 1`+activeMemberGrant+` AND g.id=$2)`+sessionCheck, args...).
 		Scan(ScanKey[Member](&actor.MemberID), ScanKey[Organization](&actor.OrganizationID), &actor.DisplayName, &actor.Platform, &recent)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return actor, false, ErrManagementSession

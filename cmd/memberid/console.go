@@ -51,7 +51,7 @@ func serveConsole(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	}
 	s := server.New()
 	s.Handler = h
-	return serveHTTP(ctx, *listen, s, stdout)
+	return server.ServeHTTP(ctx, *listen, s, stdout)
 }
 
 func consoleConfiguration(directory string) (console.Settings, string, error) {

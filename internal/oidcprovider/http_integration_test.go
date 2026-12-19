@@ -88,6 +88,14 @@ func newConfiguredFixture(t *testing.T, refreshEnabled bool) *fixture {
 }
 func newFixtureWithInitializer(t *testing.T, refreshEnabled bool, initialize func(context.Context, string) error) *fixture {
 	t.Helper()
+	f, _ := newServiceFixture(t, refreshEnabled, initialize, false)
+	return f
+}
+
+// Keep fixture setup on the owner while exercising both services with the
+// deployment grants when the disposable cluster permits creating roles.
+func newServiceFixture(t *testing.T, refreshEnabled bool, initialize func(context.Context, string) error, restricted bool) (*fixture, *identity.Store) {
+	t.Helper()
 	database := testdb.Create(t)
 	if err := initialize(t.Context(), database); err != nil {
 		t.Fatal(err)
@@ -143,20 +151,39 @@ func newFixtureWithInitializer(t *testing.T, refreshEnabled bool, initialize fun
 	for _, registration := range clients {
 		seedOIDCClient(t, store, registration, false)
 	}
+
+	issuerStore, managementStore := store, store
+	if restricted {
+		issuerURL, managementURL := testdb.RuntimeRoles(t, database, store.Database())
+		if issuerURL != "" {
+			issuerStore, err = identity.Open(t.Context(), issuerURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(issuerStore.Close)
+			managementStore, err = identity.Open(t.Context(), managementURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(managementStore.Close)
+		} else {
+			t.Log("CREATEROLE unavailable, running the original protocol checks with the fixture owner")
+		}
+	}
 	key, _ := base64.StdEncoding.DecodeString(configuration.Secrets.PhoneCodeKey)
 	sender := new(testSender)
-	phone, err := identity.NewPhoneVerifier(store, key, sender, configuration.PhoneSendLimitsPerHour)
+	phone, err := identity.NewPhoneVerifier(issuerStore, key, sender, configuration.PhoneSendLimitsPerHour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, err := New(configuration, store, phone, nil, nil, nil)
+	service, err := New(configuration, issuerStore, phone, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	server.Config.Handler = service
 	server.Start()
 	t.Cleanup(server.Close)
-	return &fixture{t: t, server: server, service: service, store: store, sender: sender, browser: browserClient(), member: member, otherMember: otherMember, secret: secret}
+	return &fixture{t: t, server: server, service: service, store: store, sender: sender, browser: browserClient(), member: member, otherMember: otherMember, secret: secret}, managementStore
 }
 
 const (

@@ -2,11 +2,13 @@ package oidcprovider
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
+	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"github.com/zitadel/oidc/v3/pkg/op"
 )
 
@@ -24,10 +26,13 @@ func ManagementTokenVerifier(installation *config.Loaded, store *identity.Store)
 		}
 		source, err := storage.tokenSource(ctx, claims.JWTID)
 		if err != nil {
-			return identity.Principal{}, identity.ErrManagementSession
+			return identity.Principal{}, identity.ErrManagementVerificationUnavailable
 		}
 		if source == applicationToken {
 			principal, org, err := store.VerifyApplicationToken(ctx, claims.Subject, claims.JWTID, claims.ClientID)
+			if err != nil && !errors.Is(err, identity.ErrManagementSession) {
+				return identity.Principal{}, identity.ErrManagementVerificationUnavailable
+			}
 			if err != nil || org != claims.OrganizationID {
 				return identity.Principal{}, identity.ErrManagementSession
 			}
@@ -37,6 +42,9 @@ func ManagementTokenVerifier(installation *config.Loaded, store *identity.Store)
 			return identity.Principal{}, identity.ErrManagementSession
 		}
 		g, err := storage.accessGrant(ctx, claims.JWTID, claims.Subject)
+		if errors.Is(err, oidc.ErrServerError()) {
+			return identity.Principal{}, identity.ErrManagementVerificationUnavailable
+		}
 		if err != nil || !g.ExplicitResources || g.MemberID == "" || g.ClientID != claims.ClientID || g.OrganizationID != claims.OrganizationID ||
 			!slices.Equal(g.Audience, audience) || !slices.Contains(g.Scopes, identity.ManagementScope) {
 			return identity.Principal{}, identity.ErrManagementSession

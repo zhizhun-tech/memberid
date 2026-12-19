@@ -1,0 +1,90 @@
+-- Apply to a dedicated, initialized core database as its owner with psql.
+-- Supply two fresh LOGIN roles without memberships. See docs/service-boundaries.md.
+BEGIN;
+SET LOCAL search_path = public;
+GRANT USAGE ON SCHEMA public TO :"identity_role", :"management_role";
+GRANT USAGE ON SEQUENCE authentication_order TO :"identity_role", :"management_role";
+
+-- Shared live policy, resource reservations and audit attribution.
+GRANT SELECT ON memberid_schema, installation_identities, organization_login_slugs,
+    organizations, administrators, member_emails, authentication_providers,
+    lifecycle_connections, member_employment, member_groups, member_group_memberships,
+    member_admissions, admission_members, admission_groups, admission_uses, admission_paths,
+    admission_losses, oidc_clients, oidc_organization_application_policies,
+    oidc_application_enablements, oidc_group_visibility, oidc_visible_groups,
+    oidc_private_logout_destinations, application_withdrawals, management_application_identities,
+    application_directory_grants, saml_service_providers, saml_application_enablements,
+    saml_organization_approvals, saml_username_templates, oauth_api_resources,
+    oauth_api_delegations, oauth_api_decisions, oauth_api_verifiers, oauth_api_verifier_policies,
+    oauth_api_verifier_organizations, oauth_api_scope_groups, oauth_api_scope_members,
+    oauth_api_scope_paths, oauth_api_scope_losses, oauth_api_scope_policies,
+    dingtalk_applications, feishu_applications
+    TO :"identity_role", :"management_role";
+GRANT SELECT, INSERT, UPDATE (retired) ON resource_ids TO :"identity_role", :"management_role";
+GRANT INSERT ON management_events TO :"identity_role", :"management_role";
+
+-- Account linking, provider reconciliation and departure cleanup can run in
+-- either process. A departure can withdraw authority, never assign a role.
+GRANT SELECT, INSERT, UPDATE ON members, authentication_factors, member_auth_factor_bindings,
+    feishu_memberships, dingtalk_identities, dingtalk_provisioning_guards TO :"identity_role", :"management_role";
+GRANT SELECT, INSERT, DELETE ON member_departures TO :"identity_role", :"management_role";
+GRANT SELECT, INSERT ON departed_group_memberships, departed_application_admissions,
+    departed_api_scope_members TO :"identity_role", :"management_role";
+GRANT DELETE ON administrators, member_group_memberships, admission_members,
+    oauth_api_scope_members TO :"identity_role", :"management_role";
+GRANT UPDATE (revision) ON member_groups, member_admissions, oauth_api_scope_policies
+    TO :"identity_role", :"management_role";
+
+-- Only Identity creates authentication requests, sessions, grants and tokens.
+GRANT SELECT, INSERT, UPDATE, DELETE ON authentication_requests, authentication_sessions,
+    account_link_requests, oidc_grants, oidc_logout_sessions, phone_challenges,
+    password_attempt_windows TO :"identity_role";
+GRANT SELECT, INSERT, DELETE ON oidc_access_tokens, management_application_tokens,
+    authentication_events TO :"identity_role";
+GRANT SELECT, INSERT, UPDATE ON oidc_refresh_tokens TO :"identity_role";
+GRANT SELECT, INSERT ON oidc_grant_api_resources, dingtalk_events TO :"identity_role";
+GRANT SELECT, INSERT, UPDATE (value) ON saml_name_ids TO :"identity_role", :"management_role";
+GRANT SELECT, DELETE ON system_dingtalk_admissions TO :"identity_role";
+GRANT SELECT, UPDATE (authentication_factor_id) ON password_credentials TO :"identity_role";
+GRANT DELETE ON dingtalk_provisioning_guards TO :"identity_role";
+GRANT UPDATE (authorization_status, authorization_revision, last_revocation_revision,
+    directory_revision, authorization_verified_at, updated_at) ON dingtalk_applications TO :"identity_role";
+GRANT UPDATE (authorization_status, authorization_revision, updated_at) ON feishu_applications TO :"identity_role";
+-- PostgreSQL row locks require UPDATE on at least one column.
+GRANT UPDATE (resource_kind) ON organizations, oidc_clients, saml_service_providers,
+    oauth_api_resources TO :"identity_role";
+GRANT UPDATE (id) ON oidc_access_tokens TO :"identity_role";
+
+-- Management reads live evidence and can invalidate access inside a write.
+GRANT SELECT ON authentication_events, management_events, management_application_tokens,
+    oidc_access_tokens, oidc_grant_api_resources, oidc_logout_sessions TO :"management_role";
+GRANT SELECT (id) ON oidc_refresh_tokens TO :"management_role";
+GRANT SELECT, UPDATE (revoked_at) ON authentication_sessions, oidc_grants TO :"management_role";
+GRANT SELECT (data, consumed_at, revision), UPDATE (consumed_at, revision)
+    ON authentication_requests TO :"management_role";
+GRANT SELECT (member_id, data), DELETE ON account_link_requests TO :"management_role";
+
+-- Management owns registration, policy changes, enrollment and password resets.
+GRANT INSERT ON administrators, member_group_memberships, admission_members,
+    oauth_api_scope_members, admission_losses, oauth_api_scope_losses TO :"management_role";
+GRANT SELECT, INSERT ON organization_enrollments, member_updates, oauth_evidence_audiences TO :"management_role";
+GRANT SELECT (authentication_factor_id), INSERT, UPDATE (salt, digest, iterations)
+    ON password_credentials TO :"management_role";
+GRANT SELECT (account_hash), DELETE ON password_attempt_windows TO :"management_role";
+GRANT SELECT (provider_id), DELETE ON system_dingtalk_admissions, dingtalk_events TO :"management_role";
+GRANT INSERT, UPDATE ON organizations, organization_login_slugs, member_emails, member_admissions,
+    authentication_providers, dingtalk_applications, feishu_applications, member_groups,
+    management_application_identities, oidc_clients, saml_service_providers,
+    oauth_api_resources, oauth_api_delegations, oauth_api_decisions, oauth_api_verifier_policies
+    TO :"management_role";
+GRANT UPDATE (revision) ON admission_losses, oauth_api_scope_losses TO :"management_role";
+GRANT UPDATE (access) ON application_directory_grants TO :"management_role";
+GRANT DELETE ON member_groups, member_admissions, dingtalk_identities, dingtalk_applications,
+    feishu_applications TO :"management_role";
+GRANT INSERT, DELETE ON admission_groups, application_directory_grants, application_withdrawals,
+    oidc_visible_groups, saml_organization_approvals, saml_username_templates,
+    oauth_api_verifier_organizations, oauth_api_scope_groups TO :"management_role";
+GRANT INSERT, UPDATE, DELETE ON oidc_application_enablements, oidc_group_visibility,
+    oidc_private_logout_destinations, saml_application_enablements, oauth_api_scope_policies,
+    oauth_api_verifiers TO :"management_role";
+COMMIT;

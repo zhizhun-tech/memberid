@@ -10,7 +10,9 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/zhizhun-tech/memberid/internal/identityserver"
 	"github.com/zhizhun-tech/memberid/internal/managementcli"
+	"github.com/zhizhun-tech/memberid/internal/managementserver"
 	"github.com/zhizhun-tech/memberid/internal/server"
 )
 
@@ -57,7 +59,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintln(stdout, "MemberID", version)
 		return nil
 	case "serve-management":
-		return serveManagement(ctx, args[1:], stdout, stderr)
+		return server.Run(ctx, "serve-management", "127.0.0.1:8081", managementserver.OpenLegacy, args[1:], stdout, stderr)
 	case "serve":
 		flags := flag.NewFlagSet("serve", flag.ContinueOnError)
 		flags.SetOutput(stderr)
@@ -74,14 +76,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		httpServer := server.New()
 		if *directory != "" {
-			handler, closeStore, err := authenticationHandler(ctx, *directory)
+			handler, closeStore, err := identityserver.OpenLegacy(ctx, *directory)
 			if err != nil {
 				return err
 			}
 			defer closeStore()
 			httpServer.Handler = handler
 		}
-		return serveHTTP(ctx, *address, httpServer, stdout)
+		return server.ServeHTTP(ctx, *address, httpServer, stdout)
 	default:
 		return fmt.Errorf("unknown command %q; use version or serve", args[0])
 	}
