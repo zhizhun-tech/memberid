@@ -10,6 +10,7 @@ func (s *Service) registerApplications(routes routeMux) {
 	s.registerOIDCUses(routes)
 	s.registerFederation(routes)
 	s.registerAPIPolicy(routes)
+	s.registerApplicationAuthority(routes)
 }
 
 // The picker needs a stable identifier and a name, not administrator health

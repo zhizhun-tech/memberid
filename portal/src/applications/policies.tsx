@@ -1,8 +1,9 @@
-import { Alert, Button, Checkbox, Input, Radio, Tabs } from "antd"
+import { useProviders, SourceChoices } from "./providers.tsx"
+import { Alert, Button, Checkbox, Radio, Tabs } from "antd"
 import { useState } from "react"
 import { Access } from "../member-diagnostics.tsx"
 import type { Change, Models, Query } from "./transport.ts"
-import { type Scope, lines, useQuery, useReview, uuid } from "./tasks.tsx"
+import { type Scope, useQuery, useReview } from "./tasks.tsx"
 import { ChooseMember, type Entry, Groups, Selection } from "./selection.tsx"
 
 type Rule = Models["AdmissionPolicy"]
@@ -48,22 +49,28 @@ function Authentication(props: Policy) {
   return auth.status ?? (auth.data && <AuthEditor {...props} current={auth.data} reload={auth.reload} />)
 }
 
-function AuthEditor({ workspace, owner, current, getAuth, putAuth, reload }: Policy & { current: Auth }) {
+function AuthEditor({
+  workspace,
+  organizationId,
+  owner,
+  current,
+  getAuth,
+  putAuth,
+  reload,
+}: Policy & { current: Auth }) {
+  const providers = useProviders({ workspace, organizationId })
   const [methods, change] = useState(current.methods)
   const [published, publish] = useState(current.publisherMethods)
   const [ids, set] = useState({
-    dingTalkProviderIds: current.dingTalkProviderIds?.join("\n") ?? "",
-    feishuProviderIds: current.feishuProviderIds?.join("\n") ?? "",
+    dingTalkProviderIds: current.dingTalkProviderIds ?? [],
+    feishuProviderIds: current.feishuProviderIds ?? [],
   })
   const { review, feedback } = useReview(workspace)
   const next: Auth = { methods, publisherMethods: published }
   for (const [method, key] of sources) {
-    if (methods.includes(method) && lines(ids[key]).length) next[key] = lines(ids[key])
+    if (methods.includes(method) && ids[key].length) next[key] = ids[key]
   }
-  const valid =
-    methods.length &&
-    published.length &&
-    sources.every(([, key]) => !next[key] || next[key].every((id) => uuid.test(id)))
+  const valid = methods.length && published.length
   function choices(title: string, values: Method[], update: (v: Method[]) => void) {
     return (
       <fieldset>
@@ -92,13 +99,18 @@ function AuthEditor({ workspace, owner, current, getAuth, putAuth, reload }: Pol
         <span>发布方允许 · {labels(published)}</span>
       )}
       {choices("本组织允许的方式", methods, change)}
+      {providers.status}
       {sources.map(
         ([method, key]) =>
           methods.includes(method) && (
-            <label key={key}>
-              {names[method]}身份源 ID（每行一个，空白允许全部）
-              <Input.TextArea value={ids[key]} onChange={(e) => set({ ...ids, [key]: e.target.value })} />
-            </label>
+            <SourceChoices
+              key={key}
+              items={providers.data?.items ?? []}
+              kind={method}
+              label={names[method]}
+              value={ids[key]}
+              update={(v) => set({ ...ids, [key]: v })}
+            />
           )
       )}
       {!methods.some((m) => published.includes(m)) && (
@@ -117,11 +129,22 @@ function AuthEditor({ workspace, owner, current, getAuth, putAuth, reload }: Pol
                   ([method, key]) =>
                     methods.includes(method) && (
                       <span key={key}>
-                        {names[method]} · {next[key]?.join("、") ?? "全部身份源"}
+                        {names[method]} ·{" "}
+                        {next[key]
+                          ?.map(
+                            (id) =>
+                              (providers.data?.items.find((i) => i.id === id)?.displayName ?? "身份源") +
+                              " · " +
+                              id
+                          )
+                          .join("、") ?? "全部身份源"}
                       </span>
                     )
                 )}
                 <span className="app-danger">
+                  {sources.some(
+                    ([method, key]) => methods.includes(method) && current[key]?.length && !next[key]
+                  ) && "清空身份源列表会允许该方式的全部身份源。"}
                   移除认证方式可能使已有授权失效。{owner && "发布方限制对所有接入组织生效。"}
                 </span>
               </div>,
