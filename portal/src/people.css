@@ -22,6 +22,10 @@ form.people-tools > label:not(.people-label) { padding-bottom: .4375rem; }
 .people-outcome { min-height: 1.875rem; padding-block: .375rem; color: var(--primary-hover); }
 .people-columns { display:grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,19rem),1fr)); gap: 1.5rem; }
 .people-section dl { margin-block: 1rem; gap: .75rem; }
+.people-event { border-bottom: 1px solid var(--border); padding-block: 1rem; }
+.people-event summary { cursor: pointer; }
+.people-event pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.people-event button { white-space: normal; height: auto; overflow-wrap: anywhere; max-width: 100%; }
 @media (max-width: 35rem) {
   .people-row { grid-template-columns: minmax(0,1fr); }
   .people-scope > * { max-width: 100%; }

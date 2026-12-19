@@ -24,6 +24,7 @@ import (
 var (
 	errCSRF        = errors.New("session binding mismatch")
 	errActivity    = errors.New("foreground activity required")
+	errInput       = errors.New("invalid request")
 	errUnavailable = errors.New("upstream unavailable")
 )
 
@@ -41,6 +42,8 @@ func writeProblem(w http.ResponseWriter, status int, code string, details bff.Pr
 
 func classify(err error) (int, string) {
 	switch {
+	case errors.Is(err, errInput):
+		return 400, "invalid_request"
 	case errors.Is(err, errCSRF):
 		return 403, "invalid_csrf"
 	case errors.Is(err, errActivity):

@@ -12,6 +12,8 @@ import "./portal.css"
 const Applications = lazy(() => import("./applications/index.tsx"))
 const Organizations = lazy(() => import("./organizations.tsx"))
 const Members = lazy(() => import("./members.tsx"))
+const Groups = lazy(() => import("./groups.tsx"))
+const History = lazy(() => import("./history.tsx"))
 const OrganizationPicker = lazy(() => import("./organization-picker.tsx"))
 
 const tokens = getComputedStyle(document.documentElement)
@@ -133,7 +135,9 @@ function Home({ workspace, controls }: { workspace: Workspace; controls: Control
   const [route, setRoute] = useState(location.pathname)
   const [selected, select] = useState(actor.organizationId)
   const organizationId = actor.platform ? selected : actor.organizationId
-  const scoped = ["/organizations", "/members", "/applications"].includes(route)
+  const scoped = ["/organizations", "/members", "/applications", "/groups", "/history"].includes(
+    route
+  )
   useEffect(() => {
     const navigate = () => setRoute(location.pathname)
     window.addEventListener("popstate", navigate)
@@ -192,6 +196,8 @@ function Home({ workspace, controls }: { workspace: Workspace; controls: Control
               "/administrators": "管理员权限",
               "/organizations": "组织",
               "/members": "成员",
+              "/groups": "成员组",
+              "/history": "操作记录",
               "/applications": "应用管理",
             }).map(([path, name]) => (
               <a
@@ -253,6 +259,12 @@ function Home({ workspace, controls }: { workspace: Workspace; controls: Control
               )}
               {route === "/members" && (
                 <Members workspace={workspace} organizationId={organizationId} />
+              )}
+              {route === "/groups" && (
+                <Groups workspace={workspace} organizationId={organizationId} />
+              )}
+              {route === "/history" && (
+                <History workspace={workspace} organizationId={organizationId} />
               )}
               {route === "/applications" && (
                 <Applications workspace={workspace} organizationId={organizationId} />
