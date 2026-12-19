@@ -104,6 +104,13 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 	aID := role(orgA, true, 200)
 	a := token(orgA, 200)
 	change(a, orgA, 200)
+	groupPath := "/api/v1/organizations/" + orgA + "/groups"
+	call := directoryRequests(t, f)
+	call(a, "GET", groupPath, "", 200)
+	call(a, "POST", groupPath, `{"displayName":"Worker group"}`, 200)
+	call(a, "GET", "/api/v1/events?organizationId="+orgA, "", 200)
+	call(a, "GET", "/api/v1/organizations/"+orgB+"/groups", "", 403)
+	call(a, "GET", "/api/v1/authentication-events", "", 403)
 	for _, path := range []string{"/api/v1/me", "/api/v1/me/identities"} {
 		f.status(f.call(api.Client(), "GET", api.URL+path, nil, map[string]string{"Authorization": "Bearer " + a}), 403)
 	}
@@ -126,6 +133,7 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 	wrongOrg["org_id"] = orgA
 	change(f.signClaims(wrongOrg), orgB, 401)
 	role(orgA, false, 200)
+	call(a, "GET", groupPath, "", 401)
 	change(a, orgA, 401)
 	token(orgA, 400)
 	change(b, orgB, 200)
