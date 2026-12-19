@@ -10,6 +10,8 @@ import {
   type People,
 } from "./people.tsx"
 import type { ProfileProps } from "./members.tsx"
+import { MemberGroups } from "./roster.tsx"
+import { ManagementHistory } from "./history.tsx"
 import { Diagnostics, Grants, methods } from "./member-diagnostics.tsx"
 
 type Props = ProfileProps & { record: People["Member"]; reload: () => void }
@@ -24,6 +26,8 @@ export default function MemberAccess(props: Props) {
           { key: "lifecycle", label: "在职管理", children: <Employment {...props} /> },
           { key: "diagnosis", label: "登录诊断", children: <Diagnostics {...props} /> },
           { key: "grant", label: "登录授权", children: <Grants {...props} /> },
+          { key: "groups", label: "所属成员组", children: <MemberGroups {...props} /> },
+          { key: "events", label: "成员记录", children: <ManagementHistory {...props} /> },
           { key: "receipt", label: "带回执的更新", children: <Receipts {...props} /> },
         ]}
       />

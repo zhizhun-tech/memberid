@@ -154,7 +154,7 @@ func runPortalBFF(t *testing.T, actions func(*fixture, *httptest.Server, string)
 	issuer.StartTLS()
 	t.Cleanup(issuer.Close)
 	f.browser.Transport = issuer.Client().Transport
-	routes := managementapi.BearerHandler(identity.NewManagementService(store, nil, nil, 0), &cfg, ManagementTokenVerifier(&cfg, store))
+	routes := managementapi.BearerHandler(identity.NewManagementService(store, nil, nil, cfg.AuthenticationEventRetention()), &cfg, ManagementTokenVerifier(&cfg, store))
 	management := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if down.Load() {
 			w.WriteHeader(503)

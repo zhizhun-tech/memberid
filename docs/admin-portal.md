@@ -3,7 +3,8 @@
 The static `memberid-admin-portal` build supports sign-in, the current
 administrator's identity at `/`, session deadlines at `/session`, local
 sign-out, Member administrator assignments at `/administrators`,
-organization settings at `/organizations`, Member management at `/members`
+organization settings at `/organizations`, Member management at `/members`,
+groups at `/groups`, read-only history at `/history`
 and application management at `/applications`.
 Use the existing [console](console.md) for other administration workflows
 during the transition. A portal installation is optional.
@@ -45,6 +46,25 @@ response without checking the current record and operation history.
 - **带回执的更新** accepts a caller-supplied update ID. Save the ID before
   submitting. Look it up after an interruption. Reload the Member for
   current status because receipts describe the original acceptance.
+
+## Groups and history
+
+Use **成员组** to create a group, search the roster or select candidates.
+Choose up to 50 additions and removals across pages. Preview the effects
+before submitting. To move one Member between groups, start in **成员**
+and open **所属成员组**. Submit the additions and removals together. Two
+separate edits can lose access that one transfer would preserve.
+Under **组设置**, review the application references and affected counts
+before deleting a group. A new group with the same name starts empty.
+After a conflict or an uncertain result, read the current roster and
+[review again](management-api.md#groups-and-history-under-apiv1).
+
+**操作记录** shows management and authentication events for the selected
+organization. Platform administrators can select **跨组织**. Member and
+group detail also have scoped history tabs. Use the permanent ID to find
+a deleted group. A recorded name is historical. Open an authentication
+event to fetch the retained detail under the same scope as the list.
+Time filters use the browser's local time.
 
 ## Personal identity
 

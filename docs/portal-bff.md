@@ -162,6 +162,16 @@ as writes. A successful binding revocation returns an empty JSON object.
 Only a checked scope report includes resources. A missing or unreadable
 report must never appear as an empty list of granted scopes.
 
+The [roster routes](../internal/portalbff/groups.go) carry group revisions,
+deletion impact, removal reviews and transfer reviews to their individual
+SDK methods. A preview is a POST and never modifies a roster. Management
+revalidates each reviewed effect when the Member confirms the change.
+The [history routes](../internal/portalbff/history.go) expose only reads.
+Management history uses the last numeric event ID as an exclusive boundary.
+Authentication history uses the opaque cursor returned by the selected
+organization or platform endpoint. The BFF never falls back to global
+detail for a missing event.
+
 ## Application operations
 
 The [application screens](admin-portal.md#manage-applications) call the

@@ -33,7 +33,7 @@ type peopleRequest struct {
 
 func peopleParams(r *http.Request, names []string) (peopleRequest, bool) {
 	p := peopleRequest{Request: r, org: r.PathValue("organizationId"), member: r.PathValue("memberId")}
-	for _, key := range []string{"organizationId", "memberId", "clientId", "id", "factorId", "grantId"} {
+	for _, key := range []string{"organizationId", "groupId", "memberId", "clientId", "id", "factorId", "grantId"} {
 		if value := r.PathValue(key); value != "" && !validID(value) {
 			return p, false
 		}
@@ -143,6 +143,8 @@ func peopleWrite[T any](s *Service, impact bool, write func(context.Context, peo
 }
 
 func (s *Service) registerPeople(routes routeMux) {
+	s.registerGroups(routes)
+	s.registerHistory(routes)
 	s.registerMemberAccess(routes)
 	routes.HandleFunc("GET "+organizationsPath, s.peopleRead([]string{"after", "limit"}, func(ctx context.Context, p peopleRequest) (any, error) {
 		result, err := s.sdk.ListOrganizationsWithResponse(ctx, &api.ListOrganizationsParams{XRequestID: p.id, After: p.value("after"), Limit: p.limit})
