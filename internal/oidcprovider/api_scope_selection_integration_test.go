@@ -179,7 +179,7 @@ func TestAPIScopeSelectionCorrection(t *testing.T) {
 	}
 	lifecycle := func() map[string]any {
 		t.Helper()
-		return f.manage("GET", path, "", 200)["lifecycle"].(map[string]any)
+		return f.manage("GET", path+"?view=detail", "", 200)["lifecycle"].(map[string]any)
 	}
 	state := lifecycle()
 	choices := state["apiScopes"].([]any)
