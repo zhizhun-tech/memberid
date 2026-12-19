@@ -28,10 +28,15 @@ var (
 )
 
 func problem(w http.ResponseWriter, status int, code string) {
+	writeProblem(w, status, code, bff.Problem{})
+}
+
+func writeProblem(w http.ResponseWriter, status int, code string, details bff.Problem) {
 	id, _ := uuid.Parse(w.Header().Get("X-Request-ID"))
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(bff.Problem{Status: status, Title: http.StatusText(status), Code: code, RequestID: id})
+	details.Status, details.Title, details.Code, details.RequestID = status, http.StatusText(status), code, id
+	_ = json.NewEncoder(w).Encode(details)
 }
 
 func classify(err error) (int, string) {
@@ -42,6 +47,8 @@ func classify(err error) (int, string) {
 		return 401, "activity_required"
 	case errors.Is(err, portalstore.ErrSession):
 		return 401, "sign_in_required"
+	case errors.Is(err, portalstore.ErrLogin):
+		return 409, "invalid_action"
 	}
 	if upstream, ok := errors.AsType[*managementsdk.HTTPError](err); ok {
 		switch upstream.StatusCode {
@@ -49,6 +56,8 @@ func classify(err error) (int, string) {
 			return 401, "sign_in_required"
 		case 403:
 			return 403, "forbidden"
+		case 404:
+			return 404, "not_found"
 		}
 	}
 	return 503, "unavailable"

@@ -125,7 +125,7 @@ its own state to #621 and use these management calls under #609.
 | --- | --- |
 | Login, callback, resume, activity | `GET /api/v1/me` (`getCurrentAdministrator`) before establishing or continuing authority. Bind code, state, nonce, S256 PKCE and exact callback. Activity advances idle time only |
 | Select and switch | `GET /api/v1/me/identities` (`listEligibleIdentities`), then a new code flow and `POST /api/v1/me/identity-switch-checks` (`checkIdentitySwitch`). Recheck client, shared verified phone, selected Member and SSO session. Exchange the source session once. Preserve it on a failed switch |
-| Confirm or cancel | Today an actionable 403 can start [confirmation](../internal/console/confirmation.go). Preserve the single-use state, source session, actor and action digest. Return through the callback and `/auth/confirmation` page. Recheck the target before explicit resubmission. Cancellation consumes local pending state |
+| Confirm or cancel | The [BFF](portal-bff.md#sensitive-changes) handles the management challenge. Preserve the single-use state, source session, actor and action digest. Return through the shared callback and `POST /bff/v1/complete`. Recheck the target before explicit resubmission. Cancellation consumes local pending state |
 | Account link | Authenticate the same Member again and navigate to issuer self-service. Never use administrator authority as proof of factor ownership |
 | Logout | Check local CSRF, end just this session and revoke its grant. Keep bounded revocation work if necessary, even after role loss |
 
