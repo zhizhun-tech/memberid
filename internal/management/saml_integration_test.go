@@ -17,7 +17,7 @@ func TestSAMLUsernameTemplatesHTTP(t *testing.T) {
 	ctx, operator := t.Context(), identity.OperatorPrincipal()
 	owner, _ := f.provision(t)
 	b, _ := f.provision(t)
-	base := "/v1/organizations/" + owner.ID + "/saml-service-providers"
+	base := "/api/v1/organizations/" + owner.ID + "/saml-service-providers"
 	input := identity.SAMLServiceProviderInput{EntityID: "urn:example:usernames", ACSURL: "https://sp.example.test/acs", Enabled: true, AllowUnsignedRequests: true, EnrollmentMode: identity.SAMLSelected, ApprovedOrganizationIDs: []string{b.ID}, SigningCertificates: []string{}, Attributes: []string{}, UsernameTemplates: identity.SAMLUsernameTemplates{owner.ID: "{username}"}}
 	var sp identity.SAMLServiceProvider
 	write := func(method, path string, status int) {
@@ -101,7 +101,7 @@ func TestSAMLSelectedEnrollmentHTTP(t *testing.T) {
 	owner, _ := f.provision(t)
 	b, _ := f.provision(t)
 	c, _ := f.provision(t)
-	base := "/v1/organizations/" + owner.ID + "/saml-service-providers"
+	base := "/api/v1/organizations/" + owner.ID + "/saml-service-providers"
 	input := identity.SAMLServiceProviderInput{EntityID: "urn:example:shared", ACSURL: "https://sp.example.test/acs", Enabled: true, AllowUnsignedRequests: true, Published: true, SigningCertificates: []string{}, ApprovedOrganizationIDs: []string{}, UsernameTemplates: identity.SAMLUsernameTemplates{}, Attributes: []string{}}
 	var sp identity.SAMLServiceProvider
 	write := func(method, path string, status int) {
@@ -131,7 +131,7 @@ func TestSAMLSelectedEnrollmentHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	admission := "/v1/organizations/" + b.ID + "/saml-service-providers/" + sp.ID + "/member-admission"
+	admission := "/api/v1/organizations/" + b.ID + "/saml-service-providers/" + sp.ID + "/member-admission"
 	data, err := json.Marshal(identity.AdmissionChange{Mode: "selected", Revision: 1, ActivationID: activation, MemberIDs: []string{}, GroupIDs: []string{}})
 	if err != nil {
 		t.Fatal(err)
@@ -214,7 +214,7 @@ func TestSAMLRegistrationManagementHTTP(t *testing.T) {
 	f := newFixture(t)
 	org, _ := f.provision(t)
 	other, _ := f.provision(t)
-	base := "/v1/organizations/" + org.ID + "/saml-service-providers"
+	base := "/api/v1/organizations/" + org.ID + "/saml-service-providers"
 	input := identity.SAMLServiceProviderInput{DisplayName: "Example SP", EntityID: "https://sp.example.test/metadata", ACSURL: "https://sp.example.test/acs", Enabled: true, AllowUnsignedRequests: true, SigningCertificates: []string{}, ApprovedOrganizationIDs: []string{}, UsernameTemplates: identity.SAMLUsernameTemplates{}, Attributes: []string{}}
 	body := func() string {
 		data, err := json.Marshal(input)
@@ -231,7 +231,7 @@ func TestSAMLRegistrationManagementHTTP(t *testing.T) {
 	f.call(t, "POST", base, body(), 409, nil)
 	input.ID = sp.ID
 	f.call(t, "GET", base+"/"+input.ID, "", 200, &sp)
-	f.call(t, "GET", "/v1/organizations/"+other.ID+"/saml-service-providers/"+input.ID, "", 404, nil)
+	f.call(t, "GET", "/api/v1/organizations/"+other.ID+"/saml-service-providers/"+input.ID, "", 404, nil)
 	var page identity.Page[identity.SAMLServiceProvider]
 	f.call(t, "GET", base+"?limit=1", "", 200, &page)
 	if len(page.Items) != 1 {

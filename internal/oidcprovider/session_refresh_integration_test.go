@@ -199,7 +199,7 @@ func TestSessionRefreshAPIApprovals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.manage("PATCH", "/api/oidc-applications/"+exampleClientID, fmt.Sprintf(
+	f.manage("PATCH", "/api/v1/oidc-applications/"+exampleClientID, fmt.Sprintf(
 		`{"expectedRevision":%d,"displayName":"Web","redirectUris":[%q],"sessionRefresh":true}`, reg.Revision, callback), 200)
 	api := f.register(org, "https://reports.example.test")
 	read := api.ScopeToken("read")

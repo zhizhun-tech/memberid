@@ -27,7 +27,7 @@ func TestOrdinaryOIDCAudienceAndEnrollment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := func(org string) string { return "/v1/organizations/" + org + "/oidc-applications/" + app.ClientID }
+	path := func(org string) string { return "/api/v1/organizations/" + org + "/oidc-applications/" + app.ClientID }
 	var value oidcAudience
 	f.call(t, "GET", path(owner.ID)+"/audience", "", 200, &value)
 	if value.Audience != "ownerOnly" || value.OwnerOrganizationID != owner.ID || value.Revision != 1 {
@@ -66,7 +66,7 @@ func TestOrdinaryOIDCAudienceAndEnrollment(t *testing.T) {
 	if ownerPolicy.Mode != "all" {
 		t.Fatal("consumer changed owner admission")
 	}
-	defaultPath := "/v1/organizations/" + customer.ID + "/oidc-sign-in-policy"
+	defaultPath := "/api/v1/organizations/" + customer.ID + "/oidc-sign-in-policy"
 	appPath := path(customer.ID) + "/sign-in-policy"
 	var defaults struct {
 		Allowed bool `json:"allowEnrolledExternal"`

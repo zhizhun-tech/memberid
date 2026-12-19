@@ -22,16 +22,15 @@ func TestOIDCMemberAdmission(t *testing.T) {
 	if err := f.store.SetAdministrator(ctx, op, m.OrganizationID, m.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	server := consoleFixture(t, f)
-	consoleLogin(t, f, server, m.ID)
-	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
-	base := "/api/organizations/" + m.OrganizationID
+	server := adminFixture(t, f)
+	server.signIn(f, m.ID)
+	base := "/api/v1/organizations/" + m.OrganizationID
 	path := base + "/oidc-applications/" + exampleClientID + "/member-admission"
 	call := func(method, route, body string, status int) map[string]any {
 		t.Helper()
-		return consoleJSON(t, f, server, method, route, csrf, body, status)
+		return server.request(method, route, body, status)
 	}
-	call("GET", "/api/organizations/"+f.member.OrganizationID+"/oidc-applications/"+exampleClientID+"/member-admission", "", 403)
+	call("GET", "/api/v1/organizations/"+f.member.OrganizationID+"/oidc-applications/"+exampleClientID+"/member-admission", "", 403)
 	call("GET", base+"/oidc-applications/"+registrationClientID+"/member-admission", "", 404)
 	before := call("GET", path, "", 200)
 	if before["mode"] != "all" || before["revision"] != float64(1) {

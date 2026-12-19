@@ -18,9 +18,9 @@ func TestGrantDisplayNameFallbacks(t *testing.T) {
 	if err := f.store.SetAdministrator(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	server := consoleFixture(t, f)
-	consoleLogin(t, f, server, f.member.ID)
-	path := "/api/organizations/" + f.member.OrganizationID + "/members/" + f.member.ID + "/grants"
+	server := adminFixture(t, f)
+	server.signIn(f, f.member.ID)
+	path := "/api/v1/organizations/" + f.member.OrganizationID + "/members/" + f.member.ID + "/grants"
 	const removed = "019535d9-3df7-49fb-b466-fa907fa17f94"
 	if _, err := f.store.Database().Exec(t.Context(), "INSERT INTO resource_ids(id,kind,retired) VALUES($1,'oidcApplication',true)", removed); err != nil {
 		t.Fatal(err)
@@ -40,7 +40,7 @@ func TestGrantDisplayNameFallbacks(t *testing.T) {
 		if !strings.Contains(page.body, tc.want) {
 			t.Fatal("missing account grant label", tc.want)
 		}
-		response := consoleJSON(t, f, server, "GET", path, "", "", 200)
+		response := server.request("GET", path, "", 200)
 		found := false
 		for _, raw := range response["items"].([]any) {
 			item := raw.(map[string]any)
@@ -54,7 +54,7 @@ func TestGrantDisplayNameFallbacks(t *testing.T) {
 	}
 }
 
-func TestConsoleMemberGrantsAreScopedMetadata(t *testing.T) {
+func TestManagementMemberGrantsAreScopedMetadata(t *testing.T) {
 	f := newConfiguredFixture(t, true)
 	tokens := f.refreshTokens()
 	for _, tc := range []struct{ client, scopes, member string }{{exampleClientID, "openid profile", f.member.ID}, {secondClientID, "openid", f.otherMember.ID}, {registrationClientID, "openid registration_identity", ""}} {
@@ -65,10 +65,10 @@ func TestConsoleMemberGrantsAreScopedMetadata(t *testing.T) {
 	if err := f.store.SetAdministrator(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	server := consoleFixture(t, f)
-	consoleLogin(t, f, server, f.member.ID)
-	base := "/api/organizations/" + f.member.OrganizationID + "/members/" + f.member.ID + "/grants"
-	result := consoleJSON(t, f, server, "GET", base, "", "", 200)
+	server := adminFixture(t, f)
+	server.signIn(f, f.member.ID)
+	base := "/api/v1/organizations/" + f.member.OrganizationID + "/members/" + f.member.ID + "/grants"
+	result := server.request("GET", base, "", 200)
 	items := result["items"].([]any)
 	if len(items) != 3 {
 		t.Fatal("foreign or factor grants entered member view", items)
@@ -81,7 +81,7 @@ func TestConsoleMemberGrantsAreScopedMetadata(t *testing.T) {
 		}
 		if item["clientId"] == exampleClientID {
 			appIDs = append(appIDs, item["id"].(string))
-		} else if item["clientId"] != f.consoleID {
+		} else if item["clientId"] != server.clientID {
 			t.Fatal(item)
 		}
 	}
@@ -91,32 +91,32 @@ func TestConsoleMemberGrantsAreScopedMetadata(t *testing.T) {
 			t.Fatal("private grant data exposed")
 		}
 	}
-	first := consoleJSON(t, f, server, "GET", base+"?limit=1", "", "", 200)
+	first := server.request("GET", base+"?limit=1", "", 200)
 	after := first["nextAfter"].(string)
 	if len(first["items"].([]any)) != 1 || after == "" {
 		t.Fatal(first)
 	}
-	remaining := consoleJSON(t, f, server, "GET", base+"?limit=100&after="+url.QueryEscape(after), "", "", 200)
+	remaining := server.request("GET", base+"?limit=100&after="+url.QueryEscape(after), "", 200)
 	if len(remaining["items"].([]any)) != 2 || remaining["nextAfter"] != nil {
 		t.Fatal(remaining)
 	}
-	consoleJSON(t, f, server, "GET", base+"?limit=101", "", "", 400)
+	server.request("GET", base+"?limit=101", "", 400)
 	inspect := func(id string) map[string]any {
 		t.Helper()
-		return consoleJSON(t, f, server, "GET", base+"/"+id+"/api-scopes", "", "", 200)
+		return server.request("GET", base+"/"+id+"/api-scopes", "", 200)
 	}
 	if result := inspect(appIDs[0]); result["status"] != "checked" || len(result["resources"].([]any)) != 0 {
 		t.Fatal(result)
 	}
-	consoleJSON(t, f, server, "GET", "/api/organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/grants/"+appIDs[0]+"/api-scopes", "", "", 403)
-	consoleJSON(t, f, server, "GET", base+"?after="+strings.ReplaceAll(after, "-", ""), "", "", 400)
-	consoleJSON(t, f, server, "GET", "/api/organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/grants", "", "", 403)
-	consoleJSON(t, f, server, "GET", "/api/organizations/"+f.member.OrganizationID+"/members/"+f.otherMember.ID+"/grants", "", "", 404)
+	server.request("GET", "/api/v1/organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/grants/"+appIDs[0]+"/api-scopes", "", 403)
+	server.request("GET", base+"?after="+strings.ReplaceAll(after, "-", ""), "", 400)
+	server.request("GET", "/api/v1/organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/grants", "", 403)
+	server.request("GET", "/api/v1/organizations/"+f.member.OrganizationID+"/members/"+f.otherMember.ID+"/grants", "", 404)
 	empty, err := f.store.CreateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, "No grants")
 	if err != nil {
 		t.Fatal(err)
 	}
-	none := consoleJSON(t, f, server, "GET", "/api/organizations/"+empty.OrganizationID+"/members/"+empty.ID+"/grants", "", "", 200)
+	none := server.request("GET", "/api/v1/organizations/"+empty.OrganizationID+"/members/"+empty.ID+"/grants", "", 200)
 	if len(none["items"].([]any)) != 0 {
 		t.Fatal(none)
 	}
@@ -129,14 +129,14 @@ func TestConsoleMemberGrantsAreScopedMetadata(t *testing.T) {
 	if inspect(appIDs[0])["status"] != "revoked" || inspect(appIDs[1])["status"] != "expired" {
 		t.Fatal("inactive grant state")
 	}
-	result = consoleJSON(t, f, server, "GET", base, "", "", 200)
+	result = server.request("GET", base, "", 200)
 	for _, raw := range result["items"].([]any) {
 		item := raw.(map[string]any)
 		if item["id"] == appIDs[0] && item["state"] != "revoked" || item["id"] == appIDs[1] && item["state"] != "expired" {
 			t.Fatal(item)
 		}
 	}
-	// An operator grant-inspection principal cannot enter the Member console boundary.
+	// An operator grant-inspection principal cannot enter the Member management boundary.
 	if _, err := identity.NewManagementService(f.store, nil, nil, 0).MemberGrants(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, "", 50); err != identity.ErrForbidden {
 		t.Fatal(err)
 	}

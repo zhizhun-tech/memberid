@@ -20,43 +20,33 @@ func TestOIDCConsumerOnboarding(t *testing.T) {
 	if err := f.store.SetAdministrator(ctx, op, a.OrganizationID, a.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	server := consoleFixture(t, f)
-	owned := "/api/organizations/" + a.OrganizationID + "/oidc-applications"
+	server := adminFixture(t, f)
+	owned := "/api/v1/organizations/" + a.OrganizationID + "/oidc-applications"
 	app, err := f.store.CreateOIDCClient(ctx, op, identity.OIDCClientRegistration{OwnerOrganizationID: a.OrganizationID, DisplayName: "Onboarding", Client: identity.OIDCClient{SubjectKind: "member", OrganizationID: a.OrganizationID, RedirectURIs: []string{callback}, SecretSHA256: config.SecretHash(f.secret)}}, f.service.configuration.OIDCURLPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := app.ClientID
-	used := func(org string) string { return "/api/organizations/" + org + "/oidc-application-uses" }
+	used := func(org string) string { return "/api/v1/organizations/" + org + "/oidc-application-uses" }
 	preview := used(b.OrganizationID) + "/" + id
-	link := "/oidc-applications?join=" + id
-	f.status(f.call(f.browser, "GET", server.URL+link, nil, nil), 200)
-	consoleJSON(t, f, server, "GET", preview, "", "", 401)
-	r := consoleLoginTo(t, f, server, b.ID, link)
-	dest, err := url.Parse(r.header.Get("Location"))
-	if err != nil || dest.Path != "/oidc-applications" || dest.Query().Get("join") != id || dest.Query().Get("error") != "not_administrator" {
-		t.Fatal("ordinary Member return path", err)
-	}
-	consoleJSON(t, f, server, "GET", preview, "", "", 401)
+	server.request("GET", preview, "", 401)
+	server.signIn(f, b.ID)
+	server.request("GET", preview, "", 403)
 	if err := f.store.SetAdministrator(ctx, op, b.OrganizationID, b.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	if got := consoleLoginTo(t, f, server, b.ID, link).header.Get("Location"); got != link {
-		t.Fatal("lost onboarding destination", got)
-	}
-	consoleJSON(t, f, server, "GET", preview, "", "", 404)
-	consoleLogin(t, f, server, a.ID)
-	if got := consoleJSON(t, f, server, "GET", used(a.OrganizationID)+"/"+id, "", "", 200)["use"]; got != "included" {
+	server.signIn(f, b.ID)
+	server.request("GET", preview, "", 404)
+	server.signIn(f, a.ID)
+	if got := server.request("GET", used(a.OrganizationID)+"/"+id, "", 200)["use"]; got != "included" {
 		t.Fatal(got)
 	}
-	consoleJSON(t, f, server, "GET", preview, "", "", 403)
-	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
-	consoleJSON(t, f, server, "PUT", owned+"/"+id+"/audience", csrf, `{"expectedRevision":1,"audience":"enrollable"}`, 200)
-	consoleLoginTo(t, f, server, b.ID, link)
-	csrf = consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
+	server.request("GET", preview, "", 403)
+	server.request("PUT", owned+"/"+id+"/audience", `{"expectedRevision":1,"audience":"enrollable"}`, 200)
+	server.signIn(f, b.ID)
 	check := func(want string) {
 		t.Helper()
-		value := consoleJSON(t, f, server, "GET", preview, "", "", 200)
+		value := server.request("GET", preview, "", 200)
 		fields := 6
 		if want == "enabled" {
 			fields = 9
@@ -67,7 +57,7 @@ func TestOIDCConsumerOnboarding(t *testing.T) {
 		if len(value) != fields || value["ownerOrganizationId"] != a.OrganizationID || value["ownerName"] == "" || value["clientId"] != id || value["displayName"] != "Onboarding" || value["enabled"] != true || value["use"] != want {
 			t.Fatal("unsafe or incorrect consumer preview", value)
 		}
-		list := consoleJSON(t, f, server, "GET", used(b.OrganizationID), "", "", 200)["items"].([]any)
+		list := server.request("GET", used(b.OrganizationID), "", 200)["items"].([]any)
 		found := false
 		for _, item := range list {
 			v := item.(map[string]any)
@@ -83,17 +73,17 @@ func TestOIDCConsumerOnboarding(t *testing.T) {
 		}
 	}
 	check("available")
-	enable := "/api/organizations/" + b.OrganizationID + "/oidc-applications/" + id + "/enablement"
-	consoleJSON(t, f, server, "PUT", enable, csrf, `{"enabled":true}`, 200)
+	enable := "/api/v1/organizations/" + b.OrganizationID + "/oidc-applications/" + id + "/enablement"
+	server.request("PUT", enable, `{"enabled":true}`, 200)
 	check("enabled")
-	consoleJSON(t, f, server, "PUT", enable, csrf, `{"enabled":false}`, 200)
+	server.request("PUT", enable, `{"enabled":false}`, 200)
 	check("withdrawn")
 	// Audit retention cannot change the consumer's enrollment preview.
 	if _, err := f.store.Database().Exec(ctx, "DELETE FROM management_events WHERE action='oidc.application.enablement.update' AND organization_id=$1", b.OrganizationID); err != nil {
 		t.Fatal(err)
 	}
 	check("withdrawn")
-	consoleJSON(t, f, server, "PUT", enable, csrf, `{"enabled":true}`, 200)
+	server.request("PUT", enable, `{"enabled":true}`, 200)
 	check("enabled")
 	service := identity.NewManagementService(f.store, nil, nil, 0)
 	ownerOnly, err := service.SetOIDCAudience(ctx, op, a.OrganizationID, id, identity.OIDCOwnerOnly, 2)
@@ -104,7 +94,7 @@ func TestOIDCConsumerOnboarding(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("available")
-	consoleJSON(t, f, server, "GET", used(a.OrganizationID), "", "", 403)
+	server.request("GET", used(a.OrganizationID), "", 403)
 }
 
 func TestOIDCSharingWithdrawal(t *testing.T) {
@@ -131,24 +121,25 @@ func TestOIDCSharingWithdrawal(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	server := consoleFixture(t, f)
-	login := func(m identity.Member) string {
+	server := adminFixture(t, f)
+	login := func(m identity.Member) {
 		t.Helper()
-		consoleLogin(t, f, server, m.ID)
-		return consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
+		server.signIn(f, m.ID)
 	}
-	base := func(m identity.Member) string { return "/api/organizations/" + m.OrganizationID + "/oidc-applications" }
-	csrf := login(owner)
-	created := consoleJSON(t, f, server, "POST", base(owner), csrf, fmt.Sprintf(`{"displayName":"Shared app","redirectUris":[%q],"refresh":true}`, callback), 200)
+	base := func(m identity.Member) string {
+		return "/api/v1/organizations/" + m.OrganizationID + "/oidc-applications"
+	}
+	login(owner)
+	created := server.request("POST", base(owner), fmt.Sprintf(`{"displayName":"Shared app","redirectUris":[%q],"refresh":true}`, callback), 200)
 	id := created["application"].(map[string]any)["clientId"].(string)
 	f.secret = created["clientSecret"].(string)
 	put := func(target identity.Member, action string, enabled bool, status int) {
 		t.Helper()
-		consoleJSON(t, f, server, "PUT", base(target)+"/"+id+"/"+action, csrf, fmt.Sprintf(`{"enabled":%t}`, enabled), status)
+		server.request("PUT", base(target)+"/"+id+"/"+action, fmt.Sprintf(`{"enabled":%t}`, enabled), status)
 	}
 	audience := func(value string, revision, status int) {
 		t.Helper()
-		consoleJSON(t, f, server, "PUT", base(owner)+"/"+id+"/audience", csrf, fmt.Sprintf(`{"expectedRevision":%d,"audience":%q}`, revision, value), status)
+		server.request("PUT", base(owner)+"/"+id+"/audience", fmt.Sprintf(`{"expectedRevision":%d,"audience":%q}`, revision, value), status)
 	}
 	page := func(m identity.Member) (reply, string) {
 		t.Helper()
@@ -179,13 +170,13 @@ func TestOIDCSharingWithdrawal(t *testing.T) {
 	}
 	_, ownerToken := grant(owner)
 	put(b, "enablement", true, 403)
-	csrf = login(b)
+	login(b)
 	put(b, "enablement", true, 404)
-	consoleJSON(t, f, server, "PUT", base(b)+"/"+id+"/sign-in-policy", csrf, `{"policy":"allow"}`, 404)
+	server.request("PUT", base(b)+"/"+id+"/sign-in-policy", `{"policy":"allow"}`, 404)
 	audience("enrollable", 1, 403)
-	csrf = login(owner)
+	login(owner)
 	audience("enrollable", 1, 200)
-	csrf = login(b)
+	login(b)
 	r, _ := page(b)
 	if !strings.Contains(r.body, "Enter a valid organization login name or ID.") {
 		t.Fatal("unsubscribed consumer selected")
@@ -198,21 +189,21 @@ func TestOIDCSharingWithdrawal(t *testing.T) {
 	bAccess, bRefresh := grant(b)
 	pending, pkce := code(b)
 	interaction, _ := page(b)
-	csrf = login(c)
+	login(c)
 	put(c, "enablement", true, 200)
 	_, cRefresh := grant(c)
 	// Keep one code pending in C across B's policy changes.
 	cCode, cVerifier := code(c)
 	policy := func(m identity.Member, value string, status int) {
 		t.Helper()
-		consoleJSON(t, f, server, "PUT", base(m)+"/"+id+"/sign-in-policy", csrf, fmt.Sprintf(`{"policy":%q}`, value), status)
+		server.request("PUT", base(m)+"/"+id+"/sign-in-policy", fmt.Sprintf(`{"policy":%q}`, value), status)
 	}
 	defaultPath := func(m identity.Member) string {
-		return "/api/organizations/" + m.OrganizationID + "/oidc-sign-in-policy"
+		return "/api/v1/organizations/" + m.OrganizationID + "/oidc-sign-in-policy"
 	}
 	setDefault := func(m identity.Member, value bool, status int) {
 		t.Helper()
-		consoleJSON(t, f, server, "PUT", defaultPath(m), csrf, fmt.Sprintf(`{"allowEnrolledExternal":%t}`, value), status)
+		server.request("PUT", defaultPath(m), fmt.Sprintf(`{"allowEnrolledExternal":%t}`, value), status)
 	}
 	denied := func(m identity.Member) {
 		t.Helper()
@@ -221,12 +212,12 @@ func TestOIDCSharingWithdrawal(t *testing.T) {
 			t.Fatal("blocked organization accepted")
 		}
 	}
-	csrf = login(b)
+	login(b)
 	policy(c, "block", 403)
 	setDefault(c, false, 403)
 	policy(b, "block", 200)
 	denied(b)
-	list := consoleJSON(t, f, server, "GET", "/api/organizations/"+b.OrganizationID+"/oidc-application-uses", "", "", 200)["items"].([]any)
+	list := server.request("GET", "/api/v1/organizations/"+b.OrganizationID+"/oidc-application-uses", "", 200)["items"].([]any)
 	foundBlocked := false
 	for _, item := range list {
 		app := item.(map[string]any)
@@ -272,7 +263,7 @@ func TestOIDCSharingWithdrawal(t *testing.T) {
 	policy(b, "inherit", 200)
 	f.status(f.refresh(id, bRefresh, ""), 200)
 	f.status(f.exchange(id, cCode, cVerifier), 200)
-	csrf = login(owner)
+	login(owner)
 	policy(owner, "allow", 400)
 	policy(owner, "block", 200)
 	denied(owner)
@@ -280,7 +271,7 @@ func TestOIDCSharingWithdrawal(t *testing.T) {
 	grant(c)
 	policy(owner, "inherit", 200)
 	_, ownerToken = grant(owner)
-	csrf = login(b)
+	login(b)
 	bAccess, bRefresh = grant(b)
 	pending, pkce = code(b)
 	interaction, _ = page(b)
@@ -308,7 +299,7 @@ func TestOIDCSharingWithdrawal(t *testing.T) {
 	f.status(r, 200)
 	cRefresh = jsonObject(t, r)["refresh_token"].(string)
 	_, bRefresh = grant(b)
-	csrf = login(owner)
+	login(owner)
 	audience("ownerOnly", 2, 200)
 	f.invalidRefresh(id, bRefresh)
 	f.invalidRefresh(id, cRefresh)
@@ -329,16 +320,16 @@ func TestOIDCSharingWithdrawal(t *testing.T) {
 			t.Fatal("republishing restored a consumer")
 		}
 	}
-	csrf = login(c)
+	login(c)
 	put(c, "enablement", true, 200)
 	_, cRefresh = grant(c)
 	_, ownerToken = grant(owner)
-	csrf = login(owner)
+	login(owner)
 	reg, err := f.store.OIDCClient(ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	consoleJSON(t, f, server, "PATCH", base(owner)+"/"+id, csrf, fmt.Sprintf(`{"enabled":false,"expectedRevision":%d}`, reg.Revision), 200)
+	server.request("PATCH", base(owner)+"/"+id, fmt.Sprintf(`{"enabled":false,"expectedRevision":%d}`, reg.Revision), 200)
 	f.status(f.refresh(id, cRefresh, ""), 401)
 	f.status(f.refresh(id, ownerToken, ""), 401)
 	var count int

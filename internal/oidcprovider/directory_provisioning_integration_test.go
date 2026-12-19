@@ -52,10 +52,9 @@ func TestDirectoryProvisioningAuthorizationRefresh(t *testing.T) {
 				t.Fatal(err)
 			}
 			directory := new(testDingTalk)
-			console := consoleProviderFixture(t, f, directory, new(testFeishu))
-			consoleLogin(t, f, console, f.member.ID)
-			csrf := consoleJSON(t, f, console, "GET", "/api/session", "", "", 200)["csrf"].(string)
-			base := "/api/organizations/" + org + "/dingtalk-directory/"
+			administrator := managementFixture(t, f, f.store, directory, new(testFeishu))
+			administrator.signIn(f, f.member.ID)
+			base := "/api/v1/organizations/" + org + "/dingtalk-directory/"
 			refresh := func() {
 				if _, err := apps.SynchronizeAuthorization(ctx, org); err != nil {
 					t.Error(err)
@@ -75,7 +74,7 @@ func TestDirectoryProvisioningAuthorizationRefresh(t *testing.T) {
 			case "verification":
 				directory.directoryBefore = synchronize
 			}
-			page := consoleJSON(t, f, console, "POST", base+"search", csrf, `{"query":"Example"}`, 200)
+			page := administrator.request("POST", base+"search", `{"query":"Example"}`, 200)
 			pick := page["items"].([]any)[1].(map[string]any)["selection"]
 			body, err := json.Marshal(map[string]any{"selection": pick})
 			if err != nil {
@@ -88,7 +87,7 @@ func TestDirectoryProvisioningAuthorizationRefresh(t *testing.T) {
 			if tc.revoke {
 				want = http.StatusConflict
 			}
-			result := consoleJSON(t, f, console, "POST", base+"provision", csrf, string(body), want)
+			result := administrator.request("POST", base+"provision", string(body), want)
 			var bindings int
 			if err := f.store.Database().QueryRow(ctx, "SELECT count(*) FROM dingtalk_identities WHERE organization_id=resource_uuid($1,'org')", org).Scan(&bindings); err != nil {
 				t.Fatal(err)
@@ -114,14 +113,13 @@ func TestDirectoryProvisioningAndFirstSignIn(t *testing.T) {
 			if err := f.store.SetAdministrator(ctx, identity.OperatorPrincipal(), org, f.member.ID, true); err != nil {
 				t.Fatal(err)
 			}
-			console := consoleFixture(t, f)
-			consoleLogin(t, f, console, f.member.ID)
-			csrf := consoleJSON(t, f, console, "GET", "/api/session", "", "", 200)["csrf"].(string)
-			base := "/api/organizations/" + org
-			reg := consoleJSON(t, f, console, "POST", base+"/oidc-applications", csrf, `{"displayName":"Directory worker","clientCredentials":true,"redirectUris":[]}`, 200)
+			administrator := adminFixture(t, f)
+			administrator.signIn(f, f.member.ID)
+			base := "/api/v1/organizations/" + org
+			reg := administrator.request("POST", base+"/oidc-applications", `{"displayName":"Directory worker","clientCredentials":true,"redirectUris":[]}`, 200)
 			client := reg["application"].(map[string]any)["clientId"].(string)
 			assign := base + "/application-identities/" + client + "/directory-provisioning"
-			grant := consoleJSON(t, f, console, "PUT", assign, csrf, `{"enabled":true}`, 200)
+			grant := administrator.request("PUT", assign, `{"enabled":true}`, 200)
 			if grant["assigned"] != false || grant["directoryProvisioning"] != true {
 				t.Fatal("unexpected grants", grant)
 			}
@@ -174,8 +172,8 @@ func TestDirectoryProvisioningAndFirstSignIn(t *testing.T) {
 			search := base + "/dingtalk-directory/search"
 			resolve := base + "/dingtalk-directory/provision"
 			check(call(base+"/members", `{"displayName":"Not allowed"}`), 403)
-			check(call("/api/organizations/"+f.otherMember.OrganizationID+"/dingtalk-directory/search", `{"query":"Example"}`), 403)
-			check(call("/api/organizations/"+f.store.SystemOrganizationID()+"/dingtalk-directory/search", `{"query":"Example"}`), 403)
+			check(call("/api/v1/organizations/"+f.otherMember.OrganizationID+"/dingtalk-directory/search", `{"query":"Example"}`), 403)
+			check(call("/api/v1/organizations/"+f.store.SystemOrganizationID()+"/dingtalk-directory/search", `{"query":"Example"}`), 403)
 			r := call(search, `{"query":"Example"}`)
 			check(r, 200)
 			var page identity.DirectorySearch
@@ -257,8 +255,8 @@ func TestDirectoryProvisioningAndFirstSignIn(t *testing.T) {
 					provider.searchError = &dingtalk.DirectoryError{Operation: tc.stage, Cause: tc.cause}
 					failure := call(search, `{"query":"Example"}`)
 					check(failure, tc.status)
-					var problem map[string]string
-					if json.Unmarshal(failure.data, &problem) != nil || len(problem) != 3 || problem["requestReference"] == "" || problem["error"] != tc.code || problem["operation"] != string(tc.stage) {
+					var problem map[string]any
+					if json.Unmarshal(failure.data, &problem) != nil || len(problem) != 6 || problem["requestReference"] == nil || problem["requestReference"] == "" || problem["code"] != tc.code || problem["operation"] != string(tc.stage) {
 						t.Fatalf("unexpected directory error body: %s", failure.data)
 					}
 				}
@@ -292,7 +290,7 @@ func TestDirectoryProvisioningAndFirstSignIn(t *testing.T) {
 			}
 			check(call(resolve, selection(1)), 403)
 			f.browser = adminBrowser
-			consoleJSON(t, f, console, "PUT", assign, csrf, `{"enabled":false}`, 200)
+			administrator.request("PUT", assign, `{"enabled":false}`, 200)
 			check(call(search, `{"query":"Example"}`), 401)
 		})
 	}

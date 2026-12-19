@@ -26,11 +26,10 @@ func beginFeishuEvent(t *testing.T, f *fixture) string {
 	if err := f.store.SetAdministrator(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	server := consoleProviderFixture(t, f, new(testDingTalk), provider)
-	consoleLogin(t, f, server, f.member.ID)
-	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
+	server := managementFixture(t, f, f.store, new(testDingTalk), provider)
+	server.signIn(f, f.member.ID)
 	body := `{"displayName":"Feishu","clientId":"cli_first","tenantId":"example-tenant","clientSecret":"` + config.RandomSecret() + `","expectedRevision":0,"enabled":true,"autoCreateMembers":true}`
-	app := consoleJSON(t, f, server, "POST", "/api/organizations/"+f.member.OrganizationID+"/providers/feishu", csrf, body, 200)["id"].(string)
+	app := server.request("POST", "/api/v1/organizations/"+f.member.OrganizationID+"/providers/feishu", body, 200)["id"].(string)
 	f.browser = browserClient()
 	page, _ := f.loginPage(exampleClientID, "openid")
 	started := f.submit(page.body, "feishu", url.Values{"organization": {f.member.OrganizationID}, "provider": {app}})

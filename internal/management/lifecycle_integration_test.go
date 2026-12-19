@@ -11,7 +11,7 @@ import (
 func TestLifecycleManagementHTTP(t *testing.T) {
 	f := newFixture(t)
 	org, m := f.provision(t)
-	path := "/v1/organizations/" + org.ID + "/members/" + m.ID + "/lifecycle"
+	path := "/api/v1/organizations/" + org.ID + "/members/" + m.ID + "/lifecycle"
 	var state identity.LifecycleState
 	f.call(t, "GET", path, "", 200, &state)
 	if state.Authority != "local" || state.CreationSource != "local" {

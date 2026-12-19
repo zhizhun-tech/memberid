@@ -71,7 +71,7 @@ func TestAPIScopeContinuity(t *testing.T) {
 	f.decide(org, first.ID, bothAPIScopes, 200)
 	f.decide(org, second.ID, bothAPIScopes, 200)
 	verifier := f.verifierFor(first, org)
-	path := "/api/organizations/" + org + "/groups/"
+	path := "/api/v1/organizations/" + org + "/groups/"
 	group := func(name string) string {
 		t.Helper()
 		id := f.manage("POST", strings.TrimSuffix(path, "/"), `{"displayName":"`+name+`"}`, 200)["id"].(string)
@@ -136,7 +136,7 @@ func TestBatchRosterScopeLoss(t *testing.T) {
 	}
 	r := f.register(org, "https://batch.example.test")
 	f.decide(org, r.ID, bothAPIScopes, 200)
-	path := "/api/organizations/" + org + "/groups"
+	path := "/api/v1/organizations/" + org + "/groups"
 	id := f.manage("POST", path, `{"displayName":"Editors"}`, 200)["id"].(string)
 	ids := `["` + f.member.ID + `","` + other.ID + `"]`
 	f.manage("PATCH", path+"/"+id+"/members", `{"revision":1,"add":`+ids+`}`, 200)
@@ -338,7 +338,7 @@ func TestAPIScopeConsent(t *testing.T) {
 		t.Fatal("cross-organization grant")
 	}
 	// Scope eligibility cannot substitute for application admission.
-	base := "/api/organizations/" + other
+	base := "/api/v1/organizations/" + other
 	path := base + "/oidc-applications/" + exampleClientID + "/member-admission"
 	activation := f.manage("GET", path, "", 200)["activationId"].(string)
 	f.manage("PUT", path, `{"revision":1,"mode":"selected","memberIds":[],"groupIds":[],"activationId":"`+activation+`"}`, 200)

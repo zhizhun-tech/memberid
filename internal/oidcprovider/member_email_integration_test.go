@@ -86,31 +86,30 @@ func TestSAMLManagedEmailReleaseAndCurrentValue(t *testing.T) {
 	}
 }
 
-func TestMemberEmailConsoleAuthority(t *testing.T) {
+func TestMemberEmailManagementAuthority(t *testing.T) {
 	f := newFixture(t)
 	if err := f.store.SetAdministrator(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	server := consoleFixture(t, f)
-	consoleLoginTo(t, f, server, f.member.ID, "/organizations/"+f.member.OrganizationID+"/members/"+f.member.ID)
-	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
-	base := "/api/organizations/" + f.member.OrganizationID + "/members/" + f.member.ID
+	server := adminFixture(t, f)
+	server.signIn(f, f.member.ID)
+	base := "/api/v1/organizations/" + f.member.OrganizationID + "/members/" + f.member.ID
 	body := `{"address":"managed@example.test","revision":0}`
-	consoleJSON(t, f, server, "PUT", base+"/email", "wrong", body, 403)
-	consoleJSON(t, f, server, "PUT", "/api/organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/email", csrf, body, 403)
-	consoleJSON(t, f, server, "PATCH", base, csrf, `{"email":"forged@example.test"}`, 400)
-	consoleJSON(t, f, server, "PUT", base+"/email", csrf, `{"address":"managed@example.test","revision":0,"mailboxVerified":true}`, 400)
-	value := consoleJSON(t, f, server, "PUT", base+"/email", csrf, body, 200)
+	server.call("PUT", base+"/email", "invalid", body, 401)
+	server.request("PUT", "/api/v1/organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/email", body, 403)
+	server.request("PATCH", base, `{"email":"forged@example.test"}`, 400)
+	server.request("PUT", base+"/email", `{"address":"managed@example.test","revision":0,"mailboxVerified":true}`, 400)
+	value := server.request("PUT", base+"/email", body, 200)
 	if value["updatedBy"] != f.member.ID || value["mailboxVerified"] != false {
-		t.Fatal("console email provenance", value)
+		t.Fatal("management email provenance", value)
 	}
-	detail := consoleJSON(t, f, server, "GET", base, "", "", 200)
+	detail := server.request("GET", base+"?view=detail", "", 200)
 	if detail["email"].(map[string]any)["address"] != "managed@example.test" {
 		t.Fatal("missing email detail")
 	}
-	consoleJSON(t, f, server, "PUT", base+"/email", csrf, body, 409)
+	server.request("PUT", base+"/email", body, 409)
 	if _, err := f.store.Database().Exec(t.Context(), "DELETE FROM administrators WHERE member_id=resource_uuid($1,'mbr')", f.member.ID); err != nil {
 		t.Fatal(err)
 	}
-	consoleJSON(t, f, server, "PUT", base+"/email", csrf, `{"address":"revoked@example.test","revision":1}`, 401)
+	server.request("PUT", base+"/email", `{"address":"revoked@example.test","revision":1}`, 403)
 }

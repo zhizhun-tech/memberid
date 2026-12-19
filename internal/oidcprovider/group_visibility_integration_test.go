@@ -22,17 +22,16 @@ func TestUserInfoGroups(t *testing.T) {
 	if err := f.store.SetAdministrator(ctx, op, m.OrganizationID, m.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	server := consoleFixture(t, f)
-	consoleLogin(t, f, server, m.ID)
-	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
-	base := "/api/organizations/" + m.OrganizationID
+	server := adminFixture(t, f)
+	server.signIn(f, m.ID)
+	base := "/api/v1/organizations/" + m.OrganizationID
 	call := func(method, path, body string, status int) map[string]any {
 		t.Helper()
-		return consoleJSON(t, f, server, method, path, csrf, body, status)
+		return server.request(method, path, body, status)
 	}
 	visible := func(client string) string { return base + "/oidc-applications/" + client + "/group-visibility" }
 	path := visible(exampleClientID)
-	call("GET", "/api/organizations/"+f.member.OrganizationID+"/oidc-applications/"+exampleClientID+"/group-visibility", "", 403)
+	call("GET", "/api/v1/organizations/"+f.member.OrganizationID+"/oidc-applications/"+exampleClientID+"/group-visibility", "", 403)
 	call("GET", visible(registrationClientID), "", 404)
 	initial := call("GET", path, "", 200)
 	if len(initial["groups"].([]any)) != 0 || initial["revision"] != float64(1) {
@@ -210,41 +209,32 @@ func TestUserInfoGroups(t *testing.T) {
 	}
 	join(bulk[:2])
 	save(secondClientID, bulk[:500], 200)
-	call("PUT", base+"/application-identities/"+secondClientID+"/group-directory-read", `{"enabled":true}`, 200)
-	directory := directoryRequests(t, f)
-	routeBase := "/v1/organizations/" + m.OrganizationID + "/group-directory/"
-	token := f.applicationToken(basicCredential(secondClientID, f.secret), m.OrganizationID, 200)
-	directory(second, "POST", routeBase+"search", `{}`, 401)
+	management := identity.NewManagementService(f.store, nil, nil, 0)
+	call("PUT", base+"/directory-grants/"+secondClientID, `{"expectedRevision":0,"memberAccess":"none","groupDirectoryRead":true,"expectedGroupSelectionRevision":4,"enrollmentRead":false}`, 200)
+	reader := directoryReader{t: t, http: f.server.Client(), issuer: f.server.URL, org: m.OrganizationID, client: secondClientID, secret: f.secret}
+	token := reader.token("memberid.groups.read")
+	reader.request(second, "GET", "/Groups", "", 401)
 	checkBoth := func() {
 		t.Helper()
 		check(second, m.ID, bulk[:2]...)
 		var got []string
-		var after any = ""
-		for i := 0; i < 5; i++ {
-			page := directory(token, "POST", routeBase+"search", fmt.Sprintf(`{"after":%q,"limit":100}`, after), 200)
-			for _, row := range page["items"].([]any) {
+		for i := 1; i <= 500; i += 100 {
+			page := reader.request(token, "GET", fmt.Sprintf("/Groups?startIndex=%d&count=100", i), "", 200)
+			if page["totalResults"] != float64(500) {
+				t.Fatal("unexpected visible group count")
+			}
+			for _, row := range page["Resources"].([]any) {
 				got = append(got, row.(map[string]any)["id"].(string))
 			}
-			after = page["nextAfter"]
 		}
-		if after != nil || !slices.Equal(got, bulk[:500]) {
+		slices.Sort(got)
+		if !slices.Equal(got, bulk[:500]) {
 			t.Fatal("expected exactly the 500 selected groups across five pages")
 		}
 	}
 	checkBoth()
 	save(secondClientID, bulk, 400)
 	checkBoth()
-	for _, count := range []int{100, 101} {
-		body, err := json.Marshal(map[string]any{"groupIds": bulk[:count]})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if count == 101 {
-			directory(token, "POST", routeBase+"lookup", string(body), 400)
-		} else if len(directory(token, "POST", routeBase+"lookup", string(body), 200)["items"].([]any)) != 100 {
-			t.Fatal("incomplete batch")
-		}
-	}
 	join(bulk[2:])
 	check(second, m.ID, bulk[:500]...)
 	current := call("GET", visible(secondClientID), "", 200)
@@ -252,7 +242,6 @@ func TestUserInfoGroups(t *testing.T) {
 		t.Fatal("oversize request changed policy")
 	}
 	stale := save(exampleClientID, []string{a}, 200)
-	management := identity.NewManagementService(f.store, nil, nil, 0)
 	for _, enabled := range []bool{false, true} {
 		if err := management.SetOIDCEnablement(ctx, op, m.OrganizationID, exampleClientID, enabled); err != nil {
 			t.Fatal(err)
@@ -270,7 +259,7 @@ func TestUserInfoGroups(t *testing.T) {
 	}
 	failure := f.userinfo(second)
 	f.status(failure, 503)
-	if _, ok := directory(token, "POST", routeBase+"search", `{}`, 500)["items"]; ok {
+	if _, ok := reader.request(token, "GET", "/Groups", "", 503)["Resources"]; ok {
 		t.Fatal("unavailable group directory returned results")
 	}
 	if strings.Contains(failure.body, "groups") || failure.header.Get("WWW-Authenticate") != "" {

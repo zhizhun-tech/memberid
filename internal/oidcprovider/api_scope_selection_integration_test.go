@@ -14,7 +14,7 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
-// Exercise the console's read, preview and save endpoints against signed
+// Exercise the API's read, preview and save endpoints against signed
 // tokens. No fixture writes an eligibility policy behind the administrator.
 func TestAPIScopeSelectionAndIssuance(t *testing.T) {
 	f := newAccessFixture(t)
@@ -24,9 +24,9 @@ func TestAPIScopeSelectionAndIssuance(t *testing.T) {
 	read, write, catalog := first.ScopeToken("read"), first.ScopeToken("write"), second.ScopeToken("read")
 	a, b := first.ResourceURI, second.ResourceURI
 	path := func(org, id string) string {
-		return "/api/organizations/" + org + "/api-access/" + exampleClientID + "/" + id
+		return "/api/v1/organizations/" + org + "/api-access/" + exampleClientID + "/" + id
 	}
-	groups := "/api/organizations/" + org + "/groups"
+	groups := "/api/v1/organizations/" + org + "/groups"
 	group := func(name string) string {
 		t.Helper()
 		id := f.manage("POST", groups, `{"displayName":"`+name+`"}`, 200)["id"].(string)
@@ -147,7 +147,7 @@ func TestAPIScopeSelectionCorrection(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	base := "/api/organizations/" + org
+	base := "/api/v1/organizations/" + org
 	path := base + "/members/" + member
 	preview := func(body string) string {
 		t.Helper()

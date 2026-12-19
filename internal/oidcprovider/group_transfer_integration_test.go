@@ -13,7 +13,7 @@ import (
 func TestMemberGroupTransfer(t *testing.T) {
 	f := newAccessFixture(t)
 	org, member := f.member.OrganizationID, f.member.ID
-	base := "/api/organizations/" + org
+	base := "/api/v1/organizations/" + org
 	path := base + "/members/" + member + "/groups"
 	create := func(name string) string {
 		return f.manage("POST", base+"/groups", fmt.Sprintf(`{"displayName":%q}`, name), 200)["id"].(string)

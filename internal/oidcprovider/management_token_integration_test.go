@@ -5,17 +5,13 @@ package oidcprovider
 import (
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/getkin/kin-openapi/openapi3"
 
@@ -23,7 +19,6 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/contracts"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zhizhun-tech/memberid/internal/managementapi"
-	"github.com/zhizhun-tech/memberid/internal/managementcli"
 )
 
 func TestRefreshedManagementTokenRequiresRecentAuthentication(t *testing.T) {
@@ -60,12 +55,12 @@ func TestRefreshedManagementTokenRequiresRecentAuthentication(t *testing.T) {
 	if jsonObject(t, current)["recentlyAuthenticated"] != false {
 		t.Fatal("refresh reset management freshness")
 	}
-	base := "/api/organizations/" + org
+	base := "/api/v1/organizations/" + org
 	f.status(f.call(api.Client(), "GET", api.URL+base, nil, map[string]string{"Authorization": "Bearer " + token}), 200)
 	for path, body := range map[string]string{
-		base + "/members/" + f.member.ID + "/administrator":                           `{"enabled":false}`,
-		"/api/v1/organizations/" + org + "/members/" + f.member.ID + "/administrator": `{"enabled":false}`,
-		"/v1/organizations/" + org + "/dingtalk-application":                          `{"corpId":"example-corp","clientId":"example-client","clientSecret":"synthetic-provider-secret","expectedRevision":0}`,
+		base + "/members/" + f.member.ID + "/administrator": `{"enabled":false}`,
+
+		"/api/v1/organizations/" + org + "/dingtalk-application": `{"corpId":"example-corp","clientId":"example-client","clientSecret":"synthetic-provider-secret","expectedRevision":0}`,
 	} {
 		req, err := http.NewRequestWithContext(ctx, "PUT", api.URL+path, strings.NewReader(body))
 		if err != nil {
@@ -98,14 +93,16 @@ func TestRefreshedManagementTokenRequiresRecentAuthentication(t *testing.T) {
 }
 
 type managementTest struct {
-	routes     http.ServeMux
-	operations map[string]*openapi3.Operation
-	f          *fixture
-	store      *identity.Store
-	api        *httptest.Server
-	clientID   string
-	platform   identity.Member
-	factor     identity.Factor
+	routes       http.ServeMux
+	operations   map[string]*openapi3.Operation
+	f            *fixture
+	store        *identity.Store
+	api          *httptest.Server
+	clientID     string
+	clientSecret string
+	access       string
+	platform     identity.Member
+	factor       identity.Factor
 }
 
 func newManagementTest(t *testing.T) *managementTest {
@@ -131,8 +128,21 @@ func newManagementTestWithProviders(t *testing.T, dingTalk identity.DingTalkAuth
 	if err := f.store.SetAdministrator(ctx, operator, platform.OrganizationID, platform.ID, true); err != nil {
 		t.Fatal(err)
 	}
+	m := managementFixture(t, f, managementStore, dingTalk, feishu)
+	m.platform, m.factor = platform, factor
+	return m
+}
+
+func adminFixture(t *testing.T, f *fixture) *managementTest {
+	t.Helper()
+	return managementFixture(t, f, f.store, new(testDingTalk), new(testFeishu))
+}
+
+func managementFixture(t *testing.T, f *fixture, managementStore *identity.Store, dingTalk identity.DingTalkAuthorizationChecker, feishu identity.FeishuProvider) *managementTest {
+	t.Helper()
+	ctx, operator := t.Context(), identity.OperatorPrincipal()
 	client := config.Client{SecretSHA256: config.SecretHash(f.secret), RedirectURIs: []string{callback}, SubjectKind: "member", ManagementAccess: true}
-	app, err := f.store.CreateOIDCClient(ctx, operator, identity.OIDCClientRegistration{Client: client, OwnerOrganizationID: platform.OrganizationID, System: true}, f.service.configuration.OIDCURLPolicy())
+	app, err := f.store.CreateOIDCClient(ctx, operator, identity.OIDCClientRegistration{Client: client, OwnerOrganizationID: f.store.SystemOrganizationID(), System: true}, f.service.configuration.OIDCURLPolicy())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +162,7 @@ func newManagementTestWithProviders(t *testing.T, dingTalk identity.DingTalkAuth
 	api := httptest.NewServer(managementapi.BearerHandler(ops, f.service.configuration, ManagementTokenVerifier(f.service.configuration, managementStore)))
 	t.Cleanup(api.Close)
 
-	m := &managementTest{operations: map[string]*openapi3.Operation{}, f: f, store: managementStore, api: api, clientID: app.ClientID, platform: platform, factor: factor}
+	m := &managementTest{operations: map[string]*openapi3.Operation{}, f: f, store: managementStore, api: api, clientID: app.ClientID, clientSecret: f.secret}
 	data, err := contracts.Management.Document()
 	if err != nil {
 		t.Fatal(err)
@@ -169,6 +179,33 @@ func newManagementTestWithProviders(t *testing.T, dingTalk identity.DingTalkAuth
 		}
 	}
 	return m
+}
+
+// signIn exercises the management resource with a real phone login. The
+// application under test may rotate its own credentials independently.
+func (m *managementTest) signIn(f *fixture, member string) {
+	t := f.t
+	t.Helper()
+	var org string
+	if err := f.store.Database().QueryRow(t.Context(), "SELECT organization_id FROM members WHERE id=$1", member).Scan(&org); err != nil {
+		t.Fatal(err)
+	}
+	auth, verifier := f.authorization(m.clientID, "openid "+identity.ManagementScope, url.Values{"resource": {f.server.URL + identity.ManagementResourcePath}})
+	f.status(auth, 302)
+	page := f.selectOrganization(f.call(f.browser, "GET", auth.header.Get("Location"), nil, nil), org)
+	if strings.Contains(page.body, `id="phone"`) {
+		page = f.verifyPhone(page)
+	}
+	client := *f
+	client.secret = m.clientSecret
+	res := client.exchange(m.clientID, client.complete(page, member), verifier)
+	f.status(res, 200)
+	m.access = jsonObject(t, res)["access_token"].(string)
+}
+
+func (m *managementTest) request(method, path, body string, status int, impact ...string) map[string]any {
+	m.f.t.Helper()
+	return m.call(method, path, m.access, body, status, impact...)
 }
 
 func (m *managementTest) call(method, path, token, body string, status int, confirmation ...string) map[string]any {
@@ -191,8 +228,7 @@ func (m *managementTest) call(method, path, token, body string, status int, conf
 	if res.StatusCode != status {
 		t.Fatalf("%s %s: HTTP %d, want %d", method, path, res.StatusCode, status)
 	}
-	v1 := strings.HasPrefix(path, "/api/v1/")
-	if v1 && (res.Header.Get("Cache-Control") != "no-store" || res.Header.Get("X-Request-ID") == "") {
+	if res.Header.Get("Cache-Control") != "no-store" || res.Header.Get("X-Request-ID") == "" {
 		t.Fatal("missing response headers", path)
 	}
 	if status == http.StatusNoContent {
@@ -202,38 +238,34 @@ func (m *managementTest) call(method, path, token, body string, status int, conf
 		return nil
 	}
 	var result map[string]any
-	if status < 400 || v1 {
-		if err := json.NewDecoder(res.Body).Decode(&result); err != nil {
-			t.Fatal(path, err)
-		}
+	if err := json.NewDecoder(res.Body).Decode(&result); err != nil {
+		t.Fatal(path, err)
 	}
-	if v1 && status >= 400 && (res.Header.Get("Content-Type") != "application/problem+json" || result["requestId"] != res.Header.Get("X-Request-ID") || result["status"] != float64(status) || result["code"] == nil) {
+	if status >= 400 && (res.Header.Get("Content-Type") != "application/problem+json" || result["requestId"] != res.Header.Get("X-Request-ID") || result["status"] != float64(status) || result["code"] == nil) {
 		t.Fatal("missing problem details", path)
 	}
 	if method == "PUT" && status == 201 && strings.Contains(path, "/updates/") && res.Header.Get("Location") != strings.ToLower(path) {
 		t.Fatal("unexpected receipt location", path)
 	}
-	if v1 {
-		_, pattern := m.routes.Handler(req)
-		operation := m.operations[pattern]
-		if operation == nil {
-			t.Fatal("missing operation", method, path)
+	_, pattern := m.routes.Handler(req)
+	operation := m.operations[pattern]
+	if operation == nil {
+		t.Fatal("missing operation", method, path)
+	}
+	response := operation.Responses.Value(strconv.Itoa(status))
+	if response == nil {
+		t.Fatal("undocumented response", pattern, status)
+	}
+	content := response.Value.Content.Get(res.Header.Get("Content-Type"))
+	if content == nil {
+		t.Fatal("undocumented media type", pattern)
+	}
+	if err := content.Schema.Value.VisitJSON(result); err != nil {
+		// Credential responses must not appear in test output.
+		if strings.Contains(path, "/password") || result["clientSecret"] != nil || strings.Contains(path, "/providers") || strings.Contains(path, "directory/") {
+			t.Fatal("invalid sensitive response shape", pattern, status)
 		}
-		response := operation.Responses.Value(strconv.Itoa(status))
-		if response == nil {
-			t.Fatal("undocumented response", pattern, status)
-		}
-		content := response.Value.Content.Get(res.Header.Get("Content-Type"))
-		if content == nil {
-			t.Fatal("undocumented media type", pattern)
-		}
-		if err := content.Schema.Value.VisitJSON(result); err != nil {
-			// Credential responses must not appear in test output.
-			if strings.Contains(path, "/password") || result["clientSecret"] != nil || strings.Contains(path, "/providers") || strings.Contains(path, "directory/") {
-				t.Fatal("invalid sensitive response shape", pattern, status)
-			}
-			t.Fatalf("%s HTTP %d: %v", pattern, status, err)
-		}
+		t.Fatalf("%s HTTP %d: %v", pattern, status, err)
 	}
 	return result
 }
@@ -260,10 +292,10 @@ func (test *managementTest) authorize(m identity.Member) (access, id string) {
 
 func TestMemberManagementAPI(t *testing.T) {
 	m := newManagementTest(t)
-	f, api, platform, factor := m.f, m.api, m.platform, m.factor
+	f, platform, factor := m.f, m.platform, m.factor
 	call, authorize := m.call, m.authorize
 	ctx, operator := t.Context(), identity.OperatorPrincipal()
-	const orgs = "/api/organizations"
+	const orgs = "/api/v1/organizations"
 	ordinary := f.tokens()
 	call("GET", orgs, ordinary["access_token"].(string), "", 401)
 	root, id := authorize(platform)
@@ -273,28 +305,6 @@ func TestMemberManagementAPI(t *testing.T) {
 	if identities := call("GET", "/api/v1/me/identities", root, "", 200); len(identities["items"].([]any)) != 0 {
 		t.Fatal("password login disclosed shared-phone identities")
 	}
-	call("POST", "/v1/enrolled-organizations/search", ordinary["access_token"].(string), `{}`, 401)
-	call("POST", "/v1/enrolled-organizations/search", root, `{}`, 403)
-	remote := func(token string, args ...string) error {
-		t.Helper()
-		session := filepath.Join(t.TempDir(), "session.json")
-		data, err := json.Marshal(map[string]any{"api": api.URL, "accessToken": token, "expiresAt": time.Now().Add(time.Hour)})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err = os.WriteFile(session, data, 0600); err != nil {
-			t.Fatal(err)
-		}
-		return managementcli.Run(ctx, append([]string{"--session", session}, args...), strings.NewReader(""), io.Discard, io.Discard)
-	}
-	rejectSelf := func(token string, member identity.Member) {
-		t.Helper()
-		err := remote(token, "administrator", "revoke", "--organization", member.OrganizationID, "--member", member.ID)
-		if err == nil || !strings.Contains(err.Error(), "HTTP 403 (self_revocation)") {
-			t.Fatal("remote self revocation", err)
-		}
-	}
-	rejectSelf(root, platform)
 	call("PUT", orgs+"/"+platform.OrganizationID+"/members/"+platform.ID+"/administrator", root, `{"enabled":false}`, 403)
 	call("GET", orgs, id, "", 401)
 	wrongOrg := f.signedClaims(root)
@@ -308,15 +318,16 @@ func TestMemberManagementAPI(t *testing.T) {
 		return record["id"].(string)
 	}
 	const create = `{"displayName":"Same name"}`
-	first := checkName(call("POST", orgs, root, create, 200), "Same name")
-	second := checkName(call("POST", "/v1/organizations", root, create, 201), "Same name")
+	first := checkName(call("POST", orgs, root, create, 201), "Same name")
+	second := checkName(call("POST", "/api/v1/organizations", root, create, 201), "Same name")
 	if first == second {
 		t.Fatal("organization names must not identify an organization")
 	}
 	checkName(call("PATCH", orgs+"/"+first, root, `{"displayName":"Renamed"}`, 200), "Renamed")
-	checkName(call("GET", "/v1/organizations/"+second, root, "", 200), "Same name")
-	checkName(call("PATCH", "/v1/organizations/"+first, root, `{"displayName":"Updated"}`, 200), "Updated")
-	for _, prefix := range []string{"/api", "/v1"} {
+	checkName(call("GET", "/api/v1/organizations/"+second, root, "", 200), "Same name")
+	checkName(call("PATCH", "/api/v1/organizations/"+first, root, `{"displayName":"Updated"}`, 200), "Updated")
+	{
+		const prefix = "/api/v1"
 		path := prefix + "/organizations"
 		before := call("GET", path, root, "", 200)["items"].([]any)
 		for _, fields := range []string{`"name":"Legacy"`, `"displayName":"New","name":"Old"`} {
@@ -344,7 +355,7 @@ func TestMemberManagementAPI(t *testing.T) {
 		}
 	}
 	enrollment := `{"idempotencyKey":"` + newID() + `","displayName":"Enrolled organization","authenticationFactorId":"` + factor.ID + `"}`
-	const enroll = "/api/organization-enrollments"
+	const enroll = "/api/v1/organization-enrollments"
 	receipt := call("POST", enroll, root, enrollment, 200)
 	org := receipt["organizationId"].(string)
 	if call("POST", enroll, root, enrollment, 200)["organizationId"] != org ||
@@ -357,8 +368,8 @@ func TestMemberManagementAPI(t *testing.T) {
 	}
 	local, _ := authorize(f.member)
 	own := orgs + "/" + f.member.OrganizationID
-	call("GET", own, local, "", 401)
-	call("POST", own+"/groups", local, create, 401)
+	call("GET", own, local, "", 403)
+	call("POST", own+"/groups", local, create, 403)
 	if err := f.store.SetAdministrator(ctx, operator, f.member.OrganizationID, f.member.ID, true); err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +381,7 @@ func TestMemberManagementAPI(t *testing.T) {
 	if call("GET", group, local, "", 200)["memberCount"] != float64(1) {
 		t.Fatal("missing Member on private management API")
 	}
-	filtered := "/api/events?groupId=" + groupID + "&memberId=" + f.member.ID + "&action=group.member.add"
+	filtered := "/api/v1/events?groupId=" + groupID + "&memberId=" + f.member.ID + "&action=group.member.add"
 	for _, reader := range []string{root, local} {
 		rows := call("GET", filtered, reader, "", 200)["items"].([]any)
 		if len(rows) != 1 || rows[0].(map[string]any)["actor"] != platform.ID || rows[0].(map[string]any)["groupId"] != groupID {
@@ -399,26 +410,22 @@ func TestMemberManagementAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	call("PUT", own+"/members/"+f.member.ID+"/administrator", local, `{"enabled":false}`, 403)
-	rejectSelf(local, f.member)
 	if err := f.store.SetAdministrator(ctx, operator, f.member.OrganizationID, f.member.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	call("GET", group, local, "", 401)
-	call("DELETE", group, local, `{"revision":2,"memberCount":1}`, 401)
+	call("GET", group, local, "", 403)
+	call("DELETE", group, local, `{"revision":2,"memberCount":1}`, 403)
 	call("DELETE", group, root, `{"revision":2,"memberCount":1}`, 200)
-	call("GET", own, local, "", 401)
-	// The CLI only repeats a reviewed request on explicit instruction.
-	revoke := []string{"administrator", "revoke", "--organization", backup.OrganizationID, "--member", backup.ID}
-	var impact *identity.AdministratorImpact
-	if err := remote(root, revoke...); !errors.As(err, &impact) || !impact.LosesLastAdministrator || impact.LosesOwnAccess {
-		t.Fatal(err)
+	call("GET", own, local, "", 403)
+	// Only explicit confirmation may remove the final administrator.
+	revoke := own + "/members/" + backup.ID + "/administrator"
+	const disable = `{"enabled":false}`
+	impact := call("PUT", revoke, root, disable, 409)["impact"].(map[string]any)
+	if impact["losesLastAdministrator"] != true || impact["losesOwnAccess"] == true {
+		t.Fatal("administrator impact", impact)
 	}
-	if err := remote(root, append([]string{"--confirm-impact", impact.Confirmation}, revoke...)...); err != nil {
-		t.Fatal(err)
-	}
-	if err := remote(root, "administrator", "grant", "--organization", backup.OrganizationID, "--member", backup.ID); err != nil {
-		t.Fatal(err)
-	}
+	call("PUT", revoke, root, disable, 200, impact["confirmation"].(string))
+	call("PUT", revoke, root, `{"enabled":true}`, 200)
 	// Losing the current binding ends this session even with a second usable method.
 	bindings, err := f.store.Bindings(ctx, platform.OrganizationID, platform.ID)
 	if err != nil {
@@ -430,12 +437,11 @@ func TestMemberManagementAPI(t *testing.T) {
 			passwordFactor = binding.FactorID
 		}
 	}
-	remove := []string{"request", "DELETE", "/v1/organizations/" + platform.OrganizationID + "/members/" + platform.ID + "/bindings/" + passwordFactor}
-	if err := remote(root, remove...); !errors.As(err, &impact) || !impact.LosesOwnAccess || impact.LosesLastAdministrator || impact.RemainingAdministrators != 1 {
-		t.Fatal("binding impact", err)
+	remove := orgs + "/" + platform.OrganizationID + "/members/" + platform.ID + "/bindings/" + passwordFactor
+	impact = call("DELETE", remove, root, "", 409)["impact"].(map[string]any)
+	if impact["losesOwnAccess"] != true || impact["losesLastAdministrator"] == true || impact["remainingAdministrators"] != float64(1) {
+		t.Fatal("binding impact", impact)
 	}
-	if err := remote(root, append([]string{"--confirm-impact", impact.Confirmation}, remove...)...); err != nil {
-		t.Fatal(err)
-	}
+	call("DELETE", remove, root, "", 204, impact["confirmation"].(string))
 	call("GET", orgs, root, "", 401)
 }

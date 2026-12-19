@@ -199,7 +199,7 @@ func TestManagementAdministratorContext(t *testing.T) {
 	call("POST", check, b, valid, 204)
 
 	// A fresh write uses the Member's own role. Record the authenticated
-	// client separately, even on the transitional listener.
+	// client separately.
 	backup, err := f.store.CreateMember(ctx, op, f.member.OrganizationID, "Backup")
 	if err != nil {
 		t.Fatal(err)
@@ -207,7 +207,7 @@ func TestManagementAdministratorContext(t *testing.T) {
 	if _, err := f.store.SetMemberPassword(ctx, op, backup.OrganizationID, backup.ID, "backup-management"); err != nil {
 		t.Fatal(err)
 	}
-	path := "/api/organizations/" + backup.OrganizationID + "/members/" + backup.ID + "/administrator"
+	path := "/api/v1/organizations/" + backup.OrganizationID + "/members/" + backup.ID + "/administrator"
 	call("PUT", path, a, `{"enabled":true}`, 200)
 	events, err := f.store.ManagementEvents(ctx, backup.OrganizationID, backup.ID, 0)
 	if err != nil || len(events) == 0 || events[0].Actor != f.member.ID || events[0].Snapshot.CallingClientID != client {

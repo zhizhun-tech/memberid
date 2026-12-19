@@ -14,7 +14,7 @@ import (
 func TestMemberGrantScopes(t *testing.T) {
 	f := newAccessFixture(t)
 	org, member := f.member.OrganizationID, f.member.ID
-	base := "/api/organizations/" + org
+	base := "/api/v1/organizations/" + org
 	path := base + "/members/" + member + "/grants/"
 	first := f.register(org, "https://totals.example.test")
 	second := f.register(org, "https://catalog.example.test")
@@ -92,7 +92,7 @@ func TestMemberGrantScopes(t *testing.T) {
 	f.manage("DELETE", membership, `{"revision":4}`, 200)
 	check(fresh, "read", "write")
 	check(old, "read")
-	f.manage("GET", "/api/organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/grants/"+old+"/api-scopes", "", 404)
+	f.manage("GET", "/api/v1/organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/grants/"+old+"/api-scopes", "", 404)
 	f.manage("GET", path+"invalid/api-scopes", "", 400)
 	f.manage("GET", path+old+"/api-scopes?limit=1", "", 400)
 	// A damaged snapshot must not be reported as a successful empty check.

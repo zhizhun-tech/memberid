@@ -193,7 +193,7 @@ func TestIndependentServices(t *testing.T) {
 			t.Fatal("outage invalidated credentials")
 		}
 	}
-	const orgs = "/api/organizations/"
+	const orgs = "/api/v1/organizations/"
 	token := issue(id)
 	check(id, "issuer.example.test", orgs+org.ID, token, 404)
 	check(id, public, "/.well-known/openid-configuration", "", 421)
@@ -204,7 +204,8 @@ func TestIndependentServices(t *testing.T) {
 		check(api, host, "/api/v1/me", "", 401)
 		check(api, host, "/api/v1/me", token, 403)
 		check(api, host, "/healthz", token, 200)
-		check(api, host, orgs+org.ID+"/members", token, 200)
+		check(api, host, "/healthz?access_token="+token, token, 400)
+		check(api, host, orgs+org.ID+"/members", token, 201)
 		check(api, host, orgs+owner.SystemOrganizationID()+"/members", token, 403)
 	}
 	// Prepublish a new verification key, rotate the signer, then retire the old key.
@@ -265,7 +266,7 @@ func TestIndependentServices(t *testing.T) {
 	})
 	interrupted := httptest.NewTLSServer(h)
 	t.Cleanup(interrupted.Close)
-	check(interrupted, public, orgs+org.ID+"/members", rotated, 401)
+	check(interrupted, public, orgs+org.ID+"/members", rotated, 403)
 	check(active, restricted, "/healthz", rotated, 401)
 	var count int
 	if err := owner.Database().QueryRow(ctx, "SELECT count(*) FROM members WHERE organization_id=$1", org.ID).Scan(&count); err != nil || count != 2 {

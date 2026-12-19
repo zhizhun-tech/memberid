@@ -21,12 +21,12 @@ func TestEnrollmentManagementContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	var first, second identity.EnrollmentReceipt
-	f.call(t, "POST", "/v1/organization-enrollments", string(body), 200, &first)
-	f.call(t, "POST", "/v1/organization-enrollments", string(body), 200, &second)
+	f.call(t, "POST", "/api/v1/organization-enrollments", string(body), 200, &first)
+	f.call(t, "POST", "/api/v1/organization-enrollments", string(body), 200, &second)
 	if first != second || !identity.ValidID(first.OrganizationID, identity.OrganizationKind) || !identity.ValidID(first.MemberID, identity.MemberKind) {
 		t.Fatal("HTTP enrollment replay changed the receipt")
 	}
-	f.call(t, "GET", "/v1/organizations/"+first.OrganizationID+"/enrollment", "", 200, &second)
+	f.call(t, "GET", "/api/v1/organizations/"+first.OrganizationID+"/enrollment", "", 200, &second)
 	if second != first {
 		t.Fatal("HTTP receipt lookup differs")
 	}
@@ -35,11 +35,11 @@ func TestEnrollmentManagementContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.call(t, "POST", "/v1/organization-enrollments", string(body), 409, nil)
+	f.call(t, "POST", "/api/v1/organization-enrollments", string(body), 409, nil)
 	for _, addition := range []string{`"bindingId":"00000000-0000-4000-8000-000000000001"`, `"organizationId":"` + first.OrganizationID + `"`, `"memberId":"` + first.MemberID + `"`, `"memberId":null`, `"organizationId":""`} {
-		var failure map[string]string
-		f.call(t, "POST", "/v1/organization-enrollments", string(body[:len(body)-1])+","+addition+"}", 400, &failure)
-		if failure["error"] != "invalid_request" {
+		var failure map[string]any
+		f.call(t, "POST", "/api/v1/organization-enrollments", string(body[:len(body)-1])+","+addition+"}", 400, &failure)
+		if failure["code"] != "invalid_request" {
 			t.Fatal(failure)
 		}
 	}
@@ -48,5 +48,5 @@ func TestEnrollmentManagementContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.call(t, "POST", "/v1/organization-enrollments", string(body), 400, nil)
+	f.call(t, "POST", "/api/v1/organization-enrollments", string(body), 400, nil)
 }

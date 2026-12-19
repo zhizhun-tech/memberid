@@ -52,7 +52,7 @@ func TestAPIResourceEdits(t *testing.T) {
 	kept, combined := issue(read), issue(read+" "+write)
 	pending, proof := a.apiCode(a.member, read, r.ResourceURI)
 	lost, oldProof := a.apiCode(a.member, read+" "+write, r.ResourceURI)
-	path := "/api/organizations/" + owner + "/api-resources/" + r.ID + "/verifiers"
+	path := "/api/v1/organizations/" + owner + "/api-resources/" + r.ID + "/verifiers"
 	original := a.manage("POST", path, fmt.Sprintf(`{"operation":"issue","displayName":"Replica","organizationIds":[%q],"expectedResourceRevision":1}`, owner), 200)
 	next := a.manage("POST", path, fmt.Sprintf(`{"operation":"stage","id":%q,"expectedRevision":1,"expectedResourceRevision":1,"overlapMinutes":60}`, original["id"]), 200)
 	live := func() {

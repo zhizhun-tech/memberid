@@ -58,28 +58,27 @@ func TestSAMLConsumerNameIDBeforeFirstAssertion(t *testing.T) {
 	if err := f.store.SetAdministrator(ctx, op, m.OrganizationID, m.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	server := consoleFixture(t, f)
-	consoleLoginTo(t, f, server, m.ID, "/organizations/"+m.OrganizationID+"/saml-service-providers")
-	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
-	base := "/api/organizations/" + m.OrganizationID + "/saml-application-uses/" + sp.ID + "/name-ids/"
+	server := adminFixture(t, f)
+	server.signIn(f, m.ID)
+	base := "/api/v1/organizations/" + m.OrganizationID + "/saml-application-uses/" + sp.ID + "/name-ids/"
 	path := base + m.ID
-	consoleJSON(t, f, server, "GET", path, "", "", 404)
+	server.request("GET", path, "", 404)
 	if err := f.store.SetSAMLEnablement(ctx, op, m.OrganizationID, sp.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	consoleJSON(t, f, server, "GET", base+f.member.ID, "", "", 404)
-	consoleJSON(t, f, server, "PUT", base+f.member.ID, csrf, "{}", 404)
-	consoleJSON(t, f, server, "PUT", path, "wrong", "{}", 403)
-	consoleJSON(t, f, server, "PUT", path, csrf, `{"value":"chosen"}`, 400)
-	if got := consoleJSON(t, f, server, "GET", path, "", "", 200); got["value"] != "" || got["displayName"] != m.DisplayName {
+	server.request("GET", base+f.member.ID, "", 404)
+	server.request("PUT", base+f.member.ID, "{}", 404)
+	server.call("PUT", path, "invalid", "{}", 401)
+	server.request("PUT", path, `{"value":"chosen"}`, 400)
+	if got := server.request("GET", path, "", 200); got["value"] != "" || got["displayName"] != m.DisplayName {
 		t.Fatal(got)
 	}
-	mapped := consoleJSON(t, f, server, "PUT", path, csrf, "{}", 200)
+	mapped := server.request("PUT", path, "{}", 200)
 	value, ok := mapped["value"].(string)
 	if !ok || value == "" || len(mapped) != 2 || mapped["nameIdFormat"] != "persistent" {
 		t.Fatal(mapped)
 	}
-	if got := consoleJSON(t, f, server, "GET", path, "", "", 200); got["value"] != value || len(got) != 3 {
+	if got := server.request("GET", path, "", 200); got["value"] != value || len(got) != 3 {
 		t.Fatal(got)
 	}
 	destination := "/saml/organizations/" + m.OrganizationID + "/sso"
@@ -97,6 +96,6 @@ func TestSAMLConsumerNameIDBeforeFirstAssertion(t *testing.T) {
 	if err := f.store.SetSAMLEnablement(ctx, op, m.OrganizationID, sp.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	consoleJSON(t, f, server, "GET", path, "", "", 404)
-	consoleJSON(t, f, server, "PUT", path, csrf, "{}", 404)
+	server.request("GET", path, "", 404)
+	server.request("PUT", path, "{}", 404)
 }

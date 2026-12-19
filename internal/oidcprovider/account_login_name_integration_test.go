@@ -143,27 +143,26 @@ func TestDingTalkFirstLoginNameKeepsOIDCSubject(t *testing.T) {
 	}
 }
 
-func TestConsoleUsernamePolicy(t *testing.T) {
+func TestManagementUsernamePolicy(t *testing.T) {
 	f := newFixture(t)
 	if err := f.store.SetAdministrator(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	server := consoleFixture(t, f)
-	consoleLogin(t, f, server, f.member.ID)
-	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
-	base := "/api/organizations/" + f.member.OrganizationID
-	if consoleJSON(t, f, server, "GET", base, "", "", 200)["allowSelfServiceUsername"] != false {
+	server := adminFixture(t, f)
+	server.signIn(f, f.member.ID)
+	base := "/api/v1/organizations/" + f.member.OrganizationID
+	if server.request("GET", base, "", 200)["allowSelfServiceUsername"] != false {
 		t.Fatal("new organization did not default to off")
 	}
 	const enable = `{"allowSelfServiceUsername":true}`
-	consoleJSON(t, f, server, "PATCH", "/api/organizations/"+f.otherMember.OrganizationID, csrf, enable, 403)
-	consoleJSON(t, f, server, "PATCH", base, csrf, `{"allowSelfServiceUsername":true,"status":"enabled"}`, 403)
-	consoleJSON(t, f, server, "PATCH", base, csrf, enable, 200)
-	if consoleJSON(t, f, server, "PATCH", base, csrf, `{"displayName":"Renamed organization"}`, 200)["allowSelfServiceUsername"] != true {
+	server.request("PATCH", "/api/v1/organizations/"+f.otherMember.OrganizationID, enable, 403)
+	server.request("PATCH", base, `{"allowSelfServiceUsername":true,"status":"enabled"}`, 403)
+	server.request("PATCH", base, enable, 200)
+	if server.request("PATCH", base, `{"displayName":"Renamed organization"}`, 200)["allowSelfServiceUsername"] != true {
 		t.Fatal("rename lost policy")
 	}
-	consoleJSON(t, f, server, "PATCH", base, csrf, `{"allowSelfServiceUsername":false}`, 200)
-	events := consoleJSON(t, f, server, "GET", "/api/events", "", "", 200)["items"].([]any)
+	server.request("PATCH", base, `{"allowSelfServiceUsername":false}`, 200)
+	events := server.request("GET", "/api/v1/events", "", 200)["items"].([]any)
 	latest := events[0].(map[string]any)
 	if latest["action"] != "organization.update" || latest["previous"].(map[string]any)["allowSelfServiceUsername"] != true || latest["changes"].(map[string]any)["allowSelfServiceUsername"] != false {
 		t.Fatal("missing policy audit")
