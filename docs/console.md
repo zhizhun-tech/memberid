@@ -407,8 +407,7 @@ defines the agreed operation boundary: an already authorized short operation
 may finish after a concurrent revocation, while subsequent independent operations
 need a fresh server-side decision. It does not require permission checks before
 every internal step. The transaction checks described above are current console
-behavior. See [query validation](console-query-validation.md) for the measured
-query reductions and the opt-in profiling fixture.
+behavior. See [query validation](console-query-validation.md) for the management API profiling fixture.
 
 “Sign out of console” deletes the session identified by the console cookie and clears that cookie. A valid console session, the exact configured Origin, and its CSRF token suffice even after administrator access or the source grant has been revoked. Other console sessions, MemberID SSO, and downstream application grants and sessions retain their own lifetimes. A subsequent login can reuse eligible SSO within the original authentication limit.
 

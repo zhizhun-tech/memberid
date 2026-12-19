@@ -34,7 +34,7 @@ func TestDingTalkApplicationManagement(t *testing.T) {
 	server := httptest.NewServer(f.handler(applications))
 	defer server.Close()
 	f.server = server
-	path := "/v1/organizations/" + organization.ID + "/dingtalk-application"
+	path := "/api/v1/organizations/" + organization.ID + "/dingtalk-application"
 	f.call(t, "GET", path, "", 404, nil)
 	input := identity.DingTalkApplicationInput{CorpID: "example-corp", ClientID: "example-client", ClientSecret: rand.Text()}
 	body, err := json.Marshal(input)
@@ -59,9 +59,9 @@ func TestDingTalkApplicationManagement(t *testing.T) {
 		t.Fatal(err)
 	}
 	checker.fail = true
-	var problem map[string]string
+	var problem map[string]any
 	f.call(t, "PUT", path, string(body), 503, &problem)
-	if problem["error"] != "provider_unavailable" || len(problem) != 1 {
+	if problem["code"] != "provider_unavailable" || len(problem) != 4 {
 		t.Fatal("provider details exposed")
 	}
 	checker.fail = false

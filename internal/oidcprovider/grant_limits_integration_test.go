@@ -13,32 +13,32 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
-func TestConsoleClientGrantLimits(t *testing.T) {
+func TestManagementClientGrantLimits(t *testing.T) {
 	f := newFixture(t)
 	ctx, operator := t.Context(), identity.OperatorPrincipal()
 	if err := f.store.SetAdministrator(ctx, operator, f.member.OrganizationID, f.member.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	server := consoleFixture(t, f)
+	server := adminFixture(t, f)
 	limits := identity.OIDCGrantLimits{GrantIdleMinutes: 240, GrantMaxAgeMinutes: 1440}
-	if _, err := f.store.SetOIDCGrantLimits(ctx, operator, f.consoleID, 1, limits); err != nil {
+	if _, err := f.store.SetOIDCGrantLimits(ctx, operator, server.clientID, 1, limits); err != nil {
 		t.Fatal(err)
 	}
-	consoleLogin(t, f, server, f.member.ID)
-	consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)
+	server.signIn(f, f.member.ID)
+	server.request("GET", "/api/v1/me", "", 200)
 	var bounded bool
 	if err := f.store.Database().QueryRow(ctx, `SELECT
 		g.expires_at BETWEEN now()+interval '3 hours 59 minutes' AND now()+interval '4 hours'
 		AND g.absolute_expires_at = (g.data->>'authTime')::timestamptz + interval '24 hours'
 		AND s.expires_at > g.absolute_expires_at
-		FROM console_sessions c JOIN oidc_grants g ON g.id=c.grant_id
+		FROM oidc_grants g
 		JOIN authentication_sessions s ON s.id=g.session_id`).Scan(&bounded); err != nil || !bounded {
-		t.Fatal("console grant deadlines or browser SSO lifetime incorrect", err)
+		t.Fatal("management grant deadlines or browser SSO lifetime incorrect", err)
 	}
-	if _, err := f.store.SetOIDCGrantLimits(ctx, operator, f.consoleID, 2, identity.OIDCGrantLimits{}); err != nil {
+	if _, err := f.store.SetOIDCGrantLimits(ctx, operator, server.clientID, 2, identity.OIDCGrantLimits{}); err != nil {
 		t.Fatal(err)
 	}
-	consoleJSON(t, f, server, "GET", "/api/session", "", "", 401)
+	server.request("GET", "/api/v1/me", "", 401)
 }
 
 func TestClientGrantIdleAndIsolation(t *testing.T) {

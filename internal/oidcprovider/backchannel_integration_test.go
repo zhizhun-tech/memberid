@@ -65,7 +65,7 @@ func (f *fixture) logoutPasswordLogin(client string, m identity.Member) map[stri
 func TestPrivateLogoutDelivery(t *testing.T) {
 	a := newAccessFixture(t)
 	ctx := t.Context()
-	const rules = "/api/oidc-private-logout-destinations"
+	const rules = "/api/v1/oidc-private-logout-destinations"
 	const rule = `{"hostname":"Example.COM","networks":["10.4.0.0/24","fd12::5"],"enabled":true,"note":"Gateway"}`
 	if len(a.manage("GET", rules, "", 200)["items"].([]any)) != 0 {
 		t.Fatal("nonempty initial policy")

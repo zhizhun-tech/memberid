@@ -33,7 +33,7 @@ func TestConstrainedDelegation(t *testing.T) {
 	a.decide(publisher, source.ID, `[{"authority":"client","scopes":["read","write"]},{"authority":"consumer","scopes":["read"]}]`, 200)
 	a.decide(org, source.ID, `[{"authority":"consumer","scopes":["read","write"],"preauthorized":true}]`, 200)
 	from, to := source.ScopeToken("read"), target.ScopeToken("read")
-	path := func(owner string) string { return "/api/organizations/" + owner + "/api-delegations" }
+	path := func(owner string) string { return "/api/v1/organizations/" + owner + "/api-delegations" }
 	proposal := fmt.Sprintf(`{"clientId":%q,"sourceId":%q,"targetId":%q,"sourceScope":"read","targetScopes":["read"]}`, exampleClientID, source.ID, target.ID)
 	id := a.manage("POST", path(org), proposal, 200)["id"].(string)
 	if !identity.ParseKey[identity.APIDelegation](id).Valid() {
@@ -144,7 +144,7 @@ func TestConstrainedDelegation(t *testing.T) {
 	exchange(key, raw, url.Values{"actor_token": {"invalid"}}, 400, "invalid_request")
 	exchange(key, approved["id_token"].(string), nil, 400, "invalid_request")
 	exchange(key, approved["refresh_token"].(string), nil, 400, "invalid_request")
-	verifier := a.manage("POST", "/api/organizations/"+targetOwner+"/api-resources/"+target.ID+"/verifiers", fmt.Sprintf(`{"operation":"issue","displayName":"Target","organizationIds":[%q],"expectedRevision":0,"expectedResourceRevision":1}`, org), 200)
+	verifier := a.manage("POST", "/api/v1/organizations/"+targetOwner+"/api-resources/"+target.ID+"/verifiers", fmt.Sprintf(`{"operation":"issue","displayName":"Target","organizationIds":[%q],"expectedRevision":0,"expectedResourceRevision":1}`, org), 200)
 	verifyKey := basicCredential(verifier["credentialId"].(string), verifier["secret"].(string))
 	exchange(verifyKey, raw, nil, 401, "invalid_client")
 	exchange(basicCredential("_delegate."+id, actor["secret"].(string)), raw, nil, 401, "invalid_client")
@@ -266,7 +266,7 @@ func TestDelegationCombinedAuthority(t *testing.T) {
 	source := a.register(org, "https://totals.example.test")
 	target := a.register(org, "https://rows.example.test")
 	a.decide(org, source.ID, `[{"authority":"resource","scopes":["read"]},{"authority":"client","scopes":["read"]},{"authority":"consumer","scopes":["read"],"preauthorized":true}]`, 200)
-	path := "/api/organizations/" + org + "/api-delegations"
+	path := "/api/v1/organizations/" + org + "/api-delegations"
 	proposal := fmt.Sprintf(`{"clientId":%q,"sourceId":%q,"targetId":%q,"sourceScope":"read","targetScopes":["read","write"]}`, exampleClientID, source.ID, target.ID)
 	id := a.manage("POST", path, proposal, 200)["id"].(string)
 	actor := a.manage("PUT", path+"/"+id, `{"operation":"approve","expectedRevision":1}`, 200)

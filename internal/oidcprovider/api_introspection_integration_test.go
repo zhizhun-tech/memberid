@@ -29,7 +29,7 @@ func (a *accessFixture) approvedReadAPI() identity.APIResource {
 
 func (a *accessFixture) verifierFor(api identity.APIResource, consumer string) string {
 	a.t.Helper()
-	result := a.manage("POST", "/api/organizations/"+api.OwnerOrganizationID+"/api-resources/"+api.ID+"/verifiers",
+	result := a.manage("POST", "/api/v1/organizations/"+api.OwnerOrganizationID+"/api-resources/"+api.ID+"/verifiers",
 		fmt.Sprintf(`{"operation":"issue","displayName":"Reader","organizationIds":[%q],"expectedResourceRevision":%d,"expectedRevision":0}`, consumer, api.Revision), 200)
 	return basicCredential(result["credentialId"].(string), result["secret"].(string))
 }
@@ -91,7 +91,7 @@ func TestAPIIntrospectionTransitions(t *testing.T) {
 			org := member.OrganizationID
 			key := a.verifierFor(api, org)
 			if change == "sign-in" {
-				// The setup browser shares SSO with the console administrator.
+				// The setup browser shares SSO with the administrator.
 				// End only a separate sign-in owned by this Member.
 				a.browser = browserClient()
 				eventSQL(t, a.fixture, "UPDATE phone_challenges SET created_at=created_at-interval '2 minutes' WHERE consumed_at IS NOT NULL")
@@ -122,7 +122,7 @@ func TestAPIIntrospectionTransitions(t *testing.T) {
 				if e != nil {
 					t.Fatal(e)
 				}
-				a.manage("PATCH", "/api/oidc-applications/"+exampleClientID, fmt.Sprintf(`{"expectedRevision":%d,"enabled":false}`, reg.Revision), 200)
+				a.manage("PATCH", "/api/v1/oidc-applications/"+exampleClientID, fmt.Sprintf(`{"expectedRevision":%d,"enabled":false}`, reg.Revision), 200)
 			case "sign-in":
 				session, _ := a.grantTarget(tokens["refresh_token"].(string))
 				a.status(a.revokeFromPage(a.signIns(), session, ""), 200)
@@ -299,7 +299,7 @@ func TestAPIVerifierRollingUpdate(t *testing.T) {
 	a := newAccessFixture(t)
 	api := a.approvedReadAPI()
 	org := a.member.OrganizationID
-	path := "/api/organizations/" + org + "/api-resources/" + api.ID + "/verifiers"
+	path := "/api/v1/organizations/" + org + "/api-resources/" + api.ID + "/verifiers"
 	original := a.manage("POST", path, fmt.Sprintf(`{"operation":"issue","displayName":"Production","organizationIds":[%q],"expectedResourceRevision":1}`, org), 200)
 	update := func(rev int, op, fields string, status int) map[string]any {
 		t.Helper()
@@ -388,7 +388,7 @@ func TestAPIVerifierScopes(t *testing.T) {
 	a := newAccessFixture(t)
 	api := a.approvedReadAPI()
 	org, other := a.member.OrganizationID, a.otherMember.OrganizationID
-	path := "/api/organizations/" + org + "/api-resources/" + api.ID + "/verifiers"
+	path := "/api/v1/organizations/" + org + "/api-resources/" + api.ID + "/verifiers"
 	issue := func(scope string, status int) map[string]any {
 		return a.manage("POST", path, `{"operation":"issue","displayName":"Reports","expectedResourceRevision":1,`+scope+"}", status)
 	}
@@ -463,7 +463,7 @@ func TestAPIVerifierIntrospection(t *testing.T) {
 	ids := map[string]string{}
 	change := func(resource identity.APIResource, consumer, operation string, revision, status int) string {
 		t.Helper()
-		path := "/api/organizations/" + org + "/api-resources/" + resource.ID + "/verifiers"
+		path := "/api/v1/organizations/" + org + "/api-resources/" + resource.ID + "/verifiers"
 		key := resource.ID + consumer
 		selector := fmt.Sprintf(`"displayName":"Deployment","organizationIds":[%q]`, consumer)
 		if ids[key] != "" {

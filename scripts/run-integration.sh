@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 if [ "${MEMBERID_TEST_QUERY_PROFILE:-}" = 1 ]; then
-  go test -tags=integration -timeout=5m -run '^TestConsoleQueryProfile$' -count=1 -v ./internal/oidcprovider
+  go test -tags=integration -timeout=5m -run '^TestManagementQueryProfile$' -count=1 -v ./internal/oidcprovider
 elif [ -n "${MEMBERID_TEST_SELECTION:-}" ]; then
   python3 -B scripts/run_selected_tests.py
 elif [ -n "${MEMBERID_TEST_PATTERN:-}" ]; then

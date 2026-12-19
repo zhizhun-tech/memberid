@@ -15,17 +15,21 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
-func TestLifecycleConsole(t *testing.T) {
+func TestManagementLifecycle(t *testing.T) {
 	ctx := t.Context()
-	f, server := consoleSwitchFixture(t)
-	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
+	f := newFixture(t)
+	if err := f.store.SetAdministrator(ctx, identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	server := adminFixture(t, f)
+	server.signIn(f, f.member.ID)
 	org := f.member.OrganizationID
 	m, err := f.store.CreateMember(ctx, identity.OperatorPrincipal(), org, "Local")
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := "/api/organizations/" + org + "/members/" + m.ID
-	got := consoleJSON(t, f, server, "GET", path, "", "", 200)["lifecycle"].(map[string]any)
+	path := "/api/v1/organizations/" + org + "/members/" + m.ID
+	got := server.request("GET", path+"?view=detail", "", 200)["lifecycle"].(map[string]any)
 	if got["authority"] != "local" {
 		t.Fatal(got)
 	}
@@ -34,13 +38,13 @@ func TestLifecycleConsole(t *testing.T) {
 	}
 	path += "/lifecycle"
 	change := `{"action":"rehire"}`
-	consoleJSON(t, f, server, "POST", path+"/preview", "wrong", change, 403)
-	consoleJSON(t, f, server, "POST", "/api/organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/lifecycle/preview", csrf, change, 403)
-	review := consoleJSON(t, f, server, "POST", path+"/preview", csrf, change, 200)
-	consoleJSON(t, f, server, "PUT", path, csrf, `{"action":"rehire","confirmation":"`+review["confirmation"].(string)+`"}`, 200)
+	server.call("POST", path+"/preview", "invalid", change, 401)
+	server.request("POST", "/api/v1/organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/lifecycle/preview", change, 403)
+	review := server.request("POST", path+"/preview", change, 200)
+	server.request("PUT", path, `{"action":"rehire","confirmation":"`+review["confirmation"].(string)+`"}`, 200)
 	ageManagementLogin(t, f)
-	result := consoleJSON(t, f, server, "POST", path+"/preview", csrf, change, 403)
-	if result["error"] != "recent_authentication_required" {
+	result := server.request("POST", path+"/preview", change, 401)
+	if result["code"] != "insufficient_user_authentication" {
 		t.Fatal("missing recent authentication challenge")
 	}
 }

@@ -129,9 +129,9 @@ With the disposable test database configured and Node.js on PATH, set `MEMBERID_
 To measure console SQL calls and local HTTP latency, run
 `MEMBERID_TEST_QUERY_PROFILE=1 sh scripts/test-integration.sh`. This optional mode
 preloads the bundled `pg_stat_statements` extension in its disposable native PostgreSQL
-cluster and runs only the console query profile, without the race detector.
+cluster and runs only the management API query profile, without the race detector.
 It does not replace the normal integration suite. See
-[console query validation](docs/console-query-validation.md) for the fixture,
+[management API query validation](docs/console-query-validation.md) for the fixture,
 query budgets, and interpretation of the results.
 
 ## GitLab interoperability

@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync/atomic"
@@ -82,7 +81,7 @@ func (provider *testFeishu) Login(_ context.Context, clientID, secret, callback,
 	return feishu.Profile{TenantKey: tenant, OpenID: "ou_example", Name: "Example Member"}, nil
 }
 
-func externalProviderFixture(t *testing.T) (*fixture, *testDingTalk, *testFeishu, *identity.DingTalkApplications, *httptest.Server, string) {
+func externalProviderFixture(t *testing.T) (*fixture, *testDingTalk, *testFeishu, *identity.DingTalkApplications, *managementTest) {
 	t.Helper()
 	f := newConfiguredFixture(t, true)
 	dingTalk := new(testDingTalk)
@@ -108,38 +107,37 @@ func externalProviderFixture(t *testing.T) (*fixture, *testDingTalk, *testFeishu
 	if err := f.store.SetAdministrator(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	server := consoleProviderFixture(t, f, dingTalk, provider)
-	consoleLogin(t, f, server, f.member.ID)
-	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
-	return f, dingTalk, provider, dingTalkApps, server, csrf
+	server := managementFixture(t, f, f.store, dingTalk, provider)
+	server.signIn(f, f.member.ID)
+	return f, dingTalk, provider, dingTalkApps, server
 }
 
 func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
-	f, dingTalk, provider, dingTalkApps, server, csrf := externalProviderFixture(t)
+	f, dingTalk, provider, dingTalkApps, server := externalProviderFixture(t)
 	apps := f.service.feishu
-	base := "/api/organizations/" + f.member.OrganizationID + "/providers"
-	foreign := "/api/organizations/" + f.otherMember.OrganizationID + "/providers"
+	base := "/api/v1/organizations/" + f.member.OrganizationID + "/providers"
+	foreign := "/api/v1/organizations/" + f.otherMember.OrganizationID + "/providers"
 	secret := config.RandomSecret()
 	create := func(name, clientID, tenant string) string {
 		return `{"displayName":"` + name + `","clientId":"` + clientID + `","tenantId":"` + tenant + `","clientSecret":"` + secret + `","expectedRevision":0,"enabled":true,"autoCreateMembers":true}`
 	}
-	visible := consoleJSON(t, f, server, "GET", base, "", "", 200)
+	visible := server.request("GET", base, "", 200)
 	if visible["feishuCallback"] != f.server.URL+"/auth/feishu/callback" || visible["dingTalkCallback"] != f.server.URL+"/auth/dingtalk/callback" {
-		t.Fatal("console advertised incorrect provider sign-in callbacks")
+		t.Fatal("API advertised incorrect provider sign-in callbacks")
 	}
 	for _, provider := range []string{"dingtalk", "feishu"} {
 		f.status(f.call(f.browser, "GET", "/auth/"+provider+"/callback?state=unknown&code=synthetic", nil, nil), 400)
 		f.status(f.call(f.browser, "GET", "/login/"+provider+"/callback?state=unknown&code=synthetic", nil, nil), 404)
 	}
-	consoleJSON(t, f, server, "GET", foreign, "", "", 403)
-	consoleJSON(t, f, server, "POST", foreign+"/feishu", csrf, create("Forbidden", "cli_other", "example-tenant"), 403)
-	consoleJSON(t, f, server, "POST", base+"/feishu", "wrong-token", create("Feishu A", "cli_first", "example-tenant"), 403)
-	first := consoleJSON(t, f, server, "POST", base+"/feishu", csrf, create("Feishu A", "cli_first", "example-tenant"), 200)["id"].(string)
-	second := consoleJSON(t, f, server, "POST", base+"/feishu", csrf, create("Feishu B", "cli_second", "example-tenant"), 200)["id"].(string)
-	ding := consoleJSON(t, f, server, "POST", base+"/dingtalk", csrf, create("DingTalk A", "example-client", "example-corp"), 200)["id"].(string)
-	dingB := consoleJSON(t, f, server, "POST", base+"/dingtalk", csrf, create("DingTalk B", "second-dingtalk", "example-corp"), 200)["id"].(string)
-	consoleJSON(t, f, server, "POST", base+"/feishu", csrf, create("Duplicate app", "cli_first", "example-tenant"), 409)
-	list := consoleJSON(t, f, server, "GET", base, "", "", 200)
+	server.request("GET", foreign, "", 403)
+	server.request("POST", foreign+"/feishu", create("Forbidden", "cli_other", "example-tenant"), 403)
+	server.call("POST", base+"/feishu", "invalid", create("Feishu A", "cli_first", "example-tenant"), 401)
+	first := server.request("POST", base+"/feishu", create("Feishu A", "cli_first", "example-tenant"), 200)["id"].(string)
+	second := server.request("POST", base+"/feishu", create("Feishu B", "cli_second", "example-tenant"), 200)["id"].(string)
+	ding := server.request("POST", base+"/dingtalk", create("DingTalk A", "example-client", "example-corp"), 200)["id"].(string)
+	dingB := server.request("POST", base+"/dingtalk", create("DingTalk B", "second-dingtalk", "example-corp"), 200)["id"].(string)
+	server.request("POST", base+"/feishu", create("Duplicate app", "cli_first", "example-tenant"), 409)
+	list := server.request("GET", base, "", 200)
 	if len(list["items"].([]any)) != 4 || list["feishuCallback"] != f.server.URL+feishuCallbackPath {
 		t.Fatal("organization provider directory is incomplete")
 	}
@@ -149,11 +147,11 @@ func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
 		}
 	}
 	edit := `{"displayName":"Renamed Feishu B","clientId":"cli_second","tenantId":"example-tenant","expectedRevision":1,"enabled":true}`
-	if result := consoleJSON(t, f, server, "PUT", base+"/feishu/"+second, csrf, edit, 200); result["autoCreateMembers"] != true {
+	if result := server.request("PUT", base+"/feishu/"+second, edit, 200); result["autoCreateMembers"] != true {
 		t.Fatal("edit reset admission policy")
 	}
-	consoleJSON(t, f, server, "PUT", base+"/feishu/"+second, csrf, edit, 409)
-	events := consoleJSON(t, f, server, "GET", "/api/events", "", "", 200)["items"].([]any)
+	server.request("PUT", base+"/feishu/"+second, edit, 409)
+	events := server.request("GET", "/api/v1/events", "", 200)["items"].([]any)
 	changes := events[0].(map[string]any)["changes"].(map[string]any)
 	if changes["displayName"] != "Renamed Feishu B" || changes["clientSecret"] != nil {
 		t.Fatal("missing effective audited provider change")
@@ -270,11 +268,11 @@ func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
 
 	f.browser = adminBrowser
 	disable := `{"displayName":"Renamed Feishu B","clientId":"cli_second","tenantId":"example-tenant","expectedRevision":2,"enabled":false}`
-	review := consoleJSON(t, f, server, "PUT", base+"/feishu/"+second, csrf, disable, 409)["impact"].(map[string]any)
-	consoleAction(t, f, server, "PUT", base+"/feishu/"+second, csrf, disable, "", 200, review["confirmation"].(string))
+	review := server.request("PUT", base+"/feishu/"+second, disable, 409)["impact"].(map[string]any)
+	server.request("PUT", base+"/feishu/"+second, disable, 200, review["confirmation"].(string))
 	f.status(f.userinfo(tokensB["access_token"].(string)), 401)
 	enable := strings.NewReplacer(`"expectedRevision":2`, `"expectedRevision":3`, `"enabled":false`, `"enabled":true`).Replace(disable)
-	consoleJSON(t, f, server, "PUT", base+"/feishu/"+second, csrf, enable, 200)
+	server.request("PUT", base+"/feishu/"+second, enable, 200)
 	f.status(f.userinfo(tokensB["access_token"].(string)), 401)
 	if _, err := apps.ReconcileMemberships(t.Context()); err != nil {
 		t.Fatal(err)
@@ -282,7 +280,7 @@ func TestOrganizationProviderManagementAndFeishuOIDC(t *testing.T) {
 	f.status(f.userinfo(tokensB["access_token"].(string)), 200)
 	dingMember := admittedMember(t, f, f.member.OrganizationID)
 	for _, source := range []struct{ kind, id, member string }{{"feishu", second, memberB}, {"dingtalk", dingB, dingMember}} {
-		verifyExternalSourceDeletion(t, f, server, csrf, base, source.kind, source.id, source.member, adminBrowser)
+		verifyExternalSourceDeletion(t, f, server, base, source.kind, source.id, source.member, adminBrowser)
 	}
 	f.status(f.userinfo(phone["access_token"].(string)), 200)
 }
@@ -300,7 +298,7 @@ func startExternalLogin(t *testing.T, f *fixture, kind, id string) (string, stri
 	return "/auth/" + kind + "/callback?" + q.Encode(), verifier
 }
 
-func verifyExternalSourceDeletion(t *testing.T, f *fixture, server *httptest.Server, csrf, base, kind, id, memberID string, adminBrowser *http.Client) {
+func verifyExternalSourceDeletion(t *testing.T, f *fixture, server *managementTest, base, kind, id, memberID string, adminBrowser *http.Client) {
 	t.Helper()
 	code := func() (string, string) {
 		t.Helper()
@@ -321,15 +319,15 @@ func verifyExternalSourceDeletion(t *testing.T, f *fixture, server *httptest.Ser
 	pending := f.browser
 	f.browser = adminBrowser
 	path := base + "/" + kind + "/" + id
-	impact := consoleJSON(t, f, server, "GET", path+"/deletion-impact", "", "", 200)
+	impact := server.request("GET", path+"/deletion-impact", "", 200)
 	if impact["affectedMembers"] != float64(1) || impact["managedMembers"] != float64(1) || impact["losingLastSignIn"] != float64(1) || impact["losesLastAdministrator"] != false {
 		t.Fatal("unexpected deletion preview", impact)
 	}
 	body, _ := json.Marshal(map[string]any{"expectedRevision": impact["revision"], "affectedMembers": 1, "losingLastSignIn": 1})
-	consoleJSON(t, f, server, "DELETE", path, "invalid", string(body), 403)
-	consoleJSON(t, f, server, "DELETE", path, csrf, string(body), 409)
-	consoleAction(t, f, server, "DELETE", path, csrf, string(body), "", 200, impact["confirmation"].(string))
-	consoleJSON(t, f, server, "DELETE", path, csrf, string(body), 200)
+	server.call("DELETE", path, "invalid", string(body), 401)
+	server.request("DELETE", path, string(body), 409)
+	server.request("DELETE", path, string(body), 200, impact["confirmation"].(string))
+	server.request("DELETE", path, string(body), 200)
 	f.status(f.exchange(exampleClientID, c, v), 400)
 	f.status(f.userinfo(tokens["access_token"].(string)), 401)
 	f.invalidRefresh(exampleClientID, tokens["refresh_token"].(string))
@@ -351,15 +349,15 @@ func verifyExternalSourceDeletion(t *testing.T, f *fixture, server *httptest.Ser
 func TestProviderAdmissionPolicy(t *testing.T) {
 	for _, kind := range []string{"dingtalk", "feishu"} {
 		t.Run(kind, func(t *testing.T) {
-			f, ding, fs, _, server, csrf := externalProviderFixture(t)
+			f, ding, fs, _, server := externalProviderFixture(t)
 			admin := f.browser
 			input := map[string]any{"displayName": "Example", "tenantId": "example-corp", "clientId": "example-client", "clientSecret": config.RandomSecret(), "enabled": true}
 			if kind == "feishu" {
 				input["tenantId"], input["clientId"] = "example-tenant", "cli_first"
 			}
-			path := "/api/organizations/" + f.member.OrganizationID + "/providers/" + kind
+			path := "/api/v1/organizations/" + f.member.OrganizationID + "/providers/" + kind
 			body, _ := json.Marshal(input)
-			created := consoleJSON(t, f, server, "POST", path, csrf, string(body), 200)
+			created := server.request("POST", path, string(body), 200)
 			if created["autoCreateMembers"] != false {
 				t.Fatal("enabled source opted in to automatic creation")
 			}
@@ -372,7 +370,7 @@ func TestProviderAdmissionPolicy(t *testing.T) {
 				input["expectedRevision"] = revision
 				input["autoCreateMembers"] = on
 				body, _ := json.Marshal(input)
-				result := consoleJSON(t, f, server, "PUT", path+"/"+id, csrf, string(body), 200)
+				result := server.request("PUT", path+"/"+id, string(body), 200)
 				if result["autoCreateMembers"] != on || result["revision"] != revision+1 {
 					t.Fatal("did not persist policy revision", result)
 				}
@@ -430,17 +428,17 @@ func TestProviderAdmissionPolicy(t *testing.T) {
 func TestExternalInitialUsername(t *testing.T) {
 	for _, kind := range []string{"dingtalk", "feishu"} {
 		t.Run(kind, func(t *testing.T) {
-			f, ding, fs, _, server, csrf := externalProviderFixture(t)
+			f, ding, fs, _, server := externalProviderFixture(t)
 			admin := f.browser
 			input := map[string]any{"displayName": "Example", "tenantId": "example-corp", "clientId": "example-client", "clientSecret": config.RandomSecret(), "enabled": true, "autoCreateMembers": true, "usernameSource": "jobNumber", "rejectMissingUsername": true}
 			if kind == "feishu" {
 				input["tenantId"], input["clientId"] = "example-tenant", "cli_first"
 			}
-			base := "/api/organizations/" + f.member.OrganizationID + "/providers/" + kind
+			base := "/api/v1/organizations/" + f.member.OrganizationID + "/providers/" + kind
 			save := func(method, path string) map[string]any {
 				f.browser = admin
 				body, _ := json.Marshal(input)
-				return consoleJSON(t, f, server, method, path, csrf, string(body), 200)
+				return server.request(method, path, string(body), 200)
 			}
 			created := save("POST", base)
 			id := created["id"].(string)

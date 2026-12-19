@@ -143,7 +143,7 @@ func TestBrowserSharedMemberChoices(t *testing.T) {
 func (s *samlIdentityFixture) signInOtherAdmin() func() any {
 	t := s.t
 	t.Helper()
-	server := consoleProviderFixture(t, s.fixture, s.ding, s.feishu)
+	server := managementFixture(t, s.fixture, s.store, s.ding, s.feishu)
 	m := s.otherMember
 	op := identity.OperatorPrincipal()
 	if err := s.store.SetAdministrator(t.Context(), op, m.OrganizationID, m.ID, true); err != nil {
@@ -153,20 +153,18 @@ func (s *samlIdentityFixture) signInOtherAdmin() func() any {
 	if err != nil {
 		t.Fatal(err)
 	}
-	start := s.call(s.browser, "GET", server.URL+"/auth/login", nil, nil)
-	s.status(start, 303)
-	next := s.call(s.browser, "GET", start.header.Get("Location"), nil, nil)
-	s.status(next, 302)
-	page := s.call(s.browser, "GET", next.header.Get("Location"), nil, nil)
+	start, verifier := s.authorization(server.clientID, "openid "+identity.ManagementScope, url.Values{"resource": {s.server.URL + identity.ManagementResourcePath}})
+	s.status(start, 302)
+	page := s.call(s.browser, "GET", start.header.Get("Location"), nil, nil)
 	signed := s.submit(page.body, "password", url.Values{"username": {"another-admin@" + m.OrganizationID}, "password": {password}})
-	s.status(signed, 303)
-	callback := s.call(s.browser, "GET", signed.header.Get("Location"), nil, nil)
-	s.status(callback, 302)
-	s.status(s.call(s.browser, "GET", callback.header.Get("Location"), nil, nil), 303)
-	return func() any { return consoleJSON(t, s.fixture, server, "GET", "/api/session", "", "", 200)["actor"] }
+	s.status(signed, 200)
+	tokens := s.exchange(server.clientID, s.complete(signed, m.ID), verifier)
+	s.status(tokens, 200)
+	server.access = jsonObject(t, tokens)["access_token"].(string)
+	return func() any { return server.request("GET", "/api/v1/me", "", 200)["memberId"] }
 }
 
-func TestBrowserSignInPreservesConsole(t *testing.T) {
+func TestBrowserSignInPreservesAdministrator(t *testing.T) {
 	s := newSAMLIdentityFixture(t)
 	actor := s.signInOtherAdmin()
 	before := actor()
@@ -177,7 +175,7 @@ func TestBrowserSignInPreservesConsole(t *testing.T) {
 	ding := s.addDingTalk(page)
 	s.status(s.exchange(exampleClientID, s.complete(ding, s.member.ID), v), 200)
 	if !reflect.DeepEqual(before, actor()) {
-		t.Fatal("Adding another Member switched the console")
+		t.Fatal("Adding another Member switched the administrator")
 	}
 	inventory := s.call(s.browser, "GET", "/login", nil, nil)
 	if !strings.Contains(inventory.body, "another-admin@") || !strings.Contains(inventory.body, "DingTalk verified") {

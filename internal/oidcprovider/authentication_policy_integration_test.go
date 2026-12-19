@@ -15,11 +15,10 @@ import (
 func TestApplicationAuthenticationPolicy(t *testing.T) {
 	s := newSAMLIdentityFixture(t)
 	org := s.member.OrganizationID
-	server := consoleProviderFixture(t, s.fixture, s.ding, s.feishu)
-	consoleLogin(t, s.fixture, server, s.member.ID)
+	server := managementFixture(t, s.fixture, s.fixture.store, s.ding, s.feishu)
+	server.signIn(s.fixture, s.member.ID)
 	admin := s.browser
-	csrf := consoleJSON(t, s.fixture, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
-	base := "/api/organizations/" + org
+	base := "/api/v1/organizations/" + org
 	samlPath := base + "/saml-service-providers/" + s.sp.ID + "/authentication-policy"
 	oidcPath := base + "/oidc-applications/" + exampleClientID + "/authentication-policy"
 	put := func(path, body string, status int) {
@@ -27,9 +26,9 @@ func TestApplicationAuthenticationPolicy(t *testing.T) {
 		browser := s.browser
 		s.browser = admin
 		defer func() { s.browser = browser }()
-		consoleJSON(t, s.fixture, server, "PUT", path, csrf, body, status)
+		server.request("PUT", path, body, status)
 	}
-	second := consoleJSON(t, s.fixture, server, "POST", base+"/providers/dingtalk", csrf, `{"displayName":"Alternate","tenantId":"example-corp","clientId":"alternate-client","clientSecret":"synthetic-alternate","enabled":true}`, 200)["id"].(string)
+	second := server.request("POST", base+"/providers/dingtalk", `{"displayName":"Alternate","tenantId":"example-corp","clientId":"alternate-client","clientSecret":"synthetic-alternate","enabled":true}`, 200)["id"].(string)
 	providers, err := s.store.Providers(t.Context(), s.otherMember.OrganizationID)
 	if err != nil || len(providers) == 0 {
 		t.Fatal(err)
@@ -106,22 +105,21 @@ func TestSharedAuthenticationPolicy(t *testing.T) {
 	if err != nil || len(providers) == 0 {
 		t.Fatal(err)
 	}
-	server := consoleProviderFixture(t, s.fixture, s.ding, s.feishu)
+	server := managementFixture(t, s.fixture, s.fixture.store, s.ding, s.feishu)
 	for _, m := range []identity.Member{s.member, s.otherMember} {
-		consoleLogin(t, s.fixture, server, m.ID)
-		csrf := consoleJSON(t, s.fixture, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
-		path := "/api/organizations/" + m.OrganizationID + "/saml-service-providers/" + sp.ID + "/authentication-policy"
+		server.signIn(s.fixture, m.ID)
+		path := "/api/v1/organizations/" + m.OrganizationID + "/saml-service-providers/" + sp.ID + "/authentication-policy"
 		provider := s.providers["dingtalk"]
 		if m.OrganizationID == other {
 			provider = providers[0].ID
-			current := consoleJSON(t, s.fixture, server, "GET", path, "", "", 200)
+			current := server.request("GET", path, "", 200)
 			data, _ := json.Marshal(current)
 			if strings.Contains(string(data), s.providers["dingtalk"]) {
 				t.Fatal("owner source disclosed")
 			}
-			consoleJSON(t, s.fixture, server, "PUT", path, csrf, `{"publisherMethods":["password"],"methods":["password"]}`, 403)
+			server.request("PUT", path, `{"publisherMethods":["password"],"methods":["password"]}`, 403)
 		}
-		consoleJSON(t, s.fixture, server, "PUT", path, csrf, `{"publisherMethods":["dingtalk"],"methods":["password","dingtalk"],"dingTalkProviderIds":["`+provider+`"]}`, 200)
+		server.request("PUT", path, `{"publisherMethods":["dingtalk"],"methods":["password","dingtalk"],"dingTalkProviderIds":["`+provider+`"]}`, 200)
 	}
 	for _, id := range []string{org, other} {
 		p, err := identity.ApplicationAuthentication(t.Context(), s.store.Database(), true, id, sp.ID)

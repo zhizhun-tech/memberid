@@ -52,16 +52,15 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	console := consoleFixture(t, f)
-	consoleLogin(t, f, console, f.member.ID)
-	csrf := consoleJSON(t, f, console, "GET", "/api/session", "", "", 200)["csrf"].(string)
+	admin := adminFixture(t, f)
+	admin.signIn(f, f.member.ID)
 	orgA, orgB := f.member.OrganizationID, f.otherMember.OrganizationID
-	result := consoleJSON(t, f, console, "POST", "/api/organizations/"+orgA+"/oidc-applications", csrf, `{"displayName":"Shared worker","clientCredentials":true,"audience":"enrollable","redirectUris":[]}`, 200)
+	result := admin.request("POST", "/api/v1/organizations/"+orgA+"/oidc-applications", `{"displayName":"Shared worker","clientCredentials":true,"audience":"enrollable","redirectUris":[]}`, 200)
 	clientID := result["application"].(map[string]any)["clientId"].(string)
 	secret := result["clientSecret"].(string)
 	authorization := "Basic " + base64.StdEncoding.EncodeToString([]byte(clientID+":"+secret))
 	route := func(org string) string {
-		return "/api/organizations/" + org + "/application-identities/" + clientID + "/administrator"
+		return "/api/v1/organizations/" + org + "/application-identities/" + clientID + "/administrator"
 	}
 	role := func(org string, enabled bool, status int) string {
 		t.Helper()
@@ -69,7 +68,7 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 		if enabled {
 			body = `{"enabled":true}`
 		}
-		r := consoleJSON(t, f, console, "PUT", route(org), csrf, body, status)
+		r := admin.request("PUT", route(org), body, status)
 		id, _ := r["id"].(string)
 		return id
 	}
@@ -85,7 +84,7 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 		if expiry := int64(f.signedClaims(access)["exp"].(float64)); expiry <= time.Now().Unix() || expiry > time.Now().Add(10*time.Minute).Unix() {
 			t.Fatal("expected an unexpired application token with at most ten minutes remaining")
 		}
-		req, err := http.NewRequestWithContext(ctx, "POST", api.URL+"/api/organizations/"+org+"/members", strings.NewReader(`{"displayName":"Created by worker"}`))
+		req, err := http.NewRequestWithContext(ctx, "POST", api.URL+"/api/v1/organizations/"+org+"/members", strings.NewReader(`{"displayName":"Created by worker"}`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -103,7 +102,7 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 	token(orgA, 400)
 	aID := role(orgA, true, 200)
 	a := token(orgA, 200)
-	change(a, orgA, 200)
+	change(a, orgA, 201)
 	groupPath := "/api/v1/organizations/" + orgA + "/groups"
 	call := directoryRequests(t, f)
 	call(a, "GET", groupPath, "", 200)
@@ -118,16 +117,15 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 	role(orgB, true, 403)
 	role(system, true, 403)
 	token(orgB, 400)
-	consoleLogin(t, f, console, root.ID)
-	csrf = consoleJSON(t, f, console, "GET", "/api/session", "", "", 200)["csrf"].(string)
-	consoleJSON(t, f, console, "PUT", "/api/organizations/"+orgB+"/oidc-applications/"+clientID+"/enablement", csrf, `{"enabled":true}`, 200)
+	admin.signIn(f, root.ID)
+	admin.request("PUT", "/api/v1/organizations/"+orgB+"/oidc-applications/"+clientID+"/enablement", `{"enabled":true}`, 200)
 	token(orgB, 400)
 	bID := role(orgB, true, 200)
 	b := token(orgB, 200)
 	if !identity.ValidID(aID, identity.ApplicationIdentityKind) || bID == aID {
 		t.Fatal("organizations shared an application identity")
 	}
-	change(b, orgB, 200)
+	change(b, orgB, 201)
 	change(b, orgA, 403)
 	wrongOrg := f.signedClaims(b)
 	wrongOrg["org_id"] = orgA
@@ -136,16 +134,16 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 	call(a, "GET", groupPath, "", 401)
 	change(a, orgA, 401)
 	token(orgA, 400)
-	change(b, orgB, 200)
+	change(b, orgB, 201)
 	if role(orgA, true, 200) != aID {
 		t.Fatal("reassignment changed the stable subject")
 	}
 	change(a, orgA, 401)
 	f.status(f.call(api.Client(), "GET", api.URL+"/api/v1/me", nil, map[string]string{"Authorization": "Bearer " + a}), 401)
-	change(token(orgA, 200), orgA, 200)
+	change(token(orgA, 200), orgA, 201)
 	systemID := role(system, true, 200)
 	platform := token(system, 200)
-	change(platform, orgA, 200)
+	change(platform, orgA, 201)
 	if f.signedClaims(platform)["sub"] != systemID || systemID == root.ID {
 		t.Fatal("platform application impersonated a Member")
 	}
@@ -173,7 +171,7 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 	}
 	tag, err := f.store.Database().Exec(ctx, "INSERT INTO oidc_access_tokens(id,grant_id,data,expires_at) SELECT $1,grant_id,data,expires_at FROM oidc_access_tokens LIMIT 1", tokenID)
 	if err != nil || tag.RowsAffected() != 1 {
-		t.Fatal("missing console access token", err)
+		t.Fatal("missing management access token", err)
 	}
 	if introspect(b) {
 		t.Fatal("ambiguous token was active")
@@ -195,11 +193,11 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 	change(b, orgB, 401)
 
 	// Reuse the same two tokens across registration edits.
-	item := "/api/organizations/" + orgA + "/oidc-applications/" + clientID
+	item := "/api/v1/organizations/" + orgA + "/oidc-applications/" + clientID
 	revision := 1
 	edit := func(fields string) {
 		t.Helper()
-		consoleJSON(t, f, console, "PATCH", item, csrf, fmt.Sprintf(`{"expectedRevision":%d,%s}`, revision, fields), 200)
+		admin.request("PATCH", item, fmt.Sprintf(`{"expectedRevision":%d,%s}`, revision, fields), 200)
 		revision++
 	}
 	const renamed = `"displayName":"Renamed worker"`
@@ -211,14 +209,14 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 		change(a, orgA, status)
 		change(b, orgB, status)
 	}
-	checkBoth(200)
+	checkBoth(201)
 	edit(fmt.Sprintf(`%s,"redirectUris":[%q]`, renamed, callback))
-	checkBoth(200)
+	checkBoth(201)
 	oldURI, _ := f.authorization(clientID, "openid", nil)
 	f.status(oldURI, 302)
 	registration := fmt.Sprintf(`%s,"redirectUris":[%q]`, renamed, redirect)
 	edit(registration)
-	checkBoth(200)
+	checkBoth(201)
 	oldURI, _ = f.authorization(clientID, "openid", nil)
 	f.status(oldURI, 400)
 	newURI, _ := f.authorization(clientID, "openid", url.Values{"redirect_uri": {redirect}})
@@ -228,11 +226,11 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 	}
 
 	edit(registration + `,"audience":"ownerOnly"`)
-	change(a, orgA, 200)
+	change(a, orgA, 201)
 	change(b, orgB, 401)
 	token(orgB, 400)
 	edit(registration + `,"audience":"enrollable"`)
-	change(a, orgA, 200)
+	change(a, orgA, 201)
 	change(b, orgB, 401)
 	b = token(orgB, 200)
 
@@ -243,7 +241,7 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 		{`"enabled":false`, `"enabled":true`, 401},
 		{registration + `,"clientCredentials":false`, registration + `,"clientCredentials":true`, 400},
 	} {
-		checkBoth(200)
+		checkBoth(201)
 		edit(transition.disable)
 		checkBoth(401)
 		token(orgA, transition.denied)
@@ -252,11 +250,11 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 		checkBoth(401)
 		a, b = token(orgA, 200), token(orgB, 200)
 	}
-	checkBoth(200)
-	rotated := consoleJSON(t, f, console, "POST", item+"/rotate-secret", csrf, fmt.Sprintf(`{"expectedRevision":%d}`, revision), 200)
+	checkBoth(201)
+	rotated := admin.request("POST", item+"/rotate-secret", fmt.Sprintf(`{"expectedRevision":%d}`, revision), 200)
 	checkBoth(401)
 	token(orgA, 401)
 	authorization = "Basic " + base64.StdEncoding.EncodeToString([]byte(clientID+":"+rotated["clientSecret"].(string)))
 	a, b = token(orgA, 200), token(orgB, 200)
-	checkBoth(200)
+	checkBoth(201)
 }

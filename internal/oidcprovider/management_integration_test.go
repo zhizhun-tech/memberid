@@ -20,9 +20,9 @@ func TestVersionedRoutesRejectOrdinaryTokensAndRetiredBearer(t *testing.T) {
 	server := httptest.NewServer(managementapi.BearerHandler(ops, f.service.configuration, ManagementTokenVerifier(f.service.configuration, f.store)))
 	defer server.Close()
 	for _, credential := range []string{tokens["access_token"].(string), tokens["id_token"].(string), f.secret, managementSecret} {
-		response := f.call(f.browser, http.MethodGet, server.URL+"/v1/organizations", nil, map[string]string{"Authorization": "Bearer " + credential})
+		response := f.call(f.browser, http.MethodGet, server.URL+"/api/v1/organizations", nil, map[string]string{"Authorization": "Bearer " + credential})
 		f.status(response, http.StatusUnauthorized)
 	}
-	f.status(f.call(f.browser, http.MethodGet, "/v1/organizations", nil, map[string]string{"Authorization": "Bearer " + managementSecret}), http.StatusNotFound)
+	f.status(f.call(f.browser, http.MethodGet, "/api/v1/organizations", nil, map[string]string{"Authorization": "Bearer " + managementSecret}), http.StatusNotFound)
 	f.status(f.userinfo(managementSecret), http.StatusUnauthorized)
 }

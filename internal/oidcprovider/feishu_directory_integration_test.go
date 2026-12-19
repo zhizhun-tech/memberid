@@ -46,11 +46,11 @@ func (p *testFeishu) Employee(_ context.Context, _, _, id string, field *directo
 func TestFeishuDirectoryPending(t *testing.T) {
 	for _, state := range []string{"acceptance", "activation", "withdrawn"} {
 		t.Run(state, func(t *testing.T) {
-			f, _, provider, _, server, csrf := externalProviderFixture(t)
+			f, _, provider, _, server := externalProviderFixture(t)
 			org := f.member.OrganizationID
-			base := "/api/organizations/" + org
+			base := "/api/v1/organizations/" + org
 			call := func(path, input string, status int) map[string]any {
-				return consoleJSON(t, f, server, "POST", base+path, csrf, input, status)
+				return server.request("POST", base+path, input, status)
 			}
 			id := call("/providers/feishu", `{"displayName":"Demo","tenantId":"example-tenant","clientId":"cli_first","clientSecret":"`+config.RandomSecret()+`","enabled":true,"autoCreateMembers":false,"usernameSource":"jobNumber"}`, 200)["id"].(string)
 			root := "/feishu-directory/"
@@ -103,7 +103,7 @@ func TestFeishuDirectoryPending(t *testing.T) {
 			call(root+"batch-confirm", confirm, 429)
 			provider.directoryError = nil
 			result := call(root+"batch-confirm", confirm, 200)
-			if changed := call(root+"batch-confirm", confirm, 409); changed["error"] != "review_changed" {
+			if changed := call(root+"batch-confirm", confirm, 409); changed["code"] != "review_changed" {
 				t.Fatal("stale review", changed)
 			}
 			member := result["memberId"].(string)
@@ -174,11 +174,11 @@ func TestFeishuDirectoryPending(t *testing.T) {
 }
 
 func TestFeishuDirectoryApplication(t *testing.T) {
-	f, _, provider, ding, server, csrf := externalProviderFixture(t)
+	f, _, provider, ding, server := externalProviderFixture(t)
 	org := f.member.OrganizationID
-	base := "/api/organizations/" + org
+	base := "/api/v1/organizations/" + org
 	post := func(path, body string) map[string]any {
-		return consoleJSON(t, f, server, "POST", base+path, csrf, body, 200)
+		return server.request("POST", base+path, body, 200)
 	}
 	source := func(client string) string {
 		return post("/providers/feishu", `{"displayName":"Example","tenantId":"example-tenant","clientId":"`+client+`","clientSecret":"`+config.RandomSecret()+`","enabled":true}`)["id"].(string)
@@ -189,7 +189,7 @@ func TestFeishuDirectoryApplication(t *testing.T) {
 	auth := "Basic " + base64.StdEncoding.EncodeToString([]byte(client+":"+reg["clientSecret"].(string)))
 	grant := base + "/application-identities/" + client
 	access := func(id, level string) {
-		consoleJSON(t, f, server, "PUT", grant+"/directory-access/"+id, csrf, `{"access":"`+level+`"}`, 200)
+		server.request("PUT", grant+"/directory-access/"+id, `{"access":"`+level+`"}`, 200)
 	}
 	access(first, "provision")
 	access(second, "search")
@@ -220,7 +220,7 @@ func TestFeishuDirectoryApplication(t *testing.T) {
 	if list() != 2 {
 		t.Fatal("new source inherited grant")
 	}
-	call("GET", "/api/organizations/"+f.otherMember.OrganizationID+"/directory/sources", "", 403)
+	call("GET", "/api/v1/organizations/"+f.otherMember.OrganizationID+"/directory/sources", "", 403)
 	root := base + "/feishu-directory/"
 	selectOne := func(id string) string {
 		item := call("POST", root+"search", `{"providerId":"`+id+`","query":"00123"}`, 200)["items"].([]any)[0].(map[string]any)
@@ -237,20 +237,20 @@ func TestFeishuDirectoryApplication(t *testing.T) {
 	call("POST", root+"preview", body, 403)
 	call("PUT", grant+"/directory-access/"+third, `{"access":"provision"}`, 403)
 	provider.directoryBefore = func() { access(first, "search") }
-	call("POST", root+"provision", body, 401)
+	call("POST", root+"provision", body, 403)
 	provider.directoryBefore = nil
 	call("POST", root+"provision", body, 403)
 	access(first, "none")
 	if list() != 1 {
 		t.Fatal("revoked source still listed")
 	}
-	consoleJSON(t, f, server, "PUT", grant+"/administrator", csrf, `{"enabled":true}`, 200)
+	server.request("PUT", grant+"/administrator", `{"enabled":true}`, 200)
 	if list() != 3 {
 		t.Fatal("administrator scope")
 	}
 	call("PUT", grant+"/directory-access/"+first, `{"access":"provision"}`, 200)
 	call("POST", root+"provision", strings.Replace(body, first, second, 1), 409)
-	consoleJSON(t, f, server, "PUT", grant+"/administrator", csrf, `{"enabled":false}`, 200)
+	server.request("PUT", grant+"/administrator", `{"enabled":false}`, 200)
 	if list() != 2 {
 		t.Fatal("residual role")
 	}

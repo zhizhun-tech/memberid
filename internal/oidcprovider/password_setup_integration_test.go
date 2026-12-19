@@ -12,7 +12,7 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
-func TestConsoleFirstLoginAndMemberPasswordManagement(t *testing.T) {
+func TestManagementFirstLoginAndMemberPasswordManagement(t *testing.T) {
 	var password string
 	f := newFixtureWithInitializer(t, false, func(ctx context.Context, databaseURL string) error {
 		return identity.InitializeWithRoot(ctx, databaseURL, func(initialPassword string) error {
@@ -20,25 +20,23 @@ func TestConsoleFirstLoginAndMemberPasswordManagement(t *testing.T) {
 			return nil
 		})
 	})
-	server := consoleFixture(t, f)
-	f.status(f.call(f.browser, "GET", server.URL+"/setup", nil, nil), 404)
+	server := adminFixture(t, f)
+	var verifier string
 	loginPage := func(organizationID string) reply {
 		t.Helper()
-		response := f.call(f.browser, "GET", server.URL+"/auth/login", nil, nil)
-		f.status(response, 303)
-		response = f.call(f.browser, "GET", response.header.Get("Location"), nil, nil)
-		f.status(response, 302)
-		response = f.call(f.browser, "GET", response.header.Get("Location"), nil, nil)
-		f.status(response, 200)
-		return f.selectOrganization(response, organizationID)
+		auth, pkce := f.authorization(server.clientID, "openid "+identity.ManagementScope, url.Values{"resource": {f.server.URL + identity.ManagementResourcePath}})
+		verifier = pkce
+		f.status(auth, 302)
+		page := f.call(f.browser, "GET", auth.header.Get("Location"), nil, nil)
+		f.status(page, 200)
+		return f.selectOrganization(page, organizationID)
 	}
-	finishLogin := func(response reply) {
+	finishLogin := func(response reply, member string) {
 		t.Helper()
-		f.status(response, 303)
-		response = f.call(f.browser, "GET", response.header.Get("Location"), nil, nil)
-		f.status(response, 302)
-		response = f.call(f.browser, "GET", response.header.Get("Location"), nil, nil)
-		f.status(response, 303)
+		f.status(response, 200)
+		tokens := f.exchange(server.clientID, f.complete(response, member), verifier)
+		f.status(tokens, 200)
+		server.access = jsonObject(t, tokens)["access_token"].(string)
 	}
 	fields := url.Values{"username": {"ROOT@SYSTEM"}, "password": {"incorrect"}}
 	login := f.submit(loginPage(f.store.SystemOrganizationID()).body, "password", fields)
@@ -47,41 +45,39 @@ func TestConsoleFirstLoginAndMemberPasswordManagement(t *testing.T) {
 		t.Fatal("wrong password was not rejected")
 	}
 	fields.Set("password", password)
-	finishLogin(f.submit(login.body, "password", fields))
-	session := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)
-	who := session["actor"].(map[string]any)
+	finishLogin(f.submit(login.body, "password", fields), f.store.RootMemberID())
+	who := server.request("GET", "/api/v1/me", "", 200)
 	if who["memberId"] != f.store.RootMemberID() || who["displayName"] != "root" ||
 		who["organizationId"] != f.store.SystemOrganizationID() || who["platform"] != true {
-		t.Fatal("root did not reach the console as platform administrator")
+		t.Fatal("root did not reach the API as platform administrator")
 	}
 
-	csrf := session["csrf"].(string)
 	rootMemberID := who["memberId"].(string)
-	target := "/api/organizations/" + f.otherMember.OrganizationID + "/members/" + f.otherMember.ID
-	consoleJSON(t, f, server, "POST", target+"/password", "bad-token", `{"username":"example"}`, 403)
-	consoleJSON(t, f, server, "POST", target+"/password", csrf, `{"username":"example","password":"caller-supplied"}`, 400)
-	consoleJSON(t, f, server, "POST", "/api/organizations/"+f.member.OrganizationID+"/members/"+f.otherMember.ID+"/password", csrf, `{"username":"example"}`, 404)
-	created := consoleJSON(t, f, server, "POST", target+"/password", csrf, `{"username":"Example"}`, 200)
-	consoleJSON(t, f, server, "POST", target+"/password", csrf, `{"username":"other"}`, 409)
+	target := "/api/v1/organizations/" + f.otherMember.OrganizationID + "/members/" + f.otherMember.ID
+	server.call("POST", target+"/password", "invalid", `{"username":"example"}`, 401)
+	server.request("POST", target+"/password", `{"username":"example","password":"caller-supplied"}`, 400)
+	server.request("POST", "/api/v1/organizations/"+f.member.OrganizationID+"/members/"+f.otherMember.ID+"/password", `{"username":"example"}`, 404)
+	created := server.request("POST", target+"/password", `{"username":"Example"}`, 200)
+	server.request("POST", target+"/password", `{"username":"other"}`, 409)
 	generated, ok := created["password"].(string)
 	if !ok || len(generated) != 32 || created["username"] != "example" {
-		t.Fatal("the console did not return the generated Member credential")
+		t.Fatal("the API did not return the generated Member credential")
 	}
-	detail := consoleJSON(t, f, server, "GET", target, "", "", 200)
+	detail := server.request("GET", target+"?view=detail", "", 200)
 	if len(detail["bindings"].([]any)) != 2 || detail["passwordUsername"] != "example" {
 		t.Fatal("password setup did not preserve the Member's existing phone binding")
 	}
-	consoleJSON(t, f, server, "PATCH", target+"/password", "bad-token", `{"expectedUsername":"example","username":"member-login"}`, 403)
-	consoleJSON(t, f, server, "PATCH", target+"/password", csrf, `{"expectedUsername":"EXAMPLE","username":"Member-Login"}`, 200)
-	if result := consoleJSON(t, f, server, "PATCH", target+"/password", csrf, `{"expectedUsername":"MEMBER-LOGIN","username":"MEMBER-LOGIN"}`, 200); result["username"] != "member-login" {
+	server.call("PUT", target+"/login-name", "invalid", `{"expectedUsername":"example","username":"member-login"}`, 401)
+	server.request("PUT", target+"/login-name", `{"expectedUsername":"EXAMPLE","username":"Member-Login"}`, 200)
+	if result := server.request("PUT", target+"/login-name", `{"expectedUsername":"MEMBER-LOGIN","username":"MEMBER-LOGIN"}`, 200); result["username"] != "member-login" {
 		t.Fatal("case-only rename returned a noncanonical username", result)
 	}
-	renamed := consoleJSON(t, f, server, "GET", target, "", "", 200)
+	renamed := server.request("GET", target+"?view=detail", "", 200)
 	if renamed["passwordUsername"] != "member-login" || !reflect.DeepEqual(renamed["bindings"], detail["bindings"]) {
 		t.Fatal("changing a username changed the Member's bindings")
 	}
-	consoleJSON(t, f, server, "PUT", target+"/administrator", csrf, `{"enabled":true}`, 200)
-	rootBrowser := f.browser
+	server.request("PUT", target+"/administrator", `{"enabled":true}`, 200)
+	rootBrowser, rootToken := f.browser, server.access
 	f.browser = browserClient()
 	memberFields := url.Values{"username": {"example"}, "password": {generated}}
 	memberLogin := f.submit(loginPage(f.otherMember.OrganizationID).body, "password", memberFields)
@@ -90,28 +86,28 @@ func TestConsoleFirstLoginAndMemberPasswordManagement(t *testing.T) {
 		t.Fatal("the old Member username was accepted")
 	}
 	memberFields.Set("username", "Member-LOGIN")
-	finishLogin(f.submit(memberLogin.body, "password", memberFields))
-	memberActor := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["actor"].(map[string]any)
+	finishLogin(f.submit(memberLogin.body, "password", memberFields), f.otherMember.ID)
+	memberActor := server.request("GET", "/api/v1/me", "", 200)
 	if memberActor["memberId"] != f.otherMember.ID || memberActor["platform"] != false {
 		t.Fatal("new credential did not sign in as the intended organization administrator")
 	}
-	f.browser = rootBrowser
+	f.browser, server.access = rootBrowser, rootToken
 
-	base := "/api/organizations/" + f.store.SystemOrganizationID() + "/members"
+	base := "/api/v1/organizations/" + f.store.SystemOrganizationID() + "/members"
 	rootCredential := base + "/" + rootMemberID + "/password"
-	consoleJSON(t, f, server, "PATCH", rootCredential, csrf, `{"expectedUsername":"root","username":"platform-login"}`, 403)
-	other := consoleJSON(t, f, server, "POST", base, csrf, `{"displayName":"Other system Member"}`, 200)
+	server.request("PUT", base+"/"+rootMemberID+"/login-name", `{"expectedUsername":"root","username":"platform-login"}`, 403)
+	other := server.request("POST", base, `{"displayName":"Other system Member"}`, 201)
 	otherCredential := base + "/" + other["id"].(string) + "/password"
-	consoleJSON(t, f, server, "POST", otherCredential, csrf, `{"username":"Root"}`, 403)
+	server.request("POST", otherCredential, `{"username":"Root"}`, 403)
 
 	rootReset := rootCredential + "/reset"
-	consoleJSON(t, f, server, "POST", rootReset, csrf, `{"username":"another-root"}`, 400)
-	rotated := consoleJSON(t, f, server, "POST", rootReset, csrf, `{}`, 200)
+	server.request("POST", rootReset, `{"username":"another-root"}`, 400)
+	rotated := server.request("POST", rootReset, `{}`, 200)
 	next, ok := rotated["password"].(string)
 	if !ok || len(next) != 32 || next == password || rotated["username"] != "root" {
 		t.Fatal("root password was not rotated under its existing username")
 	}
-	consoleJSON(t, f, server, "GET", "/api/session", "", "", 401)
+	server.request("GET", "/api/v1/me", "", 401)
 	f.browser = browserClient()
 	login = f.submit(loginPage(f.store.SystemOrganizationID()).body, "password", fields)
 	f.status(login, 200)
@@ -119,13 +115,13 @@ func TestConsoleFirstLoginAndMemberPasswordManagement(t *testing.T) {
 		t.Fatal("old root password was accepted after rotation")
 	}
 	fields.Set("password", next)
-	finishLogin(f.submit(login.body, "password", fields))
+	finishLogin(f.submit(login.body, "password", fields), f.store.RootMemberID())
 	for _, expected := range []struct{ organizationID, memberID, action string }{
 		{f.otherMember.OrganizationID, f.otherMember.ID, "password.create"},
 		{f.otherMember.OrganizationID, f.otherMember.ID, "password.username.update"},
 		{f.store.SystemOrganizationID(), rootMemberID, "password.reset"},
 	} {
-		events := consoleJSON(t, f, server, "GET", "/api/events?organizationId="+expected.organizationID+"&memberId="+expected.memberID, "", "", 200)["items"].([]any)
+		events := server.request("GET", "/api/v1/events?organizationId="+expected.organizationID+"&memberId="+expected.memberID, "", 200)["items"].([]any)
 		found := false
 		for _, item := range events {
 			event := item.(map[string]any)
@@ -135,7 +131,7 @@ func TestConsoleFirstLoginAndMemberPasswordManagement(t *testing.T) {
 			}
 		}
 		if !found {
-			t.Fatal("password mutation was not attributed to the console actor with an empty audit payload")
+			t.Fatal("password mutation was not attributed to the API actor with an empty audit payload")
 		}
 	}
 	recovered, err := f.store.ResetRootPassword(t.Context(), identity.OperatorPrincipal())
@@ -144,8 +140,8 @@ func TestConsoleFirstLoginAndMemberPasswordManagement(t *testing.T) {
 	}
 	f.browser = browserClient()
 	fields.Set("password", recovered.Password)
-	finishLogin(f.submit(loginPage(f.store.SystemOrganizationID()).body, "password", fields))
-	who = consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["actor"].(map[string]any)
+	finishLogin(f.submit(loginPage(f.store.SystemOrganizationID()).body, "password", fields), f.store.RootMemberID())
+	who = server.request("GET", "/api/v1/me", "", 200)
 	if who["memberId"] != rootMemberID || who["platform"] != true {
 		t.Fatal("local recovery changed the selected administrator")
 	}

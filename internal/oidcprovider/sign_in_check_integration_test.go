@@ -5,13 +5,12 @@ package oidcprovider
 import (
 	"encoding/json"
 	"github.com/zhizhun-tech/memberid/internal/identity"
-	"net/http/httptest"
 	"testing"
 )
 
-func checkApplication(t *testing.T, f *fixture, server *httptest.Server, org, member, app, result string) identity.SignInCheck {
+func checkApplication(t *testing.T, f *fixture, server *managementTest, org, member, app, result string) identity.SignInCheck {
 	t.Helper()
-	response := consoleJSON(t, f, server, "GET", "/api/organizations/"+org+"/members/"+member+"/sign-in-checks?applicationId="+app, "", "", 200)
+	response := server.request("GET", "/api/v1/organizations/"+org+"/members/"+member+"/sign-in-checks?applicationId="+app, "", 200)
 	var page identity.Page[identity.SignInCheck]
 	raw, _ := json.Marshal(response)
 	if err := json.Unmarshal(raw, &page); err != nil || len(page.Items) != 1 || page.Items[0].Result != result || page.Items[0].Member.ID != member || page.Items[0].Application.ID != app {
@@ -23,7 +22,7 @@ func checkApplication(t *testing.T, f *fixture, server *httptest.Server, org, me
 func TestMemberApplicationAccess(t *testing.T) {
 	f := newAccessFixture(t)
 	org, member := f.member.OrganizationID, f.member.ID
-	base := "/api/organizations/" + org
+	base := "/api/v1/organizations/" + org
 	path := base + "/members/" + member + "/sign-in-checks?includeAccess=true"
 	f.manage("GET", path, "", 400)
 	path += "&applicationId=" + exampleClientID
@@ -98,16 +97,16 @@ func TestSignInCheck(t *testing.T) {
 	if err := f.store.SetAdministrator(ctx, op, m.OrganizationID, m.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	server := consoleFixture(t, f)
-	consoleLogin(t, f, server, m.ID)
-	base := "/api/organizations/" + m.OrganizationID + "/members/"
+	server := adminFixture(t, f)
+	server.signIn(f, m.ID)
+	base := "/api/v1/organizations/" + m.OrganizationID + "/members/"
 	path := base + m.ID + "/sign-in-checks"
 	get := func(route string, status int) map[string]any {
-		return consoleJSON(t, f, server, "GET", route, "", "", status)
+		return server.request("GET", route, "", status)
 	}
 	get(base+f.otherMember.ID+"/sign-in-checks", 404)
-	get("/api/organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/sign-in-checks", 403)
-	get("/api/organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/sign-in-checks?includeAccess=true&applicationId="+exampleClientID, 403)
+	get("/api/v1/organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/sign-in-checks", 403)
+	get("/api/v1/organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/sign-in-checks?includeAccess=true&applicationId="+exampleClientID, 403)
 	if row := get(path+"?includeAccess=true&applicationId="+sp.ID, 200)["items"].([]any)[0].(map[string]any); row["access"] != nil {
 		t.Fatal("OIDC access on SAML", row)
 	}
@@ -147,9 +146,8 @@ func TestSignInCheck(t *testing.T) {
 	sp.Enabled = false
 	put()
 	check("blocked")
-	csrf := get("/api/session", 200)["csrf"].(string)
 	for range 21 {
-		consoleJSON(t, f, server, "POST", "/api/organizations/"+m.OrganizationID+"/oidc-applications", csrf, `{"displayName":"Paging test","redirectUris":["https://example.test/callback"]}`, 200)
+		server.request("POST", "/api/v1/organizations/"+m.OrganizationID+"/oidc-applications", `{"displayName":"Paging test","redirectUris":["https://example.test/callback"]}`, 200)
 	}
 	first := get(path+"?q=Paging&result=clear", 200)
 	if len(first["items"].([]any)) != 20 || first["nextAfter"] == nil {

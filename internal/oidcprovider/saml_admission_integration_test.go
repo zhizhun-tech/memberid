@@ -20,17 +20,16 @@ func TestSAMLMemberAdmission(t *testing.T) {
 	if err := f.store.SetAdministrator(ctx, op, m.OrganizationID, m.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	server := consoleFixture(t, f)
-	consoleLogin(t, f, server, m.ID)
-	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
+	server := adminFixture(t, f)
+	server.signIn(f, m.ID)
 	call := func(method, route, body string, status int) map[string]any {
 		t.Helper()
-		return consoleJSON(t, f, server, method, route, csrf, body, status)
+		return server.request(method, route, body, status)
 	}
-	base := "/api/organizations/" + m.OrganizationID
+	base := "/api/v1/organizations/" + m.OrganizationID
 	path := base + "/saml-service-providers/" + sp.ID + "/member-admission"
 	call("GET", base+"/oidc-applications/"+sp.ID+"/member-admission", "", 404)
-	call("GET", "/api/organizations/"+f.otherMember.OrganizationID+"/saml-service-providers/"+sp.ID+"/member-admission", "", 403)
+	call("GET", "/api/v1/organizations/"+f.otherMember.OrganizationID+"/saml-service-providers/"+sp.ID+"/member-admission", "", 403)
 	change := func(rev int64, members, groups []string, status int) {
 		t.Helper()
 		data, err := json.Marshal(identity.AdmissionChange{Mode: "selected", Revision: rev, MemberIDs: members, GroupIDs: groups})

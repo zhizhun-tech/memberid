@@ -45,21 +45,20 @@ func newAccessFixture(t *testing.T) *accessFixture {
 	}
 	// Start the browser under the first Member so they can revoke their own grants.
 	f.tokens()
-	server := consoleFixture(t, f)
+	server := adminFixture(t, f)
 	manager := *f
-	consoleLogin(t, &manager, server, root.ID)
-	csrf := consoleJSON(t, &manager, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
+	server.signIn(&manager, root.ID)
 	a := &accessFixture{fixture: f, clientID: exampleClientID}
 	a.manage = func(method, path, body string, status int) map[string]any {
 		t.Helper()
-		return consoleJSON(t, &manager, server, method, path, csrf, body, status)
+		return server.request(method, path, body, status)
 	}
 	path := func(org, id string) string {
-		return "/api/organizations/" + org + "/api-access/" + a.clientID + "/" + id
+		return "/api/v1/organizations/" + org + "/api-access/" + a.clientID + "/" + id
 	}
 	read := func(org, id string, status int) identity.APIAccessReview {
 		t.Helper()
-		result := consoleJSON(t, &manager, server, "GET", path(org, id), "", "", status)
+		result := server.request("GET", path(org, id), "", status)
 		if status != 200 {
 			return identity.APIAccessReview{}
 		}
@@ -109,9 +108,9 @@ func newAccessFixture(t *testing.T) *accessFixture {
 			t.Fatal(err)
 		}
 		data := string(raw)
-		consoleJSON(t, &manager, server, "PUT", path(org, id), csrf, data, status)
+		server.request("PUT", path(org, id), data, status)
 		if status == 200 && a.review(org, id, 200) != key {
-			consoleJSON(t, &manager, server, "PUT", path(org, id), csrf, data, 409)
+			server.request("PUT", path(org, id), data, 409)
 		}
 	}
 	return a
@@ -219,7 +218,7 @@ func TestAPIApprovalsAcrossOrganizations(t *testing.T) {
 	pending, proof := a.apiCode(a.otherMember, read, r.ResourceURI)
 	stale := a.review(first, r.ID, 200)
 	a.decide(owner.ID, r.ID, `[{"authority":"resource","scopes":["read","write"]}]`, 200)
-	a.manage("PUT", "/api/organizations/"+first+"/api-access/"+exampleClientID+"/"+r.ID, `{"expectedReview":"`+stale+`","decisions":[{"authority":"client","scopes":["read"]}]}`, 409)
+	a.manage("PUT", "/api/v1/organizations/"+first+"/api-access/"+exampleClientID+"/"+r.ID, `{"expectedReview":"`+stale+`","decisions":[{"authority":"client","scopes":["read"]}]}`, 409)
 	deny(first, write, "invalid_scope")
 	a.review(second, r.ID, 200)
 	a.decide(first, r.ID, `[{"authority":"client","scopes":["read","write"]}]`, 200)

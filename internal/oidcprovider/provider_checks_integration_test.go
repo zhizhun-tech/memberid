@@ -12,27 +12,26 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
-func TestConsoleProviderCredentialCheck(t *testing.T) {
+func TestManagementProviderCredentialCheck(t *testing.T) {
 	f := newFixture(t)
 	if err := f.store.SetAdministrator(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	server := consoleFixture(t, f)
-	consoleLogin(t, f, server, f.member.ID)
-	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
-	base := "/api/organizations/" + f.member.OrganizationID + "/providers"
-	directory := consoleJSON(t, f, server, "GET", base, "", "", 200)
+	server := adminFixture(t, f)
+	server.signIn(f, f.member.ID)
+	base := "/api/v1/organizations/" + f.member.OrganizationID + "/providers"
+	directory := server.request("GET", base, "", 200)
 	if !strings.HasSuffix(directory["feishuLinkCallback"].(string), "/account/feishu/callback") || !strings.HasSuffix(directory["dingTalkLinkCallback"].(string), "/account/dingtalk/callback") {
 		t.Fatal(directory)
 	}
-	app := consoleJSON(t, f, server, "POST", base+"/feishu", csrf, `{"displayName":"Example check","tenantId":"example-tenant","clientId":"cli_example","clientSecret":"synthetic-provider-secret","enabled":false}`, 200)
+	app := server.request("POST", base+"/feishu", `{"displayName":"Example check","tenantId":"example-tenant","clientId":"cli_example","clientSecret":"synthetic-provider-secret","enabled":false}`, 200)
 	path := base + "/feishu/" + app["id"].(string) + "/check"
-	consoleJSON(t, f, server, "POST", path, "", "", 403)
-	result := consoleJSON(t, f, server, "POST", path, csrf, "", 200)
+	server.call("POST", path, "invalid", "", 401)
+	result := server.request("POST", path, "", 200)
 	if result["status"] != "accepted" || result["revision"] != app["revision"] || len(result) != 3 {
 		t.Fatal(result)
 	}
-	consoleJSON(t, f, server, "POST", "/api/organizations/"+f.otherMember.OrganizationID+"/providers/feishu/"+app["id"].(string)+"/check", csrf, "", 403)
+	server.request("POST", "/api/v1/organizations/"+f.otherMember.OrganizationID+"/providers/feishu/"+app["id"].(string)+"/check", "", 403)
 }
 
 type checkingDirectory struct {
@@ -44,7 +43,7 @@ func (p *checkingDirectory) CheckDirectory(_ context.Context, corp, app, secret,
 	return p.check(corp, app, secret, query)
 }
 
-func TestConsoleDingTalkDirectoryCheck(t *testing.T) {
+func TestManagementDingTalkDirectoryCheck(t *testing.T) {
 	f := newFixture(t)
 	org := f.member.OrganizationID
 	setAdmin := func(enabled bool) {
@@ -65,23 +64,22 @@ func TestConsoleDingTalkDirectoryCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	provider := new(checkingDirectory)
-	server := consoleProviderFixture(t, f, provider, new(testFeishu))
-	consoleLogin(t, f, server, f.member.ID)
-	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
-	base := "/api/organizations/" + org
+	server := managementFixture(t, f, f.store, provider, new(testFeishu))
+	server.signIn(f, f.member.ID)
+	base := "/api/v1/organizations/" + org
 	create := func(id string) string {
-		app := consoleJSON(t, f, server, "POST", base+"/providers/dingtalk", csrf,
+		app := server.request("POST", base+"/providers/dingtalk",
 			`{"displayName":"`+id+`","tenantId":"example-corp","clientId":"`+id+`","clientSecret":"synthetic-`+id+`","enabled":true}`, 200)
 		return app["id"].(string)
 	}
 	first, second := create("first-client"), create("second-client")
 	path := func(id string) string { return base + "/providers/dingtalk/" + id + "/directory-check" }
 	const input = `{"query":"Example"}`
-	consoleJSON(t, f, server, "POST", path(first), "", input, 403)
-	consoleJSON(t, f, server, "POST", path(first), csrf, `{"query":" "}`, 400)
-	consoleJSON(t, f, server, "POST", strings.Replace(path(first), org, f.otherMember.OrganizationID, 1), csrf, input, 403)
-	consoleJSON(t, f, server, "POST", path("unknown"), csrf, input, 400)
-	consoleJSON(t, f, server, "POST", path("018e9d2c-5431-47b0-8787-672da18bc650"), csrf, input, 404)
+	server.call("POST", path(first), "invalid", input, 401)
+	server.request("POST", path(first), `{"query":" "}`, 400)
+	server.request("POST", strings.Replace(path(first), org, f.otherMember.OrganizationID, 1), input, 403)
+	server.request("POST", path("unknown"), input, 400)
+	server.request("POST", path("018e9d2c-5431-47b0-8787-672da18bc650"), input, 404)
 
 	verified := dingtalk.Observation{Status: "verified", CheckedAt: time.Now().UTC()}
 	denied := dingtalk.Observation{Status: "denied", CheckedAt: time.Now().UTC()}
@@ -98,7 +96,7 @@ func TestConsoleDingTalkDirectoryCheck(t *testing.T) {
 			&dingtalk.DirectoryError{Operation: dingtalk.ApplicationToken, Cause: dingtalk.ErrAuthorizationDenied}
 	}
 	check := func(id string) map[string]any {
-		report := consoleJSON(t, f, server, "POST", path(id), csrf, input, 200)
+		report := server.request("POST", path(id), input, 200)
 		if ref, ok := report["requestReference"].(string); !ok || ref == "" {
 			t.Fatal("missing request reference")
 		}
@@ -115,14 +113,14 @@ func TestConsoleDingTalkDirectoryCheck(t *testing.T) {
 	if revoked["applicationToken"].(map[string]any)["status"] != "denied" || revoked["employeeSearch"].(map[string]any)["checkedAt"] != nil {
 		t.Fatal(revoked)
 	}
-	items := consoleJSON(t, f, server, "GET", base+"/dingtalk-directory/sources", "", "", 200)["items"].([]any)
+	items := server.request("GET", base+"/dingtalk-directory/sources", "", 200)["items"].([]any)
 	if len(items) != 1 || items[0].(map[string]any)["id"] != second {
 		t.Fatal("only definitive application denial should revoke its source")
 	}
-	consoleJSON(t, f, server, "POST", path(first), csrf, input, 403)
+	server.request("POST", path(first), input, 403)
 	provider.check = func(_, _, _, _ string) (dingtalk.DirectoryCheck, error) {
 		setAdmin(false)
 		return dingtalk.DirectoryCheck{}, nil
 	}
-	consoleJSON(t, f, server, "POST", path(second), csrf, input, 401)
+	server.request("POST", path(second), input, 403)
 }

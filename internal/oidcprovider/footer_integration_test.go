@@ -45,18 +45,13 @@ func TestInstallationFooterPages(t *testing.T) {
 	if err := f.store.SetAdministrator(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	server := consoleFixture(t, f)
-	check(get(server.URL+"/auth/callback"), 400)
-	login := consoleLoginTo(t, f, server, f.member.ID, "/members")
-	if login.header.Get("Location") != "/members" || strings.Contains(login.body, "site-footer") {
-		t.Fatal("footer changed console redirect")
+	server := adminFixture(t, f)
+	server.signIn(f, f.member.ID)
+	actor := server.request("GET", "/api/v1/me", "", 200)
+	if _, ok := actor["footer"]; ok {
+		t.Fatal("footer leaked into an API response")
 	}
-	index := get(server.URL + "/members")
-	f.status(index, 200)
-	if !strings.Contains(index.body, `"url":"https://example.invalid/privacy`) || strings.Contains(index.body, f.service.configuration.Secrets.ProtocolKey) {
-		t.Fatal("signed-in console must receive only public footer data")
-	}
-	for _, path := range []string{"/.well-known/openid-configuration", server.URL + "/api/session"} {
+	for _, path := range []string{"/.well-known/openid-configuration"} {
 		r := get(path)
 		f.status(r, 200)
 		if strings.Contains(r.body, "example.invalid/privacy") || strings.Contains(r.body, "site-footer") {

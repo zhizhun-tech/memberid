@@ -15,7 +15,7 @@ import (
 func TestGroupRemovalPreview(t *testing.T) {
 	f := newAccessFixture(t)
 	org, member := f.member.OrganizationID, f.member.ID
-	base := "/api/organizations/" + org
+	base := "/api/v1/organizations/" + org
 	client := base + "/oidc-applications/" + exampleClientID
 	group := func() string {
 		t.Helper()

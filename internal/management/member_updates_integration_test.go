@@ -17,7 +17,7 @@ import (
 func TestMemberUpdateManagementContract(t *testing.T) {
 	f := newFixture(t)
 	organization, member := f.provision(t)
-	path := "/v1/organizations/" + organization.ID + "/members/" + member.ID + "/updates/abcd0000-abcd-4abc-8abc-000000000001"
+	path := "/api/v1/organizations/" + organization.ID + "/members/" + member.ID + "/updates/abcd0000-abcd-4abc-8abc-000000000001"
 	// A UUID's casing is not part of the operation identity.
 	request, err := http.NewRequest("PUT", f.server.URL+strings.TrimSuffix(path, "abcd0000-abcd-4abc-8abc-000000000001")+"ABCD0000-ABCD-4ABC-8ABC-000000000001", strings.NewReader(`{"manualBlocked":true}`))
 	if err != nil {
@@ -56,7 +56,7 @@ func TestMemberUpdateManagementContract(t *testing.T) {
 	other, _ := f.provision(t)
 	f.call(t, "GET", strings.Replace(path, organization.ID, other.ID, 1), "", 404, nil)
 	var current identity.Member
-	f.call(t, "GET", "/v1/organizations/"+organization.ID+"/members/"+member.ID, "", 200, &current)
+	f.call(t, "GET", "/api/v1/organizations/"+organization.ID+"/members/"+member.ID, "", 200, &current)
 	if current.Status != "blocked" {
 		t.Fatal("rejected request modified the member")
 	}
@@ -65,7 +65,7 @@ func TestMemberUpdateManagementContract(t *testing.T) {
 func TestMemberUpdateLostHTTPResponseDoesNotUndoLaterChange(t *testing.T) {
 	f := newFixture(t)
 	organization, member := f.provision(t)
-	path := "/v1/organizations/" + organization.ID + "/members/" + member.ID + "/updates/00000000-0000-4000-8000-000000000002"
+	path := "/api/v1/organizations/" + organization.ID + "/members/" + member.ID + "/updates/00000000-0000-4000-8000-000000000002"
 	original := f.server.Config.Handler
 	var lose atomic.Bool
 	lose.Store(true)
@@ -105,7 +105,7 @@ func TestMemberUpdateLostHTTPResponseDoesNotUndoLaterChange(t *testing.T) {
 	if first.Member.Status != "blocked" {
 		t.Fatal("lost response was not a committed update")
 	}
-	memberPath := "/v1/organizations/" + organization.ID + "/members/" + member.ID
+	memberPath := "/api/v1/organizations/" + organization.ID + "/members/" + member.ID
 	f.call(t, "PATCH", memberPath, `{"manualBlocked":false,"displayName":"Later update"}`, 200, nil)
 	var recovered identity.MemberUpdateReceipt
 	f.call(t, "PUT", path, `{"displayName":"Original update","manualBlocked":true}`, 200, &recovered)
@@ -122,7 +122,7 @@ func TestMemberUpdateLostHTTPResponseDoesNotUndoLaterChange(t *testing.T) {
 func TestMemberUpdateRequiresManagementCredential(t *testing.T) {
 	f := newFixture(t)
 	organization, member := f.provision(t)
-	path := "/v1/organizations/" + organization.ID + "/members/" + member.ID + "/updates/00000000-0000-4000-8000-000000000003"
+	path := "/api/v1/organizations/" + organization.ID + "/members/" + member.ID + "/updates/00000000-0000-4000-8000-000000000003"
 	request, err := http.NewRequest("PUT", f.server.URL+path, strings.NewReader(`{"manualBlocked":true}`))
 	if err != nil {
 		t.Fatal(err)

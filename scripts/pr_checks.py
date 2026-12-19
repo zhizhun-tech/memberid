@@ -14,7 +14,7 @@ ISOLATION = {
     "internal/management": ["TestManagementOrganizationIsolationAndEligibility"],
     "internal/oidcprovider": ["TestRefreshRotationAndScopeNarrowing", "TestConcurrentRefreshRevokesFamily"],
 }
-OPT_IN = {"TestConsoleBrowserFixture", "TestConsoleQueryProfile", "TestFeishuTopLevelBrowser"}
+OPT_IN = {"TestConsoleBrowserFixture", "TestManagementQueryProfile", "TestFeishuTopLevelBrowser"}
 CLAIM_PATHS = {"internal/oidcprovider/" + name + ".go" for name in ("http", "model", "storage", "refresh")}
 UPGRADE = re.compile(r"Test(?:DatabaseUpgrade|Schema[0-9]+Upgrade|InitializationRefuses)")
 DATABASE_INPUTS = (

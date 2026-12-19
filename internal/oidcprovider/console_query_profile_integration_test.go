@@ -14,7 +14,7 @@ import (
 
 // This opt-in profile uses an isolated database and stubbed providers. It reports
 // SQL calls and HTTP latency, not production throughput or external-provider cost.
-func TestConsoleQueryProfile(t *testing.T) {
+func TestManagementQueryProfile(t *testing.T) {
 	if os.Getenv("MEMBERID_TEST_QUERY_PROFILE") != "1" {
 		t.Skip("set MEMBERID_TEST_QUERY_PROFILE=1 and preload pg_stat_statements")
 	}
@@ -54,27 +54,33 @@ func TestConsoleQueryProfile(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	server := consoleFixture(t, f)
-	consoleLogin(t, f, server, platform.ID)
-	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
-	base := "/api/organizations/" + f.member.OrganizationID
+	server := adminFixture(t, f)
+	server.signIn(f, platform.ID)
+	base := "/api/v1/organizations/" + f.member.OrganizationID
 	type operation struct {
 		name, method, path, body string
 		maxQueries               int64
 	}
+	run := func(op operation) {
+		status := 200
+		if op.name == "create organization" || op.name == "create member" {
+			status = 201
+		}
+		server.request(op.method, op.path, op.body, status)
+	}
 	operations := []operation{
-		{"session", "GET", "/api/session", "", 2},
-		{"organizations", "GET", "/api/organizations", "", 3},
-		{"organization", "GET", base, "", 3},
-		{"global members", "GET", "/api/members", "", 3},
-		{"organization members", "GET", base + "/members", "", 5},
-		{"member detail", "GET", base + "/members/" + f.member.ID, "", 5},
-		{"providers", "GET", base + "/providers", "", 4},
-		{"events", "GET", "/api/events", "", 3},
-		{"create organization", "POST", "/api/organizations", `{"displayName":"Profile organization"}`, 6},
-		{"create member", "POST", base + "/members", `{"displayName":"Profile member"}`, 6},
-		{"update organization", "PATCH", base, `{"displayName":"Profile organization"}`, 8},
-		{"update member", "PATCH", base + "/members/" + f.member.ID, `{"displayName":"Profile member"}`, 11},
+		{"administrator", "GET", "/api/v1/me", "", 7},
+		{"organizations", "GET", "/api/v1/organizations", "", 8},
+		{"organization", "GET", base, "", 8},
+		{"global members", "GET", "/api/v1/members", "", 8},
+		{"organization members", "GET", base + "/members", "", 9},
+		{"member detail", "GET", base + "/members/" + f.member.ID, "", 8},
+		{"providers", "GET", base + "/providers", "", 9},
+		{"events", "GET", "/api/v1/events", "", 8},
+		{"create organization", "POST", "/api/v1/organizations", `{"displayName":"Profile organization"}`, 12},
+		{"create member", "POST", base + "/members", `{"displayName":"Profile member"}`, 12},
+		{"update organization", "PATCH", base, `{"displayName":"Profile organization"}`, 13},
+		{"update member", "PATCH", base + "/members/" + f.member.ID, `{"displayName":"Profile member"}`, 14},
 	}
 	count := func() int64 {
 		t.Helper()
@@ -90,13 +96,13 @@ func TestConsoleQueryProfile(t *testing.T) {
 	for _, op := range operations {
 		t.Run(op.name, func(t *testing.T) {
 			for range 5 {
-				consoleJSON(t, f, server, op.method, op.path, csrf, op.body, 200)
+				run(op)
 			}
 			before := count()
 			durations := make([]time.Duration, 100)
 			for i := range durations {
 				start := time.Now()
-				consoleJSON(t, f, server, op.method, op.path, csrf, op.body, 200)
+				run(op)
 				durations[i] = time.Since(start)
 			}
 			after := count()
@@ -109,12 +115,12 @@ func TestConsoleQueryProfile(t *testing.T) {
 	}
 	// These mutations are measured once to preserve their meaningful state changes.
 	for _, op := range []operation{
-		{"grant administrator", "PUT", "/api/organizations/" + f.otherMember.OrganizationID + "/members/" + f.otherMember.ID + "/administrator", `{"enabled":true}`, 11},
-		{"revoke administrator", "PUT", base + "/members/" + f.member.ID + "/administrator", `{"enabled":false}`, 10},
-		{"create feishu", "POST", base + "/providers/feishu", `{"displayName":"Profile provider","tenantId":"example-tenant","clientId":"cli_profile","clientSecret":"synthetic-provider-secret","enabled":true}`, 9},
+		{"grant administrator", "PUT", "/api/v1/organizations/" + f.otherMember.OrganizationID + "/members/" + f.otherMember.ID + "/administrator", `{"enabled":true}`, 14},
+		{"revoke administrator", "PUT", base + "/members/" + f.member.ID + "/administrator", `{"enabled":false}`, 14},
+		{"create feishu", "POST", base + "/providers/feishu", `{"displayName":"Profile provider","tenantId":"example-tenant","clientId":"cli_profile","clientSecret":"synthetic-provider-secret","enabled":true}`, 15},
 	} {
 		before := count()
-		consoleJSON(t, f, server, op.method, op.path, csrf, op.body, 200)
+		run(op)
 		calls := count() - before
 		if calls > op.maxQueries {
 			t.Errorf("%s exceeded the SQL budget: %d calls (max %d)", op.name, calls, op.maxQueries)

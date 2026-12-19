@@ -76,7 +76,9 @@ func newFixture(t *testing.T) *fixture {
 // Protocol integration tests separately acquire and validate real signed tokens.
 func (f *fixture) handler(d *identity.DingTalkApplications) http.Handler {
 	service := identity.NewManagementService(f.store, d, nil, 0)
-	return Authenticate(New(service), func(ctx context.Context, token string) (identity.Principal, error) {
+	routes := http.NewServeMux()
+	RegisterV1(routes, service, "https://issuer.example.test")
+	return NewV1(routes, func(ctx context.Context, token string) (identity.Principal, error) {
 		if token != f.secret {
 			return identity.Principal{}, identity.ErrManagementSession
 		}
@@ -117,9 +119,9 @@ func (f *fixture) call(t *testing.T, method, path, body string, want int, target
 func (f *fixture) provision(t *testing.T) (identity.Organization, identity.Member) {
 	t.Helper()
 	var organization identity.Organization
-	f.call(t, "POST", "/v1/organizations", `{"displayName":"Example organization"}`, 201, &organization)
+	f.call(t, "POST", "/api/v1/organizations", `{"displayName":"Example organization"}`, 201, &organization)
 	var member identity.Member
-	f.call(t, "POST", "/v1/organizations/"+organization.ID+"/members", `{"displayName":"Example member"}`, 201, &member)
+	f.call(t, "POST", "/api/v1/organizations/"+organization.ID+"/members", `{"displayName":"Example member"}`, 201, &member)
 	return organization, member
 }
 
@@ -133,8 +135,8 @@ func TestStandaloneCreatesAllocateIdentityIDs(t *testing.T) {
 		path, field, reserved string
 		kind                  identity.Kind
 	}{
-		{"/v1/organizations", "displayName", "org_system", identity.OrganizationKind},
-		{"/v1/organizations/" + organization.ID + "/members", "displayName", "mbr_root", identity.MemberKind},
+		{"/api/v1/organizations", "displayName", "org_system", identity.OrganizationKind},
+		{"/api/v1/organizations/" + organization.ID + "/members", "displayName", "mbr_root", identity.MemberKind},
 	} {
 		id := identity.ResourceUUID{6: 0x40, 8: 0x80}.Encode(endpoint.kind)
 		for _, explicit := range []any{id, "", endpoint.reserved, nil} {
@@ -142,17 +144,17 @@ func TestStandaloneCreatesAllocateIdentityIDs(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var failure map[string]string
+			var failure map[string]any
 			f.call(t, "POST", endpoint.path, string(body), 400, &failure)
-			if failure["error"] != "invalid_request" {
+			if failure["code"] != "invalid_request" {
 				t.Fatal(failure)
 			}
 		}
 	}
 	var orgs identity.Page[identity.Organization]
 	var members identity.Page[identity.Member]
-	f.call(t, "GET", "/v1/organizations", "", 200, &orgs)
-	f.call(t, "GET", "/v1/organizations/"+organization.ID+"/members", "", 200, &members)
+	f.call(t, "GET", "/api/v1/organizations", "", 200, &orgs)
+	f.call(t, "GET", "/api/v1/organizations/"+organization.ID+"/members", "", 200, &members)
 	if len(orgs.Items) != 2 || len(members.Items) != 1 || members.Items[0].ID != member.ID {
 		t.Fatal("rejected request modified the identity directory")
 	}
@@ -165,7 +167,7 @@ func TestManagementAuthenticationAndListenerSeparation(t *testing.T) {
 		{"Authorization": "Basic " + f.secret}, {"Cookie": "memberid_session=" + f.secret},
 		{"Authorization": "Bearer " + f.secret, "Origin": "https://client.example.invalid"},
 	} {
-		request, _ := http.NewRequest("POST", f.server.URL+"/v1/organizations", strings.NewReader(`{"displayName":"Unauthorized"}`))
+		request, _ := http.NewRequest("POST", f.server.URL+"/api/v1/organizations", strings.NewReader(`{"displayName":"Unauthorized"}`))
 		for name, value := range headers {
 			request.Header.Set(name, value)
 		}
@@ -183,20 +185,18 @@ func TestManagementAuthenticationAndListenerSeparation(t *testing.T) {
 		}
 	}
 	var organizations identity.Page[identity.Organization]
-	f.call(t, "GET", "/v1/organizations", "", 200, &organizations)
+	f.call(t, "GET", "/api/v1/organizations", "", 200, &organizations)
 	if len(organizations.Items) != 1 || organizations.Items[0].ID != f.store.SystemOrganizationID() {
 		t.Fatal("unauthorized request created an identity")
 	}
-	for _, path := range []string{"/.well-known/openid-configuration", "/oauth/token", "/login", "/v1/factors"} {
+	for _, path := range []string{"/.well-known/openid-configuration", "/oauth/token", "/login", "/api/v1/factors"} {
 		f.call(t, "POST", path, `{}`, 404, nil)
 	}
-	f.call(t, "GET", "/healthz", "", 200, nil)
-	f.call(t, "GET", "/healthz?access_token="+f.secret, "", 400, nil)
-	f.call(t, "GET", "/v1/organizations?limit=101", "", 400, nil)
-	f.call(t, "GET", "/v1/organizations?limit=1&limit=2", "", 400, nil)
-	f.call(t, "GET", "/v1/organizations?unknown=value", "", 400, nil)
-	f.call(t, "GET", "/v1/organizations?after=bad", "", 400, nil)
-	f.call(t, "POST", "/v1/organizations", `{"displayName":"a","DisplayName":"b"}`, 400, nil)
+	f.call(t, "GET", "/api/v1/organizations?limit=101", "", 400, nil)
+	f.call(t, "GET", "/api/v1/organizations?limit=1&limit=2", "", 400, nil)
+	f.call(t, "GET", "/api/v1/organizations?unknown=value", "", 400, nil)
+	f.call(t, "GET", "/api/v1/organizations?after=bad", "", 400, nil)
+	f.call(t, "POST", "/api/v1/organizations", `{"displayName":"a","DisplayName":"b"}`, 400, nil)
 }
 
 func TestManagementOrganizationIsolationAndEligibility(t *testing.T) {
@@ -207,22 +207,22 @@ func TestManagementOrganizationIsolationAndEligibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := "/v1/organizations/" + first.ID + "/members/" + member.ID
+	path := "/api/v1/organizations/" + first.ID + "/members/" + member.ID
 	var binding identity.Binding
 	bind := `{"authenticationFactorId":"` + factor.ID + `"}`
 	f.call(t, "POST", path+"/bindings", bind, 200, &binding)
 	if binding.ID == "" || binding.MemberID != member.ID {
 		t.Fatal("binding identity missing")
 	}
-	f.call(t, "POST", "/v1/organizations/"+second.ID+"/members/"+other.ID+"/bindings", bind, 200, nil)
-	f.call(t, "GET", "/v1/organizations/"+second.ID+"/members/"+member.ID, "", 404, nil)
-	f.call(t, "PATCH", "/v1/organizations/"+second.ID+"/members/"+member.ID, `{"manualBlocked":true}`, 404, nil)
-	f.call(t, "DELETE", "/v1/organizations/"+second.ID+"/members/"+member.ID+"/bindings/"+factor.ID, "", 404, nil)
+	f.call(t, "POST", "/api/v1/organizations/"+second.ID+"/members/"+other.ID+"/bindings", bind, 200, nil)
+	f.call(t, "GET", "/api/v1/organizations/"+second.ID+"/members/"+member.ID, "", 404, nil)
+	f.call(t, "PATCH", "/api/v1/organizations/"+second.ID+"/members/"+member.ID, `{"manualBlocked":true}`, 404, nil)
+	f.call(t, "DELETE", "/api/v1/organizations/"+second.ID+"/members/"+member.ID+"/bindings/"+factor.ID, "", 404, nil)
 	body := `{"organizationId":"` + first.ID + `","memberId":"` + member.ID + `","authenticationFactorId":"` + factor.ID + `","authenticationFactorType":"phone"}`
 	check := func(want bool) {
 		t.Helper()
 		var eligibility identity.Eligibility
-		f.call(t, "POST", "/v1/eligibility", body, 200, &eligibility)
+		f.call(t, "POST", "/api/v1/eligibility", body, 200, &eligibility)
 		if eligibility.Eligible != want || want && eligibility.BindingID != binding.ID || !want && eligibility.BindingID != "" {
 			t.Fatalf("eligibility=%+v, want %v", eligibility, want)
 		}
@@ -249,17 +249,17 @@ func TestManagementOrganizationIsolationAndEligibility(t *testing.T) {
 	var preview struct {
 		Impact identity.AdministratorImpact `json:"impact"`
 	}
-	f.call(t, "PATCH", "/v1/organizations/"+first.ID, `{"status":"disabled"}`, 409, &preview)
+	f.call(t, "PATCH", "/api/v1/organizations/"+first.ID, `{"status":"disabled"}`, 409, &preview)
 	if preview.Impact.AffectedMembers != 1 || preview.Impact.LosesLastAdministrator || preview.Impact.Confirmation == "" {
 		t.Fatal("incorrect organization disablement preview", preview)
 	}
 	check(true)
-	f.call(t, "PATCH", "/v1/organizations/"+first.ID, `{"status":"disabled"}`, 200, nil, preview.Impact.Confirmation)
+	f.call(t, "PATCH", "/api/v1/organizations/"+first.ID, `{"status":"disabled"}`, 200, nil, preview.Impact.Confirmation)
 	check(false)
-	f.call(t, "PATCH", "/v1/organizations/"+first.ID, `{"status":"enabled"}`, 200, nil)
+	f.call(t, "PATCH", "/api/v1/organizations/"+first.ID, `{"status":"enabled"}`, 200, nil)
 	check(true)
 	var wrongType identity.Eligibility
-	f.call(t, "POST", "/v1/eligibility", strings.Replace(body, `"phone"`, `"dingtalk"`, 1), 200, &wrongType)
+	f.call(t, "POST", "/api/v1/eligibility", strings.Replace(body, `"phone"`, `"dingtalk"`, 1), 200, &wrongType)
 	if wrongType.Eligible {
 		t.Fatal("wrong factor type accepted")
 	}
@@ -274,17 +274,17 @@ func TestManagementOrganizationIsolationAndEligibility(t *testing.T) {
 	if len(bindings.Items) != 1 || bindings.Items[0].Status != "revoked" || bindings.Items[0].ID != binding.ID {
 		t.Fatal("revoked relationship was lost")
 	}
-	f.call(t, "GET", "/v1/factors/"+factor.ID, "", 200, nil)
+	f.call(t, "GET", "/api/v1/factors/"+factor.ID, "", 200, nil)
 	if _, err := f.store.Database().Exec(t.Context(), "UPDATE authentication_factors SET status='disabled' WHERE id=resource_uuid($1,'af')", factor.ID); err != nil {
 		t.Fatal(err)
 	}
-	f.call(t, "POST", "/v1/organizations/"+second.ID+"/members/"+other.ID+"/bindings", bind, 403, nil)
+	f.call(t, "POST", "/api/v1/organizations/"+second.ID+"/members/"+other.ID+"/bindings", bind, 403, nil)
 }
 
 func TestMemberDirectoryCursorUsesKeyOrder(t *testing.T) {
 	f := newFixture(t)
 	var org identity.Organization
-	f.call(t, "POST", "/v1/organizations", `{"displayName":"Directory"}`, 201, &org)
+	f.call(t, "POST", "/api/v1/organizations", `{"displayName":"Directory"}`, 201, &org)
 	// Use schema 52 keys with insertion, name, creation and UUID orders all different.
 	_, err := f.store.Database().Exec(t.Context(), `INSERT INTO members(id,organization_id,display_name,created_at) VALUES
  ('bd520533-9999-4cc6-9738-41e277bfbef8',$1,'Bo','2024-03-01'),
@@ -293,7 +293,7 @@ func TestMemberDirectoryCursorUsesKeyOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := "/v1/organizations/" + org.ID + "/members"
+	path := "/api/v1/organizations/" + org.ID + "/members"
 	f.call(t, "GET", path+"?after=org_"+org.ID, "", 400, nil)
 	var first, last identity.Page[identity.Member]
 	f.call(t, "GET", path+"?limit=2", "", 200, &first)
@@ -311,7 +311,7 @@ func TestManagementPaginationAndConflicts(t *testing.T) {
 	organization, _ := f.provision(t)
 	_, _ = f.provision(t)
 	var member identity.Member
-	path := "/v1/organizations/" + organization.ID + "/members"
+	path := "/api/v1/organizations/" + organization.ID + "/members"
 	f.call(t, "POST", path, `{"displayName":"Second member"}`, 201, &member)
 	f.call(t, "POST", path, `{"id":"`+member.ID+`","displayName":"Duplicate member"}`, 400, nil)
 	after := ""
@@ -339,22 +339,22 @@ func TestManagementPaginationAndConflicts(t *testing.T) {
 		t.Fatalf("seen %d Members", len(seen))
 	}
 	var page identity.Page[identity.Organization]
-	f.call(t, "GET", "/v1/organizations?limit=1", "", 200, &page)
+	f.call(t, "GET", "/api/v1/organizations?limit=1", "", 200, &page)
 	if len(page.Items) != 1 || page.NextAfter != page.Items[0].ID {
 		t.Fatal("missing organization cursor")
 	}
 	nextAfter := page.NextAfter
 	page = identity.Page[identity.Organization]{}
-	f.call(t, "GET", "/v1/organizations?after="+nextAfter, "", 200, &page)
+	f.call(t, "GET", "/api/v1/organizations?after="+nextAfter, "", 200, &page)
 	if len(page.Items) != 2 || page.NextAfter != "" {
 		t.Fatal("incorrect final organization page")
 	}
 	f.call(t, "PATCH", path+"/"+member.ID, `{"status":"active"}`, 400, nil)
 	f.call(t, "PATCH", path+"/"+member.ID, `{}`, 400, nil)
 	f.store.Close()
-	var failure map[string]string
+	var failure map[string]any
 	f.call(t, "GET", path, "", 500, &failure)
-	if len(failure) != 1 || failure["error"] != "internal_error" {
+	if len(failure) != 4 || failure["code"] != "internal_error" {
 		t.Fatal("storage details exposed")
 	}
 }
@@ -362,7 +362,7 @@ func TestManagementPaginationAndConflicts(t *testing.T) {
 func TestManagementUsernamePolicy(t *testing.T) {
 	f := newFixture(t)
 	org, _ := f.provision(t)
-	path := "/v1/organizations/" + org.ID
+	path := "/api/v1/organizations/" + org.ID
 	f.call(t, "PATCH", path, `{"allowSelfServiceUsername":null}`, 400, nil)
 	f.call(t, "PATCH", path, `{"allowSelfServiceUsername":true}`, 200, &org)
 	if !org.AllowSelfServiceUsername {

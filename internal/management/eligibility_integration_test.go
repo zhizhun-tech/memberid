@@ -25,7 +25,7 @@ func TestMemberEligibilityManagementContract(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	path := "/v1/organizations/" + organization.ID + "/member-eligibility"
+	path := "/api/v1/organizations/" + organization.ID + "/member-eligibility"
 	body := `{"memberIds":["` + outside.ID + `","` + member.ID + `"]}`
 	var result struct {
 		Members []string `json:"eligibleMemberIds"`
@@ -34,7 +34,7 @@ func TestMemberEligibilityManagementContract(t *testing.T) {
 	if !slices.Equal(result.Members, []string{member.ID}) {
 		t.Fatal("unexpected eligible identities", result.Members)
 	}
-	f.call(t, "PATCH", "/v1/organizations/"+organization.ID+"/members/"+member.ID, `{"manualBlocked":true}`, 200, nil)
+	f.call(t, "PATCH", "/api/v1/organizations/"+organization.ID+"/members/"+member.ID, `{"manualBlocked":true}`, 200, nil)
 	f.call(t, "POST", path, body, 200, &result)
 	if result.Members == nil || len(result.Members) != 0 {
 		t.Fatal("ineligible result must be an empty array")
@@ -53,7 +53,7 @@ func TestMemberEligibilityManagementContract(t *testing.T) {
 	}
 	f.call(t, "POST", path, string(encoded), 400, nil)
 	f.call(t, "POST", path+"?limit=1", body, 400, nil)
-	f.call(t, "POST", "/v1/organizations/invalid/member-eligibility", body, 400, nil)
+	f.call(t, "POST", "/api/v1/organizations/invalid/member-eligibility", body, 400, nil)
 	f.call(t, "GET", path, "", 405, nil)
 	for _, origin := range []string{"", "https://client.example.invalid"} {
 		request, err := http.NewRequest("POST", f.server.URL+path, strings.NewReader(body))

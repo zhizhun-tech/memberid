@@ -9,24 +9,23 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
-func TestConsoleMemberGroups(t *testing.T) {
+func TestManagementMemberGroups(t *testing.T) {
 	f := newConfiguredFixture(t, true)
 	ctx, operator := t.Context(), identity.OperatorPrincipal()
 	org, member := f.otherMember.OrganizationID, f.otherMember.ID
 	if err := f.store.SetAdministrator(ctx, operator, org, member, true); err != nil {
 		t.Fatal(err)
 	}
-	server := consoleFixture(t, f)
-	consoleLogin(t, f, server, member)
-	csrf := consoleJSON(t, f, server, "GET", "/api/session", "", "", 200)["csrf"].(string)
-	path := "/api/organizations/" + org + "/groups"
+	server := adminFixture(t, f)
+	server.signIn(f, member)
+	path := "/api/v1/organizations/" + org + "/groups"
 	call := func(method, suffix, body string, want int) map[string]any {
 		t.Helper()
-		return consoleJSON(t, f, server, method, path+suffix, csrf, body, want)
+		return server.request(method, path+suffix, body, want)
 	}
-	consoleJSON(t, f, server, "GET", "/api/organizations/"+f.member.OrganizationID+"/groups", "", "", 403)
+	server.request("GET", "/api/v1/organizations/"+f.member.OrganizationID+"/groups", "", 403)
 	const create = `{"displayName":"Support","description":"On call"}`
-	consoleJSON(t, f, server, "POST", path, "", create, 403)
+	server.call("POST", path, "invalid", create, 401)
 	for _, invalid := range []string{`{"displayName":" "}`, `{"displayName":"A","displayName":"B"}`, `{"displayName":"X","id":"supplied"}`, `{"displayName":"X","description":null}`} {
 		call("POST", "", invalid, 400)
 	}
@@ -34,7 +33,7 @@ func TestConsoleMemberGroups(t *testing.T) {
 	two := "/" + call("POST", "", create, 200)["id"].(string)
 	memberships := func(organization, id, suffix string, status int) []any {
 		t.Helper()
-		body := consoleJSON(t, f, server, "GET", "/api/organizations/"+organization+"/members/"+id+"/groups"+suffix, "", "", status)
+		body := server.request("GET", "/api/v1/organizations/"+organization+"/members/"+id+"/groups"+suffix, "", status)
 		items, _ := body["items"].([]any)
 		return items
 	}
@@ -57,8 +56,8 @@ func TestConsoleMemberGroups(t *testing.T) {
 		call("PUT", group+"/members/"+member, `{"revision":1}`, 200)
 	}
 	removal := `{"revision":2,"remove":["` + member + `"]}`
-	consoleJSON(t, f, server, "POST", path+one+"/members/preview", "", removal, 403)
-	consoleJSON(t, f, server, "POST", "/api/organizations/"+f.member.OrganizationID+"/groups"+one+"/members/preview", csrf, removal, 403)
+	server.call("POST", path+one+"/members/preview", "invalid", removal, 401)
+	server.request("POST", "/api/v1/organizations/"+f.member.OrganizationID+"/groups"+one+"/members/preview", removal, 403)
 	call("POST", one+"/members/preview?after=a", removal, 400)
 	call("POST", one+"/members/preview", `{"revision":2,"remove":[]}`, 400)
 	review := call("POST", one+"/members/preview", removal, 200)["review"].(string)
@@ -72,7 +71,7 @@ func TestConsoleMemberGroups(t *testing.T) {
 	}
 	call("PUT", one+"/members/"+member, `{"revision":2}`, 409)
 	batch := `{"revision":3,"add":["` + member + `","` + member + `"]}`
-	consoleJSON(t, f, server, "PATCH", path+one+"/members", "", batch, 403)
+	server.call("PATCH", path+one+"/members", "invalid", batch, 401)
 	call("PATCH", one+"/members", `{"revision":3,"add":[]}`, 400)
 	call("PATCH", one+"/members", `{"revision":3,"add":["`+member+`","`+f.member.ID+`"]}`, 404)
 	if added := call("PATCH", one+"/members", batch, 200)["added"].([]any); len(added) != 1 || added[0] != member {
@@ -95,7 +94,7 @@ func TestConsoleMemberGroups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	consoleBrowser := f.browser
+	administratorBrowser := f.browser
 	f.browser = browserClient()
 	page, verifier := f.loginPage(secondClientID, "openid")
 	login := f.submit(page.body, "password", url.Values{"username": {"Example"}, "password": {password}})
@@ -112,7 +111,7 @@ func TestConsoleMemberGroups(t *testing.T) {
 	if claims["sub"] != member || claims["groups"] != nil {
 		t.Fatal("identity or claim changed")
 	}
-	f.browser = consoleBrowser
+	f.browser = administratorBrowser
 	if call("GET", one, "", 200)["memberCount"] != float64(0) {
 		t.Fatal("removal failed")
 	}
@@ -129,7 +128,7 @@ func TestConsoleMemberGroups(t *testing.T) {
 	}
 	history := func(query string, n int) []any {
 		t.Helper()
-		items := consoleJSON(t, f, server, "GET", "/api/events?organizationId="+org+"&"+query, "", "", 200)["items"].([]any)
+		items := server.request("GET", "/api/v1/events?organizationId="+org+"&"+query, "", 200)["items"].([]any)
 		if len(items) != n {
 			t.Fatal(query, len(items), n)
 		}
@@ -151,8 +150,8 @@ func TestConsoleMemberGroups(t *testing.T) {
 	history("groupId="+one[1:]+"&action=group.member.add&memberId="+member, 2)
 	history("groupId="+fresh["id"].(string), 1)
 	for _, query := range []string{"groupId=bad", "action=unknown", retired + "&groupId=" + one[1:]} {
-		consoleJSON(t, f, server, "GET", "/api/events?"+query, "", "", 400)
+		server.request("GET", "/api/v1/events?"+query, "", 400)
 	}
 	call("GET", one, "", 200)
-	consoleJSON(t, f, server, "GET", "/api/organizations/"+org+"/members/"+member, "", "", 200)
+	server.request("GET", "/api/v1/organizations/"+org+"/members/"+member, "", 200)
 }
