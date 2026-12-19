@@ -142,8 +142,23 @@ func TestBatchRosterScopeLoss(t *testing.T) {
 	f.manage("PATCH", path+"/"+id+"/members", `{"revision":1,"add":`+ids+`}`, 200)
 	f.selectScope(org, r, "write", []string{other.ID}, []string{id})
 	read, write := r.ScopeToken("read"), r.ScopeToken("write")
-	_, refresh := f.selectToken(apiCodeForm(f.apiCode(f.member, read+" "+write, r.ResourceURI)), r.ResourceURI, "", read+" "+write)
-	f.manage("PATCH", path+"/"+id+"/members", `{"revision":2,"remove":`+ids+`}`, 200)
+	token, refresh := f.selectToken(apiCodeForm(f.apiCode(f.member, read+" "+write, r.ResourceURI)), r.ResourceURI, "", read+" "+write)
+	verifier := f.verifierFor(r, org)
+	preview := f.manage("POST", path+"/"+id+"/members/preview", `{"revision":2,"remove":`+ids+`}`, 200)
+	effects := preview["effects"].([]any)
+	if len(effects) != 2 {
+		t.Fatal(effects)
+	}
+	for _, row := range effects {
+		e := row.(map[string]any)
+		if e["resourceId"] != r.ID || e["scope"] != "write" || e["direct"] != (e["memberId"] == other.ID) {
+			t.Fatal(e)
+		}
+	}
+	f.manage("PATCH", path+"/"+id+"/members", `{"revision":2,"remove":`+ids+`,"removalReview":"`+preview["review"].(string)+`"}`, 200)
+	if f.introspect(verifier, token, 200, false)["active"] != false {
+		t.Fatal("online access survived the loss of the last matching group")
+	}
 	f.selectToken(refresh, r.ResourceURI, "", read)
 	scopes, err := identity.EligibleAPIScopes(t.Context(), f.store.Database(), org, exampleClientID, r.ID, other.ID, []string{"write"}, 0)
 	if err != nil || !slices.Equal(scopes, []string{"write"}) {

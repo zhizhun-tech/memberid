@@ -342,7 +342,7 @@ func (s *ManagementService) SetGroupMember(ctx context.Context, p Principal, org
 	} else {
 		remove = []string{memberID}
 	}
-	result, err := s.ChangeGroupMembers(ctx, p, org, id, revision, add, remove)
+	result, err := s.ChangeGroupMembers(ctx, p, org, id, GroupRosterChange{Revision: revision, Add: add, Remove: remove})
 	return result.Group, err
 }
 
@@ -353,7 +353,17 @@ type GroupRosterResult struct {
 	Unchanged []string    `json:"unchanged"`
 }
 
-func (s *ManagementService) ChangeGroupMembers(ctx context.Context, p Principal, org, id string, revision int64, add, remove []string) (GroupRosterResult, error) {
+type GroupRosterChange struct {
+	Revision      int64    `json:"revision"`
+	Add           []string `json:"add"`
+	Remove        []string `json:"remove"`
+	RemovalReview *string  `json:"removalReview"`
+}
+
+func (s *ManagementService) ChangeGroupMembers(ctx context.Context, p Principal, org, id string, change GroupRosterChange) (GroupRosterResult, error) {
+	if change.RemovalReview != nil && (*change.RemovalReview == "" || len(change.Remove) == 0) {
+		return GroupRosterResult{}, ErrInvalid
+	}
 	var result GroupRosterResult
 	desired := make(map[string]bool)
 	var members []MemberID
@@ -361,7 +371,7 @@ func (s *ManagementService) ChangeGroupMembers(ctx context.Context, p Principal,
 	for _, list := range []struct {
 		ids    []string
 		action string
-	}{{add, actionCreate}, {remove, actionDelete}} {
+	}{{change.Add, actionCreate}, {change.Remove, actionDelete}} {
 		for _, member := range list.ids {
 			include := list.action == actionCreate
 			if previous, ok := desired[member]; ok {
@@ -382,7 +392,10 @@ func (s *ManagementService) ChangeGroupMembers(ctx context.Context, p Principal,
 	if len(members) == 0 || len(members) > 50 {
 		return result, ErrInvalid
 	}
-	err := s.changeGroup(ctx, p, org, id, revision, checks, func(tx pgx.Tx, organization OrganizationID, group GroupID, current MemberGroup) error {
+	if change.RemovalReview != nil {
+		checks = append(checks, removalReadChecks(org, id)...)
+	}
+	err := s.changeGroup(ctx, p, org, id, change.Revision, checks, func(tx pgx.Tx, organization OrganizationID, group GroupID, current MemberGroup) error {
 		rows, err := tx.Query(ctx, `SELECT m.id,gm.member_id IS NOT NULL FROM members m
  LEFT JOIN member_group_memberships gm ON gm.organization_id=m.organization_id AND gm.member_id=m.id AND gm.group_id=$2
  WHERE m.organization_id=$1 AND m.id=ANY($3::uuid[]) ORDER BY m.id`, organization, group, members)
@@ -411,6 +424,15 @@ func (s *ManagementService) ChangeGroupMembers(ctx context.Context, p Principal,
 		}
 		if len(result.Added)+len(result.Removed)+len(result.Unchanged) != len(members) {
 			return ErrNotFound
+		}
+		if review := change.RemovalReview; review != nil {
+			preview, err := groupRemovalPreview(ctx, tx, p, organization, group, change.Revision, uniqueRemovals(change.Remove))
+			if err != nil {
+				return err
+			}
+			if *review != preview.Review {
+				return ErrConflict
+			}
 		}
 		return applyRoster(ctx, tx, p, organization, group, &result)
 	})

@@ -56,7 +56,14 @@ func TestConsoleMemberGroups(t *testing.T) {
 	for _, group := range []string{one, two} {
 		call("PUT", group+"/members/"+member, `{"revision":1}`, 200)
 	}
-	call("DELETE", one+"/members/"+member, `{"revision":2}`, 200)
+	removal := `{"revision":2,"remove":["` + member + `"]}`
+	consoleJSON(t, f, server, "POST", path+one+"/members/preview", "", removal, 403)
+	consoleJSON(t, f, server, "POST", "/api/organizations/"+f.member.OrganizationID+"/groups"+one+"/members/preview", csrf, removal, 403)
+	call("POST", one+"/members/preview?after=a", removal, 400)
+	call("POST", one+"/members/preview", `{"revision":2,"remove":[]}`, 400)
+	review := call("POST", one+"/members/preview", removal, 200)["review"].(string)
+	call("DELETE", two+"/members/"+member, `{"revision":2,"removalReview":"`+review+`"}`, 409)
+	call("DELETE", one+"/members/"+member, `{"revision":2,"removalReview":"`+review+`"}`, 200)
 	for suffix, expected := range map[string]string{"": two, "/candidates": one} {
 		items := memberships(org, member, suffix, 200)
 		if len(items) != 1 || "/"+items[0].(map[string]any)["id"].(string) != expected {

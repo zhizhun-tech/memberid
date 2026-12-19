@@ -109,6 +109,8 @@ From a Member detail page, open **所属成员组** to search current membership
 
 Use **批量调整** in a group to select up to 50 Members across searches and pages. Switch between **选择加入** and **选择移出**, then open **核对** to check names and IDs or remove selections. Members already in the requested state cannot be selected for that action. Confirm once to apply the entire batch. If the roster changed or the outcome is uncertain, reload the group and review the remaining changes.
 
+Before confirming a removal from any of these views, check **移出影响**. The console shows OIDC and SAML admission, UserInfo disclosure and individual API permissions separately. For admission and API permissions, check which other groups or direct selections still qualify the Member. Existing application sessions and offline tokens can outlive a change. Cancel to leave the roster unchanged. If a lookup fails, choose **重新检查**. If the roster changed, reload it before trying again.
+
 ## Initial login usernames
 
 On an ordinary organization's identity source, choose the [initial username rule](management-api.md#initial-directory-usernames). Enable rejection only if every new employee needs a valid username. Check the read-only preview when adding a DingTalk employee. Edit the username afterward on the Member detail page. A later sign-in does not fill missing usernames.

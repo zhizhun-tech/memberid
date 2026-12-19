@@ -164,7 +164,7 @@ func TestGroupRosterBatch(t *testing.T) {
 	}
 	change := func(revision int64, add, remove []string, want error) GroupRosterResult {
 		t.Helper()
-		got, err := api.ChangeGroupMembers(ctx, p, org.ID, g.ID, revision, add, remove)
+		got, err := api.ChangeGroupMembers(ctx, p, org.ID, g.ID, GroupRosterChange{Revision: revision, Add: add, Remove: remove})
 		if !errors.Is(err, want) {
 			t.Fatalf("got %v, want %v", err, want)
 		}

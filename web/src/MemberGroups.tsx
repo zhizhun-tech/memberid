@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/table"
 import { Link, navigate } from "@/navigation"
 import { routeURL } from "@/routes"
+import { RemovalReview } from "@/RemovalReview"
 
 type Entry = { protocol?: string; id: string; displayName: string }
 type Page<T> = { items: T[]; nextAfter?: string }
@@ -249,7 +250,7 @@ export function Memberships({
     setError("")
     setMessage("")
   }
-  async function save(group: Group) {
+  async function save(group: Group, removalReview?: string) {
     if (pending) return
     setPending(true)
     setError("")
@@ -258,7 +259,7 @@ export function Memberships({
       await request(`${base}/groups/${group.id}/members/${member.id}`, {
         method: adding ? "PUT" : "DELETE",
         headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify({ revision: group.revision }),
+        body: JSON.stringify({ revision: group.revision, removalReview }),
       })
       setMessage(`已${adding ? "加入" : "移出"}「${group.displayName}」`)
     } catch (e) {
@@ -318,24 +319,26 @@ export function Memberships({
               {error}
             </div>
           </div>
+          {removal && (
+            <RemovalReview
+              path={base + "/groups/" + removal.id}
+              revision={removal.revision}
+              members={[member]}
+              request={request}
+              csrf={csrf}
+              pending={pending}
+              confirm={(review) => save(removal, review)}
+            />
+          )}
           <DialogFooter>
             {removal ? (
-              <>
-                <Button
-                  variant="outline"
-                  disabled={pending}
-                  onClick={() => setRemoval(undefined)}
-                >
-                  取消
-                </Button>
-                <Button
-                  variant="destructive"
-                  disabled={pending}
-                  onClick={() => save(removal)}
-                >
-                  确认移出
-                </Button>
-              </>
+              <Button
+                variant="outline"
+                disabled={pending}
+                onClick={() => setRemoval(undefined)}
+              >
+                取消
+              </Button>
             ) : (
               <Button disabled={pending} onClick={() => show(!adding)}>
                 {adding ? "查看已加入的组" : "加入成员组"}
@@ -350,14 +353,18 @@ export function Memberships({
 
 function BatchRoster({
   path,
+  revision,
+  csrf,
   request,
   pending,
   save,
 }: {
   path: string
+  revision: number
+  csrf: string
   request: Request
   pending: boolean
-  save: (add: string[], remove: string[]) => void
+  save: (add: string[], remove: string[], review?: string) => void
 }) {
   const [mode, setMode] = useState<"add" | "remove" | "review">("add")
   const [choices, setChoices] = useState(
@@ -431,12 +438,25 @@ function BatchRoster({
               </div>
             ))}
           </div>
-          <Button
-            disabled={pending || !rows.length}
-            onClick={() => save(add, remove)}
-          >
-            确认加入 {add.length} 人，移出 {remove.length} 人
-          </Button>
+          {remove.length ? (
+            <RemovalReview
+              path={path}
+              revision={revision}
+              members={rows.filter((row) => !row.add)}
+              request={request}
+              csrf={csrf}
+              pending={pending}
+              confirm={(review) => save(add, remove, review)}
+              label={`确认加入 ${add.length} 人，移出 ${remove.length} 人`}
+            />
+          ) : (
+            <Button
+              disabled={pending || !rows.length}
+              onClick={() => save(add, remove)}
+            >
+              确认加入 {add.length} 人
+            </Button>
+          )}
         </>
       )}
     </>
@@ -724,9 +744,13 @@ export function MemberGroups({
           ) : panel === "batch" && group ? (
             <BatchRoster
               path={path}
+              revision={group.revision}
+              csrf={csrf}
               request={request}
               pending={pending}
-              save={(add, remove) => save("PATCH", { add, remove })}
+              save={(add, remove, removalReview) =>
+                save("PATCH", { add, remove, removalReview })
+              }
             />
           ) : panel === "add" && group ? (
             <RosterPicker
@@ -782,10 +806,22 @@ export function MemberGroups({
               </p>
             </div>
           ) : (
-            typeof panel === "object" && (
+            typeof panel === "object" &&
+            group && (
               <div className="text-sm break-all">
                 确认移出成员「{panel.displayName}」？
                 <Identifier id={panel.id} />
+                <RemovalReview
+                  path={path}
+                  revision={group.revision}
+                  members={[panel]}
+                  request={request}
+                  csrf={csrf}
+                  pending={pending}
+                  confirm={(removalReview) =>
+                    save("DELETE", { removalReview }, panel)
+                  }
+                />
               </div>
             )
           )}
@@ -813,15 +849,6 @@ export function MemberGroups({
                 }
               >
                 确认删除
-              </Button>
-            )}
-            {typeof panel === "object" && (
-              <Button
-                variant="destructive"
-                disabled={pending}
-                onClick={() => save("DELETE", {}, panel)}
-              >
-                确认移出
               </Button>
             )}
           </DialogFooter>
