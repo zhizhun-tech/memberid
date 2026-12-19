@@ -36,6 +36,32 @@
         }
       }
     },
+    "/auth/backchannel-logout": {
+      "post": {
+        "operationId": "receiveBackchannelLogout",
+        "summary": "Accept a signed session logout from the issuer when enabled",
+        "description": "Server-to-server only. Browser cookies confer no authority. The configured issuer must sign the Logout Token for this client, subject and sid.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["logout_token"],
+                "properties": { "logout_token": { "type": "string", "minLength": 1 } }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Invalidation recorded or already processed." },
+          "404": { "description": "Back-channel logout is disabled." },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/bff/v1/session": {
       "get": {
         "operationId": "getSession",

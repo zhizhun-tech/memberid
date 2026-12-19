@@ -173,6 +173,14 @@ independent of the API address. Use Authorization Code with S256 PKCE and
 below. Registration alone grants no administrator role. Approved application
 identities require their own [assignments](management-api.md).
 
+For a new web client, `--backchannel-logout-uri https://admin.example.test/auth/backchannel-logout`
+opts into [session-specific logout](oidc.md#back-channel-logout). The
+destination must belong to that client. Use the same flag on subsequent
+checks. Omission, a different URI or a different session requirement
+reports `backchannelLogout` drift. Registration and console adoption
+cannot replace a protected client's logout destination. Use a new
+reference for a replacement and plan a fresh login for users of that client.
+
 On success the command returns `clientId`, `revision` and `status`.
 `created` indicates a new client. On repeat, `unchanged` confirms the
 requested policy still matches. Neither a repeat nor service startup

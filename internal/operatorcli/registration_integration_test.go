@@ -184,16 +184,31 @@ func TestOperatorClientRegistration(t *testing.T) {
 		t.Fatal("repeat changed the credential or registration")
 	}
 	other := append(webClient("customer", managementResource, "https://customer.example.test/callback"), "--session-refresh", "--preauthorized")
+	const destination = "https://customer.example.test/auth/backchannel-logout"
 	customerFile := filepath.Join(dir, "customer")
+	withoutLogout := other
+	other = append(other, "--backchannel-logout-uri", destination)
 	customer := registrationResult(t, dir, "created", append(other, "--secret-file", customerFile)...)
 	if customer.ClientID == first.ClientID {
 		t.Fatal("combined clients by name")
 	}
+	clientCommand(t, dir, false, append(web, "--backchannel-logout-uri", "http://localhost/logout")...)
+	if drift := registrationResult(t, dir, "drift", withoutLogout...); !slices.Equal(drift.Differences, []string{"backchannelLogout"}) {
+		t.Fatal("missing logout policy drift", drift.Differences)
+	}
+	registrationResult(t, dir, "unchanged", other...)
 	for id, file := range map[string]string{customer.ClientID: customerFile, first.ClientID: credential} {
 		reg, err := store.OIDCClient(ctx, id)
 		if err != nil || !reg.System || !reg.Client.ManagementAccess || reg.Client.ManagementCLI || reg.Client.ClientCredentials ||
 			!reg.Client.SessionRefresh || reg.Client.Refresh || !reg.Client.Preauthorized || reg.Client.SecretSHA256 != config.SecretHash(readSecret(t, file)) {
 			t.Fatal("incorrect web registration", err)
+		}
+		if id == customer.ClientID {
+			if reg.Client.BackchannelLogoutURI != destination || !reg.Client.BackchannelLogoutSessionRequired {
+				t.Fatal("missing logout registration")
+			}
+		} else if reg.Client.BackchannelLogoutURI != "" || reg.Client.BackchannelLogoutSessionRequired {
+			t.Fatal("unexpected logout registration")
 		}
 	}
 
@@ -232,7 +247,7 @@ func TestOperatorClientRegistration(t *testing.T) {
 	}
 
 	native := []string{"register", "--profile", "native", "--reference", "workstation", "--name", "Workstation", "--resource", managementResource}
-	for _, extra := range [][]string{{"--session-refresh"}, {"--preauthorized"}, {"--redirect", "http://localhost/memberid/callback"}, {"--secret-file", stale}} {
+	for _, extra := range [][]string{{"--session-refresh"}, {"--preauthorized"}, {"--redirect", "http://localhost/memberid/callback"}, {"--secret-file", stale}, {"--backchannel-logout-uri", destination}} {
 		clientCommand(t, dir, false, append(native, extra...)...)
 	}
 	cli := registrationResult(t, dir, "created", native...)
@@ -252,6 +267,7 @@ func TestOperatorClientRegistration(t *testing.T) {
 	}
 	app := []string{"register", "--profile", "application", "--reference", "batch", "--name", "Batch", "--owner-organization", org.ID, "--secret-file", stale}
 	clientCommand(t, dir, false, app...)
+	clientCommand(t, dir, false, append(app, "--client-credentials", "--backchannel-logout-uri", destination)...)
 	clientCommand(t, dir, false, append(app, "--client-credentials", "--redirect", "https://app.example.test/cb")...)
 	backend := registrationResult(t, dir, "created", append(app, "--client-credentials")...)
 	reg, err = store.OIDCClient(ctx, backend.ClientID)

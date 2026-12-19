@@ -37,7 +37,7 @@ open connections. Superusers remain trusted database administrators.
 The BFF checks the database ACL, both BFF logins, effective core CONNECT
 privileges and runtime grants before opening the store. Only the BFF
 owner and runtime logins may appear in its database ACL. The runtime
-login can read schema history, manage login, session and revocation rows,
+login can read schema history, manage login, session, logout receipt and revocation rows,
 and update only operational session columns. It cannot change the schema
 or original authentication time.
 
@@ -147,7 +147,7 @@ A snapshot cannot prove whether a refresh completed, a transaction was
 consumed or an administrator signed out **after** it was taken. Restoring
 those rows could replay a spent credential or revive revoked access.
 The dump therefore [omits login and session data](https://www.postgresql.org/docs/18/app-pgdump.html)
-while retaining schema history and encrypted revocation work. Recovery
+while retaining schema history, bounded logout receipts and encrypted revocation work. Recovery
 refuses a restored database containing any such login or session. Users
 of this restored BFF must sign in again, using valid issuer SSO where
 available. This does not revoke unrelated issuer or application grants.

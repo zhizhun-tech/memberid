@@ -112,7 +112,10 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		fail("invalid_login")
 		return
 	}
-	ctx := context.WithValue(r.Context(), nonceKey{}, login.Nonce)
+	// A callback cannot outlive a logout receipt written during exchange.
+	ctx, cancel := context.WithTimeout(r.Context(), portalstore.LoginLifetime)
+	defer cancel()
+	ctx = context.WithValue(ctx, nonceKey{}, login.Nonce)
 	response, err := rp.CodeExchange[*oidc.IDTokenClaims](ctx, q.Get("code"), s.party, rp.WithCodeVerifier(login.Verifier))
 	if err != nil {
 		fail("authorization_failed")
@@ -132,7 +135,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 			s.revokeUnused(r.Context(), tokens.Refresh)
 		}
 	}()
-	me, err := s.me(r.Context(), tokens.Access, w.Header().Get("X-Request-ID"))
+	me, err := s.me(ctx, tokens.Access, w.Header().Get("X-Request-ID"))
 	if err != nil {
 		_, code := classify(err)
 		fail(code)
@@ -145,7 +148,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	secret := rand.Text()
 	actor := portalstore.Identity{Issuer: s.Issuer, ClientID: s.ClientID, Subject: c.Subject, OrganizationID: me.OrganizationID,
 		SID: c.SessionID, CSRF: rand.Text(), GrantID: me.SourceGrantID}
-	if err := s.store.CreateSession(r.Context(), secret, actor, tokens, c.GetAuthTime(), me.GrantAbsoluteExpiresAt); err != nil {
+	if err := s.store.CreateSession(ctx, secret, actor, tokens, c.GetAuthTime(), me.GrantAbsoluteExpiresAt); err != nil {
 		fail("unavailable")
 		return
 	}

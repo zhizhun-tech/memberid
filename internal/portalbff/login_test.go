@@ -40,6 +40,7 @@ func TestBrowserRequestBoundaries(t *testing.T) {
 		{"DELETE", "/bff/v1/session", 405},
 		{"GET", "/api/v1/me", 404},
 		{"POST", "/bff/v1/logout", 401},
+		{"POST", "/auth/backchannel-logout", 404},
 		{"GET", "/bff/v1/unknown", 404},
 	} {
 		r := httptest.NewRequest(test.method, test.path, nil)

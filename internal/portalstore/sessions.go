@@ -3,6 +3,7 @@ package portalstore
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"time"
@@ -123,7 +124,7 @@ type Session struct {
 // CreateSession starts one rotation stream per grant. A shorter issuer limit
 // or a preserved original deadline may further restrict the 24-hour ceiling.
 func (s *Store) CreateSession(ctx context.Context, secret string, actor Identity, tokens Tokens, authenticated, deadline time.Time) error {
-	if secret == "" || actor.Issuer == "" || actor.ClientID == "" || actor.Subject == "" || actor.GrantID == "" || actor.CSRF == "" || tokens.Access == "" || tokens.AccessExpiresAt.IsZero() || authenticated.IsZero() || deadline.IsZero() {
+	if secret == "" || actor.Issuer == "" || actor.ClientID == "" || actor.Subject == "" || actor.SID == "" || actor.GrantID == "" || actor.CSRF == "" || tokens.Access == "" || tokens.AccessExpiresAt.IsZero() || authenticated.IsZero() || deadline.IsZero() {
 		return ErrSession
 	}
 	deadline = minTime(deadline, authenticated.Add(24*time.Hour))
@@ -132,14 +133,60 @@ func (s *Store) CreateSession(ctx context.Context, secret string, actor Identity
 	if err != nil {
 		return err
 	}
-	result, err := s.pool.Exec(ctx, `INSERT INTO admin_portal.sessions
- (secret_hash,grant_hash,sealed,authenticated_at,absolute_expires_at,expires_at)
- SELECT $1,$2,$3,$4,$5,least(clock_timestamp()+interval '4 hours',$5)
- WHERE $5::timestamptz>clock_timestamp()`, key, hash(actor.GrantID), sealed, authenticated, deadline)
-	if err == nil && result.RowsAffected() == 0 {
-		return ErrSession
-	}
-	return err
+	binding := tupleHash(actor.Issuer, actor.ClientID, actor.Subject, actor.SID)
+	return s.withSessionLock(ctx, binding, func(tx pgx.Tx) error {
+		result, err := tx.Exec(ctx, `INSERT INTO admin_portal.sessions
+ (secret_hash,grant_hash,sealed,authenticated_at,absolute_expires_at,expires_at,logout_hash)
+ SELECT $1,$2,$3,$4,$5,least(clock_timestamp()+interval '4 hours',$5),$6
+ WHERE $5::timestamptz>clock_timestamp() AND NOT EXISTS
+ (SELECT FROM admin_portal.logout_receipts WHERE logout_hash=$6 AND expires_at>clock_timestamp())`,
+			key, hash(actor.GrantID), sealed, authenticated, deadline, binding)
+		if err == nil && result.RowsAffected() == 0 {
+			return ErrSession
+		}
+		return err
+	})
+}
+
+func tupleHash(fields ...string) []byte {
+	raw, _ := json.Marshal(fields)
+	return hash(string(raw))
+}
+
+// A logout can arrive before the first local session exists. Serialize
+// creation and invalidation even in that case, taking a fresh snapshot
+// after the lock. Only the full digest selects a session.
+func (s *Store) withSessionLock(ctx context.Context, binding []byte, fn func(pgx.Tx) error) error {
+	return pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", int64(binary.BigEndian.Uint64(binding))); err != nil {
+			return err
+		}
+		return fn(tx)
+	})
+}
+
+// BackchannelLogout accepts only verified events. Keep the receipt through
+// token expiry and any in-flight login. A duplicate succeeds without
+// processing its payload again. The issuer already ended these grants.
+func (s *Store) BackchannelLogout(ctx context.Context, issuer, clientID, subject, sid, jti string, expiry time.Time) error {
+	binding := tupleHash(issuer, clientID, subject, sid)
+	return s.withSessionLock(ctx, binding, func(tx pgx.Tx) error {
+		var valid bool
+		if err := tx.QueryRow(ctx, "SELECT $1::timestamptz>clock_timestamp()", expiry).Scan(&valid); err != nil {
+			return err
+		}
+		if !valid {
+			return ErrBinding
+		}
+		result, err := tx.Exec(ctx, `INSERT INTO admin_portal.logout_receipts(event_hash,logout_hash,expires_at)
+ VALUES ($1,$2,greatest($3,clock_timestamp()+$4::interval)) ON CONFLICT DO NOTHING`,
+			tupleHash(issuer, clientID, jti), binding, expiry, LoginLifetime)
+		if err != nil || result.RowsAffected() == 0 {
+			return err
+		}
+		_, err = tx.Exec(ctx, "DELETE FROM admin_portal.sessions WHERE logout_hash=$1", binding)
+		return err
+	})
 }
 
 func minTime(a, b time.Time) time.Time {
@@ -324,7 +371,7 @@ func (s *Store) ConfirmRevocation(ctx context.Context, id uuid.UUID) error {
 
 // Cleanup removes at most 100 expired records of each kind per call.
 func (s *Store) Cleanup(ctx context.Context) error {
-	for _, table := range []string{"admin_portal.logins", "admin_portal.sessions", "admin_portal.revocations"} {
+	for _, table := range []string{"admin_portal.logins", "admin_portal.sessions", "admin_portal.revocations", "admin_portal.logout_receipts"} {
 		_, err := s.pool.Exec(ctx, `DELETE FROM `+table+` WHERE ctid IN
  (SELECT ctid FROM `+table+` WHERE expires_at<=statement_timestamp() ORDER BY expires_at LIMIT 100)`)
 		if err != nil {

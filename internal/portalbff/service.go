@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,11 +30,12 @@ import (
 )
 
 type settings struct {
-	Origin        string `json:"origin"`
-	Issuer        string `json:"issuer"`
-	ClientID      string `json:"clientId"`
-	Management    string `json:"managementOrigin"`
-	Documentation bool   `json:"documentation"`
+	Origin            string `json:"origin"`
+	Issuer            string `json:"issuer"`
+	ClientID          string `json:"clientId"`
+	Management        string `json:"managementOrigin"`
+	Documentation     bool   `json:"documentation"`
+	BackchannelLogout bool   `json:"backchannelLogout"`
 }
 
 type Service struct {
@@ -107,13 +109,31 @@ type nonceKey struct{}
 // The same TLS policy applies to discovery, the key set, token exchange
 // and revocation. Discovery cannot redirect credentials to a second host.
 type issuerTransport struct {
-	host      string
-	transport *http.Transport
+	host             string
+	transport        *http.Transport
+	lastLogoutLookup atomic.Int64
 }
 
-func (t issuerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+func (t *issuerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.URL.Scheme != "https" || req.URL.Host != t.host || req.URL.User != nil {
 		return nil, errors.New("unexpected issuer endpoint")
+	}
+	if req.Context().Value(logoutKeyLookup{}) != nil {
+		// The RP coalesces concurrent key requests. Also bound sequential
+		// misses from unsolicited logout messages without delaying sign-in.
+		now := time.Now().Unix()
+		if t.lastLogoutLookup.Swap(now) == now {
+			return nil, errUnavailable
+		}
+		resp, err := t.transport.RoundTrip(req)
+		if err != nil {
+			return nil, errUnavailable
+		}
+		if resp.StatusCode != http.StatusOK {
+			resp.Body.Close()
+			return nil, errUnavailable
+		}
+		return resp, nil
 	}
 	return t.transport.RoundTrip(req)
 }
@@ -146,7 +166,7 @@ func newService(ctx context.Context, cfg settings, secret string, roots *x509.Ce
 		return nil, err
 	}
 	provider, _ := url.Parse(cfg.Issuer)
-	upstream := &http.Client{Timeout: 12 * time.Second, Transport: issuerTransport{provider.Host, &http.Transport{
+	upstream := &http.Client{Timeout: 12 * time.Second, Transport: &issuerTransport{host: provider.Host, transport: &http.Transport{
 		TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}, IdleConnTimeout: 90 * time.Second,
 	}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	party, err := rp.NewRelyingPartyOIDC(ctx, cfg.Issuer, cfg.ClientID, secret, cfg.Origin+callbackPath,
@@ -174,6 +194,7 @@ type routeMux interface {
 func (s *Service) Register(routes routeMux) {
 	routes.HandleFunc("GET /auth/login", s.login)
 	routes.HandleFunc("GET "+callbackPath, s.callback)
+	routes.HandleFunc("POST /auth/backchannel-logout", s.backchannel)
 	routes.HandleFunc("GET /bff/v1/session", s.session)
 	routes.HandleFunc("POST /bff/v1/session/activity", s.session)
 	routes.HandleFunc("POST /bff/v1/logout", s.logout)

@@ -135,7 +135,7 @@ func TestPortalDatabaseLifecycle(t *testing.T) {
 		return conn
 	}
 	limited := connect(runtimeURL)
-	for _, sql := range []string{"CREATE TABLE admin_portal.extra(id int)", "UPDATE admin_portal.schema_history SET version=2", "TRUNCATE admin_portal.sessions", "UPDATE admin_portal.sessions SET authenticated_at=now()"} {
+	for _, sql := range []string{"CREATE TABLE admin_portal.extra(id int)", "UPDATE admin_portal.schema_history SET version=2", "TRUNCATE admin_portal.sessions", "UPDATE admin_portal.sessions SET authenticated_at=now()", "UPDATE admin_portal.sessions SET logout_hash=grant_hash", "UPDATE admin_portal.logout_receipts SET expires_at=now()"} {
 		var pg *pgconn.PgError
 		if _, err := limited.Exec(ctx, sql); !errors.As(err, &pg) || pg.Code != "42501" {
 			t.Fatal(sql, err)
@@ -335,7 +335,7 @@ func testPortalSessions(t *testing.T, a, b *portalstore.Store, operator *pgx.Con
 	now := time.Now().UTC().Truncate(time.Second)
 	create := func(secret, refresh string) {
 		t.Helper()
-		actor := portalstore.Identity{Issuer: login.Issuer, ClientID: "example", Subject: uuid.NewString(), GrantID: uuid.NewString(), CSRF: "synthetic-csrf"}
+		actor := portalstore.Identity{Issuer: login.Issuer, ClientID: "example", Subject: uuid.NewString(), SID: uuid.NewString(), GrantID: uuid.NewString(), CSRF: "synthetic-csrf"}
 		tokens := portalstore.Tokens{Access: "synthetic-access", Refresh: refresh, AccessExpiresAt: now.Add(time.Minute)}
 		require(a.CreateSession(ctx, secret, actor, tokens, now, now.Add(48*time.Hour)))
 	}

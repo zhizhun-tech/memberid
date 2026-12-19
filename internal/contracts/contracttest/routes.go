@@ -45,7 +45,7 @@ func (m *Mux) Check(ctx context.Context, s contracts.Surface) error {
 	}
 	want := map[string]bool{}
 	for path, item := range doc.Paths.Map() {
-		auth := s == contracts.BFF && (path == "/auth/login" || path == "/auth/callback")
+		auth := s == contracts.BFF && (path == "/auth/login" || path == "/auth/callback" || path == "/auth/backchannel-logout")
 		if !auth && !strings.HasPrefix(path, s.Prefix()+"/") {
 			return fmt.Errorf("%s: unexpected path %s", s, path)
 		}
