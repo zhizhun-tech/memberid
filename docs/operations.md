@@ -126,6 +126,100 @@ account, sign-out, console login recovery and console pages show the items
 in list order. Redirects, automatic form submissions and protocol responses
 are unchanged. To remove the footer, omit `footer` or set `items` to `[]`.
 
+## Register clients by stable reference
+
+Use the protected Operator CLI after core database initialization. The
+installation selects the issuer. The operator supplies a stable reference
+unique to this core database. Use a separate reference per client and keep
+it in deployment configuration. Display names can repeat.
+
+```sh
+memberid-operator client register --directory DIR --reference admin-portal \
+  --profile web --name "Admin Portal" --resource https://id.example.test/management \
+  --redirect https://admin.example.test/auth/callback --session-refresh \
+  --secret-file /protected/portal-secret
+
+memberid-operator client register --directory DIR --reference customer-web \
+  --profile web --name "Customer backend" --resource https://id.example.test/management \
+  --redirect https://customer.example.test/callback --session-refresh \
+  --secret-file /protected/customer-secret
+
+memberid-operator client register --directory DIR --reference workstation \
+  --profile native --name "Management CLI" --resource https://id.example.test/management
+
+memberid-operator client register --directory DIR --reference reader \
+  --profile application --name "Directory reader" --owner-organization ORGANIZATION_ID \
+  --client-credentials --secret-file /protected/reader-secret
+```
+
+| Profile | Registration policy |
+| --- | --- |
+| `web` | Confidential, system-protected Member client. Repeat `--redirect` for additional exact HTTPS callbacks. Explicit `--session-refresh` allows rotating refresh during the original sign-in. Consent is interactive unless the operator chooses `--preauthorized`. No offline access. |
+| `native` | Public, system-protected Member client. Uses `http://127.0.0.1/memberid/callback` with only the runtime port variable. No secret, refresh or consent waiver. |
+| `application` | Ordinary confidential client owned by the selected organization. Requires explicit Client Credentials opt-in. No redirects, interactive access, renewal or implicit organization grants. |
+
+Both interactive profiles use the exact resource `ISSUER/management`,
+independent of the API address. Use Authorization Code with S256 PKCE and
+`openid memberid.management`. Both accept the [grant limits](#register-confidential-clients)
+below. Registration alone grants no administrator role. Approved application
+identities require their own [assignments](management-api.md).
+
+On success the command returns `clientId`, `revision` and `status`.
+`created` indicates a new client. On repeat, `unchanged` confirms the
+requested policy still matches. Neither a repeat nor service startup
+reissues a credential. The reference stays bound to its original client
+after rotation. A mismatch returns `drift` with field names in
+`differences` and a failing exit status. Inspect the assigned client and
+correct the input or review a specific change. Use a new reference for a
+replacement. A reference never selects a different client by display name.
+
+### Credential delivery and rotation
+
+For a new confidential registration, supply an unused `--secret-file` in
+a protected directory. Hand the file contents to the intended client only.
+The issuer stores a verifier. No secret is printed. A repeat can omit this
+option and will never overwrite a file. To rotate explicitly, review the
+revision from `client show`, then use a **new** file.
+
+```sh
+memberid-operator client rotate-secret --directory DIR --id CLIENT_ID \
+  --expected-revision REVISION --secret-file /protected/new-secret
+```
+
+File creation is exclusive. A failed write aborts the database transaction.
+The filesystem and PostgreSQL cannot commit together. After interruption or a
+commit error, treat the file as unconfirmed. Check the reference without a
+secret file, inspect the revision and, if necessary, rotate explicitly to
+another new file. Never infer a successful registration from a file alone.
+Preconfigure directory ACLs on Windows. Retain the core database and matching
+installation and client settings for [recovery](database-upgrades.md).
+
+### Review an existing console client
+
+```sh
+memberid-operator client inspect-console --directory DIR
+memberid-operator client register --directory DIR --profile web --reference admin-portal \
+  --name "MemberID Console" --resource https://id.example.test/management \
+  --redirect https://admin.example.test/auth/callback --preauthorized --session-refresh \
+  --adopt-console CLIENT_ID --expected-revision REVISION
+```
+
+Inspect the configured `console.json`, owner, exact redirect, current policy,
+revision and `secretMatches` before deciding. The second command illustrates
+an existing preauthorized registration. Supply its actual name, grant limits
+and consent policy. Adoption requires the configured ID, current revision,
+matching local secret and an enabled protected all-organization Member client
+with only the configured HTTPS callback. It cannot change recipients,
+ownership or consent. If ineligible, register a replacement as a new web
+client with its own secret, then switch configuration deliberately.
+
+`adopted` enables management requests without rotating the existing secret.
+Opting into session refresh changes the policy bound to pending sign-ins
+for that client. Restart those requests to avoid issuing refresh credentials
+under the previous terms. An old cookie or profile-only grant cannot be
+used for management. Start a new code flow and reuse eligible issuer SSO.
+No other system registration is promoted.
+
 ## Register confidential clients
 
 ```sh
