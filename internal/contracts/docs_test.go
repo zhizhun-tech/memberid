@@ -102,7 +102,7 @@ func TestSwaggerBrowser(t *testing.T) {
 		t.Skip("set MEMBERID_TEST_BROWSER to a Chromium executable")
 	}
 	for surface, operation := range map[contracts.Surface]string{
-		contracts.Management: "listMemberGrants", contracts.SCIM: "getUser", contracts.BFF: "getSession",
+		contracts.Management: "getCurrentAdministrator", contracts.SCIM: "getUser", contracts.BFF: "getSession",
 	} {
 		t.Run(string(surface), func(t *testing.T) {
 			mux := http.NewServeMux()

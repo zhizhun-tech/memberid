@@ -1,0 +1,47 @@
+//go:build contracts
+
+package contracts_test
+
+import (
+	"context"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/zhizhun-tech/memberid/internal/contracts"
+	"github.com/zhizhun-tech/memberid/internal/contracts/contracttest"
+	api "github.com/zhizhun-tech/memberid/internal/contracts/generated/management"
+	"github.com/zhizhun-tech/memberid/internal/identity"
+	"github.com/zhizhun-tech/memberid/internal/management"
+)
+
+func TestManagementContract(t *testing.T) {
+	const issuer = "https://issuer.example.test"
+	service := &identity.ManagementService{}
+	mux := new(contracttest.Mux)
+	management.RegisterV1(mux, service, issuer)
+	if err := mux.Check(t.Context(), contracts.Management); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(management.NewV1(service, issuer, func(context.Context, string) (identity.Principal, error) {
+		return identity.Principal{}, identity.ErrManagementVerificationUnavailable
+	}))
+	defer server.Close()
+	c, err := api.NewClientWithResponses(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	params := &api.GetCurrentAdministratorParams{XRequestID: new(requestID)}
+	denied, err := c.GetCurrentAdministratorWithResponse(t.Context(), params)
+	if err != nil || denied.ApplicationProblemJSON401 == nil || denied.ApplicationProblemJSON401.RequestID != requestID ||
+		denied.HTTPResponse.Header.Get("WWW-Authenticate") != `Bearer realm="MemberID management"` {
+		t.Fatal(denied, err)
+	}
+	page, err := c.ListEligibleIdentitiesWithResponse(t.Context(), &api.ListEligibleIdentitiesParams{Limit: new(1)}, bearer)
+	if err != nil || page.ApplicationProblemJSON503 == nil || page.HTTPResponse.Header.Get("WWW-Authenticate") != "" {
+		t.Fatal(page, err)
+	}
+	check, err := c.CheckIdentitySwitchWithResponse(t.Context(), nil, api.SwitchCheck{SourceGrantID: grant, TargetMemberID: member}, bearer)
+	if err != nil || check.ApplicationProblemJSON503 == nil || check.ApplicationProblemJSON503.Code != "temporarily_unavailable" {
+		t.Fatal(check, err)
+	}
+}

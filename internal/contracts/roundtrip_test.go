@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"reflect"
 	"slices"
@@ -20,7 +21,7 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/contracts"
 	"github.com/zhizhun-tech/memberid/internal/contracts/contracttest"
 	"github.com/zhizhun-tech/memberid/internal/contracts/generated/bff"
-	api "github.com/zhizhun-tech/memberid/internal/contracts/generated/management"
+	api "github.com/zhizhun-tech/memberid/internal/contracts/generated/grants"
 	"github.com/zhizhun-tech/memberid/internal/contracts/generated/scim"
 	"github.com/zhizhun-tech/memberid/internal/management"
 )
@@ -142,8 +143,6 @@ func start(t *testing.T, s contracts.Surface) string {
 	t.Helper()
 	mux := new(contracttest.Mux)
 	switch s {
-	case contracts.Management:
-		api.HandlerFromMux(fixture{}, mux)
 	case contracts.SCIM:
 		scim.HandlerFromMux(fixture{}, mux)
 	case contracts.BFF:
@@ -176,7 +175,9 @@ func bearer(_ context.Context, r *http.Request) error {
 
 func managementClient(t *testing.T) *api.ClientWithResponses {
 	t.Helper()
-	c, err := api.NewClientWithResponses(start(t, contracts.Management))
+	server := httptest.NewServer(api.Handler(fixture{}))
+	t.Cleanup(server.Close)
+	c, err := api.NewClientWithResponses(server.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,12 +199,15 @@ func TestReviewMemberGrant(t *testing.T) {
 		list.JSON200.Items[0].ID != grant || list.JSON200.Items[1].ID != inactive {
 		t.Fatal(list, err)
 	}
-	data, err := contracts.Management.Document()
+	data, err := os.ReadFile("../../contracts/grants.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	spec, err := openapi3.NewLoader().LoadFromData(data)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := spec.Validate(ctx); err != nil {
 		t.Fatal(err)
 	}
 	schema := spec.Components.Schemas["ScopeReview"].Value

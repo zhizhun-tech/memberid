@@ -1,0 +1,203 @@
+{
+  "openapi": "3.1.2",
+  "info": { "title": "MemberID management", "version": "1.0.0" },
+  "security": [{ "managementBearer": [] }],
+  "paths": {
+    "/api/v1/organizations/{organizationId}/members/{memberId}/grants": {
+      "get": {
+        "operationId": "listMemberGrants",
+        "summary": "List a Member's grants in one organization",
+        "parameters": [
+          { "$ref": "#/components/parameters/Organization" },
+          { "$ref": "#/components/parameters/Member" },
+          { "in": "query", "name": "after", "schema": { "$ref": "#/components/schemas/ResourceID" } },
+          { "in": "query", "name": "limit", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Grant metadata in ID order, without credentials or shared sessions",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GrantPage" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/members/{memberId}/grants/{grantId}/api-scopes": {
+      "get": {
+        "operationId": "listGrantAPIScopes",
+        "summary": "Review the selected grant without renewing it",
+        "parameters": [
+          { "$ref": "#/components/parameters/Organization" },
+          { "$ref": "#/components/parameters/Member" },
+          { "in": "path", "name": "grantId", "required": true, "schema": { "$ref": "#/components/schemas/ResourceID" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resource-specific evidence or a reason it is unavailable",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScopeReview" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/directory-grants/{clientId}": {
+      "put": {
+        "operationId": "replaceDirectoryGrant",
+        "summary": "Replace directory permissions after review",
+        "parameters": [
+          { "$ref": "#/components/parameters/Organization" },
+          { "in": "path", "name": "clientId", "required": true, "schema": { "$ref": "#/components/schemas/ResourceID" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "One flat JSON object, at most 32768 bytes. Use exact, unique field names.",
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReplaceGrant" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Committed directory grant",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DirectoryGrant" } } }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": { "managementBearer": { "type": "http", "scheme": "bearer", "description": "Management audience only" } },
+    "parameters": {
+      "Organization": { "in": "path", "name": "organizationId", "required": true, "schema": { "$ref": "#/components/schemas/ResourceID" } },
+      "Member": { "in": "path", "name": "memberId", "required": true, "schema": { "$ref": "#/components/schemas/ResourceID" } }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "Management authentication required",
+        "headers": { "WWW-Authenticate": { "required": true, "schema": { "type": "string" } } },
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      },
+      "Conflict": {
+        "description": "Revision conflict. Review the current state before resubmitting.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      },
+      "Error": {
+        "description": "Management operation failed",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      }
+    },
+    "schemas": {
+      "ResourceID": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+      },
+      "Problem": {
+        "type": "object",
+        "required": ["title", "status", "code", "requestId"],
+        "properties": {
+          "title": { "type": "string" },
+          "status": { "type": "integer" },
+          "code": { "type": "string" },
+          "requestId": { "$ref": "#/components/schemas/ResourceID" }
+        }
+      },
+      "GrantPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/MemberGrant" } },
+          "nextAfter": { "$ref": "#/components/schemas/ResourceID" }
+        }
+      },
+      "MemberGrant": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "clientId", "clientName", "scopes", "state", "authenticatedAt", "expiresAt"],
+        "properties": {
+          "id": { "$ref": "#/components/schemas/ResourceID" },
+          "clientId": { "$ref": "#/components/schemas/ResourceID" },
+          "clientName": { "type": "string" },
+          "scopes": { "$ref": "#/components/schemas/Scopes" },
+          "state": { "type": "string", "enum": ["active", "expired", "revoked"] },
+          "authenticatedAt": { "type": "string", "format": "date-time" },
+          "expiresAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ScopeReview": {
+        "oneOf": [
+          { "$ref": "#/components/schemas/CheckedScopes" },
+          { "$ref": "#/components/schemas/UnavailableScopes" }
+        ]
+      },
+      "CheckedScopes": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status", "resources"],
+        "properties": {
+          "status": { "type": "string", "enum": ["checked"] },
+          "resources": { "type": "array", "items": { "$ref": "#/components/schemas/ResourceScopes" } }
+        }
+      },
+      "UnavailableScopes": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status"],
+        "properties": { "status": { "type": "string", "enum": ["expired", "revoked", "unavailable"] } }
+      },
+      "Scopes": { "type": "array", "items": { "type": "string" } },
+      "ResourceScopes": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["resourceId", "displayName", "original", "usable", "requiresNewAuthorization", "ineligible"],
+        "properties": {
+          "resourceId": { "$ref": "#/components/schemas/ResourceID" },
+          "displayName": { "type": "string" },
+          "original": { "$ref": "#/components/schemas/Scopes" },
+          "usable": { "$ref": "#/components/schemas/Scopes" },
+          "requiresNewAuthorization": { "$ref": "#/components/schemas/Scopes" },
+          "ineligible": { "$ref": "#/components/schemas/Scopes" }
+        }
+      },
+      "MemberAccess": { "type": "string", "enum": ["none", "lookup", "read"] },
+      "ReplaceGrant": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision", "memberAccess", "groupDirectoryRead"],
+        "properties": {
+          "expectedRevision": { "type": "integer", "format": "int64", "minimum": 0 },
+          "memberAccess": { "$ref": "#/components/schemas/MemberAccess" },
+          "groupDirectoryRead": { "type": "boolean" },
+          "enrollmentRead": { "type": "boolean", "description": "Owner only. Consumers must omit this field." }
+        }
+      },
+      "Rights": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["memberAccess", "groupDirectoryRead"],
+        "properties": {
+          "memberAccess": { "$ref": "#/components/schemas/MemberAccess" },
+          "groupDirectoryRead": { "type": "boolean" },
+          "enrollmentRead": { "type": "boolean" }
+        }
+      },
+      "DirectoryGrant": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["organizationId", "clientId", "revision", "relationship", "configured", "effective"],
+        "properties": {
+          "organizationId": { "$ref": "#/components/schemas/ResourceID" },
+          "clientId": { "$ref": "#/components/schemas/ResourceID" },
+          "revision": { "type": "integer", "format": "int64", "minimum": 0 },
+          "relationship": { "type": "string", "enum": ["owner", "consumer"] },
+          "configured": { "$ref": "#/components/schemas/Rights" },
+          "effective": { "$ref": "#/components/schemas/Rights" }
+        }
+      }
+    }
+  }
+}

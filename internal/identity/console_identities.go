@@ -8,7 +8,7 @@ import (
 )
 
 // ConsoleIdentity describes an administrator reachable through the current
-// console grant's verified phone. It carries no authority from another Member.
+// Member grant's verified phone. It carries no authority from another Member.
 type ConsoleIdentity struct {
 	MemberID         string `json:"memberId"`
 	OrganizationID   string `json:"organizationId"`
@@ -26,6 +26,9 @@ func (service *ManagementService) ConsoleActor(ctx context.Context, principal Pr
 }
 
 func (service *ManagementService) consolePhoneSource(ctx context.Context, principal Principal) (factorID, sessionID string, err error) {
+	if principal.kind != memberPrincipal || (principal.consoleSessionHash == "" && !principal.clientID.Valid()) {
+		return "", "", ErrForbidden
+	}
 	if _, err = service.store.managementReadActor(ctx, principal); err != nil {
 		return
 	}

@@ -199,6 +199,8 @@ func TestIndependentServices(t *testing.T) {
 	check(api, public, "/oauth/authorize", token, 404)
 	for _, host := range []string{public, restricted} {
 		check(api, host, "/healthz", "", 401)
+		check(api, host, "/api/v1/me", "", 401)
+		check(api, host, "/api/v1/me", token, 403)
 		check(api, host, "/healthz", token, 200)
 		check(api, host, orgs+org.ID+"/members", token, 200)
 		check(api, host, orgs+owner.SystemOrganizationID()+"/members", token, 403)
@@ -236,8 +238,10 @@ func TestIndependentServices(t *testing.T) {
 	}
 	change("REVOKE SELECT ON management_application_tokens FROM " + role)
 	check(active, public, "/healthz", rotated, 503)
+	check(active, public, "/api/v1/me", rotated, 503)
 	change("GRANT SELECT ON management_application_tokens TO " + role)
 	check(active, public, "/healthz", rotated, 200)
+	check(active, public, "/api/v1/me", rotated, 403)
 
 	// Withdraw the assignment after admission and before the operation starts.
 	settings, _, err := config.LoadManagement(management)

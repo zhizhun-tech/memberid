@@ -3,17 +3,27 @@ package managementapi
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zhizhun-tech/memberid/internal/management"
 )
 
-// BearerHandler exposes both management representations with one verifier.
+// BearerHandler keeps legacy clients available during the migration. Both
+// dispatch paths authenticate before resolving the requested operation.
 func BearerHandler(service *identity.ManagementService, installation *config.Loaded, verify func(context.Context, string) (identity.Principal, error)) http.Handler {
 	routes := http.NewServeMux()
 	RegisterBearerRoutes(routes, http.NewServeMux(), service, installation)
-	return management.Authenticate(routes, verify)
+	legacy := management.Authenticate(routes, verify)
+	v1 := management.NewV1(service, installation.Issuer, verify)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1" || strings.HasPrefix(r.URL.Path, "/api/v1/") {
+			v1.ServeHTTP(w, r)
+			return
+		}
+		legacy.ServeHTTP(w, r)
+	})
 }
 
 // RegisterBearerRoutes mounts the versioned router behind the shared operations.

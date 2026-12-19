@@ -49,6 +49,6 @@ func ManagementTokenVerifier(installation *config.Loaded, store *identity.Store)
 			!slices.Equal(g.Audience, audience) || !slices.Contains(g.Scopes, identity.ManagementScope) {
 			return identity.Principal{}, identity.ErrManagementSession
 		}
-		return identity.ManagementPrincipal(g.MemberID, g.ID), nil
+		return identity.ManagementBearerPrincipal(g.MemberID, g.ID, g.ClientID), nil
 	}
 }

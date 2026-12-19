@@ -1,92 +1,123 @@
 {
   "openapi": "3.1.2",
-  "info": { "title": "MemberID management", "version": "1.0.0" },
+  "info": {
+    "title": "MemberID management",
+    "version": "1.0.0",
+    "description": "Use the configured management HTTPS origin. No browser sessions, ID Tokens or Origin headers. A client registration never confers administrator permissions."
+  },
   "security": [{ "managementBearer": [] }],
   "paths": {
-    "/api/v1/organizations/{organizationId}/members/{memberId}/grants": {
+    "/api/v1/me": {
       "get": {
-        "operationId": "listMemberGrants",
-        "summary": "List a Member's grants in one organization",
+        "operationId": "getCurrentAdministrator",
+        "summary": "Check the current Member's live administrator authority",
+        "parameters": [{ "$ref": "#/components/parameters/RequestID" }],
+        "responses": {
+          "200": {
+            "description": "Current identity and display hints. Each operation independently rechecks permission and freshness.",
+            "headers": { "X-Request-ID": { "$ref": "#/components/headers/RequestID" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Administrator" } } }
+          },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/me/identities": {
+      "get": {
+        "operationId": "listEligibleIdentities",
+        "summary": "List eligible administrators sharing this verified phone factor",
+        "description": "Includes the current Member for a phone login. Other authentication methods return an empty page.",
         "parameters": [
-          { "$ref": "#/components/parameters/Organization" },
-          { "$ref": "#/components/parameters/Member" },
+          { "$ref": "#/components/parameters/RequestID" },
           { "in": "query", "name": "after", "schema": { "$ref": "#/components/schemas/ResourceID" } },
           { "in": "query", "name": "limit", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 } }
         ],
         "responses": {
           "200": {
-            "description": "Grant metadata in ID order, without credentials or shared sessions",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GrantPage" } } }
-          },
-          "401": { "$ref": "#/components/responses/Unauthorized" },
-          "default": { "$ref": "#/components/responses/Error" }
-        }
-      }
-    },
-    "/api/v1/organizations/{organizationId}/members/{memberId}/grants/{grantId}/api-scopes": {
-      "get": {
-        "operationId": "listGrantAPIScopes",
-        "summary": "Review the selected grant without renewing it",
-        "parameters": [
-          { "$ref": "#/components/parameters/Organization" },
-          { "$ref": "#/components/parameters/Member" },
-          { "in": "path", "name": "grantId", "required": true, "schema": { "$ref": "#/components/schemas/ResourceID" } }
-        ],
-        "responses": {
-          "200": {
-            "description": "Resource-specific evidence or a reason it is unavailable",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScopeReview" } } }
-          },
-          "401": { "$ref": "#/components/responses/Unauthorized" },
-          "default": { "$ref": "#/components/responses/Error" }
-        }
-      }
-    },
-    "/api/v1/organizations/{organizationId}/directory-grants/{clientId}": {
-      "put": {
-        "operationId": "replaceDirectoryGrant",
-        "summary": "Replace directory permissions after review",
-        "parameters": [
-          { "$ref": "#/components/parameters/Organization" },
-          { "in": "path", "name": "clientId", "required": true, "schema": { "$ref": "#/components/schemas/ResourceID" } }
-        ],
-        "requestBody": {
-          "required": true,
-          "description": "One flat JSON object, at most 32768 bytes. Use exact, unique field names.",
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ReplaceGrant" } } }
-        },
-        "responses": {
-          "200": {
-            "description": "Committed directory grant",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DirectoryGrant" } } }
+            "description": "Eligible identities in Member ID order",
+            "headers": { "X-Request-ID": { "$ref": "#/components/headers/RequestID" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/IdentityPage" } } }
           },
           "400": { "$ref": "#/components/responses/Error" },
           "401": { "$ref": "#/components/responses/Unauthorized" },
-          "409": { "$ref": "#/components/responses/Conflict" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/api/v1/me/identity-switch-checks": {
+      "post": {
+        "operationId": "checkIdentitySwitch",
+        "summary": "Verify two administrator grants before switching a local session",
+        "description": "Authenticate as the selected target Member using a new code flow. The source must have the same client, verified phone and SSO session. This check grants no authority and changes neither session.",
+        "parameters": [{ "$ref": "#/components/parameters/RequestID" }],
+        "requestBody": {
+          "required": true,
+          "description": "One flat object, at most 32768 bytes. Use exact, unique field names.",
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/SwitchCheck" } } }
+        },
+        "responses": {
+          "204": {
+            "description": "Both grants still meet the switch conditions",
+            "headers": { "X-Request-ID": { "$ref": "#/components/headers/RequestID" } }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
           "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
           "default": { "$ref": "#/components/responses/Error" }
         }
       }
     }
   },
   "components": {
-    "securitySchemes": { "managementBearer": { "type": "http", "scheme": "bearer", "description": "Management audience only" } },
+    "securitySchemes": {
+      "managementBearer": {
+        "type": "http", "scheme": "bearer",
+        "description": "Member access token with memberid.management and the single audience ISSUER/management. Application grants cannot act as Members."
+      }
+    },
     "parameters": {
-      "Organization": { "in": "path", "name": "organizationId", "required": true, "schema": { "$ref": "#/components/schemas/ResourceID" } },
-      "Member": { "in": "path", "name": "memberId", "required": true, "schema": { "$ref": "#/components/schemas/ResourceID" } }
+      "RequestID": {
+        "in": "header", "name": "X-Request-ID", "schema": { "$ref": "#/components/schemas/ResourceID" },
+        "description": "Optional correlation UUID. A missing, repeated or malformed value is replaced."
+      }
+    },
+    "headers": {
+      "RequestID": { "required": true, "schema": { "$ref": "#/components/schemas/ResourceID" } }
     },
     "responses": {
       "Unauthorized": {
-        "description": "Management authentication required",
-        "headers": { "WWW-Authenticate": { "required": true, "schema": { "type": "string" } } },
+        "description": "Missing or invalid bearer. Sensitive operations can also require fresh authentication with max_age=300.",
+        "headers": {
+          "X-Request-ID": { "$ref": "#/components/headers/RequestID" },
+          "WWW-Authenticate": { "required": true, "schema": { "type": "string" } }
+        },
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      },
+      "Forbidden": {
+        "description": "Not permitted in this caller or switch context",
+        "headers": { "X-Request-ID": { "$ref": "#/components/headers/RequestID" } },
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
       },
       "Conflict": {
-        "description": "Revision conflict. Review the current state before resubmitting.",
+        "description": "Review the current state before resubmitting",
+        "headers": { "X-Request-ID": { "$ref": "#/components/headers/RequestID" } },
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
+      },
+      "Unavailable": {
+        "description": "Dependency unavailable. Retry reads after recovery. Never automatically repeat a write.",
+        "headers": { "X-Request-ID": { "$ref": "#/components/headers/RequestID" } },
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
       },
       "Error": {
         "description": "Management operation failed",
+        "headers": { "X-Request-ID": { "$ref": "#/components/headers/RequestID" } },
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
       }
     },
@@ -105,97 +136,41 @@
           "requestId": { "$ref": "#/components/schemas/ResourceID" }
         }
       },
-      "GrantPage": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["items"],
+      "Administrator": {
+        "type": "object", "additionalProperties": false,
+        "required": ["memberId", "organizationId", "displayName", "platform", "sourceGrantId", "recentlyAuthenticated"],
         "properties": {
-          "items": { "type": "array", "items": { "$ref": "#/components/schemas/MemberGrant" } },
+          "memberId": { "$ref": "#/components/schemas/ResourceID" },
+          "organizationId": { "$ref": "#/components/schemas/ResourceID" },
+          "displayName": { "type": "string" },
+          "platform": { "type": "boolean", "description": "True for a platform administrator, false for an organization administrator." },
+          "sourceGrantId": { "$ref": "#/components/schemas/ResourceID", "description": "Non-authorizing reference for this client's switch check." },
+          "recentlyAuthenticated": { "type": "boolean", "description": "Five-minute freshness hint at read time." }
+        }
+      },
+      "EligibleIdentity": {
+        "type": "object", "additionalProperties": false,
+        "required": ["memberId", "organizationId", "organizationName", "displayName", "platform"],
+        "properties": {
+          "memberId": { "$ref": "#/components/schemas/ResourceID" },
+          "organizationId": { "$ref": "#/components/schemas/ResourceID" },
+          "organizationName": { "type": "string" },
+          "displayName": { "type": "string" },
+          "platform": { "type": "boolean" }
+        }
+      },
+      "IdentityPage": {
+        "type": "object", "additionalProperties": false, "required": ["items"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/EligibleIdentity" } },
           "nextAfter": { "$ref": "#/components/schemas/ResourceID" }
         }
       },
-      "MemberGrant": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["id", "clientId", "clientName", "scopes", "state", "authenticatedAt", "expiresAt"],
+      "SwitchCheck": {
+        "type": "object", "additionalProperties": false, "required": ["sourceGrantId", "targetMemberId"],
         "properties": {
-          "id": { "$ref": "#/components/schemas/ResourceID" },
-          "clientId": { "$ref": "#/components/schemas/ResourceID" },
-          "clientName": { "type": "string" },
-          "scopes": { "$ref": "#/components/schemas/Scopes" },
-          "state": { "type": "string", "enum": ["active", "expired", "revoked"] },
-          "authenticatedAt": { "type": "string", "format": "date-time" },
-          "expiresAt": { "type": "string", "format": "date-time" }
-        }
-      },
-      "ScopeReview": {
-        "oneOf": [
-          { "$ref": "#/components/schemas/CheckedScopes" },
-          { "$ref": "#/components/schemas/UnavailableScopes" }
-        ]
-      },
-      "CheckedScopes": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["status", "resources"],
-        "properties": {
-          "status": { "type": "string", "enum": ["checked"] },
-          "resources": { "type": "array", "items": { "$ref": "#/components/schemas/ResourceScopes" } }
-        }
-      },
-      "UnavailableScopes": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["status"],
-        "properties": { "status": { "type": "string", "enum": ["expired", "revoked", "unavailable"] } }
-      },
-      "Scopes": { "type": "array", "items": { "type": "string" } },
-      "ResourceScopes": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["resourceId", "displayName", "original", "usable", "requiresNewAuthorization", "ineligible"],
-        "properties": {
-          "resourceId": { "$ref": "#/components/schemas/ResourceID" },
-          "displayName": { "type": "string" },
-          "original": { "$ref": "#/components/schemas/Scopes" },
-          "usable": { "$ref": "#/components/schemas/Scopes" },
-          "requiresNewAuthorization": { "$ref": "#/components/schemas/Scopes" },
-          "ineligible": { "$ref": "#/components/schemas/Scopes" }
-        }
-      },
-      "MemberAccess": { "type": "string", "enum": ["none", "lookup", "read"] },
-      "ReplaceGrant": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["expectedRevision", "memberAccess", "groupDirectoryRead"],
-        "properties": {
-          "expectedRevision": { "type": "integer", "format": "int64", "minimum": 0 },
-          "memberAccess": { "$ref": "#/components/schemas/MemberAccess" },
-          "groupDirectoryRead": { "type": "boolean" },
-          "enrollmentRead": { "type": "boolean", "description": "Owner only. Consumers must omit this field." }
-        }
-      },
-      "Rights": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["memberAccess", "groupDirectoryRead"],
-        "properties": {
-          "memberAccess": { "$ref": "#/components/schemas/MemberAccess" },
-          "groupDirectoryRead": { "type": "boolean" },
-          "enrollmentRead": { "type": "boolean" }
-        }
-      },
-      "DirectoryGrant": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["organizationId", "clientId", "revision", "relationship", "configured", "effective"],
-        "properties": {
-          "organizationId": { "$ref": "#/components/schemas/ResourceID" },
-          "clientId": { "$ref": "#/components/schemas/ResourceID" },
-          "revision": { "type": "integer", "format": "int64", "minimum": 0 },
-          "relationship": { "type": "string", "enum": ["owner", "consumer"] },
-          "configured": { "$ref": "#/components/schemas/Rights" },
-          "effective": { "$ref": "#/components/schemas/Rights" }
+          "sourceGrantId": { "$ref": "#/components/schemas/ResourceID" },
+          "targetMemberId": { "$ref": "#/components/schemas/ResourceID" }
         }
       }
     }
