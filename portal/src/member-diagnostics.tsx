@@ -118,7 +118,8 @@ export function Diagnostics(props: ProfileProps) {
               <strong>{r.application.displayName}</strong>{" "}
               <Tag color={r.result === "blocked" ? "red" : "blue"}>{results[r.result]}</Tag>
               <code>{r.application.id}</code>
-              {[...(r.blockers ?? []), ...(r.uncertain ?? [])].map(reason).join("、")}
+              {applicationId !== r.application.id &&
+                [...(r.blockers ?? []), ...(r.uncertain ?? [])].map(reason).join("、")}
             </div>
             <Button
               onClick={() => select(applicationId === r.application.id ? "" : r.application.id)}
@@ -136,7 +137,7 @@ export function Diagnostics(props: ProfileProps) {
   )
 }
 
-function Access({
+export function Access({
   workspace,
   organizationId,
   memberId,
@@ -163,6 +164,7 @@ function Access({
       <strong>
         {results[item.result]} · {new Date(item.checkedAt).toLocaleString()}
       </strong>
+      <div>{[...(item.blockers ?? []), ...(item.uncertain ?? [])].map(reason).join("、")}</div>
       <p>
         {item.owner ? "所属组织" : "已接入"} · {item.application.protocol} · 成员准入{" "}
         {match(item.admission)}
