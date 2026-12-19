@@ -23,6 +23,7 @@ type Principal struct {
 	bindingID                            BindingID
 	applicationID                        ApplicationIdentityID
 	clientID                             ApplicationID
+	requestID                            string
 	grantID, sessionID, tokenID          string
 	consoleSessionHash, confirmationHash string
 }
@@ -41,6 +42,23 @@ func ManagementPrincipal(memberID, grantID string) Principal {
 	if !p.memberID.Valid() || grantID == "" {
 		return Principal{}
 	}
+	return p
+}
+
+// ManagementBearerPrincipal binds an already verified Member grant to its
+// calling OIDC client. The client never contributes an administrator role.
+func ManagementBearerPrincipal(memberID, grantID, clientID string) Principal {
+	p := ManagementPrincipal(memberID, grantID)
+	p.clientID = keyOf[OIDCApplication](clientID)
+	if !p.clientID.Valid() {
+		return Principal{}
+	}
+	return p
+}
+
+// WithRequestID retains a correlation value for audit, never authorization.
+func (p Principal) WithRequestID(id string) Principal {
+	p.requestID = id
 	return p
 }
 

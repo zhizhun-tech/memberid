@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
+	"github.com/zhizhun-tech/memberid/internal/contracts"
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
 	"github.com/zhizhun-tech/memberid/internal/feishu"
 	"github.com/zhizhun-tech/memberid/internal/identity"
@@ -71,5 +72,21 @@ func handler(loaded *config.Loaded, store *identity.Store) (http.Handler, error)
 	}
 	operations := identity.NewManagementService(store, applications, feishuApps, loaded.AuthenticationEventRetention())
 	operations = operations.WithGrantScopeEvaluator(oidcprovider.GrantScopeEvaluator(loaded))
-	return managementapi.BearerHandler(operations, loaded, oidcprovider.ManagementTokenVerifier(loaded, store)), nil
+	api := managementapi.BearerHandler(operations, loaded, oidcprovider.ManagementTokenVerifier(loaded, store))
+	return withDocumentation(api, loaded.ManagementDocsHost)
+}
+
+func withDocumentation(api http.Handler, host string) (http.Handler, error) {
+	if host == "" {
+		return api, nil
+	}
+	mux := http.NewServeMux()
+	err := contracts.Management.RegisterDocs(mux, func(next http.Handler) http.Handler {
+		return server.RestrictHosts(next, host)
+	})
+	if err != nil {
+		return nil, err
+	}
+	mux.Handle("/", api)
+	return mux, nil
 }

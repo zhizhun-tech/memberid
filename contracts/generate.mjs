@@ -8,8 +8,9 @@ import reviewed from "./reviewed.json" with { type: "json" }
 process.chdir(fileURLToPath(new URL(".", import.meta.url)))
 const source = "../internal/contracts"
 mkdirSync("generated", { recursive: true })
-for (const name of ["management", "scim", "bff"]) {
-  const spec = `${source}/${name}.json`
+// The grant review exercise stays test-only until its operations go live.
+for (const name of ["management", "scim", "bff", "grants"]) {
+  const spec = name === "grants" ? "grants.json" : `${source}/${name}.json`
   const dir = `${source}/generated/${name}`
   mkdirSync(dir, { recursive: true })
   execFileSync("go", ["tool", "oapi-codegen", "-config", "codegen.yaml",

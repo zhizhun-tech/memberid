@@ -40,7 +40,14 @@ func Authenticate(next http.Handler, verify func(context.Context, string) (ident
 			problem(w, http.StatusUnauthorized, "invalid_token")
 			return
 		}
-		if r.Header.Get("Origin") != "" {
+		if response, ok := w.(*v1Writer); ok {
+			if len(r.Header.Values("Cookie")) != 0 {
+				problem(w, http.StatusForbidden, "browser_access_denied")
+				return
+			}
+			principal = principal.WithRequestID(response.requestID)
+		}
+		if len(r.Header.Values("Origin")) != 0 {
 			problem(w, http.StatusForbidden, "browser_access_denied")
 			return
 		}

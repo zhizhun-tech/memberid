@@ -19,6 +19,7 @@ type Management struct {
 	PublicKeysFile                   string           `json:"publicKeysFile"`
 	ProviderKey                      string           `json:"providerKey"`
 	Origins                          []string         `json:"origins"`
+	DocumentationOrigin              string           `json:"documentationOrigin,omitempty"`
 }
 
 // LoadManagement never reads the issuer installation or its secrets file.
@@ -39,6 +40,7 @@ func LoadManagement(directory string) (*Loaded, []string, error) {
 	}
 	issuer, _ := identity.ParseExactURL(shared.Issuer, shared.IssuerValidation.AllowLoopbackHTTP)
 	var hosts []string
+	var docsHost string
 	for _, origin := range settings.Origins {
 		u, err := identity.ParseExactURL(origin, false)
 		if err != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || strings.HasSuffix(u.Host, ":") ||
@@ -46,6 +48,12 @@ func LoadManagement(directory string) (*Loaded, []string, error) {
 			return nil, nil, errors.New("management origins must be exact HTTPS origins separate from the issuer")
 		}
 		hosts = append(hosts, u.Host)
+		if settings.DocumentationOrigin == origin {
+			docsHost = u.Host
+		}
+	}
+	if settings.DocumentationOrigin != "" && docsHost == "" {
+		return nil, nil, errors.New("documentationOrigin must match a configured management origin")
 	}
 	key, err := base64.StdEncoding.DecodeString(settings.ProviderKey)
 	if err != nil || len(key) != 32 {
@@ -55,5 +63,5 @@ func LoadManagement(directory string) (*Loaded, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return &Loaded{Installation: shared, PublicKeys: keys, Secrets: Secrets{ProviderKey: settings.ProviderKey}}, hosts, nil
+	return &Loaded{Installation: shared, PublicKeys: keys, Secrets: Secrets{ProviderKey: settings.ProviderKey}, ManagementDocsHost: docsHost}, hosts, nil
 }

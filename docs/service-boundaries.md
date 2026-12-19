@@ -9,7 +9,7 @@ go build -o .local/ ./cmd/memberid-identity ./cmd/memberid-management
 | Process | Default upstream | Responsibilities |
 | --- | --- | --- |
 | `memberid-identity` | `127.0.0.1:8080` | Sign-in, account self-service, OIDC, OAuth, SAML, provider callbacks and synchronization, logout and protocol cleanup |
-| `memberid-management` | `127.0.0.1:8081` | [Bearer management API](management-api.md) under `/api` and `/v1`, authorization, administration of provider connections and audit |
+| `memberid-management` | `127.0.0.1:8081` | [Bearer management API](management-api.md) under `/api/v1` and the transitional `/api` and `/v1`, authorization, administration of provider connections and audit |
 
 The existing `memberid serve`, `serve-management`, `serve-console`, operator
 commands and remote CLI remain available during migration. The old server
@@ -129,6 +129,21 @@ routes require the same access token, check the live grant and recheck
 authority on the target operation. Neither accepts browser-origin requests
 or grants permissions based on the source network. Keep the public route
 disabled unless explicitly needed.
+
+## Optional management documentation
+
+The independent management service serves the local Swagger UI only when
+`management.json` includes `documentationOrigin` set to an exact entry in
+`origins`, for example `"https://management.internal.example.test"`.
+Build the [local assets](api-contracts.md#reproduce-the-checks) before
+compilation. Enabling documentation without them prevents startup.
+
+Protect that origin's `/api/v1/docs/` subtree at the trusted HTTPS proxy.
+Anyone reaching that host and path can read the UI, `openapi.json` and assets
+without a management credential. The host restriction applies to every file.
+No live data or submission is available through the UI. Keep this option
+unset when the proxy cannot restrict access appropriately. Documentation
+access never authorizes an API operation.
 
 ## Check availability and rotate keys
 

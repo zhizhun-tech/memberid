@@ -62,11 +62,12 @@ type Client = identity.OIDCClient
 
 type Loaded struct {
 	Installation
-	SAMLSigning *SAMLSigning
-	Secrets     Secrets
-	SigningKey  *rsa.PrivateKey
-	KeyID       string
-	PublicKeys  map[string]*rsa.PublicKey
+	ManagementDocsHost string
+	SAMLSigning        *SAMLSigning
+	Secrets            Secrets
+	SigningKey         *rsa.PrivateKey
+	KeyID              string
+	PublicKeys         map[string]*rsa.PublicKey
 }
 
 func ReadJSON(file string, target any) error {

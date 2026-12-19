@@ -57,17 +57,23 @@ func TestLoadManagement(t *testing.T) {
 	copyKey(installation.SigningKeyFile)
 	reject("private signing key")
 	copyKey(installation.PublicKeysFile)
+	settings.DocumentationOrigin = "https://unknown.example.test"
+	write(settings)
+	reject("unlisted documentation origin")
+	settings.DocumentationOrigin = settings.Origins[0]
+	write(settings)
 	got, hosts, err := LoadManagement(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.SigningKey != nil || got.SAMLSigning != nil || got.Secrets != (Secrets{ProviderKey: settings.ProviderKey}) ||
+	if got.ManagementDocsHost != "management.example.test:9443" || got.SigningKey != nil || got.SAMLSigning != nil || got.Secrets != (Secrets{ProviderKey: settings.ProviderKey}) ||
 		got.Issuer != issuer || got.OIDCURLPolicy() != installation.OIDCURLPolicy() || got.AuthenticationEventRetentionDays != 35 ||
 		len(hosts) != 1 || hosts[0] != "management.example.test:9443" || got.PublicKeys[installation.KeyID] == nil {
 		t.Fatal("management configuration changed service policy or key ownership")
 	}
 	write(installation.Installation)
 	reject("issuer installation")
+	settings.DocumentationOrigin = ""
 	for _, origins := range [][]string{nil, {issuer}, {issuer + ":443"}, {"http://other.example.test"}, {"https://other.example.test/api"}, {"https://other.example.test?query"}, {"https://*.example.test"}} {
 		invalid := settings
 		invalid.Origins = origins

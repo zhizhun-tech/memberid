@@ -104,6 +104,9 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 	aID := role(orgA, true, 200)
 	a := token(orgA, 200)
 	change(a, orgA, 200)
+	for _, path := range []string{"/api/v1/me", "/api/v1/me/identities"} {
+		f.status(f.call(api.Client(), "GET", api.URL+path, nil, map[string]string{"Authorization": "Bearer " + a}), 403)
+	}
 	change(a, orgB, 403)
 	role(orgB, true, 403)
 	role(system, true, 403)
@@ -130,6 +133,7 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 		t.Fatal("reassignment changed the stable subject")
 	}
 	change(a, orgA, 401)
+	f.status(f.call(api.Client(), "GET", api.URL+"/api/v1/me", nil, map[string]string{"Authorization": "Bearer " + a}), 401)
 	change(token(orgA, 200), orgA, 200)
 	systemID := role(system, true, 200)
 	platform := token(system, 200)

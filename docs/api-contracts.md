@@ -1,13 +1,13 @@
 # Building the target API contracts
 
-These are the first operations in the [management migration](management-operation-map.md).
-The current [management API](management-api.md) and its existing document remain
-in use. The target operations run in isolated HTTP tests. They do not add
-business routes or public documentation to any existing listener.
+The first [administrator context operations](management-api.md#administrator-context-under-apiv1)
+use the live management listener. The transitional routes and existing
+document remain available. The SCIM and browser contracts still run in
+isolated HTTP tests.
 
 | Owner | Source | First exercise | Documentation mount when enabled |
 | --- | --- | --- | --- |
-| Management | [management.json](../internal/contracts/management.json) | List a Member's grants, select a grant, inspect its API scopes and separately replace a directory grant | `/api/v1/docs/` |
+| Management | [management.json](../internal/contracts/management.json) | Read the current administrator, list eligible identities and check a switch | [`/api/v1/docs/`](service-boundaries.md#optional-management-documentation) |
 | Identity | [scim.json](../internal/contracts/scim.json) | Read a projected User in the token's organization | `/scim/v2/docs/` |
 | Admin Portal BFF | [bff.json](../internal/contracts/bff.json) | Read the signed-in actor, CSRF value and deadlines | `/bff/v1/docs/` |
 
@@ -40,6 +40,11 @@ The [tool inventory](../contracts/reviewed.json) covers the resolved generator,
 route checker and generated Go packages. Check the [license review](third-party-components.md#api-contracts-and-swagger-ui)
 before changing pins, artifacts or distribution.
 
+The earlier [grant review fixture](../contracts/grants.json) remains a
+generation and transport test for unions, revision conflicts and field
+presence. Its generated package is `grants`. Only live operations belong
+in the management document, the management client and Swagger UI.
+
 ## Extend one surface
 
 1. Edit that OpenAPI 3.1.2 JSON document first. Keep references local, use
@@ -47,7 +52,11 @@ before changing pins, artifacts or distribution.
    Describe caller credentials, media types, required headers, errors and
    the difference between omission, explicit zero and null. Separate SCIM
    schema URIs and errors from management and browser Problem Details.
-2. Regenerate and implement the typed interface. Keep live authorization,
+2. Regenerate and implement the typed interface. For management register
+   handlers in [RegisterV1](../internal/management/v1.go) and test with
+   the generated client. The listener uses native HTTP registration so a
+   clean Go build works without generated files and the strict decoder
+   sees original query values, headers and bodies. Keep live authorization,
    canonical identifier checks, caller limits and audit writes in the
    service. The [examples](../internal/contracts/roundtrip_test.go) use
    synthetic responses and a legacy error recorder only inside tests.

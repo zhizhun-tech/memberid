@@ -144,6 +144,10 @@ func WriteImpact(w http.ResponseWriter, err error) bool {
 	if !errors.As(err, &impact) {
 		return false
 	}
+	if response, ok := w.(*v1Writer); ok {
+		response.writeProblem(http.StatusConflict, "administrator_impact_required", impact)
+		return true
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusConflict)
 	_ = json.NewEncoder(w).Encode(map[string]any{"error": "administrator_impact_required", "impact": impact})
@@ -155,6 +159,10 @@ func respond(w http.ResponseWriter, status int, value any, err error) {
 		return
 	}
 	if err != nil {
+		if response, ok := w.(*v1Writer); ok {
+			response.failure(err)
+			return
+		}
 		switch {
 		case errors.Is(err, identity.ErrRecentAuthentication):
 			ChallengeRecentAuthentication(w)
@@ -187,6 +195,10 @@ func respond(w http.ResponseWriter, status int, value any, err error) {
 }
 
 func problem(w http.ResponseWriter, status int, code string) {
+	if response, ok := w.(*v1Writer); ok {
+		response.writeProblem(status, code, nil)
+		return
+	}
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
 }

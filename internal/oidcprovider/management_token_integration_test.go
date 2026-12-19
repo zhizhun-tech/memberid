@@ -50,6 +50,11 @@ func TestRefreshedManagementTokenRequiresRecentAuthentication(t *testing.T) {
 	refreshed := f.refresh(app.ClientID, jsonObject(t, response)["refresh_token"].(string), "")
 	f.status(refreshed, 200)
 	token := jsonObject(t, refreshed)["access_token"].(string)
+	current := f.call(api.Client(), "GET", api.URL+"/api/v1/me", nil, map[string]string{"Authorization": "Bearer " + token})
+	f.status(current, 200)
+	if jsonObject(t, current)["recentlyAuthenticated"] != false {
+		t.Fatal("refresh reset management freshness")
+	}
 	base := "/api/organizations/" + org
 	f.status(f.call(api.Client(), "GET", api.URL+base, nil, map[string]string{"Authorization": "Bearer " + token}), 200)
 	for path, body := range map[string]string{
@@ -70,6 +75,19 @@ func TestRefreshedManagementTokenRequiresRecentAuthentication(t *testing.T) {
 		if res.StatusCode != 401 || res.Header.Get("WWW-Authenticate") != `Bearer error="insufficient_user_authentication", max_age="300"` {
 			t.Fatalf("%s with refreshed token got %d instead of a challenge", path, res.StatusCode)
 		}
+	}
+	var before, after int
+	count := func(n *int) {
+		t.Helper()
+		if err := f.store.Database().QueryRow(ctx, "SELECT count(*) FROM management_events WHERE actor=$1", f.member.ID).Scan(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count(&before)
+	f.status(f.refresh(app.ClientID, jsonObject(t, refreshed)["refresh_token"].(string), ""), 200)
+	count(&after)
+	if before != 0 || after != before {
+		t.Fatal("sensitive write committed or replayed after refresh")
 	}
 }
 
@@ -143,6 +161,12 @@ func TestMemberManagementAPI(t *testing.T) {
 	ordinary := f.tokens()
 	call("GET", orgs, ordinary["access_token"].(string), "", 401)
 	root, id := authorize(platform)
+	if actor := call("GET", "/api/v1/me", root, "", 200); actor["platform"] != true || actor["memberId"] != platform.ID {
+		t.Fatal("missing platform administrator context")
+	}
+	if identities := call("GET", "/api/v1/me/identities", root, "", 200); len(identities["items"].([]any)) != 0 {
+		t.Fatal("password login disclosed shared-phone identities")
+	}
 	call("POST", "/v1/enrolled-organizations/search", ordinary["access_token"].(string), `{}`, 401)
 	call("POST", "/v1/enrolled-organizations/search", root, `{}`, 403)
 	remote := func(token string, args ...string) error {

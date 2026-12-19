@@ -11,6 +11,8 @@ import (
 // ManagementEventSnapshot preserves readable names at the time of the write.
 // It is display data, never an authority source or a live identity lookup.
 type ManagementEventSnapshot struct {
+	CallingClientID  string               `json:"callingClientId,omitempty"`
+	RequestID        string               `json:"requestId,omitempty"`
 	ConfirmedImpact  *AdministratorImpact `json:"confirmedImpact,omitempty"`
 	ActorName        string               `json:"actorName"`
 	OrganizationName string               `json:"organizationName"`
@@ -18,10 +20,11 @@ type ManagementEventSnapshot struct {
 }
 
 type managementEventActor struct {
-	impact      *AdministratorImpact
-	id          string
-	member      *MemberID
-	application *ApplicationIdentityID
+	clientID, requestID string
+	impact              *AdministratorImpact
+	id                  string
+	member              *MemberID
+	application         *ApplicationIdentityID
 }
 
 func managementEvent(ctx context.Context, tx pgx.Tx, principal Principal, organizationID, memberID, action string, changes any, previous map[string]any) error {
@@ -29,7 +32,7 @@ func managementEvent(ctx context.Context, tx pgx.Tx, principal Principal, organi
 	if err != nil {
 		return err
 	}
-	actor := managementEventActor{id: actorID, impact: principal.reviewedImpact}
+	actor := managementEventActor{id: actorID, impact: principal.reviewedImpact, requestID: principal.requestID, clientID: principal.clientID.String()}
 	switch principal.kind {
 	case memberPrincipal, accountPrincipal:
 		actor.member = &principal.memberID
@@ -44,7 +47,7 @@ func recordManagementEvent(ctx context.Context, tx pgx.Tx, actor managementEvent
 	if err != nil {
 		return err
 	}
-	snapshot := ManagementEventSnapshot{ConfirmedImpact: actor.impact}
+	snapshot := ManagementEventSnapshot{ConfirmedImpact: actor.impact, CallingClientID: actor.clientID, RequestID: actor.requestID}
 	if err := tx.QueryRow(ctx, `SELECT o.`+currentFormat.organizationNameColumn()+`,CASE WHEN $4 IN ('provider.configure','provider.delete') THEN $5::jsonb->>'displayName'
  WHEN $4 LIKE 'saml.serviceProvider.%' THEN COALESCE(NULLIF($5::jsonb->>'displayName',''),$5::jsonb->>'id')
  WHEN $4 LIKE 'oidc.application.%' OR $4 LIKE 'oauth.resource.%' OR $4 LIKE 'oauth.access.%' OR $4 LIKE 'group.%' THEN $5::jsonb->>'displayName'

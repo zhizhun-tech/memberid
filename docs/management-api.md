@@ -4,6 +4,76 @@ The [independent management service](service-boundaries.md) accepts explicitly c
 
 The administration console and direct clients share the MemberID management service's `/api` operations. Both use the signed-in Member's current management role, organization and audit identity. The private listener serves both `/api` and the versioned `/v1` integration contracts. It also accepts management access tokens issued to explicitly authorized organization-specific application identities.
 
+## Administrator context under /api/v1
+
+These are the first live operations in the [versioned contract](../internal/contracts/management.json).
+Keep using the existing routes for other workflows during migration. The
+[management service](service-boundaries.md) accepts these requests at either
+configured HTTPS entrance. Use the same signed-in Member flow described below.
+The exact resource stays `ISSUER/management`. Send only the Member access
+token in a single Authorization header. An Origin or Cookie header on a
+bearer-authenticated request is rejected. An application token cannot act
+as a signed-in Member, even when assigned an administrator role.
+
+1. Call `GET /api/v1/me`. The response contains `memberId`, `organizationId`,
+   `displayName`, `platform`, `recentlyAuthenticated` and `sourceGrantId`.
+   A platform administrator can operate across organizations. Other
+   administrators are scoped to their organization. These are display hints.
+   The service rechecks authority and required freshness for each change.
+   No role is added to ordinary login claims.
+2. To offer identity switching, call `GET /api/v1/me/identities`. A phone
+   login lists eligible administrator Members bound to that verified factor,
+   including the caller. A password login returns an empty list even if a
+   phone is also bound. Page through `items` using `nextAfter` as `after`
+   and an optional `limit` from 1 to 100 (default 50).
+3. Keep the initiating session, source grant reference and selected Member
+   together. Complete a new code flow for the selection with the same client.
+   Verify the callback and subject. Using **the new access token**, send
+   `POST /api/v1/me/identity-switch-checks` with `Content-Type: application/json`
+   and the following fields.
+
+   ```json
+   {"sourceGrantId":"11111111-1111-4111-8111-111111111111","targetMemberId":"22222222-2222-4222-8222-222222222222"}
+   ```
+
+   A 204 confirms that both grants are live for different eligible Members,
+   the same client, the same phone factor and the original SSO session.
+   A validly formatted but unknown or mismatched reference yields 403.
+   The reference grants no access. This check creates no session and
+   transfers no role. Only after success may the client atomically replace
+   the unchanged initiating session. Keep its absolute limit, rotate CSRF
+   and invalidate stale views. A failed switch leaves the original login intact.
+
+### Request correlation and failures
+
+The service returns `X-Request-ID` on these API responses. A client can
+provide one canonical lowercase UUIDv4 per request. A missing, repeated or
+malformed value is replaced. This value confers no authority or idempotency.
+Management events retain the actor and separately record the verified bearer
+client in `snapshot.callingClientId`. Versioned operations also carry the
+correlation ID into event snapshots as `requestId`. Existing records stay
+unchanged. Reads and switch checks write no management event.
+
+Errors use [Problem Details](https://www.rfc-editor.org/rfc/rfc9457.html)
+with `application/problem+json`, `title`, numeric `status`, stable `code` and
+`requestId`. For example, a rejected bearer returns 401 with
+`WWW-Authenticate: Bearer error="invalid_token"` and the following body.
+
+```json
+{"title":"Unauthorized","status":401,"code":"invalid_token","requestId":"33333333-3333-4333-8333-333333333333"}
+```
+
+| HTTP result | Client action |
+| --- | --- |
+| 400 or 415 | Correct the exact query or JSON object. Use unique case-sensitive fields and no nulls. The body limit is 32 KiB. |
+| 401 with a bearer challenge | Obtain a valid management access token. On `insufficient_user_authentication` with `max_age="300"`, use [fresh authentication](#recent-authentication) and explicit review. |
+| 403 | Stop the denied action. A valid token can outlive an administrator assignment. |
+| 409 on a conflicting change | Read current state again and review before submission. |
+| 503 | The service could not verify the operation. Retain the session and retry reads after recovery. |
+
+Never automatically replay a write after renewal, sign-in or an uncertain
+result. The older paths retain their existing error formats.
+
 ## Signed-in Member access
 
 Administrators on workstations can use the [remote CLI](administration.md#remote-management-cli) with a public CLI registration. Backend clients use the confidential client flow below.
