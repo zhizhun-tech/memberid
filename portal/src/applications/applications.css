@@ -23,4 +23,5 @@
 .app-disclosure summary { cursor: pointer; font-weight: 600; }
 .app-fields fieldset { min-width: 0; }
 .app-fields .app-actions > * { min-width: 0; max-width: 100%; }
+.app-fields .app-grid > .app-id { align-content: start; gap: .25rem; }
 @media (max-width: 35rem) { .app-toolbar > * { max-width: 100%; } .app-id code { font-size: .75rem; } }

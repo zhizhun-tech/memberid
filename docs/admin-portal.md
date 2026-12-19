@@ -119,6 +119,26 @@ This list grants neither sign-in nor directory access. Withdrawal ends
 dependent access. After a conflict or re-enrollment, read the current
 selection and review it again.
 
+The OIDC and SAML registration details provide a **接入链接** for shared
+applications. This link opens the review in the acting organization. It
+selects neither the administrator nor the recipient, and grants no access.
+Check both organizations and confirm the change explicitly.
+
+Use **SAML 应用** to inspect issuer metadata, certificate status and paged
+service provider registrations. Verify the entity ID, ACS and public
+signing certificates. Never paste a private key. Review unsigned request
+acceptance, consent, attributes and the Username rules for each participating
+organization. A missing required rule blocks sign-in. Restricting sharing
+can remove external enrollments and their rules. Disable for a temporary
+pause. Retirement permanently reserves the entity ID and subject mappings.
+
+Use **SAML 接入** to inspect a shared application by its registration ID.
+Confirm the publisher, enable the application and set local authentication
+and admission. An enrolled organization can select a Member under **成员 NameID**.
+Reading does not allocate a subject. Preallocation reserves it permanently.
+Withdrawal blocks new sign-ins and does not sign out an existing SP session.
+See [SAML sharing and Username rules](saml.md).
+
 ## Build from a clean checkout
 
 Use the repository's [Node.js and npm versions](../CONTRIBUTING.md#setup)

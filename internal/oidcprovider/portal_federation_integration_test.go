@@ -1,0 +1,56 @@
+//go:build integration
+
+package oidcprovider
+
+import (
+	"fmt"
+	"net/http/httptest"
+	"testing"
+)
+
+func TestPortalFederation(t *testing.T) {
+	runPortalBFF(t, func(f *fixture, portal *httptest.Server, csrf string) {
+		call := func(method, path, body string, want int) map[string]any {
+			t.Helper()
+			return portalAction(t, f, portal, method, path, csrf, body, want)
+		}
+		_, direct := customerAdministration(t, f)
+		owner := "organizations/" + f.member.OrganizationID
+		consumer := "organizations/" + f.otherMember.OrganizationID
+		call("GET", owner+"/saml-identity-provider", "", 200)
+		base := owner + "/saml-service-providers"
+		const fields = `"entityId":"urn:example:saml","acsUrl":"https://rp.example.test/acs","displayName":"Workspace","allowUnsignedRequests":true,"enabled":true,"enrollmentMode":"open"`
+		id := call("POST", base, "{"+fields+"}", 200)["id"].(string)
+		path := base + "/" + id
+		call("GET", base+"?limit=1", "", 200)
+		call("GET", base+"?limit=101", "", 400)
+		call("GET", path, "", 200)
+		put := fmt.Sprintf(`{"id":%q,"revision":1,"usernameTemplates":{%q:"team-{username}"},%s}`, id, f.member.OrganizationID, fields)
+		call("PUT", path, put, 200)
+		direct("PUT", path, put, 409)
+		csrf = consumingPortal(t, f, portal, csrf)
+		call("GET", path, "", 403)
+		enrolled := consumer + "/saml-service-providers/" + id
+		uses := consumer + "/saml-application-uses"
+		call("GET", uses+"/"+id, "", 200)
+		call("PUT", enrolled+"/enablement", `{"enabled":true}`, 200)
+		call("GET", uses, "", 200)
+		portalPolicies(t, call, enrolled, f.otherMember.ID)
+		name := uses + "/" + id + "/name-ids/" + f.otherMember.ID
+		if call("GET", name, "", 200)["value"] != "" {
+			t.Fatal("inspection must not allocate a NameID")
+		}
+		value := call("PUT", name, "{}", 200)["value"]
+		call("PUT", enrolled+"/enablement", `{"enabled":false}`, 200)
+		call("GET", name, "", 404)
+		call("PUT", enrolled+"/enablement", `{"enabled":true}`, 200)
+		if value == "" || value == nil || call("PUT", name, "{}", 200)["value"] != value {
+			t.Fatal("changed stable subject")
+		}
+		call("POST", path+"/retire", `{"revision":2}`, 403)
+		direct("POST", path+"/retire", `{"revision":2}`, 409)
+		state := direct("GET", path, "", 200)
+		direct("POST", path+"/retire", fmt.Sprintf(`{"revision":%.0f}`, state["revision"]), 200)
+		call("GET", name, "", 404)
+	})
+}
