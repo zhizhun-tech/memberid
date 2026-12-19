@@ -240,7 +240,7 @@ until repeated table workflows justify it.
 
 ## Delivery and release checks
 
-1. **Baseline.** Inventory both listeners and browser-only behavior. Resolve
+1. **Baseline.** [Map both listeners and browser-only behavior](management-operation-map.md). Resolve
    collisions such as `POST /api/organizations` and `POST /v1/organizations`
    by comparing semantics, status codes, receipts and permission checks.
    Include provider checks, account linking, identity switching, confirmation

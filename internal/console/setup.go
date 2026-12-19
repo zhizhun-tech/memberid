@@ -87,19 +87,23 @@ func New(ctx context.Context, store *identity.Store, installation *config.Loaded
 	s.management = s.management.WithGrantScopeEvaluator(grantScopes)
 	s.issuer = installation.Issuer
 	s.footer = installation.Footer.Items
-	s.routes.HandleFunc("GET /auth/login", s.login)
-	s.routes.HandleFunc("GET /auth/callback", s.callback)
-	s.routes.HandleFunc("POST /api/logout", s.logout)
-	s.routes.HandleFunc("GET /api/identities", s.identities)
-	s.routes.HandleFunc("POST /api/identity-switch", s.switchIdentity)
-	s.routes.HandleFunc("POST /api/account-link", s.beginAccountLink)
-	s.routes.HandleFunc("POST /api/cancel-confirmation", s.cancelConfirmation)
-	s.routes.HandleFunc("GET /api/session", s.sessionView)
-	s.routes.HandleFunc("POST /api/session/activity", s.sessionView)
-	managementapi.Register(s.routes, s.management, installation, func(r *http.Request) identity.Principal {
+	s.registerRoutes(s.routes, installation)
+	return s, nil
+}
+
+func (s *Service) registerRoutes(routes management.RouteMux, installation *config.Loaded) {
+	routes.HandleFunc("GET /auth/login", s.login)
+	routes.HandleFunc("GET /auth/callback", s.callback)
+	routes.HandleFunc("POST /api/logout", s.logout)
+	routes.HandleFunc("GET /api/identities", s.identities)
+	routes.HandleFunc("POST /api/identity-switch", s.switchIdentity)
+	routes.HandleFunc("POST /api/account-link", s.beginAccountLink)
+	routes.HandleFunc("POST /api/cancel-confirmation", s.cancelConfirmation)
+	routes.HandleFunc("GET /api/session", s.sessionView)
+	routes.HandleFunc("POST /api/session/activity", s.sessionView)
+	managementapi.Register(routes, s.management, installation, func(r *http.Request) identity.Principal {
 		return r.Context().Value(sessionKey{}).(session).principal().WithImpactConfirmation(r.Header.Get(management.ImpactHeader))
 	})
 	static, _ := fs.Sub(assets, "static")
-	registerPages(s.routes, static, s.footer)
-	return s, nil
+	registerPages(routes, static, s.footer)
 }

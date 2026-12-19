@@ -8,7 +8,7 @@ import (
 
 // RegisterOIDCSignInPolicies serves the same policy contract on the console and
 // installation management listeners, using each listener's authenticated principal.
-func RegisterOIDCSignInPolicies(routes *http.ServeMux, prefix string, service *identity.ManagementService, principal func(*http.Request) identity.Principal, result func(http.ResponseWriter, any, error)) {
+func RegisterOIDCSignInPolicies(routes RouteMux, prefix string, service *identity.ManagementService, principal func(*http.Request) identity.Principal, result func(http.ResponseWriter, any, error)) {
 	for _, collection := range []string{"oidc-applications", "saml-service-providers"} {
 		path := prefix + "/organizations/{organizationId}/" + collection + "/{applicationId}/authentication-policy"
 		handle := func(w http.ResponseWriter, r *http.Request) {
