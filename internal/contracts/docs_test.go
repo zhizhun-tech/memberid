@@ -103,7 +103,7 @@ func TestSwaggerBrowser(t *testing.T) {
 	}
 	for surface, operations := range map[contracts.Surface][]string{
 		contracts.Management: {"getCurrentAdministrator", "listDirectoryGrants", "getDirectoryGrant", "replaceDirectoryGrant", "resolveDirectoryGrantMigration"},
-		contracts.SCIM:       {"getServiceProviderConfig", "listSchemas", "getSchema", "listResourceTypes", "getResourceType", "getUser", "listUsers", "searchUsers", "getDirectoryGroup", "listDirectoryGroups", "searchDirectoryGroups"},
+		contracts.SCIM:       {"getServiceProviderConfig", "listSchemas", "getSchema", "listResourceTypes", "getResourceType", "getUser", "listUsers", "searchUsers", "getDirectoryGroup", "listDirectoryGroups", "searchDirectoryGroups", "getEnrolledOrganization", "listEnrolledOrganizations", "searchEnrolledOrganizations"},
 		contracts.BFF:        {"getSession"},
 	} {
 		t.Run(string(surface), func(t *testing.T) {

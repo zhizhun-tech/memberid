@@ -3,7 +3,7 @@
   "info": {
     "title": "MemberID SCIM",
     "version": "2.0.0",
-    "description": "Read-only issuer directory. All discovery and resource operations require an organization-bound OAuth access token for this exact issuer's /scim/v2 resource. User collections require full Member read. Group reads require separate authorization and expose only selected groups. Projections omit login state, contacts and memberships."
+    "description": "Read-only issuer directory. All discovery and resource operations require an organization-bound OAuth access token for this exact issuer's /scim/v2 resource. User collections require full Member read. Group reads require separate authorization and expose only selected groups. EnrolledOrganizations requires the application owner grant and returns only this client's owner and current enrollments. Projections omit login state, contacts and memberships."
   },
   "security": [{"directoryBearer": []}],
   "paths": {
@@ -59,6 +59,7 @@
       "get": {
         "operationId": "getSchema",
         "summary": "Inspect one Schema",
+        "description": "Percent-encode the schema identifier as a single path segment, including slashes and the fragment delimiter.",
         "parameters": [{"in": "path", "name": "schemaId", "required": true, "schema": {"type": "string"}}],
         "responses": {
           "200": {
@@ -305,6 +306,94 @@
           "default": {"$ref": "#/components/responses/Error"}
         }
       }
+    },
+    "/scim/v2/EnrolledOrganizations/{id}": {
+      "get": {
+        "operationId": "getEnrolledOrganization",
+        "summary": "Look up the owner or one enrolled organization",
+        "description": "Requires memberid.enrollments.read in the owner organization. Missing, withdrawn and unrelated organizations are indistinguishable.",
+        "parameters": [
+          {"in": "path", "name": "id", "required": true, "schema": {"$ref": "#/components/schemas/OrganizationID"}},
+          {"$ref": "#/components/parameters/attributes"},
+          {"$ref": "#/components/parameters/excludedAttributes"}
+        ],
+        "responses": {
+          "200": {
+            "description": "EnrolledOrganization",
+            "headers": {
+              "Cache-Control": {"required": true, "schema": {"type": "string", "enum": ["no-store"]}},
+              "X-Request-ID": {"required": true, "schema": {"type": "string", "format": "uuid"}},
+              "Content-Location": {"required": true, "schema": {"type": "string", "format": "uri"}}
+            },
+            "content": {"application/scim+json": {"schema": {"$ref": "#/components/schemas/EnrolledOrganization"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "414": {"$ref": "#/components/responses/Error"},
+          "429": {"$ref": "#/components/responses/Throttled"},
+          "503": {"$ref": "#/components/responses/Error"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/scim/v2/EnrolledOrganizations": {
+      "get": {
+        "operationId": "listEnrolledOrganizations",
+        "summary": "List or filter the owner and current enrollments",
+        "description": "Requires memberid.enrollments.read in the owner organization. Includes sign-in-blocked enrollments. Filter by id or displayName.",
+        "parameters": [
+          {"$ref": "#/components/parameters/attributes"},
+          {"$ref": "#/components/parameters/excludedAttributes"},
+          {"$ref": "#/components/parameters/filter"},
+          {"$ref": "#/components/parameters/startIndex"},
+          {"$ref": "#/components/parameters/count"}
+        ],
+        "responses": {
+          "200": {
+            "description": "EnrolledOrganizationList",
+            "headers": {
+              "Cache-Control": {"required": true, "schema": {"type": "string", "enum": ["no-store"]}},
+              "X-Request-ID": {"required": true, "schema": {"type": "string", "format": "uuid"}}
+            },
+            "content": {"application/scim+json": {"schema": {"$ref": "#/components/schemas/EnrolledOrganizationList"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "414": {"$ref": "#/components/responses/Error"},
+          "429": {"$ref": "#/components/responses/Throttled"},
+          "503": {"$ref": "#/components/responses/Error"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/scim/v2/EnrolledOrganizations/.search": {
+      "post": {
+        "operationId": "searchEnrolledOrganizations",
+        "summary": "Search the owner and current enrollments without including names in the URL",
+        "description": "Requires memberid.enrollments.read in the owner organization. Includes sign-in-blocked enrollments. Filter by id or displayName.",
+        "requestBody": {"required": true, "content": {"application/scim+json": {"schema": {"$ref": "#/components/schemas/SearchRequest"}}}},
+        "responses": {
+          "200": {
+            "description": "EnrolledOrganizationList",
+            "headers": {
+              "Cache-Control": {"required": true, "schema": {"type": "string", "enum": ["no-store"]}},
+              "X-Request-ID": {"required": true, "schema": {"type": "string", "format": "uuid"}}
+            },
+            "content": {"application/scim+json": {"schema": {"$ref": "#/components/schemas/EnrolledOrganizationList"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "413": {"$ref": "#/components/responses/Error"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "429": {"$ref": "#/components/responses/Throttled"},
+          "503": {"$ref": "#/components/responses/Error"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
     }
   },
   "components": {
@@ -391,6 +480,29 @@
           }
         }
       },
+      "OrganizationID": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},
+      "EnrolledOrganization": {
+        "description": "The owner or an explicit consumer of this application. Projection may omit displayName, relationship and metadata.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schemas", "id"],
+        "properties": {
+          "schemas": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {"type": "string", "enum": ["https://github.com/zhizhun-tech/memberid#EnrolledOrganization-2.0"]}
+          },
+          "id": {"$ref": "#/components/schemas/OrganizationID"},
+          "displayName": {"type": "string"},
+          "relationship": {"type": "string", "enum": ["owner", "consumer"]},
+          "meta": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {"resourceType": {"type": "string", "enum": ["EnrolledOrganization"]}, "location": {"type": "string", "format": "uri"}}
+          }
+        }
+      },
       "SCIMError": {
         "type": "object",
         "required": ["schemas", "status"],
@@ -438,6 +550,23 @@
           "startIndex": {"type": "integer"},
           "itemsPerPage": {"type": "integer"},
           "Resources": {"type": "array", "items": {"$ref": "#/components/schemas/Group"}}
+        }
+      },
+      "EnrolledOrganizationList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schemas", "totalResults", "startIndex", "itemsPerPage", "Resources"],
+        "properties": {
+          "schemas": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {"type": "string", "enum": ["urn:ietf:params:scim:api:messages:2.0:ListResponse"]}
+          },
+          "totalResults": {"type": "integer"},
+          "startIndex": {"type": "integer"},
+          "itemsPerPage": {"type": "integer"},
+          "Resources": {"type": "array", "items": {"$ref": "#/components/schemas/EnrolledOrganization"}}
         }
       },
       "SearchRequest": {
@@ -594,7 +723,8 @@
                 "caseExact": {"type": "boolean"},
                 "mutability": {"type": "string", "enum": ["readOnly"]},
                 "returned": {"type": "string"},
-                "uniqueness": {"type": "string"}
+                "uniqueness": {"type": "string"},
+                "canonicalValues": {"type": "array", "items": {"type": "string"}}
               }
             }
           },

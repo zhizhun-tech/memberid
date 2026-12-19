@@ -28,8 +28,9 @@ type scimType struct {
 }
 
 var (
-	scimUserType  = scimType{"User", scimUserSchema, "/Users"}
-	scimGroupType = scimType{"Group", scimGroupSchema, "/Groups"}
+	scimUserType       = scimType{"User", scimUserSchema, "/Users"}
+	scimGroupType      = scimType{"Group", scimGroupSchema, "/Groups"}
+	scimEnrollmentType = scimType{"EnrolledOrganization", scimEnrollmentSchema, "/EnrolledOrganizations"}
 )
 
 func (s *Service) projected(typ scimType, id, displayName string, q scimQuery) scimResource {
@@ -117,6 +118,46 @@ func (s *Service) scimGroups(r *http.Request, tx pgx.Tx, access identity.SCIMAcc
 	return scimList(q.start, total, items), nil
 }
 
+func (s *Service) projectedEnrollment(org identity.EnrolledOrganization, q scimQuery) scimResource {
+	item := s.projected(scimEnrollmentType, org.OrganizationID, org.DisplayName, q)
+	if q.includes("relationship") {
+		item.fields["relationship"] = org.Relationship
+	}
+	return item
+}
+
+func (s *Service) scimEnrolledOrganization(r *http.Request, tx pgx.Tx, access identity.SCIMAccess, data []byte) (any, error) {
+	q, invalid := parseSCIMQuery(r, data, scimEnrollmentSchema, false)
+	if invalid != nil {
+		return nil, invalid
+	}
+	org, err := identity.SCIMEnrolledOrganization(r.Context(), tx, access, r.PathValue("id"))
+	if err != nil {
+		return nil, err
+	}
+	return s.projectedEnrollment(org, q), nil
+}
+
+func (s *Service) scimEnrolledOrganizations(r *http.Request, tx pgx.Tx, access identity.SCIMAccess, data []byte) (any, error) {
+	q, invalid := parseSCIMQuery(r, data, scimEnrollmentSchema, true)
+	if invalid != nil {
+		return nil, invalid
+	}
+	filter, invalid := q.comparison()
+	if invalid != nil {
+		return nil, invalid
+	}
+	orgs, total, err := identity.SCIMEnrolledOrganizations(r.Context(), tx, access, filter, q.start-1, q.count)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]map[string]any, 0, len(orgs))
+	for _, org := range orgs {
+		items = append(items, s.projectedEnrollment(org, q).fields)
+	}
+	return scimList(q.start, total, items), nil
+}
+
 const scimCore = "urn:ietf:params:scim:schemas:core:2.0:"
 
 func (s *Service) scimDiscovery(r *http.Request, _ pgx.Tx, _ identity.SCIMAccess, _ []byte) (any, error) {
@@ -143,7 +184,7 @@ func (s *Service) scimDiscovery(r *http.Request, _ pgx.Tx, _ identity.SCIMAccess
 		return config, nil
 	}
 	var items []map[string]any
-	for _, typ := range []scimType{scimUserType, scimGroupType} {
+	for _, typ := range []scimType{scimUserType, scimGroupType, scimEnrollmentType} {
 		switch {
 		case r.URL.Path == identity.SCIMResourcePath+"/Schemas":
 			items = append(items, s.scimSchema(typ).fields)
@@ -171,7 +212,7 @@ func (s *Service) scimResourceType(typ scimType) scimResource {
 }
 
 func (s *Service) scimSchema(typ scimType) scimResource {
-	item := s.scimResource("Schema", scimCore+"Schema", "/Schemas/"+typ.schema)
+	item := s.scimResource("Schema", scimCore+"Schema", "/Schemas/"+url.PathEscape(typ.schema))
 	item.fields["id"] = typ.schema
 	item.fields["name"] = typ.name
 	attributes := []map[string]any{
@@ -180,6 +221,10 @@ func (s *Service) scimSchema(typ scimType) scimResource {
 	if typ.schema == scimUserSchema {
 		attributes = append(attributes, map[string]any{"name": "userName", "type": "string", "multiValued": false, "required": true, "caseExact": false, "mutability": "readOnly", "returned": "default", "uniqueness": "server"})
 	}
-	item.fields["attributes"] = append(attributes, map[string]any{"name": "displayName", "type": "string", "multiValued": false, "required": typ.schema == scimGroupSchema, "caseExact": false, "mutability": "readOnly", "returned": "default", "uniqueness": "none"})
+	attributes = append(attributes, map[string]any{"name": "displayName", "type": "string", "multiValued": false, "required": typ.schema != scimUserSchema, "caseExact": false, "mutability": "readOnly", "returned": "default", "uniqueness": "none"})
+	if typ.schema == scimEnrollmentSchema {
+		attributes = append(attributes, map[string]any{"name": "relationship", "type": "string", "multiValued": false, "required": true, "caseExact": true, "mutability": "readOnly", "returned": "default", "uniqueness": "none", "canonicalValues": []string{"owner", "consumer"}})
+	}
+	item.fields["attributes"] = attributes
 	return item
 }

@@ -31,7 +31,17 @@ type directoryReader struct {
 func (c directoryReader) token(scope string) string {
 	c.t.Helper()
 	form := url.Values{"grant_type": {"client_credentials"}, "memberid_organization": {c.org}, "resource": {c.issuer + "/scim/v2"}, "scope": {scope}}
-	r, err := http.NewRequestWithContext(c.t.Context(), "POST", c.issuer+"/oauth/token", strings.NewReader(form.Encode()))
+	result := c.oauth("/oauth/token", form, 200)
+	if token, ok := result["access_token"].(string); ok && token != "" {
+		return token
+	}
+	c.t.Fatal("no SCIM token")
+	return ""
+}
+
+func (c directoryReader) oauth(endpoint string, form url.Values, want int) map[string]any {
+	c.t.Helper()
+	r, err := http.NewRequestWithContext(c.t.Context(), "POST", c.issuer+endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
 		c.t.Fatal(err)
 	}
@@ -42,13 +52,14 @@ func (c directoryReader) token(scope string) string {
 		c.t.Fatal(err)
 	}
 	defer res.Body.Close()
-	var result struct {
-		Token string `json:"access_token"`
+	if res.StatusCode != want {
+		c.t.Fatalf("%s returned %d, want %d", endpoint, res.StatusCode, want)
 	}
-	if res.StatusCode != 200 || json.NewDecoder(res.Body).Decode(&result) != nil || result.Token == "" {
-		c.t.Fatal("SCIM token request failed", res.StatusCode)
+	var result map[string]any
+	if endpoint != "/oauth/revoke" && json.NewDecoder(res.Body).Decode(&result) != nil {
+		c.t.Fatal("invalid OAuth response")
 	}
-	return result.Token
+	return result
 }
 
 func (c directoryReader) request(token, method, path, body string, want int) map[string]any {
