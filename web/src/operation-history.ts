@@ -1,6 +1,22 @@
 import { enrollmentModes } from "./saml-service-providers.ts"
 import { routeURL } from "./routes.ts"
 import { renewalLabels, renewalMode } from "./oidc-application-policy.ts"
+import {
+  selectionChanges,
+  type Decision,
+  type ScopeSelection,
+} from "./api-decisions.ts"
+
+function scopeAudience(selection?: ScopeSelection) {
+  if (!selection) return "未批准"
+  if (selection.mode === "all") return "全部符合条件的成员"
+  return (
+    [
+      ...selection.memberIds.map((id) => "成员 " + id),
+      ...selection.groupIds.map((id) => "组 " + id),
+    ].join("、") || "无人"
+  )
+}
 
 export type ManagementEvent = {
   id: number
@@ -173,6 +189,18 @@ export function describeEvent(event: ManagementEvent) {
         differences.push("成员组 " + changes.groupIds.length + " 个")
       if (Array.isArray(changes.clientIds))
         differences.push("直接准入 " + changes.clientIds.length + " 项")
+      if (Array.isArray(changes.apiScopes)) {
+        const verb = action === "member.departure" ? "撤销" : "恢复"
+        for (const scope of changes.apiScopes) {
+          differences.push(
+            `${verb} API 申请资格 · ${scope.clientId} → ${scope.resourceId}/${scope.scope}`
+          )
+        }
+      }
+      if (changes.skippedApiScopes)
+        differences.push(`API 申请资格已失效 ${changes.skippedApiScopes} 项`)
+      if (changes.unselectedApiScopes)
+        differences.push(`API 申请资格未恢复 ${changes.unselectedApiScopes} 项`)
       if (changes.administrator === true) differences.push("已撤销管理员角色")
       break
     case "member.directoryProvision":
@@ -325,6 +353,20 @@ export function describeEvent(event: ManagementEvent) {
     case "oidc.application.enablement.update":
       label = changes.enabled ? "本组织启用应用" : "本组织停止使用应用"
       break
+    case "oauth.access.groupRemoved":
+      label = "从 API 权限名单移除成员组"
+      differences.push(String(changes.clientId), "组 " + changes.groupId)
+      for (const s of changes.apiScopes as {
+        resourceId: string
+        scope: string
+        losingMembers: number
+      }[]) {
+        differences.push(
+          `${s.resourceId} · ${s.scope} · ${s.losingMembers} 人失去最后一条授权途径`
+        )
+      }
+      break
+    case "oauth.access.selection":
     case "oauth.access.approve":
     case "oauth.access.narrow":
     case "oauth.access.withdraw": {
@@ -332,12 +374,10 @@ export function describeEvent(event: ManagementEvent) {
         ? "批准 API 授权"
         : action.endsWith(".narrow")
           ? "缩小 API 授权"
-          : "撤回 API 授权"
-      const decision = changes.decision as {
-        authority: string
-        scopes: string[]
-        preauthorized: boolean
-      }
+          : action.endsWith(".selection")
+            ? "调整 API 成员范围"
+            : "撤回 API 授权"
+      const decision = changes.decision as Decision
       differences.push(String(changes.clientId), String(changes.resourceUri))
       differences.push(
         decision.authority === "resource"
@@ -348,6 +388,15 @@ export function describeEvent(event: ManagementEvent) {
       )
       if (decision.scopes.length) differences.push(decision.scopes.join("、"))
       if (decision.preauthorized) differences.push("在线访问免个人确认")
+      const prior = previous.decision as Decision | undefined
+      for (const { scope, before, after } of selectionChanges(
+        prior?.selections,
+        decision.selections
+      )) {
+        differences.push(
+          `${scope} · ${scopeAudience(before)} → ${scopeAudience(after)}`
+        )
+      }
       break
     }
     case "oauth.access.delegation.propose":

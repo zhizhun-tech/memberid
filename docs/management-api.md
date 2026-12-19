@@ -60,7 +60,9 @@ Names require 1–128 characters and some non-whitespace text. A description acc
 
 Read the group before changing it. Every metadata or membership change increments the same revision. At the current revision an unchanged write succeeds without an extra event or increment. Malformed input returns 400. Out-of-scope access returns 403. A missing group or Member in the selected organization returns 404, even for a platform administrator looking up an ID from another organization. An outdated revision or incorrect deletion count returns 409. Reload the group and review the new impact before confirming again.
 
-For deletion, display the group ID, name, Member count and the detail's `applications` array of affected application IDs, display names and protocols (`oidc` or `saml`). Each application appears once. The `admission` and `visibility` flags identify which references will be removed. A visibility-only reference has no effect on sign-in. Include the returned `applicationImpact` string in DELETE whenever present. Missing or mismatched confirmation for a referenced group returns 409, including changes to the application list since preview. Cancel by sending no request. Confirmation atomically removes this group, its memberships and all admission and visibility references. Each affected policy advances its revision and records an event. Direct selections and other groups remain. An empty restricted list stays closed. Creating a namesake starts with a new ID and empty roster.
+For deletion, display the group ID, name, Member count and the detail's `applications` array of affected application IDs, display names and protocols (`oidc` or `saml`). Each application appears once. The `admission` and `visibility` flags identify which references will be removed. A visibility-only reference has no effect on sign-in. An application can also have `apiScopes` entries with `resourceId`, API `displayName`, local `scope` and `losingMembers`. This count covers group members losing their last matching path in that scope's list. Application admission is evaluated separately.
+
+Include the returned `applicationImpact` string in DELETE whenever present. Missing or mismatched confirmation for a referenced group returns 409, including a changed scope policy or set of Members losing their last path since preview. Cancel by sending no request. Confirmation atomically removes this group, its memberships and all admission, visibility and API scope references. Each affected policy advances its revision and records an event. Direct selections and other groups remain. An empty restricted list stays closed. Creating a namesake starts with a new ID and empty roster.
 
 The same transaction records `group.create`, `group.update`, `group.member.add`, `group.member.remove` or `group.delete` with the actor, organization and group record. Membership events identify the Member. Edits retain previous metadata and deletion retains the final name, ID and count.
 
@@ -174,7 +176,12 @@ PUT the same path with the latest review and one or more complete decisions. For
   "expectedReview": "<review from GET>",
   "decisions": [
     {"authority": "client", "scopes": ["read"]},
-    {"authority": "consumer", "scopes": ["read"], "preauthorized": false}
+    {
+      "authority": "consumer",
+      "scopes": ["read"],
+      "preauthorized": false,
+      "selections": [{"scope": "read", "mode": "all"}]
+    }
   ]
 }
 ```
@@ -189,10 +196,52 @@ Removing the waiver ends online access that relied on it. Separately confirmed o
 
 ### Member selection for API scopes
 
-**Accepted design for 0.12.0, pending implementation.** These rules extend the
-consumer decision above. The [authorization contract](authorization-boundaries.md#member-eligibility-for-registered-api-scopes)
-defines partial grants, loss of eligibility and joint acceptance. The current
-request example does not configure Member selection.
+**Migrating callers from 0.11.0.** Reload the review after upgrading. A
+consumer that previously sent only `scopes` must now include a `selections`
+entry for each permission it adds. Missing choices return 400 and roll back
+the entire save, including any upstream decisions. Existing approvals keep
+their effective access. Omit a retained scope's selection to keep its list,
+including on a waiver-only edit. Keep sending the complete `scopes` array.
+The `resource` and `client` decisions never accept `selections`. The client
+registration's `--preauthorized` flag is independent of these decisions.
+
+In **API 授权**, check the consumer permissions under review. Choose
+**全部符合条件的成员** or **指定成员或成员组** for each permission. For a bulk
+edit, check the names in **各权限的成员范围** and choose **指定名单**. Search by
+name or ID and use **加入勾选名单**. Check **成员范围变更预览** before saving.
+**允许全体** clears the selected lists for the checked scopes. Open each API
+separately, even when two APIs both define `read`.
+
+The consumer's GET decision includes every approved scope's selection.
+`selectionNames` maps referenced IDs to current display names. Use permanent
+IDs for edits. Each supplied entry replaces the entire list for one local
+scope. Mode `all` allows no IDs. Mode `selected` requires both arrays of
+distinct IDs in this organization. For example, to restrict only `publish`
+while retaining the approved `read` list, send the following consumer decision
+with the current `expectedReview`.
+
+```json
+{
+  "authority": "consumer",
+  "scopes": ["publish", "read"],
+  "preauthorized": false,
+  "selections": [
+    {"scope": "publish", "mode": "selected", "memberIds": ["<memberId>"], "groupIds": ["<groupId>"]}
+  ]
+}
+```
+
+Use **预览资格** on a Member search result, or POST the proposed PUT body
+to the same URL with `/preview/{memberId}` appended. This read-only operation
+requires the console CSRF token. It checks the same review, scope ceilings and
+IDs as saving. The response distinguishes a Member block (`blocked`) from
+application admission (`admitted`). Arrays `before` and `after` list the approved
+scopes with `scope`, `mode`, `direct`, all matching `groupIds` and `eligible`.
+Eligibility here assumes successful authentication and any required consent.
+An excluded Member cannot qualify through a scope list alone. Group membership
+can change after preview. Issuance rechecks current eligibility and
+[continuity](authorization-boundaries.md#continuity-after-a-member-loses-a-permission)
+for each grant. Restoring a path cannot revive an earlier grant's lost permission.
 
 | Change | Required behavior |
 | --- | --- |
@@ -203,13 +252,13 @@ request example does not configure Member selection.
 | Withdraw approval or end enrollment (D6) | Retain history for audit. Previous selections can serve as a starting point for review only. Revalidate enrollment, approvals and every selected Member and group and require explicit confirmation before applying the selection again. Old grants stay revoked. |
 
 Only administrators acting for the using organization can inspect or change
-its selections. Preview the exact scopes under review by client and API,
-including how a Member qualifies and which paths would remain. Check current
-authority on reads and writes. Bind each save to the reviewed enrollment,
-approval and policy revisions. Reject the entire edit on a conflict, foreign
-identity or unapproved scope. Record the actor, affected scopes and selection
-changes in management history. Keep API and console edits unavailable until
-the issuer enforces the policy and the joint checks pass.
+its selections. A stale enrollment, approval or policy review returns 409.
+Unknown, foreign or departed direct selections return 404. Duplicate or
+unapproved scopes return 400. Management history records the actor and
+the previous and resulting decisions. A selection-only edit records
+`oauth.access.selection`. Deleting a referenced group records
+`oauth.access.groupRemoved` with affected scopes for each client.
+For a confirmed departure, see [correcting direct selections](member-lifecycle.md#correcting-direct-api-scope-selections).
 
 ## Unattended application access
 

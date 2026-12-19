@@ -4109,7 +4109,7 @@
       "LifecycleChange": {
         "type": "object",
         "additionalProperties": false,
-        "description": "Assign local or one verified binding. Rehire closes recovery. Correction requires both selection arrays. Supply confirmation only on PUT.",
+        "description": "Assign local or one verified binding. Rehire closes recovery. Correction requires groupIds and clientIds. Only the API choices named in apiScopeReviews are restored. Supply confirmation only on PUT.",
         "properties": {
           "action": {
             "enum": [
@@ -4131,6 +4131,14 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ResourceID"
+            }
+          },
+          "apiScopeReviews": {
+            "type": "array",
+            "description": "For correct only. Select the review values of the direct API permissions to restore for a new authorization. Omit to restore none.",
+            "uniqueItems": true,
+            "items": {
+              "type": "string"
             }
           },
           "confirmation": {
@@ -4225,6 +4233,46 @@
           "revision"
         ]
       },
+      "RecoveryAPIScope": {
+        "type": "object",
+        "properties": {
+          "clientId": {
+            "$ref": "#/components/schemas/ResourceID"
+          },
+          "clientName": {
+            "type": "string"
+          },
+          "resourceId": {
+            "$ref": "#/components/schemas/ResourceID"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "resourceUri": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "review": {
+            "type": "string",
+            "description": "Opaque choice bound to this departure, approval and policy."
+          }
+        },
+        "required": [
+          "clientId",
+          "clientName",
+          "resourceId",
+          "displayName",
+          "resourceUri",
+          "scope",
+          "description",
+          "review"
+        ]
+      },
       "MemberLifecycle": {
         "type": "object",
         "properties": {
@@ -4280,6 +4328,17 @@
             "minimum": 0
           },
           "skippedApplications": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "apiScopes": {
+            "type": "array",
+            "description": "Surviving direct assignments visible to an authorized Member administrator.",
+            "items": {
+              "$ref": "#/components/schemas/RecoveryAPIScope"
+            }
+          },
+          "skippedApiScopes": {
             "type": "integer",
             "minimum": 0
           }

@@ -5,6 +5,7 @@ import { RequestError } from "../src/request-error"
 import { Providers } from "../src/Providers"
 import { AuthenticationPolicy } from "../src/AuthenticationPolicy"
 import { MemberLifecycle, type Lifecycle } from "../src/MemberLifecycle"
+import { APIAccess } from "../src/APIAccess"
 
 const root = createRoot(document.getElementById("root")!)
 const tick = () => new Promise<void>((done) => setTimeout(done, 10))
@@ -465,6 +466,118 @@ async function exercisePolicy() {
     throw new Error("wrong source identity")
 }
 
+async function exerciseScopeSelection() {
+  const path = "/api/organizations/org/api-access/client/reports"
+  let saved = ""
+  const scopes = ["read", "publish"]
+  const request = async <T,>(url: string, options?: RequestInit) => {
+    if (url.startsWith("/api/organizations/org/members?"))
+      return { items: [{ id: "reader", displayName: "Reader" }] } as T
+    if (url === path && !options)
+      return {
+        clientId: "client",
+        resourceId: "reports",
+        review: "approval",
+        selected: scopes,
+        available: scopes.map((name) => ({ name, description: name })),
+        decisions: [
+          {
+            authority: "consumer",
+            scopes: ["read"],
+            preauthorized: false,
+            selections: [
+              { scope: "read", mode: "all", memberIds: [], groupIds: [] },
+            ],
+          },
+        ],
+      } as T
+    const body = String(options?.body)
+    if (url === path + "/preview/reader" && options?.method === "POST") {
+      const choices = JSON.parse(body).decisions[0].selections
+      if (
+        choices.length !== 2 ||
+        choices.some(
+          (s: { memberIds: string[] }) => s.memberIds.join() !== "reader"
+        )
+      )
+        throw new Error("missing batch edit")
+      return {
+        admitted: true,
+        before: [],
+        after: scopes.map((scope) => ({
+          scope,
+          mode: "selected",
+          direct: true,
+          eligible: true,
+          groupIds: [],
+        })),
+      } as T
+    }
+    if (url === path && options?.method === "PUT") {
+      saved = body
+      return { saved: true } as T
+    }
+    throw new Error("unexpected access request")
+  }
+  root.render(
+    <APIAccess
+      owner={{ id: "org", displayName: "Library" }}
+      request={request}
+      csrf="test"
+    />
+  )
+  await until(() => !!button("API 授权"), "open approvals")
+  button("API 授权")!.click()
+  await until(() => !!button("查询授权"), "open review")
+  document.querySelector<HTMLInputElement>("#access-client")!.value = "client"
+  document.querySelector<HTMLInputElement>("#access-resource")!.value =
+    "reports"
+  button("查询授权")!.click()
+  await until(() => !!button("确认保存"), "read approval")
+  const option = [...document.querySelectorAll("label")].find((l) =>
+    l.textContent?.includes("publish")
+  )!
+  option.querySelector<HTMLElement>("[role=checkbox]")!.click()
+  await until(() => button("确认保存")!.disabled, "require explicit choice")
+  for (const scope of scopes) {
+    document
+      .querySelector<HTMLElement>(`[aria-label="批量设置 ${scope}"]`)!
+      .click()
+    await tick()
+  }
+  button("指定名单")!.click()
+  await until(
+    () => !!document.body.textContent?.includes("名单为空"),
+    "empty restricted lists stay closed"
+  )
+  button("查找")!.click()
+  await until(() => !!button("加入勾选名单"), "find member")
+  button("加入勾选名单")!.click()
+  await tick()
+  button("预览资格")!.click()
+  await until(
+    () => !!document.body.textContent?.includes("直接选中"),
+    "explain matching paths"
+  )
+  const select = document.querySelector<HTMLSelectElement>(
+    '[aria-label="read 成员范围"]'
+  )!
+  select.value = "all"
+  select.dispatchEvent(new Event("change", { bubbles: true }))
+  await until(
+    () => !document.body.textContent?.includes("直接选中"),
+    "hide outdated preview"
+  )
+  button("确认保存")!.click()
+  await until(() => !!saved, "save single edit")
+  const decisions = JSON.parse(saved).decisions
+  if (
+    decisions[0].selections.length !== 1 ||
+    decisions[0].selections[0].scope !== "publish"
+  )
+    throw new Error("unrelated scope rewritten")
+}
+
 async function exerciseCorrection() {
   const state: Lifecycle = {
     revision: 5,
@@ -489,6 +602,17 @@ async function exerciseCorrection() {
     applications: [{ id: "client", displayName: "Other" }],
     skippedGroups: 1,
     skippedApplications: 0,
+    skippedApiScopes: 3,
+    apiScopes: ["read", "write"].map((scope) => ({
+      scope,
+      description: scope,
+      review: "choice-" + scope,
+      clientName: "Reader",
+      clientId: "web",
+      displayName: "Reports",
+      resourceId: "reports",
+      resourceUri: "https://reports.example.test",
+    })),
   }
   let saved = false
   let previews = 0
@@ -501,6 +625,7 @@ async function exerciseCorrection() {
           input.action !== "correct" ||
           input.groupIds?.join() !== "group" ||
           input.clientIds?.length !== 0 ||
+          input.apiScopeReviews?.join() !== "choice-read" ||
           input.confirmation !== (apply ? "review" : undefined)
         )
           throw new Error("unexpected recovery selection")
@@ -525,9 +650,15 @@ async function exerciseCorrection() {
   await until(() => !!option("纠正误判"), "offer explicit correction")
   option("纠正误判")!.click()
   await until(() => !!option("Engineering"), "show surviving choices")
-  if (option("Engineering")!.checked || option("Other")!.checked)
+  if (
+    option("Engineering")!.checked ||
+    option("Other")!.checked ||
+    option("read")!.checked ||
+    option("write")!.checked
+  )
     throw new Error("no automatic restoration")
   option("Engineering")!.click()
+  option("read")!.click()
   button("预览影响")!.click()
   await until(() => !!button("确认执行"), "confirm only after review")
   const review = document.querySelector("[role=dialog]")!.textContent!
@@ -537,6 +668,8 @@ async function exerciseCorrection() {
     !review.includes("Current roster") ||
     !review.includes("人工封禁将继续生效") ||
     !review.includes("重新任命") ||
+    !review.includes("API 申请资格 3 项") ||
+    !option("read")!.disabled ||
     !option("Engineering")!.disabled
   )
     throw new Error("incomplete or mutable recovery review")
@@ -795,6 +928,7 @@ void (async () => {
   await exerciseCheck()
   await exercisePolicy()
   await exerciseCorrection()
+  await exerciseScopeSelection()
   await exerciseSignInCheck(true)
   await exerciseSignInCheck(false)
   document.body.dataset.verdict = "passed"

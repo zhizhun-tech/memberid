@@ -27,6 +27,8 @@ type LifecycleState struct {
 	Applications        []RecoverySelection `json:"applications"`
 	SkippedGroups       int                 `json:"skippedGroups"`
 	SkippedApplications int                 `json:"skippedApplications"`
+	APIScopes           []RecoveryAPIScope  `json:"apiScopes,omitempty"`
+	SkippedAPIScopes    int                 `json:"skippedApiScopes,omitempty"`
 }
 
 type EmploymentSource struct {
@@ -48,11 +50,12 @@ type RecoverySelection struct {
 }
 
 type LifecycleChange struct {
-	Action       string   `json:"action"`
-	Authority    string   `json:"authority"`
-	GroupIDs     []string `json:"groupIds"`
-	ClientIDs    []string `json:"clientIds"`
-	Confirmation string   `json:"confirmation"`
+	Action          string   `json:"action"`
+	Authority       string   `json:"authority"`
+	GroupIDs        []string `json:"groupIds"`
+	ClientIDs       []string `json:"clientIds"`
+	APIScopeReviews []string `json:"apiScopeReviews"`
+	Confirmation    string   `json:"confirmation"`
 }
 
 type LifecycleReview struct {
@@ -95,7 +98,7 @@ func (s *ManagementService) MemberLifecycle(ctx context.Context, p Principal, or
 	if err := s.store.authorizeManagementRead(ctx, p, memberLifecycleResource.require(actionGet, org, id)); err != nil {
 		return LifecycleState{}, err
 	}
-	return readLifecycle(ctx, s.store.pool, ParseKey[Organization](org), ParseKey[Member](id))
+	return lifecycleForActor(ctx, s.store.pool, p, ParseKey[Organization](org), ParseKey[Member](id))
 }
 
 func (state LifecycleState) current(binding string) bool {
@@ -103,7 +106,7 @@ func (state LifecycleState) current(binding string) bool {
 }
 
 func (state LifecycleState) validate(change LifecycleChange) error {
-	if change.Action != "correct" && (change.GroupIDs != nil || change.ClientIDs != nil) {
+	if change.Action != "correct" && (change.GroupIDs != nil || change.ClientIDs != nil || change.APIScopeReviews != nil) {
 		return ErrInvalid
 	}
 	switch change.Action {
@@ -171,11 +174,15 @@ func (s *ManagementService) ChangeLifecycle(ctx context.Context, p Principal, or
 		if _, err := tx.Exec(ctx, "SELECT id FROM members WHERE organization_id=$1 AND id=$2 FOR UPDATE", organization, member); err != nil {
 			return err
 		}
-		before, err := readLifecycle(ctx, tx, organization, member)
+		before, err := lifecycleForActor(ctx, tx, p, organization, member)
 		if err != nil {
 			return err
 		}
 		if err = before.validate(input); err != nil {
+			return err
+		}
+		restore, err := before.selectedAPIScopes(ctx, tx, p, org, input.APIScopeReviews)
+		if err != nil {
 			return err
 		}
 		for _, group := range input.GroupIDs {
@@ -237,6 +244,9 @@ func (s *ManagementService) ChangeLifecycle(ctx context.Context, p Principal, or
 			if err = restoreSelections(ctx, tx, organization, member, input); err != nil {
 				return err
 			}
+			if err = restoreAPIScopes(ctx, tx, organization, member, restore); err != nil {
+				return err
+			}
 			if err = closeDeparture(ctx, tx, id); err != nil {
 				return err
 			}
@@ -247,6 +257,7 @@ func (s *ManagementService) ChangeLifecycle(ctx context.Context, p Principal, or
 			return err
 		}
 		return managementEvent(ctx, tx, p, org, id, "member.lifecycle."+input.Action, map[string]any{"authority": input.Authority, "groupIds": input.GroupIDs, "clientIds": input.ClientIDs,
+			"apiScopes": restore, "skippedApiScopes": before.SkippedAPIScopes, "unselectedApiScopes": len(before.APIScopes) - len(restore),
 			"skippedGroups": before.SkippedGroups, "skippedApplications": before.SkippedApplications}, map[string]any{"authority": before.Authority, "departureId": before.DepartureID, "departed": before.Departed})
 	})
 	return result, err

@@ -98,11 +98,18 @@ func replaceAPIScopePolicy(ctx context.Context, tx pgx.Tx, org OrganizationID, c
 		if err != nil {
 			return err
 		}
-	}
-	if _, err := tx.Exec(ctx, `DELETE FROM oauth_api_scope_policies WHERE organization_id=$1 AND client_id=$2 AND resource_id=$3 AND scope=$4`, org, client, resource, scope); err != nil {
+		// Editing paths preserves the restricted policy and its departure
+		// snapshots. A fresh revision still invalidates outstanding reviews.
+		if _, err := tx.Exec(ctx, `WITH removed AS (
+ DELETE FROM oauth_api_scope_members WHERE organization_id=$1 AND client_id=$2 AND resource_id=$3 AND scope=$4)
+ DELETE FROM oauth_api_scope_groups WHERE organization_id=$1 AND client_id=$2 AND resource_id=$3 AND scope=$4`, org, client, resource, scope); err != nil {
+			return err
+		}
+	} else if _, err := tx.Exec(ctx, `DELETE FROM oauth_api_scope_policies WHERE organization_id=$1 AND client_id=$2 AND resource_id=$3 AND scope=$4`, org, client, resource, scope); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO oauth_api_scope_policies(organization_id,client_id,resource_id,scope,selected) VALUES($1,$2,$3,$4,$5)`, org, client, resource, scope, selected); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO oauth_api_scope_policies(organization_id,client_id,resource_id,scope,selected) VALUES($1,$2,$3,$4,$5)
+ ON CONFLICT (organization_id,client_id,resource_id,scope) DO UPDATE SET selected=excluded.selected,revision=gen_random_uuid()`, org, client, resource, scope, selected); err != nil {
 		return err
 	}
 	m, err := tx.Exec(ctx, `INSERT INTO oauth_api_scope_members(organization_id,client_id,resource_id,scope,member_id)

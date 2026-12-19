@@ -12,7 +12,8 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { RequestError } from "@/request-error"
 
-import { changeDecision, type Decision } from "./api-decisions"
+import { changeDecision, decisionChanges, type Decision } from "./api-decisions"
+import { APIScopeSelections } from "./APIScopeSelections"
 
 const labels = {
   resource: "资源方允许该应用申请",
@@ -20,7 +21,7 @@ const labels = {
   consumer: "使用方允许本组织成员授权",
 }
 
-type Review = {
+export type AccessReview = {
   clientId: string
   clientName: string
   clientOwnerName: string
@@ -32,6 +33,7 @@ type Review = {
   resourceUri: string
   available: { name: string; description: string }[]
   selected?: string[]
+  selectionNames?: Record<string, string>
   decisions: Decision[]
   review: string
 }
@@ -46,7 +48,7 @@ export function APIAccess({
   csrf: string
 }) {
   const [open, setOpen] = useState(false)
-  const [review, setReview] = useState<Review>()
+  const [review, setReview] = useState<AccessReview>()
   const [decisions, setDecisions] = useState<Decision[]>([])
   const [pending, setPending] = useState(false)
   const [error, setError] = useState("")
@@ -59,6 +61,7 @@ export function APIAccess({
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (pending || incomplete) return
     const form = new FormData(event.currentTarget)
     const clientId = review?.clientId ?? String(form.get("clientId")).trim()
     const resourceId =
@@ -68,14 +71,17 @@ export function APIAccess({
     setError("")
     try {
       if (!review) {
-        const result = await request<Review>(path)
+        const result = await request<AccessReview>(path)
         setReview(result)
         setDecisions(result.decisions)
       } else {
         await request(path, {
           method: "PUT",
           headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-          body: JSON.stringify({ expectedReview: review.review, decisions }),
+          body: JSON.stringify({
+            expectedReview: review.review,
+            decisions: decisionChanges(review.decisions, decisions),
+          }),
         })
         setSaved(true)
         setOpen(false)
@@ -83,6 +89,8 @@ export function APIAccess({
     } catch (e) {
       if (e instanceof RequestError && e.status === 409)
         setError("审批内容已变更，请返回重新查询。")
+      else if (e instanceof RequestError && e.status === 404 && review)
+        setError("授权、成员或成员组已不可用，请返回重新查询。")
       else if (e instanceof RequestError && e.status === 404)
         setError("未找到可审批的授权，请核对 ID、上游审批和应用启用状态。")
       else setError(e instanceof Error ? e.message : "操作失败，请重试。")
@@ -94,6 +102,10 @@ export function APIAccess({
     setDecisions(changeDecision(decisions, index, scopes, preauthorized))
   }
   const offer = decisions.find((d) => d.authority === "resource")
+  const consumer = decisions.find((d) => d.authority === "consumer")
+  const incomplete = consumer?.scopes.some(
+    (name) => !consumer.selections?.some((s) => s.scope === name)
+  )
   const selection = decisions.find((d) => d.authority === "client")
   const selected =
     selection?.scopes ??
@@ -203,8 +215,26 @@ export function APIAccess({
                     </fieldset>
                   )
                 })}
+                {consumer && (
+                  <APIScopeSelections
+                    key={review.review}
+                    base={`/api/organizations/${owner.id}`}
+                    review={review}
+                    decisions={decisions}
+                    decision={consumer}
+                    change={(value) =>
+                      setDecisions(
+                        decisions.map((d) => (d === consumer ? value : d))
+                      )
+                    }
+                    request={request}
+                    csrf={csrf}
+                    disabled={pending}
+                    incomplete={!!incomplete}
+                  />
+                )}
                 <p className="text-sm text-muted-foreground">
-                  移除权限将撤回依赖它的下游批准和委托，包含它的整笔授权将停止续期。离线验证的令牌可能继续有效至到期。
+                  撤回权限会终止依赖它的批准、委托和整笔授权。仅调整成员范围时，失去最后一条授权途径的成员须在恢复资格后重新授权该权限。离线验证的令牌可能继续有效至到期。
                 </p>
               </FieldGroup>
             )}
@@ -222,7 +252,7 @@ export function APIAccess({
                   返回
                 </Button>
               )}
-              <Button type="submit" disabled={pending}>
+              <Button type="submit" disabled={pending || incomplete}>
                 {review ? "确认保存" : "查询授权"}
               </Button>
             </DialogFooter>

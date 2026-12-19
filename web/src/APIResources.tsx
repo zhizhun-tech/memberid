@@ -107,7 +107,7 @@ export function APIResources({
     <section aria-label="API 资源列表">
       <div className="flex flex-wrap justify-end gap-2 pb-4">
         <APIDelegations owner={owner} request={request} csrf={csrf} />
-        <APIAccess owner={owner} request={request} csrf={csrf} />
+        <APIAccess key={owner.id} owner={owner} request={request} csrf={csrf} />
         <Button onClick={() => open({ kind: "create" })}>
           <Plus data-icon="inline-start" />
           登记 API 资源

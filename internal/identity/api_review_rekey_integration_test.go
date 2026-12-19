@@ -69,7 +69,7 @@ func TestAPIReviewRekey(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		change := APIAccessChange{view.Review, []APIDecision{{authority, []string{"read"}, preauthorized}}}
+		change := APIAccessChange{view.Review, []APIDecision{{Authority: authority, Scopes: []string{"read"}, Preauthorized: preauthorized}}}
 		if err := service.SetAPIAccess(ctx, admins[org], org, app.ClientID, source.ID, change); err != nil {
 			t.Fatal(err)
 		}

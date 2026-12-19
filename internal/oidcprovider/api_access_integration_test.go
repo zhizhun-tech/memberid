@@ -4,6 +4,7 @@ package oidcprovider
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"net/url"
 	"slices"
 	"strings"
@@ -56,21 +57,58 @@ func newAccessFixture(t *testing.T) *accessFixture {
 	path := func(org, id string) string {
 		return "/api/organizations/" + org + "/api-access/" + a.clientID + "/" + id
 	}
-	a.review = func(org, id string, status int) string {
+	read := func(org, id string, status int) identity.APIAccessReview {
 		t.Helper()
 		result := consoleJSON(t, &manager, server, "GET", path(org, id), "", "", status)
 		if status != 200 {
-			return ""
+			return identity.APIAccessReview{}
 		}
 		if result["resourceId"] != id || result["clientId"] != a.clientID || result["organizationId"] != org {
 			t.Fatal(result)
 		}
-		return result["review"].(string)
+		var view identity.APIAccessReview
+		raw, err := json.Marshal(result)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(raw, &view); err != nil {
+			t.Fatal(err)
+		}
+		return view
 	}
+	a.review = func(org, id string, status int) string { return read(org, id, status).Review }
 	a.decide = func(org, id, decisions string, status int) {
 		t.Helper()
-		key := a.review(org, id, 200)
-		data := `{"expectedReview":"` + key + `","decisions":` + decisions + `}`
+		view := read(org, id, 200)
+		key := view.Review
+		// Existing scenarios approve all admitted Members for newly added
+		// scopes. Never reset a list on a retained approval or waiver edit.
+		var change identity.APIAccessChange
+		change.ExpectedReview = key
+		if err := json.Unmarshal([]byte(decisions), &change.Decisions); err != nil {
+			t.Fatal(err)
+		}
+		var current []string
+		for _, d := range view.Decisions {
+			if d.Authority == "consumer" {
+				current = d.Scopes
+			}
+		}
+		for i, d := range change.Decisions {
+			if d.Authority == "consumer" && d.Selections == nil {
+				for _, name := range d.Scopes {
+					if slices.Contains(current, name) {
+						continue
+					}
+					change.Decisions[i].Selections = append(change.Decisions[i].Selections, identity.APIScopeSelection{Scope: name, Mode: "all", MemberIDs: []string{}, GroupIDs: []string{}})
+				}
+			}
+		}
+		raw, err := json.Marshal(change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data := string(raw)
 		consoleJSON(t, &manager, server, "PUT", path(org, id), csrf, data, status)
 		if status == 200 && a.review(org, id, 200) != key {
 			consoleJSON(t, &manager, server, "PUT", path(org, id), csrf, data, 409)
