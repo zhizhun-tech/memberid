@@ -2,7 +2,7 @@
 
 ## Setup
 
-Use Git, Go 1.27.4, Node.js 26.13.1 LTS with npm 11.20.0, a POSIX shell, and Gitleaks 8.x (8.30.1 or newer). On Windows, Git Bash provides the shell. Reuse matching system or user installations and keep new toolchains outside temporary directories. If only Go is missing or mismatched, run `mise install go` from the repository root when mise is available. For Node.js, use `mise install node` in the same way. Each command installs only the named runtime at the version in `.mise.toml`. The frontend lockfile is `web/package-lock.json`.
+Use Git, Go 1.27.4, Node.js 26.13.1 LTS with npm 11.20.0, a POSIX shell, and Gitleaks 8.x (8.30.1 or newer). On Windows, Git Bash provides the shell. Reuse matching system or user installations and keep new toolchains outside temporary directories. If only Go is missing or mismatched, run `mise install go` from the repository root when mise is available. For Node.js, use `mise install node` in the same way. Each command installs only the named runtime at the version in `.mise.toml`. The [standalone Admin Portal](docs/admin-portal.md#build-from-a-clean-checkout) and legacy console use separate lockfiles in `portal/` and `web/`.
 
 From the repository root, inspect the existing hooks configuration and verify that `.githooks/pre-commit`, `commit-msg`, and `pre-push` exist before enabling them.
 
@@ -112,7 +112,7 @@ Before committing, inspect the full staged diff and verify the configured human 
 
 The project license remains undecided. Review exact dependency and bundled-material licenses before adoption, record the outcome in [the component inventory](docs/third-party-components.md), and retain required notices.
 
-For changes to dependencies, inventories, or packaging, CI must compare resolved Go modules and npm lockfiles (`web`, `contracts` and `internal/interop/saml`) with their reviewed inventories, including transitive and optional packages. It must flag missing, stale, or unreviewed entries and verify that distributions carry the required license and notice files. Review license terms and the intended use of each component manually.
+For changes to dependencies, inventories, or packaging, CI must compare resolved Go modules and npm lockfiles (`web`, `portal`, `contracts` and `internal/interop/saml`) with their reviewed inventories, including transitive and optional packages. It must flag missing, stale, or unreviewed entries and verify that distributions carry the required license and notice files. Review license terms and the intended use of each component manually.
 
 These automated comparisons are pending implementation. Until available, perform the affected comparisons during review and record the results in the PR. For Go, use the resolved module graph and the modules linked into the distribution. For npm, include nested versions and packages for other platforms in each lockfile.
 

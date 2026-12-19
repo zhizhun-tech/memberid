@@ -143,6 +143,35 @@ The isolated `internal/interop/saml/package-lock.json` pins Node-SAML 5.2.0, the
 
 These 18 resolved package instances remain unmodified test tools, installed with lifecycle scripts disabled. They are neither linked into the Go executable nor included in console/browser assets, native packages, or runtime images. Upstream notices remain in `node_modules` beside the unmodified packages. MIT copyright and permission notices must accompany redistributed copies; Blue Oak requires its license text or link and grants contributor patent rights. There are no application source-disclosure or commercial-use restrictions. Reassess and retain the complete notices before changing this distribution boundary. The existing OpenSSL tool and pinned PostgreSQL image are used externally under the previously recorded terms. No additional image or application license is introduced.
 
+## Static Admin Portal
+
+The [lockfile](../portal/package-lock.json) records 127 resolved package
+entries including nested and platform-specific packages. The [build check](../portal/notices.mjs)
+pins that inventory by SHA-256 and checks installed runtime manifests,
+versions and license files. Keep the resulting `NOTICES.txt` beside the
+static assets. Review changed terms and browser output before updating
+the pin.
+
+The production graph uses MIT terms. It includes React and React DOM
+19.3.1, Ant Design 6.7.4, openapi-fetch 0.17.0, the Ant Design component
+and icon packages and their helpers. Preserve copyright, permission and
+disclaimer text including both licenses where present. The is-mobile
+5.0.0 README contains its full MIT grant. The @ant-design/icons-svg 4.6.0
+archive omits the [upstream MIT file](https://github.com/ant-design/ant-design-icons/blob/7f2516ac91226d2b41f93b35cb5197c8d94f7189/LICENSE).
+The build retains the identical license shipped in @ant-design/icons 6.3.4.
+No external fonts or remote assets are required.
+
+Build-only packages include TypeScript 6.0.3 and detect-libc 2.1.2
+(Apache-2.0), Vite 8.3.8, Rolldown 1.2.19, its matching optional bindings,
+@tybys/wasm-util 0.10.5, type declarations and other MIT tools, picocolors
+1.1.1 (ISC), tslib 2.9.1 (0BSD), source-map-js 1.3.0 (BSD-3-Clause) and
+Lightning CSS 1.33.0 with platform variants (MPL-2.0). See the
+[shared toolchain review](web-components.md) for native binding and
+bundled dependency terms. The build includes Vite's complete license file
+for possible browser helpers. Build tools and native binaries stay out
+of the distribution. Recheck patent, notice, non-endorsement and MPL
+source obligations before changing that boundary.
+
 ## API contracts and Swagger UI
 
 The [contract inventory](../contracts/reviewed.json) records the exact Go

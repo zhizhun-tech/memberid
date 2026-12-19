@@ -4,18 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sign in · MemberID</title>
 <style nonce="{{.Nonce}}">
-:root {
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  color: oklch(0.205 0 0);
-  background: oklch(0.982 0.003 265);
-  color-scheme: light;
-  --primary: oklch(0.51 0.19 265);
-  --primary-hover: oklch(0.46 0.18 265);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.48 0 0);
-  --border: oklch(0.9 0.008 265);
-  --ring: oklch(0.6 0.15 265 / 18%);
-}
+{{template "brand.css"}}
 * { box-sizing: border-box; }
 body {
   margin: 0;
@@ -38,20 +27,6 @@ main {
 }
 .brand { display: flex; align-items: center; gap: 0.875rem; margin-bottom: 1.25rem; }
 .brand > div:last-child { min-width: 0; }
-.brand-mark {
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: 0.875rem;
-  background: linear-gradient(145deg, oklch(0.58 0.2 265), var(--primary));
-  box-shadow: 0 7px 18px -8px oklch(0.51 0.19 265 / 65%);
-  color: white;
-  font-size: 1.2rem;
-  font-weight: 750;
-  letter-spacing: -0.04em;
-}
 h1 { margin: 0 0 0.2rem; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.035em; line-height: 1.25; }
 p { margin: 0; color: var(--muted-foreground); line-height: 1.5; overflow-wrap: anywhere; }
 p strong { color: oklch(0.3 0.01 265); font-weight: 600; }

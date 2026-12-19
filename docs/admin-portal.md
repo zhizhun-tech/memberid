@@ -1,0 +1,100 @@
+# MemberID Admin Portal
+
+The static `memberid-admin-portal` build supports sign-in, the current
+administrator's identity at `/`, session deadlines at `/session` and local
+sign-out. Use the existing [console](console.md) for administration workflows
+during the transition. A portal installation is optional.
+
+## Build from a clean checkout
+
+Use the repository's [Node.js and npm versions](../CONTRIBUTING.md#setup)
+from the root. This sequence requires neither Go nor the legacy console.
+
+```sh
+npm --prefix contracts ci --ignore-scripts
+npm --prefix contracts run generate -- --bff
+npm --prefix portal ci --ignore-scripts
+npm --prefix portal test
+npm --prefix portal run build
+```
+
+The generated path types come from the versioned [BFF contract](../internal/contracts/bff.json).
+The portal calls those paths with `openapi-fetch`. It includes the issuer's
+[brand styles](../internal/oidcprovider/brand.css) at build time. The issuer
+embeds the same file in its login page and runs independently. One Ant Design
+ConfigProvider applies the public color and font settings. All UI rendering
+takes place in the browser.
+
+## Serve at the BFF origin
+
+Set up the [BFF](portal-bff.md) and its client registration first. Publish
+only `portal/dist/`, including `NOTICES.txt`. Do not copy any installation
+files, environment variables, client credentials or databases into it.
+Serve at the root of the configured HTTPS portal origin. For example, with
+Caddy and a BFF listening on loopback on the same host:
+
+```caddyfile
+admin.example.test {
+    header Referrer-Policy no-referrer
+    header X-Content-Type-Options nosniff
+    @backend path /auth /auth/* /bff/v1 /bff/v1/*
+    handle @backend {
+        reverse_proxy 127.0.0.1:8083
+    }
+    handle {
+        root * /srv/memberid-admin-portal
+        header Cache-Control no-store
+        header Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+        try_files {path} /index.html
+        file_server
+    }
+}
+```
+
+Keep the original Host and Origin. Never cache BFF traffic, record callback
+queries or log authorization data, request bodies or cookies. The static
+policy permits Ant Design's runtime styles. Configure a separate policy for
+BFF documentation if enabled. Confirm that an unknown `/bff/v1/` route returns
+a backend error and a direct navigation to `/session` loads the portal.
+
+## Session behavior
+
+The portal starts authorization by navigating to `/auth/login` with a local
+return path. It reads `/bff/v1/session` before displaying protected content.
+Only the opaque HttpOnly cookie and a tab's in-memory CSRF value accompany
+browser operations. The BFF owns all OAuth credentials. A session read or
+focus change never renews idle time. Trusted foreground interactions report
+activity at most once per 15 seconds, with no trailing report.
+
+The page checks access every minute while visible and on resume. It uses
+the earlier server deadline, accounting for round-trip time. During the
+last five minutes before idle expiry, **继续使用** reports foreground use.
+An absolute expiry warning asks the administrator to save changes. It offers
+no extension. When the BFF needs activity before it can verify a session,
+the page hides protected content until the administrator continues.
+A new view without a CSRF value must sign in again.
+
+A hidden page or an outage shields the workspace and dialogs. A successful
+read for the same identity preserves drafts and focus. **重试** only checks the
+session. A stale tab, permission loss, expiry or sign-out discards the
+workspace and aborts its outstanding requests. Cross-tab messages request a
+new check without carrying identity or credentials. **退出登录** ends the local
+session. Other issuer sessions remain independent. An interrupted logout
+requires an explicit retry.
+
+## Browser verification
+
+Use a disposable HTTPS installation with separate issuer, management and
+portal origins and synthetic administrators. In a clean browser profile:
+
+1. Open `/session`, use the keyboard to sign in and verify the callback
+   returns to that page. Check the cookie flags and confirm no management
+   requests, bearer credentials or identity data in browser storage.
+2. Check both pages at 320 CSS pixels and at desktop width. Verify keyboard
+   focus, readable text and error announcements. While editing, hide and
+   resume the tab. Check that the input, selection and focus survive.
+3. Interrupt the session endpoint. Confirm the page hides account details
+   and offers a retry. Restore connectivity and check that recovery uses a
+   read. Inspect the network for background activity writes.
+4. Sign out from a second tab. The first tab must not show the previous
+   administrator or apply a response to a discarded workspace.

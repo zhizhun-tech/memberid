@@ -7,14 +7,16 @@ import reviewed from "./reviewed.json" with { type: "json" }
 
 process.chdir(fileURLToPath(new URL(".", import.meta.url)))
 const source = "../internal/contracts"
-execFileSync("go", ["generate", source], { stdio: "inherit" })
+const portalOnly = process.argv[2] === "--bff"
+if (!portalOnly) execFileSync("go", ["generate", source], { stdio: "inherit" })
 mkdirSync("generated", { recursive: true })
 // The grant review exercise stays test-only until its operations go live.
-for (const name of ["management", "scim", "bff", "grants"]) {
+for (const name of portalOnly ? ["bff"] : ["management", "scim", "bff", "grants"]) {
   const spec = name === "grants" ? "grants.json" : `${source}/${name}.json`
   const types = await openapiTS(JSON.parse(readFileSync(spec, "utf8")))
   writeFileSync(`generated/${name}.d.ts`, astToString(types))
 }
+if (portalOnly) process.exit(0)
 
 const modules = execFileSync("go", [
   "list", "-mod=readonly", "-deps", "-f",

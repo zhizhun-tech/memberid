@@ -8,6 +8,10 @@ npm --prefix web run build
 npm --prefix contracts ci --ignore-scripts
 npm --prefix contracts run assets
 npm --prefix contracts run generate
+# The standalone Admin Portal consumes only the browser contract.
+npm --prefix portal ci --ignore-scripts
+npm --prefix portal test
+npm --prefix portal run build
 node web/node_modules/typescript/bin/tsc -p contracts
 go test -tags contracts -count=1 ./internal/contracts
 unformatted=$(gofmt -l cmd internal)
