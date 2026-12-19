@@ -1,0 +1,298 @@
+package portalbff
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/zitadel/oidc/v3/pkg/client"
+	"github.com/zitadel/oidc/v3/pkg/client/rp"
+	oidchttp "github.com/zitadel/oidc/v3/pkg/http"
+	"github.com/zitadel/oidc/v3/pkg/oidc"
+
+	"github.com/zhizhun-tech/memberid/internal/contracts/generated/bff"
+	api "github.com/zhizhun-tech/memberid/internal/contracts/generated/management"
+	"github.com/zhizhun-tech/memberid/internal/managementsdk"
+	"github.com/zhizhun-tech/memberid/internal/portalstore"
+)
+
+var (
+	errCSRF        = errors.New("session binding mismatch")
+	errActivity    = errors.New("foreground activity required")
+	errUnavailable = errors.New("upstream unavailable")
+)
+
+func problem(w http.ResponseWriter, status int, code string) {
+	id, _ := uuid.Parse(w.Header().Get("X-Request-ID"))
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(bff.Problem{Status: status, Title: http.StatusText(status), Code: code, RequestID: id})
+}
+
+func classify(err error) (int, string) {
+	switch {
+	case errors.Is(err, errCSRF):
+		return 403, "invalid_csrf"
+	case errors.Is(err, errActivity):
+		return 401, "activity_required"
+	case errors.Is(err, portalstore.ErrSession):
+		return 401, "sign_in_required"
+	}
+	if upstream, ok := errors.AsType[*managementsdk.HTTPError](err); ok {
+		switch upstream.StatusCode {
+		case 401:
+			return 401, "sign_in_required"
+		case 403:
+			return 403, "forbidden"
+		}
+	}
+	return 503, "unavailable"
+}
+
+func failure(w http.ResponseWriter, err error) {
+	status, code := classify(err)
+	problem(w, status, code)
+}
+
+func (s *Service) me(ctx context.Context, token, requestID string) (*api.Administrator, error) {
+	result, err := s.sdk.GetCurrentAdministratorWithResponse(context.WithValue(ctx, accessKey{}, token),
+		&api.GetCurrentAdministratorParams{XRequestID: &requestID})
+	if err != nil {
+		return nil, err
+	}
+	actor := result.JSON200
+	if actor == nil || !validID(actor.MemberID) || !validID(actor.OrganizationID) || !validID(actor.SourceGrantID) ||
+		actor.GrantExpiresAt.IsZero() || actor.GrantExpiresAt.After(actor.GrantAbsoluteExpiresAt) {
+		return nil, errUnavailable
+	}
+	return actor, nil
+}
+
+func (s *Service) local(r *http.Request, bootstrap bool) (string, portalstore.Session, error) {
+	secret := readCookie(r, sessionCookie)
+	if secret == "" {
+		return "", portalstore.Session{}, portalstore.ErrSession
+	}
+	session, err := s.store.Session(r.Context(), secret)
+	if err != nil {
+		return "", portalstore.Session{}, err
+	}
+	if session.Issuer != s.Issuer || session.ClientID != s.ClientID {
+		return "", portalstore.Session{}, portalstore.ErrSession
+	}
+	origin := r.Header.Values("Origin")
+	csrf := r.Header.Values("X-CSRF-Token")
+	if (r.Method != http.MethodGet || len(origin) != 0) && (len(origin) != 1 || origin[0] != s.Origin) ||
+		(!bootstrap || len(csrf) != 0) && (len(csrf) != 1 || subtle.ConstantTimeCompare([]byte(csrf[0]), []byte(session.CSRF)) != 1) {
+		return "", portalstore.Session{}, errCSRF
+	}
+	return secret, session, nil
+}
+
+func (s *Service) live(r *http.Request, requestID string, activity, bootstrap bool) (portalstore.Session, *api.Administrator, error) {
+	secret, session, err := s.local(r, bootstrap)
+	if err != nil {
+		return session, nil, err
+	}
+	ctx := r.Context()
+	session, err = s.access(ctx, secret, session, activity)
+	if err != nil {
+		return session, nil, err
+	}
+	me, err := s.me(ctx, session.Access, requestID)
+	if err != nil {
+		return session, nil, err
+	}
+	if me.MemberID != session.Subject || me.OrganizationID != session.OrganizationID || me.SourceGrantID != session.GrantID {
+		return session, nil, portalstore.ErrSession
+	}
+	if activity {
+		if err := s.store.RecordActivity(ctx, secret); err != nil {
+			return session, nil, err
+		}
+	}
+	// A successful network call cannot restore a session ended in another tab.
+	current, err := s.store.Session(ctx, secret)
+	if err != nil {
+		return session, nil, err
+	}
+	if current.Identity != session.Identity || !current.ServerTime.Before(me.GrantExpiresAt) {
+		return session, nil, portalstore.ErrSession
+	}
+	if me.GrantExpiresAt.Before(current.ExpiresAt) {
+		current.ExpiresAt = me.GrantExpiresAt
+	}
+	if me.GrantAbsoluteExpiresAt.Before(current.AbsoluteExpiresAt) {
+		current.AbsoluteExpiresAt = me.GrantAbsoluteExpiresAt
+	}
+	return current, me, nil
+}
+
+func (s *Service) session(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" || r.ContentLength != 0 {
+		problem(w, 400, "invalid_request")
+		return
+	}
+	activity := r.Method == http.MethodPost
+	session, actor, err := s.live(r, w.Header().Get("X-Request-ID"), activity, !activity)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(bff.Session{
+		Actor: bff.Actor{MemberID: uuid.MustParse(actor.MemberID), OrganizationID: uuid.MustParse(actor.OrganizationID), DisplayName: actor.DisplayName, Platform: actor.Platform},
+		Csrf:  session.CSRF, ServerTime: session.ServerTime, ExpiresAt: session.ExpiresAt, AbsoluteExpiresAt: session.AbsoluteExpiresAt,
+	})
+}
+
+func (s *Service) protectDocs(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, _, err := s.live(r, w.Header().Get("X-Request-ID"), false, true); err != nil {
+			failure(w, err)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" || r.ContentLength != 0 {
+		problem(w, 400, "invalid_request")
+		return
+	}
+	secret, _, err := s.local(r, false)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	if err = s.store.Logout(r.Context(), secret); err != nil {
+		failure(w, err)
+		return
+	}
+	cookie(w, sessionCookie, "")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Other replicas can observe an in-progress exchange but can never take
+// over its credential. Only explicit foreground activity can start one.
+func (s *Service) access(ctx context.Context, secret string, session portalstore.Session, foreground bool) (portalstore.Session, error) {
+	ctx, cancel := context.WithTimeout(ctx, 16*time.Second)
+	defer cancel()
+	for {
+		switch {
+		case session.RotatingSince != nil:
+			if session.ServerTime.Sub(*session.RotatingSince) > 16*time.Second {
+				return session, portalstore.ErrSession
+			}
+			if !foreground {
+				return session, errActivity
+			}
+			select {
+			case <-ctx.Done():
+				return session, ctx.Err()
+			case <-time.After(100 * time.Millisecond):
+			}
+		case session.AccessExpiresAt.After(session.ServerTime):
+			return session, nil
+		case !session.CanRefresh:
+			return session, portalstore.ErrSession
+		case !foreground:
+			return session, errActivity
+		default:
+			claim, err := s.store.BeginRefresh(ctx, secret, session.Generation)
+			if err == nil {
+				return s.rotate(ctx, secret, session, claim)
+			}
+			if !errors.Is(err, portalstore.ErrRotation) {
+				return session, err
+			}
+		}
+		current, err := s.store.Session(ctx, secret)
+		if err != nil {
+			return session, err
+		}
+		if current.Identity != session.Identity {
+			return session, portalstore.ErrSession
+		}
+		session = current
+	}
+}
+
+func (s *Service) rotate(ctx context.Context, secret string, old portalstore.Session, claim portalstore.Rotation) (portalstore.Session, error) {
+	response, err := rp.RefreshTokens[*oidc.IDTokenClaims](ctx, s.party, claim.Token, "", "")
+	if err == nil {
+		next, ok := s.credentials(response)
+		c := response.IDTokenClaims
+		if ok && c.Subject == old.Subject && c.SessionID == old.SID && c.Claims["org_id"] == old.OrganizationID && c.GetAuthTime().Equal(old.AuthenticatedAt) {
+			if err = s.store.FinishRefresh(ctx, claim, next, old.AbsoluteExpiresAt); err == nil {
+				return s.store.Session(ctx, secret)
+			}
+		}
+	}
+	// The response might have been lost. The durable marker still prevents
+	// replay if cleanup fails or the caller disconnected during the exchange.
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	if err := s.store.Logout(cleanup, secret); err != nil {
+		return old, err
+	}
+	return old, portalstore.ErrSession
+}
+
+func (s *Service) maintain(ctx context.Context) {
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		if err := s.store.Cleanup(ctx); err != nil && ctx.Err() == nil {
+			slog.Warn("BFF session cleanup unavailable")
+		}
+		pending, err := s.store.Revocations(ctx)
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("BFF revocation queue unavailable")
+		} else {
+			for _, work := range pending {
+				if err := s.revoke(ctx, work.Token); err != nil {
+					if ctx.Err() != nil {
+						return
+					}
+					slog.Warn("BFF grant revocation pending")
+					continue
+				}
+				if err := s.store.ConfirmRevocation(ctx, work.ID); err != nil {
+					slog.Warn("BFF revocation acknowledgement unavailable")
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func (s *Service) revokeUnused(ctx context.Context, token string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	if err := s.store.QueueRevocation(ctx, token, time.Now().Add(24*time.Hour)); err != nil {
+		if err := s.revoke(ctx, token); err != nil {
+			slog.Warn("BFF could not revoke an unused grant")
+		}
+	}
+}
+
+func (s *Service) revoke(ctx context.Context, token string) error {
+	// rp.RevokeToken also sends an empty client_id in the form. Use the
+	// same library's RFC 7009 caller with only client_secret_basic.
+	form := struct {
+		Token string `schema:"token"`
+	}{token}
+	auth := oidchttp.AuthorizeBasic(s.ClientID, s.party.OAuthConfig().ClientSecret)
+	return client.CallRevokeEndpoint(ctx, form, auth, s.party)
+}

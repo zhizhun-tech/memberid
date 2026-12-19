@@ -32,3 +32,12 @@ assert.deepEqual(sdk.filter(path => path.startsWith(internal)).sort(), [
 ], "Keep the management SDK independent of server code and other contracts")
 assert.ok(!sdk.some(path => path.startsWith("github.com/jackc/") || path === "database/sql"),
   "The management SDK cannot depend on the database")
+
+const portal = execFileSync("go", ["list", "-mod=readonly", "-deps", "./cmd/memberid-admin-portal-bff"],
+  { cwd: "..", encoding: "utf8" }).split(/\r?\n/)
+const allowed = ["contracts", "contracts/generated/bff", "contracts/generated/management",
+  "managementsdk", "portalbff", "portalstore", "server"]
+for (const path of portal.filter(path => path.startsWith(internal))) {
+  const name = path.slice(internal.length)
+  assert.ok(allowed.includes(name) || name.startsWith("portalbff/"), "Unexpected Admin Portal BFF dependency " + path)
+}

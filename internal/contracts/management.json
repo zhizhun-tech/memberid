@@ -4541,13 +4541,15 @@
       },
       "Administrator": {
         "type": "object", "additionalProperties": false,
-        "required": ["memberId", "organizationId", "displayName", "platform", "sourceGrantId", "recentlyAuthenticated"],
+        "required": ["memberId", "organizationId", "displayName", "platform", "sourceGrantId", "recentlyAuthenticated", "grantExpiresAt", "grantAbsoluteExpiresAt"],
         "properties": {
           "memberId": { "$ref": "#/components/schemas/ResourceID" },
           "organizationId": { "$ref": "#/components/schemas/ResourceID" },
           "displayName": { "type": "string" },
           "platform": { "type": "boolean", "description": "True for a platform administrator, false for an organization administrator." },
           "sourceGrantId": { "$ref": "#/components/schemas/ResourceID", "description": "Non-authorizing reference for this client's switch check." },
+          "grantExpiresAt": { "type": "string", "format": "date-time", "description": "Current grant deadline including the underlying sign-in." },
+          "grantAbsoluteExpiresAt": { "type": "string", "format": "date-time", "description": "Latest possible expiry of this grant and sign-in." },
           "recentlyAuthenticated": { "type": "boolean", "description": "Five-minute freshness hint at read time." }
         }
       },

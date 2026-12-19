@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -41,8 +42,13 @@ const activeMemberGrant = ` FROM oidc_grants g JOIN authentication_sessions s ON
 
 // Evaluate the role, original grant and any required freshness in one snapshot.
 func memberAuthority(ctx context.Context, db queryer, p Principal, sensitive bool) (ManagementActor, bool, error) {
-	var actor ManagementActor
-	var recent bool
+	actor, err := readMemberAuthority(ctx, db, p, sensitive)
+	return actor.ManagementActor, actor.RecentlyAuthenticated, err
+}
+
+func readMemberAuthority(ctx context.Context, db queryer, p Principal, sensitive bool) (AdministratorContext, error) {
+	var actor AdministratorContext
+	var deadlines []time.Time
 	freshness := "true"
 	args := []any{p.memberID, ParseRuntimeUUID(p.grantID)}
 	// A bearer operation must work without privileges on browser session tables.
@@ -61,15 +67,22 @@ func memberAuthority(ctx context.Context, db queryer, p Principal, sensitive boo
 		}
 		args = append(args, ManagementFreshness)
 	}
-	err := db.QueryRow(ctx, `SELECT m.id,m.organization_id,m.display_name,m.organization_id=system_organization_id(),`+freshness+currentFormat.eligibleBindings()+`
+	err := db.QueryRow(ctx, `SELECT m.id,m.organization_id,m.display_name,m.organization_id=system_organization_id(),`+freshness+`,
+ (SELECT ARRAY[least(g.expires_at,s.expires_at),least(g.absolute_expires_at,s.absolute_expires_at)]`+activeMemberGrant+` AND g.id=$2)
+ `+currentFormat.eligibleBindings()+`
  AND m.id=$1 AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)
- AND EXISTS(SELECT 1`+activeMemberGrant+` AND g.id=$2)`+sessionCheck, args...).
-		Scan(ScanKey[Member](&actor.MemberID), ScanKey[Organization](&actor.OrganizationID), &actor.DisplayName, &actor.Platform, &recent)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return actor, false, ErrManagementSession
+ AND b.id=(SELECT binding_id FROM oidc_grants WHERE id=$2)`+sessionCheck, args...).
+		Scan(ScanKey[Member](&actor.MemberID), ScanKey[Organization](&actor.OrganizationID), &actor.DisplayName, &actor.Platform, &actor.RecentlyAuthenticated, &deadlines)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && len(deadlines) != 2 {
+		return AdministratorContext{}, ErrManagementSession
+	}
+	if err != nil {
+		return AdministratorContext{}, err
 	}
 	actor.GrantID = p.grantID
-	return actor, recent, err
+	actor.SourceGrantID = p.grantID
+	actor.GrantExpiresAt, actor.GrantAbsoluteExpiresAt = deadlines[0].UTC(), deadlines[1].UTC()
+	return actor, nil
 }
 
 // Serialize roster changes, including departure cleanup, before locking the
