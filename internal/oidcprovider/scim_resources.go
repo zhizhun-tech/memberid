@@ -23,29 +23,38 @@ func scimList(start, total int, items []map[string]any) map[string]any {
 	return map[string]any{"schemas": []string{scimListSchema}, "startIndex": start, "totalResults": total, "itemsPerPage": len(items), "Resources": items}
 }
 
-func (s *Service) projectedUser(m identity.DirectoryMember, q scimQuery) scimResource {
-	user := s.scimResource("User", scimUserSchema, "/Users/"+m.MemberID)
-	user.fields["id"] = m.MemberID
-	if q.includes("userName") {
-		user.fields["userName"] = m.MemberID
+type scimType struct {
+	name, schema, endpoint string
+}
+
+var (
+	scimUserType  = scimType{"User", scimUserSchema, "/Users"}
+	scimGroupType = scimType{"Group", scimGroupSchema, "/Groups"}
+)
+
+func (s *Service) projected(typ scimType, id, displayName string, q scimQuery) scimResource {
+	item := s.scimResource(typ.name, typ.schema, typ.endpoint+"/"+id)
+	item.fields["id"] = id
+	if typ.schema == scimUserSchema && q.includes("userName") {
+		item.fields["userName"] = id
 	}
 	if q.includes("displayName") {
-		user.fields["displayName"] = m.DisplayName
+		item.fields["displayName"] = displayName
 	}
-	meta := user.fields["meta"].(map[string]string)
+	meta := item.fields["meta"].(map[string]string)
 	for name := range meta {
 		if !q.includes("meta." + name) {
 			delete(meta, name)
 		}
 	}
 	if len(meta) == 0 {
-		delete(user.fields, "meta")
+		delete(item.fields, "meta")
 	}
-	return user
+	return item
 }
 
 func (s *Service) scimUser(r *http.Request, tx pgx.Tx, access identity.SCIMAccess, data []byte) (any, error) {
-	q, invalid := parseSCIMQuery(r, data, false)
+	q, invalid := parseSCIMQuery(r, data, scimUserSchema, false)
 	if invalid != nil {
 		return nil, invalid
 	}
@@ -53,25 +62,57 @@ func (s *Service) scimUser(r *http.Request, tx pgx.Tx, access identity.SCIMAcces
 	if err != nil {
 		return nil, err
 	}
-	return s.projectedUser(m, q), nil
+	return s.projected(scimUserType, m.MemberID, m.DisplayName, q), nil
 }
 
 func (s *Service) scimUsers(r *http.Request, tx pgx.Tx, access identity.SCIMAccess, data []byte) (any, error) {
-	q, invalid := parseSCIMQuery(r, data, true)
+	q, invalid := parseSCIMQuery(r, data, scimUserSchema, true)
 	if invalid != nil {
 		return nil, invalid
 	}
-	op, value, invalid := q.userComparison()
+	filter, invalid := q.comparison()
 	if invalid != nil {
 		return nil, invalid
 	}
-	members, total, err := identity.SCIMUsers(r.Context(), tx, access, op, value, q.start-1, q.count)
+	members, total, err := identity.SCIMUsers(r.Context(), tx, access, filter, q.start-1, q.count)
 	if err != nil {
 		return nil, err
 	}
 	items := make([]map[string]any, 0, len(members))
 	for _, m := range members {
-		items = append(items, s.projectedUser(m, q).fields)
+		items = append(items, s.projected(scimUserType, m.MemberID, m.DisplayName, q).fields)
+	}
+	return scimList(q.start, total, items), nil
+}
+
+func (s *Service) scimGroup(r *http.Request, tx pgx.Tx, access identity.SCIMAccess, data []byte) (any, error) {
+	q, invalid := parseSCIMQuery(r, data, scimGroupSchema, false)
+	if invalid != nil {
+		return nil, invalid
+	}
+	g, err := identity.SCIMGroup(r.Context(), tx, access, r.PathValue("id"))
+	if err != nil {
+		return nil, err
+	}
+	return s.projected(scimGroupType, g.ID, g.DisplayName, q), nil
+}
+
+func (s *Service) scimGroups(r *http.Request, tx pgx.Tx, access identity.SCIMAccess, data []byte) (any, error) {
+	q, invalid := parseSCIMQuery(r, data, scimGroupSchema, true)
+	if invalid != nil {
+		return nil, invalid
+	}
+	filter, invalid := q.comparison()
+	if invalid != nil {
+		return nil, invalid
+	}
+	groups, total, err := identity.SCIMGroups(r.Context(), tx, access, filter, q.start-1, q.count)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]map[string]any, 0, len(groups))
+	for _, g := range groups {
+		items = append(items, s.projected(scimGroupType, g.ID, g.DisplayName, q).fields)
 	}
 	return scimList(q.start, total, items), nil
 }
@@ -100,37 +141,45 @@ func (s *Service) scimDiscovery(r *http.Request, _ pgx.Tx, _ identity.SCIMAccess
 			"type": "oauthbearertoken", "name": "OAuth Bearer Token", "description": "An organization-bound access token for this directory.", "specUri": "https://www.rfc-editor.org/rfc/rfc6750",
 		}}
 		return config, nil
-	case "/Schemas":
-		return scimList(1, 1, []map[string]any{s.userSchema().fields}), nil
-	case "/ResourceTypes":
-		return scimList(1, 1, []map[string]any{s.userResourceType().fields}), nil
 	}
-	if r.PathValue("schemaId") == scimUserSchema {
-		return s.userSchema(), nil
+	var items []map[string]any
+	for _, typ := range []scimType{scimUserType, scimGroupType} {
+		switch {
+		case r.URL.Path == identity.SCIMResourcePath+"/Schemas":
+			items = append(items, s.scimSchema(typ).fields)
+		case r.URL.Path == identity.SCIMResourcePath+"/ResourceTypes":
+			items = append(items, s.scimResourceType(typ).fields)
+		case r.PathValue("schemaId") == typ.schema:
+			return s.scimSchema(typ), nil
+		case r.PathValue("resourceTypeId") == typ.name:
+			return s.scimResourceType(typ), nil
+		}
 	}
-	if r.PathValue("resourceTypeId") == "User" {
-		return s.userResourceType(), nil
+	if items != nil {
+		return scimList(1, len(items), items), nil
 	}
 	return nil, identity.ErrNotFound
 }
 
-func (s *Service) userResourceType() scimResource {
-	item := s.scimResource("ResourceType", scimCore+"ResourceType", "/ResourceTypes/User")
-	item.fields["id"] = "User"
-	item.fields["name"] = "User"
-	item.fields["endpoint"] = "/Users"
-	item.fields["schema"] = scimUserSchema
+func (s *Service) scimResourceType(typ scimType) scimResource {
+	item := s.scimResource("ResourceType", scimCore+"ResourceType", "/ResourceTypes/"+typ.name)
+	item.fields["id"] = typ.name
+	item.fields["name"] = typ.name
+	item.fields["endpoint"] = typ.endpoint
+	item.fields["schema"] = typ.schema
 	return item
 }
 
-func (s *Service) userSchema() scimResource {
-	item := s.scimResource("Schema", scimCore+"Schema", "/Schemas/"+scimUserSchema)
-	item.fields["id"] = scimUserSchema
-	item.fields["name"] = "User"
-	item.fields["attributes"] = []map[string]any{
+func (s *Service) scimSchema(typ scimType) scimResource {
+	item := s.scimResource("Schema", scimCore+"Schema", "/Schemas/"+typ.schema)
+	item.fields["id"] = typ.schema
+	item.fields["name"] = typ.name
+	attributes := []map[string]any{
 		{"name": "id", "type": "string", "multiValued": false, "required": true, "caseExact": true, "mutability": "readOnly", "returned": "always", "uniqueness": "global"},
-		{"name": "userName", "type": "string", "multiValued": false, "required": true, "caseExact": false, "mutability": "readOnly", "returned": "default", "uniqueness": "server"},
-		{"name": "displayName", "type": "string", "multiValued": false, "required": false, "caseExact": false, "mutability": "readOnly", "returned": "default", "uniqueness": "none"},
 	}
+	if typ.schema == scimUserSchema {
+		attributes = append(attributes, map[string]any{"name": "userName", "type": "string", "multiValued": false, "required": true, "caseExact": false, "mutability": "readOnly", "returned": "default", "uniqueness": "server"})
+	}
+	item.fields["attributes"] = append(attributes, map[string]any{"name": "displayName", "type": "string", "multiValued": false, "required": typ.schema == scimGroupSchema, "caseExact": false, "mutability": "readOnly", "returned": "default", "uniqueness": "none"})
 	return item
 }

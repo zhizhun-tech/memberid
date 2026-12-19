@@ -27,13 +27,13 @@ func TestSCIMContract(t *testing.T) {
 	if err := s.initSCIM(); err != nil {
 		t.Fatal(err)
 	}
-	for _, request := range []string{"GET /", "GET /Users", "POST /Users", "POST /Bulk", "GET /docs/", "GET /Unsupported", "DELETE /Users/id", "GET /Users//id", "POST /.search", "GET /ServiceProviderConfig"} {
+	for _, request := range []string{"GET /", "GET /Users", "GET /Groups", "POST /Groups", "PATCH /Groups/id", "DELETE /Groups/id", "POST /Users", "POST /Bulk", "GET /docs/", "GET /Unsupported", "DELETE /Users/id", "GET /Users//id", "POST /.search", "GET /ServiceProviderConfig"} {
 		method, path, _ := strings.Cut(request, " ")
 		r := httptest.NewRequest(method, "https://id.example.test/scim/v2"+path, nil)
 		w := httptest.NewRecorder()
 		s.ServeHTTP(w, r)
 		want := 404
-		if path == "/ServiceProviderConfig" || method == "GET" && path == "/Users" {
+		if path == "/ServiceProviderConfig" || method == "GET" && (path == "/Users" || path == "/Groups") {
 			want = 401
 		}
 		if w.Code != want || w.Header().Get("Content-Type") != scimMediaType || w.Header().Get("Cache-Control") != "no-store" || w.Header().Get("Location") != "" {
@@ -46,23 +46,55 @@ func TestSCIMSearchRequest(t *testing.T) {
 	const schema = `{"schemas":["urn:ietf:params:scim:api:messages:2.0:SearchRequest"]`
 	post := httptest.NewRequest("POST", "/scim/v2/Users/.search", nil)
 	for _, body := range []string{`{}`, `{"schemas":["other"]}`, schema + `,"count":0,"Count":1}`, schema + `,"filter":null}`, schema + `,"attributes":[null]}`, schema + `,"attributes":["id"],"excludedAttributes":["id"]}`, schema + `,"startIndex":1.5}`, schema + `,"sortBy":"id"}`, schema + `}{}`, schema + `,"count":0`} {
-		if _, invalid := parseSCIMQuery(post, []byte(body), true); invalid == nil {
+		if _, invalid := parseSCIMQuery(post, []byte(body), scimUserSchema, true); invalid == nil {
 			t.Errorf("accepted %s", body)
 		}
 	}
-	q, invalid := parseSCIMQuery(post, []byte(schema+`,"count":-5,"startIndex":-2,"attributes":["DISPLAYNAME","meta.location"],"filter":"displayName CO \"A\\\"B\""}`), true)
+	q, invalid := parseSCIMQuery(post, []byte(schema+`,"count":-5,"startIndex":-2,"attributes":["DISPLAYNAME","meta.location"],"filter":"displayName CO \"A\\\"B\""}`), scimUserSchema, true)
 	if invalid != nil || q.start != 1 || q.count != 0 || !q.includes("displayName") || q.includes("username") || !q.includes("meta.location") {
 		t.Fatal(q, invalid)
 	}
-	op, value, invalid := q.userComparison()
-	if invalid != nil || op != "co" || value != `A"B` {
-		t.Fatal(op, value, invalid)
+	filter, invalid := q.comparison()
+	if invalid != nil || filter.NameOp != "co" || filter.Name != `A"B` {
+		t.Fatal(filter, invalid)
 	}
-	for _, filter := range []string{`emails eq "hidden"`, `groups pr`, `active eq true`, `displayName gt "hidden"`, `id sw "hidden"`, `displayName eq "x" or id eq "y"`, `displayName eq "unfinished`, `displayName eq "\u0000"`, `displayName eq "` + strings.Repeat("x", 257) + `"`} {
+	for _, filter := range []string{`id eq "one" or id eq "two"`, `emails eq "hidden"`, `groups pr`, `active eq true`, `displayName gt "hidden"`, `id sw "hidden"`, `displayName eq "x" or id eq "y"`, `displayName eq "unfinished`, `displayName eq "\u0000"`, `displayName eq "` + strings.Repeat("x", 257) + `"`} {
 		q.filter = &filter
-		if _, _, err := q.userComparison(); err == nil || err.kind != "invalidFilter" {
+		if _, err := q.comparison(); err == nil || err.kind != "invalidFilter" {
 			t.Errorf("accepted %s", filter)
 		}
+	}
+}
+
+func TestSCIMGroupFilters(t *testing.T) {
+	q := scimQuery{schema: scimGroupSchema}
+	for _, bad := range []string{
+		`members.value eq "hidden"`, `userName eq "x"`, scimUserSchema + `:id eq "x"`,
+		`id co "x"`, `id eq "x" or displayName eq "y"`, `displayName eq "x" or id eq "y"`,
+		`id eq "x" and id eq "y"`, `id eq "x" or`, `id eq "x" or id eq "y" extra`, `id eq "x"or id eq "y"`,
+	} {
+		q.filter = &bad
+		if _, err := q.comparison(); err == nil || err.kind != "invalidFilter" {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	name := scimGroupSchema + `:displayName eq "Name or \"Other\""`
+	q.filter = &name
+	if got, err := q.comparison(); err != nil || got.Name != `Name or "Other"` {
+		t.Fatal(got, err)
+	}
+	var terms []string
+	for i := range 100 {
+		terms = append(terms, fmt.Sprintf(`id eq "%08d-2222-4222-8222-222222222222"`, i))
+	}
+	expression := strings.Join(terms, " OR ") + " or " + scimGroupSchema + ":" + terms[0]
+	q.filter = &expression
+	if got, err := q.comparison(); err != nil || len(got.IDs) != 100 {
+		t.Fatal("expected 100 distinct ids", err)
+	}
+	expression += ` or id eq "99999999-2222-4222-8222-222222222222"`
+	if _, err := q.comparison(); err == nil || err.kind != "invalidFilter" {
+		t.Fatal("accepted over 100 distinct ids")
 	}
 }
 
@@ -78,7 +110,7 @@ func TestSCIMLimits(t *testing.T) {
 			}
 		}
 		a.OrganizationID = "two"
-		if l.take(now, a, "searchUsers") != 60 {
+		if l.take(now, a, "searchUsers") != 60 || l.take(now, a, "searchDirectoryGroups") != 60 || l.take(now, a, "listDirectoryGroups") != 60 {
 			t.Fatal("changed organization or POST bypassed client limit")
 		}
 		a.OrganizationID = "one"
@@ -89,6 +121,14 @@ func TestSCIMLimits(t *testing.T) {
 	}
 	if l.take(now.Add(time.Minute), a, "listUsers") != 0 {
 		t.Fatal("limit never reset")
+	}
+	for range 300 {
+		if l.take(now.Add(time.Minute), a, "getDirectoryGroup") != 0 {
+			t.Fatal("group lookup counted against another budget")
+		}
+	}
+	if l.take(now.Add(time.Minute), a, "getUser") != 60 {
+		t.Fatal("lookup cap bypassed by switching resource types")
 	}
 }
 
