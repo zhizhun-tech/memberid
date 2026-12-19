@@ -138,6 +138,22 @@ for the same Member. The BFF queues the unused new grant for revocation and
 leaves the portal session unchanged. The issuer independently checks fresh
 SSO, the binding and the proof for each new login method.
 
+## Organization and Member operations
+
+The [browser contract](../internal/contracts/bff.json) lists each allowed
+operation. The [mapping](../internal/portalbff/people.go) uses the SDK's
+typed calls. Organization settings, Member lists and Member details select
+the login slug, administrator assignments and full detail respectively.
+The browser cannot override the selected view. The SDK supplies a management
+bearer and the BFF's request ID. Never send a bearer from the browser.
+
+All reads require the session CSRF value. Writes additionally require the
+portal Origin and follow the review rules below. A successful submission
+returns 200 with its result, including enrollment receipts or one-time
+credentials when applicable. Do not cache, log or persist these responses.
+Read paging follows the management cursor. Limits and business decisions
+are enforced by management.
+
 ## Sensitive changes
 
 For administrator assignments use `GET` and `PUT` at
