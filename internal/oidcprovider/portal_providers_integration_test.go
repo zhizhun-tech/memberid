@@ -1,0 +1,80 @@
+//go:build integration
+
+package oidcprovider
+
+import (
+	"fmt"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/zhizhun-tech/memberid/internal/config"
+	"github.com/zhizhun-tech/memberid/internal/dingtalk"
+)
+
+func TestPortalProviders(t *testing.T) {
+	ding := new(checkingDirectory)
+	ding.check = func(_, _, _, query string) (dingtalk.DirectoryCheck, error) {
+		if query != "Example" {
+			t.Error("wrong sample query")
+		}
+		return dingtalk.DirectoryCheck{ApplicationToken: dingtalk.Observation{Status: "verified"}}, nil
+	}
+	fei := new(testFeishu)
+	runPortalWithProviders(t, ding, fei, func(f *fixture, portal *httptest.Server, csrf string) {
+		secret := config.RandomSecret()
+		call := func(method, path, body string, want int) map[string]any {
+			t.Helper()
+			got := portalAction(t, f, portal, method, path, csrf, body, want)
+			if strings.Contains(fmt.Sprint(got), secret) {
+				t.Fatal("secret in response")
+			}
+			return got
+		}
+		org := "organizations/" + f.member.OrganizationID
+		sources := org + "/providers"
+		foreign := "organizations/" + f.otherMember.OrganizationID + "/providers"
+		call("GET", foreign, "", 403)
+		call("GET", sources+"?unused=1", "", 400)
+		single := org + "/dingtalk-application"
+		call("GET", single, "", 404)
+		credentials := fmt.Sprintf(`{"corpId":"example-corp","clientId":"example-client","clientSecret":%q,"expectedRevision":0}`, secret)
+		id := call("PUT", single, credentials, 200)["providerId"].(string)
+		call("PUT", single, credentials, 409)
+		call("GET", single, "", 200)
+		path := sources + "/dingtalk/" + id
+		update := `{"displayName":"Team","tenantId":"example-corp","clientId":"example-client","enabled":true,"expectedRevision":1}`
+		call("PUT", path, update, 200)
+		call("PUT", path, update, 409)
+		rotate := fmt.Sprintf(`{"corpId":"example-corp","clientId":"example-client","clientSecret":%q,"expectedRevision":2}`, config.RandomSecret())
+		if item := call("PUT", single, rotate, 200); item["displayName"] != "Team" || item["enabled"] != true {
+			t.Fatal("presentation changed")
+		}
+		create := fmt.Sprintf(`{"displayName":"Feishu","tenantId":"example-tenant","clientId":"cli_first","clientSecret":%q,"enabled":true,"usernameSource":"jobNumber"}`, secret)
+		call("POST", foreign+"/feishu", create, 403)
+		call("POST", sources+"/unknown", create, 400)
+		other := sources + "/feishu/" + call("POST", sources+"/feishu", create, 200)["id"].(string)
+		fei.revoked.Store(true)
+		if result := call("POST", other+"/check", "", 200); result["status"] != "denied" {
+			t.Fatal("missing denial")
+		}
+		fei.revoked.Store(false)
+		for _, p := range []string{path, other} {
+			call("POST", p+"/check", "{}", 400)
+			if result := call("POST", p+"/check", "", 200); result["status"] != "accepted" {
+				t.Fatal("missing acceptance")
+			}
+			call("POST", p+"/directory-check", `{"query":"Example"}`, 200)
+		}
+		if len(call("GET", sources, "", 200)["items"].([]any)) != 2 {
+			t.Fatal("wrong organization list")
+		}
+		impact := call("GET", path+"/deletion-impact", "", 200)
+		deletion := fmt.Sprintf(`{"expectedRevision":%.0f,"affectedMembers":0,"losingLastSignIn":0}`, impact["revision"])
+		call("DELETE", path, deletion, 400)
+		reviewedAction(t, f, portal, "DELETE", path, csrf, deletion, 409, strings.Repeat("a", 64))
+		reviewedAction(t, f, portal, "DELETE", path, csrf, deletion, 200, impact["confirmation"].(string))
+		call("GET", path+"/deletion-impact", "", 404)
+		call("GET", other+"/deletion-impact", "", 200)
+	})
+}

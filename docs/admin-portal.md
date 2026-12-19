@@ -4,7 +4,7 @@ The static `memberid-admin-portal` build supports sign-in, the current
 administrator's identity at `/`, session deadlines at `/session`, local
 sign-out, Member administrator assignments at `/administrators`,
 organization settings at `/organizations`, Member management at `/members`,
-groups at `/groups`, read-only history at `/history`
+groups at `/groups`, identity providers at `/providers`, read-only history at `/history`
 and application management at `/applications`.
 Use the existing [console](console.md) for other administration workflows
 during the transition. A portal installation is optional.
@@ -65,6 +65,25 @@ group detail also have scoped history tabs. Use the permanent ID to find
 a deleted group. A recorded name is historical. Open an authentication
 event to fetch the retained detail under the same scope as the list.
 Time filters use the browser's local time.
+
+## Identity providers
+
+Open **身份源** in the target organization. Register the sign-in and
+account-link callbacks separately with the upstream provider. When editing,
+leave the secret empty to keep it. The provider type, tenant and application
+ID are fixed. Create another source for a new application. Where at most one
+DingTalk connection exists, **钉钉应用凭据** can configure it or rotate only
+its credential.
+
+**检查已保存凭据** checks a stored credential. **检查通讯录** separately
+tests directory access for a sample name. A successful credential check
+alone does not establish directory access. Review each reported step.
+
+To suspend sign-in temporarily, disable the connection. For permanent
+removal, review the bound Members, loss of a last sign-in method and
+administrator recovery. Deletion clears the saved credential and revokes
+related bindings, sessions and grants. Members managed by the source move
+to blocked local management. A changed impact requires a new preview.
 
 ## Personal identity
 

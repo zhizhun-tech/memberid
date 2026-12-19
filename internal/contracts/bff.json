@@ -1810,6 +1810,176 @@
         }
       }
     },
+    "/bff/v1/organizations/{organizationId}/providers": {
+      "get": {
+        "operationId": "listProviders",
+        "summary": "List identity providers and callback URLs",
+        "parameters": [{"$ref": "#/components/parameters/OrganizationId"},{"$ref": "#/components/parameters/CSRF"}],
+        "responses": {
+          "200": {"description": "List identity providers and callback URLs", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProviderList"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/providers/{kind}": {
+      "post": {
+        "operationId": "createProvider",
+        "summary": "Check credentials and register an identity provider",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/Kind"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true,"content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateProviderInput"}}}},
+        "responses": {
+          "200": {
+            "description": "Check credentials and register an identity provider",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IdentityProvider"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/providers/{kind}/{providerId}": {
+      "put": {
+        "operationId": "updateProvider",
+        "summary": "Update provider settings at a reviewed revision",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/Kind"},
+          {"$ref": "#/components/parameters/ProviderId"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"},
+          {"$ref": "#/components/parameters/Impact"}
+        ],
+        "requestBody": {"required": true,"content": {"application/json": {"schema": {"$ref": "#/components/schemas/UpdateProviderInput"}}}},
+        "responses": {
+          "200": {
+            "description": "Update provider settings at a reviewed revision",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IdentityProvider"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "delete": {
+        "operationId": "deleteProvider",
+        "summary": "Delete a provider after reviewing the current impact",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/Kind"},
+          {"$ref": "#/components/parameters/ProviderId"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"},
+          {"in":"header","name":"MemberID-Confirm-Impact","required":true,"schema":{"type":"string","pattern":"^[a-f0-9]{64}$"},"description":"Confirmation from the reviewed deletion preview."}
+        ],
+        "requestBody": {"required": true,"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProviderDeletion"}}}},
+        "responses": {
+          "200": {
+            "description": "Delete a provider after reviewing the current impact",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProviderDeleted"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/providers/{kind}/{providerId}/check": {
+      "post": {
+        "operationId": "checkProviderCredentials",
+        "summary": "Test the stored credential independently of directory permissions",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/Kind"},
+          {"$ref": "#/components/parameters/ProviderId"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Test the stored credential independently of directory permissions",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProviderCredentialCheck"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/providers/{kind}/{providerId}/directory-check": {
+      "post": {
+        "operationId": "checkProviderDirectory",
+        "summary": "Check directory permissions and search for a sample employee",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/Kind"},
+          {"$ref": "#/components/parameters/ProviderId"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true,"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProviderCheckQuery"}}}},
+        "responses": {
+          "200": {
+            "description": "Check directory permissions and search for a sample employee",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProviderDirectoryCheck"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/providers/{kind}/{providerId}/deletion-impact": {
+      "get": {
+        "operationId": "previewProviderDeletion",
+        "summary": "Review the effects of deleting a provider",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/Kind"},
+          {"$ref": "#/components/parameters/ProviderId"},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Review the effects of deleting a provider",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProviderDeletionImpact"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/dingtalk-application": {
+      "get": {
+        "operationId": "getDingTalkApplication",
+        "summary": "Read the single unambiguous DingTalk connection",
+        "parameters": [{"$ref": "#/components/parameters/OrganizationId"},{"$ref": "#/components/parameters/CSRF"}],
+        "responses": {
+          "200": {
+            "description": "Read the single unambiguous DingTalk connection",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DingTalkApplication"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "operationId": "configureDingTalkApplication",
+        "summary": "Configure DingTalk credentials without editing activation or creation settings",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true,"content": {"application/json": {"schema": {"$ref": "#/components/schemas/DingTalkCredentials"}}}},
+        "responses": {
+          "200": {
+            "description": "Configure DingTalk credentials without editing activation or creation settings",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DingTalkApplication"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/bff/v1/organizations": {
       "get": {
         "operationId": "listOrganizations",
@@ -2405,6 +2575,8 @@
       "EventTo": {"in": "query", "name": "to", "schema": {"type": "string", "format": "date-time"}},
       "EventAfter": {"in": "query", "name": "after", "schema": {"type": "string", "maxLength": 512}, "description": "Opaque cursor from nextAfter."},
       "EventId": {"in": "path", "name": "eventId", "required": true,"schema": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,128}$"}},
+      "Kind": {"in": "path", "name": "kind", "required": true,"schema": {"$ref": "#/components/schemas/ProviderKind"}},
+      "ProviderId": {"in": "path", "name": "providerId", "required": true,"schema": {"$ref": "#/components/schemas/ResourceID"}},
       "PeopleAfter": {"in": "query", "name": "after", "schema": {"$ref": "#/components/schemas/ResourceID"}, "description": "Exclusive cursor from the preceding page."},
       "PeopleLimit": {"in": "query", "name": "limit", "schema": {"type": "integer", "minimum": 1,"maximum": 100,"default": 50}},
       "OrganizationId": {"in": "path", "name": "organizationId", "required": true,"schema": {"$ref": "#/components/schemas/ResourceID"}},
@@ -3877,6 +4049,228 @@
         }
       },
       "AuthenticationActor": {"type": "object", "additionalProperties": false,"properties": {"kind": {"type": "string"}, "id": {"type": "string"}}},
+      "ProviderList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items", "feishuCallback", "dingTalkCallback", "feishuLinkCallback", "dingTalkLinkCallback"],
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/IdentityProvider"}},
+          "feishuCallback": {"type": "string"},
+          "dingTalkCallback": {"type": "string"},
+          "feishuLinkCallback": {"type": "string"},
+          "dingTalkLinkCallback": {"type": "string"}
+        }
+      },
+      "IdentityProvider": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "displayName",
+          "clientId",
+          "enabled",
+          "usernameSource",
+          "rejectMissingUsername",
+          "autoCreateMembers",
+          "autoReactivateMembers",
+          "revision",
+          "authorizationStatus",
+          "createdAt",
+          "id",
+          "type",
+          "tenantId"
+        ],
+        "properties": {
+          "displayName": {"type": "string", "minLength": 1,"maxLength": 128},
+          "clientId": {"type": "string"},
+          "enabled": {"type": "boolean"},
+          "usernameSource": {"$ref": "#/components/schemas/UsernameSource"},
+          "rejectMissingUsername": {"type": "boolean"},
+          "autoCreateMembers": {"type": "boolean"},
+          "autoReactivateMembers": {"type": "boolean"},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1},
+          "authorizationStatus": {"type": "string"},
+          "createdAt": {"type": "string", "format": "date-time"},
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "type": {"$ref": "#/components/schemas/ProviderKind"},
+          "tenantId": {"type": "string"}
+        }
+      },
+      "UsernameSource": {"type": "string", "enum": ["none", "jobNumber", "email", "enterpriseEmail"]},
+      "ProviderKind": {"type": "string", "enum": ["dingtalk", "feishu"]},
+      "CreateProviderInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["displayName", "clientId", "enabled", "tenantId", "clientSecret"],
+        "properties": {
+          "displayName": {"type": "string", "minLength": 1,"maxLength": 128},
+          "clientId": {"type": "string"},
+          "enabled": {"type": "boolean"},
+          "usernameSource": {"$ref": "#/components/schemas/UsernameSource"},
+          "rejectMissingUsername": {"type": "boolean"},
+          "autoCreateMembers": {"type": "boolean"},
+          "autoReactivateMembers": {"type": "boolean"},
+          "tenantId": {"type": "string"},
+          "clientSecret": {"type": "string", "writeOnly": true,"format": "password"},
+          "expectedRevision": {"type": "integer", "maximum": 0,"minimum": 0}
+        }
+      },
+      "UpdateProviderInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["displayName", "clientId", "enabled", "tenantId", "expectedRevision"],
+        "properties": {
+          "displayName": {"type": "string", "minLength": 1,"maxLength": 128},
+          "clientId": {"type": "string"},
+          "enabled": {"type": "boolean"},
+          "usernameSource": {"$ref": "#/components/schemas/UsernameSource"},
+          "rejectMissingUsername": {"type": "boolean"},
+          "autoCreateMembers": {"type": "boolean"},
+          "autoReactivateMembers": {"type": "boolean"},
+          "tenantId": {"type": "string"},
+          "clientSecret": {"type": "string", "writeOnly": true,"format": "password"},
+          "expectedRevision": {"type": "integer", "format": "int64", "minimum": 1}
+        },
+        "description": "Preserve the tenant and public client identifier. Omit the secret to keep the current credential."
+      },
+      "ProviderDeletion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision", "affectedMembers", "losingLastSignIn"],
+        "properties": {"expectedRevision": {"type": "integer", "format": "int64", "minimum": 1}, "affectedMembers": {"type": "integer"}, "losingLastSignIn": {"type": "integer"}}
+      },
+      "ProviderDeleted": {"type": "object", "additionalProperties": false,"required": ["deleted"],"properties": {"deleted": {"type": "boolean"}}},
+      "ProviderCredentialCheck": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status", "revision", "checkedAt"],
+        "properties": {
+          "status": {"type": "string", "enum": ["accepted", "denied", "unavailable"]},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1},
+          "checkedAt": {"type": "string", "format": "date-time"}
+        }
+      },
+      "ProviderCheckQuery": {"type": "object", "additionalProperties": false,"required": ["query"],"properties": {"query": {"type": "string", "minLength": 1,"maxLength": 128}}},
+      "ProviderDirectoryCheck": {
+        "oneOf": [{"$ref": "#/components/schemas/DingTalkDirectoryCheck"},{"$ref": "#/components/schemas/FeishuDirectoryCheck"}],
+        "description": "The path kind determines the diagnostic fields."
+      },
+      "DingTalkDirectoryCheck": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sourceId", "revision", "applicationToken", "employeeSearch", "employeeDetail"],
+        "properties": {
+          "sourceId": {"$ref": "#/components/schemas/ResourceID"},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1},
+          "requestReference": {"type": "string"},
+          "applicationToken": {"$ref": "#/components/schemas/DirectoryObservation"},
+          "employeeSearch": {"$ref": "#/components/schemas/DirectoryObservation"},
+          "employeeDetail": {"$ref": "#/components/schemas/DirectoryObservation"},
+          "match": {"type": "string"}
+        }
+      },
+      "DirectoryObservation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status"],
+        "properties": {"status": {"type": "string"}, "checkedAt": {"type": "string", "format": "date-time"}}
+      },
+      "FeishuDirectoryCheck": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["checkedAt", "credentials", "search", "detail", "identityStatus"],
+        "properties": {
+          "checkedAt": {"type": "string", "format": "date-time"},
+          "credentials": {"type": "string"},
+          "search": {"type": "string"},
+          "detail": {"type": "string"},
+          "identityStatus": {"type": "string"},
+          "sample": {"type": "string"}
+        }
+      },
+      "ProviderDeletionImpact": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "organizationId",
+          "organizationName",
+          "providerId",
+          "displayName",
+          "revision",
+          "affectedMembers",
+          "losesOwnAccess",
+          "losesLastAdministrator",
+          "remainingAdministrators",
+          "recovery",
+          "confirmation",
+          "losingLastSignIn"
+        ],
+        "properties": {
+          "organizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "organizationName": {"type": "string"},
+          "providerId": {"$ref": "#/components/schemas/ResourceID"},
+          "displayName": {"type": "string"},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1},
+          "affectedMembers": {"type": "integer"},
+          "managedMembers": {"type": "integer"},
+          "losesOwnAccess": {"type": "boolean"},
+          "losesLastAdministrator": {"type": "boolean"},
+          "remainingAdministrators": {"type": "integer"},
+          "recovery": {"type": "string"},
+          "confirmation": {"type": "string"},
+          "losingLastSignIn": {"type": "integer"}
+        }
+      },
+      "DingTalkApplication": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "displayName",
+          "clientId",
+          "enabled",
+          "usernameSource",
+          "rejectMissingUsername",
+          "autoCreateMembers",
+          "autoReactivateMembers",
+          "revision",
+          "authorizationStatus",
+          "createdAt",
+          "organizationId",
+          "providerId",
+          "corpId",
+          "authorizationRevision",
+          "authorizationVerifiedAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "displayName": {"type": "string", "minLength": 1,"maxLength": 128},
+          "clientId": {"type": "string"},
+          "enabled": {"type": "boolean"},
+          "usernameSource": {"$ref": "#/components/schemas/UsernameSource"},
+          "rejectMissingUsername": {"type": "boolean"},
+          "autoCreateMembers": {"type": "boolean"},
+          "autoReactivateMembers": {"type": "boolean"},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1},
+          "authorizationStatus": {"type": "string"},
+          "createdAt": {"type": "string", "format": "date-time"},
+          "organizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "providerId": {"$ref": "#/components/schemas/ResourceID"},
+          "corpId": {"type": "string"},
+          "authorizationRevision": {"type": "integer", "format": "int64", "minimum": 0},
+          "authorizationVerifiedAt": {"type": "string", "format": "date-time"},
+          "updatedAt": {"type": "string", "format": "date-time"}
+        }
+      },
+      "DingTalkCredentials": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["corpId", "clientId", "clientSecret", "expectedRevision"],
+        "properties": {
+          "corpId": {"type": "string"},
+          "clientId": {"type": "string"},
+          "clientSecret": {"type": "string", "writeOnly": true,"format": "password"},
+          "expectedRevision": {"type": "integer", "format": "int64", "minimum": 0}
+        }
+      },
       "MemberDetail": {
         "type": "object",
         "additionalProperties": false,
