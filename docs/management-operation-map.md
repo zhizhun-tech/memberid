@@ -573,6 +573,10 @@ similar outcome remotely. Use #613 for normal remote administration.
 
 ## Acceptance traces
 
+See the [cutover acceptance record](management-cutover-acceptance.md) for the
+per-operation HTTPS results, browser journeys, client comparison, directory
+matrix and paired recovery rehearsal in #628.
+
 Use an isolated PostgreSQL 18 instance and the [integration procedure](../CONTRIBUTING.md#postgresql-integration-tests).
 Keep the baseline tests separate from evidence for the replacement
 contracts. Repeat the indicated outcomes before cutover.

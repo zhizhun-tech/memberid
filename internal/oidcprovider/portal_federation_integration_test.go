@@ -20,6 +20,11 @@ func TestPortalFederation(t *testing.T) {
 		call("GET", owner+"/saml-identity-provider", "", 200)
 		base := owner + "/saml-service-providers"
 		const fields = `"entityId":"urn:example:saml","acsUrl":"https://rp.example.test/acs","displayName":"Workspace","allowUnsignedRequests":true,"enabled":true,"enrollmentMode":"open"`
+		// Reverse the direction of the later retirement. A customer registers
+		// the service provider and the owner retires it through the BFF.
+		other := direct("POST", base, `{"entityId":"urn:example:retire","acsUrl":"https://other.example.test/acs","displayName":"Other","allowUnsignedRequests":true,"enabled":true,"enrollmentMode":"open"}`, 201)
+		retire := base + "/" + other["id"].(string) + "/retire"
+		call("POST", retire, `{"revision":1}`, 200)
 		id := call("POST", base, "{"+fields+"}", 200)["id"].(string)
 		path := base + "/" + id
 		call("GET", base+"?limit=1", "", 200)

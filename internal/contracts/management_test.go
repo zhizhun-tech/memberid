@@ -4,8 +4,13 @@ package contracts_test
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
+	"regexp"
+	"strings"
 	"testing"
+
+	"github.com/getkin/kin-openapi/openapi3"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/contracts"
@@ -15,6 +20,62 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/management"
 	"github.com/zhizhun-tech/memberid/internal/managementapi"
 )
+
+// Portal operations mirror the public method, relative path and operation ID.
+// The three administrator context operations are deliberately mediated by
+// the browser session instead of being exposed as raw management responses.
+func TestManagementClientBoundary(t *testing.T) {
+	operations := func(surface contracts.Surface) map[string]string {
+		t.Helper()
+		data, err := surface.Document()
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec, err := openapi3.NewLoader().LoadFromData(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		routes := map[string]string{}
+		for path, item := range spec.Paths.Map() {
+			for method, op := range item.Operations() {
+				if op.OperationID == "" || routes[op.OperationID] != "" {
+					t.Fatalf("%s: missing or repeated operation ID at %s %s", surface, method, path)
+				}
+				routes[op.OperationID] = method + " " + path
+			}
+		}
+		return routes
+	}
+	browser := operations(contracts.BFF)
+	handler := managementapi.BearerHandler(&identity.ManagementService{}, &config.Loaded{},
+		func(context.Context, string) (identity.Principal, error) {
+			t.Fatal("a cookie reached the token verifier")
+			return identity.Principal{}, nil
+		})
+	param := regexp.MustCompile(`\{[^}]+\}`)
+	for id, route := range operations(contracts.Management) {
+		method, path, _ := strings.Cut(route, " ")
+		req := httptest.NewRequest(method, param.ReplaceAllString(path, org), nil)
+		req.AddCookie(&http.Cookie{Name: "__Host-memberid-admin", Value: "synthetic"})
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		if w.Code != http.StatusUnauthorized || w.Header().Get("WWW-Authenticate") == "" {
+			t.Errorf("%s without bearer returned %d, want a 401 challenge", id, w.Code)
+		}
+		want := method + " /bff/v1" + strings.TrimPrefix(path, "/api/v1")
+		switch id {
+		case "getCurrentAdministrator":
+			id, want = "getSession", "GET /bff/v1/session"
+		case "listEligibleIdentities":
+			id, want = "listIdentities", "GET /bff/v1/identities"
+		case "checkIdentitySwitch":
+			id, want = "switchIdentity", "POST /bff/v1/identity-switch"
+		}
+		if got := browser[id]; got != want {
+			t.Errorf("BFF %s = %q, want %q", id, got, want)
+		}
+	}
+}
 
 func TestManagementContract(t *testing.T) {
 	const issuer = "https://issuer.example.test"

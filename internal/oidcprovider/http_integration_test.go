@@ -46,6 +46,8 @@ func (s *testSender) latest() string { s.mu.Lock(); defer s.mu.Unlock(); return 
 
 type fixture struct {
 	consoleID           string
+	portalClientID      string
+	managementAPI       *httptest.Server
 	t                   *testing.T
 	server              *httptest.Server
 	service             *Service

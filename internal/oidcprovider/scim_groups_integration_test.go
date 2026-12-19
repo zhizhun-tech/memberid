@@ -20,6 +20,10 @@ import (
 func TestSCIMGroups(t *testing.T) {
 	a := newApplicationAPI(t)
 	reader := newDirectoryReader(t, a)
+	// Give this reader a valid interactive redirect as well. A client with
+	// no redirect could never demonstrate the effect of the sign-in policy.
+	a.request(a.owner, "PATCH", appRoot+a.owner.OrganizationID+"/oidc-applications/"+reader.client,
+		fmt.Sprintf(`{"expectedRevision":1,"displayName":"Reader","redirectUris":[%q]}`, callback), 200)
 	reader.org = a.consumer.OrganizationID
 	base := appRoot + reader.org
 	use := base + "/oidc-applications/" + reader.client
@@ -77,7 +81,22 @@ func TestSCIMGroups(t *testing.T) {
 	}
 	expectPage(read("/Groups"), 0)
 	selectGroups(a.consumer, reader.client, empty)
+	authorize := func(prompt string) reply {
+		t.Helper()
+		result, _ := a.authorization(reader.client, "openid", url.Values{"prompt": {prompt}, "login_hint": {a.consumer.ID}})
+		for i := 0; i < 4 && (result.status == 302 || result.status == 303) && !strings.HasPrefix(result.header.Get("Location"), callback); i++ {
+			result = a.call(a.browser, "GET", result.header.Get("Location"), nil, nil)
+		}
+		return result
+	}
+	admin("PUT", use+"/sign-in-policy", `{"policy":"allow"}`)
+	consent := authorize("consent")
+	a.status(consent, 200)
+	a.complete(a.selectOrganization(consent, reader.org), a.consumer.ID)
+	requireAuthorizationError(t, authorize("none"), "consent_required")
 	admin("PUT", use+"/sign-in-policy", `{"policy":"block"}`)
+	requireAuthorizationError(t, authorize("none"), "login_required")
+	call(members, "GET", "/Users/"+a.consumer.ID, "", 200)
 	page := read("/Groups")
 	expectPage(page, 1, empty)
 	item := read("/Groups/" + empty)

@@ -12,9 +12,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
-	"github.com/zhizhun-tech/memberid/internal/managementapi"
 )
 
 // A separately registered customer backend signs in the same Member. It
@@ -30,9 +31,10 @@ func customerAdministration(t *testing.T, f *fixture) (string, func(method, path
 	if err != nil {
 		t.Fatal(err)
 	}
-	api := httptest.NewTLSServer(managementapi.BearerHandler(identity.NewManagementService(f.store, nil, nil, 0), cfg, ManagementTokenVerifier(cfg, f.store)))
-	t.Cleanup(api.Close)
-	auth, verifier := f.authorization(app.ClientID, "openid "+identity.ManagementScope, url.Values{"resource": {f.server.URL + identity.ManagementResourcePath}, "login_hint": {f.member.ID}, "prompt": {"none"}})
+	// Use the very same restricted HTTPS endpoint as the BFF. Below the
+	// provisioning boundary only the published protocol and wire names apply.
+	api := f.managementAPI
+	auth, verifier := f.authorization(app.ClientID, "openid memberid.management", url.Values{"resource": {f.server.URL + "/management"}, "login_hint": {f.member.ID}, "prompt": {"none"}})
 	f.status(auth, 302)
 	page := f.call(f.browser, "GET", auth.header.Get("Location"), nil, nil)
 	f.status(page, 303)
@@ -54,12 +56,17 @@ func customerAdministration(t *testing.T, f *fixture) (string, func(method, path
 			t.Fatal(err)
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
+		requestID := uuid.NewString()
+		req.Header.Set("X-Request-ID", requestID)
 		req.Header.Set("Content-Type", "application/json")
 		response, err := api.Client().Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer response.Body.Close()
+		if response.Header.Get("X-Request-ID") != requestID {
+			t.Fatal("management request correlation lost")
+		}
 		var data map[string]any
 		if response.StatusCode != want || json.NewDecoder(response.Body).Decode(&data) != nil {
 			t.Fatalf("customer %s returned %d, want %d", path, response.StatusCode, want)
