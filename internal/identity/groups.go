@@ -124,23 +124,48 @@ func readGroup(row pgx.Row) (MemberGroup, error) {
 }
 
 func (s *ManagementService) Groups(ctx context.Context, p Principal, org, query, after string, limit int) (Page[MemberGroup], error) {
+	return s.listGroups(ctx, p, org, "", false, query, after, limit)
+}
+
+func (s *ManagementService) GroupsForMember(ctx context.Context, p Principal, org, member string, candidates bool, query, after string, limit int) (Page[MemberGroup], error) {
+	if member == "" {
+		return Page[MemberGroup]{}, ErrInvalid
+	}
+	return s.listGroups(ctx, p, org, member, candidates, query, after, limit)
+}
+
+func (s *ManagementService) listGroups(ctx context.Context, p Principal, org, member string, candidates bool, query, after string, limit int) (Page[MemberGroup], error) {
 	page := Page[MemberGroup]{Items: []MemberGroup{}}
 	cursor, ok := directoryCursor[MemberGroup](after, limit)
 	query = strings.TrimSpace(query)
 	if !ok || query != "" && !validText(query, 128) {
 		return page, ErrInvalid
 	}
-	if err := s.store.authorizeManagementRead(ctx, p, groupsResource.require(actionList, org)); err != nil {
+	checks := []authorization.Requirement{groupsResource.require(actionList, org)}
+	if member != "" {
+		checks = append(checks, memberResource.require(actionGet, org, member))
+	}
+	if err := s.store.authorizeManagementRead(ctx, p, checks...); err != nil {
 		return page, err
 	}
 	organization := ParseKey[Organization](org)
-	if _, err := s.store.Organization(ctx, organization); err != nil {
+	var filter string
+	args := []any{organization, cursor, query, limit + 1}
+	if member != "" {
+		id := ParseKey[Member](member)
+		if _, err := s.store.Member(ctx, organization, id); err != nil {
+			return page, err
+		}
+		filter = ` AND EXISTS (SELECT FROM member_group_memberships m
+ WHERE m.organization_id=g.organization_id AND m.group_id=g.id AND m.member_id=$5) = $6`
+		args = append(args, id, !candidates)
+	} else if _, err := s.store.Organization(ctx, organization); err != nil {
 		return page, err
 	}
 	rows, err := s.store.pool.Query(ctx, `SELECT `+groupColumns+` FROM member_groups g
  WHERE g.organization_id=$1 AND g.id>COALESCE($2,'00000000-0000-0000-0000-000000000000'::uuid)
  AND ($3='' OR strpos(lower(g.display_name),lower($3))>0 OR strpos(g.id::text,lower($3))>0)
- ORDER BY g.id LIMIT $4`, organization, cursor, query, limit+1)
+ `+filter+` ORDER BY g.id LIMIT $4`, args...)
 	if err != nil {
 		return page, err
 	}

@@ -134,7 +134,7 @@ import { MemberLifecycle, type Lifecycle } from "@/MemberLifecycle"
 import { IdentitySwitch } from "@/IdentitySwitch"
 import { OrganizationDetails, type Organization } from "@/OrganizationDetails"
 import { APIResources, type APIResource } from "@/APIResources"
-import { MemberGroups, type GroupDirectory } from "@/MemberGroups"
+import { MemberGroups, Memberships, type GroupDirectory } from "@/MemberGroups"
 import {
   OIDCApplications,
   type OIDCApplicationDirectory,
@@ -1665,6 +1665,14 @@ function Console({ session }: { session: Session }) {
                     >
                       修改名称
                     </Button>
+                    <Memberships
+                      key={org + member}
+                      org={org}
+                      organizationName={data.organization?.displayName ?? org}
+                      member={selected}
+                      request={request}
+                      csrf={session.csrf}
+                    />
                     <Button
                       variant={
                         selected.blockSources.includes("manual")

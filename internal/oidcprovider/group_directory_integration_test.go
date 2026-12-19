@@ -91,6 +91,8 @@ func TestGroupDirectory(t *testing.T) {
 	}
 	for _, denied := range [][3]string{
 		{"GET", base + "/groups/" + first, ""},
+		{"GET", base + "/members/" + f.member.ID + "/groups", ""},
+		{"GET", base + "/members/" + f.member.ID + "/groups/candidates", ""},
 		{"POST", base + "/groups", `{"displayName":"Denied"}`},
 		{"PUT", base + "/groups/" + first, `{"displayName":"Denied","revision":1}`},
 		{"PUT", base + grantPath, `{"enabled":false}`},

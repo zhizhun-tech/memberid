@@ -95,42 +95,49 @@ function Search({
   )
 }
 
-function MemberPicker({
+function RosterPicker<T extends Entry>({
   base,
   request,
   pending,
-  add,
+  groupOrg,
+  version = 0,
+  action,
+  select,
 }: {
   base: string
   request: Request
   pending: boolean
-  add: (entry: Entry) => void
+  groupOrg?: string
+  version?: number
+  action: string
+  select: (entry: T) => void
 }) {
   const [query, setQuery] = useState({ q: "", after: "" })
-  const [page, setPage] = useState<Page<Entry>>()
+  const [result, setResult] = useState<{ version: number; page: Page<T> }>()
+  const page = result?.version === version ? result.page : undefined
   const [failure, setFailure] = useState("")
   useEffect(() => {
     const controller = new AbortController()
-    request<Page<Entry>>(`${base}/candidates?${new URLSearchParams(query)}`, {
+    request<Page<T>>(`${base}?${new URLSearchParams(query)}`, {
       signal: controller.signal,
     })
       .then((data) => {
-        if (!controller.signal.aborted) setPage(data)
+        if (!controller.signal.aborted) setResult({ version, page: data })
       })
       .catch((error) => {
         if (!controller.signal.aborted) setFailure(error.message)
       })
     return () => controller.abort()
-  }, [base, request, query])
+  }, [base, request, query, version])
   function search(q: string, after = "") {
     setFailure("")
-    setPage(undefined)
+    setResult(undefined)
     setQuery({ q, after })
   }
   return (
     <>
       <Search
-        placeholder="成员名称或 ID"
+        placeholder={groupOrg ? "组名称或 ID" : "成员名称或 ID"}
         pending={pending}
         submit={(q) => search(q)}
       />
@@ -145,7 +152,7 @@ function MemberPicker({
           </p>
         ) : !page.items.length ? (
           <p className="p-3 text-sm" role="status">
-            没有匹配的成员
+            {groupOrg ? "没有匹配的成员组" : "没有匹配的成员"}
           </p>
         ) : (
           page.items.map((entry) => {
@@ -155,16 +162,31 @@ function MemberPicker({
                 className="flex items-center justify-between gap-2 border-b p-3 text-sm last:border-0"
               >
                 <div className="min-w-0 break-all">
-                  {entry.displayName}
+                  {groupOrg ? (
+                    <a
+                      className="font-medium underline"
+                      target="_blank"
+                      rel="noopener"
+                      href={routeURL({
+                        view: "groups",
+                        org: groupOrg,
+                        group: entry.id,
+                      })}
+                    >
+                      {entry.displayName}
+                    </a>
+                  ) : (
+                    entry.displayName
+                  )}
                   <Identifier id={entry.id} />
                 </div>
                 <Button
                   size="sm"
                   variant="outline"
                   disabled={pending}
-                  onClick={() => add(entry)}
+                  onClick={() => select(entry)}
                 >
-                  加入
+                  {action}
                 </Button>
               </div>
             )
@@ -189,6 +211,133 @@ function MemberPicker({
           下一页
         </Button>
       </div>
+    </>
+  )
+}
+
+export function Memberships({
+  org,
+  organizationName,
+  member,
+  request,
+  csrf,
+}: {
+  org: string
+  organizationName: string
+  member: Entry
+  request: Request
+  csrf: string
+}) {
+  const [open, setOpen] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [removal, setRemoval] = useState<Group>()
+  const [pending, setPending] = useState(false)
+  const [message, setMessage] = useState("")
+  const [error, setError] = useState("")
+  const [version, setVersion] = useState(0)
+  const base = `/api/organizations/${org}`
+
+  function show(candidates: boolean) {
+    setAdding(candidates)
+    setRemoval(undefined)
+    setError("")
+    setMessage("")
+  }
+  async function save(group: Group) {
+    if (pending) return
+    setPending(true)
+    setError("")
+    setMessage("")
+    try {
+      await request(`${base}/groups/${group.id}/members/${member.id}`, {
+        method: adding ? "PUT" : "DELETE",
+        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+        body: JSON.stringify({ revision: group.revision }),
+      })
+      setMessage(`已${adding ? "加入" : "移出"}「${group.displayName}」`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "操作未完成，请重新核对。")
+    } finally {
+      setRemoval(undefined)
+      setVersion((v) => v + 1)
+      setPending(false)
+    }
+  }
+  return (
+    <>
+      <Button
+        variant="outline"
+        onClick={() => {
+          show(false)
+          setOpen(true)
+        }}
+      >
+        所属成员组
+      </Button>
+      <Dialog
+        open={open}
+        onOpenChange={(value) => {
+          if (!pending) setOpen(value)
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="break-all">
+              {adding ? "加入成员组" : "所属成员组"} · {member.displayName}
+            </DialogTitle>
+            <div className="text-sm break-all text-muted-foreground">
+              {organizationName}
+              <Identifier id={member.id} />
+            </div>
+          </DialogHeader>
+          <RosterPicker<Group>
+            key={String(adding)}
+            version={version}
+            base={`${base}/members/${member.id}/groups${adding ? "/candidates" : ""}`}
+            groupOrg={org}
+            request={request}
+            pending={pending || !!removal}
+            action={adding ? "加入" : "移出"}
+            select={adding ? save : setRemoval}
+          />
+          <div className="min-h-6 text-sm break-all">
+            {removal && (
+              <>
+                确认移出「{removal.displayName}」？
+                <Identifier id={removal.id} />
+              </>
+            )}
+            <div role="status">{message}</div>
+            <div role="alert" className="text-destructive">
+              {error}
+            </div>
+          </div>
+          <DialogFooter>
+            {removal ? (
+              <>
+                <Button
+                  variant="outline"
+                  disabled={pending}
+                  onClick={() => setRemoval(undefined)}
+                >
+                  取消
+                </Button>
+                <Button
+                  variant="destructive"
+                  disabled={pending}
+                  onClick={() => save(removal)}
+                >
+                  确认移出
+                </Button>
+              </>
+            ) : (
+              <Button disabled={pending} onClick={() => show(!adding)}>
+                {adding ? "查看已加入的组" : "加入成员组"}
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   )
 }
@@ -459,11 +608,12 @@ export function MemberGroups({
               </FieldGroup>
             </form>
           ) : panel === "add" && group ? (
-            <MemberPicker
-              base={path}
+            <RosterPicker
+              base={path + "/candidates"}
               request={request}
               pending={pending}
-              add={(entry) => save("PUT", {}, entry)}
+              action="加入"
+              select={(entry) => save("PUT", {}, entry)}
             />
           ) : panel === "delete" && group ? (
             <div className="space-y-2 text-sm">

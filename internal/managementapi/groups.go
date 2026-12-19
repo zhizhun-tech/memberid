@@ -12,6 +12,9 @@ func (s *operations) registerGroups() {
 	const collection = "/api/organizations/{organizationId}/groups"
 	const group = collection + "/{groupId}"
 	const member = group + "/members/{memberId}"
+	const memberships = "/api/organizations/{organizationId}/members/{memberId}/groups"
+	s.routes.HandleFunc("GET "+memberships, s.groupsForMember(false))
+	s.routes.HandleFunc("GET "+memberships+"/candidates", s.groupsForMember(true))
 	s.routes.HandleFunc("GET "+collection, s.readGroups)
 	s.routes.HandleFunc("GET "+group, s.readGroups)
 	s.routes.HandleFunc("GET "+group+"/candidates", s.groupCandidates)
@@ -20,6 +23,15 @@ func (s *operations) registerGroups() {
 	s.routes.HandleFunc("DELETE "+group, s.writeGroup)
 	s.routes.HandleFunc("PUT "+member, s.writeGroup)
 	s.routes.HandleFunc("DELETE "+member, s.writeGroup)
+}
+
+func (s *operations) groupsForMember(candidates bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if query := groupQuery(w, r, true); query != nil {
+			page, err := s.management.GroupsForMember(r.Context(), s.principal(r), r.PathValue("organizationId"), r.PathValue("memberId"), candidates, query.Get("q"), query.Get("after"), 50)
+			Respond(w, page, err)
+		}
+	}
 }
 
 func groupQuery(w http.ResponseWriter, r *http.Request, search bool) url.Values {
