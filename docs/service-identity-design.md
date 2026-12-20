@@ -10,12 +10,13 @@ The four decisions below guide implementation. The [identity model](identity-mod
 and [OIDC profile](oidc.md) describe the 0.13.0 baseline. The
 [Service Account lifecycle](management-api.md#service-accounts), direct client
 registration, [permission modes](management-api.md#permission-modes),
-[hosting trust](management-api.md#service-access-and-hosting-trust) and
-[signed client authentication](oidc.md#signed-client-authentication)
+[hosting trust](management-api.md#service-access-and-hosting-trust),
+[signed client authentication](oidc.md#signed-client-authentication) and
+[application-only grants](management-api.md#application-only-api-grants)
 are implemented on the development branch. The
 [token verification contract](oidc.md#service-token-verification-contract)
-includes signed examples. Application-only grants for registered APIs and per-worker delegation are
-planned capabilities.
+includes signed examples. Issuance for registered APIs and delegation by
+individual workers are planned capabilities.
 
 ## 1. Identify the subject
 

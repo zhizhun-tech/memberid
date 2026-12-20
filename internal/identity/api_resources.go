@@ -261,6 +261,12 @@ func (service *ManagementService) UpdateAPIResource(ctx context.Context, princip
 			return storageError(err)
 		}
 		impact := resourceImpact(previous, resource)
+		if previous.Enabled && !resource.Enabled || len(impact.RemovedApplicationScopes) > 0 {
+			if _, err := tx.Exec(ctx, `UPDATE service_grants SET approved=false,revision=gen_random_uuid()
+ WHERE resource_id=$1 AND approved AND ($2 OR permission=ANY($3))`, keyOf[APIResource](id), !resource.Enabled, impact.RemovedApplicationScopes); err != nil {
+				return err
+			}
+		}
 		loss := apiAccessLoss{resource: keyOf[APIResource](id), removed: impact.RemovedMemberScopes, disabled: previous.Enabled && !resource.Enabled}
 		if err := loss.apply(ctx, tx); err != nil {
 			return err

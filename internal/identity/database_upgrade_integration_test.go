@@ -1228,8 +1228,21 @@ func testClientRevisions(t *testing.T, source int) {
 			t.Fatal(err)
 		}
 	}
+	var delegation string
 	if source >= 59 {
 		if _, err := db.Exec(ctx, upgrade59); err != nil {
+			t.Fatal(err)
+		}
+		var target string
+		var access int64
+		if err := db.QueryRow(ctx, `INSERT INTO oauth_api_resources(id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision)
+ VALUES(gen_random_uuid(),$1,'https://example.test/target','Target','[{"name":"view","description":"View"}]',true,1)
+ RETURNING id,access_revision`, org).Scan(&target, &access); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRow(ctx, `INSERT INTO oauth_api_delegations(id,organization_id,client_id,source_id,source_scope,target_id,target_scopes,reviewed,approved_by,secret_sha256)
+ VALUES(gen_random_uuid(),$1,$2,$3,'read',$4,'{view}',$5,ARRAY[$1::uuid],repeat('0',64)) RETURNING id`,
+			org, id, api, target, reviewKey("delegation", acceptance, target, access, life)).Scan(&delegation); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1249,6 +1262,15 @@ func testClientRevisions(t *testing.T, source int) {
 	}
 	if scope := approval.Resource.Scopes[0]; scope.Mode != "delegated" || scope.AllowsApplication() {
 		t.Fatal("legacy approval changed permission mode", scope)
+	}
+	if delegation != "" {
+		if d, err := ActiveDelegation(ctx, store.pool, delegation); err != nil || d.Revision != 1 || d.SourceScope != "read" {
+			t.Fatal("existing delegation changed", err)
+		}
+		var empty bool
+		if err := store.pool.QueryRow(ctx, "SELECT NOT EXISTS(SELECT FROM service_grants)").Scan(&empty); err != nil || !empty {
+			t.Fatal("upgrade inferred a service grant", err)
+		}
 	}
 	var valid bool
 	if err := store.pool.QueryRow(ctx, `SELECT count(*)=2 AND bool_and((`+currentVerifier+`)=(p.resource_revision=6)) FROM oauth_api_verifier_policies p JOIN oauth_api_resources r ON r.id=p.resource_id JOIN organizations o ON o.id=r.owner_organization_id WHERE r.resource_uri='https://example.test/api'`).Scan(&valid); err != nil || !valid {
@@ -1306,6 +1328,11 @@ func testClientRevisions(t *testing.T, source int) {
 	recoveryTool(t, restored, backup, "pg_restore", "--exit-on-error", "--no-owner", "--no-acl")
 	if err := restored.QueryRow(ctx, "SELECT revision FROM oidc_clients WHERE client_id=$1 AND (SELECT version FROM memberid_schema)=$2", id, source).Scan(&revision); err != nil || revision != 8 {
 		t.Fatal("source backup", err)
+	}
+	if delegation != "" {
+		if d, err := ActiveDelegation(ctx, restored, delegation); err != nil || d.Revision != 1 {
+			t.Fatal("restored delegation changed", err)
+		}
 	}
 }
 

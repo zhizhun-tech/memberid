@@ -29,6 +29,7 @@ const (
 	groupsResource                           managementResource = organizationResource + "/groups"
 	serviceAccountsResource                  managementResource = organizationResource + "/serviceAccounts"
 	serviceAccountResource                   managementResource = serviceAccountsResource + "/{serviceAccountId}"
+	serviceGrantResource                     managementResource = organizationResource + "/serviceGrants/{id}/{resourceId}"
 	serviceAccessResource                    managementResource = organizationResource + "/serviceAccess/{clientId}"
 	groupResource                            managementResource = groupsResource + "/{groupId}"
 	groupMemberResource                      managementResource = groupResource + "/members/{memberId}"
@@ -80,6 +81,7 @@ var managementOperations = map[managementResource][]string{
 	groupsResource:                           {actionList, actionCreate},
 	serviceAccountsResource:                  {actionList, actionCreate},
 	serviceAccountResource:                   {actionGet, actionUpdate, actionStatusUpdate, "credential.rotate"},
+	serviceGrantResource:                     {actionGet, actionUpdate},
 	serviceAccessResource:                    {actionGet, actionUpdate},
 	groupResource:                            {actionGet, actionUpdate, actionDelete},
 	groupMemberResource:                      {actionCreate, actionDelete},
@@ -199,6 +201,8 @@ func validManagementPart(template, value string) bool {
 		return ValidID(value, MemberKind)
 	case "{groupId}":
 		return ParseKey[MemberGroup](value).Valid()
+	case "{id}":
+		return ParseRuntimeUUID(value).Valid
 	case "{serviceAccountId}":
 		return ParseKey[ServiceAccount](value).Valid()
 	case "{factorId}":

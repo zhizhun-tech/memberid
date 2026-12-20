@@ -7,6 +7,20 @@ import (
 )
 
 func (s *Service) registerServiceAccounts(routes routeMux) {
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/service-grants/{id}/{resourceId}", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.GetServiceGrantWithResponse(ctx, p.org, p.PathValue("id"), p.PathValue("resourceId"), &api.GetServiceGrantParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("PUT /bff/v1/organizations/{organizationId}/service-grants/{id}/{resourceId}", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.ServiceGrantChange) (any, error) {
+		result, err := s.sdk.SetServiceGrantWithResponse(ctx, p.org, p.PathValue("id"), p.PathValue("resourceId"), &api.SetServiceGrantParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
 	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/oidc-applications/{clientId}/service-keys", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
 		result, err := s.sdk.GetApplicationServiceKeysWithResponse(ctx, p.org, p.PathValue("clientId"), &api.GetApplicationServiceKeysParams{XRequestID: p.id})
 		if err != nil {

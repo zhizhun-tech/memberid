@@ -78,6 +78,9 @@ Review [permission modes](management-api.md#permission-modes) before enabling ap
 Existing Application Identities keep their IDs, assignments and token revisions.
 The new direct service decision starts disabled and the Trust Binding table
 starts empty. No management or directory grant authorizes a hosted account.
+The application-only grant table also starts empty. Retain all Member
+approvals, consent, renewal and one-hop delegation records. After recovery
+check each affected client, subject and trust decision before reopening access.
 
 Existing clients keep their authentication method. The new public key and
 assertion replay tables start empty. Back up and restore these tables together
