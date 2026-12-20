@@ -363,6 +363,95 @@ This synthetic decoded payload shows a client authorized to read reports for one
 
 The [verification implementation](../internal/oidcprovider/api_jwt.go) and [rollover tests](../internal/oidcprovider/api_jwt_integration_test.go) demonstrate these checks. Offline validation can accept a revoked credential until expiry, at most ten minutes from issuance. The issuing client can use authenticated `POST /oauth/introspect` for current status. Never distribute its secret to other services.
 
+### Service token verification contract
+
+The [reference verifier](../internal/oidcprovider/api_profile.go) and
+[signed test fixtures](../internal/oidcprovider/api_profile_test.go) define
+the additional profiles before issuance is enabled. The existing Member
+and [constrained delegation](#constrained-service-delegation) profiles
+continue to use `tokenUse=access`. The current endpoints do not issue the
+two new profiles. An API must explicitly opt in before accepting either.
+
+| Signed `tokenUse` | `sub` | `client_id` | `service` | `act.sub` and `original_client_id` |
+| --- | --- | --- | --- | --- |
+| `access` | Member | Initiating Application | Absent | Absent |
+| `access` with existing exchange | Member | Existing exchange client | Absent | Source API and initiating Application |
+| `service` | Service Principal | Authenticated Application or direct account client | Required, with the same subject | Absent |
+| `delegated` | Member | Authenticated service client | Required, naming the exact actor | Source API and initiating Application |
+
+A hosted Service Account appears as the following signed field.
+
+```json
+{
+  "service": {
+    "kind": "serviceAccount",
+    "sub": "10000000-0000-4000-8000-000000000004",
+    "binding_id": "10000000-0000-4000-8000-000000000005"
+  }
+}
+```
+
+For a direct Service Account omit `binding_id`. An Application Identity uses
+`kind=applicationIdentity` and has no binding. An authenticated Application
+can host multiple accounts in one organization. Select one current binding
+explicitly. A direct operation selects the Application itself or the account
+registered to the authenticated client. The server resolves the subject and
+rejects an invalid or ambiguous selection. A subject supplied by a caller is
+never authority. See [hosting trust](management-api.md#service-access-and-hosting-trust).
+
+**Rollout**. First inventory every consumer of the audience, including
+offline middleware. Enforce `typ`, `tokenUse`, audience and explicit actor
+checks before enabling either service profile. Use a new API registration
+and URI if any consumer still assumes every UUID is a Member. Keep the
+current Member verifier for a Member-only API. Require an explicit owner
+approval for application access or a service delegation to this audience.
+Only after that approval enable the corresponding clients and grants.
+During rollback stop new issuance and allow existing tokens to expire or
+require an online decision before reverting a verifier.
+
+**Operation checks**. Start with the pinned issuer, public signing keys,
+single configured audience and bounded lifetime above. Use the signed mode
+to validate the complete combination in the table. Reject an unknown kind,
+conflicting fields, nested actors, missing provenance, duplicate scopes and
+unexpected fields. Require exact `org_id`, client, subject, service path and
+qualified permission against API policy. Verify each scope allows the
+[requested mode](management-api.md#permission-modes). A shared client ID,
+a matching UUID or a matching scope alone is insufficient. Verify the
+Member's record access separately for both forms of exchange.
+
+Autonomous tokens contain no Member profile, session, authentication time,
+groups or management roles. Their maximum lifetime is ten minutes. For
+delegated tokens require `act.iss` equal to the trusted issuer, the expected
+source API and the initiating client. The actor is bound to the reviewed
+mapping and explicit Member consent. Preserve the same actor during renewal
+and exchange. Exchange is one hop and expires within two minutes and all
+applicable source deadlines. Never exchange a Refresh Token.
+
+**Live checks and audit**. An active API verifier response for the new
+profiles includes the same `tokenUse`, `service` and applicable provenance.
+An older active response can omit `tokenUse` only for the existing Member
+profiles without `service`. Require an authenticated response for this
+exact token. Reject an inactive, unavailable or inconsistent result.
+The issuer must verify the live grant, path revision, client, organization,
+delegation and verifier coverage. Withdrawal ends online access. Offline
+signature validation alone can still succeed until expiry. Record the
+service kind, service subject, client, organization, binding and applicable
+Member, source API and initiating client separately. Never record the token.
+The [evidence test](../internal/oidcprovider/api_profile_integration_test.go)
+links two signed actor fixtures to different trust decisions for one host.
+
+**Recent authentication**. `offline_access` authorizes renewal while the
+Member is away. Renewal and exchange preserve the original Member
+authentication time. Neither operation proves that the Member is present.
+For sensitive operations require a current online result with an acceptable
+`auth_time`. Missing or stale evidence requires interactive reauthorization.
+Never use `iat` or autonomous service access to satisfy that requirement.
+
+This profile follows [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068.html#section-2.2),
+[RFC 9700 §4.15](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.15)
+and [RFC 8693 §4.1](https://www.rfc-editor.org/rfc/rfc8693.html#section-4.1).
+`tokenUse`, `service` and the binding reference are MemberID conventions.
+
 ### OAuth client registrations
 
 The server resolves the presented client ID against the installation's registered IDs, then authenticates the credential for the requested operation. Treat each public ID as opaque and use its complete issued spelling. Schema 53 uses canonical UUIDv4 client IDs. Update all registrations and stored issuer and subject pairs during the [coordinated outage](database-upgrades.md#apply-the-upgrade). The old client prefixes are invalid, including those for delegation actors and verifier generations.

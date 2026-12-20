@@ -2,6 +2,7 @@ package oidcprovider
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -113,10 +114,11 @@ func (service *Service) tokenResponse(ctx context.Context, request op.IDTokenReq
 
 type apiAccessClaims struct {
 	oidc.TokenClaims
-	OrganizationID   string `json:"org_id"`
-	Scope            string `json:"scope"`
-	TokenUse         string `json:"tokenUse"`
-	OriginalClientID string `json:"original_client_id,omitempty"`
+	OrganizationID   string           `json:"org_id"`
+	Scope            string           `json:"scope"`
+	TokenUse         string           `json:"tokenUse"`
+	OriginalClientID string           `json:"original_client_id,omitempty"`
+	Service          *apiServiceActor `json:"service,omitempty"`
 }
 
 var errAPIJWT = errors.New("invalid API access token")
@@ -159,6 +161,10 @@ func (service *Service) signAPIJWT(g *grant, id string, now, expiry time.Time) (
 // public keys and an expected registration. The caller still enforces the
 // operation's required permissions and its own organization boundary.
 func verifyAPIJWT(raw, issuer string, keys jose.JSONWebKeySet, resource identity.APIResource, now time.Time) (*apiAccessClaims, error) {
+	return verifyAPIProfile(raw, issuer, keys, resource, now, false)
+}
+
+func verifyAPIProfile(raw, issuer string, keys jose.JSONWebKeySet, resource identity.APIResource, now time.Time, allowServices bool) (*apiAccessClaims, error) {
 	parsed, err := jwt.ParseSigned(raw, []jose.SignatureAlgorithm{jose.RS256})
 	if err != nil || len(parsed.Headers) != 1 {
 		return nil, errAPIJWT
@@ -173,28 +179,23 @@ func verifyAPIJWT(raw, issuer string, keys jose.JSONWebKeySet, resource identity
 		return nil, errAPIJWT
 	}
 	var c apiAccessClaims
-	if parsed.Claims(matching[0].Key, &c) != nil {
+	var payload json.RawMessage
+	if parsed.Claims(matching[0].Key, &c, &payload) != nil || !apiClaimShape(payload) {
 		return nil, errAPIJWT
 	}
 	issued, expiry := c.IssuedAt.AsTime(), c.Expiration.AsTime()
-	if issuer == "" || c.Issuer != issuer || c.TokenUse != "access" || !validTokenID(c.JWTID) || strings.TrimSpace(c.ClientID) == "" ||
-		!identity.ValidID(c.Subject, identity.MemberKind) || !identity.ValidID(c.OrganizationID, identity.OrganizationKind) ||
+	if issuer == "" || c.Issuer != issuer || !validTokenID(c.JWTID) || !validTokenID(c.ClientID) ||
+		!identity.ValidID(c.OrganizationID, identity.OrganizationKind) ||
 		!resource.Enabled || resource.ResourceURI == "" || !slices.Equal(c.Audience, []string{resource.ResourceURI}) ||
 		issued.Unix() <= 0 || issued.After(now) || c.NotBefore.AsTime().After(now) || !now.Before(expiry) || expiry.Sub(issued) > accessLifetime {
 		return nil, errAPIJWT
 	}
-	if c.Actor != nil {
-		if !identity.ValidActorClients(c.ClientID, c.OriginalClientID) || c.Actor.Issuer != issuer || c.Actor.Actor != nil ||
-			!identity.ValidID(c.Actor.Subject, identity.APIResourceKind) || c.Actor.Subject == resource.ID ||
-			expiry.Sub(issued) > delegationLifetime {
-			return nil, errAPIJWT
-		}
-	} else if c.OriginalClientID != "" || !identity.ValidID(c.ClientID, identity.ApplicationKind) {
+	if !c.validAPIActor(resource, allowServices) || c.Actor != nil && expiry.Sub(issued) > delegationLifetime {
 		return nil, errAPIJWT
 	}
 	scopes := strings.Split(c.Scope, " ")
 	for i, scope := range scopes {
-		if scope == "" || slices.Contains(scopes[:i], scope) || !hasAPIScope(resource, scope) {
+		if scope == "" || slices.Contains(scopes[:i], scope) || !c.permits(resource, scope) {
 			return nil, errAPIJWT
 		}
 	}
