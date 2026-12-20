@@ -35,7 +35,10 @@ All dimensions must allow the request. The existing per-number limit of six per
 hour and sixty-second cooldown also apply. Quota rejection happens before
 provider I/O and does not invalidate a previously issued challenge. The page
 shows a generic wait message without exposing which shared budget was exhausted.
-Cancel the pending attempt before retrying; cancellation does not refund a send.
+During sign-in, correct a typo or select **Resend code** for the same number
+without restarting the login. A replacement invalidates the previous code.
+If sending fails or delivery is uncertain, select **Cancel verification**
+before trying again. Cancellation does not refund a send.
 
 Optional fields in `memberid.json` override individual defaults:
 
