@@ -36,13 +36,15 @@ type ServiceAccessChange struct {
 func readServiceAccess(ctx context.Context, db queryer, org, client, account string) (ServiceAccessReview, error) {
 	r := ServiceAccessReview{OrganizationID: org, ClientID: client, ServiceAccountID: account}
 	var orgRevision, ownerRevision, clientRevision, accountRevision int64
+	var generations string
 	err := db.QueryRow(ctx, `SELECT c.display_name,owner.id,owner.display_name,i.id,
  coalesce(a.display_name,''),b.id,
  CASE WHEN a.id IS NULL THEN coalesce(i.service_revision,0) ELSE coalesce(b.revision,0) END,
  CASE WHEN a.id IS NULL THEN coalesce(i.service_enabled,false) ELSE coalesce(b.trusted,false) END,
  coalesce((`+availableApplication+`) AND owner.status='enabled' AND (c.published OR owner.id=o.id)
    AND (a.id IS NULL OR a.status='active'),false),
- o.lifecycle_revision,owner.lifecycle_revision,c.revision,coalesce(a.revision,0)
+ o.lifecycle_revision,owner.lifecycle_revision,c.revision,coalesce(a.revision,0),
+ (SELECT coalesce(jsonb_agg(jsonb_build_array(k.id,k.retire_at,k.compromised) ORDER BY k.id)::text,'') FROM service_keys k WHERE k.client_id=c.client_id)
  FROM organizations o JOIN oidc_clients c ON c.client_id=$2
  JOIN organizations owner ON owner.id=c.owner_organization_id
  LEFT JOIN management_application_identities i ON i.organization_id=o.id AND i.client_id=c.client_id
@@ -53,11 +55,11 @@ func readServiceAccess(ctx context.Context, db queryer, org, client, account str
 		ParseKey[Organization](org), ParseKey[OIDCApplication](client), OptionalKey[ServiceAccount](account)).Scan(
 		&r.ClientName, ScanKey[Organization](&r.ControllerID), &r.ControllerName, ScanOptionalKey[ApplicationIdentity](&r.ApplicationIdentityID),
 		&r.ServiceAccountName, ScanOptionalKey[TrustBinding](&r.BindingID), &r.Revision, &r.Enabled, &r.Available,
-		&orgRevision, &ownerRevision, &clientRevision, &accountRevision)
+		&orgRevision, &ownerRevision, &clientRevision, &accountRevision, &generations)
 	if err != nil {
 		return ServiceAccessReview{}, storageError(err)
 	}
-	r.Review = reviewKey("service access", r, orgRevision, ownerRevision, clientRevision, accountRevision)
+	r.Review = reviewKey("service access", r, orgRevision, ownerRevision, clientRevision, accountRevision, generations)
 	return r, nil
 }
 

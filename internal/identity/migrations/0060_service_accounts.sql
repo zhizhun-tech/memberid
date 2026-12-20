@@ -4,7 +4,7 @@ ALTER TABLE resource_ids ADD CONSTRAINT resource_ids_kind_check CHECK (kind IN (
     'organization','member','authenticationFactor','applicationIdentity',
     'oidcApplication','samlServiceProvider','reservedApplication',
     'apiResource','provider','binding','apiDelegation','apiVerifier','memberGroup','apiVerifierPolicy',
-    'logoutDestination','serviceAccount','serviceClient','trustBinding'));
+    'logoutDestination','serviceAccount','serviceClient','trustBinding','serviceKey'));
 
 CREATE TABLE service_accounts (
     id uuid PRIMARY KEY CHECK (uuid_extract_version(id) IS NOT DISTINCT FROM 4),
@@ -54,6 +54,36 @@ CREATE TABLE service_trust_bindings (
 CREATE INDEX service_trust_by_account ON service_trust_bindings(account_id,identity_id);
 CREATE TRIGGER register_resource_id AFTER INSERT OR DELETE ON service_trust_bindings
     FOR EACH ROW EXECUTE FUNCTION register_resource_id();
+
+-- Once a client has a key record, a missing active key fails closed.
+-- Public key material stays with its original registration.
+CREATE TABLE service_keys (
+    id uuid PRIMARY KEY CHECK (uuid_extract_version(id) IS NOT DISTINCT FROM 4),
+    resource_kind text NOT NULL DEFAULT 'serviceKey' CHECK (resource_kind='serviceKey'),
+    client_id uuid NOT NULL,
+    client_kind text NOT NULL CHECK (client_kind IN ('oidcApplication','serviceClient')),
+    public_key bytea NOT NULL UNIQUE,
+    fingerprint text NOT NULL UNIQUE,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    retire_at timestamptz,
+    compromised boolean NOT NULL DEFAULT false,
+    FOREIGN KEY (client_id,client_kind) REFERENCES resource_ids(id,kind),
+    FOREIGN KEY (id,resource_kind) REFERENCES resource_ids(id,kind) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE INDEX service_keys_by_client ON service_keys(client_id,created_at,id);
+CREATE UNIQUE INDEX service_keys_primary ON service_keys(client_id) WHERE retire_at IS NULL;
+CREATE TRIGGER register_resource_id AFTER INSERT OR DELETE ON service_keys
+    FOR EACH ROW EXECUTE FUNCTION register_resource_id();
+
+CREATE TABLE service_assertions (
+    client_id uuid NOT NULL REFERENCES resource_ids(id),
+    assertion_digest bytea NOT NULL,
+    expires_at timestamptz NOT NULL,
+    PRIMARY KEY (client_id,assertion_digest)
+);
+CREATE INDEX service_assertions_expiry ON service_assertions(expires_at);
+ALTER TABLE management_application_tokens ADD COLUMN service_key_id uuid REFERENCES service_keys(id);
+CREATE INDEX management_tokens_by_key ON management_application_tokens(service_key_id) WHERE service_key_id IS NOT NULL;
 
 -- Preserve the exact order, descriptions, revisions and reviewed Member
 -- grants. Existing APIs offered no application-only permissions.

@@ -199,7 +199,7 @@ func (store *Store) AssignedApplicationIdentity(ctx context.Context, clientID, o
 
 // IssueApplicationToken checks the current credential and records the
 // identity revision and independent read grants in the same snapshot.
-func (store *Store) IssueApplicationToken(ctx context.Context, id, clientID, verifier, tokenID string, expiry time.Time) error {
+func (store *Store) IssueApplicationToken(ctx context.Context, id, clientID string, proof ClientProof, tokenID string, expiry time.Time) error {
 	return pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
 		client := ParseKey[OIDCApplication](clientID)
 		// Read the grants in a new statement after acquiring the lock. A waiting
@@ -207,16 +207,19 @@ func (store *Store) IssueApplicationToken(ctx context.Context, id, clientID, ver
 		if _, err := tx.Exec(ctx, "SELECT client_id FROM oidc_clients WHERE client_id=$1 FOR SHARE", client); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO management_application_tokens(id,identity_id,identity_revision,expires_at,
+		if err := proof.Check(ctx, tx, clientID); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO management_application_tokens(id,identity_id,identity_revision,expires_at,service_key_id,
  member_lookup_grant,member_enumeration_grant,enrollment_read_grant,group_directory_read_grant)
- SELECT $1,i.id,i.revision,$2,
+ SELECT $1,i.id,i.revision,$2,$5,
  CASE WHEN d.allowed THEN i.member_lookup_grant END,CASE WHEN d.allowed THEN i.member_enumeration_grant END,
  CASE WHEN d.allowed AND c.owner_organization_id=o.id THEN i.enrollment_read_grant END,
  CASE WHEN d.allowed THEN i.group_directory_read_grant END`+applicationIdentityFrom+`
  CROSS JOIN LATERAL (SELECT `+directoryUse+` AS allowed) d
- WHERE `+availableApplication+` AND i.id=$3 AND c.client_id=$4 AND c.registration->>'secret_sha256'=$5
+ WHERE `+availableApplication+` AND i.id=$3 AND c.client_id=$4
  AND (`+otherApplicationGrants+` OR (d.allowed AND `+storedDirectoryGrants+`))`,
-			tokenID, expiry, ParseKey[ApplicationIdentity](id), client, verifier)
+			tokenID, expiry, ParseKey[ApplicationIdentity](id), client, OptionalKey[ServiceKey](proof.KeyID))
 		if err == nil && tag.RowsAffected() != 1 {
 			return ErrIneligible
 		}

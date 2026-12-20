@@ -806,11 +806,41 @@ the selected organization. There is no default host, subject override or
 chaining. An invalid selection fails without trying another path. API grants
 and registered API token issuance are tracked by #553 and #555.
 
+### Service keys
+
+A recently authenticated Member administrator of the controller organization
+can register and rotate public keys. A workload cannot edit its own credentials.
+Under `/api/v1/organizations/{organizationId}`, choose the credential owner.
+
+| GET for review and POST for changes | Key applies to |
+| --- | --- |
+| `/oidc-applications/{clientId}/service-keys` | All uses of this Application for Client Credentials, across organizations |
+| `/service-accounts/{serviceAccountId}/service-keys` | The current direct client of this account only |
+
+Review the name, client ID, authentication method, fingerprints, direct access,
+hosting and management impact counts. Foreign account names remain private.
+Include the returned `review` as `expectedReview` on POST. On 409 or a lost
+response reload the review and reconcile changes before proceeding.
+
+| `operation` | Other fields | Effect |
+| --- | --- | --- |
+| `register` | `publicKey` | Install a fresh key when no key is usable. Switch Client Credentials to [signed authentication](oidc.md#signed-client-authentication) permanently. |
+| `stage` | `publicKey`, `overlapMinutes` (1–60) | Accept the new key and schedule the old one for retirement. Only one overlap is possible. |
+| `cancel` | New `keyId` | During overlap only, retire the new key and keep the previous one. |
+| `retire` | `keyId` | Stop accepting the key immediately. Existing tokens retain their normal expiry and live checks. |
+| `compromise` | `keyId` | Stop authentication and invalidate outstanding management and SCIM tokens issued with this key, even after normal retirement. |
+
+Generate a distinct P-256 key pair locally. Send only the PEM `PUBLIC KEY`
+(SubjectPublicKeyInfo). Verify the returned base64url SHA-256 fingerprint
+of its DER encoding and save the key ID for signing. A retired public key
+cannot be recycled. Events record identifiers, impact and key metadata.
+No key change creates or moves an identity, binding or grant.
+
 ## Unattended application access
 
 1. Register an ordinary confidential OIDC application with `clientCredentials: true`, or enable **启用客户端凭据授权（Client Credentials）** in its OIDC registration. An operator can also use `memberid-operator client add --directory INSTALLATION --client-credentials --owner-organization ORG_ID --name WORKER`. A backend-only application can omit redirect URIs. An application supporting both flows retains its registered login callbacks. Use `audience: "enrollable"` to make the registration available to other organizations.
 2. For full administrative access, a signed-in administrator grants the role with `PUT /api/v1/organizations/ORG_ID/application-identities/CLIENT_ID/administrator` and JSON `{"enabled":true}`. An organization administrator can grant only in their own organization. Only a platform administrator can grant in the system organization. The system organization's assignment grants platform authority. The response includes the stable application identity ID, client ID, organization ID and assignment status. Inspect the record with `GET /api/v1/organizations/ORG_ID/application-identities/CLIENT_ID`. Existing registrations and ordinary Member sign-in grant no application authority.
-3. At the issuer's standard token endpoint, authenticate with the registered client's `client_secret_basic` credential and send these form fields:
+3. At the issuer's standard token endpoint, authenticate using `client_secret_basic` or the registered [signed method](oidc.md#signed-client-authentication) and send these form fields:
 
    ```text
    grant_type=client_credentials

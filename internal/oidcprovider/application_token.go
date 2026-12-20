@@ -24,6 +24,9 @@ func (r *applicationTokenRequest) GetAudience() []string { return []string{r.res
 func (r *applicationTokenRequest) GetScopes() []string   { return r.scopes }
 
 func (s *storage) ClientCredentials(ctx context.Context, id, secret string) (op.Client, error) {
+	if inUse, err := s.service.store.UsesServiceKeys(ctx, id); err != nil || inUse {
+		return nil, oidc.ErrInvalidClient()
+	}
 	if err := s.AuthorizeClientIDSecret(ctx, id, secret); err != nil {
 		return nil, err
 	}

@@ -7,6 +7,34 @@ import (
 )
 
 func (s *Service) registerServiceAccounts(routes routeMux) {
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/oidc-applications/{clientId}/service-keys", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.GetApplicationServiceKeysWithResponse(ctx, p.org, p.PathValue("clientId"), &api.GetApplicationServiceKeysParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("POST /bff/v1/organizations/{organizationId}/oidc-applications/{clientId}/service-keys", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.ServiceKeyChange) (any, error) {
+		result, err := s.sdk.ChangeApplicationServiceKeyWithResponse(ctx, p.org, p.PathValue("clientId"), &api.ChangeApplicationServiceKeyParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/service-accounts/{serviceAccountId}/service-keys", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.GetServiceAccountServiceKeysWithResponse(ctx, p.org, p.PathValue("serviceAccountId"), &api.GetServiceAccountServiceKeysParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("POST /bff/v1/organizations/{organizationId}/service-accounts/{serviceAccountId}/service-keys", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.ServiceKeyChange) (any, error) {
+		result, err := s.sdk.ChangeServiceAccountServiceKeyWithResponse(ctx, p.org, p.PathValue("serviceAccountId"), &api.ChangeServiceAccountServiceKeyParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
 	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/application-identities/{clientId}/service-access", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
 		result, err := s.sdk.GetApplicationServiceAccessWithResponse(ctx, p.org, p.PathValue("clientId"), &api.GetApplicationServiceAccessParams{XRequestID: p.id})
 		if err != nil {

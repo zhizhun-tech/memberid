@@ -50,6 +50,7 @@ func recordManagementEvent(ctx context.Context, tx pgx.Tx, actor managementEvent
 	snapshot := ManagementEventSnapshot{ConfirmedImpact: actor.impact, CallingClientID: actor.clientID, RequestID: actor.requestID}
 	if err := tx.QueryRow(ctx, `SELECT o.`+currentFormat.organizationNameColumn()+`,CASE WHEN $4 IN ('provider.configure','provider.delete') THEN $5::jsonb->>'displayName'
  WHEN $4='serviceAccount.trust' THEN $5::jsonb->>'serviceAccountName'
+ WHEN $4 LIKE 'serviceKey.%' THEN $5::jsonb->>'displayName'
  WHEN $4='applicationIdentity.serviceAccess' THEN $5::jsonb->>'clientName'
  WHEN $4 LIKE 'saml.serviceProvider.%' THEN COALESCE(NULLIF($5::jsonb->>'displayName',''),$5::jsonb->>'id')
  WHEN $4 LIKE 'oidc.application.%' OR $4 LIKE 'oauth.resource.%' OR $4 LIKE 'oauth.access.%' OR $4 LIKE 'group.%' OR $4 LIKE 'serviceAccount.%' THEN $5::jsonb->>'displayName'

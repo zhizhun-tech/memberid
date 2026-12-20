@@ -59,7 +59,7 @@ func TestDirectoryCapabilityContinuity(t *testing.T) {
 		if err := store.pool.QueryRow(ctx, "SELECT gen_random_uuid()::text").Scan(&token); err != nil {
 			t.Fatal(err)
 		}
-		if err := issuer.IssueApplicationToken(ctx, initial.ID, client, verifier, token, time.Now().Add(time.Minute)); err != nil {
+		if err := issuer.IssueApplicationToken(ctx, initial.ID, client, ClientProof{SecretHash: verifier}, token, time.Now().Add(time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 		p, target, err := management.VerifyApplicationToken(ctx, initial.ID, token, client)
@@ -189,10 +189,10 @@ func TestDirectoryConcurrentWithdrawal(t *testing.T) {
 		}
 		issued := make(chan error, 2)
 		go func() {
-			issued <- store.IssueApplicationToken(ctx, assignment.ID, client, verifier, token, time.Now().Add(time.Minute))
+			issued <- store.IssueApplicationToken(ctx, assignment.ID, client, ClientProof{SecretHash: verifier}, token, time.Now().Add(time.Minute))
 		}()
 		go func() {
-			issued <- store.IssueSCIMToken(ctx, assignment, verifier, directoryToken, time.Now().Add(time.Minute), []string{SCIMMemberRead})
+			issued <- store.IssueSCIMToken(ctx, assignment, ClientProof{SecretHash: verifier}, directoryToken, time.Now().Add(time.Minute), []string{SCIMMemberRead})
 		}()
 		if err := service.SetOIDCEnablement(ctx, admin, org.ID, client, false); err != nil {
 			t.Fatal(err)
@@ -226,7 +226,7 @@ func TestDirectoryProviderAssignmentIsIndependent(t *testing.T) {
 		if err := store.pool.QueryRow(ctx, "SELECT gen_random_uuid()::text").Scan(&id); err != nil {
 			t.Fatal(err)
 		}
-		if err := store.IssueApplicationToken(ctx, assignment.ID, client, verifier, id, time.Now().Add(time.Minute)); err != nil {
+		if err := store.IssueApplicationToken(ctx, assignment.ID, client, ClientProof{SecretHash: verifier}, id, time.Now().Add(time.Minute)); err != nil {
 			t.Fatal(err)
 		}
 		p, _, err := store.VerifyApplicationToken(ctx, assignment.ID, id, client)
