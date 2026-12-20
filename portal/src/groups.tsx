@@ -1,7 +1,9 @@
-import { Alert, Button, Empty, Input, Tabs } from "antd"
+import { Alert, Button, Flex, Form, Grid, Input, Modal, Space, Table, Tabs, Typography } from "antd"
+import { PlusOutlined, SearchOutlined } from "@ant-design/icons"
 import { useState } from "react"
 import {
   client,
+  RecordName,
   headers,
   organization,
   useRead,
@@ -15,6 +17,8 @@ import { ManagementHistory } from "./history.tsx"
 
 export default function Groups(scope: Scope) {
   const { workspace, organizationId } = scope
+  const compact = !Grid.useBreakpoint().md
+  const [creating, createDialog] = useState(false)
   const [target, select] = useState("")
   const [displayName, name] = useState("")
   const [search, edit] = useState("")
@@ -22,11 +26,14 @@ export default function Groups(scope: Scope) {
   const cursor = useCursor()
   const { review, feedback } = useReview(workspace)
   const params = { header: headers(workspace), path: { organizationId } }
-  const { data, status, reload } = useRead(workspace, JSON.stringify([q, cursor.after]), (signal) =>
-    client.GET(groups, {
-      params: { ...params, query: { q: q || undefined, after: cursor.after } },
-      signal,
-    })
+  const { data, status, reload, loading } = useRead(
+    workspace,
+    JSON.stringify([q, cursor.after]),
+    (signal) =>
+      client.GET(groups, {
+        params: { ...params, query: { q: q || undefined, after: cursor.after } },
+        signal,
+      })
   )
   if (target)
     return (
@@ -40,6 +47,7 @@ export default function Groups(scope: Scope) {
       />
     )
   function create() {
+    if (!displayName.trim()) return
     review({
       title: "新建成员组",
       details: (
@@ -57,6 +65,7 @@ export default function Groups(scope: Scope) {
           signal,
         }),
       done: (item) => {
+        createDialog(false)
         name("")
         select(item.id)
       },
@@ -64,54 +73,96 @@ export default function Groups(scope: Scope) {
     })
   }
   return (
-    <div className="people-section">
-      <div className="people-title">
-        <h2>成员组</h2>
-        <div className="people-tools">
-          <Input
-            aria-label="新成员组名称"
-            placeholder="新成员组名称"
-            style={{ width: "12rem" }}
-            value={displayName}
-            maxLength={128}
-            onChange={(e) => name(e.target.value)}
-          />
-          <Button type="primary" onClick={create} disabled={!displayName.trim()}>
-            新建成员组
-          </Button>
-        </div>
-      </div>
-      {feedback}
-      <form
-        className="people-tools"
-        onSubmit={(e) => {
-          e.preventDefault()
+    <Flex vertical gap="middle">
+      <Flex wrap align="center" justify="space-between" gap="small">
+        <Typography.Title level={4}>成员组</Typography.Title>
+        <Button type="primary" icon={<PlusOutlined />} onClick={() => createDialog(true)}>
+          新建成员组
+        </Button>
+      </Flex>
+      <Form
+        layout="inline"
+        onFinish={() => {
           cursor.reset()
           setQuery(search.trim())
           reload()
         }}
       >
-        <label className="people-label grow">
-          组名或成员组 ID
-          <Input allowClear value={search} maxLength={128} onChange={(e) => edit(e.target.value)} />
-        </label>
-        <Button htmlType="submit">查询</Button>
-      </form>
-      <div className="people-section">
-        {status}
-        {data?.items.length === 0 && <Empty description="暂无成员组" />}
-        {data?.items.map((row) => (
-          <div key={row.id} className="people-row">
-            <div>
-              <strong>{row.displayName}</strong> · {row.memberCount} 名成员<code>{row.id}</code>
-              {row.description && <p>{row.description}</p>}
-            </div>
-            <Button onClick={() => select(row.id)}>管理成员组</Button>
-          </div>
-        ))}
-      </div>
+        <Space.Compact style={{ maxWidth: "100%" }}>
+          <Input
+            aria-label="组名或成员组 ID"
+            placeholder="组名或成员组 ID"
+            prefix={<SearchOutlined />}
+            value={search}
+            maxLength={128}
+            allowClear
+            onChange={(e) => edit(e.target.value)}
+          />
+          <Button type="primary" htmlType="submit">
+            查询
+          </Button>
+        </Space.Compact>
+      </Form>
+      {!loading && status}
+      <Table
+        loading={loading}
+        rowKey="id"
+        dataSource={data?.items}
+        size="middle"
+        scroll={compact ? undefined : { x: 510 }}
+        pagination={false}
+        locale={{ emptyText: "暂无成员组" }}
+        columns={[
+          {
+            title: "成员组",
+            key: "group",
+            render: (_, row) => (
+              <RecordName record={row} compact={compact} open={() => select(row.id)} />
+            ),
+          },
+          { title: "成员数", dataIndex: "memberCount", key: "size" },
+          {
+            title: "描述",
+            responsive: ["md"],
+            key: "description",
+            render: (_, row) => row.description || "—",
+          },
+          {
+            title: "操作",
+            key: "actions",
+            render: (_, row) => (
+              <Button type="link" size="small" onClick={() => select(row.id)}>
+                管理成员组
+              </Button>
+            ),
+          },
+        ]}
+      />
       {data && cursor.controls(data.nextAfter)}
-    </div>
+      <Modal
+        title="新建成员组"
+        open={creating}
+        onCancel={() => {
+          createDialog(false)
+          name("")
+        }}
+        okText="下一步"
+        okButtonProps={{ disabled: !displayName.trim() }}
+        onOk={create}
+      >
+        <Form layout="vertical" onFinish={create}>
+          <Form.Item required label="成员组名称" htmlFor="create-group">
+            <Input
+              id="create-group"
+              value={displayName}
+              maxLength={128}
+              onChange={(e) => name(e.target.value)}
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
+      {feedback}
+    </Flex>
   )
 }
 

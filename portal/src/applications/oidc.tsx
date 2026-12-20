@@ -1,4 +1,5 @@
-import { Alert, Button, Checkbox, Input, Modal, Radio, Tag } from "antd"
+import { Alert, Button, Checkbox, Input, Modal, Radio, Table, Tag, Typography, Badge } from "antd"
+import { PlusOutlined, SearchOutlined } from "@ant-design/icons"
 import { useState } from "react"
 import * as api from "./registration.ts"
 import type { Models } from "./transport.ts"
@@ -63,7 +64,10 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
   function save(body: Registration) {
     const details = (
       <div className="app-preview">
-        <Identifier name={body.displayName} id={item?.clientId ?? (global ? "系统组织" : organizationId)} />
+        <Identifier
+          name={body.displayName}
+          id={item?.clientId ?? (global ? "系统组织" : organizationId)}
+        />
         {body.redirectUris?.map((uri, i) => (
           <code key={i}>{uri}</code>
         ))}
@@ -82,7 +86,9 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
       review(
         "注册 OIDC 应用",
         details,
-        global ? api.createOIDCApplication(body) : api.createOwnedOIDCApplication(organizationId, body),
+        global
+          ? api.createOIDCApplication(body)
+          : api.createOwnedOIDCApplication(organizationId, body),
         load,
         () => true,
         showSecret
@@ -165,6 +171,7 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
     <>
       <div className="app-toolbar">
         <Input
+          prefix={<SearchOutlined />}
           aria-label="搜索应用名称或 ID"
           placeholder="搜索应用名称或 ID"
           allowClear
@@ -174,37 +181,89 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
         />
         <div className="app-actions">
           <Button onClick={reload}>刷新</Button>
-          <Button type="primary" disabled={!data} onClick={() => setPanel({ mode: "add" })}>
+          <Button
+            type="primary"
+            icon={<PlusOutlined />}
+            disabled={!data}
+            onClick={() => setPanel({ mode: "add" })}
+          >
             {global ? "在系统组织注册" : "添加 OIDC 应用"}
           </Button>
         </div>
       </div>
       {status}
       {feedback}
-      {data && !records?.length && <p role="status">{filter ? "没有匹配的应用" : "尚未注册应用"}</p>}
-      <ul className="app-list">
-        {records?.map((app) => (
-          <li key={app.clientId}>
-            <Identifier name={app.displayName} id={app.clientId} />
-            <div className="app-actions">
-              <Tag>{audience(app)}</Tag>
-              <Tag color={app.enabled ? "green" : "default"}>{app.enabled ? "已启用" : "已停用"}</Tag>
-              <Button
-                aria-label={"查看 " + app.displayName}
-                onClick={() => setPanel({ mode: "details", app })}
-              >
-                查看
-              </Button>
-            </div>
-          </li>
-        ))}
-      </ul>
+      {records && (
+        <Table<App>
+          rowKey="clientId"
+          size="middle"
+          dataSource={records}
+          scroll={{ x: 720 }}
+          pagination={{ hideOnSinglePage: true }}
+          locale={{ emptyText: filter ? "未找到应用" : "尚未注册应用" }}
+          columns={[
+            {
+              title: "应用名称",
+              key: "name",
+              render: (_, app) => (
+                <Typography.Link onClick={() => setPanel({ mode: "details", app })}>
+                  {app.displayName}
+                </Typography.Link>
+              ),
+            },
+            {
+              title: "应用 ID",
+              key: "id",
+              render: (_, app) => (
+                <Typography.Text copyable={{ text: app.clientId }} title={app.clientId}>
+                  {app.clientId.slice(0, 8)}…{app.clientId.slice(-4)}
+                </Typography.Text>
+              ),
+            },
+            {
+              title: "所属组织",
+              key: "org",
+              hidden: !global,
+              render: (_, app) => label(app.ownerOrganizationId) || app.ownerOrganizationId,
+            },
+            { title: "接入范围", key: "type", render: (_, app) => <Tag>{audience(app)}</Tag> },
+            {
+              title: "状态",
+              key: "status",
+              render: (_, app) => (
+                <Badge
+                  status={app.enabled ? "success" : "default"}
+                  text={app.enabled ? "已启用" : "已停用"}
+                />
+              ),
+            },
+            {
+              title: "操作",
+              key: "details",
+              render: (_, app) => (
+                <Button
+                  type="link"
+                  size="small"
+                  aria-label={"查看 " + app.displayName}
+                  onClick={() => setPanel({ mode: "details", app })}
+                >
+                  查看详情
+                </Button>
+              ),
+            },
+          ]}
+        />
+      )}
       {panel && data && (
         <Modal
           open
           width={680}
           title={
-            panel.mode === "add" ? "添加 OIDC 应用" : panel.mode === "edit" ? "编辑 OIDC 应用" : "应用详情"
+            panel.mode === "add"
+              ? "添加 OIDC 应用"
+              : panel.mode === "edit"
+                ? "编辑 OIDC 应用"
+                : "应用详情"
           }
           onCancel={() => setPanel(undefined)}
           footer={null}
@@ -227,8 +286,10 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
               )}
               {!!panel.app.redirectUris?.length && (
                 <span>
-                  授权空闲 · {panel.app.grantIdleMinutes ? panel.app.grantIdleMinutes + " 分钟" : "默认"}
-                  　最长 · {panel.app.grantMaxAgeMinutes ? panel.app.grantMaxAgeMinutes + " 分钟" : "默认"}
+                  授权空闲 ·{" "}
+                  {panel.app.grantIdleMinutes ? panel.app.grantIdleMinutes + " 分钟" : "默认"}
+                  　最长 ·{" "}
+                  {panel.app.grantMaxAgeMinutes ? panel.app.grantMaxAgeMinutes + " 分钟" : "默认"}
                 </span>
               )}
               {panel.app.postLogoutRedirectUris?.map((uri) => (
@@ -249,7 +310,11 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
               )}
               <span>
                 {panel.app.clientCredentials ? "允许客户端凭据" : "未启用客户端凭据"} ·{" "}
-                {panel.app.sessionRefresh ? "会话内续期" : panel.app.refresh ? "离线续期" : "不可续期"}
+                {panel.app.sessionRefresh
+                  ? "会话内续期"
+                  : panel.app.refresh
+                    ? "离线续期"
+                    : "不可续期"}
               </span>
               {!panel.app.system && (global || panel.app.subjectKind === "member") && (
                 <div className="app-actions">
@@ -304,7 +369,9 @@ function Editor({
   save: (body: Registration) => void
 }) {
   const [error, setError] = useState("")
-  const [mode, setMode] = useState(app?.sessionRefresh ? "session" : app?.refresh ? "offline" : "disabled")
+  const [mode, setMode] = useState(
+    app?.sessionRefresh ? "session" : app?.refresh ? "offline" : "disabled"
+  )
   const evidence = platform && (!app || app.subjectKind === "member")
   return (
     <form
@@ -320,13 +387,16 @@ function Editor({
           postLogoutRedirectUris: lines(field("postLogoutRedirectUris")),
           clientCredentials: form.has("clientCredentials"),
           backchannelLogoutUri: field("backchannelLogoutUri"),
-          backchannelLogoutSessionRequired: !!field("backchannelLogoutUri") && form.has("sessionRequired"),
+          backchannelLogoutSessionRequired:
+            !!field("backchannelLogoutUri") && form.has("sessionRequired"),
           grantIdleMinutes: Number(field("idle")),
           grantMaxAgeMinutes: Number(field("maximum")),
           refresh: mode === "offline",
           sessionRefresh: mode === "session",
           ...(platform ? { preauthorized: form.has("preauthorized") } : {}),
-          ...(evidence ? { evidenceScope: field("scope"), evidenceAudience: field("audience") } : {}),
+          ...(evidence
+            ? { evidenceScope: field("scope"), evidenceAudience: field("audience") }
+            : {}),
         }
         const message = registrationError(body, rules, app?.redirectUris)
         setError(message)
@@ -353,7 +423,10 @@ function Editor({
       </label>
       <label>
         账号返回地址（每行一个）
-        <Input.TextArea name="accountReturnUris" defaultValue={app?.accountReturnUris?.join("\n")} />
+        <Input.TextArea
+          name="accountReturnUris"
+          defaultValue={app?.accountReturnUris?.join("\n")}
+        />
       </label>
       <label>
         后通道登出地址

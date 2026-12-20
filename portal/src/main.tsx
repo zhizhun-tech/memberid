@@ -1,12 +1,50 @@
 import { lazy, Suspense, useEffect, useState } from "react"
 import { createPortal } from "react-dom"
 import { createRoot } from "react-dom/client"
-import { Alert, Avatar, Button, ConfigProvider, Spin, Tag } from "antd"
+import {
+  Alert,
+  Avatar,
+  Button,
+  Card,
+  ConfigProvider,
+  Descriptions,
+  Drawer,
+  Dropdown,
+  Flex,
+  Grid,
+  Layout,
+  Menu,
+  Result,
+  Space,
+  Spin,
+  Tag,
+  Typography,
+  theme,
+  type MenuProps,
+} from "antd"
+import {
+  ApiOutlined,
+  AppstoreOutlined,
+  ArrowLeftOutlined,
+  AuditOutlined,
+  BankOutlined,
+  ClockCircleOutlined,
+  ClusterOutlined,
+  DownOutlined,
+  KeyOutlined,
+  LogoutOutlined,
+  MenuFoldOutlined,
+  MenuOutlined,
+  MenuUnfoldOutlined,
+  SettingOutlined,
+  TeamOutlined,
+  UserOutlined,
+} from "@ant-design/icons"
 import zhCN from "antd/locale/zh_CN"
 import { watchSession, type Controls, type Screen, type Workspace } from "./session.ts"
 import { IdentityActions, Completion, finishState } from "./identities.tsx"
-import { Administrator } from "./administrator.tsx"
-import "../../internal/oidcprovider/brand.css"
+import { linkTo, pages, resolvePage, type Page } from "./navigation.ts"
+import { client, headers, organization, useRead, type Scope } from "./people.tsx"
 import "./portal.css"
 
 const Applications = lazy(() => import("./applications/index.tsx"))
@@ -17,28 +55,14 @@ const History = lazy(() => import("./history.tsx"))
 const Providers = lazy(() => import("./providers.tsx"))
 const OrganizationPicker = lazy(() => import("./organization-picker.tsx"))
 
-const tokens = getComputedStyle(document.documentElement)
-const theme = {
-  token: {
-    fontFamily: tokens.fontFamily,
-    colorText: tokens.color,
-    colorTextSecondary: tokens.getPropertyValue("--muted-foreground").trim(),
-    colorPrimary: tokens.getPropertyValue("--primary").trim(),
-    colorPrimaryHover: tokens.getPropertyValue("--primary-hover").trim(),
-    colorBorder: tokens.getPropertyValue("--border").trim(),
-    borderRadius: 9,
-    controlHeight: 38,
-  },
-}
-
 function Brand() {
   return (
-    <div className="brand">
-      <span className="brand-mark" aria-hidden="true">
+    <Space size="small" className="brand">
+      <Avatar shape="square" style={{ backgroundColor: theme.useToken().token.colorPrimary }}>
         M
-      </span>
+      </Avatar>
       MemberID
-    </div>
+    </Space>
   )
 }
 
@@ -81,7 +105,7 @@ function Gate({ screen, controls }: { screen: Screen; controls: Controls }) {
   const error = !pending && gate !== "signedOut" && gate !== "resume" && !!messages[gate]
   return (
     <main className="gate">
-      <section>
+      <Card style={{ width: "min(100%, 400px)" }}>
         <Brand />
         <h1>管理门户</h1>
         <div className="feedback" role={error ? "alert" : "status"}>
@@ -112,7 +136,7 @@ function Gate({ screen, controls }: { screen: Screen; controls: Controls }) {
             {canSignOut && <SignOut controls={controls} />}
           </div>
         )}
-      </section>
+      </Card>
     </main>
   )
 }
@@ -130,163 +154,367 @@ function Account({ workspace, controls }: { workspace: Workspace; controls: Cont
   return <Home workspace={workspace} controls={controls} />
 }
 
-function Home({ workspace, controls }: { workspace: Workspace; controls: Controls }) {
-  const { session, warning } = workspace
+type Entry = { name: string; icon: React.ReactNode; children: Page[] }
+const platformMenu: Entry[] = [
+  { name: "组织管理", icon: <BankOutlined />, children: ["organizations"] },
+  { name: "成员管理", icon: <TeamOutlined />, children: ["allMembers"] },
+  { name: "应用管理", icon: <AppstoreOutlined />, children: ["clients"] },
+  { name: "审计日志", icon: <AuditOutlined />, children: ["audit"] },
+  {
+    name: "平台设置",
+    icon: <SettingOutlined />,
+    children: ["platformAdmins", "platformIdentity", "logout"],
+  },
+]
+const organizationMenu: Entry[] = [
+  { name: "身份管理", icon: <TeamOutlined />, children: ["members", "groups", "identity"] },
+  { name: "身份源管理", icon: <ClusterOutlined />, children: ["providers"] },
+  { name: "应用管理", icon: <AppstoreOutlined />, children: ["uses", "owned"] },
+  { name: "API 资源", icon: <ApiOutlined />, children: ["resources"] },
+  { name: "授权管理", icon: <KeyOutlined />, children: ["directory", "approvals", "delegations"] },
+  { name: "审计日志", icon: <AuditOutlined />, children: ["history"] },
+  { name: "组织设置", icon: <SettingOutlined />, children: ["settings", "admins", "policy"] },
+]
+
+function AccountDetails({
+  workspace,
+  sessionOnly,
+}: {
+  workspace: Workspace
+  sessionOnly: boolean
+}) {
+  const { session } = workspace
   const { actor } = session
-  const [route, setRoute] = useState(location.pathname)
-  const [selected, select] = useState(actor.organizationId)
-  const organizationId = actor.platform ? selected : actor.organizationId
-  const scoped = [
-    "/organizations",
-    "/members",
-    "/applications",
-    "/groups",
-    "/history",
-    "/providers",
-  ].includes(route)
+  return (
+    <Flex vertical gap="large">
+      <Typography.Title level={4}>{sessionOnly ? "登录会话" : "个人账户"}</Typography.Title>
+      <Descriptions
+        bordered
+        column={1}
+        items={
+          sessionOnly
+            ? [
+                {
+                  key: "expiry",
+                  label: "当前到期时间",
+                  children: <Expiry timestamp={session.expiresAt} />,
+                },
+                {
+                  key: "deadline",
+                  label: "最晚到期时间",
+                  children: <Expiry timestamp={session.absoluteExpiresAt} />,
+                },
+              ]
+            : [
+                { key: "actor", label: "姓名", children: actor.displayName },
+                {
+                  key: "role",
+                  label: "管理角色",
+                  children: actor.platform ? "平台管理员" : "组织管理员",
+                },
+                {
+                  key: "member",
+                  label: "成员 ID",
+                  children: <Typography.Text copyable>{actor.memberId}</Typography.Text>,
+                },
+                {
+                  key: "org",
+                  label: "所属组织 ID",
+                  children: <Typography.Text copyable>{actor.organizationId}</Typography.Text>,
+                },
+              ]
+        }
+      />
+      {!sessionOnly && <IdentityActions workspace={workspace} />}
+    </Flex>
+  )
+}
+
+function Home({ workspace, controls }: { workspace: Workspace; controls: Controls }) {
+  const {
+    session: { actor },
+    warning,
+  } = workspace
+  const [url, setUrl] = useState(() => new URL(location.href))
+  const [collapsed, collapse] = useState(false)
+  const [open, drawer] = useState(false)
+  const desktop = Grid.useBreakpoint().lg
+  const { token } = theme.useToken()
+  const route = resolvePage(actor, url)
+  const { org, page, invite, destination } = route ?? {}
+  const organizationId = org ?? actor.organizationId
+  const system = actor.platform && org === actor.organizationId
+  const current = useRead<{ displayName: string }>(workspace, org ?? "", async (signal) =>
+    org
+      ? client.GET(organization, {
+          params: { path: { organizationId }, header: headers(workspace) },
+          signal,
+        })
+      : { data: { displayName: "" } }
+  )
+  const menu = org || !actor.platform ? organizationMenu : platformMenu
+  const section = menu.find((item) => page && item.children.includes(page))
+  const home = actor.platform ? "organizations" : "members"
   useEffect(() => {
-    const navigate = () => setRoute(location.pathname)
+    const navigate = () => {
+      setUrl(new URL(location.href))
+      drawer(false)
+    }
     window.addEventListener("popstate", navigate)
     return () => window.removeEventListener("popstate", navigate)
   }, [])
-  return (
-    <>
-      <header className="top">
-        <div className="frame">
-          <Brand />
-          <span className="product">管理门户</span>
-          <SignOut controls={controls} />
-        </div>
-      </header>
-      <main className="frame account">
-        <div className="identity">
-          <Avatar
-            size={56}
-            style={{ backgroundColor: "#e1e9ff", color: "var(--primary)", fontWeight: 600 }}
+  useEffect(() => {
+    document.title = (page ? pages[page][0] : "管理门户") + " · MemberID"
+  }, [page])
+  function go(path: string) {
+    drawer(false)
+    if (path === location.pathname + location.search) return
+    history.pushState(null, "", path)
+    setUrl(new URL(location.href))
+    window.scrollTo(0, 0)
+  }
+  function entry(key: Page, icon?: React.ReactNode) {
+    const href = linkTo(key, org)
+    return {
+      key,
+      icon,
+      label: (
+        <a
+          href={href}
+          aria-current={page === key ? "page" : undefined}
+          onClick={(event) => {
+            if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+            event.preventDefault()
+            go(href)
+          }}
+        >
+          {pages[key][0]}
+        </a>
+      ),
+    }
+  }
+  const items: MenuProps["items"] = menu.map(({ name, icon, children }) =>
+    children.length === 1
+      ? entry(children[0], icon)
+      : {
+          key: name,
+          icon,
+          label: name,
+          children: children
+            .filter((key) => key !== "directory" || !system)
+            .map((key) => entry(key)),
+        }
+  )
+  const navigation = (
+    <nav aria-label="管理门户">
+      {org && actor.platform && (
+        <div className="return">
+          <Button
+            block
+            icon={<ArrowLeftOutlined />}
+            aria-label="返回平台管理"
+            onClick={() => go(linkTo("organizations"))}
           >
-            {Array.from(actor.displayName)[0] || "M"}
-          </Avatar>
-          <div>
-            <h1>{actor.displayName || "我的账号"}</h1>
-            <Tag color="blue" style={{ color: "var(--primary-hover)" }}>
-              {actor.platform ? "平台管理员" : "组织管理员"}
-            </Tag>
-          </div>
+            {desktop && collapsed ? null : "返回平台管理"}
+          </Button>
         </div>
-        <div className="expiry" role="alert">
-          {warning && (
-            <Alert
-              showIcon
-              type="warning"
-              title={
-                warning === "absolute"
-                  ? "会话即将结束，请保存更改并重新登录"
-                  : "会话即将因长时间未操作而结束"
-              }
-              action={
-                warning === "idle" && (
-                  <Button data-session-action="" onClick={controls.continueSession}>
-                    继续使用
-                  </Button>
-                )
-              }
-            />
-          )}
-        </div>
-        <section className="detail">
+      )}
+      <Menu
+        key={org ?? "platform"}
+        mode="inline"
+        defaultOpenKeys={section ? [section.name] : []}
+        selectedKeys={page ? [page] : []}
+        items={items}
+        style={{ borderInlineEnd: 0 }}
+        onClick={({ key, domEvent }) => {
+          if (
+            domEvent.ctrlKey ||
+            domEvent.metaKey ||
+            domEvent.shiftKey ||
+            domEvent.altKey ||
+            domEvent.defaultPrevented
+          )
+            return
+          go(linkTo(key as Page, org))
+        }}
+      />
+    </nav>
+  )
+  const role = actor.platform ? "平台管理员" : "组织管理员"
+  const scope: Scope = { organizationId, workspace }
+  function content() {
+    if (!page)
+      return (
+        <Result
+          status="404"
+          title="找不到此页面"
+          extra={<Button onClick={() => go(linkTo(home))}>返回首页</Button>}
+        />
+      )
+    if (page === "account" || page === "session")
+      return <AccountDetails workspace={workspace} sessionOnly={page === "session"} />
+    if (org && !current.data && page !== "settings") return current.status
+    if (page === "organizations")
+      return (
+        <OrganizationPicker
+          {...scope}
+          invite={invite}
+          destination={destination}
+          select={(id) =>
+            go(
+              invite
+                ? "/applications?" + new URLSearchParams({ org: id, [invite.protocol]: invite.id })
+                : linkTo(destination ?? "members", id)
+            )
+          }
+          admins={(id) => go(linkTo("admins", id))}
+          configure={(id) => go(linkTo("settings", id))}
+        />
+      )
+    if (page === "settings")
+      return (
+        <Organizations
+          {...scope}
+          changed={current.reload}
+          openAdmins={() => go(linkTo("admins", org))}
+        />
+      )
+    if (
+      page === "members" ||
+      page === "allMembers" ||
+      page === "admins" ||
+      page === "platformAdmins"
+    )
+      return (
+        <Members
+          {...scope}
+          global={page === "allMembers"}
+          admins={page === "admins" || page === "platformAdmins"}
+        />
+      )
+    if (page === "groups") return <Groups {...scope} />
+    if (page === "providers") return <Providers {...scope} />
+    if (page === "history" || page === "audit")
+      return <History {...scope} global={page === "audit"} />
+    return <Applications {...scope} page={page} />
+  }
+
+  return (
+    <Layout style={{ minHeight: "100dvh" }}>
+      <Layout.Header
+        className="portal-header"
+        style={{
+          background: token.colorBgContainer,
+          borderBottom: "1px solid " + token.colorBorderSecondary,
+          height: 60,
+          lineHeight: "normal",
+          paddingInline: desktop ? 24 : 12,
+        }}
+      >
+        {desktop && <Brand />}
+        <Button
+          type="text"
+          aria-label={desktop ? (collapsed ? "展开导航" : "收起导航") : "打开导航"}
+          icon={
+            desktop ? collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined /> : <MenuOutlined />
+          }
+          onClick={() => (desktop ? collapse(!collapsed) : drawer(true))}
+        />
+        <Typography.Text strong ellipsis={{ tooltip: true }} style={{ flex: 1 }}>
+          {org ? (current.data?.displayName ?? "组织管理") : "平台管理"}
+        </Typography.Text>
+        {(desktop || system) && org && (
+          <Tag color={system ? "blue" : "default"}>{system ? "系统组织" : "组织管理"}</Tag>
+        )}
+        <Dropdown
+          trigger={["click"]}
+          menu={{
+            items: [
+              { key: "account", label: "个人账户", icon: <UserOutlined /> },
+              { key: "session", label: "登录会话", icon: <ClockCircleOutlined /> },
+              { type: "divider" },
+              { key: "signOut", label: "退出登录", icon: <LogoutOutlined />, danger: true },
+            ],
+            onClick: ({ key }) => {
+              if (key === "signOut") controls.signOut()
+              else go(linkTo(key as Page, org))
+            },
+          }}
+        >
+          <Button type="text" aria-label="账户菜单" data-session-action="">
+            <Avatar
+              size="small"
+              style={{ backgroundColor: token.colorPrimaryBg, color: token.colorPrimary }}
+            >
+              {Array.from(actor.displayName)[0] || <UserOutlined />}
+            </Avatar>
+            {desktop && (
+              <Typography.Text ellipsis style={{ maxWidth: 140 }}>
+                {actor.displayName}
+              </Typography.Text>
+            )}
+            {desktop && <Typography.Text type="secondary">{role}</Typography.Text>}
+            <DownOutlined />
+          </Button>
+        </Dropdown>
+      </Layout.Header>
+      <Layout hasSider={desktop}>
+        {desktop ? (
+          <Layout.Sider
+            theme="light"
+            width={216}
+            collapsed={collapsed}
+            trigger={null}
+            collapsible
+            style={{ borderInlineEnd: "1px solid " + token.colorBorderSecondary }}
+          >
+            {navigation}
+          </Layout.Sider>
+        ) : (
+          <Drawer
+            title={<Brand />}
+            placement="left"
+            size={276}
+            open={open}
+            onClose={() => drawer(false)}
+            styles={{ body: { padding: 0 } }}
+          >
+            {navigation}
+          </Drawer>
+        )}
+        <Layout.Content className="portal-content">
           {signInError && <Alert showIcon type="error" title="未能完成身份验证，请重新操作" />}
-          <nav aria-label="管理门户">
-            {Object.entries({
-              "/": "身份信息",
-              "/session": "登录会话",
-              "/administrators": "管理员权限",
-              "/organizations": "组织",
-              "/members": "成员",
-              "/groups": "成员组",
-              "/providers": "身份源",
-              "/history": "操作记录",
-              "/applications": "应用管理",
-            }).map(([path, name]) => (
-              <a
-                key={path}
-                href={path}
-                aria-current={path === route ? "page" : undefined}
-                onClick={(event) => {
-                  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
-                  event.preventDefault()
-                  if (route !== path) history.pushState(null, "", path)
-                  setRoute(path)
-                }}
-              >
-                {name}
-              </a>
-            ))}
-          </nav>
-          {scoped && (
-            <Suspense fallback={<Spin />}>
-              <OrganizationPicker
-                workspace={workspace}
-                organizationId={organizationId}
-                select={select}
-              />
+          <Card
+            variant="borderless"
+            styles={{ body: { padding: desktop ? token.paddingLG : token.paddingSM } }}
+          >
+            <Suspense key={url.pathname + url.search} fallback={<Spin />}>
+              {content()}
             </Suspense>
-          )}
-          {route === "/" ? (
-            <dl>
-              <dt>成员 ID</dt>
-              <dd>
-                <code>{actor.memberId}</code>
-              </dd>
-              <dt>组织 ID</dt>
-              <dd>
-                <code>{actor.organizationId}</code>
-              </dd>
-            </dl>
-          ) : route === "/session" ? (
-            <dl>
-              <dt>当前到期时间</dt>
-              <dd>
-                <Expiry timestamp={session.expiresAt} />
-              </dd>
-              <dt>最晚到期时间</dt>
-              <dd>
-                <Expiry timestamp={session.absoluteExpiresAt} />
-              </dd>
-            </dl>
-          ) : route === "/administrators" ? (
-            <Administrator workspace={workspace} />
-          ) : scoped ? (
-            <Suspense key={organizationId} fallback={<Spin />}>
-              {route === "/organizations" && (
-                <Organizations
-                  workspace={workspace}
-                  organizationId={organizationId}
-                  select={select}
-                />
-              )}
-              {route === "/members" && (
-                <Members workspace={workspace} organizationId={organizationId} />
-              )}
-              {route === "/groups" && (
-                <Groups workspace={workspace} organizationId={organizationId} />
-              )}
-              {route === "/providers" && (
-                <Providers workspace={workspace} organizationId={organizationId} />
-              )}
-              {route === "/history" && (
-                <History workspace={workspace} organizationId={organizationId} />
-              )}
-              {route === "/applications" && (
-                <Applications workspace={workspace} organizationId={organizationId} />
-              )}
-            </Suspense>
-          ) : (
-            <p role="status">找不到此页面</p>
-          )}
-          {route === "/" && <IdentityActions workspace={workspace} />}
-        </section>
-      </main>
-    </>
+          </Card>
+        </Layout.Content>
+      </Layout>
+      {warning && (
+        <div className="expiry" role="alert">
+          <Alert
+            showIcon
+            type="warning"
+            title={
+              warning === "absolute"
+                ? "会话即将结束，请保存更改并重新登录"
+                : "会话即将因长时间未操作而结束"
+            }
+            action={
+              warning === "idle" && (
+                <Button data-session-action="" onClick={controls.continueSession}>
+                  继续使用
+                </Button>
+              )
+            }
+          />
+        </div>
+      )}
+    </Layout>
   )
 }
 
@@ -298,9 +526,11 @@ function Portal() {
     setActions(session)
     return session.close
   }, [])
+  const { token } = theme.useToken()
   if (!actions) return null
   return (
     <>
+      <style>{`:root{font-family:${token.fontFamily};font-size:${token.fontSize}px;color:${token.colorText};background:${token.colorBgLayout};--muted-foreground:${token.colorTextSecondary};--border:${token.colorBorderSecondary};--primary-hover:${token.colorPrimaryText};--background:${token.colorFillQuaternary}}`}</style>
       {screen.workspace && <Account workspace={screen.workspace} controls={actions} />}
       {createPortal(<Gate screen={screen} controls={actions} />, document.getElementById("gate")!)}
     </>
@@ -308,7 +538,7 @@ function Portal() {
 }
 
 createRoot(document.getElementById("root")!).render(
-  <ConfigProvider locale={zhCN} theme={theme}>
+  <ConfigProvider locale={zhCN}>
     <Portal />
   </ConfigProvider>
 )

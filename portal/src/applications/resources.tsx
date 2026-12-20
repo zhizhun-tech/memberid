@@ -1,6 +1,14 @@
-import { Alert, Button, Checkbox, Input, Modal, Tag } from "antd"
+import { Alert, Button, Checkbox, Input, Modal, Table, Tag, Typography } from "antd"
 import { useState } from "react"
-import { type Scope, Identifier, lines, OneTimeSecret, useQuery, useReview, uuid } from "./tasks.tsx"
+import {
+  type Scope,
+  Identifier,
+  lines,
+  OneTimeSecret,
+  useQuery,
+  useReview,
+  uuid,
+} from "./tasks.tsx"
 import type { Models } from "./transport.ts"
 import * as api from "./api.ts"
 
@@ -22,7 +30,7 @@ export function Resources(props: Scope) {
   return (
     <>
       <div className="app-toolbar">
-        <h2>本组织管理的 API</h2>
+        <h2>API 资源</h2>
         <div className="app-actions">
           <Button onClick={reload}>刷新</Button>
           <Button type="primary" onClick={() => select("add")}>
@@ -32,19 +40,51 @@ export function Resources(props: Scope) {
       </div>
       {status}
       {feedback}
-      {data && !data.items.length && <p>尚未注册 API</p>}
-      <ul className="app-list">
-        {data?.items.map((r) => (
-          <li key={r.id}>
-            <Identifier name={r.displayName} id={r.id} />
-            <code>{r.resourceUri}</code>
-            <Tag>{r.enabled ? "已启用" : "已停用"}</Tag>
-            <Button aria-label={"管理 " + r.displayName} onClick={() => select(r.id)}>
-              管理
-            </Button>
-          </li>
-        ))}
-      </ul>
+      {data && (
+        <Table<Resource>
+          size="middle"
+          pagination={{ hideOnSinglePage: true }}
+          scroll={{ x: 630 }}
+          rowKey="id"
+          dataSource={data.items}
+          locale={{ emptyText: "尚未注册 API" }}
+          columns={[
+            {
+              key: "name",
+              title: "资源名称",
+              render: (_, r) => <Identifier name={r.displayName} id={r.id} />,
+            },
+            {
+              key: "uri",
+              title: "资源 URI",
+              render: (_, r) => <Typography.Text copyable>{r.resourceUri}</Typography.Text>,
+            },
+            {
+              key: "status",
+              title: "状态",
+              render: (_, r) => (
+                <Tag color={r.enabled ? "success" : undefined}>
+                  {r.enabled ? "已启用" : "已停用"}
+                </Tag>
+              ),
+            },
+            {
+              key: "action",
+              title: "操作",
+              render: (_, r) => (
+                <Button
+                  type="link"
+                  size="small"
+                  aria-label={"管理 " + r.displayName}
+                  onClick={() => select(r.id)}
+                >
+                  管理
+                </Button>
+              ),
+            },
+          ]}
+        />
+      )}
       {target && (
         <Modal
           open
@@ -90,7 +130,10 @@ function Summary({ resource: r }: { resource: Registration }) {
 
 function ResourceForm({ item, save }: { item?: Resource; save: (value: Registration) => void }) {
   const [rows, set] = useState(() =>
-    (item?.scopes ?? [{ name: "", description: "" }]).map((s) => ({ ...s, key: crypto.randomUUID() }))
+    (item?.scopes ?? [{ name: "", description: "" }]).map((s) => ({
+      ...s,
+      key: crypto.randomUUID(),
+    }))
   )
   const [error, fail] = useState("")
   return (
@@ -103,7 +146,10 @@ function ResourceForm({ item, save }: { item?: Resource; save: (value: Registrat
           name: String(form.get("scope-" + key)).trim(),
           description: String(form.get("description-" + key)).trim(),
         }))
-        if (new Set(scopes.map((s) => s.name)).size !== scopes.length || scopes.some((s) => !s.description))
+        if (
+          new Set(scopes.map((s) => s.name)).size !== scopes.length ||
+          scopes.some((s) => !s.description)
+        )
           return fail("请检查重复的权限名或空白的权限说明")
         fail("")
         save({
@@ -235,7 +281,9 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
       </div>
       {feedback}
       {panel === "info" &&
-        item.scopes.map((s) => <Identifier key={s.name} name={s.description} id={id + "/" + s.name} />)}
+        item.scopes.map((s) => (
+          <Identifier key={s.name} name={s.description} id={id + "/" + s.name} />
+        ))}
       {panel === "edit" && (
         <ResourceForm
           item={item}
@@ -248,7 +296,10 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
                 {removed.length > 0 && (
                   <Alert
                     type="warning"
-                    title={"移除权限将中止依赖它们的授权和委托 · " + removed.map((s) => s.name).join("、")}
+                    title={
+                      "移除权限将中止依赖它们的授权和委托 · " +
+                      removed.map((s) => s.name).join("、")
+                    }
                   />
                 )}
               </>,
@@ -271,7 +322,11 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
 
 function Verifiers(props: Scope & { resource: Resource }) {
   const { organizationId: org, workspace, resource } = props
-  const { data, status, reload } = useQuery(workspace, resource.id, api.listAPIVerifiers(org, resource.id))
+  const { data, status, reload } = useQuery(
+    workspace,
+    resource.id,
+    api.listAPIVerifiers(org, resource.id)
+  )
   const [selected, select] = useState<string>()
   const [credential, show] = useState<Credentials>()
   const existing = data?.items.find((v) => v.id === selected)
@@ -334,7 +389,9 @@ function Verifiers(props: Scope & { resource: Resource }) {
           )}
         </>
       )}
-      {credential && <OneTimeSecret label="验证凭据 ID" {...credential} close={() => show(undefined)} />}
+      {credential && (
+        <OneTimeSecret label="验证凭据 ID" {...credential} close={() => show(undefined)} />
+      )}
     </>
   )
 }
@@ -344,7 +401,11 @@ function VerifierForm({
   resource,
   item,
   done,
-}: Scope & { resource: Resource; item?: Verifier; done: (v: Models["APIVerifierResult"]) => void }) {
+}: Scope & {
+  resource: Resource
+  item?: Verifier
+  done: (v: Models["APIVerifierResult"]) => void
+}) {
   const { review, feedback } = useReview(workspace)
   const [name, rename] = useState(item?.displayName ?? "")
   const [all, broad] = useState(item?.allOrganizations ?? false)
@@ -353,7 +414,8 @@ function VerifierForm({
   const ids = all ? [] : lines(list)
   const valid =
     name.trim() &&
-    (all || (ids.length > 0 && ids.every((id) => uuid.test(id)) && ids.length === new Set(ids).size))
+    (all ||
+      (ids.length > 0 && ids.every((id) => uuid.test(id)) && ids.length === new Set(ids).size))
   const dirty =
     !!item &&
     (item.displayName !== name.trim() ||
@@ -386,7 +448,9 @@ function VerifierForm({
       expectedRevision: item?.revision,
       credentialId,
       overlapMinutes: operation === "stage" ? Number(minutes) : undefined,
-      ...(configure ? { displayName: name.trim(), allOrganizations: all, organizationIds: ids } : {}),
+      ...(configure
+        ? { displayName: name.trim(), allOrganizations: all, organizationIds: ids }
+        : {}),
     }
     review(
       titles[operation],
@@ -432,7 +496,10 @@ function VerifierForm({
         </label>
       )}
       {!!item?.invalidOrganizationIds?.length && (
-        <Alert type="warning" title={"移除失效的组织 · " + item.invalidOrganizationIds.join("、")} />
+        <Alert
+          type="warning"
+          title={"移除失效的组织 · " + item.invalidOrganizationIds.join("、")}
+        />
       )}
       {editable && (
         <div>
@@ -460,7 +527,11 @@ function VerifierForm({
                   <span>上次使用 · {used ? new Date(used).toLocaleString() : "无记录"}</span>
                   {!item.revoked && (id !== item.previousCredentialId || item.overlapping) && (
                     <div>
-                      <Button disabled={dirty} danger onClick={() => command("revokeCredential", id)}>
+                      <Button
+                        disabled={dirty}
+                        danger
+                        onClick={() => command("revokeCredential", id)}
+                      >
                         撤销{label}
                       </Button>
                     </div>
@@ -492,7 +563,9 @@ function VerifierForm({
                   {item.credentialId && !item.overlapping && (
                     <Button
                       disabled={
-                        !Number.isInteger(Number(minutes)) || Number(minutes) < 1 || Number(minutes) > 1440
+                        !Number.isInteger(Number(minutes)) ||
+                        Number(minutes) < 1 ||
+                        Number(minutes) > 1440
                       }
                       onClick={() => command("stage")}
                     >
@@ -502,7 +575,9 @@ function VerifierForm({
                   {item.overlapping && (
                     <>
                       <Button onClick={() => command("finish")}>提前结束轮换</Button>
-                      {item.credentialId && <Button onClick={() => command("cancel")}>取消轮换</Button>}
+                      {item.credentialId && (
+                        <Button onClick={() => command("cancel")}>取消轮换</Button>
+                      )}
                     </>
                   )}
                 </div>

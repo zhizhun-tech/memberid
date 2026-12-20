@@ -98,6 +98,15 @@ Identity and management build as [separate Go executables](docs/service-boundari
 - Preserve the active field, its current value, and keyboard focus during background refreshes, verification code countdowns, and asynchronous validation.
 - Make UI self-explanatory through clear labels, structure, and interactions. Do not add explanatory subtitles, helper prose, or slogans by default; supplementary explanation should be reserved for important warnings that materially affect the user's decision. Keep routine guidance in documentation, and retain concise state, operation results, and actionable error messages in the UI.
 
+## Admin Portal UI Design
+
+- **Use Ant Design components first.** In `portal/`, use the built-in components for navigation, layout, data display, forms, and feedback whenever they fit the task. Build a custom alternative only when a specific requirement cannot be met by composing existing components.
+- **Start with the default theme.** Keep Ant Design's default colors, typography, spacing, control sizes, corner radii, and shadows. For necessary brand or usability adjustments, configure design tokens centrally through `ConfigProvider`.
+- **Minimize custom CSS.** Prefer component props and layout components such as `Flex`, `Space`, `Row`, and `Col`. Add custom styles only for requirements these APIs cannot meet, such as a specific responsive layout or accessibility need. Do not target Ant Design's internal DOM or `.ant-*` classes.
+- **Encapsulate business behavior.** Use shared components for recurring MemberID tasks such as choosing an organization or reviewing a sensitive operation. Avoid generic wrappers that duplicate `Button`, `Input`, `Table`, or other Ant Design components.
+- **Keep common workflows consistent.** Follow familiar administration patterns for browsing, filtering, viewing details, creating, editing, and deleting records. Use consistent labels, action placement, confirmation, and feedback for equivalent tasks across pages.
+- **Reuse pages and workflows across administrator roles.** When platform and organization administrators perform the same operation on the same type of object, reuse the same pages, components, and interaction flows wherever possible. Use the current management scope to determine which records to show and the administrator's permissions to determine which actions to offer. Avoid duplicating equivalent interfaces for each role.
+
 ## Testing and Acceptance
 
 - Schema 26 is the first supported database upgrade baseline. Persisted schema changes from this baseline require explicit versioned forward migrations, populated-installation upgrade acceptance, and a tested recovery procedure. Do not add reverse migrations or promise support for earlier demo schemas. Normal service startup must remain non-destructive; neither an upgrade nor recovery authorizes deleting or replacing existing user data. Changes unrelated to persistence do not require repeating upgrade rehearsals without a relevant regression risk.

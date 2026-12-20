@@ -16,12 +16,13 @@ import { Diagnostics, Grants, methods } from "./member-diagnostics.tsx"
 
 type Props = ProfileProps & { record: People["Member"]; reload: () => void }
 
-export default function MemberAccess(props: Props) {
+export default function MemberAccess({ profile, ...props }: Props & { profile: React.ReactNode }) {
   return (
     <div className="people-section">
       <Tabs
         destroyOnHidden
         items={[
+          { key: "profile", label: "基本信息", children: profile },
           { key: "binding", label: "凭据绑定", children: <Bindings {...props} /> },
           { key: "lifecycle", label: "在职管理", children: <Employment {...props} /> },
           { key: "diagnosis", label: "登录诊断", children: <Diagnostics {...props} /> },

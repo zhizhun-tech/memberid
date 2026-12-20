@@ -9,6 +9,7 @@
     "test": "node --test tests/*.test.ts"
   },
   "dependencies": {
+    "@ant-design/icons": "6.3.4",
     "antd": "6.7.4",
     "openapi-fetch": "0.17.0",
     "react": "19.3.1",

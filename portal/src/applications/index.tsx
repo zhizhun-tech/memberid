@@ -1,6 +1,6 @@
-import { Tabs } from "antd"
+import { Tabs, Typography } from "antd"
 import { Registrations } from "./oidc.tsx"
-import { OIDCUses } from "./consumers.tsx"
+import { LoginPolicy, OIDCUses } from "./consumers.tsx"
 import { Federation, SAMLUses } from "./federation.tsx"
 import { Resources } from "./resources.tsx"
 import { Approvals } from "./approvals.tsx"
@@ -11,35 +11,66 @@ import { Destinations } from "./destinations.tsx"
 import { enrollmentLink, type Scope } from "./tasks.tsx"
 import "./applications.css"
 
-export default function Applications(props: Scope) {
-  const platform = props.workspace.session.actor.platform
+import { pages, linkTo, type Page } from "../navigation.ts"
+
+type Options = Scope & { page: Page }
+
+export default function Applications({ page, ...scope }: Options) {
   const link = enrollmentLink()
+  function panel() {
+    switch (page) {
+      case "clients":
+        return <Registrations {...scope} global />
+      case "platformIdentity":
+      case "identity":
+        return <Authority {...scope} />
+      case "logout":
+        return <Destinations {...scope} />
+      case "directory":
+        return <DirectoryGrants {...scope} />
+      case "approvals":
+        return <Approvals {...scope} />
+      case "delegations":
+        return <Delegations {...scope} />
+      case "resources":
+        return <Resources {...scope} />
+      case "policy":
+        return <LoginPolicy {...scope} />
+      case "uses":
+      case "owned": {
+        const use = page === "uses"
+        return (
+          <Tabs
+            destroyOnHidden
+            defaultActiveKey={link?.protocol ?? "oidc"}
+            onChange={() => {
+              if (link) history.replaceState(null, "", linkTo("uses", scope.organizationId))
+            }}
+            items={[
+              {
+                key: "oidc",
+                label: "OIDC",
+                children: use ? <OIDCUses {...scope} /> : <Registrations {...scope} />,
+              },
+              {
+                key: "saml",
+                label: "SAML",
+                children: use ? <SAMLUses {...scope} /> : <Federation {...scope} />,
+              },
+            ]}
+          />
+        )
+      }
+    }
+  }
   return (
-    <section className="app-panel" aria-label="应用管理">
-      <Tabs
-        destroyOnHidden
-        defaultActiveKey={link?.protocol === "saml" ? "samlUse" : link ? "use" : "owned"}
-        onChange={() => {
-          if (enrollmentLink()) history.replaceState(null, "", "/applications")
-        }}
-        items={[
-          { key: "owned", label: "OIDC 应用", children: <Registrations {...props} /> },
-          { key: "use", label: "OIDC 接入", children: <OIDCUses {...props} /> },
-          { key: "directory", label: "目录授权", children: <DirectoryGrants {...props} /> },
-          { key: "saml", label: "SAML 应用", children: <Federation {...props} /> },
-          { key: "samlUse", label: "SAML 接入", children: <SAMLUses {...props} /> },
-          { key: "resources", label: "API 资源", children: <Resources {...props} /> },
-          { key: "access", label: "API 授权", children: <Approvals {...props} /> },
-          { key: "delegations", label: "API 委托", children: <Delegations {...props} /> },
-          { key: "identity", label: "应用身份", children: <Authority {...props} /> },
-          ...(platform
-            ? [
-                { key: "all", label: "平台应用", children: <Registrations {...props} global /> },
-                { key: "logout", label: "私网退出地址", children: <Destinations {...props} /> },
-              ]
-            : []),
-        ]}
-      />
+    <section className="app-panel" aria-label={pages[page][0]}>
+      {["clients", "uses", "owned"].includes(page) && (
+        <Typography.Title level={4}>
+          {page === "clients" ? "OIDC 应用" : pages[page][0]}
+        </Typography.Title>
+      )}
+      {panel()}
     </section>
   )
 }

@@ -1,4 +1,4 @@
-import { Alert, Button, Spin } from "antd"
+import { Alert, Button, Flex, Spin, Typography } from "antd"
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react"
 import type { components } from "../../contracts/generated/bff.js"
 import { browserClient, type Confirmation, type Problem } from "./bff.ts"
@@ -14,6 +14,36 @@ export const organizations = "/bff/v1/organizations"
 export const organization = `${organizations}/{organizationId}` as const
 export const members = `${organization}/members` as const
 export const member = `${members}/{memberId}` as const
+
+export function RecordName({
+  record,
+  open,
+  compact,
+  children,
+}: {
+  record: { id: string; displayName: string }
+  open: () => void
+  compact: boolean
+  children?: ReactNode
+}) {
+  return (
+    <Flex vertical align="start">
+      <Button
+        type="link"
+        style={{ padding: 0, height: "auto", whiteSpace: "normal", textAlign: "start" }}
+        onClick={open}
+      >
+        {record.displayName}
+      </Button>
+      {children}
+      {!compact && (
+        <Typography.Text type="secondary" title={record.id} copyable={{ text: record.id }}>
+          {record.id.slice(0, 8)}…{record.id.slice(-4)}
+        </Typography.Text>
+      )}
+    </Flex>
+  )
+}
 
 export function headers(workspace: Workspace, confirmation?: Confirmation) {
   return {
@@ -92,17 +122,18 @@ export function useCursor() {
   return {
     after: stack.at(-1),
     reset: () => setStack([]),
-    controls: (next?: string) => (
-      <div className="people-pager">
-        <Button disabled={!stack.length} onClick={() => setStack(stack.slice(0, -1))}>
-          上一页
-        </Button>
-        <span>第 {stack.length + 1} 页</span>
-        <Button disabled={!next} onClick={() => next && setStack([...stack, next])}>
-          下一页
-        </Button>
-      </div>
-    ),
+    controls: (next?: string) =>
+      (stack.length > 0 || next) && (
+        <div className="people-pager">
+          <Button disabled={!stack.length} onClick={() => setStack(stack.slice(0, -1))}>
+            上一页
+          </Button>
+          <span>第 {stack.length + 1} 页</span>
+          <Button disabled={!next} onClick={() => next && setStack([...stack, next])}>
+            下一页
+          </Button>
+        </div>
+      ),
   }
 }
 

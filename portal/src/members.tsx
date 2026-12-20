@@ -1,8 +1,34 @@
-import { Alert, Button, Checkbox, Empty, Input, Modal, Select, Tag } from "antd"
+import {
+  Alert,
+  Badge,
+  Button,
+  Descriptions,
+  Drawer,
+  Dropdown,
+  Flex,
+  Form,
+  Grid,
+  Input,
+  Modal,
+  Select,
+  Space,
+  Table,
+  Tag,
+  Typography,
+  Avatar,
+} from "antd"
+import {
+  ContactsOutlined,
+  MoreOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+} from "@ant-design/icons"
 import { lazy, Suspense, useState } from "react"
 import { AssignmentReview } from "./administrator.tsx"
 import {
   client,
+  RecordName,
   headers,
   member,
   members,
@@ -22,22 +48,31 @@ type Filters = {
   q?: string
   status?: "active" | "blocked"
   administrator?: "yes" | "no"
-  global?: boolean
 }
 type Row = People["Member"] & { administrator: boolean; organizationName?: string }
 
-export default function Members({ workspace, organizationId }: Scope) {
+export default function Members({
+  workspace,
+  organizationId,
+  global,
+  admins,
+}: Scope & { global: boolean; admins: boolean }) {
+  const compact = !Grid.useBreakpoint().md
   const [filters, setFilters] = useState<Filters>({})
-  const [draft, setDraft] = useState<Filters>({})
+  const [creating, createDialog] = useState(false)
+  const [candidates, choose] = useState(false)
+  const [assignment, assign] = useState<Row>()
   const [target, setTarget] = useState<MemberPath>()
   const [importing, showImport] = useState(false)
   const [name, setName] = useState("")
   const { review, feedback } = useReview(workspace)
   const cursor = useCursor()
-  const { global, ...query } = filters
-  const { data, status, reload } = useRead(
+  const query = admins
+    ? { ...filters, administrator: candidates ? ("no" as const) : ("yes" as const) }
+    : filters
+  const { data, status, loading, reload } = useRead(
     workspace,
-    JSON.stringify([organizationId, filters, cursor.after]),
+    JSON.stringify([organizationId, query, cursor.after]),
     async (signal) => {
       const params = {
         header: headers(workspace),
@@ -65,18 +100,16 @@ export default function Members({ workspace, organizationId }: Scope) {
   )
   const platform = workspace.session.actor.platform
   const ordinary = !platform || organizationId !== workspace.session.actor.organizationId
-  if (target)
-    return (
-      <MemberProfile
-        key={target.memberId}
-        workspace={workspace}
-        {...target}
-        back={() => {
-          setTarget(undefined)
-          reload()
-        }}
-      />
-    )
+  const role = ordinary ? "组织管理员" : "平台管理员"
+  function search(next: Filters) {
+    cursor.reset()
+    setFilters({ ...next, q: next.q?.trim() || undefined })
+    reload()
+  }
+  function changeCandidates(next: boolean) {
+    choose(next)
+    search({})
+  }
   if (importing && ordinary)
     return (
       <Suspense fallback={<div role="status">正在加载通讯录</div>}>
@@ -92,6 +125,7 @@ export default function Members({ workspace, organizationId }: Scope) {
     )
   function create() {
     const displayName = name.trim()
+    if (!displayName) return
     const path = { organizationId }
     review({
       title: "新建成员",
@@ -112,111 +146,265 @@ export default function Members({ workspace, organizationId }: Scope) {
         }),
       done: (data) => {
         setName("")
+        createDialog(false)
         setTarget({ organizationId, memberId: data.id })
       },
     })
   }
+  const show = (row: Row) => setTarget({ memberId: row.id, organizationId: row.organizationId })
+  const title = admins ? (candidates ? "选择成员授予管理权限" : role) : global ? "成员管理" : "成员"
   return (
-    <div className="people-section">
-      <div className="people-title">
-        <h2>{global ? "全部组织的成员" : "组织成员"}</h2>
+    <Flex vertical gap="middle">
+      <Flex align="center" justify="space-between" gap="small" wrap>
+        <Space>
+          {candidates && <Button onClick={() => changeCandidates(false)}>返回</Button>}
+          <Typography.Title level={4}>{title}</Typography.Title>
+          {global && <Tag>全部组织</Tag>}
+        </Space>
         {!global && (
-          <div className="people-tools">
-            {ordinary && <Button onClick={() => showImport(true)}>从通讯录添加</Button>}
-            <Input
-              aria-label="新成员姓名"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="新成员姓名"
-              maxLength={128}
-              style={{ width: "12rem" }}
-            />
-            <Button type="primary" disabled={!name.trim()} onClick={create}>
-              新建成员
-            </Button>
-          </div>
+          <Space wrap>
+            {!admins && ordinary && (
+              <Button icon={<ContactsOutlined />} onClick={() => showImport(true)}>
+                从通讯录添加
+              </Button>
+            )}
+            {admins && !candidates && (
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => changeCandidates(true)}>
+                添加管理员
+              </Button>
+            )}
+            {(!admins || candidates) && (
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => createDialog(true)}>
+                新建成员
+              </Button>
+            )}
+          </Space>
         )}
-      </div>
-      {feedback}
-      <form
-        className="people-tools"
-        onSubmit={(e) => {
-          e.preventDefault()
-          cursor.reset()
-          setFilters({ ...draft, q: draft.q?.trim() || undefined })
-          reload()
-        }}
+      </Flex>
+      <Form<Filters>
+        key={String(candidates)}
+        layout="inline"
+        initialValues={filters}
+        onFinish={search}
+        style={{ rowGap: 12 }}
       >
-        <label className="people-label grow">
-          姓名或成员 ID
+        <Form.Item name="q">
           <Input
-            value={draft.q ?? ""}
+            style={{ width: 210, maxWidth: "100%" }}
+            prefix={<SearchOutlined />}
+            placeholder="姓名或成员 ID"
+            aria-label="姓名或成员 ID"
             allowClear
-            onChange={(e) => setDraft({ ...draft, q: e.target.value })}
           />
-        </label>
-        <label className="people-label">
-          成员状态
+        </Form.Item>
+        <Form.Item name="status">
           <Select
+            style={{ width: 120 }}
+            aria-label="成员状态"
+            placeholder="全部状态"
             allowClear
-            placeholder="全部"
-            value={draft.status}
-            onChange={(status) => setDraft({ ...draft, status })}
             options={[
               { value: "active", label: "正常" },
               { value: "blocked", label: "已停用" },
             ]}
           />
-        </label>
-        <label className="people-label">
-          管理权限
-          <Select
-            allowClear
-            placeholder="全部"
-            value={draft.administrator}
-            onChange={(administrator) => setDraft({ ...draft, administrator })}
-            options={[
-              { value: "yes", label: "管理员" },
-              { value: "no", label: "普通成员" },
-            ]}
-          />
-        </label>
-        {platform && (
-          <Checkbox
-            checked={draft.global ?? false}
-            onChange={(e) => setDraft({ ...draft, global: e.target.checked })}
-          >
-            跨组织
-          </Checkbox>
+        </Form.Item>
+        {!admins && (
+          <Form.Item name="administrator">
+            <Select
+              style={{ width: 136 }}
+              aria-label="管理权限"
+              placeholder="全部角色"
+              allowClear
+              options={[
+                { value: "yes", label: "管理员" },
+                { value: "no", label: "普通成员" },
+              ]}
+            />
+          </Form.Item>
         )}
-        <Button htmlType="submit">查询</Button>
-      </form>
-      <div className="people-section">
-        {status}
-        {data?.items.length === 0 && <Empty description="暂无成员" />}
-        {data?.items.map((row) => (
-          <div key={row.id} className="people-row">
-            <div>
-              <strong>{row.displayName}</strong>{" "}
-              {row.administrator && <Tag color="blue">管理员</Tag>}
-              {row.status === "blocked" && <Tag color="red">{blockers(row)}</Tag>}
-              <code>{row.id}</code>
-              {row.organizationName && (
-                <div className="people-muted">
-                  {row.organizationName} · {row.organizationId}
-                </div>
-              )}
-            </div>
-            <Button
-              onClick={() => setTarget({ memberId: row.id, organizationId: row.organizationId })}
-            >
-              查看详情
-            </Button>
-          </div>
-        ))}
-      </div>
+        <Space>
+          <Button type="primary" htmlType="submit">
+            查询
+          </Button>
+          <Form.Item noStyle shouldUpdate>
+            {(form) => (
+              <Button
+                onClick={() => {
+                  form.setFieldsValue({ q: "", status: undefined, administrator: undefined })
+                  search({})
+                }}
+              >
+                重置
+              </Button>
+            )}
+          </Form.Item>
+        </Space>
+      </Form>
+      {!loading && status}
+      <Table<Row>
+        loading={loading}
+        rowKey="id"
+        dataSource={data?.items}
+        pagination={false}
+        locale={{ emptyText: admins && !candidates ? "未找到管理员" : "未找到成员" }}
+        size="middle"
+        scroll={compact ? undefined : { x: 620 }}
+        columns={[
+          {
+            title: "姓名",
+            key: "name",
+            render: (_, row) => (
+              <Flex gap="small" align="center">
+                {!compact && <Avatar>{Array.from(row.displayName)[0]}</Avatar>}
+                <RecordName record={row} open={() => show(row)} compact={compact}>
+                  {compact && global && (
+                    <Typography.Text type="secondary">
+                      {row.organizationName || row.organizationId}
+                    </Typography.Text>
+                  )}
+                  {compact && row.administrator && (
+                    <Tag color="blue">
+                      {platform && row.organizationId === workspace.session.actor.organizationId
+                        ? "平台管理员"
+                        : "组织管理员"}
+                    </Tag>
+                  )}
+                </RecordName>
+              </Flex>
+            ),
+          },
+          {
+            title: "所属组织",
+            key: "organization",
+            hidden: !global || compact,
+            render: (_, row) => (
+              <Typography.Text title={row.organizationId} copyable={{ text: row.organizationId }}>
+                {row.organizationName || row.organizationId}
+              </Typography.Text>
+            ),
+          },
+          {
+            title: "管理角色",
+            key: "role",
+            hidden: admins || compact,
+            render: (_, row) =>
+              row.administrator ? (
+                <Tag color="blue">
+                  {platform && row.organizationId === workspace.session.actor.organizationId
+                    ? "平台管理员"
+                    : "组织管理员"}
+                </Tag>
+              ) : (
+                "普通成员"
+              ),
+          },
+          {
+            title: "状态",
+            key: "status",
+            render: (_, row) =>
+              row.status === "active" ? (
+                <Badge status="success" text="正常" />
+              ) : (
+                <Badge status="error" text={blockers(row)} />
+              ),
+          },
+          {
+            title: "加入时间",
+            key: "created",
+            responsive: ["lg"],
+            render: (_, row) => new Date(row.createdAt).toLocaleDateString("zh-CN"),
+          },
+          {
+            title: "操作",
+            key: "actions",
+            width: compact ? 78 : undefined,
+            render: (_, row) => (
+              <Space wrap>
+                <Button type="link" size="small" onClick={() => show(row)}>
+                  {compact ? "详情" : "查看详情"}
+                </Button>
+                {admins && row.id !== workspace.session.actor.memberId && (
+                  <Button
+                    type="link"
+                    size="small"
+                    danger={row.administrator}
+                    onClick={() => assign(row)}
+                  >
+                    {row.administrator ? "撤销权限" : "授予权限"}
+                  </Button>
+                )}
+              </Space>
+            ),
+          },
+        ]}
+      />
       {data && cursor.controls(data.nextAfter)}
-    </div>
+      <Modal
+        title="新建成员"
+        open={creating}
+        okText="下一步"
+        okButtonProps={{ disabled: !name.trim() }}
+        onCancel={() => {
+          createDialog(false)
+          setName("")
+        }}
+        onOk={create}
+      >
+        <Form layout="vertical" onFinish={create}>
+          <Form.Item label="成员姓名" required htmlFor="create-member">
+            <Input
+              id="create-member"
+              autoFocus
+              maxLength={128}
+              placeholder="请输入姓名"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
+      {feedback}
+      <Drawer
+        title="成员详情"
+        size={840}
+        open={!!target}
+        destroyOnHidden
+        onClose={() => {
+          setTarget(undefined)
+          reload()
+        }}
+      >
+        {target && (
+          <MemberProfile
+            key={target.memberId}
+            workspace={workspace}
+            {...target}
+            back={() => {
+              setTarget(undefined)
+              reload()
+            }}
+            embedded
+          />
+        )}
+      </Drawer>
+      {assignment && (
+        <AssignmentReview
+          workspace={workspace}
+          target={{
+            organizationId,
+            memberId: assignment.id,
+            displayName: assignment.displayName,
+            enabled: assignment.administrator,
+          }}
+          close={(result) => {
+            assign(undefined)
+            if (result === "success") changeCandidates(false)
+            else if (result === "reload") reload()
+          }}
+        />
+      )}
+    </Flex>
   )
 }
 
@@ -234,19 +422,17 @@ export function MemberProfile({
   organizationId,
   memberId,
   back,
+  embedded,
   backLabel = "返回成员列表",
-}: ProfileProps & { back: () => void; backLabel?: string }) {
+}: ProfileProps & { back: () => void; backLabel?: string; embedded?: boolean }) {
   const path = { organizationId, memberId }
   const { data, status, reload } = useRead(workspace, memberId, (signal) =>
     client.GET(member, { params: { path, header: headers(workspace) }, signal })
   )
   const [secret, setSecret] = useState<People["GeneratedMemberPassword"]>()
   return (
-    <div className="people-section">
-      <div className="people-title">
-        <Button onClick={back}>{backLabel}</Button>
-        <Button onClick={reload}>重新查询</Button>
-      </div>
+    <div className={embedded ? undefined : "people-section"}>
+      {!embedded && <Button onClick={back}>{backLabel}</Button>}
       {status}
       {data && (
         <Profile
@@ -273,7 +459,27 @@ export function MemberProfile({
           }
         >
           <Alert showIcon type="warning" title="密码仅显示一次，请妥善保存。" />
-          <p>登录用户名　{secret.username}</p>
+          <Descriptions
+            column={1}
+            size="small"
+            items={[
+              {
+                key: "org",
+                label: "组织 ID",
+                children: <Typography.Text copyable>{organizationId}</Typography.Text>,
+              },
+              {
+                key: "name",
+                label: "登录账号",
+                children: (
+                  <Typography.Text copyable>
+                    {secret.username + "@" + organizationId}
+                  </Typography.Text>
+                ),
+              },
+            ]}
+          />
+          <Typography.Text>密码　</Typography.Text>
           <code className="people-code">{secret.password}</code>
         </Modal>
       )}
@@ -299,6 +505,7 @@ function Profile({
   const system = actor.platform && actor.organizationId === organizationId
   const admin = data.administratorIds.includes(memberId)
   const [assignment, setAssignment] = useState(false)
+  const [editing, edit] = useState(false)
   const [name, setName] = useState(record.displayName)
   const [address, setAddress] = useState(data.email.address)
   const [username, setUsername] = useState(data.loginUsername ?? "")
@@ -345,6 +552,7 @@ function Profile({
     })
   }
   function issue() {
+    if (!data.loginUsername && !username.trim()) return
     const reset = !!data.passwordUsername
     review({
       title: reset ? "重置登录密码" : "设置登录密码",
@@ -369,39 +577,284 @@ function Profile({
       done: password,
     })
   }
-  return (
+  const profile = (
     <>
-      <div className="people-section">
-        <div className="people-title">
-          <h2>
-            {record.displayName}{" "}
-            <Tag color={record.status === "active" ? "green" : "red"}>
-              {record.status === "active" ? "正常" : blockers(record)}
-            </Tag>
-          </h2>
-          <div className="people-tools">
-            <Tag color={admin ? "blue" : undefined}>
-              {admin ? (system ? "平台管理员" : "组织管理员") : "普通成员"}
-            </Tag>
-            {actor.memberId !== memberId && (
-              <Button danger={admin} onClick={() => setAssignment(true)}>
-                {admin ? "撤销管理权限" : "授予管理权限"}
+      {!editing ? (
+        <Flex vertical gap="middle" align="start">
+          <Descriptions
+            bordered
+            column={1}
+            size="middle"
+            style={{ width: "100%" }}
+            items={[
+              { key: "name", label: "姓名", children: record.displayName },
+              {
+                key: "login",
+                label: "登录用户名",
+                children: data.loginUsername || "未设置",
+              },
+              { key: "email", label: "邮箱", children: data.email.address || "未设置" },
+              {
+                key: "password",
+                label: "登录密码",
+                children: data.passwordUsername ? "已设置" : "未设置",
+              },
+              {
+                key: "created",
+                label: "加入时间",
+                children: new Date(record.createdAt).toLocaleString("zh-CN"),
+              },
+            ]}
+          />
+          <Space wrap>
+            <Button
+              type={actor.platform && !data.loginUsername ? "default" : "primary"}
+              onClick={() => edit(true)}
+            >
+              编辑资料
+            </Button>
+            {actor.platform && data.loginUsername && (
+              <Button onClick={issue}>
+                {data.passwordUsername ? "重置登录密码" : "设置登录密码"}
               </Button>
             )}
-            <Button
-              danger={!manual}
-              onClick={() =>
-                update(manual ? "解除手动停用" : "停用成员", { manualBlocked: !manual })
-              }
-            >
-              {manual ? "解除手动停用" : "停用成员"}
-            </Button>
-          </div>
-        </div>
-        <div className="people-muted">
-          <p>成员 ID　{memberId}</p>
-          <p>组织 ID　{organizationId}</p>
-        </div>
+          </Space>
+          {actor.platform && !data.loginUsername && (
+            <Form layout="vertical" onFinish={issue}>
+              <Form.Item required label="登录用户名" htmlFor="edit-member-login">
+                <Input
+                  id="edit-member-login"
+                  value={username}
+                  maxLength={64}
+                  onChange={(e) => setUsername(e.target.value)}
+                />
+              </Form.Item>
+              <Button type="primary" htmlType="submit" disabled={!username.trim()}>
+                设置登录密码
+              </Button>
+            </Form>
+          )}
+        </Flex>
+      ) : (
+        <>
+          <Form layout="vertical" component={false}>
+            <div className="people-columns">
+              <div className="people-form">
+                <Form.Item label="姓名" htmlFor="edit-member-name">
+                  <Input
+                    id="edit-member-name"
+                    value={name}
+                    maxLength={128}
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                </Form.Item>
+                <div>
+                  <Button
+                    disabled={!name.trim() || name.trim() === record.displayName}
+                    onClick={() => update("修改姓名", { displayName: name.trim() })}
+                  >
+                    修改姓名
+                  </Button>
+                </div>
+              </div>
+              <div className="people-form">
+                <Form.Item label="邮箱" htmlFor="edit-member-email">
+                  <Input
+                    id="edit-member-email"
+                    type="email"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    allowClear
+                  />
+                </Form.Item>
+                <div className="people-tools">
+                  <Button
+                    disabled={address.trim() === data.email.address}
+                    onClick={() =>
+                      review({
+                        title: address.trim() ? "保存邮箱" : "清除邮箱",
+                        details: (
+                          <>
+                            {label}
+                            <p>
+                              {data.email.address || "未设置"} → {address.trim() || "未设置"}
+                            </p>
+                          </>
+                        ),
+                        check: async (signal) =>
+                          (
+                            await client.GET(`${member}/email`, {
+                              params: { path, header: headers(workspace) },
+                              signal,
+                            })
+                          ).data?.revision === data.email.revision,
+                        send: (signal, c) =>
+                          client.PUT(`${member}/email`, {
+                            params: { path, header: headers(workspace, c) },
+                            body: {
+                              address: address.trim(),
+                              revision: data.email.revision,
+                            },
+                            signal,
+                          }),
+                        done: reload,
+                      })
+                    }
+                  >
+                    {address.trim() ? "保存邮箱" : "清除邮箱"}
+                  </Button>
+                  {data.email.address && (
+                    <span className="people-muted">
+                      {data.email.mailboxVerified ? "已验证" : "未验证"}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="people-form">
+              <Form.Item label="登录用户名" htmlFor="edit-member-login">
+                <Input
+                  id="edit-member-login"
+                  readOnly={system && data.loginUsername === "root"}
+                  value={username}
+                  maxLength={64}
+                  onChange={(e) => setUsername(e.target.value)}
+                />
+              </Form.Item>
+              <div className="people-tools">
+                {!(system && data.loginUsername === "root") && (
+                  <Button
+                    disabled={!username.trim() || username.trim() === data.loginUsername}
+                    onClick={() =>
+                      review({
+                        title: "保存登录用户名",
+                        check,
+                        details: (
+                          <>
+                            {label}
+                            <p>
+                              {data.loginUsername || "未设置"} → {username.trim()}
+                            </p>
+                            {data.loginUsername && (
+                              <Alert
+                                type="warning"
+                                title="旧用户名将立即释放，其他成员可以使用。"
+                              />
+                            )}
+                          </>
+                        ),
+                        send: (signal, c) =>
+                          client.PUT(`${member}/login-name`, {
+                            params: { path, header: headers(workspace, c) },
+                            body: {
+                              username: username.trim(),
+                              expectedUsername: data.loginUsername ?? "",
+                            },
+                            signal,
+                          }),
+                        done: reload,
+                      })
+                    }
+                  >
+                    保存登录用户名
+                  </Button>
+                )}
+                {actor.platform && (
+                  <Button
+                    danger={!!data.passwordUsername}
+                    disabled={
+                      !username.trim() ||
+                      (!!data.loginUsername && username.trim() !== data.loginUsername)
+                    }
+                    onClick={issue}
+                  >
+                    {data.passwordUsername ? "重置登录密码" : "设置登录密码"}
+                  </Button>
+                )}
+              </div>
+            </div>
+          </Form>
+          <Button
+            type="link"
+            onClick={() => {
+              setName(record.displayName)
+              setAddress(data.email.address)
+              setUsername(data.loginUsername ?? "")
+              edit(false)
+            }}
+          >
+            返回资料
+          </Button>
+        </>
+      )}
+    </>
+  )
+  return (
+    <>
+      <div>
+        <Flex gap="middle" vertical>
+          <Flex wrap gap="small" justify="space-between" align="center">
+            <Space wrap>
+              <Typography.Title level={4} style={{ margin: 0 }}>
+                {record.displayName}
+              </Typography.Title>
+              <Badge
+                status={record.status === "active" ? "success" : "error"}
+                text={record.status === "active" ? "正常" : blockers(record)}
+              />
+              <Tag color={admin ? "blue" : "default"}>
+                {admin ? (system ? "平台管理员" : "组织管理员") : "普通成员"}
+              </Tag>
+            </Space>
+            <Space>
+              <Button icon={<ReloadOutlined />} aria-label="重新查询" onClick={reload} />
+              {actor.memberId !== memberId && !admin && (
+                <Button onClick={() => setAssignment(true)}>
+                  {system ? "授予平台管理权限" : "授予管理权限"}
+                </Button>
+              )}
+              <Dropdown
+                trigger={["click"]}
+                menu={{
+                  items: [
+                    ...(admin && actor.memberId !== memberId
+                      ? [
+                          {
+                            key: "role",
+                            label: system ? "撤销平台管理权限" : "撤销管理权限",
+                            danger: true,
+                          },
+                        ]
+                      : []),
+                    { key: "block", label: manual ? "解除手动停用" : "停用成员", danger: !manual },
+                  ],
+                  onClick: ({ key }) =>
+                    key === "role"
+                      ? setAssignment(true)
+                      : update(manual ? "解除手动停用" : "停用成员", { manualBlocked: !manual }),
+                }}
+              >
+                <Button aria-label="更多成员操作" icon={<MoreOutlined />} />
+              </Dropdown>
+            </Space>
+          </Flex>
+          <Descriptions
+            size="small"
+            column={1}
+            items={[
+              {
+                key: "id",
+                label: "成员 ID",
+                children: <Typography.Text copyable>{memberId}</Typography.Text>,
+              },
+              {
+                key: "org",
+                label: "组织 ID",
+                children: <Typography.Text copyable>{organizationId}</Typography.Text>,
+              },
+            ]}
+          />
+        </Flex>
         {assignment && (
           <AssignmentReview
             workspace={workspace}
@@ -412,136 +865,17 @@ function Profile({
             }}
           />
         )}
-        <div className="people-columns">
-          <div className="people-form">
-            <label className="people-label">
-              姓名
-              <Input value={name} maxLength={128} onChange={(e) => setName(e.target.value)} />
-            </label>
-            <div>
-              <Button
-                disabled={!name.trim() || name.trim() === record.displayName}
-                onClick={() => update("修改姓名", { displayName: name.trim() })}
-              >
-                修改姓名
-              </Button>
-            </div>
-          </div>
-          <div className="people-form">
-            <label className="people-label">
-              邮箱
-              <Input
-                type="email"
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-                allowClear
-              />
-            </label>
-            <div className="people-tools">
-              <Button
-                disabled={address.trim() === data.email.address}
-                onClick={() =>
-                  review({
-                    title: address.trim() ? "保存邮箱" : "清除邮箱",
-                    details: (
-                      <>
-                        {label}
-                        <p>
-                          {data.email.address || "未设置"} → {address.trim() || "未设置"}
-                        </p>
-                      </>
-                    ),
-                    check: async (signal) =>
-                      (
-                        await client.GET(`${member}/email`, {
-                          params: { path, header: headers(workspace) },
-                          signal,
-                        })
-                      ).data?.revision === data.email.revision,
-                    send: (signal, c) =>
-                      client.PUT(`${member}/email`, {
-                        params: { path, header: headers(workspace, c) },
-                        body: { address: address.trim(), revision: data.email.revision },
-                        signal,
-                      }),
-                    done: reload,
-                  })
-                }
-              >
-                {address.trim() ? "保存邮箱" : "清除邮箱"}
-              </Button>
-              {data.email.address && (
-                <span className="people-muted">
-                  {data.email.mailboxVerified ? "已验证" : "未验证"}
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-        <div className="people-form">
-          <label className="people-label">
-            登录用户名
-            <Input
-              readOnly={system && data.loginUsername === "root"}
-              value={username}
-              maxLength={64}
-              onChange={(e) => setUsername(e.target.value)}
-            />
-          </label>
-          <div className="people-tools">
-            {!(system && data.loginUsername === "root") && (
-              <Button
-                disabled={!username.trim() || username.trim() === data.loginUsername}
-                onClick={() =>
-                  review({
-                    title: "保存登录用户名",
-                    check,
-                    details: (
-                      <>
-                        {label}
-                        <p>
-                          {data.loginUsername || "未设置"} → {username.trim()}
-                        </p>
-                        {data.loginUsername && (
-                          <Alert type="warning" title="旧用户名将立即释放，其他成员可以使用。" />
-                        )}
-                      </>
-                    ),
-                    send: (signal, c) =>
-                      client.PUT(`${member}/login-name`, {
-                        params: { path, header: headers(workspace, c) },
-                        body: {
-                          username: username.trim(),
-                          expectedUsername: data.loginUsername ?? "",
-                        },
-                        signal,
-                      }),
-                    done: reload,
-                  })
-                }
-              >
-                保存登录用户名
-              </Button>
-            )}
-            {actor.platform && (
-              <Button
-                danger={!!data.passwordUsername}
-                disabled={
-                  !username.trim() ||
-                  (!!data.loginUsername && username.trim() !== data.loginUsername)
-                }
-                onClick={issue}
-              >
-                {data.passwordUsername ? "重置登录密码" : "设置登录密码"}
-              </Button>
-            )}
-          </div>
-        </div>
-        {feedback}
+        <Suspense fallback={<div role="status">正在加载成员权限</div>}>
+          <MemberAccess
+            workspace={workspace}
+            {...path}
+            record={record}
+            reload={reload}
+            profile={profile}
+          />
+          {feedback}
+        </Suspense>
       </div>
-      <Suspense fallback={<div role="status">正在加载成员权限</div>}>
-        <MemberAccess workspace={workspace} {...path} record={record} reload={reload} />
-      </Suspense>
     </>
   )
 }

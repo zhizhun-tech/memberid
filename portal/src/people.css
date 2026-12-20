@@ -1,11 +1,11 @@
-.people-scope, .people-tools, .people-pager, .people-title {
+.people-tools, .people-pager, .people-title {
   display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; min-width: 0;
 }
-.people-scope { padding-block: 1.25rem; border-bottom: 1px solid var(--border); }
-.people-scope strong, .people-scope code { overflow-wrap: anywhere; }
 .people-title { justify-content: space-between; }
-.people-title h2, .people-title h3 { margin: 0; font-size: 1.15rem; }
-.people-section { padding-block: 1.5rem; min-width: 0; overflow-wrap: anywhere; }
+.people-title h2, .people-title h3 { margin: 0; font-size: 18px; font-weight: 600; }
+.people-section { padding-block: 16px; min-width: 0; overflow-wrap: anywhere; }
+.portal-content .people-section:first-child { padding-top: 0; }
+.portal-content .people-section:last-child { padding-bottom: 0; }
 .people-section + .people-section { border-top: 1px solid var(--border); }
 .people-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: .875rem; padding: 1rem 0; border-top: 1px solid var(--border); }
 .people-row:first-child { border-top: 0; }
@@ -15,11 +15,12 @@
 form.people-tools { align-items: flex-end; }
 form.people-tools > label:not(.people-label) { padding-bottom: .4375rem; }
 .people-label.grow { flex: 1; }
-.people-muted, .people-row code, .people-scope code { font-size: .85rem; color: var(--muted-foreground); }
+.people-muted, .people-row code { font-size: 13px; color: var(--muted-foreground); }
 .people-row code { display: block; overflow-wrap: anywhere; margin-top: .25rem; }
 .people-code { overflow-wrap: anywhere; user-select: all; }
 .people-pager { justify-content: flex-end; color: var(--muted-foreground); font-size: .875rem; }
-.people-outcome { min-height: 1.875rem; padding-block: .375rem; color: var(--primary-hover); }
+.people-outcome:empty { padding: 0; }
+.people-outcome { padding-block: .375rem; color: var(--primary-hover); }
 .people-columns { display:grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,19rem),1fr)); gap: 1.5rem; }
 .people-section dl { margin-block: 1rem; gap: .75rem; }
 .people-event { border-bottom: 1px solid var(--border); padding-block: 1rem; }
@@ -28,7 +29,6 @@ form.people-tools > label:not(.people-label) { padding-bottom: .4375rem; }
 .people-event button { white-space: normal; height: auto; overflow-wrap: anywhere; max-width: 100%; }
 @media (max-width: 35rem) {
   .people-row { grid-template-columns: minmax(0,1fr); }
-  .people-scope > * { max-width: 100%; }
   .people-tools > .people-label { width: 100%; }
   .people-pager { justify-content: space-between; }
 }

@@ -5,7 +5,7 @@ import { readFileSync, readdirSync, writeFileSync } from "node:fs"
 const source = readFileSync("package-lock.json")
 assert.equal(
   createHash("sha256").update(source).digest("hex"),
-  "b175d8ce142a445e4b16c4887b438c096c36e7b7acfc2339f94b7fd09b6e0133",
+  "b5c18b09e3affcdcfbbb2546dd29cf6d0634bc52e37bc88a24a52307a4c2ec36",
   "Review changed Admin Portal packages and distribution notices"
 )
 

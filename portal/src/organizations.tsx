@@ -1,6 +1,5 @@
-import { Alert, Button, Checkbox, Input, Tag } from "antd"
+import { Alert, Button, Checkbox, Flex, Form, Input, Tag, Typography } from "antd"
 import { useState } from "react"
-import type { PickerProps } from "./organization-picker.tsx"
 import {
   client,
   headers,
@@ -12,7 +11,13 @@ import {
   type Scope,
 } from "./people.tsx"
 
-export default function Organizations(props: PickerProps) {
+const adminWarnings: Record<string, string> = {
+  one_platform_administrator: "仅有一名可用的平台管理员",
+  shared_provider: "平台管理员依赖同一身份源",
+  no_local_password: "没有平台管理员设置本地密码",
+}
+type SettingsProps = Scope & { changed: () => void; openAdmins: () => void }
+export default function Organizations(props: SettingsProps) {
   const { workspace, organizationId } = props
   const data = useRead(workspace, organizationId, (signal) =>
     client.GET(organization, {
@@ -23,8 +28,16 @@ export default function Organizations(props: PickerProps) {
   return (
     <>
       {data.status}
-      {data.data && <Settings {...props} record={data.data} reload={data.reload} />}
-      {workspace.session.actor.platform && <NewOrganization {...props} />}
+      {data.data && (
+        <Settings
+          {...props}
+          record={data.data}
+          reload={() => {
+            data.reload()
+            props.changed()
+          }}
+        />
+      )}
     </>
   )
 }
@@ -32,9 +45,10 @@ export default function Organizations(props: PickerProps) {
 function Settings({
   workspace,
   record,
+  openAdmins,
   reload,
   organizationId,
-}: Scope & { record: People["OrganizationDetail"]; reload: () => void }) {
+}: SettingsProps & { record: People["OrganizationDetail"]; reload: () => void }) {
   const { actor } = workspace.session
   const system = actor.platform && actor.organizationId === organizationId
   const [name, setName] = useState(record.displayName)
@@ -103,15 +117,39 @@ function Settings({
           )}
         </div>
       </div>
-      {record.administratorStatus && (
-        <p className="people-muted">可用管理员 {record.administratorStatus.available} 人</p>
-      )}
-      {record.administratorStatus?.warnings.length ? (
+      <Flex align="center" wrap gap="small">
+        <Typography.Text type="secondary" copyable={{ text: organizationId }}>
+          组织 ID　{organizationId}
+        </Typography.Text>
+        {system && <Tag color="blue">系统组织</Tag>}
+      </Flex>
+      {record.administratorStatus &&
+        (record.administratorStatus.available ? (
+          <Flex align="center" gap="small" wrap>
+            <p>可用管理员 {record.administratorStatus.available} 人</p>
+            <Button onClick={openAdmins}>查看管理员</Button>
+          </Flex>
+        ) : (
+          <Alert
+            type="warning"
+            showIcon
+            title="暂无可用管理员"
+            style={{ marginTop: 16 }}
+            action={
+              <Button type="primary" onClick={openAdmins}>
+                配置管理员
+              </Button>
+            }
+          />
+        ))}
+      {record.administratorStatus?.available && record.administratorStatus.warnings.length ? (
         <Alert
           type="warning"
           showIcon
           title="管理员访问存在风险"
-          description={record.administratorStatus.warnings.join("、")}
+          description={record.administratorStatus.warnings
+            .map((key) => adminWarnings[key] ?? key)
+            .join("，")}
         />
       ) : null}
       <div className="people-columns">
@@ -233,7 +271,11 @@ function EnrollmentReceipt({ workspace, organizationId }: Scope) {
   )
 }
 
-function NewOrganization({ workspace, select, organizationId }: PickerProps) {
+export function NewOrganization({
+  workspace,
+  select,
+  organizationId,
+}: Scope & { select: (id: string) => void }) {
   const [name, setName] = useState("")
   const [factor, setFactor] = useState("")
   const [enroll, setEnroll] = useState(false)
@@ -250,6 +292,7 @@ function NewOrganization({ workspace, select, organizationId }: PickerProps) {
     return data?.id === organizationId
   }
   function create() {
+    if (!displayName || (enroll && (!factor.trim() || !key || !saved))) return
     if (!enroll)
       review({
         title,
@@ -294,16 +337,18 @@ function NewOrganization({ workspace, select, organizationId }: PickerProps) {
   }
   return (
     <div className="people-section">
-      <div className="people-title">
-        <h2>新建组织</h2>
-      </div>
-      <div className="people-form">
-        <label className="people-label">
-          新组织名称
-          <Input maxLength={128} value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
+      <Form layout="vertical" onFinish={create}>
+        <Form.Item label="组织名称" required htmlFor="create-organization">
+          <Input
+            id="create-organization"
+            autoFocus
+            maxLength={128}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </Form.Item>
         <Checkbox checked={enroll} onChange={(e) => setEnroll(e.target.checked)}>
-          同时绑定初始成员
+          同时绑定已验证手机号的初始成员
         </Checkbox>
         {enroll && (
           <>
@@ -326,16 +371,16 @@ function NewOrganization({ workspace, select, organizationId }: PickerProps) {
             </Checkbox>
           </>
         )}
-        <div>
+        <div style={{ marginTop: 16, textAlign: "end" }}>
           <Button
             type="primary"
             disabled={!displayName || (enroll && (!factor.trim() || !key || !saved))}
-            onClick={create}
+            htmlType="submit"
           >
             {title}
           </Button>
         </div>
-      </div>
+      </Form>
       {feedback}
     </div>
   )

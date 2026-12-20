@@ -1,4 +1,4 @@
-import { Button, Checkbox, Empty, Input, Select, Tabs, Tag } from "antd"
+import { Button, Input, Select, Table, Tabs, Tag, Typography } from "antd"
 import { useState } from "react"
 import type { operations } from "../../contracts/generated/bff.js"
 import {
@@ -54,17 +54,12 @@ function compact<T extends object>(draft: T): T {
   ) as T
 }
 
-export default function History(scope: Scope) {
-  const [global, choose] = useState(false)
+export default function History({ global, ...scope }: FilterScope) {
   return (
     <div className="people-section">
       <div className="people-title">
-        <h2>操作记录</h2>
-        {scope.workspace.session.actor.platform && (
-          <Checkbox checked={global} onChange={(e) => choose(e.target.checked)}>
-            跨组织
-          </Checkbox>
-        )}
+        <h2>审计日志</h2>
+        {global && <Tag>全部组织</Tag>}
       </div>
       <Tabs
         key={String(global)}
@@ -72,12 +67,12 @@ export default function History(scope: Scope) {
         items={[
           {
             key: "management",
-            label: "管理记录",
+            label: "管理日志",
             children: <ManagementHistory {...scope} global={global} />,
           },
           {
             key: "auth",
-            label: "身份验证记录",
+            label: "登录日志",
             children: <AuthenticationHistory {...scope} global={global} />,
           },
         ]}
@@ -164,58 +159,90 @@ export function ManagementHistory({
       </form>
       <div className="people-section">
         {status}
-        {data && !page.length && <Empty description="暂无管理记录" />}
-        {page.map((row) => (
-          <details key={row.id} className="people-event">
-            <summary>
-              {time(row.createdAt)} · <strong>{label(actions, row.action)}</strong> ·{" "}
-              {row.snapshot.targetName || row.memberId || row.groupId || row.organizationId}
-            </summary>
-            <p>
-              操作人　{row.snapshot.actorName} · {row.actor}
-            </p>
-            <p>
-              组织　{row.snapshot.organizationName} · {row.organizationId}
-            </p>
-            <p>
-              记录编号　{row.id} · {row.action}
-            </p>
-            <div className="people-tools">
-              {row.memberId && (
-                <Button disabled={!!memberId} onClick={() => search({ memberId: row.memberId })}>
-                  成员 {row.memberId}
-                </Button>
-              )}
-              {row.groupId && (
-                <Button disabled={!!groupId} onClick={() => search({ groupId: row.groupId })}>
-                  成员组 {row.groupId}
-                </Button>
-              )}
-            </div>
-            {row.snapshot.callingClientId && <p>调用方 ID　{row.snapshot.callingClientId}</p>}
-            {row.snapshot.requestId && <p>请求 ID　{row.snapshot.requestId}</p>}
-            {row.links?.providerId && <p>身份源 ID　{row.links.providerId}</p>}
-            {row.links?.applicationId && <p>应用 ID　{row.links.applicationId}</p>}
-            {row.snapshot.confirmedImpact && (
-              <p>
-                已确认影响 {row.snapshot.confirmedImpact.affectedMembers} 名成员，剩余{" "}
-                {row.snapshot.confirmedImpact.remainingAdministrators} 名管理员
-              </p>
-            )}
-            {row.previous && (
-              <>
-                <strong>变更前</strong>
-                <pre>{JSON.stringify(row.previous, null, 2)}</pre>
-              </>
-            )}
-            {row.changes && (
-              <>
-                <strong>变更内容</strong>
-                <pre>{JSON.stringify(row.changes, null, 2)}</pre>
-              </>
-            )}
-          </details>
-        ))}
+        {data && (
+          <Table
+            rowKey="id"
+            size="middle"
+            dataSource={page}
+            pagination={false}
+            scroll={{ x: 680 }}
+            locale={{ emptyText: "暂无管理记录" }}
+            columns={[
+              { title: "操作时间", key: "at", render: (_, row) => time(row.createdAt) },
+              { title: "操作", key: "action", render: (_, row) => label(actions, row.action) },
+              {
+                title: "操作人",
+                key: "actor",
+                render: (_, row) => row.snapshot.actorName || row.actor,
+              },
+              {
+                title: "所属组织",
+                key: "org",
+                hidden: !global,
+                render: (_, row) => row.snapshot.organizationName || row.organizationId,
+              },
+              {
+                title: "操作对象",
+                key: "subject",
+                render: (_, row) =>
+                  row.snapshot.targetName || row.memberId || row.groupId || row.organizationId,
+              },
+            ]}
+            expandable={{
+              expandRowByClick: true,
+              expandedRowRender: (row) => (
+                <div className="people-event">
+                  <p>
+                    操作人　{row.snapshot.actorName} · {row.actor}
+                  </p>
+                  <p>
+                    组织　{row.snapshot.organizationName} · {row.organizationId}
+                  </p>
+                  <p>
+                    记录编号　{row.id} · {row.action}
+                  </p>
+                  <div className="people-tools">
+                    {row.memberId && (
+                      <Button
+                        disabled={!!memberId}
+                        onClick={() => search({ memberId: row.memberId })}
+                      >
+                        成员 {row.memberId}
+                      </Button>
+                    )}
+                    {row.groupId && (
+                      <Button disabled={!!groupId} onClick={() => search({ groupId: row.groupId })}>
+                        成员组 {row.groupId}
+                      </Button>
+                    )}
+                  </div>
+                  {row.snapshot.callingClientId && <p>调用方 ID　{row.snapshot.callingClientId}</p>}
+                  {row.snapshot.requestId && <p>请求 ID　{row.snapshot.requestId}</p>}
+                  {row.links?.providerId && <p>身份源 ID　{row.links.providerId}</p>}
+                  {row.links?.applicationId && <p>应用 ID　{row.links.applicationId}</p>}
+                  {row.snapshot.confirmedImpact && (
+                    <p>
+                      已确认影响 {row.snapshot.confirmedImpact.affectedMembers} 名成员，剩余{" "}
+                      {row.snapshot.confirmedImpact.remainingAdministrators} 名管理员
+                    </p>
+                  )}
+                  {row.previous && (
+                    <>
+                      <strong>变更前</strong>
+                      <pre>{JSON.stringify(row.previous, null, 2)}</pre>
+                    </>
+                  )}
+                  {row.changes && (
+                    <>
+                      <strong>变更内容</strong>
+                      <pre>{JSON.stringify(row.changes, null, 2)}</pre>
+                    </>
+                  )}
+                </div>
+              ),
+            }}
+          />
+        )}
         {data && cursor.controls(page.length === 50 ? String(page.at(-1)?.id) : undefined)}
       </div>
     </>
@@ -234,6 +261,10 @@ function AuthenticationHistory(scope: FilterScope) {
   const [filters, apply] = useState<AuthQuery>({})
   const [draft, edit] = useState<AuthQuery>({})
   const [selected, select] = useState("")
+  const [advanced, more] = useState(false)
+  const activeFilters = Object.keys(fields).filter(
+    (key) => draft[key as keyof typeof fields]
+  ).length
   const cursor = useCursor()
   const { data, status, reload } = useRead(
     workspace,
@@ -306,43 +337,110 @@ function AuthenticationHistory(scope: FilterScope) {
             onChange={(e) => edit({ ...draft, to: e.target.value })}
           />
         </label>
-        {(Object.keys(fields) as (keyof typeof fields)[]).map((k) => (
-          <label key={k} className="people-label grow">
-            {fields[k]}
-            <Input
-              allowClear
-              value={draft[k] ?? ""}
-              onChange={(e) => edit({ ...draft, [k]: e.target.value })}
-            />
-          </label>
-        ))}
-        <Button htmlType="submit">查询事件</Button>
+        <Button type="link" onClick={() => more(!advanced)}>
+          {advanced ? "收起筛选" : activeFilters ? `更多筛选 (${activeFilters})` : "更多筛选"}
+        </Button>
+        {advanced &&
+          (Object.keys(fields) as (keyof typeof fields)[]).map((k) => (
+            <label key={k} className="people-label grow">
+              {fields[k]}
+              <Input
+                allowClear
+                value={draft[k] ?? ""}
+                onChange={(e) => edit({ ...draft, [k]: e.target.value })}
+              />
+            </label>
+          ))}
+        <Button type="primary" htmlType="submit">
+          查询事件
+        </Button>
+        <Button
+          onClick={() => {
+            edit({})
+            apply({})
+            cursor.reset()
+            select("")
+            reload()
+          }}
+        >
+          重置
+        </Button>
       </form>
       <div className="people-section">
         {status}
-        {data?.items.length === 0 && <Empty description="暂无身份验证记录" />}
-        {data?.items.map((event) => (
-          <div key={event.eventId}>
-            <div className="people-row">
-              <div>
-                <strong>{label(types, event.type)}</strong>{" "}
-                <Tag>{label(outcomes, event.outcome)}</Tag>
-                <p>
-                  {time(event.occurredAt)} · {event.clientName ?? event.clientId}{" "}
-                  {event.method && label(methods, event.method)}
-                </p>
-                {event.organizationId && (
-                  <p>{data.organizationNames[event.organizationId] ?? event.organizationId}</p>
-                )}
-                <code>{event.eventId}</code>
-              </div>
-              <Button onClick={() => select(event.eventId === selected ? "" : event.eventId)}>
-                {selected === event.eventId ? "收起" : "事件详情"}
-              </Button>
-            </div>
-            {event.eventId === selected && <AuthenticationDetail {...scope} eventId={selected} />}
-          </div>
-        ))}
+        {data && (
+          <Table
+            rowKey="eventId"
+            size="middle"
+            pagination={false}
+            scroll={{ x: 720 }}
+            locale={{ emptyText: "暂无身份验证记录" }}
+            dataSource={data.items}
+            columns={[
+              { title: "发生时间", key: "time", render: (_, row) => time(row.occurredAt) },
+              { title: "事件", key: "event", render: (_, row) => label(types, row.type) },
+              {
+                title: "应用",
+                key: "app",
+                render: (_, row) => row.clientName ?? row.clientId ?? "—",
+              },
+              {
+                title: "组织",
+                key: "org",
+                hidden: !global,
+                render: (_, row) =>
+                  row.organizationId
+                    ? (data.organizationNames[row.organizationId] ?? row.organizationId)
+                    : "—",
+              },
+              {
+                title: "方式",
+                key: "type",
+                render: (_, row) => (row.method ? label(methods, row.method) : "—"),
+              },
+              {
+                title: "结果",
+                key: "outcome",
+                render: (_, row) => (
+                  <Tag
+                    color={
+                      row.outcome === "succeeded"
+                        ? "success"
+                        : row.outcome === "failed"
+                          ? "error"
+                          : "default"
+                    }
+                  >
+                    {label(outcomes, row.outcome)}
+                  </Tag>
+                ),
+              },
+              {
+                title: "操作",
+                key: "details",
+                render: (_, row) => (
+                  <Button
+                    size="small"
+                    type="link"
+                    onClick={() => select(row.eventId === selected ? "" : row.eventId)}
+                  >
+                    {selected === row.eventId ? "收起" : "事件详情"}
+                  </Button>
+                ),
+              },
+            ]}
+            expandable={{
+              showExpandColumn: false,
+              expandedRowKeys: selected ? [selected] : [],
+              expandedRowRender: (row) => (
+                <>
+                  <Typography.Text copyable>{row.eventId}</Typography.Text>
+                  <AuthenticationDetail {...scope} eventId={row.eventId} />
+                </>
+              ),
+            }}
+          />
+        )}
         {data && cursor.controls(data.nextAfter)}
       </div>
     </>
