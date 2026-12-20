@@ -19,6 +19,11 @@ import (
 
 func streamTestClient(t *testing.T, handle func(context.Context, *websocket.Conn)) *Client {
 	t.Helper()
+	return streamTestPeer(t, nil, handle)
+}
+
+func streamTestPeer(t *testing.T, options *websocket.AcceptOptions, handle func(context.Context, *websocket.Conn)) *Client {
+	t.Helper()
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1.0/gateway/connections/open":
@@ -41,7 +46,7 @@ func streamTestClient(t *testing.T, handle func(context.Context, *websocket.Conn
 				w.WriteHeader(400)
 				return
 			}
-			socket, err := websocket.Accept(w, r, nil)
+			socket, err := websocket.Accept(w, r, options)
 			if err != nil {
 				t.Error(err)
 				return
@@ -121,7 +126,7 @@ func TestStreamAcknowledgementsAndRedaction(t *testing.T) {
 		return nil
 	})
 	<-done
-	if err != ErrUnavailable || !connected || callbackCalls != 2 {
+	if err != nil || !connected || callbackCalls != 2 {
 		t.Fatal("stream contract failed", err, callbackCalls)
 	}
 }
@@ -175,14 +180,127 @@ func TestStreamCancellationAndFrameBounds(t *testing.T) {
 				_ = socket.Write(ctx, messageType, data)
 				_, _, _ = socket.Read(ctx)
 			})
+			want := ErrStreamProtocol
+			if kind == "cancel" {
+				want = ErrTransport
+			}
 			if err := client.Stream(ctx, "example-client", "synthetic-secret", func() {
 				if kind == "cancel" {
 					cancel()
 				}
-			}, func(context.Context, DirectoryEvent) error { t.Error("malformed frame reached consumer"); return nil }); err != ErrUnavailable {
+			}, func(context.Context, DirectoryEvent) error { t.Error("malformed frame reached consumer"); return nil }); err != want {
 				t.Fatal(err)
 			}
 			<-done
 		})
+	}
+}
+
+func TestStreamHeartbeat(t *testing.T) {
+	for _, mode := range []string{"healthy", "silent", "cancel", "rotation", "peer close", "partial"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+			defer cancel()
+			pings := 0
+			done := make(chan struct{})
+			options := &websocket.AcceptOptions{OnPingReceived: func(context.Context, []byte) bool {
+				pings++
+				if mode == "cancel" || (mode == "healthy" && pings == 3) {
+					cancel()
+				}
+				return mode == "healthy"
+			}}
+			client := streamTestPeer(t, options, func(ctx context.Context, s *websocket.Conn) {
+				defer close(done)
+				switch mode {
+				case "rotation":
+					// The documented disconnect example has no messageId.
+					if err := wsjson.Write(ctx, s, streamFrame{Type: "SYSTEM", Headers: map[string]string{"topic": "disconnect"}}); err != nil {
+						t.Error(err)
+					}
+				case "peer close":
+					_ = s.Close(websocket.StatusGoingAway, "private reason")
+					return
+				case "partial":
+					w, err := s.Writer(ctx, websocket.MessageText)
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					if _, err = io.WriteString(w, strings.Repeat("x", 8192)); err != nil {
+						t.Error(err)
+					}
+					// Never send the final fragment.
+				}
+				if _, _, err := s.Read(ctx); err == nil {
+					t.Error("unexpected client data")
+				}
+			})
+			timing := streamTiming{idle: 80 * time.Millisecond, pong: 200 * time.Millisecond, message: time.Second}
+			if mode == "partial" {
+				timing.idle = time.Second
+				timing.message = 100 * time.Millisecond
+			}
+			err := client.stream(ctx, "example-client", "synthetic-secret", nil, func(context.Context, DirectoryEvent) error {
+				t.Error("non-event reached consumer")
+				return nil
+			}, timing)
+			<-done
+			want := map[string]error{"healthy": ErrTransport, "silent": ErrHeartbeatTimeout, "cancel": ErrTransport, "rotation": nil, "peer close": ErrStreamClosed, "partial": ErrStreamProtocol}
+			if err != want[mode] || pings != map[string]int{"healthy": 3, "silent": 1, "cancel": 1}[mode] || ctx.Err() == context.DeadlineExceeded {
+				t.Fatalf("got %v after %d probes", err, pings)
+			}
+		})
+	}
+}
+
+func TestStreamEventDuringHeartbeat(t *testing.T) {
+	// No Pong while the client is committing the event. The inbound event
+	// itself proves liveness and must still be acknowledged after commit.
+	ping := make(chan struct{}, 1)
+	done := make(chan struct{})
+	options := &websocket.AcceptOptions{OnPingReceived: func(context.Context, []byte) bool {
+		select {
+		case ping <- struct{}{}:
+		default:
+		}
+		return false
+	}}
+	client := streamTestPeer(t, options, func(ctx context.Context, s *websocket.Conn) {
+		defer close(done)
+		wrote := make(chan error, 1)
+		go func() {
+			select {
+			case <-ping:
+				wrote <- wsjson.Write(ctx, s, streamFrame{Type: "EVENT", Headers: map[string]string{"messageId": "m", "eventType": "user_leave_org", "eventBornTime": "1"}, Data: "{}"})
+			case <-ctx.Done():
+				wrote <- ctx.Err()
+			}
+		}()
+		var reply streamReply
+		err := wsjson.Read(ctx, s, &reply)
+		if send := <-wrote; send != nil || err != nil || reply.Code != 200 || reply.Headers["messageId"] != "m" {
+			t.Error("lost event or ACK", send, err)
+			return
+		}
+		if err := wsjson.Write(ctx, s, streamFrame{Type: "SYSTEM", Headers: map[string]string{"topic": "disconnect"}}); err != nil {
+			t.Error(err)
+		}
+		_, _, _ = s.Read(ctx)
+	})
+	calls := 0
+	timing := streamTiming{idle: 500 * time.Millisecond, pong: 200 * time.Millisecond, message: time.Second}
+	err := client.stream(t.Context(), "example-client", "synthetic-secret", nil, func(ctx context.Context, event DirectoryEvent) error {
+		calls++
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+			return nil
+		}
+	}, timing)
+	<-done
+	if err != nil || calls != 1 {
+		t.Fatal("failed to finish event before rotation", calls, err)
 	}
 }

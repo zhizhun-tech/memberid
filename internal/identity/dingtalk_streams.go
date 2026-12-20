@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"math/rand/v2"
 	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
@@ -9,6 +10,19 @@ import (
 
 type dingTalkStreamProvider interface {
 	Stream(context.Context, string, string, func(), func(context.Context, dingtalk.DirectoryEvent) error) error
+}
+
+// Reset only after a stable session. A successful handshake followed by
+// another immediate disconnect is still a failure to stay connected.
+func streamBackoff(previous, connectedFor time.Duration) time.Duration {
+	if previous == 0 || connectedFor >= 2*time.Minute {
+		return 3 * time.Second
+	}
+	return min(previous*2, time.Minute)
+}
+
+func streamJitter(delay time.Duration) time.Duration {
+	return delay - rand.N(delay/5)
 }
 
 type applicationStream struct {
@@ -106,7 +120,9 @@ func (directory *DingTalkDirectory) runApplicationStream(ctx context.Context, pr
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
+		var backoff time.Duration
 		for work.Err() == nil {
+			var connectedFor time.Duration
 			credentials, err := directory.applications.loadSource(work, app.OrganizationID, app.ProviderID)
 			if err == nil && (credentials.Revision != app.Revision || credentials.ProviderID != app.ProviderID || !credentials.Enabled || credentials.AuthorizationStatus != "active") {
 				return
@@ -115,7 +131,9 @@ func (directory *DingTalkDirectory) runApplicationStream(ctx context.Context, pr
 				reportDingTalkFailure(work, report, "stream_credentials", err, "database")
 			} else {
 				stage := "stream_open"
+				var started time.Time
 				connected := func() {
+					started = time.Now()
 					stage = "stream_session"
 					notify()
 				}
@@ -129,11 +147,15 @@ func (directory *DingTalkDirectory) runApplicationStream(ctx context.Context, pr
 					}
 					return nil
 				})
+				if !started.IsZero() {
+					connectedFor = time.Since(started)
+				}
 				if err != nil {
 					reportDingTalkFailure(work, report, stage, err, "upstream_unavailable")
 				}
 			}
-			if !waitSynchronization(work, retry) {
+			backoff = streamBackoff(backoff, connectedFor)
+			if !waitSynchronization(work, streamJitter(backoff)) {
 				return
 			}
 		}

@@ -86,6 +86,12 @@ func synchronizationReason(err error, fallback string) string {
 		return "invalid_input"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
+	case errors.Is(err, dingtalk.ErrHeartbeatTimeout):
+		return "heartbeat_timeout"
+	case errors.Is(err, dingtalk.ErrStreamClosed):
+		return "peer_closed"
+	case errors.Is(err, dingtalk.ErrStreamProtocol):
+		return "stream_protocol"
 	case errors.Is(err, dingtalk.ErrTransport), errors.Is(err, feishu.ErrTransport):
 		return "transport"
 	case errors.Is(err, dingtalk.ErrClientRejected):

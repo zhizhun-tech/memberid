@@ -14,7 +14,7 @@ import (
 type streamInvocation struct {
 	secret       string
 	consume      func(context.Context, dingtalk.DirectoryEvent) error
-	disconnected chan struct{}
+	disconnected chan error
 	stopped      chan struct{}
 }
 
@@ -25,7 +25,7 @@ type fakeStreamProvider struct {
 }
 
 func (provider *fakeStreamProvider) Stream(ctx context.Context, _, secret string, connected func(), consume func(context.Context, dingtalk.DirectoryEvent) error) error {
-	call := streamInvocation{secret, consume, make(chan struct{}), make(chan struct{})}
+	call := streamInvocation{secret, consume, make(chan error, 1), make(chan struct{})}
 	defer close(call.stopped)
 	select {
 	case provider.calls <- call:
@@ -38,8 +38,8 @@ func (provider *fakeStreamProvider) Stream(ctx context.Context, _, secret string
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
-	case <-call.disconnected:
-		return dingtalk.ErrUnavailable
+	case err := <-call.disconnected:
+		return err
 	}
 }
 
@@ -193,7 +193,7 @@ func TestStreamReconnectAndPositiveEventsRequestFreshDirectoryChecks(t *testing.
 	if err := first.consume(t.Context(), dingtalk.DirectoryEvent{ID: "private-event"}); !errors.Is(err, ErrInvalid) {
 		t.Fatal(err)
 	}
-	close(first.disconnected)
+	first.disconnected <- dingtalk.ErrHeartbeatTimeout
 	waitWorker(t, first.stopped)
 	second := nextStream(t, provider.calls)
 	eventuallyStream(t, func() bool { return revision() > baseline })
@@ -203,12 +203,15 @@ func TestStreamReconnectAndPositiveEventsRequestFreshDirectoryChecks(t *testing.
 	if err := store.pool.QueryRow(t.Context(), "SELECT external_departure FROM members WHERE id=resource_uuid($1,'mbr')", member.ID).Scan(&departed); err != nil || departed {
 		t.Fatal("reconnected replay restored obsolete departure", err)
 	}
+	second.disconnected <- nil // A requested rotation reconnects without a warning.
+	waitWorker(t, second.stopped)
+	third := nextStream(t, provider.calls)
 	cancel()
 	waitWorker(t, done)
-	waitWorker(t, second.stopped)
+	waitWorker(t, third.stopped)
 	close(reports)
 	invalid, lost := <-reports, <-reports
-	if invalid.Stage != "stream_event" || invalid.Failures["invalid_input"] != 1 || lost.Stage != "stream_session" || lost.Failures["upstream_unavailable"] != 1 || len(reports) != 0 {
+	if invalid.Stage != "stream_event" || invalid.Failures["invalid_input"] != 1 || lost.Stage != "stream_session" || lost.Failures["heartbeat_timeout"] != 1 || len(reports) != 0 {
 		t.Fatal("stream and event diagnostics", invalid, lost, len(reports))
 	}
 }
