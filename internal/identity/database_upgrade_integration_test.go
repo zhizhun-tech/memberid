@@ -426,6 +426,13 @@ func testUpgradeApplicationGrants(t *testing.T, version int) {
 	if err != nil || grant.ID != id || !grant.Assigned || !grant.DirectoryProvisioning || grant.MemberDirectoryRead != (version >= 57) || grant.EnrollmentRead || grant.GroupDirectoryRead {
 		t.Fatalf("unexpected grants after upgrade: %+v %v", grant, err)
 	}
+	if _, err := ResolveServiceSubject(ctx, store.pool, ServicePath{OrganizationID: org, ClientID: client, Use: "application"}); !errors.Is(err, ErrNotFound) {
+		t.Fatal("management assignment enabled service access", err)
+	}
+	var noBindings bool
+	if err := store.pool.QueryRow(ctx, "SELECT NOT EXISTS(SELECT FROM service_trust_bindings)").Scan(&noBindings); err != nil || !noBindings {
+		t.Fatal("upgrade inferred a Trust Binding", err)
+	}
 	app, err := store.OIDCClient(ctx, client)
 	if err != nil || app.Retired || !app.Enabled || app.Client.ID != client || len(app.Client.RedirectURIs) != 1 || app.Client.RedirectURIs[0] != "https://app.example.test/callback" {
 		t.Fatal("registration or callback changed", err)

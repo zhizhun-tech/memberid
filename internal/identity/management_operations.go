@@ -29,6 +29,7 @@ const (
 	groupsResource                           managementResource = organizationResource + "/groups"
 	serviceAccountsResource                  managementResource = organizationResource + "/serviceAccounts"
 	serviceAccountResource                   managementResource = serviceAccountsResource + "/{serviceAccountId}"
+	serviceAccessResource                    managementResource = organizationResource + "/serviceAccess/{clientId}"
 	groupResource                            managementResource = groupsResource + "/{groupId}"
 	groupMemberResource                      managementResource = groupResource + "/members/{memberId}"
 	membersResource                          managementResource = organizationResource + "/members"
@@ -79,6 +80,7 @@ var managementOperations = map[managementResource][]string{
 	groupsResource:                           {actionList, actionCreate},
 	serviceAccountsResource:                  {actionList, actionCreate},
 	serviceAccountResource:                   {actionGet, actionUpdate, actionStatusUpdate},
+	serviceAccessResource:                    {actionGet, actionUpdate},
 	groupResource:                            {actionGet, actionUpdate, actionDelete},
 	groupMemberResource:                      {actionCreate, actionDelete},
 	membersResource:                          {actionCreate, actionList},

@@ -53,6 +53,7 @@ func TestManagementOperationMatrix(t *testing.T) {
 			{groupsResource, []string{targetOrganization}, base + "/groups", []string{"create", "list"}, []string{"create", "list"}, nil},
 			{serviceAccountsResource, []string{targetOrganization}, base + "/serviceAccounts", []string{"create", "list"}, []string{"create", "list"}, nil},
 			{serviceAccountResource, []string{targetOrganization, accountID}, base + "/serviceAccounts/" + accountID, []string{"get", "update", "status.update"}, []string{"get", "update", "status.update"}, nil},
+			{serviceAccessResource, []string{targetOrganization, applicationID}, base + "/serviceAccess/" + applicationID, []string{"get", "update"}, []string{"get", "update"}, nil},
 			{groupResource, []string{targetOrganization, groupID}, base + "/groups/" + groupID, []string{"get", "update", "delete"}, []string{"get", "update", "delete"}, nil},
 			{groupMemberResource, []string{targetOrganization, groupID, memberID}, base + "/groups/" + groupID + "/members/" + memberID, []string{"create", "delete"}, []string{"create", "delete"}, nil},
 			{memberResource, []string{targetOrganization, memberID}, base + "/members/" + memberID, []string{"get", "update", "status.update"}, []string{"get", "update", "status.update"}, []string{"get"}},

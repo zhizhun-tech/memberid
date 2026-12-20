@@ -4,7 +4,7 @@ ALTER TABLE resource_ids ADD CONSTRAINT resource_ids_kind_check CHECK (kind IN (
     'organization','member','authenticationFactor','applicationIdentity',
     'oidcApplication','samlServiceProvider','reservedApplication',
     'apiResource','provider','binding','apiDelegation','apiVerifier','memberGroup','apiVerifierPolicy',
-    'logoutDestination','serviceAccount','serviceClient'));
+    'logoutDestination','serviceAccount','serviceClient','trustBinding'));
 
 CREATE TABLE service_accounts (
     id uuid PRIMARY KEY CHECK (uuid_extract_version(id) IS NOT DISTINCT FROM 4),
@@ -31,6 +31,28 @@ CREATE TRIGGER keep_service_account BEFORE UPDATE ON service_accounts
     FOR EACH ROW WHEN (OLD.id IS DISTINCT FROM NEW.id OR OLD.organization_id IS DISTINCT FROM NEW.organization_id
         OR OLD.status = 'retired') EXECUTE FUNCTION protect_resource_id();
 CREATE TRIGGER register_resource_id AFTER INSERT OR DELETE ON service_accounts
+    FOR EACH ROW EXECUTE FUNCTION register_resource_id();
+
+-- Service authority is independent of directory and management authority.
+ALTER TABLE management_application_identities
+    ADD COLUMN service_enabled boolean NOT NULL DEFAULT false,
+    ADD COLUMN service_revision bigint NOT NULL DEFAULT 0 CHECK (service_revision >= 0);
+
+CREATE TABLE service_trust_bindings (
+    id uuid PRIMARY KEY CHECK (uuid_extract_version(id) IS NOT DISTINCT FROM 4),
+    resource_kind text NOT NULL DEFAULT 'trustBinding' CHECK (resource_kind='trustBinding'),
+    organization_id uuid NOT NULL,
+    identity_id uuid NOT NULL,
+    account_id uuid NOT NULL,
+    trusted boolean NOT NULL,
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    UNIQUE (identity_id, account_id),
+    FOREIGN KEY (organization_id, identity_id) REFERENCES management_application_identities(organization_id,id),
+    FOREIGN KEY (organization_id, account_id) REFERENCES service_accounts(organization_id,id),
+    FOREIGN KEY (id,resource_kind) REFERENCES resource_ids(id,kind) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE INDEX service_trust_by_account ON service_trust_bindings(account_id,identity_id);
+CREATE TRIGGER register_resource_id AFTER INSERT OR DELETE ON service_trust_bindings
     FOR EACH ROW EXECUTE FUNCTION register_resource_id();
 
 -- Preserve the exact order, descriptions, revisions and reviewed Member
