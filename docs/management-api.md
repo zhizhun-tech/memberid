@@ -356,7 +356,7 @@ lists the request fields, response types and errors.
    with `{"displayName":"Reports","resourceUri":"https://reports.example.test","scopes":[{"name":"read","description":"Read totals"}]}`.
    Use GET on the collection or item, then PATCH the item with
    `expectedRevision` and either `enabled` or the full name and scope list.
-   Each scope takes exactly `name` and `description`.
+   Each scope takes `name`, `description` and an optional [permission mode](#permission-modes).
 2. As a Member administrator of that owner, `GET O/api-resources/{resourceId}/verifiers`
    and POST to the collection to manage an introspection deployment. Use
    `{"operation":"issue","displayName":"Reports service","expectedResourceRevision":1,"organizationIds":["11111111-1111-4111-8111-111111111111"]}`
@@ -484,8 +484,9 @@ The collection is `/api/v1/organizations/{organizationId}/api-resources`. All su
   "displayName": "Reports",
   "resourceUri": "https://api.example.test/reports",
   "scopes": [
-    {"name": "read", "description": "Read reports"},
-    {"name": "publish", "description": "Publish reports"}
+    {"name": "read", "description": "Read reports", "mode": "both"},
+    {"name": "publish", "description": "Publish reports", "mode": "application"},
+    {"name": "reserve", "description": "Reserve a copy", "mode": "delegated"}
   ]
 }
 ```
@@ -503,6 +504,37 @@ Registration creates no approvals or grants and changes no existing login or evi
 The Admin Portal asks before removing names or disabling the API. The service rechecks the edit against the locked revision and records `changedFields`, `accessImpact` and any `removedScopes`. Removing a name prunes that permission from every approval and retires delegations using it on either side. A rename removes the old permission and adds an unapproved one. Affected combined grants and pending requests stop as a unit. Restart authorization with the remaining permissions. Restoring a name requires fresh approvals. Replace affected delegations and obtain fresh consent.
 
 Disabling the API also invalidates all its verifiers. Re-enabling requires fresh approvals, verifier issuance and delegation setup. A different audience requires entirely new approval. Offline verification alone cannot observe withdrawal before token expiry. Business roles, record ownership and access decisions remain with the API.
+
+### Permission modes
+
+Select **访问方式** for each permission in the API editor and review the result before saving.
+The OAuth scope always includes the resource ID. For example, request
+`a60288d8-65cc-4bc4-a5d1-92ebf5f5c0b9/read` for `read` on that API.
+Another API's `read` is independent. A mode never appears in the scope string.
+
+| `mode` | Member authorization, renewal and delegation | Application-only grant |
+| --- | --- | --- |
+| `delegated` | Eligible for Member approval | Unavailable |
+| `application` | Unavailable, including exchange targets | Eligible for separate approval |
+| `both` | Eligible for Member approval | Eligible for separate approval |
+
+Changing the definition grants nothing. Member sign-in, group selection, preauthorization
+and personal consent only affect Member access. Application-only approval and issuance
+are tracked in #553 and #555. Each requested permission must allow the requested mode.
+
+Upgrades and creates with no mode default to `delegated`. A full replacement
+of a delegated-only definition can still omit modes. Once any permission allows
+application access, include every remaining permission's mode explicitly or the
+service returns 409. This protects even an entry an older editor left out.
+Use the status-only PATCH to enable or disable without changing modes.
+
+Adding a mode advances the edit revision and keeps the existing mode's approvals.
+Removing one has the same effect on that mode as removing the name. The audit
+event distinguishes `removedMemberScopes` and `removedApplicationScopes`.
+Removing Member access ends affected pending authorizations, grants, renewals
+and delegation routes across consuming organizations. Online checks reject the
+old access token. A local signature check can still succeed until expiry.
+Restoring the mode cannot restore prior decisions or interrupted requests.
 
 ## API delegations
 

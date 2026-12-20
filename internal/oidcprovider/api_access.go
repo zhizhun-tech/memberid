@@ -109,7 +109,7 @@ func userInfoScope(scope string) bool {
 }
 
 func hasAPIScope(r identity.APIResource, token string) bool {
-	return slices.ContainsFunc(r.Scopes, func(s identity.APIScope) bool { return r.ScopeToken(s.Name) == token })
+	return slices.ContainsFunc(r.Scopes, func(s identity.APIScope) bool { return s.AllowsMember() && r.ScopeToken(s.Name) == token })
 }
 
 func (g *grant) approvedAPI(ctx context.Context, db databaseReader, org, id string) (identity.ApprovedAPI, error) {

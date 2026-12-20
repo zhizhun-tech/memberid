@@ -69,11 +69,11 @@ func TestAPIResourceScopeNames(t *testing.T) {
 		"api_x/read",
 		"read:", strings.Repeat("a", 65),
 	} {
-		if validAPIResourceDetails("Service", []APIScope{{name, "Details"}}) {
+		if validAPIResourceDetails("Service", []APIScope{{Name: name, Description: "Details"}}) {
 			t.Errorf("accepted %q", name)
 		}
 	}
-	for _, scopes := range [][]APIScope{nil, {{"read", ""}}, {{"read", "Details"}, {"read", "Different"}}} {
+	for _, scopes := range [][]APIScope{nil, {{Name: "read"}}, {{Name: "read", Description: "Details"}, {Name: "read", Description: "Different"}}, {{Name: "read", Description: "Details", Mode: "unknown"}}} {
 		if validAPIResourceDetails("Service", scopes) {
 			t.Errorf("accepted %v", scopes)
 		}

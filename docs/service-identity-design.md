@@ -8,8 +8,9 @@ need to know who authenticated, whose authority applies and who can withdraw it.
 
 The four decisions below guide implementation. The [identity model](identity-model.md)
 and [OIDC profile](oidc.md) describe the 0.13.0 baseline. The
-[Service Account lifecycle](management-api.md#service-accounts)
-and direct client registration are implemented on the development branch.
+[Service Account lifecycle](management-api.md#service-accounts), direct client
+registration and [permission modes](management-api.md#permission-modes)
+are implemented on the development branch.
 Direct authentication, hosting trust,
 application-only grants for registered APIs and per-worker delegation are
 planned capabilities.

@@ -1,4 +1,4 @@
-import { Alert, Button, Checkbox, Input, Modal, Table, Tag, Typography } from "antd"
+import { Alert, Button, Checkbox, Input, Modal, Select, Table, Tag, Typography } from "antd"
 import { useState } from "react"
 import {
   type Scope,
@@ -115,13 +115,22 @@ export function Resources(props: Scope) {
   )
 }
 type Registration = Models["APIResourceRegistration"]
+type Permission = Registration["scopes"][number]
+type Mode = NonNullable<Permission["mode"]>
+const modes: Record<Mode, string> = {
+  delegated: "仅成员委托",
+  application: "仅应用自主访问",
+  both: "成员委托和应用自主访问",
+}
+const modeOptions = Object.entries(modes).map(([value, label]) => ({ value, label }))
+
 function Summary({ resource: r }: { resource: Registration }) {
   return (
     <div className="app-preview">
       <Identifier name={r.displayName} id={r.resourceUri} />
       {r.scopes.map((scope) => (
         <span key={scope.name}>
-          {scope.name} · {scope.description}
+          {scope.name} · {scope.description} · {modes[scope.mode ?? "delegated"]}
         </span>
       ))}
     </div>
@@ -129,7 +138,7 @@ function Summary({ resource: r }: { resource: Registration }) {
 }
 
 function ResourceForm({ item, save }: { item?: Resource; save: (value: Registration) => void }) {
-  const [rows, set] = useState(() =>
+  const [rows, set] = useState<(Permission & { key: string })[]>(() =>
     (item?.scopes ?? [{ name: "", description: "" }]).map((s) => ({
       ...s,
       key: crypto.randomUUID(),
@@ -142,9 +151,10 @@ function ResourceForm({ item, save }: { item?: Resource; save: (value: Registrat
       onSubmit={(e) => {
         e.preventDefault()
         const form = new FormData(e.currentTarget)
-        const scopes = rows.map(({ key }) => ({
+        const scopes = rows.map(({ key, mode }) => ({
           name: String(form.get("scope-" + key)).trim(),
           description: String(form.get("description-" + key)).trim(),
+          mode: mode ?? "delegated",
         }))
         if (
           new Set(scopes.map((s) => s.name)).size !== scopes.length ||
@@ -176,6 +186,10 @@ function ResourceForm({ item, save }: { item?: Resource; save: (value: Registrat
       </label>
       <fieldset>
         <legend>权限</legend>
+        <Alert
+          type="info"
+          title="选择每项权限可用于哪些访问方式。成员委托和应用自主访问需要分别授权。"
+        />
         {rows.map((r, i) => (
           <div className="app-grid" key={r.key}>
             <label>
@@ -196,6 +210,17 @@ function ResourceForm({ item, save }: { item?: Resource; save: (value: Registrat
                 maxLength={256}
                 name={"description-" + r.key}
                 defaultValue={r.description}
+              />
+            </label>
+            <label>
+              访问方式
+              <Select<Mode>
+                aria-label={"访问方式 " + (i + 1)}
+                options={modeOptions}
+                value={r.mode ?? "delegated"}
+                onChange={(mode) =>
+                  set(rows.map((row) => (row.key === r.key ? { ...row, mode } : row)))
+                }
               />
             </label>
             <div>
@@ -282,13 +307,20 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
       {feedback}
       {panel === "info" &&
         item.scopes.map((s) => (
-          <Identifier key={s.name} name={s.description} id={id + "/" + s.name} />
+          <Identifier
+            key={s.name}
+            name={s.description + " · " + modes[s.mode ?? "delegated"]}
+            id={id + "/" + s.name}
+          />
         ))}
       {panel === "edit" && (
         <ResourceForm
           item={item}
           save={(body) => {
-            const removed = item.scopes.filter((s) => !body.scopes.some((n) => n.name === s.name))
+            const removed = item.scopes.filter((s) => {
+              const next = body.scopes.find((n) => n.name === s.name)
+              return !next || (next.mode !== "both" && next.mode !== (s.mode ?? "delegated"))
+            })
             review(
               "更新 API",
               <>
@@ -297,7 +329,7 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
                   <Alert
                     type="warning"
                     title={
-                      "移除权限将中止依赖它们的授权和委托 · " +
+                      "移除权限或访问方式将中止依赖它们的授权和委托 · " +
                       removed.map((s) => s.name).join("、")
                     }
                   />

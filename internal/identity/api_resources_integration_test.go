@@ -14,7 +14,7 @@ import (
 const apiTestIssuer = "https://issuer.example.test"
 
 func apiTestInput(uri string) APIResourceInput {
-	return APIResourceInput{ResourceURI: uri, DisplayName: "Reports", Scopes: []APIScope{{"read", "Read reports"}, {"publish", "Publish reports"}}}
+	return APIResourceInput{ResourceURI: uri, DisplayName: "Reports", Scopes: []APIScope{{Name: "read", Description: "Read reports"}, {Name: "publish", Description: "Publish reports"}}}
 }
 
 func TestAPIResourceOwnership(t *testing.T) {

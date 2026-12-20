@@ -1237,6 +1237,9 @@ func testClientRevisions(t *testing.T, source int) {
 	if err != nil || approval.ClientRevision != selection || approval.ConsumerRevision != acceptance || approval.ClientVersion != 0 || approval.ConsumerVersion != 0 || len(approval.Resource.Scopes) != 1 {
 		t.Fatal("decision bindings changed", err)
 	}
+	if scope := approval.Resource.Scopes[0]; scope.Mode != "delegated" || scope.AllowsApplication() {
+		t.Fatal("legacy approval changed permission mode", scope)
+	}
 	var valid bool
 	if err := store.pool.QueryRow(ctx, `SELECT count(*)=2 AND bool_and((`+currentVerifier+`)=(p.resource_revision=6)) FROM oauth_api_verifier_policies p JOIN oauth_api_resources r ON r.id=p.resource_id JOIN organizations o ON o.id=r.owner_organization_id WHERE r.resource_uri='https://example.test/api'`).Scan(&valid); err != nil || !valid {
 		t.Fatal("current or stale verifier changed", err)
