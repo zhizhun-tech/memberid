@@ -14,6 +14,7 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/authevent"
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/dingtalk"
+	"github.com/zhizhun-tech/memberid/internal/directory"
 	"github.com/zhizhun-tech/memberid/internal/feishu"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zhizhun-tech/memberid/internal/oidcprovider"
@@ -21,8 +22,8 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/sms"
 )
 
-func Open(ctx context.Context, directory string) (http.Handler, func(), error) {
-	loaded, err := config.Load(directory)
+func Open(ctx context.Context, installation string) (http.Handler, func(), error) {
+	loaded, err := config.Load(installation)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -120,15 +121,22 @@ func Open(ctx context.Context, directory string) (http.Handler, func(), error) {
 		provider.RunBackchannelLogout(cleanup)
 	}()
 	finished := make(chan struct{})
+	offline := directory.Offline()
+	if offline {
+		slog.Info("Local directory providers offline, skipping DingTalk and Feishu synchronization")
+	}
 	synchronized := make(chan struct{})
 	go func() {
 		defer close(synchronized)
+		if offline {
+			return
+		}
 		directoryVerifier.RunSynchronization(cleanup, func() { slog.Warn("DingTalk background synchronization incomplete") })
 	}()
 	feishuFinished := make(chan struct{})
 	go func() {
 		defer close(feishuFinished)
-		if feishuApps == nil {
+		if offline || feishuApps == nil {
 			return
 		}
 		feishuApps.RunSynchronization(cleanup, func(result identity.FeishuReconciliation, err error) {

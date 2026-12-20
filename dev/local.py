@@ -144,7 +144,8 @@ def main():
         connection = json.loads((state / "connection.json").read_text())
         name = "memberid-operator"
         executable = state / (name + (".exe" if os.name == "nt" else ""))
-        subprocess.run([str(executable), *cli_args], env={**os.environ, "MEMBERID_DATABASE_URL": connection["url"]},
+        subprocess.run([str(executable), *cli_args],
+                       env={**os.environ, "MEMBERID_DATABASE_URL": connection["url"], "MEMBERID_LOCAL_DIRECTORY_OFFLINE": "true"},
                        cwd=state, check=True)
         return
     if args.command == "stop":

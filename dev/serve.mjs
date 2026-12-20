@@ -75,6 +75,8 @@ async function packaged() {
   // Never pass the cluster's PostgreSQL administrator environment to a service.
   const environment = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
     /^(path|systemroot|windir|tmp|temp|tmpdir|lang)$/i.test(key)));
+  // Fixture credentials must stay local, including after a packaged restart.
+  environment.MEMBERID_LOCAL_DIRECTORY_OFFLINE = "true";
   const operator = (db, ...args) => execFileSync(binary("memberid-operator"), args, {
     env: { ...environment, ...db }, windowsHide: true, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"],
   });
