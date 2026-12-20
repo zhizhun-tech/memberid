@@ -104,6 +104,30 @@ CREATE TABLE service_grants (
 );
 CREATE INDEX service_grants_by_recipient ON service_grants(recipient_id,organization_id);
 
+-- The caller's request ID makes lost responses recoverable. Only the
+-- digest of the one-use challenge is persisted. Expiry is enforced on use.
+CREATE TABLE service_enrollments (
+    organization_id uuid NOT NULL REFERENCES organizations(id),
+    request_id uuid NOT NULL,
+    administrator_id uuid NOT NULL REFERENCES members(id),
+    display_name text NOT NULL,
+    account_id uuid,
+    review text NOT NULL,
+    permissions jsonb NOT NULL,
+    fingerprint text NOT NULL,
+    public_key bytea NOT NULL,
+    challenge_digest bytea,
+    expires_at timestamptz NOT NULL DEFAULT (clock_timestamp()+interval '10 minutes'),
+    attempts integer NOT NULL DEFAULT 0 CHECK (attempts BETWEEN 0 AND 5),
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','cancelled','locked','activated')),
+    key_id uuid REFERENCES service_keys(id),
+    PRIMARY KEY (organization_id,request_id),
+    FOREIGN KEY (organization_id,account_id) REFERENCES service_accounts(organization_id,id),
+    CHECK ((status='activated')=(key_id IS NOT NULL)),
+    CHECK (status<>'activated' OR account_id IS NOT NULL),
+    CHECK ((status='pending')=(challenge_digest IS NOT NULL))
+);
+
 -- Preserve the exact order, descriptions, revisions and reviewed Member
 -- grants. Existing APIs offered no application-only permissions.
 UPDATE oauth_api_resources r

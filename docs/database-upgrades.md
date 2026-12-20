@@ -89,6 +89,12 @@ or assertion IDs. Before reopening a restored installation, reconcile any
 subsequent compromise, key or access changes and let the two-minute assertion
 window pass. Private service keys stay with their owners.
 
+Installation invitations start empty on upgrade. Restore activation receipts
+with their accounts, clients and keys. A restored snapshot can predate an
+activation or cancellation. Keep enrollment writes closed for the ten-minute
+invitation lifetime after the last pre-recovery preparation and reconcile
+receipts before retrying interrupted deliveries.
+
 The frozen `58 → 59` step introduces [operator client references](#operator-client-references) and [independent directory grants](#directory-grant-migration). Preserve existing client registrations and review the directory inventory before upgrading. Recover schema 58 with its original 0.12.0 executable, installation, keys and database.
 
 The frozen `57 → 58` step adds independent read grants for [enrolled organizations](scim.md#migrating-directory-readers) and the [group directory](scim.md#migrating-directory-readers), plus [per-Member API scope policies and loss records](authorization-boundaries.md#member-eligibility-for-registered-api-scopes). Existing identities and tokens start without either read grant. Saved group visibility lists remain unchanged. API policies and losses start empty, preserving access for all otherwise eligible Members. Clients and stored authorizations start at loss revision zero. Verify existing API renewal, independent sign-in, identifiers, other grants and token lifetimes before reopening traffic. Recover schema 57 using the original 0.11.0 executable, installation, keys and database.

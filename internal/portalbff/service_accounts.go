@@ -7,6 +7,20 @@ import (
 )
 
 func (s *Service) registerServiceAccounts(routes routeMux) {
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/service-enrollments/{id}", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.GetServiceEnrollmentWithResponse(ctx, p.org, p.PathValue("id"), &api.GetServiceEnrollmentParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("POST /bff/v1/organizations/{organizationId}/service-enrollments/{id}", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.ServiceEnrollmentChange) (any, error) {
+		result, err := s.sdk.ChangeServiceEnrollmentWithResponse(ctx, p.org, p.PathValue("id"), &api.ChangeServiceEnrollmentParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
 	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/service-grants/{id}/{resourceId}", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
 		result, err := s.sdk.GetServiceGrantWithResponse(ctx, p.org, p.PathValue("id"), p.PathValue("resourceId"), &api.GetServiceGrantParams{XRequestID: p.id})
 		if err != nil {

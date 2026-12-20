@@ -11,8 +11,9 @@ and [OIDC profile](oidc.md) describe the 0.13.0 baseline. The
 [Service Account lifecycle](management-api.md#service-accounts), direct client
 registration, [permission modes](management-api.md#permission-modes),
 [hosting trust](management-api.md#service-access-and-hosting-trust),
-[signed client authentication](oidc.md#signed-client-authentication) and
+[signed client authentication](oidc.md#signed-client-authentication),
 [application-only grants](management-api.md#application-only-api-grants)
+and [installation enrollment](management-api.md#installation-enrollment)
 are implemented on the development branch. The
 [token verification contract](oidc.md#service-token-verification-contract)
 includes signed examples. Issuance for registered APIs and delegation by
