@@ -298,6 +298,11 @@ type authenticatedClientKey struct{}
 
 type authenticatedClient struct {
 	id, verifier string
+	keyID        string
+}
+
+func (c authenticatedClient) proof() identity.ClientProof {
+	return identity.ClientProof{SecretHash: c.verifier, KeyID: c.keyID}
 }
 
 func (s *storage) client(ctx context.Context, id string) (client, error) {
@@ -403,7 +408,7 @@ func (s *storage) AuthorizeClientIDSecret(ctx context.Context, id, secret string
 		return oidc.ErrInvalidClient()
 	}
 	if authenticated, ok := ctx.Value(authenticatedClientKey{}).(*authenticatedClient); ok {
-		*authenticated = authenticatedClient{id, entry.registration.SecretSHA256}
+		*authenticated = authenticatedClient{id: id, verifier: entry.registration.SecretSHA256}
 	}
 	return nil
 }

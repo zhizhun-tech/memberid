@@ -35,7 +35,7 @@ func TestServiceTrustParallelWithdrawal(t *testing.T) {
 		t.Fatal(err)
 	}
 	const token = "11111111-1111-4111-8111-111111111111"
-	if err := issuer.IssueApplicationToken(ctx, subject.ID, client, secret, token, time.Now().Add(time.Minute)); err != nil {
+	if err := issuer.IssueApplicationToken(ctx, subject.ID, client, ClientProof{SecretHash: secret}, token, time.Now().Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	account, err := s.CreateServiceAccount(ctx, admin, org.ID, "Worker", "22222222-2222-4222-8222-222222222222")

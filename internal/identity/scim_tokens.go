@@ -36,7 +36,7 @@ func (a SCIMAccess) Allows(scope string) bool {
 
 // IssueSCIMToken captures only requested capabilities. Read includes continuous
 // lookup, but a lookup-only request never captures the enumeration generation.
-func (store *Store) IssueSCIMToken(ctx context.Context, app ApplicationIdentity, verifier, tokenID string, expiry time.Time, scopes []string) error {
+func (store *Store) IssueSCIMToken(ctx context.Context, app ApplicationIdentity, proof ClientProof, tokenID string, expiry time.Time, scopes []string) error {
 	if len(scopes) == 0 {
 		return ErrInvalid
 	}
@@ -53,21 +53,24 @@ func (store *Store) IssueSCIMToken(ctx context.Context, app ApplicationIdentity,
 		if _, err := tx.Exec(ctx, "SELECT client_id FROM oidc_clients WHERE client_id=$1 FOR SHARE", client); err != nil {
 			return err
 		}
+		if err := proof.Check(ctx, tx, app.ClientID); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `INSERT INTO management_application_tokens
- (id,identity_id,identity_revision,expires_at,scim_scopes,
+ (id,identity_id,identity_revision,expires_at,scim_scopes,service_key_id,
  member_lookup_grant,member_enumeration_grant,group_directory_read_grant,enrollment_read_grant)
- SELECT $1,i.id,i.revision,$2,$3,
+ SELECT $1,i.id,i.revision,$2,$3,$11,
  CASE WHEN $4 THEN i.member_lookup_grant END,CASE WHEN $5 THEN i.member_enumeration_grant END,
  CASE WHEN $6 THEN i.group_directory_read_grant END,CASE WHEN $7 THEN i.enrollment_read_grant END`+applicationIdentityFrom+`
  WHERE `+availableApplication+` AND `+directoryUse+`
- AND i.id=$8 AND c.client_id=$9 AND o.id=$10 AND c.registration->>'secret_sha256'=$11
+ AND i.id=$8 AND c.client_id=$9 AND o.id=$10
  AND (NOT $4 OR i.member_lookup_grant IS NOT NULL)
  AND (NOT $5 OR i.member_enumeration_grant IS NOT NULL)
  AND (NOT $6 OR i.group_directory_read_grant IS NOT NULL)
  AND (NOT $7 OR (c.owner_organization_id=o.id AND i.enrollment_read_grant IS NOT NULL))`,
 			ParseRuntimeUUID(tokenID), expiry, scopes,
 			request.Allows(SCIMMemberLookup), request.Allows(SCIMMemberRead), request.Allows(SCIMGroupRead), request.Allows(SCIMEnrollmentRead),
-			ParseKey[ApplicationIdentity](app.ID), client, ParseKey[Organization](app.OrganizationID), verifier)
+			ParseKey[ApplicationIdentity](app.ID), client, ParseKey[Organization](app.OrganizationID), OptionalKey[ServiceKey](proof.KeyID))
 		if err == nil && tag.RowsAffected() != 1 {
 			return ErrIneligible
 		}

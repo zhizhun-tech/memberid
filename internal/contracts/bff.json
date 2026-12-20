@@ -1684,6 +1684,48 @@
         }
       }
     },
+    "/bff/v1/organizations/{organizationId}/oidc-applications/{clientId}/service-keys": {
+      "get": {
+        "operationId": "getApplicationServiceKeys",
+        "summary": "Review client authentication keys and affected identities",
+        "parameters": [{"$ref": "#/components/parameters/OrganizationId"}, {"$ref": "#/components/parameters/ServiceApplicationId"}, {"$ref": "#/components/parameters/CSRF"}],
+        "responses": {
+          "200": {"description": "Review client authentication keys and affected identities", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceKeyReview"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "post": {
+        "operationId": "changeApplicationServiceKey",
+        "summary": "Manage a service authentication key",
+        "parameters": [{"$ref": "#/components/parameters/OrganizationId"}, {"$ref": "#/components/parameters/ServiceApplicationId"}, {"$ref": "#/components/parameters/CSRF"}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Confirmation"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceKeyChange"}}}},
+        "responses": {
+          "200": {"description": "Manage a service authentication key", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceKeyReview"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/service-accounts/{serviceAccountId}/service-keys": {
+      "get": {
+        "operationId": "getServiceAccountServiceKeys",
+        "summary": "Review client authentication keys and affected identities",
+        "parameters": [{"$ref": "#/components/parameters/OrganizationId"}, {"$ref": "#/components/parameters/ServiceAccountId"}, {"$ref": "#/components/parameters/CSRF"}],
+        "responses": {
+          "200": {"description": "Review client authentication keys and affected identities", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceKeyReview"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "post": {
+        "operationId": "changeServiceAccountServiceKey",
+        "summary": "Manage a service authentication key",
+        "parameters": [{"$ref": "#/components/parameters/OrganizationId"}, {"$ref": "#/components/parameters/ServiceAccountId"}, {"$ref": "#/components/parameters/CSRF"}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Confirmation"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceKeyChange"}}}},
+        "responses": {
+          "200": {"description": "Manage a service authentication key", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceKeyReview"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/bff/v1/organizations/{organizationId}/service-accounts": {
       "get": {
         "operationId": "listServiceAccounts",
@@ -4523,6 +4565,48 @@
         "properties": {
           "expectedReview": {"type": "string", "minLength": 1},
           "enabled": {"type": "boolean"}
+        }
+      },
+      "ServiceKey": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id","fingerprint","status","createdAt"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "fingerprint": {"type": "string"},
+          "status": {"type": "string", "enum": ["active","overlap","retired","compromised"]},
+          "createdAt": {"type": "string", "format": "date-time"},
+          "retireAt": {"type": "string", "format": "date-time"}
+        }
+      },
+      "ServiceKeyReview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["organizationId","clientId","displayName","available","method","directIdentities","trustedAccounts","managementIdentities","keys","review"],
+        "properties": {
+          "organizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "clientId": {"$ref": "#/components/schemas/ResourceID"},
+          "serviceAccountId": {"$ref": "#/components/schemas/ResourceID"},
+          "displayName": {"type": "string"},
+          "available": {"type": "boolean"},
+          "method": {"type": "string", "enum": ["client_secret_basic","private_key_jwt"]},
+          "directIdentities": {"type":"integer","minimum":0},
+          "trustedAccounts": {"type":"integer","minimum":0},
+          "managementIdentities": {"type":"integer","minimum":0},
+          "keys": {"type":"array","items":{"$ref":"#/components/schemas/ServiceKey"}},
+          "review": {"type":"string"}
+        }
+      },
+      "ServiceKeyChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedReview","operation"],
+        "properties": {
+          "expectedReview": {"type": "string","minLength":1},
+          "operation": {"type": "string","enum":["register","stage","cancel","retire","compromise"]},
+          "publicKey": {"type": "string","description":"One PEM-encoded P-256 public SubjectPublicKeyInfo."},
+          "keyId": {"$ref":"#/components/schemas/ResourceID"},
+          "overlapMinutes": {"type":"integer","minimum":1,"maximum":60}
         }
       },
       "ServiceAccount": {

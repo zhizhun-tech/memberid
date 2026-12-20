@@ -11,6 +11,24 @@ func (s *operations) registerServiceAccounts(prefix string) {
 	collection := prefix + "/organizations/{organizationId}/service-accounts"
 	item := collection + "/{serviceAccountId}"
 	for _, path := range []string{
+		prefix + "/organizations/{organizationId}/oidc-applications/{clientId}/service-keys",
+		item + "/service-keys",
+	} {
+		handler := func(w http.ResponseWriter, r *http.Request) {
+			var input *identity.ServiceKeyChange
+			if r.Method == http.MethodPost {
+				input = new(identity.ServiceKeyChange)
+				if !management.DecodeRequest(w, r, input) {
+					return
+				}
+			}
+			result, err := s.management.ServiceKeys(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.PathValue("serviceAccountId"), input)
+			Respond(w, result, err)
+		}
+		s.routes.HandleFunc("GET "+path, handler)
+		s.routes.HandleFunc("POST "+path, handler)
+	}
+	for _, path := range []string{
 		prefix + "/organizations/{organizationId}/application-identities/{clientId}/service-access",
 		item + "/hosts/{clientId}",
 	} {

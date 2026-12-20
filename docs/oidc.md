@@ -23,7 +23,7 @@ Discover configuration at `ISSUER/.well-known/openid-configuration`.
 | Token revocation | `/oauth/revoke` |
 | RP-initiated logout | `/oauth/logout` |
 
-Authorization uses `response_type=code`, mandatory PKCE `S256`, and the `openid` scope. Token exchange, introspection, and revocation require form-encoded POST bodies. Confidential clients authenticate with `client_secret_basic`. The protected management CLI exchanges its code with `client_id`, the original loopback callback and the PKCE verifier. Discovery advertises `none` for token endpoint authentication when an enabled CLI registration exists. Introspection also accepts [dedicated API verifier credentials](#resource-server-introspection). Revocation requires confidential client authentication. Query-string credentials, body client secrets, and combined client-authentication methods are rejected. ID Tokens and JWT access tokens use RS256 and a public-key-derived `kid`. Discovery advertises only the enabled profile, including the `org_id` claim and the evidence scopes of enabled clients.
+Authorization uses `response_type=code`, mandatory PKCE `S256`, and the `openid` scope. Token exchange, introspection, and revocation require form-encoded POST bodies. Confidential clients default to `client_secret_basic`. Client Credentials also supports [signed client authentication](#signed-client-authentication). The protected management CLI exchanges its code with `client_id`, the original loopback callback and the PKCE verifier. Discovery advertises `none` for token endpoint authentication when an enabled CLI registration exists. Introspection also accepts [dedicated API verifier credentials](#resource-server-introspection). Revocation requires confidential client authentication. Query-string credentials, body client secrets, and combined client-authentication methods are rejected. ID Tokens and JWT access tokens use RS256 and a public-key-derived `kid`. Discovery advertises only the enabled profile, including the `org_id` claim and the evidence scopes of enabled clients.
 
 Authorization responses support `query` (the default) and `fragment`, as advertised in Discovery. `form_post` and other response modes are not enabled and receive `invalid_request` before login. Clients must select one of the advertised modes; successful responses and interaction errors use that selected mode.
 
@@ -160,6 +160,38 @@ Protected Member clients registered with `--system --management-access` can requ
 
 Confidential registrations with explicit `clientCredentials` opt-in can request a [management access token for an organization-specific application identity](management-api.md#unattended-application-access). This grant requires an explicit assignment and issues no ID Token or Refresh Token.
 
+## Signed client authentication
+
+For `grant_type=client_credentials` at `POST /oauth/token`, an Application
+can opt into `private_key_jwt` by [registering a public key](management-api.md#service-keys).
+Direct Service Account clients always require a key. Authentication alone
+grants no access. Management and SCIM require an authorized Application.
+Other grants, revocation and introspection retain their existing methods.
+Discovery lists `private_key_jwt` with ES256 when an eligible key exists.
+
+Use the [JWT client authentication profile](https://www.rfc-editor.org/rfc/rfc7523.html#section-3.2)
+with the [updated audience requirement](https://www.rfc-editor.org/rfc/rfc10070.html#section-4)
+and [asymmetric authentication guidance](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.5).
+Send the following form fields alongside the grant, organization, resource
+and scopes over HTTPS. Omit Basic authentication and any secret.
+
+```text
+client_id=<registered client ID>
+client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer
+client_assertion=<compact signed JWT>
+```
+
+Sign using ES256 with the registered `kid`. Use `typ=client-authentication+jwt`.
+Omitted type or `JWT` is accepted for interoperability. No additional headers
+or key locations are accepted. Set both `iss` and `sub` to the client ID.
+Set `aud` to the exact discovered issuer as the only audience. Supply current
+`iat` and future `exp` in integer epoch seconds, at most 120 seconds apart,
+optional `nbf` no later than now and a fresh random `jti` (1–128 bytes).
+Send only these claims. Keep clocks synchronized. All replicas share the
+client's used ID digests across key rotations until expiry. Generate a new
+assertion for each attempt, including after a denied grant. Keep private keys
+local and exclude credentials, assertions and token bodies from logs.
+
 ## Directory application access tokens
 
 The issuer reserves its exact `/scim/v2` resource for the
@@ -174,7 +206,7 @@ being read. The organization must own or explicitly enroll the application.
 Blocking interactive sign-in leaves an enrolled backend eligible. Registration,
 enrollment and sign-in alone grant no directory access.
 
-Authenticate with `client_secret_basic` at `POST /oauth/token`. Send a
+Authenticate with `client_secret_basic` or the registered [signed method](#signed-client-authentication) at `POST /oauth/token`. Send a
 form-encoded body. This example shows decoded values for one known-ID lookup.
 
 ```text

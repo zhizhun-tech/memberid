@@ -339,7 +339,7 @@ func (s *storage) CreateAccessToken(ctx context.Context, input op.TokenRequest) 
 		}
 		id, expiry := newID(), s.service.now().Add(accessLifetime)
 		if request.resource == s.service.configuration.Issuer+identity.SCIMResourcePath {
-			err := s.service.store.IssueSCIMToken(ctx, request.ApplicationIdentity, authenticated.verifier, id, expiry, request.scopes)
+			err := s.service.store.IssueSCIMToken(ctx, request.ApplicationIdentity, authenticated.proof(), id, expiry, request.scopes)
 			if errors.Is(err, identity.ErrIneligible) {
 				return "", time.Time{}, oidc.ErrInvalidScope()
 			}
@@ -348,7 +348,7 @@ func (s *storage) CreateAccessToken(ctx context.Context, input op.TokenRequest) 
 			}
 			return id, expiry, nil
 		}
-		if err := s.service.store.IssueApplicationToken(ctx, request.ID, request.ClientID, authenticated.verifier, id, expiry); err != nil {
+		if err := s.service.store.IssueApplicationToken(ctx, request.ID, request.ClientID, authenticated.proof(), id, expiry); err != nil {
 			return "", time.Time{}, oidc.ErrInvalidGrant()
 		}
 		return id, expiry, nil

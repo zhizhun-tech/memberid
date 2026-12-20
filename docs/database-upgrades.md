@@ -79,6 +79,13 @@ Existing Application Identities keep their IDs, assignments and token revisions.
 The new direct service decision starts disabled and the Trust Binding table
 starts empty. No management or directory grant authorizes a hosted account.
 
+Existing clients keep their authentication method. The new public key and
+assertion replay tables start empty. Back up and restore these tables together
+with their clients and token records. A backup cannot contain later withdrawals
+or assertion IDs. Before reopening a restored installation, reconcile any
+subsequent compromise, key or access changes and let the two-minute assertion
+window pass. Private service keys stay with their owners.
+
 The frozen `58 → 59` step introduces [operator client references](#operator-client-references) and [independent directory grants](#directory-grant-migration). Preserve existing client registrations and review the directory inventory before upgrading. Recover schema 58 with its original 0.12.0 executable, installation, keys and database.
 
 The frozen `57 → 58` step adds independent read grants for [enrolled organizations](scim.md#migrating-directory-readers) and the [group directory](scim.md#migrating-directory-readers), plus [per-Member API scope policies and loss records](authorization-boundaries.md#member-eligibility-for-registered-api-scopes). Existing identities and tokens start without either read grant. Saved group visibility lists remain unchanged. API policies and losses start empty, preserving access for all otherwise eligible Members. Clients and stored authorizations start at loss revision zero. Verify existing API renewal, independent sign-in, identifiers, other grants and token lifetimes before reopening traffic. Recover schema 57 using the original 0.11.0 executable, installation, keys and database.

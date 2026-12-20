@@ -237,6 +237,10 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			op.RequestError(w, r, oidc.ErrInvalidRequest().WithDescription("Use a form-encoded POST body"), nil)
 			return
 		}
+		if r.PostForm.Has("client_assertion") || r.PostForm.Has("client_assertion_type") {
+			service.assertionToken(w, r)
+			return
+		}
 		if _, _, ok := r.BasicAuth(); !ok {
 			id := r.PostForm.Get("client_id")
 			if r.URL.Path != "/oauth/token" || r.PostForm.Get("grant_type") != "authorization_code" || id == "" || len(r.Header.Values("Authorization")) != 0 {
@@ -250,7 +254,7 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			publicClientID = id
 		}
-		if r.Form.Has("client_secret") || r.Form.Has("client_assertion") {
+		if r.Form.Has("client_secret") {
 			op.RequestError(w, r, oidc.ErrInvalidRequest().WithDescription("Use one registered client authentication method"), nil)
 			return
 		}
@@ -366,6 +370,10 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			metadata.GrantTypesSupported = append(metadata.GrantTypesSupported, oidc.GrantTypeTokenExchange)
 		}
 		metadata.TokenEndpointAuthMethodsSupported = []oidc.AuthMethod{oidc.AuthMethodBasic}
+		if capabilities.ServiceKeys {
+			metadata.TokenEndpointAuthMethodsSupported = append(metadata.TokenEndpointAuthMethodsSupported, oidc.AuthMethodPrivateKeyJWT)
+			metadata.TokenEndpointAuthSigningAlgValuesSupported = []string{"ES256"}
+		}
 		if capabilities.ManagementCLI {
 			metadata.TokenEndpointAuthMethodsSupported = append(metadata.TokenEndpointAuthMethodsSupported, oidc.AuthMethodNone)
 		}
