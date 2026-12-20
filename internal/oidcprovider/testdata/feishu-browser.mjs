@@ -162,7 +162,29 @@ try {
     selector + " && !" + selector + ".disabled",
     "initial form unavailable",
   );
-  await evaluate(selector + ".click()");
+  for (const width of [1280, 320]) {
+    await send("Emulation.setDeviceMetricsOverride", {
+      width, height: 800, deviceScaleFactor: 1, mobile: width === 320,
+    });
+    assert.ok(await evaluate(
+      'document.querySelector("#external-browser")?.offsetHeight > 0 && document.documentElement.scrollWidth <= innerWidth',
+    ), "missing or overflowing guidance");
+  }
+  for (let i = 0; i < 16 && !(await evaluate("document.activeElement === " + selector)); i++) {
+    for (const type of ["keyDown", "keyUp"]) {
+      await send("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+    }
+  }
+  assert.ok(await evaluate("document.activeElement === " + selector), "provider action unreachable by keyboard");
+  const tree = await send("Accessibility.getFullAXTree");
+  assert.ok(tree.nodes.some((node) =>
+    node.role?.value === "button" &&
+    node.name?.value.includes("Feishu") &&
+    node.description?.value.includes("Keep this browser window open"),
+  ), "provider action missing accessible description");
+  for (const type of ["keyDown", "keyUp"]) {
+    await send("Input.dispatchKeyEvent", { type, key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+  }
   await wait(
     'document.body?.textContent.includes("Synthetic sign-in")',
     "provider navigation incomplete",
