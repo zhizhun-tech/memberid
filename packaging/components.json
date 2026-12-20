@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 59,
+  "schemaVersion": 60,
   "bffSchemaVersion": 1,
   "components": {
     "memberid-identity": {"package": "./cmd/memberid-identity", "api": "scim"},
