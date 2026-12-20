@@ -21,6 +21,14 @@ DO $$ BEGIN
     IF (SELECT version FROM memberid_schema) >= 43 THEN
         DELETE FROM management_application_tokens;
     END IF;
+    IF (SELECT version FROM memberid_schema) >= 60 THEN
+        -- Retain attribution and assertion replay reservations. The snapshot
+        -- may predate a token revocation or the use of an invitation.
+        UPDATE service_tokens SET revoked_at=clock_timestamp()
+          WHERE revoked_at IS NULL AND expires_at>statement_timestamp();
+        UPDATE service_enrollments SET status='cancelled', challenge_digest=NULL
+          WHERE status='pending';
+    END IF;
 END $$;
 DELETE FROM console_logins;
 DELETE FROM console_sessions;

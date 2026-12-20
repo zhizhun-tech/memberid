@@ -6,8 +6,9 @@ An organization can run a job itself, use a hosted application, or entrust
 its digital worker to a host. For each API call, the organization and the API
 need to know who authenticated, whose authority applies and who can withdraw it.
 
-The four decisions below guide implementation. The [identity model](identity-model.md)
-and [OIDC profile](oidc.md) describe the 0.13.0 baseline. The
+The [identity model](identity-model.md) and [OIDC profile](oidc.md) describe
+the current behavior. The [library example and acceptance results](service-identity-acceptance.md)
+exercise the four decisions below against an isolated issuer. The
 [Service Account lifecycle](management-api.md#service-accounts), direct client
 registration, [permission modes](management-api.md#permission-modes),
 [hosting trust](management-api.md#service-access-and-hosting-trust),
@@ -269,8 +270,8 @@ Admin Portal through its BFF. Preserve administration without a portal.
 
 ### Implementation scope
 
-Arrows run from a prerequisite to the work it unlocks. Implement #546, #548
-and #547 first, then #549 through #557 in numerical order. Direct client
+Arrows run from a prerequisite to the work it unlocks. The implementation order
+is #546, #548, #547 and then #549 through #557 in numerical order. Direct client
 registration needs an existing account to own it. The dashed edges lead to
 independently scheduled extensions. The parent #561 tracks both groups.
 

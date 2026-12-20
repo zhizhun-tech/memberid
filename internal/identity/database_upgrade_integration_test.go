@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -474,9 +475,23 @@ func testUpgradeApplicationGrants(t *testing.T, version int) {
 
 func assertFreshSchema(t *testing.T, store *Store) {
 	t.Helper()
+	compareFreshSchema(t, store, false)
+}
+
+func compareFreshSchema(t *testing.T, store *Store, restored bool) {
+	t.Helper()
 	freshDSN := testdb.Create(t)
 	if err := Initialize(t.Context(), freshDSN); err != nil {
 		t.Fatal(err)
+	}
+	if restored {
+		// pg_dump deparses CHECK expressions. Reparse both sides once so
+		// harmless grouping of consecutive AND terms compares identically.
+		original := recoveryConnection(t, freshDSN)
+		backup := recoveryTool(t, original, nil, "pg_dump", "--format=custom", "--no-owner", "--no-acl")
+		freshDSN = testdb.Create(t)
+		copy := recoveryConnection(t, freshDSN)
+		recoveryTool(t, copy, backup, "pg_restore", "--exit-on-error", "--no-owner", "--no-acl")
 	}
 	fresh, err := Open(t.Context(), freshDSN)
 	if err != nil {
@@ -507,7 +522,12 @@ func assertFreshSchema(t *testing.T, store *Store) {
 			t.Fatal(err)
 		}
 		if !reflect.DeepEqual(actual, expected) {
-			t.Fatal("upgraded and freshly initialized schemas differ", actual, expected)
+			for i := 0; i < min(len(actual), len(expected)); i++ {
+				if actual[i] != expected[i] {
+					t.Fatalf("schema difference at %d: upgraded %q, fresh %q", i, actual[i], expected[i])
+				}
+			}
+			t.Fatalf("schema entry counts differ: upgraded %d, fresh %d", len(actual), len(expected))
 		}
 	}
 }
@@ -1324,7 +1344,8 @@ func testClientRevisions(t *testing.T, source int) {
 			t.Fatal("upgrade changed preview after restart", err)
 		}
 	}
-	restored := recoveryConnection(t, testdb.Create(t))
+	recoveredDSN := testdb.Create(t)
+	restored := recoveryConnection(t, recoveredDSN)
 	recoveryTool(t, restored, backup, "pg_restore", "--exit-on-error", "--no-owner", "--no-acl")
 	if err := restored.QueryRow(ctx, "SELECT revision FROM oidc_clients WHERE client_id=$1 AND (SELECT version FROM memberid_schema)=$2", id, source).Scan(&revision); err != nil || revision != 8 {
 		t.Fatal("source backup", err)
@@ -1333,6 +1354,33 @@ func testClientRevisions(t *testing.T, source int) {
 		if d, err := ActiveDelegation(ctx, restored, delegation); err != nil || d.Revision != 1 {
 			t.Fatal("restored delegation changed", err)
 		}
+		script, err := os.ReadFile("../../docs/recovery-sessions.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := restored.Exec(ctx, string(script)); err != nil {
+			t.Fatal(err)
+		}
+		closeUpgradeFixture(t, restored)
+		if _, err := UpgradeDatabase(ctx, recoveredDSN, syntheticBackup); err != nil {
+			t.Fatal(err)
+		}
+		upgraded, err := Open(ctx, recoveredDSN)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer upgraded.Close()
+		if d, err := ActiveDelegation(ctx, upgraded.pool, delegation); err != nil || d.Revision != 1 || d.SourceScope != "read" {
+			t.Fatal("recovered policy changed on upgrade", err)
+		}
+		retained, err := ReadApprovedAPI(ctx, upgraded.pool, org, id, api)
+		if err != nil || retained.ClientRevision != selection || retained.ConsumerRevision != acceptance || len(retained.Resource.Scopes) != 1 || retained.Resource.Scopes[0].AllowsApplication() {
+			t.Fatal("recovered permissions changed", err)
+		}
+		if err := upgraded.pool.QueryRow(ctx, "SELECT NOT EXISTS(SELECT FROM oidc_refresh_tokens WHERE grant_id=$1)", grant).Scan(&valid); err != nil || !valid {
+			t.Fatal("restored renewal survived cleanup", err)
+		}
+		compareFreshSchema(t, upgraded, true)
 	}
 }
 
