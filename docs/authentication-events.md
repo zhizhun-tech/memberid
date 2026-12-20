@@ -200,6 +200,39 @@ not an extra `create` permission required for login or revocation. Retention
 cleanup is a system operation. Existing installation interfaces keep their
 separate authority contracts; this design adds no credential or token claim.
 
+## Troubleshooting DingTalk and Feishu callbacks
+
+Ask for the **support reference** on the interrupted sign-in or linking page.
+Never ask for the callback URL, codes, cookies or provider response. In authentication
+history, enter the reference in the advanced request ID filter (`requestId`) and
+open the event details. Each HTTP request gets its own random server reference.
+A new attempt or a refresh gets a different one. The reference grants no access.
+
+Check `method` and `purpose` (`login` or `accountLinking`). For a failed
+`authentication.verify`, read the optional `callbackStage` and `callbackReason`
+together. The existing `outcome` and `reasonCode` remain available. Historical
+events and successes can lack both diagnostic fields. Leave the cause unknown
+when the evidence is absent.
+
+| Stage | Reason | Interpretation and next step |
+| --- | --- | --- |
+| `request` | `malformed` | Parameters could not be accepted. Start again from the application or account. |
+| `request` | `attemptUnknown` | No matching operation could be established. Completed sign-ins can leave no matching state. Do not infer expiry or replay. |
+| `request` | `lookupFailed` | An internal read failed. Check service and database health. |
+| `browser` | `browserMissing`, `browserMismatch` | The browser binding was unavailable or differed. Return to the original browser window. |
+| `browser` | `sessionMissing`, `sessionMismatch`, `sessionUnavailable` | Linking lacked a usable session cookie, used a different session, or could not establish a current session. Reopen the intended account after signing in again. |
+| `attempt` | `expired`, `consumed`, `canceled` | An observed deadline passed, the attempt was handled, or linking was canceled locally. Check the original result before starting over. |
+| `attempt` | `stateChanged`, `updateFailed` | The attempt could not advance at the expected revision or a write failed. Check concurrent activity or database health. |
+| `provider` | `canceled`, `providerError`, `missingCode` | The callback reported denial, another error, or returned no usable code. Retry with fresh authorization. |
+| `provider` | `providerUnavailable`, `verificationFailed` | A temporary provider error was reported or verification could not finish. Check provider availability and configuration. This alone cannot establish an outage. |
+| `eligibility` | `ineligible`, `freshnessRequired`, `checkFailed` | Check current access and provider policy, renew the source sign-in for linking, or investigate a failed eligibility check, respectively. |
+| `commit` | `transactionFailed`, `commitUnconfirmed` | The final transaction failed or its outcome is uncertain. Check authoritative account and session state before retrying. |
+
+When no organization has been verified, only authorized platform administrators
+can find the event. An empty result can also reflect delivery delay, best-effort
+recording or retention. Never assign a tenant or Member based on nearby events,
+a claimed organization, or a customer-supplied reference.
+
 ## Query API
 
 The Admin Portal's existing opaque session and current administrator eligibility protect

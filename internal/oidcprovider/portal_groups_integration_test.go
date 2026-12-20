@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"testing"
+	"time"
+
+	"github.com/zhizhun-tech/memberid/internal/authevent"
 )
 
 func TestPortalGroupsAndHistory(t *testing.T) {
@@ -85,6 +88,21 @@ func TestPortalGroupsAndHistory(t *testing.T) {
 		for _, field := range []string{"factorId", "sessionId", "actor", "causationId"} {
 			if event[field] != nil || items[0].(map[string]any)[field] != nil {
 				t.Fatal("unexpected event field", field)
+			}
+		}
+		reference := authevent.NewID()
+		recorder := enableAuthenticationEvents(t, f)
+		recorder.Offer(authevent.Event{Type: "authentication.verify", Outcome: "rejected", RequestID: reference, OrganizationID: f.member.OrganizationID, Method: "dingtalk", Purpose: "login", CallbackStage: "provider", CallbackReason: "canceled"})
+		recorder.Close(time.Second)
+		matches := call("GET", scoped+"?requestId="+reference, "", 200)["items"].([]any)
+		if len(matches) != 1 {
+			t.Fatal("missing callback in filtered history")
+		}
+		callback := matches[0].(map[string]any)
+		detail := call("GET", scoped+"/"+callback["eventId"].(string), "", 200)
+		for _, result := range []map[string]any{callback, detail} {
+			if result["callbackStage"] != "provider" || result["callbackReason"] != "canceled" || result["requestId"] != reference {
+				t.Fatal("lost callback diagnostics", result)
 			}
 		}
 		for _, key := range []string{"foreign", "global", "expired", "missing"} {

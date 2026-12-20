@@ -23,6 +23,8 @@ type Event struct {
 	Type             string    `json:"type"`
 	Outcome          string    `json:"outcome"`
 	ReasonCode       string    `json:"reasonCode,omitempty"`
+	CallbackStage    string    `json:"callbackStage,omitempty"`
+	CallbackReason   string    `json:"callbackReason,omitempty"`
 	OccurredAt       time.Time `json:"occurredAt"`
 	RecordedAt       time.Time `json:"recordedAt,omitzero"`
 	InteractionID    string    `json:"interactionId,omitempty"`
@@ -47,7 +49,36 @@ type Event struct {
 
 func NewID() string { return rand.Text() }
 
+// Callback diagnostics are a closed vocabulary, never text supplied by a provider.
+func (event Event) validCallback() bool {
+	if event.CallbackStage == "" && event.CallbackReason == "" {
+		return true
+	}
+	if event.Type != "authentication.verify" || event.Outcome == "succeeded" ||
+		!oneOf(event.Method, "dingtalk", "feishu") || !oneOf(event.Purpose, "login", "accountLinking") {
+		return false
+	}
+	switch event.CallbackStage {
+	case "request":
+		return oneOf(event.CallbackReason, "malformed", "attemptUnknown", "lookupFailed")
+	case "browser":
+		return oneOf(event.CallbackReason, "browserMissing", "browserMismatch", "sessionMissing", "sessionMismatch", "sessionUnavailable")
+	case "attempt":
+		return oneOf(event.CallbackReason, "expired", "consumed", "canceled", "stateChanged", "updateFailed")
+	case "provider":
+		return oneOf(event.CallbackReason, "canceled", "providerError", "providerUnavailable", "missingCode", "verificationFailed")
+	case "eligibility":
+		return oneOf(event.CallbackReason, "ineligible", "freshnessRequired", "checkFailed")
+	case "commit":
+		return oneOf(event.CallbackReason, "transactionFailed", "commitUnconfirmed")
+	}
+	return false
+}
+
 func (event Event) valid() bool {
+	if !event.validCallback() {
+		return false
+	}
 	switch event.Type {
 	case "sms.send", "authentication.verify", "oidc.grant.issue", "oidc.token.exchange", "saml.request", "saml.assertion.issue", "session.revoke", "grant.revoke":
 		if !oneOf(event.Outcome, "succeeded", "rejected", "failed") {

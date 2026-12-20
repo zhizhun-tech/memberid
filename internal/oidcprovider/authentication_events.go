@@ -2,6 +2,7 @@ package oidcprovider
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
@@ -51,13 +52,62 @@ func accountVerificationError(err error) error {
 	return err
 }
 
-func callbackFailure(value string) error {
+var errBrowserMismatch = fmt.Errorf("browser binding mismatch: %w", identity.ErrIneligible)
+var errRequestExpired = errors.New("authentication request expired")
+
+// A missing row is not evidence that a callback expired or was replayed.
+// Lookup failures carry no workflow or tenant references.
+func callbackLookupFailure(event *authevent.Event, r *http.Request, err error) {
+	switch {
+	case len(accountBrowser(r)) != 43:
+		event.CallbackStage, event.CallbackReason = "browser", "browserMissing"
+	case errors.Is(err, errBrowserMismatch):
+		event.CallbackStage, event.CallbackReason = "browser", "browserMismatch"
+	case errors.Is(err, errRequestExpired):
+		event.CallbackStage, event.CallbackReason = "attempt", "expired"
+	case errors.Is(err, pgx.ErrNoRows), errors.Is(err, identity.ErrIneligible), err == nil:
+		event.CallbackStage, event.CallbackReason = "request", "attemptUnknown"
+	default:
+		event.CallbackStage, event.CallbackReason = "request", "lookupFailed"
+	}
+}
+
+func callbackFailure(event *authevent.Event, value string) error {
+	event.CallbackStage = "provider"
 	switch value {
 	case "access_denied":
+		event.CallbackReason = "canceled"
 		return errCallbackCanceled
 	case "server_error", "temporarily_unavailable":
+		event.CallbackReason = "providerUnavailable"
 		return identity.ErrProviderUnavailable
+	case "":
+		event.CallbackReason = "missingCode"
 	default:
-		return errCallbackRejected
+		event.CallbackReason = "providerError"
+	}
+	return errCallbackRejected
+}
+
+// Keep the existing outcome and reasonCode independent of the additional evidence.
+func callbackError(event *authevent.Event, stage string, err error) {
+	var protocolError *oidc.Error
+	switch {
+	case errors.Is(err, identity.ErrVerificationCommitUnconfirmed):
+		event.CallbackStage, event.CallbackReason = "commit", "commitUnconfirmed"
+	case errors.Is(err, identity.ErrIneligible), errors.Is(err, identity.ErrConflict), errors.Is(err, identity.ErrForbidden), errors.Is(err, identity.ErrMemberCreationDisabled):
+		event.CallbackStage, event.CallbackReason = "eligibility", "ineligible"
+	case errors.Is(err, identity.ErrProviderUnavailable):
+		event.CallbackStage, event.CallbackReason = "provider", "providerUnavailable"
+	case errors.As(err, &protocolError) && protocolError.ErrorType == oidc.InvalidRequest:
+		event.CallbackStage, event.CallbackReason = "attempt", "stateChanged"
+	case stage == "attempt":
+		event.CallbackStage, event.CallbackReason = stage, "updateFailed"
+	case stage == "eligibility":
+		event.CallbackStage, event.CallbackReason = stage, "checkFailed"
+	case stage == "provider":
+		event.CallbackStage, event.CallbackReason = stage, "verificationFailed"
+	case stage == "commit":
+		event.CallbackStage, event.CallbackReason = stage, "transactionFailed"
 	}
 }

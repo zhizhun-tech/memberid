@@ -41,9 +41,12 @@ func TestCallbackRecovery(t *testing.T) {
 					f, path, start := recoveryAttempt(t, kind, linking)
 					u, _ := url.Parse(path)
 					state := u.Query().Get("state")
+					recorder := enableAuthenticationEvents(t, f)
+					var references []string
 					check := func(page reply, status int, description string, retry bool) {
 						t.Helper()
 						f.status(page, status)
+						references = append(references, supportReference(t, page))
 						if !strings.HasPrefix(page.header.Get("Content-Type"), "text/html") || !strings.Contains(page.body, "<h1>") || !strings.Contains(page.body, description) || strings.Contains(page.body, "<form") != retry || page.header.Get("Location") != "" || page.header.Get("Referrer-Policy") != "origin" {
 							t.Fatal("missing recovery guidance or unexpected action", description)
 						}
@@ -100,6 +103,36 @@ func TestCallbackRecovery(t *testing.T) {
 							if fresh == path || !strings.Contains(f.call(f.browser, "GET", fresh, nil, nil).body, "is linked") {
 								t.Fatal("fresh linking failed")
 							}
+						}
+					}
+					recorder.Close(time.Second)
+					want := map[string][]string{
+						"browser":     {"browser/browserMissing", "browser/browserMismatch", "request/attemptUnknown", "request/malformed", "request/attemptUnknown"},
+						"expired":     {"attempt/expired"},
+						"cancel":      {"provider/canceled", "attempt/consumed"},
+						"unavailable": {"provider/providerUnavailable", "attempt/consumed"},
+					}[scenario]
+					if linking && scenario == "browser" {
+						want[4] = "attempt/consumed"
+					}
+					eventPurpose := "login"
+					if linking {
+						eventPurpose = "accountLinking"
+					}
+					failures, success := callbackResults(t, f)
+					if len(failures) != len(want) || len(references) != len(want) {
+						t.Fatal("missing callback events", failures)
+					}
+					if (success.EventID != "") != (scenario == "browser" || linking && (scenario == "cancel" || scenario == "unavailable")) {
+						t.Fatal("unexpected authentication result", success)
+					}
+					for i, ref := range references {
+						e := failures[ref]
+						if e.Purpose != eventPurpose || e.Method != kind || e.CallbackStage+"/"+e.CallbackReason != want[i] {
+							t.Fatal("incorrect failure correlation", i, e)
+						}
+						if scenario == "browser" && i < 4 && (e.OrganizationID != "" || e.MemberID != "" || e.InteractionID != "" || e.ProviderID != "" || e.ClientID != "") {
+							t.Fatal("unverified callback attributed to a tenant", e)
 						}
 					}
 				})

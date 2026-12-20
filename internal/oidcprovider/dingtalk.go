@@ -88,6 +88,7 @@ func (service *Service) completeExternalLogin(w http.ResponseWriter, r *http.Req
 			return oidc.ErrInvalidRequest()
 		}
 		if !deadline.After(service.now()) {
+			event.CallbackStage, event.CallbackReason = "attempt", "expired"
 			return oidc.ErrInvalidRequest()
 		}
 		var err error
@@ -115,6 +116,8 @@ func (service *Service) completeExternalLogin(w http.ResponseWriter, r *http.Req
 		event.OrganizationID, event.MemberID, event.BindingID = admitted.OrganizationID, admitted.MemberID, admitted.BindingID
 		event.FactorID, event.SessionID = admitted.Factor.ID, id
 		event.Actor = authevent.Actor{Kind: "member", ID: admitted.MemberID}
+	} else if event.CallbackStage == "" {
+		callbackError(&event, "commit", err)
 	}
 	service.recordVerification(r, event, strings.ToLower(name), err)
 	if err != nil {

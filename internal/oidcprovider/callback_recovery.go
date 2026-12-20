@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/zhizhun-tech/memberid/internal/authevent"
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zhizhun-tech/memberid/internal/pagefooter"
@@ -61,9 +62,9 @@ func (service *Service) callbackRecovery(w http.ResponseWriter, r *http.Request,
 	w.Header().Set("Referrer-Policy", "origin")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+nonce+"'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 	writeHTMLPageStatus(w, callbackPage, struct {
-		Nonce, Provider, Message string
-		Linking                  bool
-		Retry                    *callbackRetry
-		Footer                   []config.FooterItem
-	}{nonce, label, message, purpose == "accountLinking", retry, service.configuration.Footer.Items}, status)
+		Nonce, Provider, Message, Reference string
+		Linking                             bool
+		Retry                               *callbackRetry
+		Footer                              []config.FooterItem
+	}{nonce, label, message, authevent.FromContext(r.Context()).RequestID, purpose == "accountLinking", retry, service.configuration.Footer.Items}, status)
 }

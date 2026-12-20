@@ -5148,6 +5148,8 @@
           "occurredAt": {"type": "string", "format": "date-time"},
           "recordedAt": {"type": "string", "format": "date-time"},
           "reasonCode": {"type": "string"},
+          "callbackStage": {"type": "string"},
+          "callbackReason": {"type": "string"},
           "interactionId": {"type": "string"},
           "requestId": {"type": "string"},
           "actor": {"$ref": "#/components/schemas/AuthenticationActor"},

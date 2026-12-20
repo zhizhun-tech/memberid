@@ -96,6 +96,18 @@ func TestAuthenticationEventQueryIsolationProjectionAndRetention(t *testing.T) {
 	if err != nil || len(empty.Items) != 0 || len(empty.OrganizationNames) != 0 {
 		t.Fatal("empty query exposed organization names", empty, err)
 	}
+	reference := authevent.NewID()
+	insertQueryEvent(t, s, authevent.Event{EventID: authevent.NewID(), Type: "authentication.verify", Outcome: "rejected", OccurredAt: now, Method: "feishu", Purpose: "accountLinking", RequestID: reference, CallbackStage: "browser", CallbackReason: "browserMissing"})
+	search := AuthenticationEventFilter{Limit: 10, RequestID: reference}
+	unowned, err := service.AuthenticationEvents(t.Context(), global, "", search)
+	if err != nil || len(unowned.Items) != 1 || unowned.Items[0].CallbackReason != "browserMissing" || unowned.Items[0].OrganizationID != "" {
+		t.Fatal("missing platform diagnostic", unowned, err)
+	}
+	scoped, err := service.AuthenticationEvents(t.Context(), global, org.ID, search)
+	if err != nil || len(scoped.Items) != 0 || len(scoped.OrganizationNames) != 0 {
+		t.Fatal("unowned callback leaked into organization", scoped, err)
+	}
+
 	full, err := service.AuthenticationEvent(t.Context(), global, "", "local-global-cause")
 	if err != nil || full.FactorID != "shared-factor" || full.SessionID != "shared-session" || full.CausationID != "global" {
 		t.Fatal(full, err)

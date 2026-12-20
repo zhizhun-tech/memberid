@@ -40,6 +40,7 @@ func (service *Service) externalLoginCallback(w http.ResponseWriter, r *http.Req
 	code, valid := externalCallbackCode(r, kind)
 	state := r.Form.Get("state")
 	if !valid || len(state) != 43 {
+		event.CallbackStage, event.CallbackReason = "request", "malformed"
 		service.callbackRecovery(w, r, 400, "", nil)
 		return
 	}
@@ -49,6 +50,7 @@ func (service *Service) externalLoginCallback(w http.ResponseWriter, r *http.Req
 	}
 	request, err := service.externalLoginRequest(r, state, column)
 	if err != nil {
+		callbackLookupFailure(&event, r, err)
 		if kind != "feishu" || !errors.Is(err, identity.ErrIneligible) {
 			failure = err
 		}
@@ -70,20 +72,27 @@ func (service *Service) externalLoginCallback(w http.ResponseWriter, r *http.Req
 		event.OrganizationID, event.ProviderID = attempt.OrganizationID, attempt.ProviderID
 		deadline, consumed = attempt.ExpiresAt, attempt.Consumed
 	default:
+		event.CallbackStage, event.CallbackReason = "request", "attemptUnknown"
 		service.callbackRecovery(w, r, 400, "", nil)
 		return
 	}
 	registered, err := service.loginPolicy(r.Context(), request)
 	if err != nil || request.Complete || request.Verification != nil || registered.registration.SubjectKind != "member" ||
 		registered.registration.OrganizationID != "" && registered.registration.OrganizationID != event.OrganizationID {
+		if err == nil {
+			err = identity.ErrIneligible
+		}
+		callbackError(&event, "eligibility", err)
 		service.callbackRecovery(w, r, 400, "", nil)
 		return
 	}
 	if consumed {
+		event.CallbackStage, event.CallbackReason = "attempt", "consumed"
 		service.callbackRecovery(w, r, 400, callbackHandled, nil)
 		return
 	}
 	if !deadline.After(service.now()) {
+		event.CallbackStage, event.CallbackReason = "attempt", "expired"
 		service.callbackRecovery(w, r, 400, callbackExpired, nil)
 		return
 	}
@@ -95,24 +104,27 @@ func (service *Service) externalLoginCallback(w http.ResponseWriter, r *http.Req
 		request.DingTalk.Consumed = true
 	}
 	if err := service.storage.saveRequest(r.Context(), request); err != nil {
+		callbackError(&event, "attempt", err)
 		failure = err
 		service.callbackRecovery(w, r, 400, "", nil)
 		return
 	}
 	retry := &callbackRetry{organizationLoginPath(request.ProviderOrganizationID), request.GetID(), request.CSRF}
 	if r.Form.Get("error") != "" || code == "" {
-		failure = callbackFailure(r.Form.Get("error"))
+		failure = callbackFailure(&event, r.Form.Get("error"))
 		service.callbackRecovery(w, r, 200, callbackMessage(failure, "Verification did not complete."), retry)
 		return
 	}
 	allowed, err := service.loginMethodAllowed(r, request, registered, kind, event.ProviderID)
 	if err != nil {
 		failure = err
+		callbackError(&event, "eligibility", err)
 		service.callbackRecovery(w, r, 503, "Sign-in is temporarily unavailable. Try again later.", nil)
 		return
 	}
 	if !allowed {
 		failure = identity.ErrIneligible
+		event.CallbackStage, event.CallbackReason = "eligibility", "ineligible"
 		service.callbackRecovery(w, r, 403, "This sign-in method is unavailable for this application.", retry)
 		return
 	}
@@ -120,6 +132,7 @@ func (service *Service) externalLoginCallback(w http.ResponseWriter, r *http.Req
 		proof, err := service.feishu.Verify(r.Context(), request.Feishu.FeishuLoginContext, service.configuration.Issuer+feishuCallbackPath, code, verifier)
 		if err != nil {
 			failure = err
+			callbackError(&event, "provider", err)
 			service.callbackRecovery(w, r, 200, callbackMessage(err, "Unable to verify the Feishu identity."), retry)
 			return
 		}
@@ -132,6 +145,7 @@ func (service *Service) externalLoginCallback(w http.ResponseWriter, r *http.Req
 	proof, err := service.dingtalk.Verify(r.Context(), request.DingTalk.DingTalkLoginContext, code)
 	if err != nil {
 		failure = err
+		callbackError(&event, "provider", err)
 		service.callbackRecovery(w, r, 200, callbackMessage(err, "Unable to verify DingTalk membership."), retry)
 		return
 	}
