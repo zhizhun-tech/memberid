@@ -4,7 +4,7 @@ ALTER TABLE resource_ids ADD CONSTRAINT resource_ids_kind_check CHECK (kind IN (
     'organization','member','authenticationFactor','applicationIdentity',
     'oidcApplication','samlServiceProvider','reservedApplication',
     'apiResource','provider','binding','apiDelegation','apiVerifier','memberGroup','apiVerifierPolicy',
-    'logoutDestination','serviceAccount'));
+    'logoutDestination','serviceAccount','serviceClient'));
 
 CREATE TABLE service_accounts (
     id uuid PRIMARY KEY CHECK (uuid_extract_version(id) IS NOT DISTINCT FROM 4),
@@ -14,6 +14,13 @@ CREATE TABLE service_accounts (
     status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspended','retired')),
     revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
     lifecycle_revision bigint NOT NULL DEFAULT 1 CHECK (lifecycle_revision BETWEEN 1 AND revision),
+    client_id uuid UNIQUE,
+    client_kind text NOT NULL DEFAULT 'serviceClient' CHECK (client_kind='serviceClient'),
+    client_status text NOT NULL DEFAULT '' CHECK (client_status IN ('','active','disabled','retired')),
+    client_revision bigint NOT NULL DEFAULT 0 CHECK (client_revision BETWEEN 0 AND revision),
+    CHECK ((client_id IS NULL) = (client_status='') AND (client_id IS NULL) = (client_revision=0)),
+    CHECK (status<>'retired' OR client_status IN ('','retired')),
+    FOREIGN KEY (client_id,client_kind) REFERENCES resource_ids(id,kind),
     creation_key uuid NOT NULL,
     initial_name text NOT NULL,
     UNIQUE (organization_id, creation_key),

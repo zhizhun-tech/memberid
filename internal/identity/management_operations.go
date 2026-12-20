@@ -112,10 +112,10 @@ var managementOperations = map[managementResource][]string{
 	apiResourceCollection:                    {actionCreate, actionList},
 	apiResource:                              {actionGet, actionUpdate, actionStatusUpdate},
 	organizationOIDCClientsResource:          {actionList, actionCreate, actionSignInPolicyUpdate},
-	organizationOIDCClientResource:           {actionUpdate, actionStatusUpdate, "credential.rotate", "enablement.update", actionSignInPolicyUpdate},
+	organizationOIDCClientResource:           {actionUpdate, actionStatusUpdate, actionDelete, "credential.rotate", "enablement.update", actionSignInPolicyUpdate},
 	logoutDestinations:                       {actionList, actionCreate, actionUpdate, actionDelete},
 	oidcClientsResource:                      {actionCreate, actionList},
-	oidcClientResource:                       {actionUpdate, actionStatusUpdate, "credential.rotate"},
+	oidcClientResource:                       {actionUpdate, actionStatusUpdate, actionDelete, "credential.rotate"},
 }
 
 func (resource managementResource) require(action string, ids ...string) authorization.Requirement {

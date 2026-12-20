@@ -14,13 +14,21 @@ type ServiceAccount struct {
 	Status            string `json:"status"`
 	Revision          int64  `json:"revision"`
 	LifecycleRevision int64  `json:"lifecycleRevision"`
+	ClientID          string `json:"clientId,omitempty"`
+	ClientStatus      string `json:"clientStatus,omitempty"`
+	ClientRevision    int64  `json:"clientRevision,omitempty"`
 }
 
-const serviceAccountColumns = "id,organization_id,display_name,status,revision,lifecycle_revision"
+// ServiceClient identifies the account's non-interactive OAuth registration.
+// It has no redirect, sign-in or management client configuration.
+type ServiceClient struct{}
+
+const serviceAccountColumns = "id,organization_id,display_name,status,revision,lifecycle_revision,client_id,client_status,client_revision"
 
 func readServiceAccount(row pgx.Row) (ServiceAccount, error) {
 	var a ServiceAccount
-	err := row.Scan(ScanKey[ServiceAccount](&a.ID), ScanKey[Organization](&a.OrganizationID), &a.DisplayName, &a.Status, &a.Revision, &a.LifecycleRevision)
+	err := row.Scan(ScanKey[ServiceAccount](&a.ID), ScanKey[Organization](&a.OrganizationID), &a.DisplayName, &a.Status, &a.Revision, &a.LifecycleRevision,
+		ScanOptionalKey[ServiceClient](&a.ClientID), &a.ClientStatus, &a.ClientRevision)
 	return a, storageError(err)
 }
 
@@ -118,11 +126,21 @@ type ServiceAccountChange struct {
 	ExpectedRevision int64   `json:"expectedRevision"`
 	DisplayName      *string `json:"displayName"`
 	Status           *string `json:"status"`
+	ClientAction     *string `json:"clientAction"`
 }
 
 func (s *ManagementService) UpdateServiceAccount(ctx context.Context, p Principal, org, id string, change ServiceAccountChange) (ServiceAccount, error) {
 	var result ServiceAccount
-	if change.ExpectedRevision < 1 || (change.DisplayName == nil) == (change.Status == nil) {
+	if change.ExpectedRevision < 1 {
+		return result, ErrInvalid
+	}
+	if change.ClientAction != nil {
+		if change.DisplayName != nil || change.Status != nil {
+			return result, ErrInvalid
+		}
+		return s.changeServiceClient(ctx, p, org, id, change.ExpectedRevision, *change.ClientAction)
+	}
+	if (change.DisplayName == nil) == (change.Status == nil) {
 		return result, ErrInvalid
 	}
 	action := actionUpdate
@@ -137,17 +155,11 @@ func (s *ManagementService) UpdateServiceAccount(ctx context.Context, p Principa
 		return result, ErrInvalid
 	}
 	err := pgx.BeginFunc(ctx, s.store.pool, func(tx pgx.Tx) error {
-		if err := lockServiceAccountChange(ctx, tx, p, org, id, action); err != nil {
-			return err
-		}
-		owner, key := ParseKey[Organization](org), ParseKey[ServiceAccount](id)
-		before, err := readServiceAccount(tx.QueryRow(ctx, "SELECT "+serviceAccountColumns+" FROM service_accounts WHERE organization_id=$1 AND id=$2 FOR UPDATE", owner, key))
+		before, err := lockAccountRevision(ctx, tx, p, org, id, action, change.ExpectedRevision)
 		if err != nil {
 			return err
 		}
-		if before.Revision != change.ExpectedRevision || before.Status == "retired" {
-			return ErrConflict
-		}
+		owner, key := ParseKey[Organization](org), ParseKey[ServiceAccount](id)
 		name, status := before.DisplayName, before.Status
 		if change.Status != nil {
 			status = *change.Status
@@ -158,7 +170,14 @@ func (s *ManagementService) UpdateServiceAccount(ctx context.Context, p Principa
 			result = before
 			return nil
 		}
+		if status == "retired" && before.ClientID != "" && before.ClientStatus != "retired" {
+			if err := retireServiceClient(ctx, tx, before.ClientID); err != nil {
+				return err
+			}
+		}
 		result, err = readServiceAccount(tx.QueryRow(ctx, `UPDATE service_accounts SET display_name=$3,status=$4,revision=revision+1,
+ client_status=CASE WHEN $4='retired' AND client_id IS NOT NULL THEN 'retired' ELSE client_status END,
+ client_revision=CASE WHEN $4='retired' AND client_status IN ('active','disabled') THEN client_revision+1 ELSE client_revision END,
  lifecycle_revision=CASE WHEN status<>$4 THEN lifecycle_revision+1 ELSE lifecycle_revision END
  WHERE organization_id=$1 AND id=$2 RETURNING `+serviceAccountColumns, owner, key, name, status))
 		if err != nil {

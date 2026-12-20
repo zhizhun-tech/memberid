@@ -8,8 +8,9 @@ need to know who authenticated, whose authority applies and who can withdraw it.
 
 The four decisions below guide implementation. The [identity model](identity-model.md)
 and [OIDC profile](oidc.md) describe the 0.13.0 baseline. The
-[Service Account lifecycle](management-api.md#service-accounts) is implemented
-on the development branch. Direct authentication, hosting trust,
+[Service Account lifecycle](management-api.md#service-accounts)
+and direct client registration are implemented on the development branch.
+Direct authentication, hosting trust,
 application-only grants for registered APIs and per-worker delegation are
 planned capabilities.
 
@@ -262,17 +263,17 @@ Admin Portal through its BFF. Preserve administration without a portal.
 
 ### Implementation scope
 
-Arrows run from a prerequisite to the work it unlocks. The core work can
-ship in numerical order from #546 through #557. The dashed edges lead to
+Arrows run from a prerequisite to the work it unlocks. Implement #546, #548
+and #547 first, then #549 through #557 in numerical order. Direct client
+registration needs an existing account to own it. The dashed edges lead to
 independently scheduled extensions. The parent #561 tracks both groups.
 
 ```mermaid
 flowchart TD
-    A["#546 Principal model and transition"] --> B["#547 Application registrations"]
-    A --> C["#548 Service Accounts"]
+    A["#546 Principal model and transition"] --> C["#548 Service Accounts"]
+    C --> B["#547 Application registrations"]
     A --> D["#549 Permission modes"]
     B --> E["#550 Hosting trust"]
-    C --> E
     D --> F["#551 Token contract"]
     B --> G["#552 Private key JWT"]
     D --> H["#553 API grants"]

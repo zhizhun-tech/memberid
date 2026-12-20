@@ -4143,6 +4143,7 @@
         "additionalProperties": false,
         "required": ["clientId", "displayName", "ownerOrganizationId", "redirectUris", "accountReturnUris", "preauthorized", "subjectKind", "refresh", "enabled", "system", "revision"],
         "properties": {
+          "retired": {"type": "boolean"},
           "displayName": {"type": "string"},
           "redirectUris": {"type": "array", "items": {"type": "string"}},
           "postLogoutRedirectUris": {"type": "array", "items": {"type": "string"}},
@@ -4208,6 +4209,7 @@
         "additionalProperties": false,
         "required": ["expectedRevision"],
         "properties": {
+          "retire": {"type": "boolean", "description": "Set true as the only change to permanently disable this registration."},
           "displayName": {"type": "string"},
           "redirectUris": {"type": "array", "items": {"type": "string"}},
           "postLogoutRedirectUris": {"type": "array", "items": {"type": "string"}},
@@ -4452,6 +4454,9 @@
         "additionalProperties": false,
         "required": ["id", "organizationId", "displayName", "status", "revision", "lifecycleRevision"],
         "properties": {
+          "clientId": {"$ref": "#/components/schemas/ResourceID"},
+          "clientStatus": {"type": "string", "enum": ["active", "disabled", "retired"]},
+          "clientRevision": {"type": "integer", "format": "int64", "minimum": 1},
           "id": {"$ref": "#/components/schemas/ResourceID"},
           "organizationId": {"$ref": "#/components/schemas/ResourceID"},
           "displayName": {"type": "string", "minLength": 1, "maxLength": 128},
@@ -4481,9 +4486,10 @@
       "ServiceAccountChange": {
         "type": "object",
         "additionalProperties": false,
-        "description": "Supply exactly one of displayName and status.",
+        "description": "Supply exactly one of displayName, status and clientAction.",
         "required": ["expectedRevision"],
         "properties": {
+          "clientAction": {"type": "string", "enum": ["register", "disable", "enable", "retire"]},
           "expectedRevision": {"type": "integer", "format": "int64", "minimum": 1},
           "displayName": {"type": "string", "minLength": 1, "maxLength": 128},
           "status": {"type": "string", "enum": ["active", "suspended", "retired"]}

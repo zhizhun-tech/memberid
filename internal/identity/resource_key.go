@@ -18,7 +18,7 @@ func ParseRuntimeUUID(value string) pgtype.UUID {
 // Resource keys carry the resource type in Go and only the UUID on the wire to
 // PostgreSQL. OIDC and SAML registrations share the application ID space.
 type resource interface {
-	Organization | Member | MemberGroup | Factor | OIDCApplication | SAMLServiceProvider | ApplicationIdentity | APIResource | Provider | Binding | APIDelegation | APIVerifier | VerifierCredential | LogoutDestination | ServiceAccount
+	Organization | Member | MemberGroup | Factor | OIDCApplication | SAMLServiceProvider | ApplicationIdentity | APIResource | Provider | Binding | APIDelegation | APIVerifier | VerifierCredential | LogoutDestination | ServiceAccount | ServiceClient
 }
 
 // An invalid key is distinct from a historical all-zero binding UUID.
@@ -46,7 +46,7 @@ func newResourceKey[T resource]() (resourceKey[T], error) {
 func (key resourceKey[T]) kind() Kind {
 	var record T
 	switch any(record).(type) {
-	case Provider, Binding, APIDelegation, MemberGroup, APIVerifier, VerifierCredential, LogoutDestination, ServiceAccount:
+	case Provider, Binding, APIDelegation, MemberGroup, APIVerifier, VerifierCredential, LogoutDestination, ServiceAccount, ServiceClient:
 		return ""
 	case Organization:
 		return OrganizationKind
