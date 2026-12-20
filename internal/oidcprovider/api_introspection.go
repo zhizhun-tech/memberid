@@ -81,6 +81,11 @@ func (service *Service) introspectAPI(w http.ResponseWriter, r *http.Request, cl
 		oidchttp.MarshalJSON(w, map[string]bool{"active": false})
 		return
 	}
+	oidchttp.MarshalJSON(w, apiIntrospection(c, withTime, authTime))
+}
+
+// Only project claims after a current-state check and verifier coverage.
+func apiIntrospection(c *apiAccessClaims, withTime bool, authTime int64) map[string]any {
 	info := map[string]any{
 		"active": true, "iss": c.Issuer, "sub": c.Subject, "org_id": c.OrganizationID, "client_id": c.ClientID,
 		"aud": c.Audience, "scope": c.Scope, "exp": c.Expiration.AsTime().Unix(),
@@ -89,10 +94,14 @@ func (service *Service) introspectAPI(w http.ResponseWriter, r *http.Request, cl
 		info["act"] = c.Actor
 		info["original_client_id"] = c.OriginalClientID
 	}
-	if withTime {
+	if c.Service != nil {
+		info["service"] = c.Service
+		info["tokenUse"] = c.TokenUse
+	}
+	if withTime && c.TokenUse != "service" && authTime > 0 {
 		info["auth_time"] = authTime
 	}
-	oidchttp.MarshalJSON(w, info)
+	return info
 }
 
 func (service *Service) activeAPIClaims(ctx context.Context, raw string, resource identity.APIResource) (*apiAccessClaims, int64, error) {
