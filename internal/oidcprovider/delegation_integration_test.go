@@ -261,6 +261,11 @@ func TestConstrainedDelegation(t *testing.T) {
 }
 
 func TestDelegationCombinedAuthority(t *testing.T) {
+	t.Run("removed", func(t *testing.T) { testDelegationCombinedAuthority(t, false) })
+	t.Run("application only", func(t *testing.T) { testDelegationCombinedAuthority(t, true) })
+}
+
+func testDelegationCombinedAuthority(t *testing.T, applicationOnly bool) {
 	a := newAccessFixture(t)
 	org := a.member.OrganizationID
 	source := a.register(org, "https://totals.example.test")
@@ -315,7 +320,14 @@ func TestDelegationCombinedAuthority(t *testing.T) {
 	a.status(a.exchange(exampleClientID, pending, proof), 200)
 	pending, proof = a.apiCodeWithPolicy(a.member, scope, []string{source.ResourceURI}, id, nil)
 	original := target.Scopes
-	target = a.editAPI(target, "Revised", original[0])
+	if applicationOnly {
+		write := original[1]
+		write.Mode = "application"
+		target = a.editAPI(target, "Revised", original[0], write)
+		a.status(exchange(), 401)
+	} else {
+		target = a.editAPI(target, "Revised", original[0])
+	}
 	a.editAPI(target, "Revised", original...)
 	a.requireAPIGrantRevoked(result["access_token"].(string))
 	if exchange().status != 401 {

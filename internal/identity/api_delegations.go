@@ -72,7 +72,7 @@ func (d *APIDelegation) resolveForFormat(ctx context.Context, db queryer, format
 	if err != nil {
 		return storageError(err)
 	}
-	d.Target.Scopes = slices.DeleteFunc(d.Target.Scopes, func(s APIScope) bool { return !slices.Contains(d.TargetScopes, s.Name) })
+	d.Target.Scopes = slices.DeleteFunc(d.Target.Scopes, func(s APIScope) bool { return !s.AllowsMember() || !slices.Contains(d.TargetScopes, s.Name) })
 	if len(d.Target.Scopes) != len(d.TargetScopes) {
 		return ErrInvalid
 	}

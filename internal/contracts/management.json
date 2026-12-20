@@ -4078,7 +4078,11 @@
         "type": "object",
         "additionalProperties": false,
         "required": ["name", "description"],
-        "properties": {"name": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$"}, "description": {"type": "string"}}
+        "properties": {
+          "name": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$"},
+          "description": {"type": "string"},
+          "mode": {"type": "string", "enum": ["delegated", "application", "both"], "description": "Defaults to delegated. Include all modes when replacing scopes on an API with application access."}
+        }
       },
       "APIResource": {
         "type": "object",

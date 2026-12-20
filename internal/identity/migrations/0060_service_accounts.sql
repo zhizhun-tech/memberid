@@ -33,6 +33,12 @@ CREATE TRIGGER keep_service_account BEFORE UPDATE ON service_accounts
 CREATE TRIGGER register_resource_id AFTER INSERT OR DELETE ON service_accounts
     FOR EACH ROW EXECUTE FUNCTION register_resource_id();
 
+-- Preserve the exact order, descriptions, revisions and reviewed Member
+-- grants. Existing APIs offered no application-only permissions.
+UPDATE oauth_api_resources r
+SET scopes=(SELECT jsonb_agg(item || '{"mode":"delegated"}'::jsonb ORDER BY pos)
+            FROM jsonb_array_elements(r.scopes) WITH ORDINALITY AS s(item,pos));
+
 ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
 UPDATE memberid_schema SET version = 60;
 ALTER TABLE memberid_schema ADD CONSTRAINT memberid_schema_version_check CHECK (version = 60);

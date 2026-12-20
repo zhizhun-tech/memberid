@@ -120,6 +120,9 @@ func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourc
 	if err != nil {
 		return apiPolicy{}, storageError(err)
 	}
+	// All three approvals on this path concern a Member, including when
+	// the consumer allows skipping the individual consent screen.
+	p.Available = slices.DeleteFunc(p.Available, func(s APIScope) bool { return !s.AllowsMember() })
 	if format == source52 {
 		p.recognizeV1Decisions()
 	}

@@ -17,6 +17,26 @@ const UserInfoPath = "/oauth/userinfo"
 type APIScope struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	Mode        string `json:"mode,omitempty"`
+}
+
+// Scopes read during a legacy upgrade have no mode.
+func (s APIScope) AllowsMember() bool {
+	return s.Mode == "" || s.Mode == "delegated" || s.Mode == "both"
+}
+
+func (s APIScope) AllowsApplication() bool {
+	return s.Mode == "application" || s.Mode == "both"
+}
+
+func explicitModes(scopes []APIScope) []APIScope {
+	out := slices.Clone(scopes)
+	for i := range out {
+		if out[i].Mode == "" {
+			out[i].Mode = "delegated"
+		}
+	}
+	return out
 }
 
 type APIResource struct {
@@ -40,10 +60,15 @@ func (in *APIScopeInputs) UnmarshalJSON(raw []byte) error {
 	}
 	scopes := make([]APIScope, len(entries))
 	for i, entry := range entries {
+		var mode *string
 		if err := decodeAccessFields(entry, map[string]any{
 			"name": &scopes[i].Name, "description": &scopes[i].Description,
-		}); err != nil {
-			return err
+			"mode": &mode,
+		}); err != nil || mode != nil && *mode == "" {
+			return ErrInvalid
+		}
+		if mode != nil {
+			scopes[i].Mode = *mode
 		}
 	}
 	*in = scopes
@@ -97,6 +122,9 @@ func validAPIResourceDetails(displayName string, scopes []APIScope) bool {
 	}
 	seen := make(map[string]bool, len(scopes))
 	for _, scope := range scopes {
+		if !scope.AllowsMember() && !scope.AllowsApplication() {
+			return false
+		}
 		switch scope.Name {
 		case "openid", "profile", "email", "address", "phone", "offline_access", "organization.read", "memberid":
 			return false
@@ -162,7 +190,7 @@ func (service *ManagementService) CreateAPIResource(ctx context.Context, princip
 	if err != nil {
 		return APIResource{}, err
 	}
-	resource := APIResource{ID: id.String(), OwnerOrganizationID: owner, ResourceURI: input.ResourceURI, DisplayName: input.DisplayName, Scopes: input.Scopes, Enabled: true, Revision: 1}
+	resource := APIResource{ID: id.String(), OwnerOrganizationID: owner, ResourceURI: input.ResourceURI, DisplayName: input.DisplayName, Scopes: explicitModes(input.Scopes), Enabled: true, Revision: 1}
 	err = pgx.BeginFunc(ctx, service.store.pool, func(tx pgx.Tx) error {
 		if err := managementLock(ctx, tx); err != nil {
 			return err
@@ -172,7 +200,7 @@ func (service *ManagementService) CreateAPIResource(ctx context.Context, princip
 		}
 		tag, err := tx.Exec(ctx, `INSERT INTO oauth_api_resources(id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision)
  SELECT $1,$2,$3,$4,$5::jsonb,true,1 WHERE NOT EXISTS (SELECT 1 FROM oauth_evidence_audiences WHERE uri=$3)`,
-			id, keyOf[Organization](owner), input.ResourceURI, input.DisplayName, input.Scopes)
+			id, keyOf[Organization](owner), input.ResourceURI, input.DisplayName, resource.Scopes)
 		if err != nil {
 			return storageError(err)
 		}
@@ -219,7 +247,13 @@ func (service *ManagementService) UpdateAPIResource(ctx context.Context, princip
 		if change.Enabled != nil {
 			resource.Enabled = *change.Enabled
 		} else {
-			resource.DisplayName, resource.Scopes = change.DisplayName, change.Scopes
+			// A full replacement from a legacy editor could also silently
+			// delete an application-only permission absent from the payload.
+			if slices.ContainsFunc(resource.Scopes, APIScope.AllowsApplication) &&
+				slices.ContainsFunc(change.Scopes, func(s APIScope) bool { return s.Mode == "" }) {
+				return ErrConflict
+			}
+			resource.DisplayName, resource.Scopes = change.DisplayName, explicitModes(change.Scopes)
 		}
 		resource.Revision++
 		if _, err := tx.Exec(ctx, `UPDATE oauth_api_resources SET display_name=$2,scopes=$3,enabled=$4,revision=$5,
@@ -227,7 +261,7 @@ func (service *ManagementService) UpdateAPIResource(ctx context.Context, princip
 			return storageError(err)
 		}
 		impact := resourceImpact(previous, resource)
-		loss := apiAccessLoss{resource: keyOf[APIResource](id), removed: impact.RemovedScopes, disabled: previous.Enabled && !resource.Enabled}
+		loss := apiAccessLoss{resource: keyOf[APIResource](id), removed: impact.RemovedMemberScopes, disabled: previous.Enabled && !resource.Enabled}
 		if err := loss.apply(ctx, tx); err != nil {
 			return err
 		}
@@ -242,9 +276,11 @@ func (service *ManagementService) UpdateAPIResource(ctx context.Context, princip
 
 type apiResourceEvent struct {
 	APIResource
-	ChangedFields []string `json:"changedFields"`
-	RemovedScopes []string `json:"removedScopes,omitempty"`
-	AccessImpact  string   `json:"accessImpact"`
+	ChangedFields            []string `json:"changedFields"`
+	RemovedScopes            []string `json:"removedScopes,omitempty"`
+	RemovedMemberScopes      []string `json:"removedMemberScopes,omitempty"`
+	RemovedApplicationScopes []string `json:"removedApplicationScopes,omitempty"`
+	AccessImpact             string   `json:"accessImpact"`
 }
 
 func resourceImpact(before, after APIResource) apiResourceEvent {
@@ -255,10 +291,19 @@ func resourceImpact(before, after APIResource) apiResourceEvent {
 	if !slices.Equal(before.Scopes, after.Scopes) {
 		e.ChangedFields = append(e.ChangedFields, "scopes")
 		for _, s := range before.Scopes {
-			if !slices.ContainsFunc(after.Scopes, func(v APIScope) bool { return s.Name == v.Name }) {
+			i := slices.IndexFunc(after.Scopes, func(v APIScope) bool { return s.Name == v.Name })
+			if i < 0 {
 				e.RemovedScopes = append(e.RemovedScopes, s.Name)
-				e.AccessImpact = "scopesRemoved"
 			}
+			if s.AllowsMember() && (i < 0 || !after.Scopes[i].AllowsMember()) {
+				e.RemovedMemberScopes = append(e.RemovedMemberScopes, s.Name)
+			}
+			if s.AllowsApplication() && (i < 0 || !after.Scopes[i].AllowsApplication()) {
+				e.RemovedApplicationScopes = append(e.RemovedApplicationScopes, s.Name)
+			}
+		}
+		if len(e.RemovedMemberScopes)+len(e.RemovedApplicationScopes) > 0 {
+			e.AccessImpact = "scopesRemoved"
 		}
 	}
 	if before.Enabled != after.Enabled {

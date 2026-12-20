@@ -71,6 +71,10 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 
 The source target is **60**. The pending `59 → 60` step adds an empty [Service Account](management-api.md#service-accounts) table. It reserves distinct kinds for the account and its optional direct client. Upgrading creates no accounts, clients, credentials or grants. Keep the 0.13.0 executable, schema 59 backup, configuration and keys together for recovery.
 
+The same step marks all existing registered API permissions as `delegated`.
+It preserves their order, descriptions, revision bindings and Member approvals.
+Review [permission modes](management-api.md#permission-modes) before enabling application access.
+
 The frozen `58 → 59` step introduces [operator client references](#operator-client-references) and [independent directory grants](#directory-grant-migration). Preserve existing client registrations and review the directory inventory before upgrading. Recover schema 58 with its original 0.12.0 executable, installation, keys and database.
 
 The frozen `57 → 58` step adds independent read grants for [enrolled organizations](scim.md#migrating-directory-readers) and the [group directory](scim.md#migrating-directory-readers), plus [per-Member API scope policies and loss records](authorization-boundaries.md#member-eligibility-for-registered-api-scopes). Existing identities and tokens start without either read grant. Saved group visibility lists remain unchanged. API policies and losses start empty, preserving access for all otherwise eligible Members. Clients and stored authorizations start at loss revision zero. Verify existing API renewal, independent sign-in, identifiers, other grants and token lifetimes before reopening traffic. Recover schema 57 using the original 0.11.0 executable, installation, keys and database.
