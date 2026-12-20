@@ -355,6 +355,10 @@ func TestSchema57UpgradePreservesApplicationGrants(t *testing.T) {
 	testUpgradeApplicationGrants(t, 57)
 }
 
+func TestSchema59UpgradePreservesApplicationGrants(t *testing.T) {
+	testUpgradeApplicationGrants(t, 59)
+}
+
 func testUpgradeApplicationGrants(t *testing.T, version int) {
 	t.Helper()
 	ctx, dsn := t.Context(), schema53Database(t)
@@ -379,11 +383,24 @@ func testUpgradeApplicationGrants(t *testing.T, version int) {
 		t.Fatal(err)
 	}
 	var visible string
-	if version == 57 {
+	if version >= 57 {
 		if _, err := source.Exec(ctx, upgrade54+"\n"+upgrade55+"\n"+upgrade56+"\n"+upgrade57); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := source.Exec(ctx, "UPDATE management_application_identities SET member_directory_read=true WHERE id=$1", id); err != nil {
+		if version == 59 {
+			if _, err := source.Exec(ctx, upgrade58+"\n"+upgrade59); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := source.Exec(ctx, "UPDATE management_application_identities SET member_lookup_grant=gen_random_uuid(),member_enumeration_grant=gen_random_uuid() WHERE id=$1", id); err != nil {
+				t.Fatal(err)
+			}
+			// A schema 59 token carries the exact directory generations at issuance.
+			if _, err := source.Exec(ctx, `UPDATE management_application_tokens t SET
+ member_lookup_grant=i.member_lookup_grant,member_enumeration_grant=i.member_enumeration_grant
+ FROM management_application_identities i WHERE t.id=$1 AND t.identity_id=i.id`, token); err != nil {
+				t.Fatal(err)
+			}
+		} else if _, err := source.Exec(ctx, "UPDATE management_application_identities SET member_directory_read=true WHERE id=$1", id); err != nil {
 			t.Fatal(err)
 		}
 		if err := source.QueryRow(ctx, `WITH g AS (
@@ -406,8 +423,12 @@ func testUpgradeApplicationGrants(t *testing.T, version int) {
 	}
 	defer store.Close()
 	grant, err := store.AssignedApplicationIdentity(ctx, client, org)
-	if err != nil || grant.ID != id || !grant.Assigned || !grant.DirectoryProvisioning || grant.MemberDirectoryRead != (version == 57) || grant.EnrollmentRead || grant.GroupDirectoryRead {
+	if err != nil || grant.ID != id || !grant.Assigned || !grant.DirectoryProvisioning || grant.MemberDirectoryRead != (version >= 57) || grant.EnrollmentRead || grant.GroupDirectoryRead {
 		t.Fatalf("unexpected grants after upgrade: %+v %v", grant, err)
+	}
+	app, err := store.OIDCClient(ctx, client)
+	if err != nil || app.Retired || !app.Enabled || app.Client.ID != client || len(app.Client.RedirectURIs) != 1 || app.Client.RedirectURIs[0] != "https://app.example.test/callback" {
+		t.Fatal("registration or callback changed", err)
 	}
 	principal, target, err := store.VerifyApplicationToken(ctx, id, token, client)
 	if err != nil || target != org || !principal.management() {
@@ -415,7 +436,7 @@ func testUpgradeApplicationGrants(t *testing.T, version int) {
 	}
 	service := NewManagementService(store, nil, nil, 0)
 	_, err = service.SearchDirectoryMembers(ctx, principal, org, "", "", 10)
-	if (version == 53 && !errors.Is(err, ErrForbidden)) || (version == 57 && err != nil) {
+	if (version == 53 && !errors.Is(err, ErrForbidden)) || (version >= 57 && err != nil) {
 		t.Fatal("upgrade changed Member directory access", err)
 	}
 	if _, err := service.SearchEnrolledOrganizations(ctx, principal, "", "", 10); !errors.Is(err, ErrForbidden) {
@@ -424,7 +445,7 @@ func testUpgradeApplicationGrants(t *testing.T, version int) {
 	if _, err := service.SearchDirectoryGroups(ctx, principal, org, "", "", 10); !errors.Is(err, ErrForbidden) {
 		t.Fatal("upgrade implicitly granted group directory access", err)
 	}
-	if version == 57 {
+	if version >= 57 {
 		v, err := service.OIDCGroupVisibility(ctx, principal, org, client, nil)
 		if err != nil || len(v.Groups) != 1 || v.Groups[0].ID != visible || v.Revision != 2 || v.GroupDirectoryRead {
 			t.Fatal("upgrade changed group visibility", v, err)

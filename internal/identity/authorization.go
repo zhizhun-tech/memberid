@@ -48,7 +48,7 @@ func managementPermissions(actor ManagementActor) []authorization.Permission {
 		permission(apiResourceCollection.pattern(organizationID), actionCreate, actionList),
 		permission(apiResource.pattern(organizationID, "?"), actionGet, actionUpdate, actionStatusUpdate),
 		permission(organizationOIDCClientsResource.pattern(organizationID), actionList, actionCreate, actionSignInPolicyUpdate),
-		permission(organizationOIDCClientResource.pattern(organizationID, "?"), actionUpdate, actionStatusUpdate, "credential.rotate", "enablement.update", actionSignInPolicyUpdate),
+		permission(organizationOIDCClientResource.pattern(organizationID, "?"), actionUpdate, actionStatusUpdate, actionDelete, "credential.rotate", "enablement.update", actionSignInPolicyUpdate),
 		permission(samlNameIDResource.pattern(organizationID, "?", "?"), actionGet, actionCreate),
 		permission(samlServiceProvidersResource.pattern(organizationID), actionList, actionCreate),
 		permission(samlServiceProviderResource.pattern(organizationID, "?"), actionGet, actionUpdate, actionStatusUpdate, actionDelete, "enablement.update", actionSignInPolicyUpdate),
@@ -106,7 +106,7 @@ func requiresRecentAuthentication(r authorization.Requirement) bool {
 	case providerResource:
 		return r.Action != "credential.check"
 	case organizationOIDCClientResource, oidcClientResource:
-		return r.Action == "credential.rotate"
+		return r.Action == "credential.rotate" || r.Action == actionDelete
 	}
 	return false
 }

@@ -21,6 +21,7 @@ type OIDCClientRegistration struct {
 	System              bool
 	Revision            int64
 	LoginRevision       int64
+	Retired             bool
 }
 
 // OIDCApplication contains only registration information safe to show to an
@@ -44,6 +45,7 @@ type OIDCApplication struct {
 	Refresh                          bool     `json:"refresh"`
 	SessionRefresh                   bool     `json:"sessionRefresh,omitempty"`
 	Enabled                          bool     `json:"enabled"`
+	Retired                          bool     `json:"retired,omitempty"`
 	System                           bool     `json:"system"`
 	Revision                         int64    `json:"revision"`
 }
@@ -87,7 +89,7 @@ func (registration OIDCClientRegistration) Application() OIDCApplication {
 		Refresh: client.Refresh, SessionRefresh: client.SessionRefresh,
 		AccountReturnURIs: client.AccountReturnURIs, Preauthorized: client.Preauthorized,
 		SubjectKind: client.SubjectKind, EvidenceScope: client.EvidenceScope, EvidenceAudience: client.EvidenceAudience,
-		Enabled: registration.Enabled, System: registration.System, Revision: registration.Revision,
+		Enabled: registration.Enabled, Retired: registration.Retired, System: registration.System, Revision: registration.Revision,
 	}
 }
 
@@ -96,16 +98,16 @@ const oidcClientInsertColumns = "display_name,enabled,system,revision,registrati
 func oidcClientColumns() string {
 	const columns = oidcClientInsertColumns + ",published,client_id,login_organization_id,"
 	if currentFormat == source52 {
-		return columns + "revision"
+		return columns + "revision,false"
 	}
-	return columns + "login_revision"
+	return columns + "login_revision,(SELECT retired FROM resource_ids WHERE id=oidc_clients.client_id AND kind='oidcApplication')"
 }
 
 func scanOIDCClient(row pgx.Row) (OIDCClientRegistration, error) {
 	var registration OIDCClientRegistration
 	err := row.Scan(&registration.DisplayName, &registration.Enabled, &registration.System, &registration.Revision,
 		&registration.Client, ScanKey[Organization](&registration.OwnerOrganizationID), &registration.Published,
-		ScanKey[OIDCApplication](&registration.Client.ID), ScanOptionalKey[Organization](&registration.Client.OrganizationID), &registration.LoginRevision)
+		ScanKey[OIDCApplication](&registration.Client.ID), ScanOptionalKey[Organization](&registration.Client.OrganizationID), &registration.LoginRevision, &registration.Retired)
 	return registration, storageError(err)
 }
 
@@ -347,6 +349,7 @@ func (store *Store) SetOIDCGrantLimits(ctx context.Context, principal Principal,
 }
 
 type OIDCApplicationChange struct {
+	Retire                           *bool     `json:"retire"`
 	BackchannelLogoutURI             *string   `json:"backchannelLogoutUri"`
 	BackchannelLogoutSessionRequired *bool     `json:"backchannelLogoutSessionRequired"`
 	GrantIdleMinutes                 *int      `json:"grantIdleMinutes"`
@@ -368,11 +371,24 @@ type OIDCApplicationChange struct {
 
 func (service *ManagementService) UpdateOIDCApplication(ctx context.Context, principal Principal, ownerID, id string, change OIDCApplicationChange, policy OIDCURLPolicy) (OIDCApplication, error) {
 	action := actionUpdate
+	if change.Retire != nil {
+		if !*change.Retire || change.Enabled != nil {
+			return OIDCApplication{}, ErrInvalid
+		}
+		if principal.kind != memberPrincipal {
+			return OIDCApplication{}, ErrForbidden
+		}
+		disabled := false
+		change.Enabled = &disabled
+	}
 	if change.Enabled != nil {
 		if change.BackchannelLogoutURI != nil || change.BackchannelLogoutSessionRequired != nil || change.GrantIdleMinutes != nil || change.GrantMaxAgeMinutes != nil || change.ClientCredentials != nil || change.DisplayName != "" || change.Audience != nil || change.RedirectURIs != nil || change.PostLogoutRedirectURIs != nil || change.AccountReturnURIs != nil || change.Preauthorized != nil || change.EvidenceScope != nil || change.EvidenceAudience != nil || change.Refresh || change.SessionRefresh != nil {
 			return OIDCApplication{}, ErrInvalid
 		}
 		action = actionStatusUpdate
+		if change.Retire != nil {
+			action = actionDelete
+		}
 	}
 	if change.ExpectedRevision < 1 || (change.EvidenceScope == nil) != (change.EvidenceAudience == nil) {
 		return OIDCApplication{}, ErrInvalid
@@ -380,6 +396,10 @@ func (service *ManagementService) UpdateOIDCApplication(ctx context.Context, pri
 	return service.store.changeOIDCClient(ctx, principal, ownerID, id, change.ExpectedRevision, action, false, func(registration *OIDCClientRegistration) (bool, error) {
 		if change.Enabled != nil {
 			registration.Enabled = *change.Enabled
+			if change.Retire != nil {
+				registration.Published = false
+				registration.Retired = true
+			}
 			return !registration.Enabled, nil
 		}
 		if !validText(change.DisplayName, 128) {
@@ -507,6 +527,9 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 		if registration.System && !(principal.kind == operatorPrincipal && operatorMayChangeSystem) {
 			return ErrForbidden
 		}
+		if registration.Retired {
+			return ErrConflict
+		}
 		if revision != 0 && registration.Revision != revision {
 			return ErrConflict
 		}
@@ -566,6 +589,11 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 		if revoke || len(removedScopes) > 0 {
 			if _, err := tx.Exec(ctx, `UPDATE oidc_grants SET revoked_at=$2 WHERE client_id=$1 AND revoked_at IS NULL
  AND ($3 OR (data->'scopes') ?| $4::text[])`, ParseKey[OIDCApplication](id), time.Now().UTC(), revoke, removedScopes); err != nil {
+				return err
+			}
+		}
+		if registration.Retired {
+			if _, err := tx.Exec(ctx, "UPDATE resource_ids SET retired=true WHERE id=$1 AND kind='oidcApplication'", keyOf[OIDCApplication](id)); err != nil {
 				return err
 			}
 		}

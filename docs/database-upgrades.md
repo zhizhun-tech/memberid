@@ -69,7 +69,7 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 
 ## Support matrix
 
-The source target is **60**. The pending `59 → 60` step adds an empty [Service Account](management-api.md#service-accounts) table and reserves a distinct subject kind. Upgrading creates no accounts, credentials or grants. Keep the 0.13.0 executable, schema 59 backup, configuration and keys together for recovery.
+The source target is **60**. The pending `59 → 60` step adds an empty [Service Account](management-api.md#service-accounts) table. It reserves distinct kinds for the account and its optional direct client. Upgrading creates no accounts, clients, credentials or grants. Keep the 0.13.0 executable, schema 59 backup, configuration and keys together for recovery.
 
 The frozen `58 → 59` step introduces [operator client references](#operator-client-references) and [independent directory grants](#directory-grant-migration). Preserve existing client registrations and review the directory inventory before upgrading. Recover schema 58 with its original 0.12.0 executable, installation, keys and database.
 

@@ -664,7 +664,7 @@ For a confirmed departure, see [correcting direct selections](member-lifecycle.m
 A Service Account belongs to a single organization. Use a management bearer
 token with the current platform or owning organization administrator role.
 Writes require a Member administrator. Creation and status changes use the
-[recent authentication check](oidc.md#recent-authentication-at-a-resource-api).
+[recent authentication check](#recent-authentication).
 The portal backend uses the same operations through the management SDK.
 
 Use `/api/v1/organizations/{organizationId}/service-accounts` as the collection.
@@ -685,7 +685,7 @@ No Member, sign-in method, OAuth client, directory access, role or API grant
 is created. A workload cannot sign in or recover a password with its account ID.
 
 Send `PATCH` to the individual record with `expectedRevision` and exactly one
-of `displayName` or `status`, for example
+of `displayName`, `status` or `clientAction`, for example
 `{"expectedRevision":1,"status":"suspended"}`. Read the updated account in the
 response. Unchanged values keep their revision. A stale revision or edit to a
 retired account returns 409. Reload before deciding whether to retry.
@@ -703,6 +703,31 @@ unknown subject in an authorized organization returns 404.
 Management history retains the administrator, account ID, display name and
 prior state. To replace a retired account, create a new subject with a fresh
 creation key.
+
+### Direct Service Account clients
+
+On the same account path, send `{"expectedRevision":1,"clientAction":"register"}`
+to provision the optional non-interactive OAuth client. The response includes
+`clientId`, `clientStatus` and `clientRevision`. Registration creates no
+Application, secret or API grant. The direct client has no login redirect,
+consent page, authorization code flow, management role or verifier access.
+Its intended use is authenticated Client Credentials for registered APIs.
+Registration alone cannot authenticate a workload.
+
+All client actions require a recently authenticated Member administrator.
+Use the current **account** revision as `expectedRevision`. Inspect the account
+after a lost response. Stale edits and invalid transitions return 409.
+
+| `clientAction` | Required state | Effect |
+| --- | --- | --- |
+| `register` | Active account with no client or a retired client | Allocate a fresh client ID. |
+| `disable` | Active client | Stop direct use. Preserve the subject and independent hosting relationships. |
+| `enable` | Active account with a disabled client | Reuse that client's ID with a new revision. |
+| `retire` | Active or disabled client | Permanently reserve the old ID. Keep the account. |
+
+Client actions advance the account edit revision and the client revision.
+The account lifecycle revision stays unchanged. Account suspension overrides
+client status. Retiring the account also retires its direct client.
 
 ## Unattended application access
 
@@ -1071,6 +1096,24 @@ Use GET or PUT on `/api/v1/organizations/{organizationId}/oidc-applications/{cli
 Send the complete policy. Both method lists must be nonempty and unique. Allowed values are `password`, `phone`, `dingtalk` and `feishu`. The publisher sets `publisherMethods` for all organizations. Consumers must echo the current list unchanged. Only methods present in both lists are eligible. A disjoint policy prevents sign-in. Each organization, including the owner, can limit its own enterprise methods with nonempty `dingTalkProviderIds` and `feishuProviderIds` from its provider list. Omission permits any eligible source of that type. Deleted source IDs remain ineffective until explicitly replaced or removed. An enrollment's local restrictions expire on withdrawal.
 
 ## Ordinary Member OIDC applications
+
+One Application represents one independently controlled registration.
+Create two registrations to deploy the same product with independent
+credentials. Inventory, CLI commands and Admin Portal links keep the existing
+client IDs. A name, shared callback or software publisher cannot select a
+registration or confer control. Inspect the owning organization's collection
+and address exactly one client by ID. The controller chooses the supported
+interactive and Client Credentials flows for each registration independently.
+
+For permanent retirement, a recently authenticated Member administrator
+sends `PATCH` with `{"expectedRevision":3,"retire":true}` to the existing
+registration URL. Omit all other changes. The response reports
+`retired: true` and `enabled: false`. Retirement disables the client,
+withdraws external enrollment, ends its grants and preserves historical IDs.
+Existing local JWTs can remain valid until expiry. Re-enabling or rotating
+a retired registration returns 409. System registrations remain protected.
+Use a new registration for a replacement. Use the reversible status change
+below for a temporary outage.
 
 Enrolling shares the organization's stable ID, current display name and consumer relationship with the application's [authorized backend](scim.md#enrolled-organization-reads), even before the first sign-in. Blocking sign-in keeps this information visible. Withdraw enrollment to end sharing.
 
