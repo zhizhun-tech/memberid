@@ -1,5 +1,8 @@
 # Identity records
 
+For planned changes to organization principals and registered API access in
+0.14.0, see the [service identity design](service-identity-design.md).
+
 An organization owns its Members. Each Member has a stable identifier that is independent of display names, contact attributes, and authentication-factor changes. A person who participates in two organizations has two Members. There is no global User record.
 
 [Administrator-managed email](member-email.md) is a separate, revisioned attribute. It is not a verified authentication factor or account-binding key. Matching addresses never merge Members; equal addresses in different organizations remain separate identities.
