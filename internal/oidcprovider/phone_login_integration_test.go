@@ -61,6 +61,75 @@ func TestVerifiedAccountSwitch(t *testing.T) {
 	}
 }
 
+func TestPhoneLoginResend(t *testing.T) {
+	for _, mode := range []string{"expired", "attempts", "typo", "cooldown", "replace", "quota"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newFixture(t)
+			if mode == "quota" {
+				setPhoneLimits(t, f, identity.PhoneSendLimits{Transaction: 1})
+			}
+			path := "/login/" + f.member.OrganizationID
+			page, proof := f.loginPage(exampleClientID, "openid")
+			sent := f.submitDirect(page, path, "send", url.Values{"phone": {"19900000001"}})
+			f.status(sent, 200)
+			old := f.sender.latest()
+			if !strings.Contains(sent.body, `value="resend">Resend code`) {
+				t.Fatal("missing resend action")
+			}
+			if mode != "cooldown" {
+				eventSQL(t, f, "UPDATE phone_challenges SET created_at=now()-interval '2 minutes'")
+			}
+			switch mode {
+			case "expired":
+				eventSQL(t, f, "UPDATE phone_challenges SET created_at=now()-interval '6 minutes',expires_at=now()-interval '1 minute'")
+			case "attempts":
+				eventSQL(t, f, "UPDATE phone_challenges SET attempts=5")
+			}
+			if mode == "expired" || mode == "attempts" || mode == "typo" {
+				code := old
+				if mode == "typo" {
+					code = "0" + old[1:]
+					if code == old {
+						code = "1" + old[1:]
+					}
+				}
+				sent = f.submitDirect(sent, path, "verify", url.Values{"code": {code}})
+				f.status(sent, 200)
+				if !strings.Contains(sent.body, "Resend code") || !strings.Contains(sent.body, `value="verify"`) {
+					t.Fatal("missing retry")
+				}
+			}
+			if mode != "typo" {
+				if mode == "replace" {
+					f.status(f.submitDirect(sent, path, "resend", url.Values{"phone": {"+8619900000002"}}), 400)
+				}
+				form := url.Values{"phone": {"+8619900000001"}}
+				retry := f.submitDirect(sent, path, "resend", form)
+				f.status(retry, 200)
+				if mode == "cooldown" || mode == "quota" {
+					assertPhoneLimited(t, f, retry)
+				} else {
+					var replaced bool
+					if err := f.store.Database().QueryRow(t.Context(), "SELECT count(*)=2 AND count(consumed_at)=1 AND count(DISTINCT phone_number)=1 FROM phone_challenges").Scan(&replaced); err != nil || !replaced {
+						t.Fatal("old challenge not replaced", err)
+					}
+					if old != f.sender.latest() {
+						retry = f.submitDirect(retry, path, "verify", url.Values{"code": {old}})
+						f.status(retry, 200)
+						if strings.Contains(retry.body, "Phone verified") {
+							t.Fatal("old code worked")
+						}
+					}
+				}
+				sent = retry
+			}
+			verified := f.submitDirect(sent, path, "verify", url.Values{"code": {f.sender.latest()}})
+			f.status(verified, 200)
+			f.status(f.exchange(exampleClientID, f.complete(verified, f.member.ID), proof), 200)
+		})
+	}
+}
+
 func TestPhoneLoginSendReservation(t *testing.T) {
 	for _, mode := range []string{"concurrent send", "cancel", "delivery failure"} {
 		t.Run(mode, func(t *testing.T) {

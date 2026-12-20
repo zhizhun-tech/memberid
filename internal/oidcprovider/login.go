@@ -470,7 +470,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			service.chooseSignIn(w, r, request, registered)
 			return
 		}
-		if (action == "send" || action == "password" || action == "dingtalk" || action == "feishu") && !service.canAddSignIn(w, r) {
+		if (action == "send" || action == "resend" || action == "password" || action == "dingtalk" || action == "feishu") && !service.canAddSignIn(w, r) {
 			return
 		}
 		if request.entry != nil && request.SessionID != "" {
@@ -484,7 +484,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			http.Error(w, "Select an organization before continuing", http.StatusBadRequest)
 			return
 		}
-		if (action == "send" || action == "verify") && !service.allowLoginMethod(w, r, request, registered, "phone", "") {
+		if (action == "send" || action == "resend" || action == "verify") && !service.allowLoginMethod(w, r, request, registered, "phone", "") {
 			return
 		}
 		switch action {
@@ -513,12 +513,17 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 		case "dingtalk":
 			service.startDingTalk(w, r, request, registered)
 			return
-		case "send":
+		case "send", "resend":
 			if service.phone == nil || request.externalPending() {
 				http.Error(w, "Phone verification unavailable", http.StatusBadRequest)
 				return
 			}
-			if request.phonePending() || request.Verification != nil {
+			resend := action == "resend"
+			if resend && (request.ChallengeID == "" || !request.phonePending() || r.PostForm.Get("phone") != request.PhoneNumber) {
+				http.Error(w, "Phone verification has changed. Reopen the login page.", http.StatusBadRequest)
+				return
+			}
+			if request.phonePending() && !resend || request.Verification != nil {
 				message = "Cancel the current verification before requesting another code."
 				service.renderLogin(w, r, request, registered, message)
 				return
@@ -532,13 +537,20 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			}
 			// Reserve the attempt before provider I/O. Failed or uncertain delivery
 			// stays pending until explicitly canceled.
-			request.PhoneNumber, request.Fresh = phone, true
+			previous := request.ChallengeID
+			request.PhoneNumber, request.Fresh, request.ChallengeID = phone, true, ""
 			if err := service.storage.saveRequest(r.Context(), request); err != nil {
 				http.Error(w, "Login transaction expired", http.StatusBadRequest)
 				return
 			}
 			challenge, err := service.startPhone(r, request.ID, phone, request.ClientID, service.loginEvent(r.Context(), request))
 			if err != nil {
+				if resend && errors.Is(err, identity.ErrRateLimited) {
+					// Quota rejection occurs before the previous code is replaced.
+					request.ChallengeID = previous
+					message = "Please wait before requesting another code. You can still enter a valid code."
+					break
+				}
 				message = "Unable to send a code. Cancel verification before trying again."
 				if errors.Is(err, identity.ErrRateLimited) {
 					message = "Please wait before requesting another verification code. Cancel verification to start again."
@@ -560,7 +572,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			}
 			if err := service.verifyPhoneLogin(w, r, request, r.PostForm.Get("code")); err != nil {
 				if errors.Is(err, identity.ErrPhoneChallenge) {
-					service.renderLogin(w, r, request, registered, "The code is invalid, expired, or unavailable. Request a new code if needed.")
+					service.renderLogin(w, r, request, registered, "Check the code and try again. If it expired or no longer works, select Resend code.")
 				} else {
 					http.Error(w, "Login could not complete. Reopen the login page before trying again.", http.StatusBadRequest)
 				}
