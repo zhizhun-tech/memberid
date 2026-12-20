@@ -53,6 +53,9 @@ func (c OAuthClient) publicID() string {
 }
 
 func (d APIDelegation) ActorClientID() string {
+	if d.ServiceActor != nil {
+		return d.ServiceActor.ClientID
+	}
 	return OAuthClient{Kind: DelegationClient, id: ParseKey[APIDelegation](d.ID).value}.publicID()
 }
 

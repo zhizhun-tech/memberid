@@ -67,8 +67,9 @@ func verifyClientAssertion(raw, client, issuer string, now time.Time, lookup fun
 
 func (s *Service) assertionToken(w http.ResponseWriter, r *http.Request) {
 	form := r.PostForm
-	if r.URL.Path != "/oauth/token" || len(r.Header.Values("Authorization")) != 0 || form.Has("client_secret") ||
-		form.Get("client_assertion_type") != assertionType || form.Get("client_assertion") == "" || form.Get("grant_type") != "client_credentials" {
+	if len(r.Header.Values("Authorization")) != 0 || form.Has("client_secret") ||
+		form.Get("client_assertion_type") != assertionType || form.Get("client_assertion") == "" ||
+		r.URL.Path == "/oauth/token" && form.Get("grant_type") != "client_credentials" && form.Get("grant_type") != string(oidc.GrantTypeTokenExchange) {
 		op.RequestError(w, r, oidc.ErrInvalidRequest(), nil)
 		return
 	}
@@ -94,7 +95,12 @@ func (s *Service) assertionToken(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	ctx = context.WithValue(ctx, authenticatedClientKey{}, &authenticatedClient{id: id, keyID: kid})
+	client := authenticatedClient{id: id, keyID: kid}
+	if r.URL.Path != "/oauth/token" || serviceSelection(form) || form.Get("grant_type") == string(oidc.GrantTypeTokenExchange) {
+		s.serviceRequest(w, r, client)
+		return
+	}
+	ctx = context.WithValue(ctx, authenticatedClientKey{}, &client)
 	ctx = context.WithValue(ctx, resourceIndicatorsKey{}, form["resource"])
 	ctx = context.WithValue(ctx, applicationOrganizationKey{}, form.Get("memberid_organization"))
 	if kind != "oidcApplication" {

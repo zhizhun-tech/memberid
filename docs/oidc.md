@@ -166,7 +166,8 @@ For `grant_type=client_credentials` at `POST /oauth/token`, an Application
 can opt into `private_key_jwt` by [registering a public key](management-api.md#service-keys).
 Direct Service Account clients always require a key. Authentication alone
 grants no access. Management and SCIM require an authorized Application.
-Other grants, revocation and introspection retain their existing methods.
+Use the same method for service-bound Token Exchange, introspection and
+revocation. Member code exchange and renewal retain their existing methods.
 Discovery lists `private_key_jwt` with ES256 when an eligible key exists.
 
 Use the [JWT client authentication profile](https://www.rfc-editor.org/rfc/rfc7523.html#section-3.2)
@@ -191,6 +192,46 @@ Send only these claims. Keep clocks synchronized. All replicas share the
 client's used ID digests across key rotations until expiry. Generate a new
 assertion for each attempt, including after a denied grant. Keep private keys
 local and exclude credentials, assertions and token bodies from logs.
+
+## Autonomous service access
+
+Approve the [service path](management-api.md#service-access-and-hosting-trust)
+and [API permissions](management-api.md#application-only-api-grants). Send a
+form-encoded HTTPS POST to `/oauth/token` authenticated by that client.
+Applications without registered service keys use HTTP Basic. A scheduled
+job using its own registered key sends these fields alongside the signed
+client authentication fields (shown before form encoding).
+
+```text
+grant_type=client_credentials
+memberid_organization=<consuming organization ID>
+memberid_service=account
+resource=https://catalog.example.test
+scope=<catalog resource ID>/read
+```
+
+| Acting subject | `memberid_service` | `memberid_binding` | Authenticated client |
+| --- | --- | --- | --- |
+| Local Application Identity | `application` | Omit | Application |
+| Hosted Service Account | `host` | Exact approved Trust Binding ID | Hosting Application |
+| Independent Service Account | `account` | Omit | Account's direct client |
+
+Choose one path explicitly. Use one exact resource URI and space-separated,
+fully qualified permissions from that API. The issuer rejects malformed
+selectors (`invalid_request`), a mismatched audience (`invalid_target`),
+unapproved paths or permissions (`invalid_scope`) and invalid credentials
+(`invalid_client`). No partial success or fallback is available. The response
+contains a ten-minute Bearer access token, scope and lifetime. It creates no
+Member session, personal consent, ID Token or Refresh Token.
+
+For either new profile the issuing client can POST `token` to
+`/oauth/introspect` or `/oauth/revoke` using its current service credentials.
+Use a fresh assertion each time. Revocation covers that token. An unrelated
+token gives an inactive result or a successful no-op revocation. A scoped
+[API verifier](#resource-server-introspection) can check current authorization.
+Ordinary key rotation preserves issued access. Compromise blocks linked
+tokens online. Reapproval cannot restore withdrawn access. Offline validation
+can still succeed until expiry. See the [verification contract](#service-token-verification-contract).
 
 ## Directory application access tokens
 
@@ -399,10 +440,10 @@ The [verification implementation](../internal/oidcprovider/api_jwt.go) and [roll
 
 The [reference verifier](../internal/oidcprovider/api_profile.go) and
 [signed test fixtures](../internal/oidcprovider/api_profile_test.go) define
-the additional profiles before issuance is enabled. The existing Member
+the additional profiles. The existing Member
 and [constrained delegation](#constrained-service-delegation) profiles
-continue to use `tokenUse=access`. The current endpoints do not issue the
-two new profiles. An API must explicitly opt in before accepting either.
+continue to use `tokenUse=access`. An API must explicitly opt in before
+accepting either additional profile.
 
 | Signed `tokenUse` | `sub` | `client_id` | `service` | `act.sub` and `original_client_id` |
 | --- | --- | --- | --- | --- |
@@ -491,7 +532,8 @@ The server resolves the presented client ID against the installation's registere
 | Registration | Client identity | Permitted use |
 | --- | --- | --- |
 | OIDC application | Application ID | Grants allowed by its registration. Confidential clients can introspect and revoke their own tokens. |
-| Delegation actor | The delegation ID returned as `actorClientId` | Token exchange for that approved proposal only. |
+| Direct Service Account client | Registered account client ID | Service grants, exchange for an approved mapping and control of its own service tokens. |
+| Dedicated delegation actor | The delegation ID returned as `actorClientId` | Token exchange for that approved proposal only. |
 | API verifier | The issued `credentialId` for one credential generation | Introspection for the registered API and covered consuming organizations only. |
 
 A wrong credential class cannot fall back to a different authentication method. Registration alone confers no access. The server checks current policies and credentials separately. The public management CLI retains its authorization code and PKCE flow.
@@ -532,9 +574,9 @@ Before switching issuers to this format, prepare registered API verifiers for th
 
 When a Member uses an application to export a report, the reporting API may need a limited read from a separate details API. A [delegation policy](management-api.md#api-delegations) authorizes that path. The app cannot request a details token with the report authorization. An independently approved direct grant remains separate.
 
-1. Complete [API access approval](management-api.md#api-access-decisions) for the application, reporting API and consuming organization. Obtain a delegation ID for one approved input permission and a set of target permissions. Give only the reporting service the dedicated actor client ID and secret.
+1. Complete [API access approval](management-api.md#api-access-decisions) for the application, reporting API and consuming organization. Obtain a delegation ID for one approved input permission and a set of target permissions. For a dedicated actor, give only the reporting service the actor client ID and secret. For a service-bound mapping use the registered client below.
 2. Start a normal code flow with PKCE. Send `memberid_delegation=<policy-id>`, the consuming `memberid_organization` (or a fixed organization registration), the reporting API's `resource` and its qualified input permission alongside `openid`. Request one policy per authorization. The Member must approve the displayed source, destination and mapping even if direct online access is preauthorized. Silent login cannot supply that consent. Offline access still requires separate consent. Omitting the policy creates no delegation authority, even after a later approval.
-3. Obtain an ordinary access token for the reporting API. The service validates the caller as usual. When it needs the details API, it authenticates separately to the discovered `token_endpoint` using `client_secret_basic` and the actor credential. Use a form-encoded HTTPS POST. The following fields are shown decoded.
+3. Obtain an ordinary access token for the reporting API. The service validates the caller as usual. When it needs the details API, it authenticates separately to the discovered `token_endpoint` using the approved client. A dedicated actor uses its own `client_secret_basic` credential. Use a form-encoded HTTPS POST. The following fields are shown decoded.
 
 | Field | Required value |
 | --- | --- |
@@ -544,6 +586,16 @@ When a Member uses an application to export a report, the reporting API may need
 | `resource` | Exactly one target registration URI |
 | `scope` | Nonempty space-separated subset of the approved target's qualified permissions |
 | `requested_token_type` | Optional, only `urn:ietf:params:oauth:token-type:access_token` |
+
+For a mapping with `serviceActor`, authenticate the approved Application or
+direct account client with its current service method. Include the same
+`memberid_organization` and [service selectors](#autonomous-service-access)
+as for autonomous access and `memberid_delegation=<policy-id>`. The Member
+consents to that specific actor. A mapping grants no autonomous permissions.
+When the Member is away, only the initiating Application can use its separately
+approved [offline renewal](#standard-refresh) to obtain the source access token.
+Send only that access token to the source API. Loss of consent, source access,
+the exact actor or its trust path ends the exchange.
 
 This [RFC 8693 profile](https://www.rfc-editor.org/rfc/rfc8693.html#section-2) binds the actor through client authentication. It rejects `actor_token`, `audience`, other token types, multiple targets and extra fields. Discovery includes the exchange grant when a fully approved route with enabled registrations is configured. Discovery conveys no current authority. Every exchange checks the authenticated route, current policies, subject token and source grant. Invalid actor credentials return `invalid_client`, unacceptable subject tokens or parameters return `invalid_request`, and target and scope mismatches return `invalid_target` and `invalid_scope`.
 
@@ -561,6 +613,10 @@ act.iss == trusted_issuer and act.sub == reporting_resource_id
 act has no nested act
 scope contains the required qualified read permission and no unapproved permission
 ```
+
+For a service-bound mapping also require `tokenUse=delegated` and the
+[exact service and binding](#service-token-verification-contract). The
+dedicated actor profile retains `tokenUse=access`.
 
 `sub` remains the Member. `client_id` identifies the authenticated exchange client. `original_client_id` references the initiating application. The [current actor](https://www.rfc-editor.org/rfc/rfc8693.html#section-4.1) identifies the source API. Historical actors confer no permission. The details API enforces the Member's access to individual rows. Never forward the original token to that API. The target's own [online verifier](#resource-server-introspection) can check this access and receives `act` and `original_client_id` in addition to the ordinary fields. The original client cannot introspect an exchanged credential as its own.
 

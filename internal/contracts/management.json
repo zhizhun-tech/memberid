@@ -4521,6 +4521,16 @@
           "after": {"type": "array", "items": {"$ref": "#/components/schemas/APIScopeMatch"}}
         }
       },
+      "DelegationServiceActor": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clientId","use"],
+        "properties": {
+          "clientId": {"$ref":"#/components/schemas/ResourceID"},
+          "use": {"type":"string","enum":["account","application","host"]},
+          "bindingId": {"$ref":"#/components/schemas/ResourceID"}
+        }
+      },
       "APIDelegationProposal": {
         "type": "object",
         "additionalProperties": false,
@@ -4528,6 +4538,7 @@
         "properties": {
           "clientId": {"$ref": "#/components/schemas/ResourceID"},
           "sourceId": {"$ref": "#/components/schemas/ResourceID"},
+          "serviceActor": {"$ref":"#/components/schemas/DelegationServiceActor"},
           "sourceScope": {"type": "string"},
           "targetId": {"$ref": "#/components/schemas/ResourceID"},
           "targetScopes": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 64}
@@ -4540,6 +4551,10 @@
         "properties": {
           "clientId": {"$ref": "#/components/schemas/ResourceID"},
           "sourceId": {"$ref": "#/components/schemas/ResourceID"},
+          "serviceActor": {"$ref":"#/components/schemas/DelegationServiceActor"},
+          "actorSubjectId": {"$ref":"#/components/schemas/ResourceID"},
+          "actorKind": {"type":"string","enum":["applicationIdentity","serviceAccount"]},
+          "actorName": {"type":"string"},
           "sourceScope": {"type": "string"},
           "targetId": {"$ref": "#/components/schemas/ResourceID"},
           "targetScopes": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 64},
@@ -4571,6 +4586,10 @@
         "properties": {
           "clientId": {"$ref": "#/components/schemas/ResourceID"},
           "sourceId": {"$ref": "#/components/schemas/ResourceID"},
+          "serviceActor": {"$ref":"#/components/schemas/DelegationServiceActor"},
+          "actorSubjectId": {"$ref":"#/components/schemas/ResourceID"},
+          "actorKind": {"type":"string","enum":["applicationIdentity","serviceAccount"]},
+          "actorName": {"type":"string"},
           "sourceScope": {"type": "string"},
           "targetId": {"$ref": "#/components/schemas/ResourceID"},
           "targetScopes": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 64},

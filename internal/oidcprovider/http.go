@@ -161,6 +161,10 @@ func (service *Service) routeBasicClient(w http.ResponseWriter, r *http.Request)
 	}
 	exchange := r.URL.Path == "/oauth/token" && r.PostForm.Get("grant_type") == string(oidc.GrantTypeTokenExchange)
 	switch {
+	case client.Kind == identity.ApplicationClient && r.URL.Path == "/oauth/token" && serviceSelection(r.PostForm):
+		service.basicServiceRequest(w, r, id, secret)
+	case client.Kind == identity.ApplicationClient && r.URL.Path != "/oauth/token" && service.routeServiceControl(w, r, id, secret):
+		return true
 	case client.Kind == identity.ApplicationClient && r.URL.Path == "/oauth/introspect":
 		service.introspectClient(w, r)
 	case client.Kind == identity.ApplicationClient && !exchange:
@@ -349,8 +353,10 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		metadata.ScopesSupported = append([]string{"openid", "profile", "email", "phone", "groups", organizationReadScope}, capabilities.EvidenceScopes...)
-		if capabilities.ClientCredentials {
+		if capabilities.ClientCredentials || capabilities.ServiceKeys {
 			metadata.GrantTypesSupported = append(metadata.GrantTypesSupported, oidc.GrantTypeClientCredentials)
+		}
+		if capabilities.ClientCredentials {
 			for _, scope := range identity.SCIMScopes() {
 				if !slices.Contains(metadata.ScopesSupported, scope) {
 					metadata.ScopesSupported = append(metadata.ScopesSupported, scope)
@@ -370,14 +376,19 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			metadata.GrantTypesSupported = append(metadata.GrantTypesSupported, oidc.GrantTypeTokenExchange)
 		}
 		metadata.TokenEndpointAuthMethodsSupported = []oidc.AuthMethod{oidc.AuthMethodBasic}
+		metadata.IntrospectionEndpointAuthMethodsSupported = []oidc.AuthMethod{oidc.AuthMethodBasic}
+		metadata.RevocationEndpointAuthMethodsSupported = []oidc.AuthMethod{oidc.AuthMethodBasic}
 		if capabilities.ServiceKeys {
 			metadata.TokenEndpointAuthMethodsSupported = append(metadata.TokenEndpointAuthMethodsSupported, oidc.AuthMethodPrivateKeyJWT)
 			metadata.TokenEndpointAuthSigningAlgValuesSupported = []string{"ES256"}
+			metadata.IntrospectionEndpointAuthMethodsSupported = append(metadata.IntrospectionEndpointAuthMethodsSupported, oidc.AuthMethodPrivateKeyJWT)
+			metadata.IntrospectionEndpointAuthSigningAlgValuesSupported = []string{"ES256"}
+			metadata.RevocationEndpointAuthMethodsSupported = append(metadata.RevocationEndpointAuthMethodsSupported, oidc.AuthMethodPrivateKeyJWT)
+			metadata.RevocationEndpointAuthSigningAlgValuesSupported = []string{"ES256"}
 		}
 		if capabilities.ManagementCLI {
 			metadata.TokenEndpointAuthMethodsSupported = append(metadata.TokenEndpointAuthMethodsSupported, oidc.AuthMethodNone)
 		}
-		metadata.RevocationEndpointAuthMethodsSupported = []oidc.AuthMethod{oidc.AuthMethodBasic}
 		metadata.DeviceAuthorizationEndpoint = ""
 		op.Discover(w, metadata)
 		return

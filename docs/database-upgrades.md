@@ -69,7 +69,9 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 
 ## Support matrix
 
-The source target is **60**. The pending `59 → 60` step adds an empty [Service Account](management-api.md#service-accounts) table. It reserves distinct kinds for the account and its optional direct client. Upgrading creates no accounts, clients, credentials or grants. Keep the 0.13.0 executable, schema 59 backup, configuration and keys together for recovery.
+The source target is **60**. The pending `59 → 60` step adds [Service Accounts](management-api.md#service-accounts), direct clients, keys, enrollment, trust, permissions, service-bound delegation and issuance evidence. It reserves distinct kinds for the account and its optional direct client. Existing permissions remain Member-delegated. Upgrading creates no accounts, clients, credentials, service tokens or grants. Keep the 0.13.0 executable, schema 59 backup, configuration and keys together for recovery.
+
+Reapply [runtime grants](../scripts/runtime-grants.sql) for installations using separate runtime roles after migration. Include the issuer's column-level update of `oauth_api_verifiers.last_used_at` for verifier authentication. Verify introspection with the deployed role. Restore the service token journal with the rest of the database to retain revocation and key attribution.
 
 The same step marks all existing registered API permissions as `delegated`.
 It preserves their order, descriptions, revision bindings and Member approvals.
@@ -144,7 +146,7 @@ The same step adds an empty table for [back-channel logout](oidc.md#back-channel
 | 56 | 60 | Preserve pending login and API approval boundaries for existing OIDC registrations and API resources. |
 | 57 | 60 | Leave enrollment and group directory reads disabled for existing application identities. Preserve group selections, outstanding tokens, API approvals and authorizations with no additional Member restrictions. |
 | 58 | 60 | Add the empty operator reference table. Translate the locked directory inventory, retain proven grants and preserve unrelated authority. |
-| 59 | 60 | Add the empty Service Account table. Preserve subjects, approvals and client registrations. |
+| 59 | 60 | Add empty service identity and authorization records. Preserve subjects, approvals, Member delegation and client registrations. |
 | 60 | 60 | Return `upgraded: false` without creating a recovery set or generating IDs. |
 | Earlier than 26, later than 60, missing/ambiguous version | 60 | Refuse the upgrade. |
 | 60 | Earlier version | Restore the matching source database, installation, consumer configurations and executable to new destinations. |

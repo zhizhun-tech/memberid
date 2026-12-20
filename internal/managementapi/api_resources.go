@@ -40,7 +40,7 @@ func (s *operations) registerAPIResourceRoutes(prefix, issuer string) {
 		secret := config.RandomSecret()
 		out, err := s.management.DecideDelegation(r.Context(), management.RequestPrincipal(r), org, r.PathValue("delegationId"), input, config.SecretHash(secret))
 		w.Header().Set("Cache-Control", "no-store")
-		if err == nil && input.Operation == "approve" && org == out.Source.OwnerOrganizationID {
+		if err == nil && input.Operation == "approve" && org == out.Source.OwnerOrganizationID && out.ServiceActor == nil {
 			Respond(w, struct {
 				identity.APIDelegation
 				ActorClientID string `json:"actorClientId"`

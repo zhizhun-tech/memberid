@@ -1,0 +1,273 @@
+//go:build integration
+
+package oidcprovider
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/zhizhun-tech/memberid/internal/identity"
+	"github.com/zhizhun-tech/memberid/internal/pgtools"
+	"github.com/zhizhun-tech/memberid/internal/testdb"
+	"github.com/zitadel/oidc/v3/pkg/oidc"
+)
+
+type serviceCaller struct {
+	*fixture
+	identity.ServicePath
+	key    *testServiceKey
+	secret string
+}
+
+func (c serviceCaller) form(resource string, scopes ...string) url.Values {
+	f := url.Values{"grant_type": {"client_credentials"}, "memberid_service": {c.Use}, "memberid_organization": {c.OrganizationID}, "resource": {resource}, "scope": {strings.Join(scopes, " ")}}
+	if c.BindingID != "" {
+		f.Set("memberid_binding", c.BindingID)
+	}
+	return f
+}
+
+func (c serviceCaller) post(endpoint string, form url.Values, want int) map[string]any {
+	t := c.t
+	t.Helper()
+	headers := map[string]string{}
+	if c.key != nil {
+		form.Set("client_id", c.ClientID)
+		form.Set("client_assertion_type", assertionType)
+		form.Set("client_assertion", c.key.assertion(t, c.ClientID, c.server.URL, nil, false))
+	} else {
+		headers["Authorization"] = basicCredential(c.ClientID, c.secret)
+	}
+	r := c.call(browserClient(), "POST", "/oauth/"+endpoint, form, headers)
+	if r.status != want || r.header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("service %s status %d want %d", endpoint, r.status, want)
+	}
+	if endpoint == "revoke" {
+		return nil
+	}
+	result := jsonObject(t, r)
+	if result["refresh_token"] != nil || result["id_token"] != nil || want != 200 && result["access_token"] != nil {
+		t.Fatal("unexpected service response")
+	}
+	return result
+}
+
+func (c serviceCaller) issue(uri string, scopes ...string) string {
+	c.t.Helper()
+	result := c.post("token", c.form(uri, scopes...), 200)
+	if result["token_type"] != "Bearer" || result["expires_in"].(float64) > 600 {
+		c.t.Fatal("incorrect access response")
+	}
+	return result["access_token"].(string)
+}
+
+func (c serviceCaller) inspect(raw string, want bool) map[string]any {
+	c.t.Helper()
+	view := c.post("introspect", url.Values{"token": {raw}}, 200)
+	if view["active"] != want || !want && len(view) != 1 {
+		c.t.Fatal("incorrect active state", want)
+	}
+	return view
+}
+
+func TestAutonomousServiceTokens(t *testing.T) {
+	a := newApplicationAPI(t)
+	org := a.consumer.OrganizationID
+	id := a.catalog()
+	data, _ := json.Marshal(a.request(a.third, "GET", appRoot+a.third.OrganizationID+"/api-resources/"+id, "", 200))
+	var api identity.APIResource
+	if err := json.Unmarshal(data, &api); err != nil {
+		t.Fatal(err)
+	}
+	read, publish := api.ScopeToken("read"), api.ScopeToken("publish")
+	app, secret := a.serviceApplication()
+	local := a.trust(a.consumer, app, "", true)["applicationIdentityId"].(string)
+	foreign := a.trust(a.third, app, "", true)["applicationIdentityId"].(string)
+	a.approveService(a.owner, a.consumer, app, id, "read", "publish")
+	a.decideService(a.third, app, id, "consumer", "read")
+	a.decideService(a.third, foreign, id, "subject", "read")
+	c := serviceCaller{a.fixture, identity.ServicePath{OrganizationID: org, ClientID: app, Use: "application"}, nil, secret}
+	other := c
+	other.OrganizationID = a.third.OrganizationID
+	c.post("token", c.form(api.ResourceURI, read), 400)
+	a.decideService(a.consumer, local, id, "subject", "read", "publish")
+	first := c.issue(api.ResourceURI, read)
+	second := other.issue(api.ResourceURI, read)
+	if c.inspect(first, true)["sub"] != local || other.inspect(second, true)["sub"] != foreign || local == foreign {
+		t.Fatal("cross-organization subject")
+	}
+	if _, err := verifyAPIJWT(first, a.fixture.server.URL, a.service.configuration.JWKS(), api, a.service.now()); err == nil {
+		t.Fatal("accepted as Member")
+	}
+	for _, scopes := range [][]string{{}, {"read"}, {read, read}, {read, id + "/personal"}, {read, newID() + "/read"}, {read, "openid"}} {
+		c.post("token", c.form(api.ResourceURI, scopes...), 400)
+	}
+	for _, field := range []string{"subject_token", "memberid_delegation", "memberid_binding", "actor_token", "subject"} {
+		f := c.form(api.ResourceURI, read)
+		f.Set(field, newID())
+		c.post("token", f, 400)
+	}
+	c.post("token", c.form("https://other.example.test", read), 400)
+	multi := c.form(api.ResourceURI, read)
+	multi.Add("resource", api.ResourceURI)
+	c.post("token", multi, 400)
+	other.post("token", other.form(api.ResourceURI, publish), 400)
+	c.post("revoke", url.Values{"token": {first}}, 200)
+	c.inspect(first, false)
+	other.inspect(second, true)
+	verifyRestoredTokens(t, a.fixture, api, first, second)
+	if _, err := verifyAPIProfile(first, a.fixture.server.URL, a.service.configuration.JWKS(), api, a.service.now(), true); err != nil {
+		t.Fatal("unexpected offline revocation", err)
+	}
+	if _, err := verifyAPIProfile(first, a.fixture.server.URL, a.service.configuration.JWKS(), api, a.service.now().Add(11*time.Minute), true); err == nil {
+		t.Fatal("expired offline access")
+	}
+	worker := a.accountFor(a.consumer, "Assistant", "11111111-1111-4111-8111-111111111111")
+	host := a.trust(a.consumer, app, worker, true)
+	a.decideService(a.consumer, worker, id, "subject", "read")
+	hosted := c
+	hosted.Use, hosted.BindingID = "host", host["bindingId"].(string)
+	hosted.post("token", hosted.form(api.ResourceURI, read, publish), 400)
+	x := hosted.issue(api.ResourceURI, read)
+	v := hosted.inspect(x, true)
+	if v["tokenUse"] != "service" || v["sub"] != worker || v["service"].(map[string]any)["binding_id"] != hosted.BindingID || v["auth_time"] != nil {
+		t.Fatal("incorrect service actor")
+	}
+	a.trust(a.consumer, app, worker, false)
+	hosted.inspect(x, false)
+	hosted.post("token", hosted.form(api.ResourceURI, read), 400)
+	a.trust(a.consumer, app, worker, true)
+	hosted.inspect(x, false)
+	y := hosted.issue(api.ResourceURI, read)
+	key := makeServiceKey(t)
+	path := appRoot + a.owner.OrganizationID + "/oidc-applications/" + app + "/service-keys"
+	a.changeKey(a.owner, path, "register", &key, 0, 200)
+	c.post("token", c.form(api.ResourceURI, read), 401)
+	hosted.key = &key
+	hosted.inspect(y, true)
+	fresh := hosted.issue(api.ResourceURI, read)
+	next := makeServiceKey(t)
+	a.changeKey(a.owner, path, "stage", &next, 10, 200)
+	a.changeKey(a.owner, path, "retire", &key, 0, 200)
+	hosted.post("token", hosted.form(api.ResourceURI, read), 401)
+	hosted.key = &next
+	hosted.inspect(fresh, true)
+	a.changeKey(a.owner, path, "compromise", &key, 0, 200)
+	hosted.inspect(fresh, false)
+	hosted.inspect(y, true)
+	a.restartWithSigningKeyRollover()
+	hosted.inspect(y, true)
+	a.decideService(a.consumer, worker, id, "subject")
+	hosted.inspect(y, false)
+	a.decideService(a.consumer, worker, id, "subject", "read")
+	hosted.inspect(y, false)
+}
+
+func verifyRestoredTokens(t *testing.T, f *fixture, api identity.APIResource, revoked, live string) {
+	t.Helper()
+	run := func(dsn string, data []byte, tool string, flags ...string) []byte {
+		t.Helper()
+		cfg, err := pgx.ParseConfig(dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		env, cleanup, err := pgtools.DumpEnvironment(dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cleanup()
+		cmd := exec.CommandContext(t.Context(), tool, append([]string{"--dbname", cfg.Database, "--no-owner", "--no-acl"}, flags...)...)
+		cmd.Env, cmd.Stdin = env, bytes.NewReader(data)
+		output, err := cmd.Output()
+		if err != nil {
+			t.Fatal(tool, err)
+		}
+		return output
+	}
+	dump := run(f.store.Database().Config().ConnString(), nil, "pg_dump", "--format=custom")
+	dsn := testdb.Create(t)
+	run(dsn, dump, "pg_restore", "--exit-on-error")
+	db, err := identity.Open(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	s, err := New(f.service.configuration, db, f.service.phone, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = s.activeAPIClaims(t.Context(), live, api); err != nil {
+		t.Fatal("lost service authority", err)
+	}
+	if _, _, err = s.activeAPIClaims(t.Context(), revoked, api); err != errAPIJWT {
+		t.Fatal("unexpected revocation state", err)
+	}
+}
+
+func TestIndependentJobTokens(t *testing.T) {
+	a := newApplicationAPI(t)
+	org := a.consumer.OrganizationID
+	id := a.catalog()
+	uri, scope := "https://catalog.example.test", id+"/read"
+	job := a.installation(a.consumer, makeServiceKey(t), "Importer", "")
+	receipt := a.request(a.consumer, "POST", job.path, job.activation, 200)
+	job.key.id = receipt["keyId"].(string)
+	c := serviceCaller{a.fixture, identity.ServicePath{OrganizationID: org, Use: "account", ClientID: receipt["clientId"].(string)}, &job.key, ""}
+	c.post("token", c.form(uri, scope), 400)
+	a.approveService(a.consumer, a.consumer, c.ClientID, id, "read")
+	account := receipt["serviceAccountId"].(string)
+	a.decideService(a.consumer, account, id, "subject", "read")
+	token := c.issue(uri, scope)
+	if c.inspect(token, true)["sub"] != account {
+		t.Fatal("wrong job")
+	}
+	issueVerifier := func(consumer string) string {
+		v := a.request(a.third, "POST", appRoot+a.third.OrganizationID+"/api-resources/"+id+"/verifiers", fmt.Sprintf(`{"operation":"issue","displayName":"Reader","organizationIds":[%q],"expectedResourceRevision":1,"expectedRevision":0}`, consumer), 200)
+		return basicCredential(v["credentialId"].(string), v["secret"].(string))
+	}
+	verifier := issueVerifier(org)
+	check := &accessFixture{fixture: a.fixture}
+	view := check.introspect(verifier, token, 200, true)
+	if view["active"] != true || view["auth_time"] != nil || view["sub"] != account {
+		t.Fatal("wrong projection")
+	}
+	if check.introspect(issueVerifier(a.owner.OrganizationID), token, 200, false)["active"] != false {
+		t.Fatal("foreign verifier")
+	}
+	c.post("revoke", url.Values{"token": {token}}, 200)
+	c.inspect(token, false)
+	token = c.issue(uri, scope)
+	item := appRoot + org + "/service-accounts/" + account
+	a.request(a.consumer, "PATCH", item, `{"expectedRevision":2,"status":"suspended"}`, 200)
+	c.post("token", c.form(uri, scope), 401)
+	if check.introspect(verifier, token, 200, false)["active"] != false {
+		t.Fatal("suspended job")
+	}
+	a.request(a.consumer, "PATCH", item, `{"expectedRevision":3,"status":"active"}`, 200)
+	c.inspect(token, false)
+	c.issue(uri, scope)
+}
+
+func (c serviceCaller) exchangeService(policy, source string, target identity.APIResource, want int) string {
+	c.t.Helper()
+	f := c.form(target.ResourceURI, target.ScopeToken("read"))
+	f.Set("grant_type", string(oidc.GrantTypeTokenExchange))
+	f.Set("memberid_delegation", policy)
+	f.Set("subject_token", source)
+	f.Set("subject_token_type", string(oidc.AccessTokenType))
+	r := c.post("token", f, want)
+	if want != 200 {
+		return ""
+	}
+	if r["issued_token_type"] != string(oidc.AccessTokenType) || r["expires_in"].(float64) > 120 {
+		c.t.Fatal("delegation lifetime")
+	}
+	return r["access_token"].(string)
+}

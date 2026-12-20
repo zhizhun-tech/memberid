@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"reflect"
 	"strconv"
+	"strings"
 
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
@@ -72,7 +73,10 @@ func decode(w http.ResponseWriter, r *http.Request, target any) bool {
 	fields := map[string]bool{}
 	kind := reflect.TypeOf(target).Elem()
 	for index := 0; index < kind.NumField(); index++ {
-		fields[kind.Field(index).Tag.Get("json")] = true
+		name, _, _ := strings.Cut(kind.Field(index).Tag.Get("json"), ",")
+		if name != "" && name != "-" {
+			fields[name] = true
+		}
 	}
 	values := map[string]json.RawMessage{}
 	for decoder.More() {

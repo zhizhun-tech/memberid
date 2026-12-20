@@ -53,6 +53,7 @@ GRANT UPDATE (authorization_status, authorization_revision, updated_at) ON feish
 -- PostgreSQL row locks require UPDATE on at least one column.
 GRANT UPDATE (resource_kind) ON organizations, oidc_clients, saml_service_providers,
     oauth_api_resources TO :"identity_role";
+GRANT UPDATE (last_used_at) ON oauth_api_verifiers TO :"identity_role";
 GRANT UPDATE (id) ON oidc_access_tokens TO :"identity_role";
 
 -- Management reads live evidence and can invalidate access inside a write.
@@ -68,6 +69,8 @@ GRANT SELECT (member_id, data), DELETE ON account_link_requests TO :"management_
 -- Management owns registration, policy changes, enrollment and password resets.
 GRANT SELECT, INSERT, UPDATE (attempts, status, challenge_digest, account_id, key_id)
     ON service_enrollments TO :"management_role";
+GRANT SELECT, INSERT, UPDATE (revoked_at) ON service_tokens TO :"identity_role";
+GRANT SELECT ON service_tokens TO :"management_role";
 GRANT SELECT ON service_grants TO :"identity_role";
 GRANT SELECT, INSERT, UPDATE (approved, revision) ON service_grants TO :"management_role";
 GRANT SELECT ON service_accounts, service_trust_bindings TO :"identity_role";

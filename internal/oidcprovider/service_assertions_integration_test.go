@@ -145,7 +145,7 @@ func TestServiceAssertions(t *testing.T) {
 	}
 	token(first, 200)
 	discovery := a.call(browserClient(), "GET", "/.well-known/openid-configuration", nil, nil)
-	if !strings.Contains(discovery.body, "private_key_jwt") || !strings.Contains(discovery.body, "ES256") {
+	if strings.Count(discovery.body, "private_key_jwt") != 3 || strings.Count(discovery.body, "ES256") < 3 {
 		t.Fatal("missing discovery")
 	}
 	raw := first.assertion(t, client, issuer, nil, false)
