@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -17,6 +18,10 @@ import (
 )
 
 var ErrUnavailable = errors.New("DingTalk provider unavailable")
+var ErrTransport = fmt.Errorf("DingTalk transport failed: %w", ErrUnavailable)
+
+// A client rejection alone never establishes corporation authorization loss.
+var ErrClientRejected = fmt.Errorf("DingTalk client rejected: %w", ErrUnavailable)
 var ErrAuthorizationDenied = errors.New("DingTalk application authorization denied")
 var ErrNotMember = errors.New("DingTalk subject is not an internal employee")
 var ErrIdentityConflict = errors.New("DingTalk identity evidence conflicts")
@@ -64,7 +69,7 @@ func (client *Client) request(ctx context.Context, method, address string, body 
 	response, err := client.http.Do(request)
 	if err != nil {
 		info.timeout = errors.Is(err, context.DeadlineExceeded)
-		return info, ErrUnavailable
+		return info, ErrTransport
 	}
 	defer response.Body.Close()
 	info.status = response.StatusCode
@@ -98,6 +103,9 @@ func (client *Client) request(ctx context.Context, method, address string, body 
 	}
 	if applicationToken && response.StatusCode == http.StatusBadRequest && string(envelope.Code) == `"unauthorized.client"` {
 		return info, ErrAuthorizationDenied
+	}
+	if response.StatusCode == http.StatusBadRequest && info.code == "invalid.client" {
+		return info, ErrClientRejected
 	}
 	if !applicationToken && response.StatusCode == http.StatusForbidden && string(envelope.Code) == `"Forbidden.AccessDenied.AccessTokenPermissionDenied"` {
 		return info, ErrDirectoryPermission

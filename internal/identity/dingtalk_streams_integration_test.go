@@ -149,9 +149,10 @@ func TestStreamReconnectAndPositiveEventsRequestFreshDirectoryChecks(t *testing.
 	provider := &fakeStreamProvider{DingTalkDirectoryProvider: directory.provider, calls: make(chan streamInvocation, 10), connected: true}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
+	reports := make(chan SynchronizationReport, 8)
 	go func() {
 		defer close(done)
-		directory.runApplicationStream(ctx, provider, app, 20*time.Millisecond, nil)
+		directory.runApplicationStream(ctx, provider, app, 20*time.Millisecond, func(r SynchronizationReport) { reports <- r })
 	}()
 	t.Cleanup(func() { cancel(); waitWorker(t, done) })
 	first := nextStream(t, provider.calls)
@@ -189,6 +190,9 @@ func TestStreamReconnectAndPositiveEventsRequestFreshDirectoryChecks(t *testing.
 		t.Fatal("fresh return not applied", err)
 	}
 	baseline = revision()
+	if err := first.consume(t.Context(), dingtalk.DirectoryEvent{ID: "private-event"}); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
 	close(first.disconnected)
 	waitWorker(t, first.stopped)
 	second := nextStream(t, provider.calls)
@@ -202,6 +206,11 @@ func TestStreamReconnectAndPositiveEventsRequestFreshDirectoryChecks(t *testing.
 	cancel()
 	waitWorker(t, done)
 	waitWorker(t, second.stopped)
+	close(reports)
+	invalid, lost := <-reports, <-reports
+	if invalid.Stage != "stream_event" || invalid.Failures["invalid_input"] != 1 || lost.Stage != "stream_session" || lost.Failures["upstream_unavailable"] != 1 || len(reports) != 0 {
+		t.Fatal("stream and event diagnostics", invalid, lost, len(reports))
+	}
 }
 
 func TestLeaderOwnsStreamsAndCancelsThemBeforeHandoff(t *testing.T) {

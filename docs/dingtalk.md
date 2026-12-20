@@ -154,7 +154,19 @@ The worker performs provider I/O before write transactions. Application, organiz
 
 Multiple authentication replicas share a PostgreSQL session advisory lock for background work. Coordination uses one additional database connection, separate from the ordinary query pool, with a heartbeat every five seconds and a five-second database timeout. Loss of that connection cancels the current pass; a replica retries leadership after ten seconds. Shutdown cancels provider work and releases the connection before closing the store. Use direct PostgreSQL connections or a proxy that preserves session affinity; transaction-pooling proxies cannot preserve this coordination lock. Manual operator checks can overlap background work, with revision checks rejecting stale results.
 
-The worker logs a generic warning on incomplete work without recording credentials, provider messages, Member identifiers, or raw database errors. Disabling interactive DingTalk login does not stop reconciliation of already configured applications. An installation with no DingTalk applications makes no provider calls. Health-only mode and the separate management process do not start this worker.
+Disabling interactive DingTalk login does not stop reconciliation of already configured applications. An installation with no DingTalk applications makes no provider calls. Health-only mode and the separate management process do not start this worker.
+
+The Identity service logs `Directory synchronization incomplete` with `provider=dingtalk`, a `stage` and a `failures` count per reason. Each periodic pass aggregates application and membership failures separately across organizations. Application warnings include the number checked. Membership warnings include totals for the batch. No warning contains a raw error, identifier, payload, endpoint, credential or Stream ticket.
+
+| Stage | What to check |
+| --- | --- |
+| `coordination` | PostgreSQL session capacity, connectivity and proxy affinity. Another active leader and normal shutdown are quiet. |
+| `application_inventory`, `stream_inventory`, `stream_credentials` | Check database availability and role permissions. For `local_credentials`, verify the service has the provider key matching the stored configuration. |
+| `application`, `membership` | Check application credentials and directory permissions separately. The same checks triggered by a connection or event use `stream_application` and `stream_membership`. |
+| `stream_open`, `stream_session` | Check gateway subscription settings and outbound HTTPS or WebSocket connectivity. An established session can disconnect independently of application verification. |
+| `stream_event` | Check event delivery and database writes. `invalid_input` means the event failed validation. |
+
+For `transport` or `timeout`, check connectivity and latency. For `rate_limited`, review the request load and allow the worker to retry. Check the configured client for `client_rejected` and published directory scopes for `permission_denied`. A Stream rejection alone cannot revoke application authorization. A definitive application denial recorded successfully is a state change. `upstream_unavailable` is inconclusive. For `database`, check PostgreSQL health and role permissions. For `stale_state`, allow a fresh pass after concurrent changes settle.
 
 For an immediate one-organization pass, without starting OIDC:
 

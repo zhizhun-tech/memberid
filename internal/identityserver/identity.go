@@ -131,7 +131,7 @@ func Open(ctx context.Context, installation string) (http.Handler, func(), error
 		if offline {
 			return
 		}
-		directoryVerifier.RunSynchronization(cleanup, func() { slog.Warn("DingTalk background synchronization incomplete") })
+		directoryVerifier.RunSynchronization(cleanup, reportSynchronization)
 	}()
 	feishuFinished := make(chan struct{})
 	go func() {
@@ -139,11 +139,7 @@ func Open(ctx context.Context, installation string) (http.Handler, func(), error
 		if offline || feishuApps == nil {
 			return
 		}
-		feishuApps.RunSynchronization(cleanup, func(result identity.FeishuReconciliation, err error) {
-			if err != nil {
-				slog.Warn("Feishu synchronization incomplete", "membership", result)
-			}
-		})
+		feishuApps.RunSynchronization(cleanup, reportSynchronization)
 	}()
 	go func() {
 		defer close(finished)
@@ -174,4 +170,8 @@ func Open(ctx context.Context, installation string) (http.Handler, func(), error
 		events.Close(5 * time.Second)
 		store.Close()
 	}, nil
+}
+
+func reportSynchronization(report identity.SynchronizationReport) {
+	report.Warn(slog.Default())
 }

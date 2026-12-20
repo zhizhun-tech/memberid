@@ -46,11 +46,16 @@ func workerFixture(t *testing.T) (*Store, *DingTalkDirectory, <-chan struct{}, *
 
 func startSynchronization(t *testing.T, directory *DingTalkDirectory) (context.CancelFunc, <-chan struct{}) {
 	t.Helper()
+	return watchSynchronization(t, directory, nil)
+}
+
+func watchSynchronization(t *testing.T, directory *DingTalkDirectory, report func(SynchronizationReport)) (context.CancelFunc, <-chan struct{}) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		directory.runSynchronization(ctx, synchronizationTiming{time.Hour, 20 * time.Millisecond, 20 * time.Millisecond}, nil)
+		directory.runSynchronization(ctx, synchronizationTiming{time.Hour, 20 * time.Millisecond, 20 * time.Millisecond}, report)
 	}()
 	t.Cleanup(func() { cancel(); waitWorker(t, done) })
 	return cancel, done
@@ -88,7 +93,8 @@ func TestSynchronizationLeadershipHandoffAndSmallPool(t *testing.T) {
 
 func TestSynchronizationReconnectsAfterCoordinationConnectionLoss(t *testing.T) {
 	store, directory, notifications, _ := workerFixture(t)
-	stop, done := startSynchronization(t, directory)
+	var reports []SynchronizationReport
+	stop, done := watchSynchronization(t, directory, func(r SynchronizationReport) { reports = append(reports, r) })
 	waitWorker(t, notifications)
 	query := `SELECT pid FROM pg_locks WHERE locktype='advisory' AND classid=0 AND objid=$1 AND granted
  AND database=(SELECT oid FROM pg_database WHERE datname=current_database())`
@@ -108,6 +114,9 @@ func TestSynchronizationReconnectsAfterCoordinationConnectionLoss(t *testing.T) 
 	}
 	stop()
 	waitWorker(t, done)
+	if len(reports) != 1 || reports[0].Stage != "coordination" || reports[0].Failures["database"] != 1 {
+		t.Fatal(reports)
+	}
 }
 
 func TestSynchronizationCancellationReachesProvider(t *testing.T) {
@@ -120,7 +129,7 @@ func TestSynchronizationCancellationReachesProvider(t *testing.T) {
 		close(canceled)
 		return ctx.Err()
 	})
-	stop, done := startSynchronization(t, directory)
+	stop, done := watchSynchronization(t, directory, func(r SynchronizationReport) { t.Error("warning on cancellation", r) })
 	waitWorker(t, started)
 	stop()
 	waitWorker(t, canceled)

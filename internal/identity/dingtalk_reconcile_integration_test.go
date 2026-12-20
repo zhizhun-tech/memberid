@@ -203,6 +203,13 @@ func TestReconcilePaginatesAndContinuesAfterUnknownFailures(t *testing.T) {
 	if !errors.Is(err, ErrSynchronizationIncomplete) || result.Checked != 101 || result.Present != 100 || result.Unavailable != 1 {
 		t.Fatal("pagination or partial failure lost Members", result, err)
 	}
+	var reports []SynchronizationReport
+	if err := directory.reconcileAll(t.Context(), func(r SynchronizationReport) { reports = append(reports, r) }); !errors.Is(err, ErrSynchronizationIncomplete) {
+		t.Fatal(err)
+	}
+	if len(reports) != 1 || reports[0].Stage != "membership" || reports[0].Checked != 101 || reports[0].Present != 100 || reports[0].Failures["upstream_unavailable"] != 1 {
+		t.Fatal(reports)
+	}
 	var count int
 	if err := store.pool.QueryRow(t.Context(), "SELECT count(*) FROM members WHERE external_departure").Scan(&count); err != nil || count != 0 {
 		t.Fatal("unknown lookup marked departure", err)
@@ -258,8 +265,12 @@ func TestReconciliationPassContinuesAcrossOrganizations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := directory.reconcileAll(t.Context()); !errors.Is(err, ErrSynchronizationIncomplete) {
+	var reports []SynchronizationReport
+	if err := directory.reconcileAll(t.Context(), func(r SynchronizationReport) { reports = append(reports, r) }); !errors.Is(err, ErrSynchronizationIncomplete) {
 		t.Fatal("partial application failure reported complete", err)
+	}
+	if len(reports) != 1 || reports[0].Provider != "dingtalk" || reports[0].Stage != "application" || reports[0].Checked != 2 || reports[0].Failures["upstream_unavailable"] != 1 {
+		t.Fatal(reports)
 	}
 	if calls["client-0"] != 1 || calls["client-1"] != 1 || calls["client-2"] != 0 {
 		t.Fatal("one application failure prevented another check or checked a disabled organization")

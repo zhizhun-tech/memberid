@@ -6,13 +6,15 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"github.com/zhizhun-tech/memberid/internal/config"
+	"fmt"
+	"log/slog"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/feishu"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
@@ -280,13 +282,84 @@ func TestFeishuDepartureBeforeLoginAndFinalAdmission(t *testing.T) {
 	}
 }
 
+type reportingFeishu struct {
+	*testFeishu
+	checkErr error
+}
+
+func (p *reportingFeishu) CheckAuthorization(context.Context, string, string) error {
+	return p.checkErr
+}
+
+func TestFeishuSynchronizationWarningsAndRecovery(t *testing.T) {
+	f, provider, _ := admittedFeishuFixture(t)
+	upstream := &reportingFeishu{provider, fmt.Errorf("private credential: %w", feishu.ErrRateLimited)}
+	apps, err := identity.NewFeishuApplications(f.store, providerKey(t, f), upstream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	logger := slog.New(slog.NewJSONHandler(&out, nil))
+	run := func() string {
+		out.Reset()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		apps.RunSynchronization(ctx, func(r identity.SynchronizationReport) {
+			r.Warn(logger)
+			if r.Stage == "membership" {
+				cancel()
+			}
+		})
+		if ctx.Err() != context.Canceled {
+			t.Fatal("membership batch was not reported")
+		}
+		if strings.Contains(out.String(), "private") || strings.Contains(out.String(), "cli_first") || strings.Contains(out.String(), "ou_example") {
+			t.Fatal("disclosed upstream data")
+		}
+		return out.String()
+	}
+	provider.membershipError = fmt.Errorf("private response: %w", feishu.ErrPermissionDenied)
+	lines := strings.Split(strings.TrimSpace(run()), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[0], `"provider":"feishu"`) ||
+		!strings.Contains(lines[0], `"stage":"application"`) || !strings.Contains(lines[0], `"rate_limited":1`) ||
+		!strings.Contains(lines[1], `"stage":"membership"`) || !strings.Contains(lines[1], `"permission_denied":1`) ||
+		!strings.Contains(lines[1], `"checked":1`) {
+		t.Fatal(lines)
+	}
+	provider.membershipError = nil
+	if log := run(); strings.Count(log, "\n") != 1 || !strings.Contains(log, `"stage":"application"`) {
+		t.Fatal(log)
+	}
+	upstream.checkErr = nil
+	provider.membershipError = errors.New("private network location")
+	if log := run(); strings.Count(log, "\n") != 1 || !strings.Contains(log, `"upstream_unavailable":1`) {
+		t.Fatal(log)
+	}
+	provider.membershipError = nil
+	healthy := apps
+	wrongKey := providerKey(t, f)
+	wrongKey[0] ^= 1
+	apps, err = identity.NewFeishuApplications(f.store, wrongKey, upstream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if log := run(); strings.Count(log, `"local_credentials":1`) != 2 || strings.Contains(log, "authorization_denied") {
+		t.Fatal(log)
+	}
+	apps = healthy
+	if log := run(); log != "" {
+		t.Fatal("warned on recovery", log)
+	}
+	assertFeishuDeparture(t, f, false)
+}
+
 func TestFeishuMembershipWorkerRecoversOnRestart(t *testing.T) {
 	f, provider, _ := admittedFeishuFixture(t)
 	provider.membershipDeparted.Store(true)
 	ctx, cancel := context.WithCancel(t.Context())
-	f.service.feishu.RunSynchronization(ctx, func(result identity.FeishuReconciliation, err error) {
-		if err != nil || result.Departed != 1 {
-			t.Error(result, err)
+	f.service.feishu.RunSynchronization(ctx, func(result identity.SynchronizationReport) {
+		if len(result.Failures) != 0 || result.Departed != 1 {
+			t.Error(result)
 		}
 		cancel()
 	})
@@ -297,9 +370,9 @@ func TestFeishuMembershipWorkerRecoversOnRestart(t *testing.T) {
 	}
 	provider.membershipDeparted.Store(false)
 	ctx, cancel = context.WithCancel(t.Context())
-	restarted.RunSynchronization(ctx, func(result identity.FeishuReconciliation, err error) {
-		if err != nil || result.Present != 1 {
-			t.Error(result, err)
+	restarted.RunSynchronization(ctx, func(result identity.SynchronizationReport) {
+		if len(result.Failures) != 0 || result.Present != 1 {
+			t.Error(result)
 		}
 		cancel()
 	})

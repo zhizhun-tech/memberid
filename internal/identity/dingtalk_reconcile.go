@@ -28,6 +28,10 @@ func (directory *DingTalkDirectory) Reconcile(ctx context.Context, organizationI
 }
 
 func (directory *DingTalkDirectory) ReconcileSource(ctx context.Context, organizationID, providerID string) (DingTalkReconciliation, error) {
+	return directory.reconcileSource(ctx, organizationID, providerID, nil)
+}
+
+func (directory *DingTalkDirectory) reconcileSource(ctx context.Context, organizationID, providerID string, members *SynchronizationReport) (DingTalkReconciliation, error) {
 	var result DingTalkReconciliation
 	app, err := directory.applications.SynchronizeSource(ctx, organizationID, providerID)
 	if err != nil {
@@ -77,8 +81,10 @@ func (directory *DingTalkDirectory) ReconcileSource(ctx context.Context, organiz
 				}
 				return result, nil
 			case errors.Is(err, ErrProviderUnavailable):
+				members.record(err, "upstream_unavailable")
 				result.Unavailable++
 			case errors.Is(err, ErrConflict) || errors.Is(err, ErrIneligible):
+				members.record(err, "stale_state")
 				result.Conflicts++
 			case err != nil:
 				return result, err
@@ -118,7 +124,7 @@ func (directory *DingTalkDirectory) reconcileMember(ctx context.Context, app Din
 		return false, ErrConflict
 	}
 	if err != nil && !departed {
-		return false, ErrProviderUnavailable
+		return false, unavailableProvider(err)
 	}
 	if !departed && (member.UnionID != snapshot.unionID || member.UserID != snapshot.employeeID) {
 		return false, ErrConflict

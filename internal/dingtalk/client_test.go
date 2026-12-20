@@ -48,7 +48,7 @@ func TestAuthorizationFailureRedactionAndNoRetry(t *testing.T) {
 		want    error
 	}{
 		{"denied", 400, `{"code":"unauthorized.client","message":"private provider message"}`, nil, ErrAuthorizationDenied},
-		{"invalid client", 400, `{"code":"invalid.client","message":"private provider message"}`, nil, ErrUnavailable},
+		{"invalid client", 400, `{"code":"invalid.client","message":"private provider message"}`, nil, ErrClientRejected},
 		{"unknown", 500, `{"code":"server.error","message":"private provider message"}`, nil, ErrUnavailable},
 		{"misleading denial", 500, `{"code":"unauthorized.client"}`, nil, ErrUnavailable},
 		{"no token", 200, `{"expires_in":7200}`, nil, ErrUnavailable},
@@ -57,7 +57,7 @@ func TestAuthorizationFailureRedactionAndNoRetry(t *testing.T) {
 		{"mixed error", 200, `{"access_token":"synthetic-token","expires_in":7200,"code":"server.error"}`, nil, ErrUnavailable},
 		{"malformed", 200, `private provider message`, nil, ErrUnavailable},
 		{"oversized", 200, strings.Repeat("x", (64<<10)+1), nil, ErrUnavailable},
-		{"network", 0, "", errors.New("private network address and credential"), ErrUnavailable},
+		{"network", 0, "", errors.New("private network address and credential"), ErrTransport},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			calls := 0
@@ -98,7 +98,7 @@ func TestAuthorizationRejectsRedirectAndCanceledRequest(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := client.CheckAuthorization(ctx, "example-corp", "example-client", "synthetic-secret"); err != ErrUnavailable {
+	if err := client.CheckAuthorization(ctx, "example-corp", "example-client", "synthetic-secret"); !errors.Is(err, ErrUnavailable) {
 		t.Fatal(err)
 	}
 }

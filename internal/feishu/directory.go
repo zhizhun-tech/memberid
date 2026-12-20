@@ -90,6 +90,8 @@ func (c *Client) employees(ctx context.Context, id, secret, op string, body any)
 	endpoint := "https://open.feishu.cn/open-apis/directory/v1/employees/" + op + "?employee_id_type=open_id"
 	status := c.request(ctx, http.MethodPost, endpoint, "application/json; charset=utf-8", data, token, &response)
 	switch {
+	case status == transportFailure:
+		err = ErrTransport
 	case status == 429:
 		err = ErrRateLimited
 	case status == 403 || response.Code != nil && (*response.Code == 99991672 || *response.Code == 41050):

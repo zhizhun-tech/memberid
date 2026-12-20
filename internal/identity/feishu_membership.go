@@ -79,7 +79,7 @@ func (apps *FeishuApplications) observeMembership(ctx context.Context, snapshot 
 		employee, lookupErr := provider.Employee(check, app.ClientID, secret, snapshot.openID, nil)
 		if lookupErr != nil {
 			cancel()
-			return snapshot, false, lookupErr
+			return snapshot, false, membershipProviderError(lookupErr)
 		}
 		if employee.OpenID != snapshot.openID || employee.Frozen {
 			cancel()
@@ -97,10 +97,10 @@ func (apps *FeishuApplications) observeMembership(ctx context.Context, snapshot 
 		// Confirm a source-level failure with the application credentials; it is
 		// never an employee departure and cannot clear stored departure evidence.
 		apps.checkAuthorization(ctx, app, secret, snapshot.organizationRevision)
-		return snapshot, false, ErrProviderUnavailable
+		return snapshot, false, unavailableProvider(err)
 	}
 	if err != nil {
-		return snapshot, false, err
+		return snapshot, false, membershipProviderError(err)
 	}
 	observedAt := time.Now().UTC()
 	err = pgx.BeginFunc(ctx, apps.store.pool, func(tx pgx.Tx) error {
@@ -139,16 +139,16 @@ func (apps *FeishuApplications) observeMembership(ctx context.Context, snapshot 
 	return snapshot, departed, err
 }
 
-type FeishuReconciliation struct {
-	Checked          int `json:"checked"`
-	Pending          int `json:"pending"`
-	Present          int `json:"present"`
-	Departed         int `json:"departed"`
-	Unavailable      int `json:"unavailable"`
-	PermissionDenied int `json:"permissionDenied"`
-	Unknown          int `json:"unknown"`
-	Conflicts        int `json:"conflicts"`
+// Preserve the two specific membership outcomes. Other provider failures
+// remain unavailable even if a transport supplies an unrecognized error.
+func membershipProviderError(err error) error {
+	if errors.Is(err, feishu.ErrPermissionDenied) || errors.Is(err, feishu.ErrMembershipUnknown) {
+		return err
+	}
+	return unavailableProvider(err)
 }
+
+type FeishuReconciliation = MembershipCounts
 
 var ErrFeishuReconciliationIncomplete = errors.New("Feishu membership reconciliation incomplete")
 
@@ -156,6 +156,10 @@ var ErrFeishuReconciliationIncomplete = errors.New("Feishu membership reconcilia
 // bindings. Durable ordering resumes after a restart and prevents a failing
 // identity from starving the rest. It performs no directory discovery/provisioning.
 func (apps *FeishuApplications) ReconcileMemberships(ctx context.Context) (FeishuReconciliation, error) {
+	return apps.reconcileMemberships(ctx, nil)
+}
+
+func (apps *FeishuApplications) reconcileMemberships(ctx context.Context, report *SynchronizationReport) (FeishuReconciliation, error) {
 	var result FeishuReconciliation
 	rows, err := apps.store.pool.Query(ctx, `SELECT b.id::text
  FROM member_auth_factor_bindings b
@@ -182,6 +186,7 @@ func (apps *FeishuApplications) ReconcileMemberships(ctx context.Context) (Feish
 		if err == nil {
 			snapshot, departed, err = apps.observeMembership(ctx, snapshot)
 		}
+		report.record(err, "database")
 		switch {
 		case ctx.Err() != nil:
 			return result, ctx.Err()
@@ -209,18 +214,30 @@ func (apps *FeishuApplications) ReconcileMemberships(ctx context.Context) (Feish
 
 // RunSynchronization checks immediately on startup, then one minute after each
 // completed batch. Cancellation interrupts in-flight provider requests.
-func (apps *FeishuApplications) RunSynchronization(ctx context.Context, report func(FeishuReconciliation, error)) {
+func (apps *FeishuApplications) RunSynchronization(ctx context.Context, report func(SynchronizationReport)) {
 	if apps == nil {
 		return
 	}
 	for {
-		applicationErr := apps.CheckApplications(ctx)
-		result, membershipErr := apps.ReconcileMemberships(ctx)
+		applications := SynchronizationReport{Provider: "feishu", Stage: "application"}
+		if err := apps.checkApplications(ctx, &applications); err != nil {
+			if !errors.Is(err, ErrProviderUnavailable) {
+				applications.record(err, "database")
+			}
+			applications.send(ctx, report)
+		}
 		if ctx.Err() != nil {
 			return
 		}
-		if report != nil {
-			report(result, errors.Join(applicationErr, membershipErr))
+		members := SynchronizationReport{Provider: "feishu", Stage: "membership"}
+		result, err := apps.reconcileMemberships(ctx, &members)
+		if !errors.Is(err, ErrFeishuReconciliationIncomplete) {
+			members.record(err, "database")
+		}
+		members.MembershipCounts = result
+		members.send(ctx, report)
+		if ctx.Err() != nil {
+			return
 		}
 		timer := time.NewTimer(FeishuMembershipInterval)
 		select {
