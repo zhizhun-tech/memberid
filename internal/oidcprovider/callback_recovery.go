@@ -1,0 +1,69 @@
+package oidcprovider
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/zhizhun-tech/memberid/internal/config"
+	"github.com/zhizhun-tech/memberid/internal/identity"
+	"github.com/zhizhun-tech/memberid/internal/pagefooter"
+)
+
+var callbackPage = pagefooter.Parse(pageFiles, "callback_recovery.html")
+
+const (
+	callbackExpired    = "This verification has expired."
+	callbackHandled    = "This verification has already been handled. Check the original window for the result."
+	callbackIneligible = "We could not finish verification. Contact your organization administrator if this continues."
+)
+
+func callbackRoute(path string) (method, purpose string) {
+	switch path {
+	case "/auth/dingtalk/callback":
+		return "dingtalk", "login"
+	case feishuCallbackPath:
+		return "feishu", "login"
+	case "/account/dingtalk/callback":
+		return "dingtalk", "accountLinking"
+	case feishuAccountCallbackPath:
+		return "feishu", "accountLinking"
+	}
+	return "", ""
+}
+
+// A retry cancels a validated attempt. It never submits to a callback or carries provider parameters.
+type callbackRetry struct{ Action, ID, CSRF string }
+
+func callbackMessage(err error, message string) string {
+	switch {
+	case errors.Is(err, errCallbackCanceled):
+		return "Verification was canceled."
+	case errors.Is(err, identity.ErrProviderUnavailable):
+		return message + " The provider is temporarily unavailable. Try again later."
+	}
+	return message
+}
+
+func (service *Service) callbackRecovery(w http.ResponseWriter, r *http.Request, status int, message string, retry *callbackRetry) {
+	method, purpose := callbackRoute(r.URL.Path)
+	label := "DingTalk"
+	if method == "feishu" {
+		label = "Feishu"
+	}
+	if message == "" {
+		// Reveal only what the caller knows about its own browser, even for an unknown state.
+		message = "We could not confirm this request. The browser session may have changed."
+		if len(service.cookieValue(r, "browser")) != 43 {
+			message = "The original browser session is missing here."
+		}
+	}
+	nonce := config.RandomSecret()
+	w.Header().Set("Referrer-Policy", "origin")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+nonce+"'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+	writeHTMLPageStatus(w, callbackPage, struct {
+		Nonce, Provider, Message string
+		Linking                  bool
+		Retry                    *callbackRetry
+		Footer                   []config.FooterItem
+	}{nonce, label, message, purpose == "accountLinking", retry, service.configuration.Footer.Items}, status)
+}

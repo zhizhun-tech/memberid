@@ -192,6 +192,10 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(authevent.RequestContext(r.Context()))
 	clientEndpoint := r.URL.Path == "/oauth/token" || r.URL.Path == "/oauth/introspect" || r.URL.Path == "/oauth/revoke"
 	invalidRequest := func(description string) {
+		if method, _ := callbackRoute(r.URL.Path); method != "" && r.Method == http.MethodGet {
+			service.callbackRecovery(w, r, http.StatusBadRequest, "", nil)
+			return
+		}
 		if clientEndpoint {
 			op.RequestError(w, r, oidc.ErrInvalidRequest().WithDescription("%s", description), nil)
 			return
@@ -414,10 +418,10 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		service.accountExternalCallback(w, r, "feishu")
 		return
 	case feishuCallbackPath:
-		service.feishuCallback(w, r)
+		service.externalLoginCallback(w, r, "feishu")
 		return
 	case "/auth/dingtalk/callback":
-		service.dingTalkCallback(w, r)
+		service.externalLoginCallback(w, r, "dingtalk")
 		return
 	case "/login":
 		service.login(w, r, "")

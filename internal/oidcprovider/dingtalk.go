@@ -62,76 +62,6 @@ func (service *Service) startDingTalk(w http.ResponseWriter, r *http.Request, re
 	http.Redirect(w, r, "https://login.dingtalk.com/oauth2/auth?"+query.Encode(), http.StatusSeeOther)
 }
 
-func (service *Service) dingTalkCallback(w http.ResponseWriter, r *http.Request) {
-	if service.dingtalk == nil {
-		http.NotFound(w, r)
-		return
-	}
-	if r.Method != http.MethodGet {
-		w.Header().Set("Allow", "GET")
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	event := authevent.Event{Purpose: "login"}
-	failure := errCallbackRejected
-	completed := false
-	defer func() {
-		if !completed {
-			service.recordVerification(r, event, "dingtalk", failure)
-		}
-	}()
-	code, valid := dingTalkCallbackCode(r)
-	state := r.Form.Get("state")
-	if !valid || len(state) != 43 {
-		http.Error(w, "Invalid DingTalk callback", http.StatusBadRequest)
-		return
-	}
-	request, err := service.externalLoginRequest(r, state, "data->'dingtalk'->>'stateHash'")
-	if err != nil {
-		failure = err
-		http.Error(w, "Invalid or expired DingTalk login", http.StatusBadRequest)
-		return
-	}
-	attempt := request.DingTalk
-	event = service.loginEvent(r.Context(), request)
-	if attempt != nil {
-		event.OrganizationID = attempt.OrganizationID
-		event.ProviderID = attempt.ProviderID
-	}
-	registered, err := service.loginPolicy(r.Context(), request)
-	if err != nil || request.Complete || request.Verification != nil || attempt == nil || attempt.Consumed || !attempt.ExpiresAt.After(service.now()) || !sameSecret(attempt.StateHash, config.SecretHash(state)) || registered.registration.SubjectKind != "member" || registered.registration.OrganizationID != "" && registered.registration.OrganizationID != attempt.OrganizationID {
-		http.Error(w, "Invalid or expired DingTalk login", http.StatusBadRequest)
-		return
-	}
-	// Consume state before contacting the provider; a lost response requires a fresh authorization.
-	attempt.Consumed = true
-	if err := service.storage.saveRequest(r.Context(), request); err != nil {
-		failure = err
-		http.Error(w, "Invalid or expired DingTalk login", http.StatusBadRequest)
-		return
-	}
-	if r.Form.Get("error") != "" || code == "" {
-		if r.Form.Get("error") != "" {
-			failure = callbackFailure(r.Form.Get("error"))
-		}
-		service.renderLogin(w, r, request, registered, "DingTalk login did not complete. Cancel verification to try again.")
-		return
-	}
-	if !service.allowLoginMethod(w, r, request, registered, "dingtalk", attempt.ProviderID) {
-		return
-	}
-	proof, err := service.dingtalk.Verify(r.Context(), attempt.DingTalkLoginContext, code)
-	if err != nil {
-		failure = err
-		service.renderLogin(w, r, request, registered, "Unable to verify DingTalk membership. Cancel verification to try again.")
-		return
-	}
-	completed = true
-	service.completeExternalLogin(w, r, request, attempt.ExpiresAt, "DingTalk", event, func(ctx context.Context, tx pgx.Tx) (identity.MemberAdmission, error) {
-		return service.dingtalk.Admit(ctx, tx, proof)
-	})
-}
-
 func (service *Service) completeExternalLogin(w http.ResponseWriter, r *http.Request, request *authorizationRequest, deadline time.Time, name string, event authevent.Event, admit func(context.Context, pgx.Tx) (identity.MemberAdmission, error)) {
 	id, secret := newID(), config.RandomSecret()
 	var expires time.Time
@@ -187,12 +117,8 @@ func (service *Service) completeExternalLogin(w http.ResponseWriter, r *http.Req
 		event.Actor = authevent.Actor{Kind: "member", ID: admitted.MemberID}
 	}
 	service.recordVerification(r, event, strings.ToLower(name), err)
-	if errors.Is(err, identity.ErrMemberCreationDisabled) {
-		http.Error(w, "This identity has no Member account. Contact your organization administrator to request access.", http.StatusForbidden)
-		return
-	}
 	if err != nil {
-		http.Error(w, name+" login expired or the identity is no longer eligible. Start a new login.", http.StatusForbidden)
+		service.callbackRecovery(w, r, http.StatusForbidden, callbackIneligible, nil)
 		return
 	}
 	*request = completed

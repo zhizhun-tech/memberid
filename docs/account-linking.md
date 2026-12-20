@@ -56,6 +56,10 @@ The pages keep identity fields, verification controls, action buttons, and feedb
 
 ### DingTalk
 
+For both sign-in and linking, an interrupted DingTalk or Feishu callback explains how to return to the original window. A different browser cannot confirm whether the request exists or continue it. If the original window is gone, start sign-in again from the application or reopen the intended Member account for linking. Refreshing a callback cannot restore a session.
+
+When the browser and pending operation are verified, the recovery button cancels the previous attempt using the original form’s CSRF protection. It returns to the sign-in options or account linking form. A new attempt requires fresh provider authorization. Linking rechecks the session, Member, original binding, registered return destination and recent authentication. No callback parameters are forwarded.
+
 The callback requires the same browser and current MemberID session. State is consumed atomically before contacting DingTalk; replay, concurrent callbacks, wrong browsers, canceled attempts, expired forms, and failed responses cannot reuse it. A failed verification can be canceled and restarted. The provider must freshly establish the configured corporation and consistent internal-employee identifiers. The result uses the same organization, application, directory-event, and authorization revision checks as login admission.
 
 After provider I/O, one transaction rechecks the session, request, current factor and binding, organization, Member eligibility, and current client return policy before applying the link. Session revocation, source-factor disablement, binding revocation, departure, manual block, cancellation, or a changed provider configuration prevents an in-flight link from committing. Partial failure leaves no new factor, binding, or admitted identity.

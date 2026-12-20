@@ -126,8 +126,12 @@ func (service *Service) readAccount(r *http.Request, field, value string) (accou
 	if field == "id" {
 		key = identity.ParseRuntimeUUID(value)
 	}
-	err := service.store.Database().QueryRow(r.Context(), "SELECT id,session_id,state,expires_at,data FROM account_link_requests WHERE "+field+"=$1 AND expires_at>$2", key, service.now()).Scan(&request.ID, &request.SessionID, &request.State, &request.ExpiresAt, &data)
+	err := service.store.Database().QueryRow(r.Context(), "SELECT id,session_id,state,expires_at,data FROM account_link_requests WHERE "+field+"=$1", key).Scan(&request.ID, &request.SessionID, &request.State, &request.ExpiresAt, &data)
 	if err == nil {
+		// Only the callback may inspect expired state, after checking browser and session ownership.
+		if field != "state_hash" && !request.ExpiresAt.After(service.now()) {
+			return accountRequest{}, pgx.ErrNoRows
+		}
 		err = json.Unmarshal(data, &request.accountDetails)
 	}
 	if err == nil && ((request.Kind != "phone" && request.Kind != "dingtalk" && request.Kind != "feishu") || len(accountBrowser(r)) != 43 || !service.accountClient(r.Context(), service.store.Database(), request.accountDetails) || !sameSecret(request.BrowserHash, config.SecretHash(accountBrowser(r)))) {
@@ -302,23 +306,32 @@ func (service *Service) accountExternalCallback(w http.ResponseWriter, r *http.R
 	event := authevent.Event{Purpose: "accountLinking"}
 	failure := errCallbackRejected
 	defer func() { service.recordVerification(r, event, kind, failure) }()
-	code, valid := dingTalkCallbackCode(r)
-	if kind == "feishu" {
-		code, valid = r.Form.Get("code"), accountFields(r, "state", "code", "error", "error_description")
-	}
+	code, valid := externalCallbackCode(r, kind)
 	if !valid || len(r.Form.Get("state")) != 43 {
-		http.Error(w, "Invalid account callback", 400)
+		service.callbackRecovery(w, r, 400, "", nil)
 		return
 	}
 	request, err := service.readAccount(r, "state_hash", config.SecretHash(r.Form.Get("state")))
 	session, sessionErr := service.accountSession(r, service.store.Database(), false)
-	if err != nil || request.Kind != kind || sessionErr != nil || request.SessionID != session.id || request.State != "pending" || !service.freshAccountSession(session) {
+	if err != nil || request.Kind != kind || sessionErr != nil || request.SessionID != session.id {
 		if err != nil {
 			failure = err
 		} else if sessionErr != nil {
 			failure = sessionErr
 		}
-		http.Error(w, "Invalid or expired account callback", 400)
+		service.callbackRecovery(w, r, 400, "", nil)
+		return
+	}
+	if request.State != "pending" {
+		message := callbackHandled
+		if request.State == "canceled" {
+			message = "Verification was canceled."
+		}
+		service.callbackRecovery(w, r, 400, message, nil)
+		return
+	}
+	if !request.ExpiresAt.After(service.now()) || !service.freshAccountSession(session) {
+		service.callbackRecovery(w, r, 400, callbackExpired+" Sign in again through your application before linking.", nil)
 		return
 	}
 	member, binding, err := service.accountMember(r, session, request.MemberID)
@@ -326,7 +339,7 @@ func (service *Service) accountExternalCallback(w http.ResponseWriter, r *http.R
 		if err != nil {
 			failure = err
 		}
-		http.Error(w, "Member identity is no longer eligible", 403)
+		service.callbackRecovery(w, r, 403, callbackIneligible, nil)
 		return
 	}
 	event = accountEvent(request, session)
@@ -334,7 +347,7 @@ func (service *Service) accountExternalCallback(w http.ResponseWriter, r *http.R
 	label := "DingTalk"
 	if kind == "feishu" {
 		if request.Feishu == nil || request.Feishu.OrganizationID != request.OrganizationID || request.Feishu.Verifier == "" {
-			http.Error(w, "Invalid account callback", 400)
+			service.callbackRecovery(w, r, 400, "", nil)
 			return
 		}
 		event.ProviderID, label = request.Feishu.ProviderID, "Feishu"
@@ -345,15 +358,14 @@ func (service *Service) accountExternalCallback(w http.ResponseWriter, r *http.R
 		if err != nil {
 			failure = err
 		}
-		http.Error(w, "Invalid or expired account callback", 400)
+		service.callbackRecovery(w, r, 400, "", nil)
 		return
 	}
 	request.State = "consumed"
+	retry := &callbackRetry{"/account/link/" + kind, request.ID, request.CSRF}
 	if r.Form.Get("error") != "" || code == "" {
-		if r.Form.Get("error") != "" {
-			failure = callbackFailure(r.Form.Get("error"))
-		}
-		service.renderAccount(w, r, request, session, member, label+" verification did not complete. Cancel verification to try again.")
+		failure = callbackFailure(r.Form.Get("error"))
+		service.callbackRecovery(w, r, 200, callbackMessage(failure, "Verification did not complete."), retry)
 		return
 	}
 	var link func(context.Context, pgx.Tx, identity.Principal) (identity.MemberAdmission, error)
@@ -372,7 +384,7 @@ func (service *Service) accountExternalCallback(w http.ResponseWriter, r *http.R
 	}
 	if err != nil {
 		failure = err
-		service.renderAccount(w, r, request, session, member, "Unable to verify "+label+" membership. Cancel verification to try again.")
+		service.callbackRecovery(w, r, 200, callbackMessage(err, "Unable to verify "+label+" membership."), retry)
 		return
 	}
 	var admitted identity.MemberAdmission
@@ -404,11 +416,11 @@ func (service *Service) accountExternalCallback(w http.ResponseWriter, r *http.R
 	})
 	if err != nil {
 		failure = err
-		message := "Unable to link this identity. It may already belong to another Member or the request is no longer eligible. Cancel verification to try again."
+		message := "Unable to link this identity. Contact your organization administrator if this continues."
 		if kind == "feishu" && errors.Is(err, identity.ErrConflict) {
-			message = "Unable to link this identity: a binding conflict exists. The identity is already linked, or the application's binding slot is occupied or revoked. Contact your organization administrator."
+			message = "Unable to link this identity because a binding conflict exists. Contact your organization administrator."
 		}
-		service.renderAccount(w, r, request, session, member, message)
+		service.callbackRecovery(w, r, 200, message, nil)
 		return
 	}
 	failure = nil

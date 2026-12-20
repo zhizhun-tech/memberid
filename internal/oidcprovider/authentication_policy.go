@@ -16,16 +16,21 @@ func (p loginPolicy) authentication(ctx context.Context, db databaseReader, requ
 }
 
 func (s *Service) allowLoginMethod(w http.ResponseWriter, r *http.Request, request *authorizationRequest, p loginPolicy, method, provider string) bool {
-	policy, err := p.authentication(r.Context(), s.store.Database(), request, loginOrganizationID(request, p))
+	allowed, err := s.loginMethodAllowed(r, request, p, method, provider)
 	if err != nil {
 		http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
 		return false
 	}
-	if policy != nil && !policy.Allows(method, provider) {
+	if !allowed {
 		http.Error(w, "This sign-in method is unavailable for this application.", http.StatusForbidden)
 		return false
 	}
 	return true
+}
+
+func (s *Service) loginMethodAllowed(r *http.Request, request *authorizationRequest, p loginPolicy, method, provider string) (bool, error) {
+	policy, err := p.authentication(r.Context(), s.store.Database(), request, loginOrganizationID(request, p))
+	return policy == nil || policy.Allows(method, provider), err
 }
 
 func checkAuthentication(ctx context.Context, db databaseReader, request *authorizationRequest, factor identity.Factor) error {
