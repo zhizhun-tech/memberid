@@ -10,9 +10,10 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/zhizhun-tech/memberid/internal/directory"
 )
 
 var ErrUnavailable = errors.New("DingTalk provider unavailable")
@@ -35,7 +36,7 @@ func validValue(value string, maximum int) bool {
 type Client struct{ http *http.Client }
 
 func New() *Client {
-	return &Client{http: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &Client{http: directory.NewHTTPClient()}
 }
 
 func zero(code json.RawMessage) bool { return string(code) == "0" || string(code) == `"0"` }

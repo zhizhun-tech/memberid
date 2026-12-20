@@ -1,4 +1,4 @@
-// Package directory decodes the optional field used for initial username assignment.
+// Package directory contains shared DingTalk and Feishu transport and field handling.
 package directory
 
 import "encoding/json"

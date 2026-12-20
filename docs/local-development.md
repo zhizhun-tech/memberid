@@ -27,6 +27,25 @@ components from a separate checkout with a fresh temporary instance.
 
 ## Temporary feature deployments
 
+### Directory provider isolation
+
+The native supervisor sets `MEMBERID_LOCAL_DIRECTORY_OFFLINE=true` on
+every start, including packaged runs. The local Operator wrapper sets it
+too. Use only synthetic connections. Identity skips DingTalk polling and
+Stream subscriptions and Feishu application and membership checks. Both
+provider clients reject outbound requests locally, including management
+credential checks and employee searches. Offline failures cannot verify
+a credential, confirm a departure or establish a login.
+
+Use the injected providers in `TestPortalProviders`, `TestProvidersV1`,
+`TestStreamReconnectAndPositiveEventsRequestFreshDirectoryChecks` and
+`TestFeishuMembershipWorkerRecoversOnRestart` for successful provider
+flows. A verifier used to seed a database does not run in the separate
+service processes. Do not use this switch in a deployed installation.
+Running the programs directly without it retains normal provider behavior.
+
+### Instance lifecycle
+
 A checkout gets one temporary instance. `start` automatically reserves a free public HTTPS port from **19001–19009** and distinct Identity, management and portal hostnames. To request a particular port, use `start --port 19003`. A per-user SQLite registry serializes reservations across worktrees. The allocator checks registered reservations, listening ports and existing checkouts' legacy Compose configurations. It reports exhaustion when all nine ports are in use.
 
 Run these commands in a second terminal using the same developer state directory:

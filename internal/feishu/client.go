@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/directory"
 )
@@ -42,7 +41,7 @@ func ValidSecret(secret string) bool { return len(secret) <= 4096 && appSecret.M
 type Client struct{ http *http.Client }
 
 func New() *Client {
-	return &Client{http: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &Client{http: directory.NewHTTPClient()}
 }
 
 func AuthorizationURL(clientID, callback, state, verifier string) string {
