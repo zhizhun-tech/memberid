@@ -530,6 +530,19 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 		if registration.Retired {
 			return ErrConflict
 		}
+		if action == "credential.rotate" && principal.kind != memberPrincipal && !principal.installation() {
+			// A management application must not acquire another host's
+			// existing authority by replacing its credentials.
+			var inUse bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM management_application_identities i
+ WHERE i.client_id=$1 AND (i.service_enabled OR EXISTS(SELECT FROM service_trust_bindings b WHERE b.identity_id=i.id AND b.trusted)))`,
+				ParseKey[OIDCApplication](id)).Scan(&inUse); err != nil {
+				return err
+			}
+			if inUse {
+				return ErrForbidden
+			}
+		}
 		if revision != 0 && registration.Revision != revision {
 			return ErrConflict
 		}
@@ -549,7 +562,15 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 			}
 		}
 		if previous.Audience == OIDCEnrollable && !registration.Published {
+			if err := withdrawServiceAccess(ctx, tx, id, registration.OwnerOrganizationID); err != nil {
+				return err
+			}
 			if err := withdrawExternalOrganizations(ctx, tx, id, registration.OwnerOrganizationID); err != nil {
+				return err
+			}
+		}
+		if previous.Enabled && !registration.Enabled || previous.ClientCredentials && !registration.Client.ClientCredentials {
+			if err := withdrawServiceAccess(ctx, tx, id, ""); err != nil {
 				return err
 			}
 		}

@@ -7,6 +7,34 @@ import (
 )
 
 func (s *Service) registerServiceAccounts(routes routeMux) {
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/application-identities/{clientId}/service-access", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.GetApplicationServiceAccessWithResponse(ctx, p.org, p.PathValue("clientId"), &api.GetApplicationServiceAccessParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("PUT /bff/v1/organizations/{organizationId}/application-identities/{clientId}/service-access", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.ServiceAccessChange) (any, error) {
+		result, err := s.sdk.SetApplicationServiceAccessWithResponse(ctx, p.org, p.PathValue("clientId"), &api.SetApplicationServiceAccessParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/service-accounts/{serviceAccountId}/hosts/{clientId}", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.GetServiceAccountHostWithResponse(ctx, p.org, p.PathValue("serviceAccountId"), p.PathValue("clientId"), &api.GetServiceAccountHostParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("PUT /bff/v1/organizations/{organizationId}/service-accounts/{serviceAccountId}/hosts/{clientId}", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.ServiceAccessChange) (any, error) {
+		result, err := s.sdk.SetServiceAccountHostWithResponse(ctx, p.org, p.PathValue("serviceAccountId"), p.PathValue("clientId"), &api.SetServiceAccountHostParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
 	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/service-accounts", s.peopleRead([]string{"after"}, func(ctx context.Context, p peopleRequest) (any, error) {
 		result, err := s.sdk.ListServiceAccountsWithResponse(ctx, p.org, &api.ListServiceAccountsParams{XRequestID: p.id, After: p.value("after")})
 		if err != nil {

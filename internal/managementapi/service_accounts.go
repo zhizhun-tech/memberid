@@ -10,6 +10,23 @@ import (
 func (s *operations) registerServiceAccounts(prefix string) {
 	collection := prefix + "/organizations/{organizationId}/service-accounts"
 	item := collection + "/{serviceAccountId}"
+	for _, path := range []string{
+		prefix + "/organizations/{organizationId}/application-identities/{clientId}/service-access",
+		item + "/hosts/{clientId}",
+	} {
+		s.routes.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
+			result, err := s.management.ServiceAccess(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.PathValue("serviceAccountId"))
+			Respond(w, result, err)
+		})
+		s.routes.HandleFunc("PUT "+path, func(w http.ResponseWriter, r *http.Request) {
+			var input identity.ServiceAccessChange
+			if !management.DecodeRequest(w, r, &input) {
+				return
+			}
+			result, err := s.management.SetServiceAccess(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.PathValue("serviceAccountId"), input)
+			Respond(w, result, err)
+		})
+	}
 	s.routes.HandleFunc("GET "+collection, func(w http.ResponseWriter, r *http.Request) {
 		q := groupQuery(w, r, false)
 		if q == nil {

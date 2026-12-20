@@ -761,6 +761,51 @@ Client actions advance the account edit revision and the client revision.
 The account lifecycle revision stays unchanged. Account suspension overrides
 client status. Retiring the account also retires its direct client.
 
+### Service access and hosting trust
+
+Start at `/api/v1/organizations/{organizationId}` in the consuming organization.
+Choose exactly one operation. Both support GET for review and PUT for the decision.
+
+| Path | Whose authority the Application can use |
+| --- | --- |
+| `/application-identities/{clientId}/service-access` | Its own Application Identity in this organization |
+| `/service-accounts/{serviceAccountId}/hosts/{clientId}` | This specific Service Account through a Trust Binding |
+
+Use the Application's client ID for both paths. A direct Service Account
+client acts for its own account without a binding. A hosting approval never
+enables direct Application access. No decision creates a key, a management
+role, directory access, a Member login, a delegation or an API grant.
+
+Review the returned organization, Application, controller and (for hosting)
+account names and IDs. Only a recently authenticated Member administrator
+authorized for this organization can write. A workload cannot approve itself
+or use its own management client to obtain approval. An external Application
+must be published for use by other organizations. An active Application
+must support Client Credentials. No Member sign-in enrollment is necessary.
+
+Send `{"enabled":true,"expectedReview":"<review from GET>"}` to approve.
+Send `false` with the latest review to withdraw. The response includes
+`applicationIdentityId` after the first approval. Hosting decisions also
+return a `bindingId`. Each pair has a separate `revision`. A stale review,
+duplicate transition or attempt to enable an unavailable path returns 409.
+Reload and review the current impact. The event records the administrator,
+calling client, target, controller, decision and previous revision.
+
+| Change | Effect |
+| --- | --- |
+| Rotate a host credential | The new credential can use existing decisions. The retired one cannot authenticate. A management application cannot replace the secret of an authorized host. |
+| Withdraw one pair | Only that host loses its path to this account. A fresh approval advances the revision. No prior token regains validity. |
+| Suspend a Service Account | Pause its direct client and every host. Reactivation starts a new lifecycle revision. Retirement permanently ends those paths. |
+| Disable the Application or remove Client Credentials | Withdraw its service decisions. Review each again after reactivation. |
+| Withdraw publication | End external service decisions. Republishing or enabling Member sign-in cannot restore them. |
+| Change controller | Create an independent registration and review it separately. The original controller cannot be replaced in place. |
+
+For service operations select the Application itself, the directly authenticated
+account or one explicit binding belonging to the authenticated Application in
+the selected organization. There is no default host, subject override or
+chaining. An invalid selection fails without trying another path. API grants
+and registered API token issuance are tracked by #553 and #555.
+
 ## Unattended application access
 
 1. Register an ordinary confidential OIDC application with `clientCredentials: true`, or enable **启用客户端凭据授权（Client Credentials）** in its OIDC registration. An operator can also use `memberid-operator client add --directory INSTALLATION --client-credentials --owner-organization ORG_ID --name WORKER`. A backend-only application can omit redirect URIs. An application supporting both flows retains its registered login callbacks. Use `audience: "enrollable"` to make the registration available to other organizations.

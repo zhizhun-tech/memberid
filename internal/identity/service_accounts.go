@@ -184,6 +184,9 @@ func (s *ManagementService) UpdateServiceAccount(ctx context.Context, p Principa
 			return err
 		}
 		if status == "retired" {
+			if _, err := tx.Exec(ctx, "UPDATE service_trust_bindings SET trusted=false,revision=revision+1 WHERE account_id=$1 AND trusted", key); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, "UPDATE resource_ids SET retired=true WHERE id=$1 AND kind='serviceAccount'", key); err != nil {
 				return err
 			}

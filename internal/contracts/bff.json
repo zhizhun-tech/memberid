@@ -1642,6 +1642,48 @@
         }
       }
     },
+    "/bff/v1/organizations/{organizationId}/application-identities/{clientId}/service-access": {
+      "get": {
+        "operationId": "getApplicationServiceAccess",
+        "summary": "Review direct service access for one local Application Identity",
+        "parameters": [{"$ref": "#/components/parameters/OrganizationId"}, {"$ref": "#/components/parameters/ServiceApplicationId"}, {"$ref": "#/components/parameters/CSRF"}],
+        "responses": {
+          "200": {"description": "Review direct service access for one local Application Identity", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceAccessReview"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "operationId": "setApplicationServiceAccess",
+        "summary": "Enable or withdraw direct service access for one Application Identity",
+        "parameters": [{"$ref": "#/components/parameters/OrganizationId"}, {"$ref": "#/components/parameters/ServiceApplicationId"}, {"$ref": "#/components/parameters/CSRF"}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Confirmation"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceAccessChange"}}}},
+        "responses": {
+          "200": {"description": "Enable or withdraw direct service access for one Application Identity", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceAccessReview"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/service-accounts/{serviceAccountId}/hosts/{clientId}": {
+      "get": {
+        "operationId": "getServiceAccountHost",
+        "summary": "Review trust in a host for one Service Account",
+        "parameters": [{"$ref": "#/components/parameters/OrganizationId"}, {"$ref": "#/components/parameters/ServiceAccountId"}, {"$ref": "#/components/parameters/ServiceApplicationId"}, {"$ref": "#/components/parameters/CSRF"}],
+        "responses": {
+          "200": {"description": "Review trust in a host for one Service Account", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceAccessReview"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "operationId": "setServiceAccountHost",
+        "summary": "Trust or withdraw one Service Account host",
+        "parameters": [{"$ref": "#/components/parameters/OrganizationId"}, {"$ref": "#/components/parameters/ServiceAccountId"}, {"$ref": "#/components/parameters/ServiceApplicationId"}, {"$ref": "#/components/parameters/CSRF"}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Confirmation"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceAccessChange"}}}},
+        "responses": {
+          "200": {"description": "Trust or withdraw one Service Account host", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceAccessReview"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/bff/v1/organizations/{organizationId}/service-accounts": {
       "get": {
         "operationId": "listServiceAccounts",
@@ -3056,6 +3098,7 @@
       "UpdateId": {"in": "path", "name": "updateId", "required": true,"schema": {"type": "string", "format": "uuid"}},
       "FactorId": {"in": "path", "name": "factorId", "required": true,"schema": {"$ref": "#/components/schemas/ResourceID"}},
       "GrantId": {"in": "path", "name": "grantId", "required": true,"schema": {"$ref": "#/components/schemas/ResourceID"}},
+      "ServiceApplicationId": {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
       "ServiceAccountId": {"in": "path", "name": "serviceAccountId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
       "GroupId": {"in": "path", "name": "groupId", "required": true,"schema": {"$ref": "#/components/schemas/ResourceID"}},
       "EventType": {
@@ -4453,6 +4496,35 @@
         "required": ["id", "organizationId", "displayName", "status", "blockSources", "createdAt", "updatedAt"]
       },
       "CreateMember": {"type": "object", "additionalProperties": false,"properties": {"displayName": {"type": "string", "minLength": 1,"maxLength": 128}}, "required": ["displayName"]},
+      "ServiceAccessReview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["organizationId", "clientId", "clientName", "controllerId", "controllerName", "revision", "enabled", "available", "review"],
+        "properties": {
+          "organizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "clientId": {"$ref": "#/components/schemas/ResourceID"},
+          "clientName": {"type": "string"},
+          "controllerId": {"$ref": "#/components/schemas/ResourceID"},
+          "controllerName": {"type": "string"},
+          "applicationIdentityId": {"$ref": "#/components/schemas/ResourceID"},
+          "serviceAccountId": {"$ref": "#/components/schemas/ResourceID"},
+          "serviceAccountName": {"type": "string"},
+          "bindingId": {"$ref": "#/components/schemas/ResourceID"},
+          "revision": {"type": "integer", "format": "int64", "minimum": 0},
+          "enabled": {"type": "boolean"},
+          "available": {"type": "boolean"},
+          "review": {"type": "string"}
+        }
+      },
+      "ServiceAccessChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedReview", "enabled"],
+        "properties": {
+          "expectedReview": {"type": "string", "minLength": 1},
+          "enabled": {"type": "boolean"}
+        }
+      },
       "ServiceAccount": {
         "type": "object",
         "additionalProperties": false,
