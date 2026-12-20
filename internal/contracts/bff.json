@@ -1768,6 +1768,17 @@
         }
       }
     },
+    "/bff/v1/organizations/{organizationId}/service-activity/{id}": {
+      "get": {
+        "operationId": "getServiceActivity",
+        "summary": "Inspect local service routes and recent issuance for a subject",
+        "parameters": [{"$ref": "#/components/parameters/OrganizationId"}, {"$ref": "#/components/parameters/ServiceSubjectId"}, {"$ref": "#/components/parameters/CSRF"}],
+        "responses": {
+          "200": {"description": "Inspect local service routes and recent issuance for a subject", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceActivity"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/bff/v1/organizations/{organizationId}/service-accounts": {
       "get": {
         "operationId": "listServiceAccounts",
@@ -3186,6 +3197,7 @@
       "GrantRecipientId": {"in": "path", "name": "id", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
       "ServiceResourceId": {"in": "path", "name": "resourceId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
       "EnrollmentRequestId": {"in": "path", "name": "id", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+      "ServiceSubjectId": {"in": "path", "name": "id", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
       "ServiceAccountId": {"in": "path", "name": "serviceAccountId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
       "GroupId": {"in": "path", "name": "groupId", "required": true,"schema": {"$ref": "#/components/schemas/ResourceID"}},
       "EventType": {
@@ -4647,8 +4659,10 @@
       "ServiceKeyReview": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["organizationId","clientId","displayName","available","method","directIdentities","trustedAccounts","managementIdentities","keys","review"],
+        "required": ["organizationId","clientId","displayName","available","method","directIdentities","trustedAccounts","managementIdentities","keys","review","affectedOrganizations"],
         "properties": {
+          "affectedOrganizations": {"type":"integer","minimum":0},
+          "permissions": {"type":"array","items":{"$ref":"#/components/schemas/ServicePermission"}},
           "organizationId": {"$ref": "#/components/schemas/ResourceID"},
           "clientId": {"$ref": "#/components/schemas/ResourceID"},
           "serviceAccountId": {"$ref": "#/components/schemas/ResourceID"},
@@ -4774,6 +4788,54 @@
           "proof": {"type":"string"}
         }
       },
+      "ServiceRoute": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clientId","clientName","controllerId","enabled","credential","permissions"],
+        "properties": {
+          "clientId": {"$ref":"#/components/schemas/ResourceID"},
+          "clientName": {"type":"string"},
+          "controllerId": {"$ref":"#/components/schemas/ResourceID"},
+          "bindingId": {"$ref":"#/components/schemas/ResourceID"},
+          "enabled": {"type":"boolean"},
+          "credential": {"type":"string","enum":["secret","key","missing","expired"]},
+          "permissions": {"type":"array","items":{"$ref":"#/components/schemas/ServicePermission"}}
+        }
+      },
+      "ServiceIssuance": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id","clientId","resourceId","permissions","issuedAt","expiresAt"],
+        "properties": {
+          "id": {"$ref":"#/components/schemas/ResourceID"},
+          "clientId": {"$ref":"#/components/schemas/ResourceID"},
+          "bindingId": {"$ref":"#/components/schemas/ResourceID"},
+          "resourceId": {"$ref":"#/components/schemas/ResourceID"},
+          "permissions": {"type":"array","items":{"type":"string"}},
+          "memberId": {"$ref":"#/components/schemas/ResourceID"},
+          "initiatingClientId": {"$ref":"#/components/schemas/ResourceID"},
+          "sourceId": {"$ref":"#/components/schemas/ResourceID"},
+          "delegationId": {"$ref":"#/components/schemas/ResourceID"},
+          "issuedAt": {"type":"string","format":"date-time"},
+          "expiresAt": {"type":"string","format":"date-time"},
+          "revokedAt": {"type":"string","format":"date-time"}
+        }
+      },
+      "ServiceActivity": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["organizationId","subjectId","kind","displayName","status","routes","recent","review"],
+        "properties": {
+          "organizationId": {"$ref":"#/components/schemas/ResourceID"},
+          "subjectId": {"$ref":"#/components/schemas/ResourceID"},
+          "kind": {"type":"string","enum":["serviceAccount","applicationIdentity"]},
+          "displayName": {"type":"string"},
+          "status": {"type":"string","enum":["active","suspended","retired","disabled"]},
+          "routes": {"type":"array","items":{"$ref":"#/components/schemas/ServiceRoute"}},
+          "recent": {"type":"array","items":{"$ref":"#/components/schemas/ServiceIssuance"}},
+          "review": {"type":"string"}
+        }
+      },
       "ServiceAccount": {
         "type": "object",
         "additionalProperties": false,
@@ -4814,6 +4876,7 @@
         "description": "Supply exactly one of displayName, status and clientAction.",
         "required": ["expectedRevision"],
         "properties": {
+          "expectedImpact": {"type": "string", "minLength": 1},
           "clientAction": {"type": "string", "enum": ["register", "disable", "enable", "retire"]},
           "expectedRevision": {"type": "integer", "format": "int64", "minimum": 1},
           "displayName": {"type": "string", "minLength": 1, "maxLength": 128},

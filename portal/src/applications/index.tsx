@@ -6,6 +6,7 @@ import { Resources } from "./resources.tsx"
 import { Approvals } from "./approvals.tsx"
 import { Delegations } from "./delegations.tsx"
 import { Authority } from "./authority.tsx"
+import { Services } from "./services.tsx"
 import { DirectoryGrants } from "./directory.tsx"
 import { Destinations } from "./destinations.tsx"
 import { enrollmentLink, type Scope } from "./tasks.tsx"
@@ -32,6 +33,8 @@ export default function Applications({ page, ...scope }: Options) {
         return <Approvals {...scope} />
       case "delegations":
         return <Delegations {...scope} />
+      case "services":
+        return <Services {...scope} />
       case "resources":
         return <Resources {...scope} />
       case "policy":

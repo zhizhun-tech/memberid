@@ -169,6 +169,48 @@ revision into an old command automatically. If a response was lost, check
 the current grant, pending list and audit history first. A revoked pending
 pair without a relationship may no longer be visible.
 
+## Service administration
+
+Sign in as a Member administrator. Use a fresh profile for sensitive changes
+when required. The commands below use the same management API as the portal.
+Generate a new UUIDv4 creation key per intended account and keep it for retries.
+
+```sh
+memberid --profile team service create --organization "$ORG" --name Importer --creation-key "$REQUEST"
+memberid --profile team service inspect --organization "$ORG" --subject "$ACCOUNT"
+O="/api/v1/organizations/$ORG"
+memberid --profile team request GET "$O/service-accounts/$ACCOUNT"
+memberid --profile team request GET "$O/service-accounts/$ACCOUNT/hosts/$APP"
+memberid --profile team request PUT "$O/service-accounts/$ACCOUNT/hosts/$APP" < trust.json
+memberid --profile team request GET "$O/service-grants/$CLIENT/$API"
+memberid --profile team request PUT "$O/service-grants/$CLIENT/$API" < decision.json
+memberid --profile team request GET "$O/service-grants/$ACCOUNT/$API"
+memberid --profile team request PUT "$O/service-grants/$ACCOUNT/$API" < subject.json
+memberid --profile team request GET "/api/v1/events?organizationId=$ORG"
+```
+
+Read each review from `result`. For [trust](management-api.md#service-access-and-hosting-trust)
+submit `expectedReview` and `enabled`. For an Application acting on its own use
+`$O/application-identities/$APP/service-access`. For [API grants](management-api.md#application-only-api-grants)
+send one offered authority, the exact review and local scope names. Each participant
+reviews its own organization. Use an empty array to withdraw a decision. Inspect
+the Service Account or local Application Identity to verify the effective paths,
+then compare the administrator and calling client in history.
+
+For two independent installations, repeat [enrollment](management-api.md#installation-enrollment)
+with different key pairs and request IDs. Use `request POST` with JSON on stdin
+to prepare and activate at `$O/service-enrollments/$REQUEST`. Protect the
+one-time challenge output. Inspect with GET after an uncertain response.
+Never place private keys, challenges or proofs in command arguments or logs.
+
+For [rotation](management-api.md#service-keys) use GET and POST on
+`$O/service-accounts/$ACCOUNT/service-keys` for one installation or
+`$O/oidc-applications/$APP/service-keys` for a shared Application. Review
+fingerprints, overlap and the affected paths. For suspension or permanent
+retirement, send `request PATCH` to the account with the current
+`expectedRevision`, the activity review as `expectedImpact` and the selected
+`status`. Refresh both reads after a conflict. See the [portal equivalents](admin-portal.md#service-administration).
+
 ## Results and review
 
 Success exits with code 0. Single API operations return a JSON envelope on

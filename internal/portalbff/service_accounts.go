@@ -7,6 +7,13 @@ import (
 )
 
 func (s *Service) registerServiceAccounts(routes routeMux) {
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/service-activity/{id}", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.GetServiceActivityWithResponse(ctx, p.org, p.PathValue("id"), &api.GetServiceActivityParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
 	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/service-enrollments/{id}", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
 		result, err := s.sdk.GetServiceEnrollmentWithResponse(ctx, p.org, p.PathValue("id"), &api.GetServiceEnrollmentParams{XRequestID: p.id})
 		if err != nil {

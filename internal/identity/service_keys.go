@@ -24,17 +24,19 @@ type ServiceKey struct {
 }
 
 type ServiceKeyReview struct {
-	OrganizationID       string       `json:"organizationId"`
-	ClientID             string       `json:"clientId"`
-	ServiceAccountID     string       `json:"serviceAccountId,omitempty"`
-	DisplayName          string       `json:"displayName"`
-	Available            bool         `json:"available"`
-	Method               string       `json:"method"`
-	DirectIdentities     int          `json:"directIdentities"`
-	TrustedAccounts      int          `json:"trustedAccounts"`
-	ManagementIdentities int          `json:"managementIdentities"`
-	Keys                 []ServiceKey `json:"keys"`
-	Review               string       `json:"review"`
+	Permissions           []ServicePermission `json:"permissions,omitempty"`
+	AffectedOrganizations int                 `json:"affectedOrganizations"`
+	OrganizationID        string              `json:"organizationId"`
+	ClientID              string              `json:"clientId"`
+	ServiceAccountID      string              `json:"serviceAccountId,omitempty"`
+	DisplayName           string              `json:"displayName"`
+	Available             bool                `json:"available"`
+	Method                string              `json:"method"`
+	DirectIdentities      int                 `json:"directIdentities"`
+	TrustedAccounts       int                 `json:"trustedAccounts"`
+	ManagementIdentities  int                 `json:"managementIdentities"`
+	Keys                  []ServiceKey        `json:"keys"`
+	Review                string              `json:"review"`
 }
 
 type ServiceKeyChange struct {
@@ -75,17 +77,22 @@ func readServiceKeys(ctx context.Context, tx pgx.Tx, org, client, account string
 		err = tx.QueryRow(ctx, `SELECT a.client_id,a.display_name,a.revision,a.status='active' AND a.client_status='active' AND o.status='enabled'
  FROM service_accounts a JOIN organizations o ON o.id=a.organization_id WHERE a.organization_id=$1 AND a.id=$2 AND a.client_id IS NOT NULL`,
 			ParseKey[Organization](org), ParseKey[ServiceAccount](account)).Scan(ScanKey[ServiceClient](&r.ClientID), &r.DisplayName, &revision, &r.Available)
+		if err == nil {
+			r.AffectedOrganizations = 1
+			r.Permissions, impact, err = serviceAccessImpact(ctx, tx, org, r.ClientID, account)
+		}
 	} else {
 		err = tx.QueryRow(ctx, `SELECT c.display_name,c.revision,coalesce(`+availableApplication+`,false)
  FROM oidc_clients c JOIN organizations o ON o.id=c.owner_organization_id WHERE o.id=$1 AND c.client_id=$2 AND NOT c.system`,
 			ParseKey[Organization](org), ParseKey[OIDCApplication](client)).Scan(&r.DisplayName, &revision, &r.Available)
 		if err == nil {
 			// A controller sees impact counts, never foreign account names or IDs.
-			err = tx.QueryRow(ctx, `SELECT count(DISTINCT i.id) FILTER(WHERE i.service_enabled),count(b.id) FILTER(WHERE b.trusted),
+			err = tx.QueryRow(ctx, `SELECT count(DISTINCT i.organization_id) FILTER(WHERE i.service_enabled OR b.trusted OR (`+applicationIdentityHasGrant+`)),
+ count(DISTINCT i.id) FILTER(WHERE i.service_enabled),count(b.id) FILTER(WHERE b.trusted),
  count(DISTINCT i.id) FILTER(WHERE `+applicationIdentityHasGrant+`),
  coalesce(jsonb_agg(jsonb_build_array(i.id,i.revision,i.service_revision,i.directory_revision,b.id,b.revision) ORDER BY i.id,b.id)::text,'')
  FROM management_application_identities i LEFT JOIN service_trust_bindings b ON b.identity_id=i.id WHERE i.client_id=$1`,
-				ParseKey[OIDCApplication](client)).Scan(&r.DirectIdentities, &r.TrustedAccounts, &r.ManagementIdentities, &impact)
+				ParseKey[OIDCApplication](client)).Scan(&r.AffectedOrganizations, &r.DirectIdentities, &r.TrustedAccounts, &r.ManagementIdentities, &impact)
 		}
 	}
 	if err != nil {

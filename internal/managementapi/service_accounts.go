@@ -8,6 +8,10 @@ import (
 )
 
 func (s *operations) registerServiceAccounts(prefix string) {
+	s.routes.HandleFunc("GET "+prefix+"/organizations/{organizationId}/service-activity/{id}", func(w http.ResponseWriter, r *http.Request) {
+		result, err := s.management.ServiceActivity(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("id"))
+		Respond(w, result, err)
+	})
 	enrollments := prefix + "/organizations/{organizationId}/service-enrollments/{id}"
 	enroll := func(w http.ResponseWriter, r *http.Request) {
 		var input *identity.ServiceEnrollmentChange
