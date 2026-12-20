@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -128,6 +129,7 @@ func TestAutonomousServiceTokens(t *testing.T) {
 		t.Fatal("incorrect local service history")
 	}
 	a.request(a.owner, "GET", appRoot+a.owner.OrganizationID+"/service-activity/"+local, "", 404)
+	a.installation(a.consumer, makeServiceKey(t), "Pending installation", "")
 	verifyRestoredTokens(t, a.fixture, api, first, second)
 	if _, err := verifyAPIProfile(first, a.fixture.server.URL, a.service.configuration.JWKS(), api, a.service.now(), true); err != nil {
 		t.Fatal("unexpected offline revocation", err)
@@ -214,6 +216,57 @@ func verifyRestoredTokens(t *testing.T, f *fixture, api identity.APIResource, re
 	}
 	if _, _, err = s.activeAPIClaims(t.Context(), revoked, api); err != errAPIJWT {
 		t.Fatal("unexpected revocation state", err)
+	}
+	// The raw restore must be faithful. Before serving traffic, invalidate
+	// transient authority that might have been withdrawn after the snapshot.
+	db.Close()
+	script, err := os.ReadFile("../../docs/recovery-sessions.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var ready bool
+		if err := conn.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM pg_stat_activity WHERE datname=current_database()
+ AND pid<>pg_backend_pid() AND backend_type='client backend')`).Scan(&ready); err != nil {
+			t.Fatal(err)
+		}
+		if ready {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("restore clients still connected")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, err := conn.Exec(ctx, string(script)); err != nil {
+		t.Fatal(err)
+	}
+	var protected bool
+	if err := conn.QueryRow(ctx, `SELECT (SELECT count(*)=2 AND bool_and(revoked_at IS NOT NULL) FROM service_tokens)
+ AND EXISTS(SELECT FROM service_enrollments WHERE status='cancelled' AND challenge_digest IS NULL)
+ AND EXISTS(SELECT FROM service_grants WHERE approved)`).Scan(&protected); err != nil || !protected {
+		t.Fatal("restored service tokens or pending installation remain usable", err)
+	}
+	clean, err := identity.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clean.Close()
+	issuer, err := New(f.service.configuration, clean, f.service.phone, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, raw := range []string{live, revoked} {
+		if _, _, err := issuer.activeAPIClaims(ctx, raw, api); err != errAPIJWT {
+			t.Fatal("accepted a recovered token", err)
+		}
 	}
 }
 
