@@ -110,6 +110,7 @@ func TestMembershipRequiresExplicitScopedEmployeeEvidence(t *testing.T) {
 		{"incomplete restoration", 200, `{"code":0,"data":{"user":{"open_id":"ou_example","status":{"is_resigned":false}}}}`, false, ErrMembershipUnknown},
 		{"ambiguous denial", 400, `{"code":20009}`, false, ErrUnavailable},
 		{"not found", 404, `{"code":41001}`, false, ErrUnavailable},
+		{"throttled", 429, "", false, ErrRateLimited},
 		{"outage", 503, `{"code":0}`, false, ErrUnavailable},
 		{"redirect", 307, `{}`, false, ErrUnavailable},
 		{"oversized", 200, strings.Repeat("x", (64<<10)+1), false, ErrUnavailable},
@@ -139,5 +140,16 @@ func TestMembershipRequiresExplicitScopedEmployeeEvidence(t *testing.T) {
 				t.Fatal("unexpected membership evidence", departed, err, calls)
 			}
 		})
+	}
+}
+
+func TestTransportFailureStaysUnavailable(t *testing.T) {
+	client := New()
+	client.http.Transport = transportFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("private upstream address")
+	})
+	err := client.CheckAuthorization(t.Context(), "cli_example", "example-secret")
+	if err != ErrTransport || !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrAuthorizationDenied) {
+		t.Fatal(err)
 	}
 }

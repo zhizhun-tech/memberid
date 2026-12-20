@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"golang.org/x/oauth2"
 	"io"
 	"net/http"
@@ -24,6 +25,7 @@ const (
 )
 
 var ErrUnavailable = errors.New("Feishu provider unavailable")
+var ErrTransport = fmt.Errorf("Feishu transport failed: %w", ErrUnavailable)
 var ErrAuthorizationDenied = errors.New("Feishu application authorization denied")
 var ErrPermissionDenied = errors.New("Feishu membership permission denied")
 var ErrMembershipUnknown = errors.New("Feishu membership state unknown")
@@ -83,6 +85,9 @@ func (client *Client) applicationToken(ctx context.Context, clientID, secret str
 	payload := url.Values{"grant_type": {"client_credentials"}, "client_id": {clientID}, "client_secret": {secret}}
 	var result tokenResponse
 	status := client.request(ctx, http.MethodPost, applicationTokenURL, "application/x-www-form-urlencoded", []byte(payload.Encode()), "", &result)
+	if status == transportFailure {
+		return "", ErrTransport
+	}
 	if status == http.StatusTooManyRequests {
 		return "", ErrRateLimited
 	}
@@ -152,6 +157,12 @@ func (client *Client) Membership(ctx context.Context, clientID, secret, openID s
 	username.Select(&result.Data.User.JobNumber, &result.Data.User.Email, &result.Data.User.EnterpriseEmail)
 	endpoint := "https://open.feishu.cn/open-apis/contact/v3/users/" + url.PathEscape(openID) + "?user_id_type=open_id"
 	status := client.request(ctx, http.MethodGet, endpoint, "application/json; charset=utf-8", nil, token, &result)
+	if status == transportFailure {
+		return false, ErrTransport
+	}
+	if status == http.StatusTooManyRequests {
+		return false, ErrRateLimited
+	}
 	if result.Code != nil && (*result.Code == 41050 || *result.Code == 99991672) {
 		return false, ErrPermissionDenied
 	}
@@ -172,6 +183,9 @@ func (client *Client) Membership(ctx context.Context, clientID, secret, openID s
 	return false, nil
 }
 
+// A failed HTTP exchange has no status code. Zero remains an ambiguous response.
+const transportFailure = -1
+
 // Requests use fixed HTTPS origins and bounded responses. Errors never return
 // provider messages, upstream codes, or credential-bearing transport details.
 func (client *Client) request(ctx context.Context, method, endpoint, contentType string, payload []byte, token string, result any) int {
@@ -188,7 +202,7 @@ func (client *Client) request(ctx context.Context, method, endpoint, contentType
 	}
 	res, err := client.http.Do(req)
 	if err != nil {
-		return 0
+		return transportFailure
 	}
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusTooManyRequests {

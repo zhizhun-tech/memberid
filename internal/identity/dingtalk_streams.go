@@ -17,7 +17,7 @@ type applicationStream struct {
 	done        <-chan struct{}
 }
 
-func (directory *DingTalkDirectory) superviseStreams(ctx context.Context, timing synchronizationTiming, report func()) {
+func (directory *DingTalkDirectory) superviseStreams(ctx context.Context, timing synchronizationTiming, report func(SynchronizationReport)) {
 	provider, ok := directory.provider.(dingTalkStreamProvider)
 	if !ok {
 		return
@@ -37,9 +37,7 @@ func (directory *DingTalkDirectory) superviseStreams(ctx context.Context, timing
 		applications, err := directory.streamApplications(ctx)
 		if err != nil {
 			stopAll()
-			if ctx.Err() == nil && report != nil {
-				report()
-			}
+			reportDingTalkFailure(ctx, report, "stream_inventory", err, "database")
 		} else {
 			wanted := make(map[string]DingTalkApplication, len(applications))
 			for _, app := range applications {
@@ -95,7 +93,7 @@ func (directory *DingTalkDirectory) streamApplications(ctx context.Context) ([]D
 	return applications, rows.Err()
 }
 
-func (directory *DingTalkDirectory) runApplicationStream(ctx context.Context, provider dingTalkStreamProvider, app DingTalkApplication, retry time.Duration, report func()) {
+func (directory *DingTalkDirectory) runApplicationStream(ctx context.Context, provider dingTalkStreamProvider, app DingTalkApplication, retry time.Duration, report func(SynchronizationReport)) {
 	work, cancel := context.WithCancel(ctx)
 	defer cancel()
 	refresh := make(chan struct{}, 1)
@@ -113,12 +111,17 @@ func (directory *DingTalkDirectory) runApplicationStream(ctx context.Context, pr
 			if err == nil && (credentials.Revision != app.Revision || credentials.ProviderID != app.ProviderID || !credentials.Enabled || credentials.AuthorizationStatus != "active") {
 				return
 			}
-			if err == nil {
-				err = provider.Stream(work, credentials.ClientID, credentials.Secret, notify, func(ctx context.Context, event dingtalk.DirectoryEvent) error {
+			if err != nil {
+				reportDingTalkFailure(work, report, "stream_credentials", err, "database")
+			} else {
+				stage := "stream_open"
+				connected := func() {
+					stage = "stream_session"
+					notify()
+				}
+				err = provider.Stream(work, credentials.ClientID, credentials.Secret, connected, func(ctx context.Context, event dingtalk.DirectoryEvent) error {
 					if err := directory.acceptDirectoryEvent(ctx, app, event); err != nil {
-						if ctx.Err() == nil && report != nil {
-							report()
-						}
+						reportDingTalkFailure(work, report, "stream_event", err, "database")
 						return err
 					}
 					if event.Type != "user_leave_org" {
@@ -126,9 +129,9 @@ func (directory *DingTalkDirectory) runApplicationStream(ctx context.Context, pr
 					}
 					return nil
 				})
-			}
-			if err != nil && work.Err() == nil && report != nil {
-				report()
+				if err != nil {
+					reportDingTalkFailure(work, report, stage, err, "upstream_unavailable")
+				}
 			}
 			if !waitSynchronization(work, retry) {
 				return
@@ -145,9 +148,9 @@ func (directory *DingTalkDirectory) runApplicationStream(ctx context.Context, pr
 		case <-refresh:
 			// Coalesce notifications. Fresh reads, not event profiles, can restore access.
 			// A restart or lost notification is covered by the regular complete pass.
-			if _, err := directory.ReconcileSource(work, app.OrganizationID, app.ProviderID); err != nil && work.Err() == nil && report != nil {
-				report()
-			}
+			var pass dingTalkPass
+			pass.check(work, directory, app.OrganizationID, app.ProviderID)
+			pass.send(work, report, "stream_")
 			if !waitSynchronization(work, retry) {
 				return
 			}

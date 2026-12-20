@@ -287,7 +287,7 @@ func (apps *FeishuApplications) checkAuthorization(ctx context.Context, app feis
 	if errors.Is(err, feishu.ErrAuthorizationDenied) {
 		status = "revoked"
 	} else if err != nil {
-		return ErrProviderUnavailable
+		return unavailableProvider(err)
 	}
 	if status == app.AuthorizationStatus {
 		return nil
@@ -311,6 +311,10 @@ func (apps *FeishuApplications) checkAuthorization(ctx context.Context, app feis
 }
 
 func (apps *FeishuApplications) CheckApplications(ctx context.Context) error {
+	return apps.checkApplications(ctx, nil)
+}
+
+func (apps *FeishuApplications) checkApplications(ctx context.Context, report *SynchronizationReport) error {
 	rows, err := apps.store.pool.Query(ctx, `SELECT a.organization_id,a.provider_id,o.lifecycle_revision
  FROM feishu_applications a JOIN organizations o ON o.id=a.organization_id
  WHERE a.enabled AND o.status='enabled' ORDER BY a.provider_id`)
@@ -331,6 +335,9 @@ func (apps *FeishuApplications) CheckApplications(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if report != nil {
+			report.Checked++
+		}
 		app, err := apps.lookup(ctx, apps.store.pool, source.OrganizationID.String(), source.ProviderID.String())
 		if err == nil && app.Enabled {
 			var secret string
@@ -340,6 +347,7 @@ func (apps *FeishuApplications) CheckApplications(ctx context.Context) error {
 			}
 		}
 		if err != nil {
+			report.record(err, "database")
 			failure = ErrProviderUnavailable
 		}
 	}

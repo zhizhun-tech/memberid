@@ -45,8 +45,11 @@ func (client *Client) Stream(ctx context.Context, clientID, secret string, conne
 		Ticket   string `json:"ticket"`
 	}
 	body := map[string]any{"clientId": clientID, "clientSecret": secret, "ua": "MemberID", "subscriptions": []map[string]string{{"type": "EVENT", "topic": "*"}}}
-	if _, err := client.request(ctx, http.MethodPost, "https://api.dingtalk.com/v1.0/gateway/connections/open", body, "", false, &connection); err != nil {
-		return ErrUnavailable
+	if info, err := client.request(ctx, http.MethodPost, "https://api.dingtalk.com/v1.0/gateway/connections/open", body, "", false, &connection); err != nil {
+		if info.status == http.StatusBadRequest && info.code == "unauthorized.client" {
+			return ErrClientRejected
+		}
+		return err
 	}
 	endpoint, err := url.Parse(connection.Endpoint)
 	if err != nil || endpoint.Scheme != "wss" || endpoint.Hostname() != "wss-open-connection.dingtalk.com" || (endpoint.Port() != "" && endpoint.Port() != "443") || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.ForceQuery || endpoint.Fragment != "" || !validValue(connection.Ticket, 16384) {
@@ -56,9 +59,12 @@ func (client *Client) Stream(ctx context.Context, clientID, secret string, conne
 	transport := *client.http
 	transport.Timeout = 0 // The connection outlives an individual HTTP request.
 	dial, cancel := context.WithTimeout(ctx, 10*time.Second)
-	socket, _, err := websocket.Dial(dial, endpoint.String(), &websocket.DialOptions{HTTPClient: &transport, CompressionMode: websocket.CompressionDisabled})
+	socket, response, err := websocket.Dial(dial, endpoint.String(), &websocket.DialOptions{HTTPClient: &transport, CompressionMode: websocket.CompressionDisabled})
 	cancel()
 	if err != nil {
+		if response == nil {
+			return ErrTransport
+		}
 		return ErrUnavailable
 	}
 	defer socket.CloseNow()

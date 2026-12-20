@@ -31,7 +31,7 @@ func (applications *DingTalkApplications) SynchronizeSource(ctx context.Context,
 	if errors.Is(err, dingtalk.ErrAuthorizationDenied) {
 		status = "revoked"
 	} else if err != nil {
-		return DingTalkApplication{}, ErrProviderUnavailable
+		return DingTalkApplication{}, unavailableProvider(err)
 	}
 	return applications.recordAuthorization(ctx, app.DingTalkApplication, organization.lifecycleRevision, status)
 }

@@ -146,7 +146,7 @@ func TestStreamRejectsUntrustedEndpointsAndGatewayErrors(t *testing.T) {
 	client.http.Transport = roundTripFunc(func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 400, Body: io.NopCloser(strings.NewReader(`{"code":"unauthorized.client","message":"private diagnostics"}`)), Header: make(http.Header)}, nil
 	})
-	if err := client.Stream(t.Context(), "example-client", "synthetic-secret", nil, func(context.Context, DirectoryEvent) error { return nil }); err != ErrUnavailable {
+	if err := client.Stream(t.Context(), "example-client", "synthetic-secret", nil, func(context.Context, DirectoryEvent) error { return nil }); !errors.Is(err, ErrClientRejected) || !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrAuthorizationDenied) {
 		t.Fatal("stream failure falsely proved corporation revocation", err)
 	}
 }
