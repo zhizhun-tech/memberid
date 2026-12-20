@@ -1268,7 +1268,7 @@ func testClientRevisions(t *testing.T, source int) {
 			t.Fatal("existing delegation changed", err)
 		}
 		var empty bool
-		if err := store.pool.QueryRow(ctx, "SELECT NOT EXISTS(SELECT FROM service_grants) AND NOT EXISTS(SELECT FROM service_enrollments)").Scan(&empty); err != nil || !empty {
+		if err := store.pool.QueryRow(ctx, "SELECT NOT EXISTS(SELECT FROM service_grants) AND NOT EXISTS(SELECT FROM service_enrollments) AND NOT EXISTS(SELECT FROM service_tokens)").Scan(&empty); err != nil || !empty {
 			t.Fatal("upgrade inferred a service grant or installation enrollment", err)
 		}
 	}

@@ -105,9 +105,17 @@ func apiIntrospection(c *apiAccessClaims, withTime bool, authTime int64) map[str
 }
 
 func (service *Service) activeAPIClaims(ctx context.Context, raw string, resource identity.APIResource) (*apiAccessClaims, int64, error) {
-	c, err := verifyAPIJWT(raw, service.configuration.Issuer, service.configuration.JWKS(), resource, service.now())
+	c, err := verifyAPIProfile(raw, service.configuration.Issuer, service.configuration.JWKS(), resource, service.now(), true)
 	if err != nil || !identity.ParseKey[identity.Organization](c.OrganizationID).Valid() {
 		return nil, 0, errAPIJWT
+	}
+	if c.Service != nil {
+		if err := service.checkServiceRecord(ctx, raw, c, resource.ID); err != nil {
+			return nil, 0, err
+		}
+		if c.TokenUse == "service" {
+			return c, 0, nil
+		}
 	}
 	g, err := service.storage.accessGrant(ctx, c.JWTID, c.Subject)
 	if err != nil {
@@ -119,6 +127,9 @@ func (service *Service) activeAPIClaims(ctx context.Context, raw string, resourc
 	}
 	if g.Delegated {
 		d := g.Delegation
+		if d != nil && ((d.ServiceActor == nil) != (c.Service == nil) || c.Service != nil && (c.Service.Subject != d.ActorSubjectID || c.Service.Kind != d.ActorKind || c.Service.BindingID != d.ServiceActor.BindingID)) {
+			return nil, 0, errAPIJWT
+		}
 		if d == nil || c.Actor == nil || d.SourceID != c.Actor.Subject || d.TargetID != resource.ID || d.ActorClientID() != c.ClientID || g.ClientID != c.OriginalClientID {
 			return nil, 0, errAPIJWT
 		}

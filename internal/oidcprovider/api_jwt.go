@@ -141,11 +141,6 @@ func (service *Service) signAPIJWT(g *grant, id string, now, expiry time.Time) (
 		}
 	}
 	config := service.configuration
-	options := new(jose.SignerOptions).WithType("at+jwt").WithHeader("kid", config.KeyID)
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: config.SigningKey}, options)
-	if err != nil {
-		return "", err
-	}
 	claims := apiAccessClaims{
 		TokenClaims:    oidc.TokenClaims{Issuer: config.Issuer, Subject: g.MemberID, Audience: g.Audience, ClientID: g.ClientID, JWTID: id, IssuedAt: oidc.FromTime(now), NotBefore: oidc.FromTime(now), Expiration: oidc.FromTime(expiry)},
 		OrganizationID: g.OrganizationID, Scope: strings.Join(g.Scopes, " "), TokenUse: "access",
@@ -153,6 +148,20 @@ func (service *Service) signAPIJWT(g *grant, id string, now, expiry time.Time) (
 	if g.Delegated {
 		claims.Actor = &oidc.ActorClaims{Issuer: config.Issuer, Subject: g.Delegation.SourceID}
 		claims.OriginalClientID, claims.ClientID = g.ClientID, g.Delegation.ActorClientID()
+		if actor := g.Delegation.ServiceActor; actor != nil {
+			claims.TokenUse = "delegated"
+			claims.Service = &apiServiceActor{Kind: g.Delegation.ActorKind, Subject: g.Delegation.ActorSubjectID, BindingID: actor.BindingID}
+		}
+	}
+	return service.signAPIClaims(claims)
+}
+
+func (service *Service) signAPIClaims(claims apiAccessClaims) (string, error) {
+	config := service.configuration
+	options := new(jose.SignerOptions).WithType("at+jwt").WithHeader("kid", config.KeyID)
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: config.SigningKey}, options)
+	if err != nil {
+		return "", err
 	}
 	return jwt.Signed(signer).Claims(claims).Serialize()
 }

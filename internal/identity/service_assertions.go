@@ -17,6 +17,29 @@ type ClientProof struct {
 
 const activeServiceKey = `NOT k.compromised AND (k.retire_at IS NULL OR k.retire_at>clock_timestamp())`
 
+// Management writes take the exclusive lock. Take its shared counterpart
+// before any client or grant locks and reread the exact verified method.
+func (p ClientProof) LockServiceUse(ctx context.Context, tx pgx.Tx, client string) error {
+	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock_shared(782348913)"); err != nil {
+		return err
+	}
+	if err := p.Check(ctx, tx, client); err != nil {
+		return err
+	}
+	var eligible bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM oidc_clients c JOIN organizations o ON o.id=c.owner_organization_id
+ WHERE c.client_id=$1 AND NOT c.system AND `+availableApplication+`)
+ OR EXISTS(SELECT FROM service_accounts a JOIN organizations o ON o.id=a.organization_id
+ WHERE a.client_id=$1 AND a.client_status='active' AND a.status='active' AND o.status='enabled')`, ParseRuntimeUUID(client)).Scan(&eligible)
+	if err != nil {
+		return err
+	}
+	if !eligible {
+		return ErrIneligible
+	}
+	return nil
+}
+
 func (p ClientProof) Check(ctx context.Context, tx pgx.Tx, client string) error {
 	if (p.KeyID == "") == (p.SecretHash == "") {
 		return ErrIneligible

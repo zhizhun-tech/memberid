@@ -542,6 +542,17 @@ In **API 委托**, a consuming organization administrator proposes a single mapp
 
 Only Member administrators acting for a participant can review or decide. Each of the client owner, source owner, target owner and consuming organization must approve. One organization can explicitly approve all its displayed roles together. The source owner's approval returns the actor secret once. Store it only on the source service. The secret works only for [Token Exchange](oidc.md#constrained-service-delegation) after all approvals and Member consent. It cannot authorize ordinary login, renewal or introspection.
 
+The dedicated secret above applies to proposals without a service actor.
+To bind a proposal to a specific Service Principal, include
+`"serviceActor":{"clientId":"<host>","use":"host","bindingId":"<binding>"}`.
+Use `application` or `account` without `bindingId` for direct use. The top-level
+`clientId` remains the initiating Application. Check `actorKind`, `actorName`
+and `actorSubjectId` alongside the exact client and binding. All four decisions
+and explicit Member consent still apply. The service authenticates with its
+own credential. No separate secret is issued. Changing the acting subject or
+losing the approved path requires a new proposal and consent. Rotating a key
+on the same path preserves the mapping.
+
 Use `/api/v1/organizations/{organizationId}/api-delegations` with the acting organization.
 
 - POST a proposal as the consumer. Supply `clientId`, `sourceId`, `sourceScope`, `targetId` and `targetScopes` (an array). The source approval must already cover the input scope. The response includes the policy `id`, its `revision` and the details below.
@@ -841,8 +852,8 @@ set of local scope names drawn from that decision's `allowed` list.
 An empty array withdraws the decision. Reload after a conflict (409) or
 uncertain response. Changed decisions record the administrator, calling
 client, previous decision, recipient, affected paths and current review in
-management history. Saving approvals alone cannot issue tokens. The issuer
-work is tracked in #555.
+management history. Saving approvals alone cannot issue tokens. The
+[authenticated client](oidc.md#autonomous-service-access) selects one path.
 
 | Change | Surviving access |
 | --- | --- |

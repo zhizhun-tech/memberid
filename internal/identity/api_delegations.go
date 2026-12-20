@@ -3,20 +3,35 @@ package identity
 import (
 	"context"
 	"crypto/subtle"
-	"github.com/jackc/pgx/v5/pgtype"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type DelegationServiceActor struct {
+	ClientID  string `json:"clientId"`
+	Use       string `json:"use"`
+	BindingID string `json:"bindingId,omitempty"`
+}
+
+func (a *DelegationServiceActor) UnmarshalJSON(raw []byte) error {
+	return decodeAccessFields(raw, map[string]any{"clientId": &a.ClientID, "use": &a.Use, "bindingId": &a.BindingID})
+}
+
+func (a DelegationServiceActor) Path(org string) ServicePath {
+	return ServicePath{OrganizationID: org, ClientID: a.ClientID, Use: a.Use, BindingID: a.BindingID}
+}
 
 // A delegation is immutable. Changing any participant or permission needs
 // a new proposal and a new authorization from the Member.
 type DelegationInput struct {
-	ClientID     string   `json:"clientId"`
-	SourceID     string   `json:"sourceId"`
-	SourceScope  string   `json:"sourceScope"`
-	TargetID     string   `json:"targetId"`
-	TargetScopes []string `json:"targetScopes"`
+	ClientID     string                  `json:"clientId"`
+	SourceID     string                  `json:"sourceId"`
+	SourceScope  string                  `json:"sourceScope"`
+	TargetID     string                  `json:"targetId"`
+	TargetScopes []string                `json:"targetScopes"`
+	ServiceActor *DelegationServiceActor `json:"serviceActor,omitempty"`
 }
 
 type APIDelegation struct {
@@ -31,6 +46,9 @@ type APIDelegation struct {
 	Revision       int64       `json:"revision"`
 	Active         bool        `json:"active"`
 	Withdrawn      bool        `json:"withdrawn"`
+	ActorSubjectID string      `json:"actorSubjectId,omitempty"`
+	ActorKind      string      `json:"actorKind,omitempty"`
+	ActorName      string      `json:"actorName,omitempty"`
 	reviewed       string
 	hash           string
 }
@@ -79,11 +97,24 @@ func (d *APIDelegation) resolveForFormat(ctx context.Context, db queryer, format
 	// The consumer revision already pins the source, client, both owners
 	// and enrollment. Target approval never creates direct client access.
 	key := reviewKey("delegation", source.ConsumerRevision, target.canonicalUUID(), access, lifecycle)
+	if d.ServiceActor != nil {
+		actor, err := ResolveServiceSubject(ctx, db, d.ServiceActor.Path(d.OrganizationID))
+		if err != nil {
+			return err
+		}
+		d.ActorKind, d.ActorSubjectID = actor.Kind, actor.ID
+		if err := db.QueryRow(ctx, `SELECT display_name FROM service_accounts WHERE id=$1
+ UNION ALL SELECT c.display_name FROM management_application_identities i JOIN oidc_clients c ON c.client_id=i.client_id WHERE i.id=$1`,
+			ParseRuntimeUUID(actor.ID)).Scan(&d.ActorName); err != nil {
+			return storageError(err)
+		}
+		key = reviewKey("delegated service", key, actor.Version)
+	}
 	if d.ID != "" && d.reviewed != key && (format != source52 || d.reviewed != reviewHash(source.ConsumerRevision, legacyReviewID(target), d.Target.Revision, lifecycle)) {
 		return ErrIneligible
 	}
 	d.reviewed = key
-	d.Active = !d.Withdrawn && d.hash != "" && !slices.ContainsFunc(d.parties(), func(id string) bool { return !slices.Contains(d.ApprovedBy, id) })
+	d.Active = !d.Withdrawn && (d.hash != "" || d.ServiceActor != nil) && !slices.ContainsFunc(d.parties(), func(id string) bool { return !slices.Contains(d.ApprovedBy, id) })
 	return nil
 }
 
@@ -99,9 +130,9 @@ func readDelegationForFormat(ctx context.Context, db queryer, id string, format 
 	var approved []pgtype.UUID
 	err := db.QueryRow(ctx, `SELECT id::text,organization_id,client_id,source_id,source_scope,
   target_id,target_scopes,reviewed,revision,withdrawn,coalesce(secret_sha256,''),
-  approved_by
-  FROM oauth_api_delegations WHERE id=$1`, key).Scan(&d.ID, keyScanner[Organization]{dest: &d.OrganizationID, format: format}, keyScanner[OIDCApplication]{dest: &d.ClientID, format: format}, keyScanner[APIResource]{dest: &d.SourceID, format: format}, &d.SourceScope,
-		keyScanner[APIResource]{dest: &d.TargetID, format: format}, &d.TargetScopes, &d.reviewed, &d.Revision, &d.Withdrawn, &d.hash, &approved)
+  approved_by,to_jsonb(d)->'service_actor'
+  FROM oauth_api_delegations d WHERE id=$1`, key).Scan(&d.ID, keyScanner[Organization]{dest: &d.OrganizationID, format: format}, keyScanner[OIDCApplication]{dest: &d.ClientID, format: format}, keyScanner[APIResource]{dest: &d.SourceID, format: format}, &d.SourceScope,
+		keyScanner[APIResource]{dest: &d.TargetID, format: format}, &d.TargetScopes, &d.reviewed, &d.Revision, &d.Withdrawn, &d.hash, &approved, &d.ServiceActor)
 	if err != nil {
 		return APIDelegation{}, storageError(err)
 	}
@@ -173,6 +204,11 @@ func (service *ManagementService) ProposeDelegation(ctx context.Context, p Princ
 			return err
 		}
 		d.ID = id.String()
+		if d.ServiceActor != nil {
+			if _, err := tx.Exec(ctx, "UPDATE oauth_api_delegations SET service_actor=$2 WHERE id=$1", id, d.ServiceActor); err != nil {
+				return err
+			}
+		}
 		return d.record(ctx, tx, p, org, "propose")
 	})
 	if err != nil {
@@ -210,7 +246,10 @@ func (service *ManagementService) DecideDelegation(ctx context.Context, p Princi
 			if slices.Contains(d.ApprovedBy, org) {
 				return ErrConflict
 			}
-			if org == d.Source.OwnerOrganizationID {
+			if d.ServiceActor != nil && p.clientID.String() == d.ServiceActor.ClientID {
+				return ErrForbidden
+			}
+			if org == d.Source.OwnerOrganizationID && d.ServiceActor == nil {
 				if !validOIDCSecretHash(hash) {
 					return ErrInvalid
 				}
@@ -242,7 +281,13 @@ func (service *ManagementService) DecideDelegation(ctx context.Context, p Princi
 }
 
 func (d APIDelegation) record(ctx context.Context, tx pgx.Tx, p Principal, org, operation string) error {
-	return managementEvent(ctx, tx, p, org, "", "oauth.access.delegation."+operation, map[string]any{
+	event := map[string]any{
 		"displayName": d.Source.DisplayName, "delegationId": d.ID, "consumerId": d.OrganizationID, "revision": d.Revision, "mapping": d.DelegationInput,
-	}, nil)
+	}
+	if d.ServiceActor != nil {
+		event["actorSubjectId"] = d.ActorSubjectID
+		event["actorKind"] = d.ActorKind
+		event["actorName"] = d.ActorName
+	}
+	return managementEvent(ctx, tx, p, org, "", "oauth.access.delegation."+operation, event, nil)
 }

@@ -128,6 +128,35 @@ CREATE TABLE service_enrollments (
     CHECK ((status='pending')=(challenge_digest IS NOT NULL))
 );
 
+ALTER TABLE oauth_api_delegations ADD COLUMN service_actor jsonb;
+ALTER TABLE oauth_api_delegations ADD CHECK (service_actor IS NULL OR secret_sha256 IS NULL);
+
+-- A token digest locates the issuance record without retaining a bearer.
+-- The same journal covers service actors on Member-authorized exchanges.
+CREATE TABLE service_tokens (
+    id uuid PRIMARY KEY,
+    token_digest bytea NOT NULL UNIQUE,
+    organization_id uuid NOT NULL REFERENCES organizations(id),
+    resource_id uuid NOT NULL REFERENCES oauth_api_resources(id),
+    client_id uuid NOT NULL REFERENCES resource_ids(id),
+    key_id uuid REFERENCES service_keys(id),
+    actor_id uuid NOT NULL REFERENCES resource_ids(id),
+    binding_id uuid REFERENCES service_trust_bindings(id),
+    path_version text NOT NULL,
+    permissions text[] NOT NULL,
+    decisions jsonb NOT NULL,
+    member_id uuid REFERENCES members(id),
+    initiating_client_id uuid REFERENCES oidc_clients(client_id),
+    source_id uuid REFERENCES oauth_api_resources(id),
+    delegation_id uuid REFERENCES oauth_api_delegations(id),
+    issued_at timestamptz NOT NULL,
+    expires_at timestamptz NOT NULL,
+    revoked_at timestamptz,
+    CHECK (num_nonnulls(member_id,initiating_client_id,source_id,delegation_id) IN (0,4)),
+    CHECK (expires_at>issued_at)
+);
+CREATE INDEX service_tokens_actor ON service_tokens(organization_id,actor_id,issued_at);
+
 -- Preserve the exact order, descriptions, revisions and reviewed Member
 -- grants. Existing APIs offered no application-only permissions.
 UPDATE oauth_api_resources r

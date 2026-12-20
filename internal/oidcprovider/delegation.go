@@ -25,6 +25,9 @@ func (g *grant) checkDelegation(ctx context.Context, db databaseReader, org stri
 	if err != nil {
 		return err
 	}
+	if (d.ServiceActor == nil) != (g.Delegation.ServiceActor == nil) || d.ServiceActor != nil && (*d.ServiceActor != *g.Delegation.ServiceActor || d.ActorSubjectID != g.Delegation.ActorSubjectID || d.ActorKind != g.Delegation.ActorKind) {
+		return identity.ErrIneligible
+	}
 	if d.ClientID != g.ClientID || d.OrganizationID != org || d.Revision != g.Delegation.Revision ||
 		d.SourceID != g.Delegation.SourceID || d.TargetID != g.Delegation.TargetID || d.ClientID != g.Delegation.ClientID ||
 		g.APIAccess[d.SourceID].URI != d.Source.ResourceURI {
@@ -50,9 +53,17 @@ type delegationResponse struct {
 }
 
 func (service *Service) exchangeAPI(r *http.Request, policy, secret string) (*delegationResponse, error) {
+	return service.exchangeWithActor(r, policy, secret, nil)
+}
+
+func (service *Service) exchangeWithActor(r *http.Request, policy, secret string, actor *serviceRequest) (*delegationResponse, error) {
 	ctx := r.Context()
 	d, err := identity.ActiveDelegation(ctx, service.store.Database(), policy)
-	if err != nil || !d.Authenticate(config.SecretHash(secret)) {
+	if actor != nil {
+		if err != nil || d.ServiceActor == nil || d.ServiceActor.Path(d.OrganizationID) != actor.path {
+			return nil, oidc.ErrInvalidRequest()
+		}
+	} else if err != nil || d.ServiceActor != nil || !d.Authenticate(config.SecretHash(secret)) {
 		return nil, oidc.ErrInvalidClient()
 	}
 	for field := range r.PostForm {
@@ -91,6 +102,17 @@ func (service *Service) exchangeAPI(r *http.Request, policy, secret string) (*de
 	var response delegationResponse
 	var event authevent.Event
 	err = pgx.BeginFunc(ctx, service.store.Database(), func(tx pgx.Tx) error {
+		var subject identity.ServiceSubject
+		if actor != nil {
+			if err := actor.client.proof().LockServiceUse(ctx, tx, actor.client.id); err != nil {
+				return serviceStateError(err, oidc.ErrInvalidClient())
+			}
+			var err error
+			subject, err = identity.ResolveServiceSubject(ctx, tx, actor.path)
+			if err != nil || subject.ID != d.ActorSubjectID {
+				return oidc.ErrInvalidRequest()
+			}
+		}
 		// Use the ordinary issuance lock order. Withdrawal serializes on the
 		// client and cannot revive either a parent or a delegated access record.
 		if _, err := identity.LockOIDCClient(ctx, tx, d.ClientID); err != nil {
@@ -138,10 +160,21 @@ func (service *Service) exchangeAPI(r *http.Request, policy, secret string) (*de
 		if err := service.storage.persistTokens(ctx, tx, &g, nil, tokenID, "", expiry); err != nil {
 			return err
 		}
+		if actor != nil {
+			record := issuedServiceToken{request: *actor, tokenID: tokenID, raw: signed, actor: subject.ID, resource: d.TargetID, version: subject.Version,
+				member: g.MemberID, original: g.ClientID, source: d.SourceID, delegation: d.ID, scopes: input.Scopes,
+				decisions: map[string]any{"delegationRevision": d.Revision, "sourceApproval": g.APIAccess[d.SourceID]}, issued: now, expiry: expiry}
+			if err := record.save(ctx, tx); err != nil {
+				return err
+			}
+		}
 		response = delegationResponse{oidc.AccessTokenResponse{AccessToken: signed, TokenType: oidc.BearerToken, ExpiresIn: uint64(expiry.Unix() - now.Unix()), Scope: input.Scopes}, oidc.AccessTokenType}
 		event = grantEvent(ctx, &g)
 		event.Type, event.EventID, event.Outcome = "oidc.token.exchange", tokenID, "succeeded"
 		event.Actor = authevent.Actor{Kind: "client", ID: d.SourceID}
+		if actor != nil {
+			event.Actor.ID = actor.client.id
+		}
 		event.DelegationID, event.TargetResourceID = d.ID, d.TargetID
 		return nil
 	})

@@ -226,6 +226,9 @@ func (g *grant) apiConsent(ctx context.Context, db databaseReader, org string) (
 			return nil, false, err
 		}
 		preauthorized = false
+		if d.ServiceActor != nil {
+			descriptions = append(descriptions, "Service actor "+d.ActorName+" ("+d.ActorKind+" "+d.ActorSubjectID+", client "+d.ServiceActor.ClientID+")")
+		}
 		descriptions = append(descriptions, "Allow "+d.Source.DisplayName+" ("+d.Source.ResourceURI+") to act on your behalf at "+d.Target.DisplayName+" ("+d.Target.ResourceURI+", owner "+d.Target.OwnerOrganizationID+") using "+d.Source.ScopeToken(d.SourceScope))
 		for _, scope := range d.Target.Scopes {
 			descriptions = append(descriptions, "Delegated permission "+d.Target.ScopeToken(scope.Name)+" — "+scope.Description)

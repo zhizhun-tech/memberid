@@ -16,8 +16,9 @@ registration, [permission modes](management-api.md#permission-modes),
 and [installation enrollment](management-api.md#installation-enrollment)
 are implemented on the development branch. The
 [token verification contract](oidc.md#service-token-verification-contract)
-includes signed examples. Issuance for registered APIs and delegation by
-individual workers are planned capabilities.
+includes signed examples. [Autonomous access](oidc.md#autonomous-service-access)
+and [delegation by individual workers](oidc.md#constrained-service-delegation)
+use the same service selectors with separate authorization decisions.
 
 ## 1. Identify the subject
 
@@ -302,8 +303,8 @@ flowchart TD
 The [implementation plan](https://github.com/zhizhun-tech/memberid/issues/561)
 tracks the model, registrations, accounts, permission modes and trust in
 #546–#550. [#551](https://github.com/zhizhun-tech/memberid/issues/551) defines
-the wire contract. The exact binding selector and actor claim encoding remain
-open. Keys, grants, installation enrollment, issuance and administration
+the wire contract. A host selects an exact `memberid_binding` and the signed
+`service` claim identifies the actor and binding. Keys, grants, installation enrollment, issuance and administration
 follow in #552–#556.
 
 [#557](https://github.com/zhizhun-tech/memberid/issues/557) gates core
