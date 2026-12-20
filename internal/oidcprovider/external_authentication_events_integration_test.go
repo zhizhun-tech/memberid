@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zhizhun-tech/memberid/internal/authevent"
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
@@ -38,6 +39,96 @@ func beginFeishuEvent(t *testing.T, f *fixture) string {
 		t.Fatal(err)
 	}
 	return feishuCallbackPath + "?" + url.Values{"state": {upstream.Query().Get("state")}, "code": {"synthetic-code"}}.Encode()
+}
+
+func supportReference(t *testing.T, page reply) string {
+	t.Helper()
+	matches := regexp.MustCompile(`<code id="support-reference">([A-Za-z0-9]+)</code>`).FindAllStringSubmatch(page.body, -1)
+	if len(matches) != 1 {
+		t.Fatal("expected one opaque support reference")
+	}
+	return matches[0][1]
+}
+
+// Close attempts can share a timestamp. Match the precise reference shown by each response.
+func callbackResults(t *testing.T, f *fixture) (map[string]authevent.Event, authevent.Event) {
+	t.Helper()
+	failures := map[string]authevent.Event{}
+	var success authevent.Event
+	seen := map[string]bool{}
+	for _, event := range authenticationEvents(t, f) {
+		if event.Type != "authentication.verify" {
+			continue
+		}
+		if event.RequestID == "" || seen[event.RequestID] {
+			t.Fatal("missing or reused callback reference")
+		}
+		seen[event.RequestID] = true
+		if event.Outcome == "succeeded" {
+			if success.EventID != "" || event.CallbackStage != "" || event.CallbackReason != "" {
+				t.Fatal("unexpected success or retained failure", event)
+			}
+			success = event
+		} else {
+			failures[event.RequestID] = event
+		}
+	}
+	return failures, success
+}
+
+func TestCallbackSupportReferences(t *testing.T) {
+	f := newFixture(t)
+	provider, _ := enableDingTalk(t, f, true)
+	_, _, first := beginDingTalk(t, f, exampleClientID, "openid", f.member.OrganizationID)
+	_, _, second := beginDingTalk(t, f, exampleClientID, "openid", f.member.OrganizationID)
+	recorder := enableAuthenticationEvents(t, f)
+	headers := map[string]string{"X-Request-ID": "incoming-id"}
+	missing := f.call(browserClient(), "GET", first, nil, headers)
+	f.status(missing, 400)
+	provider.fail = true
+	failed := f.call(f.browser, "GET", second, nil, headers)
+	f.status(failed, 200)
+	a, b := supportReference(t, missing), supportReference(t, failed)
+	if a == b || a == "incoming-id" || b == "incoming-id" {
+		t.Fatal("reference collision or client-controlled reference")
+	}
+	provider.fail = false
+	f.status(f.call(f.browser, "GET", first, nil, nil), 303)
+	recorder.Close(time.Second)
+	failures, success := callbackResults(t, f)
+	early, verified := failures[a], failures[b]
+	if len(failures) != 2 || early.OrganizationID != "" || early.InteractionID != "" || verified.OrganizationID != f.member.OrganizationID || verified.InteractionID == success.InteractionID || success.EventID == "" {
+		t.Fatal("independent attempts were misattributed")
+	}
+	if early.CallbackStage != "browser" || early.CallbackReason != "browserMissing" || verified.CallbackStage != "provider" || verified.CallbackReason != "providerUnavailable" {
+		t.Fatal("incorrect callback classification", failures)
+	}
+	if err := f.store.SetAdministrator(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	f.browser = browserClient()
+	server := adminFixture(t, f)
+	server.signIn(f, f.member.ID)
+	base := "/api/v1/organizations/" + f.member.OrganizationID + "/authentication-events"
+	if len(server.request("GET", base+"?requestId="+a, "", 200)["items"].([]any)) != 0 {
+		t.Fatal("unowned event visible to tenant")
+	}
+	server.request("GET", base+"/"+early.EventID, "", 404)
+	items := server.request("GET", base+"?requestId="+b, "", 200)["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["eventId"] != verified.EventID {
+		t.Fatal("wrong request filter result")
+	}
+	detail := server.request("GET", base+"/"+verified.EventID, "", 200)
+	if detail["callbackStage"] != "provider" || detail["callbackReason"] != "providerUnavailable" || detail["requestId"] != b || detail["memberId"] != nil {
+		t.Fatal("wrong diagnostic projection", detail)
+	}
+	for _, path := range []string{first, second} {
+		u, _ := url.Parse(path)
+		var leaked bool
+		if err := f.store.Database().QueryRow(t.Context(), `SELECT EXISTS(SELECT FROM authentication_events WHERE strpos(data::text,$1)>0 OR strpos(data::text,$2)>0 OR data::text LIKE '%synthetic-code%' OR data::text LIKE '%private provider%' OR data::text LIKE '%incoming-id%')`, u.Query().Get("state"), u.Path).Scan(&leaked); err != nil || leaked {
+			t.Fatal("callback input in diagnostics", err)
+		}
+	}
 }
 
 func TestExternalVerificationEvents(t *testing.T) {
@@ -150,6 +241,21 @@ func TestExternalVerificationEvents(t *testing.T) {
 				}
 				if event.Type != "authentication.verify" || event.Method != method || event.Purpose != "login" || event.Outcome != outcome || event.ReasonCode != reason || event.RequestID == "" {
 					t.Fatal(event)
+				}
+				if !success && event.RequestID != supportReference(t, result) {
+					t.Fatal("failure reference does not match")
+				}
+				diagnoses := map[string]string{
+					"provider failure":        "provider/providerUnavailable",
+					"provider callback error": "provider/providerUnavailable",
+					"canceled":                "provider/canceled",
+					"wrong browser":           "browser/browserMissing",
+					"request lookup failed":   "request/lookupFailed",
+					"organization disabled":   "eligibility/ineligible",
+					"rollback":                "commit/transactionFailed",
+				}
+				if !success && event.CallbackStage+"/"+event.CallbackReason != diagnoses[mode] {
+					t.Fatal(mode, event)
 				}
 				if mode == "wrong browser" || mode == "request lookup failed" {
 					if event.OrganizationID != "" || event.ClientID != "" || event.InteractionID != "" || event.ProviderID != "" {
@@ -284,6 +390,12 @@ func TestDingTalkLinkVerificationEvents(t *testing.T) {
 			if event.Type != "authentication.verify" || event.Purpose != "accountLinking" || event.Method != "dingtalk" || event.Outcome != outcome || event.ReasonCode != reason || event.MemberID != f.member.ID || event.OrganizationID != f.member.OrganizationID || event.Actor.ID != f.member.ID || event.Actor.Kind != "member" || event.ProviderID == "" {
 				t.Fatal(event)
 			}
+			if !success && event.RequestID != supportReference(t, result) {
+				t.Fatal("link reference does not match")
+			}
+			if mode == "rollback" && (event.CallbackStage != "commit" || event.CallbackReason != "transactionFailed") {
+				t.Fatal(event)
+			}
 			if success {
 				var bound bool
 				if err := f.store.Database().QueryRow(t.Context(), "SELECT EXISTS(SELECT 1 FROM member_auth_factor_bindings WHERE id::text=$1 AND member_id=resource_uuid($2,'mbr') AND authentication_factor_id=resource_uuid($3,'af') AND factor_type='dingtalk')", event.BindingID, event.MemberID, event.FactorID).Scan(&bound); err != nil || !bound {
@@ -325,6 +437,7 @@ func TestRetryFailedExternalLogin(t *testing.T) {
 				}
 				before := counts()
 				callback := s.externalCallback(page, method)
+				recorder := enableAuthenticationEvents(t, s.fixture)
 				failed := s.call(s.browser, "GET", strings.Replace(callback, "synthetic-code", "invalid-code", 1), nil, nil)
 				s.status(failed, 200)
 				s.status(s.call(s.browser, "POST", callback, url.Values{}, nil), 405)
@@ -347,6 +460,12 @@ func TestRetryFailedExternalLogin(t *testing.T) {
 				}
 				result := s.call(s.browser, "GET", fresh, nil, nil)
 				s.status(result, 303)
+				recorder.Close(time.Second)
+				failures, success := callbackResults(t, s.fixture)
+				failure := failures[supportReference(t, failed)]
+				if len(failures) != 2 || failure.CallbackStage != "provider" || success.EventID == "" || success.InteractionID != failure.InteractionID {
+					t.Fatal("failed attempt and fresh authorization lost correlation", failures, success)
+				}
 				page = s.call(s.browser, "GET", result.header.Get("Location"), nil, nil)
 				s.status(page, 200)
 				switch flow {

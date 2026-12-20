@@ -134,7 +134,10 @@ func (service *Service) readAccount(r *http.Request, field, value string) (accou
 		}
 		err = json.Unmarshal(data, &request.accountDetails)
 	}
-	if err == nil && ((request.Kind != "phone" && request.Kind != "dingtalk" && request.Kind != "feishu") || len(accountBrowser(r)) != 43 || !service.accountClient(r.Context(), service.store.Database(), request.accountDetails) || !sameSecret(request.BrowserHash, config.SecretHash(accountBrowser(r)))) {
+	if err == nil && !sameSecret(request.BrowserHash, config.SecretHash(accountBrowser(r))) {
+		return request, errBrowserMismatch
+	}
+	if err == nil && ((request.Kind != "phone" && request.Kind != "dingtalk" && request.Kind != "feishu") || len(accountBrowser(r)) != 43 || !service.accountClient(r.Context(), service.store.Database(), request.accountDetails)) {
 		err = identity.ErrIneligible
 	}
 	return request, err
@@ -308,12 +311,25 @@ func (service *Service) accountExternalCallback(w http.ResponseWriter, r *http.R
 	defer func() { service.recordVerification(r, event, kind, failure) }()
 	code, valid := externalCallbackCode(r, kind)
 	if !valid || len(r.Form.Get("state")) != 43 {
+		event.CallbackStage, event.CallbackReason = "request", "malformed"
 		service.callbackRecovery(w, r, 400, "", nil)
 		return
 	}
 	request, err := service.readAccount(r, "state_hash", config.SecretHash(r.Form.Get("state")))
 	session, sessionErr := service.accountSession(r, service.store.Database(), false)
 	if err != nil || request.Kind != kind || sessionErr != nil || request.SessionID != session.id {
+		switch {
+		case err != nil || request.Kind != kind:
+			callbackLookupFailure(&event, r, err)
+		case len(service.cookieValue(r, "session")) != 43:
+			event.CallbackStage, event.CallbackReason = "browser", "sessionMissing"
+		case errors.Is(sessionErr, pgx.ErrNoRows), errors.Is(sessionErr, identity.ErrIneligible):
+			event.CallbackStage, event.CallbackReason = "browser", "sessionUnavailable"
+		case sessionErr != nil:
+			event.CallbackStage, event.CallbackReason = "request", "lookupFailed"
+		default:
+			event.CallbackStage, event.CallbackReason = "browser", "sessionMismatch"
+		}
 		if err != nil {
 			failure = err
 		} else if sessionErr != nil {
@@ -324,13 +340,20 @@ func (service *Service) accountExternalCallback(w http.ResponseWriter, r *http.R
 	}
 	if request.State != "pending" {
 		message := callbackHandled
+		event.CallbackStage, event.CallbackReason = "attempt", "consumed"
 		if request.State == "canceled" {
+			event.CallbackReason = "canceled"
 			message = "Verification was canceled."
 		}
 		service.callbackRecovery(w, r, 400, message, nil)
 		return
 	}
-	if !request.ExpiresAt.After(service.now()) || !service.freshAccountSession(session) {
+	expired := !request.ExpiresAt.After(service.now())
+	if expired || !service.freshAccountSession(session) {
+		event.CallbackStage, event.CallbackReason = "attempt", "expired"
+		if !expired {
+			event.CallbackStage, event.CallbackReason = "eligibility", "freshnessRequired"
+		}
 		service.callbackRecovery(w, r, 400, callbackExpired+" Sign in again through your application before linking.", nil)
 		return
 	}
@@ -338,6 +361,9 @@ func (service *Service) accountExternalCallback(w http.ResponseWriter, r *http.R
 	if err != nil || binding != request.BindingID || session.verified.Factor.ID != request.FactorID {
 		if err != nil {
 			failure = err
+			callbackError(&event, "eligibility", err)
+		} else {
+			event.CallbackStage, event.CallbackReason = "eligibility", "ineligible"
 		}
 		service.callbackRecovery(w, r, 403, callbackIneligible, nil)
 		return
@@ -347,6 +373,7 @@ func (service *Service) accountExternalCallback(w http.ResponseWriter, r *http.R
 	label := "DingTalk"
 	if kind == "feishu" {
 		if request.Feishu == nil || request.Feishu.OrganizationID != request.OrganizationID || request.Feishu.Verifier == "" {
+			event.CallbackStage, event.CallbackReason = "attempt", "stateChanged"
 			service.callbackRecovery(w, r, 400, "", nil)
 			return
 		}
@@ -357,6 +384,9 @@ func (service *Service) accountExternalCallback(w http.ResponseWriter, r *http.R
 	if err != nil || result.RowsAffected() != 1 {
 		if err != nil {
 			failure = err
+			callbackError(&event, "attempt", err)
+		} else {
+			event.CallbackStage, event.CallbackReason = "attempt", "stateChanged"
 		}
 		service.callbackRecovery(w, r, 400, "", nil)
 		return
@@ -364,7 +394,7 @@ func (service *Service) accountExternalCallback(w http.ResponseWriter, r *http.R
 	request.State = "consumed"
 	retry := &callbackRetry{"/account/link/" + kind, request.ID, request.CSRF}
 	if r.Form.Get("error") != "" || code == "" {
-		failure = callbackFailure(r.Form.Get("error"))
+		failure = callbackFailure(&event, r.Form.Get("error"))
 		service.callbackRecovery(w, r, 200, callbackMessage(failure, "Verification did not complete."), retry)
 		return
 	}
@@ -384,6 +414,7 @@ func (service *Service) accountExternalCallback(w http.ResponseWriter, r *http.R
 	}
 	if err != nil {
 		failure = err
+		callbackError(&event, "provider", err)
 		service.callbackRecovery(w, r, 200, callbackMessage(err, "Unable to verify "+label+" membership."), retry)
 		return
 	}
@@ -416,6 +447,7 @@ func (service *Service) accountExternalCallback(w http.ResponseWriter, r *http.R
 	})
 	if err != nil {
 		failure = err
+		callbackError(&event, "commit", err)
 		message := "Unable to link this identity. Contact your organization administrator if this continues."
 		if kind == "feishu" && errors.Is(err, identity.ErrConflict) {
 			message = "Unable to link this identity because a binding conflict exists. Contact your organization administrator."

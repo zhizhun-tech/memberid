@@ -30,7 +30,7 @@ func TestManagementAuthenticationEventQueries(t *testing.T) {
 		t.Fatal("unsafe organization display names", names)
 	}
 	event := server.request("GET", base+"/local", "", 200)
-	for _, field := range []string{"factorId", "sessionId", "actor", "causationId"} {
+	for _, field := range []string{"factorId", "sessionId", "actor", "causationId", "callbackStage", "callbackReason"} {
 		if _, ok := event[field]; ok {
 			t.Fatal("unsafe field", field, event)
 		}

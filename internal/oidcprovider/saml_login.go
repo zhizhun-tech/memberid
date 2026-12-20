@@ -58,9 +58,11 @@ func (service *Service) readSAMLLogin(ctx context.Context, token string) (*autho
 	payload, ok := strings.CutPrefix(plaintext, "saml-login:"+config.SecretHash(service.configuration.Issuer)+":")
 	var state samlLoginState
 	browser, _ := ctx.Value(browserKey{}).(string)
-	if err != nil || !ok || json.Unmarshal([]byte(payload), &state) != nil || browser == "" ||
-		!sameSecret(state.Interaction.BrowserHash, config.SecretHash(browser)) {
+	if err != nil || !ok || json.Unmarshal([]byte(payload), &state) != nil || browser == "" {
 		return nil, identity.ErrIneligible
+	}
+	if !sameSecret(state.Interaction.BrowserHash, config.SecretHash(browser)) {
+		return nil, errBrowserMismatch
 	}
 	err = service.store.Database().QueryRow(ctx, `SELECT saml_request_id FROM authentication_requests
 		WHERE id=$1 AND saml_service_provider_id=$2 AND revision=$3 AND consumed_at IS NULL AND expires_at>$4`,
@@ -101,7 +103,7 @@ func (service *Service) externalLoginRequest(r *http.Request, state, stateColumn
 		return nil, err
 	}
 	if !sameSecret(request.BrowserHash, config.SecretHash(accountBrowser(r))) {
-		return nil, identity.ErrIneligible
+		return nil, errBrowserMismatch
 	}
 	return request, nil
 }

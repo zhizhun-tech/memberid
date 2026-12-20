@@ -105,6 +105,34 @@ func TestCaptureAndValidation(t *testing.T) {
 	}
 }
 
+func TestBoundedCallbackDiagnostics(t *testing.T) {
+	event := Event{EventID: NewID(), OccurredAt: time.Now(), Type: "authentication.verify", Outcome: "rejected", Method: "feishu", Purpose: "accountLinking"}
+	if !event.valid() {
+		t.Fatal("historical record rejected")
+	}
+	event.CallbackStage, event.CallbackReason = "browser", "browserMismatch"
+	if !event.valid() {
+		t.Fatal("valid callback rejected")
+	}
+	for _, change := range []func(*Event){
+		func(e *Event) { e.Method = "sms" },
+		func(e *Event) { e.Purpose = "" },
+		func(e *Event) { e.Outcome = "succeeded" },
+		func(e *Event) { e.Type = "oidc.token.exchange" },
+		func(e *Event) { e.CallbackStage = "" },
+		func(e *Event) { e.CallbackReason = "" },
+		func(e *Event) { e.CallbackStage = "provider" },
+		func(e *Event) { e.CallbackStage = "private description" },
+		func(e *Event) { e.CallbackReason = "private detail" },
+	} {
+		invalid := event
+		change(&invalid)
+		if invalid.valid() {
+			t.Fatal("unexpected callback data accepted")
+		}
+	}
+}
+
 func TestQueuedEventsHaveMaximumAge(t *testing.T) {
 	sink := &testSink{}
 	recorder := newRecorder(sink, testLimits())

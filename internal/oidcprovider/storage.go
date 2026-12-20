@@ -138,7 +138,7 @@ func (s *storage) loadRequest(ctx context.Context, column string, value any) (*a
 		return nil, oidc.ErrServerError()
 	}
 	if !expiry.After(s.service.now()) {
-		return nil, oidc.ErrInvalidGrant()
+		return nil, oidc.ErrInvalidGrant().WithParent(errRequestExpired)
 	}
 	result := &authorizationRequest{Interaction: browserauth.Interaction{Revision: revision}}
 	if err := json.Unmarshal(data, result); err != nil {

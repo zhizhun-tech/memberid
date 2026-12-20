@@ -277,7 +277,7 @@ const fields = {
   memberId: "成员 ID",
   clientId: "客户端 ID",
   grantId: "授权 ID",
-  requestId: "请求 ID",
+  requestId: "请求 ID（支持编号）",
   interactionId: "交互 ID",
 }
 const dateValue = (s?: string) => (s ? new Date(s).toISOString() : undefined)
@@ -478,6 +478,8 @@ const detailLabels: Partial<Record<keyof People["AuthenticationEvent"], string>>
   type: "类型",
   outcome: "结果",
   reasonCode: "原因",
+  callbackStage: "回调失败阶段",
+  callbackReason: "回调失败原因",
   organizationId: "组织 ID",
   factorId: "凭据 ID",
   bindingId: "绑定 ID",
