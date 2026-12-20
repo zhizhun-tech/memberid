@@ -2635,6 +2635,88 @@
         }
       }
     },
+    "/api/v1/organizations/{organizationId}/service-accounts": {
+      "get": {
+        "operationId": "listServiceAccounts",
+        "summary": "List Service Accounts including retired subjects",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/OrganizationId"}, {"$ref": "#/components/parameters/PeopleAfter"}],
+        "responses": {
+          "200": {
+            "description": "List Service Accounts including retired subjects",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceAccountPage"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "post": {
+        "operationId": "createServiceAccount",
+        "summary": "Create a Service Account or replay its creation key",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/OrganizationId"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateServiceAccount"}}}},
+        "responses": {
+          "200": {
+            "description": "Create a Service Account or replay its creation key",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceAccount"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/service-accounts/{serviceAccountId}": {
+      "get": {
+        "operationId": "getServiceAccount",
+        "summary": "Inspect a Service Account",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/OrganizationId"}, {"$ref": "#/components/parameters/ServiceAccountId"}],
+        "responses": {
+          "200": {
+            "description": "Inspect a Service Account",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceAccount"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "patch": {
+        "operationId": "updateServiceAccount",
+        "summary": "Rename or change status at the reviewed revision",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/OrganizationId"}, {"$ref": "#/components/parameters/ServiceAccountId"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceAccountChange"}}}},
+        "responses": {
+          "200": {
+            "description": "Rename or change status at the reviewed revision",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceAccount"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/api/v1/organizations/{organizationId}/groups": {
       "get": {
         "operationId": "listGroups",
@@ -3794,6 +3876,7 @@
       "UpdateId": { "in": "path", "name": "updateId", "required": true, "schema": {"type": "string", "format": "uuid"} },
       "FactorId": { "in": "path", "name": "factorId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"} },
       "GrantId": { "in": "path", "name": "grantId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"} },
+      "ServiceAccountId": {"in": "path", "name": "serviceAccountId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
       "GroupId": { "in": "path", "name": "groupId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"} },
       "EventType": {
         "in": "query",
@@ -5520,6 +5603,48 @@
           "admission": { "type": "boolean" },
           "visibility": { "type": "boolean" },
           "apiScopes": { "type": "array", "items": {"$ref": "#/components/schemas/GroupScopeImpact"} }
+        }
+      },
+      "ServiceAccount": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "organizationId", "displayName", "status", "revision", "lifecycleRevision"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "organizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "displayName": {"type": "string", "minLength": 1, "maxLength": 128},
+          "status": {"type": "string", "enum": ["active", "suspended", "retired"]},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1},
+          "lifecycleRevision": {"type": "integer", "format": "int64", "minimum": 1}
+        }
+      },
+      "ServiceAccountPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/ServiceAccount"}},
+          "nextAfter": {"$ref": "#/components/schemas/ResourceID"}
+        }
+      },
+      "CreateServiceAccount": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["displayName", "creationKey"],
+        "properties": {
+          "displayName": {"type": "string", "minLength": 1, "maxLength": 128},
+          "creationKey": {"type": "string", "format": "uuid"}
+        }
+      },
+      "ServiceAccountChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Supply exactly one of displayName and status.",
+        "required": ["expectedRevision"],
+        "properties": {
+          "expectedRevision": {"type": "integer", "format": "int64", "minimum": 1},
+          "displayName": {"type": "string", "minLength": 1, "maxLength": 128},
+          "status": {"type": "string", "enum": ["active", "suspended", "retired"]}
         }
       },
       "MemberGroupPage": {

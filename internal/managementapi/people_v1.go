@@ -14,6 +14,7 @@ func RegisterPeopleV1(routes management.RouteMux, service *identity.ManagementSe
 	const organization = "/api/v1/organizations/{organizationId}"
 	const member = organization + "/members/{memberId}"
 	s.registerGroups("/api/v1")
+	s.registerServiceAccounts("/api/v1")
 	routes.HandleFunc("GET /api/v1/events", management.WithQuery(s.events, "organizationId", "memberId", "groupId", "action", "before"))
 	for _, path := range []string{"/api/v1/authentication-events", organization + "/authentication-events"} {
 		routes.HandleFunc("GET "+path, management.WithQuery(s.authenticationEvents, "type", "outcome", "method", "memberId", "clientId", "grantId", "requestId", "interactionId", "from", "to", "after", "limit"))

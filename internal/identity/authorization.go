@@ -23,6 +23,8 @@ func managementPermissions(actor ManagementActor) []authorization.Permission {
 		permission(organizationResource.pattern(organizationID), actionGet, actionUpdate),
 		permission(organizationSlugResource.pattern(organizationID), actionCreate),
 		permission(groupsResource.pattern(organizationID), actionList, actionCreate),
+		permission(serviceAccountsResource.pattern(organizationID), actionList, actionCreate),
+		permission(serviceAccountResource.pattern(organizationID, "?"), actionGet, actionUpdate, actionStatusUpdate),
 		permission(groupResource.pattern(organizationID, "?"), actionGet, actionUpdate, actionDelete),
 		permission(groupMemberResource.pattern(organizationID, "?", "?"), actionCreate, actionDelete),
 		permission(membersResource.pattern(organizationID), actionList, actionCreate),
@@ -95,6 +97,8 @@ func requiresRecentAuthentication(r authorization.Requirement) bool {
 		return r.Action != actionList
 	case memberLifecycleResource:
 		return r.Action == actionUpdate
+	case serviceAccountsResource, serviceAccountResource:
+		return r.Action == actionCreate || r.Action == actionStatusUpdate
 	case roleAssignmentsResource:
 		return r.Action == actionCreate
 	case memberRoleAssignmentResource, applicationRoleAssignmentResource, memberPasswordResource, providerTypeResource:
