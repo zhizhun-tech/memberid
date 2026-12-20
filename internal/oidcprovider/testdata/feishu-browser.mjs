@@ -96,7 +96,10 @@ try {
           "state",
           address.searchParams.get("state"),
         );
-        providerReturn.searchParams.set("code", "synthetic-code");
+        if (authorizations === 1)
+          providerReturn.searchParams.set("error", "access_denied");
+        else
+          providerReturn.searchParams.set("code", "synthetic-code");
         authorizations++;
         await redirect(second);
       } else if (request.url === second) {
@@ -204,6 +207,25 @@ try {
     "canceled interaction cannot restart",
   );
   await evaluate(selector + ".click()");
+  await wait(
+    'document.querySelector("h1")?.textContent.includes("interrupted") && ' + cancel,
+    "missing recovery action after provider cancellation",
+  );
+  for (const width of [320, 1280]) {
+    await send("Emulation.setDeviceMetricsOverride", {
+      width, height: 800, deviceScaleFactor: 1, mobile: width === 320,
+    });
+    assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"));
+  }
+  assert.ok(await evaluate(
+    'document.querySelector("form").method === "post" && !document.querySelector("form").getAttribute("action").includes("callback")',
+  ));
+  await evaluate(cancel + ".click()");
+  await wait(
+    selector + " && !" + selector + ".disabled",
+    "recovery did not return to the original form",
+  );
+  await evaluate(selector + ".click()");
   if (fixture.flow === "link") {
     await wait(
       'document.body?.textContent.includes("Feishu is linked to this Member")',
@@ -224,8 +246,8 @@ try {
     assert.ok(code);
     process.stdout.write(code);
   }
-  assert.equal(authorizations, 2);
-  assert.equal(secondOrigin, 2);
+  assert.equal(authorizations, 3);
+  assert.equal(secondOrigin, 3);
 } finally {
   if (socket?.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify({ id: 999999, method: "Browser.close" }));

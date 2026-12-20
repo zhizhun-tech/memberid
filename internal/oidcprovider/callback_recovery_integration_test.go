@@ -1,0 +1,109 @@
+//go:build integration
+
+package oidcprovider
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/zhizhun-tech/memberid/internal/config"
+)
+
+func recoveryAttempt(t *testing.T, kind string, linking bool) (*fixture, string, func(reply) string) {
+	t.Helper()
+	if linking {
+		if kind == "feishu" {
+			f, _, id, page := feishuAccountFixture(t)
+			start := func(p reply) string { return startFeishuAccount(f, p, id) }
+			return f, start(page), start
+		}
+		f, _, _, page := accountFixture(t)
+		return f, startAccount(f, page), func(p reply) string { return startAccount(f, p) }
+	}
+	f := newFixture(t)
+	if kind == "feishu" {
+		return f, beginFeishuEvent(t, f), nil
+	}
+	enableDingTalk(t, f, true)
+	_, _, path := beginDingTalk(t, f, exampleClientID, "openid", f.member.OrganizationID)
+	return f, path, nil
+}
+
+func TestCallbackRecovery(t *testing.T) {
+	for _, kind := range []string{"dingtalk", "feishu"} {
+		for _, purpose := range []string{"login", "link"} {
+			linking := purpose == "link"
+			for _, scenario := range []string{"browser", "expired", "cancel", "unavailable"} {
+				t.Run(kind+"/"+purpose+"/"+scenario, func(t *testing.T) {
+					f, path, start := recoveryAttempt(t, kind, linking)
+					u, _ := url.Parse(path)
+					state := u.Query().Get("state")
+					check := func(page reply, status int, description string, retry bool) {
+						t.Helper()
+						f.status(page, status)
+						if !strings.HasPrefix(page.header.Get("Content-Type"), "text/html") || !strings.Contains(page.body, "<h1>") || !strings.Contains(page.body, description) || strings.Contains(page.body, "<form") != retry || page.header.Get("Location") != "" || page.header.Get("Referrer-Policy") != "origin" {
+							t.Fatal("missing recovery guidance or unexpected action", description)
+						}
+						for _, value := range []string{state, "synthetic-code", "private description", u.Path, f.member.ID, accountReturn} {
+							if strings.Contains(page.body, value) {
+								t.Fatal("callback or account data exposed")
+							}
+						}
+						if !retry && (strings.Contains(page.body, f.member.OrganizationID) || strings.Contains(page.body, "/login")) {
+							t.Fatal("untrusted continuation")
+						}
+					}
+					switch scenario {
+					case "browser":
+						other := browserClient()
+						check(f.call(other, "GET", path, nil, nil), 400, "original browser window", false)
+						issuer, _ := url.Parse(f.server.URL)
+						other.Jar.SetCookies(issuer, []*http.Cookie{{Name: f.service.cookieName("browser"), Value: config.RandomSecret(), Path: "/"}})
+						for _, target := range []string{path, strings.Replace(path, state, config.RandomSecret(), 1), path + "&state=duplicate"} {
+							check(f.call(other, "GET", target, nil, nil), 400, "could not confirm", false)
+						}
+						result := f.call(f.browser, "GET", path, nil, nil)
+						if linking {
+							f.status(result, 200)
+							if !strings.Contains(result.body, "is linked") {
+								t.Fatal("original link failed")
+							}
+						} else {
+							f.status(result, 303)
+						}
+						check(f.call(f.browser, "GET", path, nil, nil), 400, "original browser window", false)
+					case "expired":
+						at := f.service.now()
+						f.service.now = func() time.Time { return at.Add(6 * time.Minute) }
+						check(f.call(f.browser, "GET", path, nil, nil), 400, "expired", false)
+					default:
+						reason, description := "access_denied", "canceled"
+						if scenario == "unavailable" {
+							reason, description = "temporarily_unavailable", "temporarily unavailable"
+						}
+						failed := f.call(f.browser, "GET", u.Path+"?"+url.Values{"state": {state}, "error": {reason}, "error_description": {"private description"}}.Encode(), nil, nil)
+						check(failed, 200, description, true)
+						check(f.call(f.browser, "GET", path, nil, nil), 400, "already been handled", false)
+						if linking {
+							action := "/account/link/" + kind
+							if !strings.Contains(failed.body, `action="`+action+`"`) {
+								t.Fatal("wrong recovery destination")
+							}
+							redirect := f.submitDirect(failed, action, "cancel", nil)
+							f.status(redirect, 303)
+							retry := f.call(f.browser, "GET", redirect.header.Get("Location"), nil, nil)
+							f.status(retry, 200)
+							fresh := start(retry)
+							if fresh == path || !strings.Contains(f.call(f.browser, "GET", fresh, nil, nil).body, "is linked") {
+								t.Fatal("fresh linking failed")
+							}
+						}
+					}
+				})
+			}
+		}
+	}
+}
