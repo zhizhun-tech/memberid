@@ -1,4 +1,5 @@
-import { Button, Input, Radio, Tag } from "antd"
+import { linkTo } from "../navigation.ts"
+import { Button, Input, Radio, Table, Tag, Typography } from "antd"
 import { useState, type ReactNode } from "react"
 import { enrollmentLink, Identifier, type Scope, useQuery, useReview, uuid } from "./tasks.tsx"
 import type { Models, Query, Change } from "./transport.ts"
@@ -17,7 +18,6 @@ type Props<T extends Item> = Scope & {
   protocol: string
   controls: (app: T, reload: () => void) => ReactNode
   warning: (app: T) => string
-  defaults?: ReactNode
 }
 
 function state(app: Item) {
@@ -32,7 +32,7 @@ export function Consumers<T extends Item>(props: Props<T>) {
     return link?.protocol === props.protocol.toLowerCase() ? link.id : ""
   })
   const [q, set] = useState("")
-  const { workspace, list, identify, protocol, defaults } = props
+  const { workspace, list, identify, protocol } = props
   const { data, status, reload } = useQuery(workspace, props.organizationId, list)
   const matches = data?.items.filter((app) =>
     [app.displayName, identify(app), app.ownerName, app.ownerOrganizationId].some((v) =>
@@ -45,7 +45,8 @@ export function Consumers<T extends Item>(props: Props<T>) {
         <Button
           onClick={() => {
             select("")
-            if (enrollmentLink()) history.replaceState(null, "", "/applications")
+            if (enrollmentLink())
+              history.replaceState(null, "", linkTo("uses", props.organizationId))
             reload()
           }}
         >
@@ -57,10 +58,9 @@ export function Consumers<T extends Item>(props: Props<T>) {
   return (
     <>
       <div className="app-toolbar">
-        <h2>本组织使用的 {protocol} 应用</h2>
+        <Typography.Text strong>本组织使用的 {protocol} 应用</Typography.Text>
         <Button onClick={reload}>刷新</Button>
       </div>
-      {defaults}
       <div className="app-toolbar">
         <Input
           allowClear
@@ -76,19 +76,52 @@ export function Consumers<T extends Item>(props: Props<T>) {
         </Button>
       </div>
       {status}
-      {matches && !matches.length && <p>未找到匹配的已接入应用</p>}
-      <ul className="app-list">
-        {matches?.map((app) => (
-          <li key={identify(app)}>
-            <Identifier name={app.displayName} id={identify(app)} />
-            <span>{app.ownerName}</span>
-            <Tag>{state(app)}</Tag>
-            <Button aria-label={"接入详情 " + app.displayName} onClick={() => select(identify(app))}>
-              接入详情
-            </Button>
-          </li>
-        ))}
-      </ul>
+      {matches && (
+        <Table<T>
+          rowKey={identify}
+          size="middle"
+          pagination={{ hideOnSinglePage: true }}
+          dataSource={matches}
+          scroll={{ x: 600 }}
+          locale={{ emptyText: "未找到匹配的已接入应用" }}
+          columns={[
+            {
+              key: "name",
+              title: "应用名称",
+              render: (_, app) => (
+                <Typography.Link onClick={() => select(identify(app))}>
+                  {app.displayName}
+                </Typography.Link>
+              ),
+            },
+            { key: "owner", title: "发布组织", dataIndex: "ownerName" },
+            {
+              key: "id",
+              title: "应用 ID",
+              render: (_, app) => (
+                <Typography.Text copyable={{ text: identify(app) }} title={identify(app)}>
+                  {identify(app).slice(0, 8)}…{identify(app).slice(-4)}
+                </Typography.Text>
+              ),
+            },
+            { key: "status", title: "状态", render: (_, app) => <Tag>{state(app)}</Tag> },
+            {
+              key: "action",
+              title: "操作",
+              render: (_, app) => (
+                <Button
+                  size="small"
+                  type="link"
+                  aria-label={"接入详情 " + app.displayName}
+                  onClick={() => select(identify(app))}
+                >
+                  接入详情
+                </Button>
+              ),
+            },
+          ]}
+        />
+      )}
     </>
   )
 }
@@ -151,13 +184,50 @@ function Consumer<T extends Item>({
   )
 }
 
-export function OIDCUses(props: Scope) {
+export function LoginPolicy(props: Scope) {
   const { organizationId: org, workspace } = props
   const { review, feedback } = useReview(workspace)
   const load = api.getOIDCSignInDefault(org)
   const { data, status, reload } = useQuery(workspace, org, load)
   const allow = data?.allowEnrolledExternal
   if (!data) return status
+  return (
+    <section className="app-panel">
+      <h2>登录策略</h2>
+      <div className="app-actions">
+        <span>外部应用默认登录 · {allow ? "允许" : "阻止"}</span>
+        <Button
+          onClick={() =>
+            review(
+              "更改外部应用默认登录",
+              <>
+                <Identifier name="当前组织" id={org} />
+                <p className="app-danger">
+                  {allow
+                    ? "所有继承默认策略的外部应用将阻止登录，已有授权可能失效。"
+                    : "所有继承默认策略的外部应用将允许符合条件的成员登录。"}
+                </p>
+              </>,
+              api.setOIDCSignInDefault(org, { allowEnrolledExternal: !allow }),
+              load,
+              (current) => current.allowEnrolledExternal === allow,
+              reload
+            )
+          }
+        >
+          {allow ? "改为默认阻止" : "改为默认允许"}
+        </Button>
+      </div>
+      {feedback}
+    </section>
+  )
+}
+
+export function OIDCUses(props: Scope) {
+  const { organizationId: org, workspace } = props
+  const { data, status } = useQuery(workspace, org, api.getOIDCSignInDefault(org))
+  if (!data) return status
+  const allow = data.allowEnrolledExternal
   return (
     <Consumers
       {...props}
@@ -166,35 +236,6 @@ export function OIDCUses(props: Scope) {
       get={(id) => api.getOIDCUse(org, id)}
       identify={(app) => app.clientId}
       change={(id, enabled) => api.setOIDCEnrollment(org, id, { enabled })}
-      defaults={
-        <>
-          <div className="app-actions">
-            <span>外部应用默认登录 · {allow ? "允许" : "阻止"}</span>
-            <Button
-              onClick={() =>
-                review(
-                  "更改外部应用默认登录",
-                  <>
-                    <Identifier name="当前组织" id={org} />
-                    <p className="app-danger">
-                      {allow
-                        ? "所有继承默认策略的外部应用将阻止登录，已有授权可能失效。"
-                        : "所有继承默认策略的外部应用将允许符合条件的成员登录。"}
-                    </p>
-                  </>,
-                  api.setOIDCSignInDefault(org, { allowEnrolledExternal: !allow }),
-                  load,
-                  (current) => current.allowEnrolledExternal === allow,
-                  reload
-                )
-              }
-            >
-              {allow ? "改为默认阻止" : "改为默认允许"}
-            </Button>
-          </div>
-          {feedback}
-        </>
-      }
       warning={(app) =>
         app.use === "enabled"
           ? "成员将无法登录或续期。目录读取和依赖此接入的授权将被撤销，重新接入不会恢复原授权和成员范围。"
@@ -231,7 +272,12 @@ export function OIDCUses(props: Scope) {
   )
 }
 
-function SignIn({ workspace, organizationId, app, reload }: Scope & { app: Use; reload: () => void }) {
+function SignIn({
+  workspace,
+  organizationId,
+  app,
+  reload,
+}: Scope & { app: Use; reload: () => void }) {
   const load = api.getOIDCSignInPolicy(organizationId, app.clientId)
   const { data, status } = useQuery(workspace, app.clientId, load)
   const [choice, choose] = useState(app.policy!)
@@ -259,7 +305,9 @@ function SignIn({ workspace, organizationId, app, reload }: Scope & { app: Use; 
                 <>
                   <Identifier name={app.displayName} id={app.clientId} />
                   <p>登录策略 · {label[choice]}</p>
-                  <p className="app-danger">阻止登录将撤销依赖登录的授权。目录读取权限需要单独核对。</p>
+                  <p className="app-danger">
+                    阻止登录将撤销依赖登录的授权。目录读取权限需要单独核对。
+                  </p>
                 </>,
                 api.setOIDCSignInPolicy(organizationId, app.clientId, { policy: choice }),
                 load,
@@ -304,7 +352,12 @@ function VisibleGroups({
         成员组目录读取 ·{" "}
         {data.groupDirectoryRead ? "已授权" : data.groupDirectoryAvailable ? "未授权" : "不可用"}
       </span>
-      <Groups workspace={workspace} organizationId={organizationId} value={groups} change={change} />
+      <Groups
+        workspace={workspace}
+        organizationId={organizationId}
+        value={groups}
+        change={change}
+      />
       <div>
         <Button
           onClick={() =>
@@ -313,7 +366,9 @@ function VisibleGroups({
               <>
                 <Selection items={groups} />
                 <p className="app-danger">
-                  {groups.length ? "已获授权的应用可读取这些组的名称和 ID。" : "应用将看不到任何成员组。"}
+                  {groups.length
+                    ? "已获授权的应用可读取这些组的名称和 ID。"
+                    : "应用将看不到任何成员组。"}
                 </p>
               </>,
               api.putGroupVisibility(organizationId, id, {

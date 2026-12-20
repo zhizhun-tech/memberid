@@ -1,4 +1,4 @@
-import { Alert, Button, Input, Modal, Radio, Select, Switch, Tag } from "antd"
+import { Alert, Button, Input, Modal, Radio, Select, Switch, Table, Tag } from "antd"
 import { useEffect, useRef, useState } from "react"
 import type { operations } from "../../../contracts/generated/bff.js"
 import { client, headers, message, useCursor, useRead, useReview } from "../people.tsx"
@@ -7,8 +7,15 @@ import { getGroupVisibility } from "./uses.ts"
 import { Selection } from "./selection.tsx"
 import type { Models } from "./transport.ts"
 import {
-  type Access, type Decision, type Grant, type Rights, canReplace, canSetLevel, migration,
-  replacement, unavailable,
+  type Access,
+  type Decision,
+  type Grant,
+  type Rights,
+  canReplace,
+  canSetLevel,
+  migration,
+  replacement,
+  unavailable,
 } from "./directory-values.ts"
 
 const collection = "/bff/v1/organizations/{organizationId}/directory-grants"
@@ -32,11 +39,17 @@ const reasons: Record<string, string> = {
 }
 
 function summary(rights: Rights, count: number) {
-  return [
-    rights.memberAccess === "read" ? "完整成员目录" : rights.memberAccess === "lookup" && access.lookup,
-    rights.groupDirectoryRead && `成员组（${count}）`,
-    rights.enrollmentRead && "接入组织",
-  ].filter(Boolean).join("、") || "无"
+  return (
+    [
+      rights.memberAccess === "read"
+        ? "完整成员目录"
+        : rights.memberAccess === "lookup" && access.lookup,
+      rights.groupDirectoryRead && `成员组（${count}）`,
+      rights.enrollmentRead && "接入组织",
+    ]
+      .filter(Boolean)
+      .join("、") || "无"
+  )
 }
 
 function Parties({ view }: { view: Grant }) {
@@ -55,10 +68,14 @@ export function DirectoryGrants({ workspace, organizationId }: Scope) {
   const [filter, set] = useState<Filter>({})
   const [selected, select] = useState("")
   const query = { ...filter, after: page.after, limit: 20 }
-  const { data, status: loading, reload } = useRead(
-    workspace, JSON.stringify([organizationId, query]),
-    (signal) => client.GET(collection, {
-      signal, params: { path: { organizationId }, query, header: headers(workspace) },
+  const {
+    data,
+    status: loading,
+    reload,
+  } = useRead(workspace, JSON.stringify([organizationId, query]), (signal) =>
+    client.GET(collection, {
+      signal,
+      params: { path: { organizationId }, query, header: headers(workspace) },
     })
   )
   function apply(change: Filter) {
@@ -112,36 +129,64 @@ export function DirectoryGrants({ workspace, organizationId }: Scope) {
         {valid && loading}
         {valid && data && (
           <>
-            {!data.items.length && <span role="status">暂无匹配的目录授权</span>}
-            <ul className="app-list">
-              {data.items.map((row) => (
-                <li key={row.clientId}>
-                  <div className="app-id">
-                    <Identifier name={row.displayName} id={row.clientId} />
-                    <span>所属组织 · {row.ownerName}</span>
-                  </div>
-                  <div className="app-id">
-                    <span>已配置 · {summary(row.configured, row.selectedGroupCount)}</span>
-                    <span>生效中 · {summary(row.effective, row.selectedGroupCount)}</span>
-                  </div>
-                  <Tag>{status[row.status]}</Tag>
-                  <Button
-                    aria-label={`审核 ${row.displayName} ${row.clientId}`}
-                    onClick={() => select(row.clientId)}
-                  >
-                    审核授权
-                  </Button>
-                </li>
-              ))}
-            </ul>
+            <Table
+              rowKey="clientId"
+              size="middle"
+              pagination={false}
+              scroll={{ x: 760 }}
+              dataSource={data.items}
+              locale={{ emptyText: "暂无匹配的目录授权" }}
+              columns={[
+                {
+                  key: "name",
+                  title: "应用名称",
+                  render: (_, row) => <Identifier name={row.displayName} id={row.clientId} />,
+                },
+                { key: "owner", title: "所属组织", dataIndex: "ownerName" },
+                {
+                  key: "saved",
+                  title: "已配置",
+                  render: (_, row) => summary(row.configured, row.selectedGroupCount),
+                },
+                {
+                  key: "effective",
+                  title: "生效中",
+                  render: (_, row) => summary(row.effective, row.selectedGroupCount),
+                },
+                {
+                  key: "status",
+                  title: "状态",
+                  render: (_, row) => <Tag>{status[row.status]}</Tag>,
+                },
+                {
+                  key: "action",
+                  title: "操作",
+                  render: (_, row) => (
+                    <Button
+                      type="link"
+                      size="small"
+                      aria-label={"审核 " + row.displayName + " " + row.clientId}
+                      onClick={() => select(row.clientId)}
+                    >
+                      审核授权
+                    </Button>
+                  ),
+                },
+              ]}
+            />
             {page.controls(data.nextAfter)}
           </>
         )}
       </div>
       {selected && (
         <DirectoryModal
-          workspace={workspace} organizationId={organizationId} clientId={selected}
-          close={() => { select(""); reload() }}
+          workspace={workspace}
+          organizationId={organizationId}
+          clientId={selected}
+          close={() => {
+            select("")
+            reload()
+          }}
         />
       )}
     </>
@@ -153,7 +198,14 @@ export function DirectoryButton({ refresh, ...target }: Target & { refresh?: () 
   const [changed, saved] = useState(false)
   return (
     <>
-      <Button onClick={() => { saved(false); show(true) }}>目录授权</Button>
+      <Button
+        onClick={() => {
+          saved(false)
+          show(true)
+        }}
+      >
+        目录授权
+      </Button>
       {open && (
         <DirectoryModal
           {...target}
@@ -182,7 +234,13 @@ function DirectoryModal(props: Target & { close: () => void; changed?: () => voi
   )
 }
 
-function Editor({ workspace, organizationId, clientId, initial, changed }: Target & {
+function Editor({
+  workspace,
+  organizationId,
+  clientId,
+  initial,
+  changed,
+}: Target & {
   initial: Grant
   changed?: () => void
 }) {
@@ -208,7 +266,9 @@ function Editor({ workspace, organizationId, clientId, initial, changed }: Targe
   const title = resolution ? actions[resolution.decision] : "更改目录授权"
   const enabled = pending ? !!resolution : canReplace(view, proposed)
   const affected = resolution
-    ? resolution.decision === "revoke" ? view.configured : { ...view.configured, memberAccess: resolution.memberAccess }
+    ? resolution.decision === "revoke"
+      ? view.configured
+      : { ...view.configured, memberAccess: resolution.memberAccess }
     : proposed
 
   async function reconcile() {
@@ -240,19 +300,29 @@ function Editor({ workspace, organizationId, clientId, initial, changed }: Targe
           <span>当前配置 · {summary(view.configured, view.selectedGroupCount)}</span>
           <strong>提交后 · {summary(affected, view.selectedGroupCount)}</strong>
           {resolution?.decision === "enroll" ? (
-            <p className="app-danger">所属组织将看到本组织的名称和 ID。接入后将明确阻止成员登录。</p>
+            <p className="app-danger">
+              所属组织将看到本组织的名称和 ID。接入后将明确阻止成员登录。
+            </p>
           ) : (
             <span>保留现有接入和登录策略，独立的管理员和身份源权限不变。</span>
           )}
-          {resolution?.decision === "revoke" && <span>待审记录将结束，已生效的独立权限不受影响。</span>}
+          {resolution?.decision === "revoke" && (
+            <span>待审记录将结束，已生效的独立权限不受影响。</span>
+          )}
           {affected.memberAccess === "read" && (
-            <span className="app-danger">应用可搜索并列出本组织所有成员的姓名和 ID，包括从未登录该应用的成员。</span>
+            <span className="app-danger">
+              应用可搜索并列出本组织所有成员的姓名和 ID，包括从未登录该应用的成员。
+            </span>
           )}
           {affected.groupDirectoryRead && (
             <span>可读取所选 {view.selectedGroupCount} 个成员组的名称和 ID，不含成员名单。</span>
           )}
-          {affected.enrollmentRead && <span>应用可列出所属组织和所有接入组织的名称、ID 和关系。</span>}
-          {view.reason && view.reason !== "notGranted" && !resolution && <span>当前未生效 · {reasons[view.reason]}</span>}
+          {affected.enrollmentRead && (
+            <span>应用可列出所属组织和所有接入组织的名称、ID 和关系。</span>
+          )}
+          {view.reason && view.reason !== "notGranted" && !resolution && (
+            <span>当前未生效 · {reasons[view.reason]}</span>
+          )}
         </div>
       ),
       check: async (signal) => JSON.stringify((await read(signal)).data) === JSON.stringify(view),
@@ -280,7 +350,9 @@ function Editor({ workspace, organizationId, clientId, initial, changed }: Targe
         <Tag>{status[view.status]}</Tag>
         <span>{{ owner: "自有应用", consumer: "已接入", none: "未接入" }[view.relationship]}</span>
         <span>{view.credentialReady ? "客户端凭据已就绪" : "客户端凭据不可用"}</span>
-        <span>登录策略 · {{ inherit: "继承", allow: "允许", block: "阻止", none: "未设置" }[view.signInPolicy]}
+        <span>
+          登录策略 ·{" "}
+          {{ inherit: "继承", allow: "允许", block: "阻止", none: "未设置" }[view.signInPolicy]}
           {view.signInPolicy === "inherit" && (view.policyAllowsSignIn ? "（允许）" : "（阻止）")}
         </span>
         <span>修订 {view.revision}</span>
@@ -311,46 +383,59 @@ function Editor({ workspace, organizationId, clientId, initial, changed }: Targe
             />
           )}
           {decision === "enroll" && pending.decisions.includes(decision) && (
-            <Alert type="warning" showIcon title="接入会向应用所属组织披露本组织的名称和 ID，并阻止成员登录。" />
+            <Alert
+              type="warning"
+              showIcon
+              title="接入会向应用所属组织披露本组织的名称和 ID，并阻止成员登录。"
+            />
           )}
         </fieldset>
-      ) : view.relationship !== "none" && (
-        <fieldset>
-          <legend>成员目录</legend>
-          <Radio.Group
-            aria-label="成员目录"
-            value={proposed.memberAccess}
-            options={levels.map((option) => ({
-              ...option,
-              disabled: !canSetLevel(view, option.value),
-            }))}
-            onChange={({ target: { value } }) => set((old) => ({ ...old, memberAccess: value }))}
-          />
-          <div className="app-actions">
-            <Switch
-              aria-label="读取所选成员组"
-              disabled={blocked && !view.configured.groupDirectoryRead && !proposed.groupDirectoryRead}
-              checked={proposed.groupDirectoryRead}
-              onChange={(groupDirectoryRead) => set((old) => ({ ...old, groupDirectoryRead }))}
+      ) : (
+        view.relationship !== "none" && (
+          <fieldset>
+            <legend>成员目录</legend>
+            <Radio.Group
+              aria-label="成员目录"
+              value={proposed.memberAccess}
+              options={levels.map((option) => ({
+                ...option,
+                disabled: !canSetLevel(view, option.value),
+              }))}
+              onChange={({ target: { value } }) => set((old) => ({ ...old, memberAccess: value }))}
             />
-            读取所选成员组（{view.selectedGroupCount}）
-          </div>
-          <details>
-            <summary>查看可见成员组</summary>
-            <GroupPreview workspace={workspace} organizationId={organizationId} clientId={clientId} view={view} />
-          </details>
-          {view.relationship === "owner" && (
             <div className="app-actions">
               <Switch
-                aria-label="读取接入组织"
-                disabled={blocked && !view.configured.enrollmentRead && !proposed.enrollmentRead}
-                checked={proposed.enrollmentRead}
-                onChange={(enrollmentRead) => set((old) => ({ ...old, enrollmentRead }))}
+                aria-label="读取所选成员组"
+                disabled={
+                  blocked && !view.configured.groupDirectoryRead && !proposed.groupDirectoryRead
+                }
+                checked={proposed.groupDirectoryRead}
+                onChange={(groupDirectoryRead) => set((old) => ({ ...old, groupDirectoryRead }))}
               />
-              读取接入组织
+              读取所选成员组（{view.selectedGroupCount}）
             </div>
-          )}
-        </fieldset>
+            <details>
+              <summary>查看可见成员组</summary>
+              <GroupPreview
+                workspace={workspace}
+                organizationId={organizationId}
+                clientId={clientId}
+                view={view}
+              />
+            </details>
+            {view.relationship === "owner" && (
+              <div className="app-actions">
+                <Switch
+                  aria-label="读取接入组织"
+                  disabled={blocked && !view.configured.enrollmentRead && !proposed.enrollmentRead}
+                  checked={proposed.enrollmentRead}
+                  onChange={(enrollmentRead) => set((old) => ({ ...old, enrollmentRead }))}
+                />
+                读取接入组织
+              </div>
+            )}
+          </fieldset>
+        )
       )}
       <div className="app-actions">
         <Button
@@ -362,10 +447,26 @@ function Editor({ workspace, organizationId, clientId, initial, changed }: Targe
         >
           核对变更
         </Button>
-        <Button loading={busy} onClick={() => void reconcile()}>刷新授权</Button>
-        <Button onClick={() => { set({}); choose(undefined); approve(undefined) }}>重置选择</Button>
+        <Button loading={busy} onClick={() => void reconcile()}>
+          刷新授权
+        </Button>
+        <Button
+          onClick={() => {
+            set({})
+            choose(undefined)
+            approve(undefined)
+          }}
+        >
+          重置选择
+        </Button>
       </div>
-      {stale && <Alert showIcon type="warning" title="请刷新授权。保留手动选择的草稿，核对最新权限后再提交。" />}
+      {stale && (
+        <Alert
+          showIcon
+          type="warning"
+          title="请刷新授权。保留手动选择的草稿，核对最新权限后再提交。"
+        />
+      )}
       {error && <span role="alert">{error}</span>}
       {feedback}
     </div>
@@ -386,9 +487,12 @@ function Disposition({ title, value }: { title: string; value: Models["Directory
 
 function GroupPreview({ workspace, organizationId, clientId, view }: Target & { view: Grant }) {
   const { data, status } = useQuery(
-    workspace, clientId + ":" + view.groupSelectionRevision, getGroupVisibility(organizationId, clientId)
+    workspace,
+    clientId + ":" + view.groupSelectionRevision,
+    getGroupVisibility(organizationId, clientId)
   )
   if (!data) return status
-  if (data.revision !== view.groupSelectionRevision) return <span role="alert">范围已变化，请刷新授权</span>
+  if (data.revision !== view.groupSelectionRevision)
+    return <span role="alert">范围已变化，请刷新授权</span>
   return data.groups.length ? <Selection items={data.groups} /> : <span>没有可见成员组</span>
 }

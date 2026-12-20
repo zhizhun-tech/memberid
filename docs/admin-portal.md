@@ -1,27 +1,41 @@
 # MemberID Admin Portal
 
-The static `memberid-admin-portal` build supports sign-in, the current
-administrator's identity at `/`, session deadlines at `/session`, local
-sign-out, Member administrator assignments at `/administrators`,
-organization settings at `/organizations`, Member management at `/members`,
-groups at `/groups`, identity providers at `/providers`, read-only history at `/history`
-and application management at `/applications`.
-The portal is optional. The [management CLI](management-cli.md) works independently.
+The static `memberid-admin-portal` build opens **组织管理** for platform
+administrators and **身份管理 → 成员** for organization administrators.
+The account menu provides **个人账户** at `/account`, **登录会话** at
+`/session` and local sign-out. The portal is optional. The
+[management CLI](management-cli.md) works independently.
+
+The [information architecture](admin-portal-information-architecture.md)
+describes the two management spaces. Platform administrators can open an
+organization with **进入管理** and leave with **返回平台管理**. The `org`
+query parameter identifies the selected organization. The signed-in
+Member stays the same. Without a selected organization, the platform's
+`/members` and `/history` search across organizations. Organization
+administrators always work within their own organization.
 
 ## Organizations and Members
 
-Use **组织** to review the selected organization's name, username policy,
+Use **组织设置 → 基本信息** to review the selected organization's name, username policy,
 login slug and administrator availability. Only the platform administrator
 can create organizations, change their status or change a previously
 assigned login slug. Changing an existing slug frees it for reuse.
-To enroll with an initial Member, save the request ID before submitting
+
+To set up an administrator after **新建组织**, optionally set the organization
+login name, then choose **配置管理员 → 添加管理员**. Select an existing
+Member or use **新建成员**. For a new account, enter the login username,
+choose **设置登录密码** and save the one-time result. Review and confirm
+**授予管理权限** separately. The administrator can sign in with
+`username@<organization ID>` and the password.
+
+To enroll with a verified phone instead, save the request ID before submitting
 the verified phone factor ID. After an interruption use the saved key
 and identical input to reconcile the receipt. Ordinary creation has no
 such guarantee. Check the organization list before trying again.
 
-Under **成员**, search by name, status or administrator assignment.
-Platform administrators can search across organizations. Check both IDs
-on the detail page. Selecting a different organization discards the old
+Under **身份管理 → 成员**, search by name, status or administrator assignment.
+Use **平台管理 → 成员管理** for cross-organization search. Check both IDs
+in the detail drawer. Selecting a different organization discards the old
 page and its drafts without changing the signed-in Member. A manual unblock
 does not undo a departure. Email changes compare the current revision
 and do not verify mailbox ownership. A username change frees the previous
@@ -58,8 +72,8 @@ before deleting a group. A new group with the same name starts empty.
 After a conflict or an uncertain result, read the current roster and
 [review again](management-api.md#groups-and-history-under-apiv1).
 
-**操作记录** shows management and authentication events for the selected
-organization. Platform administrators can select **跨组织**. Member and
+**审计日志** shows management and authentication events in the current
+management space. Open it from the platform for all organizations. Member and
 group detail also have scoped history tabs. Use the permanent ID to find
 a deleted group. A recorded name is historical. Open an authentication
 event to fetch the retained detail under the same scope as the list.
@@ -67,7 +81,7 @@ Time filters use the browser's local time.
 
 ## Identity providers
 
-Open **身份源** in the target organization. Register the sign-in and
+Open **身份源管理** in the target organization. Register the sign-in and
 account-link callbacks separately with the upstream provider. When editing,
 leave the secret empty to keep it. The provider type, tenant and application
 ID are fixed. Create another source for a new application. Where at most one
@@ -107,7 +121,7 @@ failure, give the operator the displayed operation and request reference.
 
 ## Personal identity
 
-On **身份信息**, choose **切换身份** to select a different administrator
+On **个人账户**, choose **切换身份** to select a different administrator
 bound to the phone used at sign-in. Check the organization, role and Member
 ID, especially for identical names. Password and external-provider sign-ins
 cannot switch by phone. Selecting an organization as a platform administrator
@@ -124,9 +138,9 @@ administrator cannot link an account for another Member.
 
 ## Review a sensitive change
 
-Open **管理员权限**, enter the Member ID and choose **查询**. Platform
-administrators can also select the organization by ID without changing
-identity. Check the returned name and both IDs before granting or revoking
+Open **组织设置 → 管理员** or **平台设置 → 平台管理员**. Search the
+administrator list to revoke a role, or choose **添加管理员** to search
+other Members by name or ID. Check the name and both IDs before changing
 management access. The portal omits removal of your own role.
 
 If prompted, choose **验证身份** to sign in again as the same administrator
@@ -138,7 +152,7 @@ check the assignment and management history before starting another change.
 
 ## Manage applications
 
-Open **应用管理**. **OIDC 应用** lists registrations owned by the selected
+**应用管理 → 注册的应用 → OIDC** lists registrations owned by the selected
 organization. Search by name or ID, then verify the owner and client IDs.
 An application with no login redirect needs client credentials enabled.
 Registration alone does not grant management, provisioning or directory
@@ -151,13 +165,13 @@ rotated secret securely before closing the dialog. Rotation immediately
 invalidates the previous credential. If the result is uncertain, check the
 revision and history before deciding whether a new rotation is necessary.
 
-Platform administrators can use **平台应用** for installation-wide changes
+Platform administrators can use **平台管理 → 应用管理** for installation-wide changes
 such as preauthorization and evidence scope. New registrations there belong
-to the system organization. **私网退出地址** lists the platform's explicit
+to the system organization. **平台设置 → 私网退出地址** lists the platform's explicit
 host, port and network exceptions for private back-channel logout delivery.
 Review changes to the destination and network scope before confirmation.
 
-Use **OIDC 接入** in the consuming organization. Search the local list by
+Use **应用管理 → 使用的应用 → OIDC** in the consuming organization. Search the local list by
 name or paste a complete client ID and choose **按 ID 查看接入** for a
 published application. Confirm the publisher, recipient and inherited
 sign-in policy before enrollment. An external application inherits the
@@ -181,11 +195,11 @@ dependent access. After a conflict or re-enrollment, read the current
 selection and review it again.
 
 The OIDC and SAML registration details provide a **接入链接** for shared
-applications. This link opens the review in the acting organization. It
-selects neither the administrator nor the recipient, and grants no access.
+applications. A platform administrator first selects the consuming
+organization. Opening the link grants no access.
 Check both organizations and confirm the change explicitly.
 
-Use **SAML 应用** to inspect issuer metadata, certificate status and paged
+Use **应用管理 → 注册的应用 → SAML** to inspect issuer metadata, certificate status and paged
 service provider registrations. Verify the entity ID, ACS and public
 signing certificates. Never paste a private key. Review unsigned request
 acceptance, consent, attributes and the Username rules for each participating
@@ -193,7 +207,7 @@ organization. A missing required rule blocks sign-in. Restricting sharing
 can remove external enrollments and their rules. Disable for a temporary
 pause. Retirement permanently reserves the entity ID and subject mappings.
 
-Use **SAML 接入** to inspect a shared application by its registration ID.
+Use **应用管理 → 使用的应用 → SAML** to inspect a shared application by its registration ID.
 Confirm the publisher, enable the application and set local authentication
 and admission. An enrolled organization can select a Member under **成员 NameID**.
 Reading does not allocate a subject. Preallocation reserves it permanently.
@@ -202,14 +216,14 @@ See [SAML sharing and Username rules](saml.md).
 
 ### Directory grants
 
-Open **应用管理 → 目录授权** in the organization disclosing data. Filter
+Open **授权管理 → 目录授权** in the organization disclosing data. Filter
 by exact client ID, status or configured permission. The list includes
 disabled registrations and decisions awaiting review. Compare names and
 permanent IDs for the application, its owner and the acting organization.
 The owner's list does not aggregate customer grants.
 
 For a first grant, open a client with Client Credentials enabled under
-**OIDC 应用 → 查看 → 目录授权** or use **OIDC 接入 → 接入详情 → 目录授权**
+**注册的应用 → OIDC → 查看 → 目录授权** or use **使用的应用 → OIDC → 接入详情 → 目录授权**
 for an enrolled client. Both open the same review. Check configured and
 effective rights separately. Enabling credentials alone grants no rights.
 Blocking sign-in does not block directory reads.
@@ -246,7 +260,7 @@ After a lost response check operation history first. See the equivalent
   secret once. For rolling deployments, inspect both generations, recent
   usage and the deadline before finishing or cancelling a staged rotation.
   Revoking one credential leaves the other's deadline intact.
-- In **API 授权**, use the exact client and resource IDs exchanged by the
+- In **授权管理 → API 授权**, use the exact client and resource IDs exchanged by the
   administrators. The API owner offers scopes. The client owner selects a
   subset. The consuming organization makes a separate decision and chooses
   all eligible Members or an explicit list for each scope. An empty list
@@ -256,7 +270,7 @@ After a lost response check operation history first. See the equivalent
   lists and preview eligibility for a Member before saving. A preview grants
   no access. Adding a permission clears the individual consent waiver.
   After a conflict, read the current review before preparing a new change.
-- In **API 委托**, the consumer proposes the source scope and target scopes.
+- In **授权管理 → API 委托**, the consumer proposes the source scope and target scopes.
   Give the resulting ID to the other participants. Each organization must
   review all of its roles. Only the source approval shows the actor
   credential. Withdrawal is permanent.
@@ -266,7 +280,7 @@ decision lifetimes, revocation and credential recovery.
 
 ### Application identities
 
-In **应用身份**, select an application or enter its full client ID. Inspect
+In **身份管理 → 应用身份** or **平台设置 → 应用身份授权**, select an application or enter its full client ID. Inspect
 the client and acting organization before granting
 administrative access. A system organization assignment grants platform
 authority. On other organizations, review individual provider access
@@ -291,10 +305,9 @@ npm --prefix portal run build
 ```
 
 The generated path types come from the versioned [BFF contract](../internal/contracts/bff.json).
-The portal calls those paths with `openapi-fetch`. It includes the issuer's
-[brand styles](../internal/oidcprovider/brand.css) at build time. The issuer
-embeds the same file in its login page and runs independently. One Ant Design
-ConfigProvider applies the public color and font settings. All UI rendering
+The portal calls those paths with `openapi-fetch`. The portal uses Ant Design's
+default theme and a shared `ConfigProvider` for the Chinese locale.
+The issuer styles its own login page independently. All portal rendering
 takes place in the browser.
 
 ## Serve at the BFF origin

@@ -1,4 +1,5 @@
-import { Alert, Button, Checkbox, Empty, Input, Select, Tag } from "antd"
+import { Alert, Badge, Button, Checkbox, Grid, Input, Select, Table, Typography } from "antd"
+import { PlusOutlined } from "@ant-design/icons"
 import { useState } from "react"
 import {
   client,
@@ -37,6 +38,7 @@ type View =
 
 export default function Providers(scope: Scope) {
   const { workspace, organizationId } = scope
+  const compact = !Grid.useBreakpoint().md
   const [view, setView] = useState<View>()
   const { data, status, reload } = useRead(workspace, organizationId, (signal) =>
     client.GET(providers, {
@@ -53,7 +55,11 @@ export default function Providers(scope: Scope) {
   return (
     <div className="people-section">
       <div className="people-title">
-        {view ? <Button onClick={back}>返回身份源列表</Button> : <h2>身份源</h2>}
+        {view ? (
+          <Button onClick={back}>返回身份源列表</Button>
+        ) : (
+          <Typography.Title level={4}>身份源管理</Typography.Title>
+        )}
         {data && !view && (
           <div className="people-tools">
             {single && (
@@ -61,7 +67,11 @@ export default function Providers(scope: Scope) {
                 钉钉应用凭据
               </Button>
             )}
-            <Button type="primary" onClick={() => setView({ mode: "edit" })}>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              onClick={() => setView({ mode: "edit" })}
+            >
               新建身份源
             </Button>
           </div>
@@ -71,20 +81,67 @@ export default function Providers(scope: Scope) {
       {data &&
         (!view ? (
           <div className="people-section">
-            {!data.items.length && <Empty description="暂无身份源" />}
-            {data.items.map((item) => (
-              <div key={item.id} className="people-row">
-                <div>
-                  <strong>{item.displayName}</strong> · {kinds[item.type]}{" "}
-                  <Tag color={item.enabled ? "blue" : "default"}>
-                    {item.enabled ? "已启用" : "已停用"}
-                  </Tag>
-                  <span>{authorization[item.authorizationStatus] ?? item.authorizationStatus}</span>
-                  <code>{item.clientId}</code>
-                </div>
-                <Button onClick={() => setView({ mode: "detail", item })}>查看身份源</Button>
-              </div>
-            ))}
+            <Table
+              rowKey="id"
+              dataSource={data.items}
+              size="middle"
+              pagination={false}
+              scroll={compact ? undefined : { x: 700 }}
+              locale={{ emptyText: "暂无身份源" }}
+              columns={[
+                {
+                  key: "name",
+                  title: "身份源名称",
+                  render: (_, item) => (
+                    <Typography.Link onClick={() => setView({ mode: "detail", item })}>
+                      {item.displayName}
+                    </Typography.Link>
+                  ),
+                },
+                {
+                  key: "type",
+                  responsive: ["sm"],
+                  title: "平台",
+                  render: (_, item) => kinds[item.type],
+                },
+                {
+                  key: "client",
+                  responsive: ["lg"],
+                  title: "应用 ID",
+                  render: (_, item) => <Typography.Text copyable>{item.clientId}</Typography.Text>,
+                },
+                {
+                  key: "enabled",
+                  title: "状态",
+                  render: (_, item) => (
+                    <Badge
+                      status={item.enabled ? "success" : "default"}
+                      text={item.enabled ? "已启用" : "已停用"}
+                    />
+                  ),
+                },
+                {
+                  key: "auth",
+                  responsive: ["md"],
+                  title: "授权状态",
+                  render: (_, item) =>
+                    authorization[item.authorizationStatus] ?? item.authorizationStatus,
+                },
+                {
+                  key: "action",
+                  title: "操作",
+                  render: (_, item) => (
+                    <Button
+                      type="link"
+                      size="small"
+                      onClick={() => setView({ mode: "detail", item })}
+                    >
+                      {compact ? "详情" : "查看身份源"}
+                    </Button>
+                  ),
+                },
+              ]}
+            />
           </div>
         ) : view.mode === "credentials" ? (
           <DingTalk {...scope} back={back} item={view.item} />

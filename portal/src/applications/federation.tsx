@@ -1,19 +1,37 @@
-import { Alert, Button, Checkbox, Input, Modal, Radio, Tag } from "antd"
+import { Alert, Button, Checkbox, Input, Modal, Radio, Table, Tag } from "antd"
 import { useState } from "react"
 import { useCursor } from "../people.tsx"
 import type { Models } from "./transport.ts"
-import { Identifier, EnrollmentAddress, type Scope, lines, useQuery, useReview, uuid } from "./tasks.tsx"
+import {
+  Identifier,
+  EnrollmentAddress,
+  type Scope,
+  lines,
+  useQuery,
+  useReview,
+  uuid,
+} from "./tasks.tsx"
 import { ChooseMember, type Entry } from "./selection.tsx"
 import { Consumers } from "./consumers.tsx"
 import { Policies } from "./policies.tsx"
-import { eligibleRules, enrollmentChange, publicCertificates, validTemplate } from "./saml-values.ts"
+import {
+  eligibleRules,
+  enrollmentChange,
+  publicCertificates,
+  validTemplate,
+} from "./saml-values.ts"
 import * as api from "./saml.ts"
 
 type Provider = Models["SAMLProvider"]
 type Registration = Models["SAMLCreate"]
 type Use = Models["SAMLUse"]
 const modes = { ownerOnly: "仅本组织", selected: "指定组织", open: "所有组织" }
-const certStatus = { valid: "有效", expired: "已过期", expiring: "即将过期", notYetValid: "尚未生效" }
+const certStatus = {
+  valid: "有效",
+  expired: "已过期",
+  expiring: "即将过期",
+  notYetValid: "尚未生效",
+}
 
 function Metadata({ workspace, organizationId }: Scope) {
   const { data, status, reload } = useQuery(
@@ -34,11 +52,17 @@ function Metadata({ workspace, organizationId }: Scope) {
           {certificate ? (
             <>
               <span>
-                {certStatus[certificate.status]} · {new Date(certificate.notBefore).toLocaleString()} –{" "}
+                {certStatus[certificate.status]} ·{" "}
+                {new Date(certificate.notBefore).toLocaleString()} –{" "}
                 {new Date(certificate.notAfter).toLocaleString()}
               </span>
               <Identifier name="SHA-256" id={certificate.sha256} />
-              <Input.TextArea aria-label="身份提供方签名证书" readOnly rows={7} value={certificate.pem} />
+              <Input.TextArea
+                aria-label="身份提供方签名证书"
+                readOnly
+                rows={7}
+                value={certificate.pem}
+              />
             </>
           ) : (
             <Alert type="warning" title="暂时无法确认签名证书" />
@@ -80,18 +104,45 @@ export function Federation(props: Scope) {
       {feedback}
       {result.data && (
         <>
-          <ul className="app-list">
-            {result.data.items.map((item) => (
-              <li key={item.id}>
-                <Identifier name={item.displayName || item.entityId} id={item.id} />
-                <Tag>{item.retired ? "已退役" : item.enabled ? "已启用" : "已停用"}</Tag>
-                <Button aria-label={"查看 " + item.entityId} onClick={() => select(item.id)}>
-                  查看
-                </Button>
-              </li>
-            ))}
-          </ul>
-          {!result.data.items.length && <p>未找到服务提供方</p>}
+          <Table
+            rowKey="id"
+            size="middle"
+            pagination={false}
+            scroll={{ x: 620 }}
+            dataSource={result.data.items}
+            locale={{ emptyText: "未找到服务提供方" }}
+            columns={[
+              {
+                key: "name",
+                title: "服务提供方",
+                render: (_, item) => (
+                  <Identifier name={item.displayName || item.entityId} id={item.id} />
+                ),
+              },
+              { key: "entity", title: "实体 ID", dataIndex: "entityId" },
+              {
+                key: "status",
+                title: "状态",
+                render: (_, item) => (
+                  <Tag>{item.retired ? "已退役" : item.enabled ? "已启用" : "已停用"}</Tag>
+                ),
+              },
+              {
+                key: "action",
+                title: "操作",
+                render: (_, item) => (
+                  <Button
+                    type="link"
+                    size="small"
+                    aria-label={"查看 " + item.entityId}
+                    onClick={() => select(item.id)}
+                  >
+                    查看详情
+                  </Button>
+                ),
+              },
+            ]}
+          />
           {cursor.controls(result.data.nextAfter)}
         </>
       )}
@@ -218,7 +269,8 @@ function RegistrationForm({
     const form = new FormData(e.currentTarget)
     const value = (key: string) => String(form.get(key) ?? "").trim()
     const signingCertificates = publicCertificates(value("certificates"))
-    if (!signingCertificates) return setError("请只填写完整的 PEM 公共证书，最多 4 个。切勿填写私钥。")
+    if (!signingCertificates)
+      return setError("请只填写完整的 PEM 公共证书，最多 4 个。切勿填写私钥。")
     if (!form.has("unsigned") && !signingCertificates.length)
       return setError("签名请求至少需要一个公共证书")
     if (

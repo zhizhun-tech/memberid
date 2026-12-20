@@ -1,3 +1,4 @@
+import { enrollment } from "../navigation.ts"
 import { Alert, Button, Modal } from "antd"
 import type { ReactNode } from "react"
 import type { Workspace } from "../session.ts"
@@ -75,12 +76,7 @@ export const lines = (text: string) =>
 export const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 
 export function enrollmentLink() {
-  const params = new URLSearchParams(location.search)
-  if (params.size !== 1) return
-  for (const protocol of ["oidc", "saml"]) {
-    const id = params.get(protocol)
-    if (id && uuid.test(id)) return { protocol, id }
-  }
+  return enrollment(new URLSearchParams(location.search))
 }
 
 export function EnrollmentAddress({ protocol, id }: { protocol: "oidc" | "saml"; id: string }) {
