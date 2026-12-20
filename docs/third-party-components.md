@@ -159,6 +159,10 @@ disclaimer text including both licenses where present. The is-mobile
 5.0.0 README contains its full MIT grant. The @ant-design/icons-svg 4.6.0
 archive omits the [upstream MIT file](https://github.com/ant-design/ant-design-icons/blob/7f2516ac91226d2b41f93b35cb5197c8d94f7189/LICENSE).
 The build retains the identical license shipped in @ant-design/icons 6.3.4.
+The portal imports icons directly for navigation and actions. Declaring
+this existing package as a direct dependency changed only the root
+dependency list. The resolved package entries and distributed notices
+remain identical.
 No external fonts or remote assets are required.
 
 Build-only packages include TypeScript 6.0.3 and detect-libc 2.1.2
