@@ -168,11 +168,12 @@ username.form.addEventListener("submit", completeUsername);
 {{end}}
 {{if and .ProviderEnabled (not .Verified) (not .Pending)}}
 <div class="section">
+{{if .Providers}}<p id="external-browser">Keep this browser window open. After approving on your phone or in an app, return here to finish signing in. If you closed it, start sign-in again.</p>{{end}}
 {{range .Providers}}
 <form method="post" action="{{$.Action}}">
 <input type="hidden" name="request" value="{{$.Request.GetID}}"><input type="hidden" name="csrf" value="{{$.Request.CSRF}}">
 <input type="hidden" name="organization" value="{{$.ProviderOrganizationID}}"><input type="hidden" name="provider" value="{{.ID}}">
-<button name="action" value="{{.Type}}" {{if or $.Pending $.Verified}}disabled{{end}}>Sign in with {{if eq .Type "dingtalk"}}DingTalk{{if ne .DisplayName "DingTalk"}} · {{.DisplayName}}{{end}}{{else}}Feishu{{if ne .DisplayName "Feishu"}} · {{.DisplayName}}{{end}}{{end}}</button>
+<button name="action" value="{{.Type}}" aria-describedby="external-browser">Sign in with {{if eq .Type "dingtalk"}}DingTalk{{if ne .DisplayName "DingTalk"}} · {{.DisplayName}}{{end}}{{else}}Feishu{{if ne .DisplayName "Feishu"}} · {{.DisplayName}}{{end}}{{end}}</button>
 </form>
 {{else}}{{if .ProviderOrganizationID}}<small>No external sign-in option is available for {{.ProviderOrganizationName}}.</small>{{end}}
 {{end}}

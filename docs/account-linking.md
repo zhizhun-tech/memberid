@@ -88,6 +88,13 @@ Automated HTTP and disposable-PostgreSQL tests cover real forms and callbacks, p
 
 ### Browser regression: external authorization redirects
 
+Keep the original browser window open for both sign-in and linking. After
+scanning a desktop QR code, return to that desktop window. When approving
+on the same phone, return to the browser or in-app window that started the
+operation. If the window is gone, restart sign-in or reopen the intended
+Member's account and start linking again. Verify actual QR approval, mobile
+app switching and embedded browser behavior with each provider's client.
+
 Feishu sign-in and account linking finish the form POST on MemberID and open a new top-level navigation to the authorization endpoint. Further redirects by Feishu do not require changes to the MemberID form policy. The page includes a **Continue to Feishu** link and a link back to the pending operation. Reopen that operation to cancel verification and start again. DingTalk still uses its provider-specific form redirect.
 
 Run `go generate ./internal/contracts` to prepare the integration package. Set `MEMBERID_TEST_BROWSER` to the path of a Chromium or Edge executable and run `go test -tags integration ./internal/oidcprovider -run TestFeishuTopLevelBrowser` with an isolated PostgreSQL fixture. The test exercises both forms in fresh browser profiles. Synthetic authorization responses redirect through a second origin and return to the real MemberID callback.

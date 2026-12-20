@@ -19,7 +19,8 @@
 <label for="external-provider">{{.ProviderLabel}} application</label>
 <select id="external-provider" name="provider" {{if not .CanLink}}disabled{{end}}>{{range .Providers}}<option value="{{.ID}}" {{if index $.OccupiedProviders .ID}}disabled{{end}}>{{.DisplayName}}</option>{{end}}</select>
 {{else}}{{range .Providers}}<input type="hidden" name="provider" value="{{.ID}}">{{end}}{{end}}
-<button name="action" value="link" {{if not .CanLink}}disabled{{end}}>Verify and link {{.ProviderLabel}}</button>
+{{if .CanLink}}<p id="external-browser">Keep this browser window open. After approving on your phone or in an app, return here to finish linking {{.ProviderLabel}} to the Member shown above. If you closed it, reopen your account and start linking again.</p>{{end}}
+<button name="action" value="link" {{if .CanLink}}aria-describedby="external-browser"{{else}}disabled{{end}}>Verify and link {{.ProviderLabel}}</button>
 <button name="action" value="cancel" class="secondary" {{if not .CanCancel}}disabled{{end}}>Cancel verification</button>
 </form>
 <div class="return"><a href="{{.ReopenURI}}">Reopen account page</a></div>

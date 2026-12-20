@@ -55,6 +55,40 @@ func TestWriteHTMLPage(t *testing.T) {
 	}
 }
 
+func TestExternalBrowserGuidance(t *testing.T) {
+	providers := []identity.Provider{{Type: "dingtalk", DisplayName: "DingTalk"}, {Type: "feishu", DisplayName: "Feishu"}}
+	login := pageData{Request: &authorizationRequest{}, ProviderEnabled: true, Providers: providers}
+	check := func(page *template.Template, data any, buttons int, purpose string) {
+		t.Helper()
+		var body bytes.Buffer
+		if err := page.Execute(&body, data); err != nil {
+			t.Fatal(err)
+		}
+		html := body.String()
+		if strings.Count(html, `aria-describedby="external-browser"`) != buttons {
+			t.Fatal("missing or misplaced browser guidance", purpose)
+		}
+		if buttons == 0 {
+			if strings.Contains(html, `id="external-browser"`) {
+				t.Fatal("guidance without an available action")
+			}
+			return
+		}
+		if strings.Count(html, `id="external-browser"`) != 1 || strings.Index(html, `id="external-browser"`) > strings.Index(html, `aria-describedby="external-browser"`) || !strings.Contains(html, purpose) || !strings.Contains(html, "Keep this browser window open") || !strings.Contains(html, "If you closed it") {
+			t.Fatal("missing guidance before authorization", purpose)
+		}
+	}
+	check(loginPage, login, 2, "finish signing in")
+	login.Providers = nil
+	check(loginPage, login, 0, "no providers")
+	for _, provider := range providers {
+		link := accountPageData{ProviderLabel: provider.DisplayName, CanLink: true, Providers: []identity.Provider{provider}}
+		check(accountPage, link, 1, "finish linking "+provider.DisplayName)
+		link.CanLink = false
+		check(accountPage, link, 0, "unavailable")
+	}
+}
+
 func TestLoginPageShowsOnlyCurrentStep(t *testing.T) {
 	tests := []struct {
 		name    string
