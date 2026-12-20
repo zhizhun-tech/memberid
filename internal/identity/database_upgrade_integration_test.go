@@ -190,6 +190,13 @@ func TestDatabaseUpgradeAtomicFailureAndRetry(t *testing.T) {
 	if checksum != released58 {
 		t.Fatalf("57 → 58 migration SHA-256 = %s, want %s from 0.12.0", checksum, released58)
 	}
+	const released59 = "adfbfabaa0197da86bff00ded12b0a9b744c21bbdd54c19fd3dd21ebd8b2f9a6"
+	if err := store.pool.QueryRow(t.Context(), "SELECT migration_sha256 FROM database_upgrades WHERE from_version=58 AND to_version=59").Scan(&checksum); err != nil {
+		t.Fatal(err)
+	}
+	if checksum != released59 {
+		t.Fatalf("58 → 59 migration SHA-256 = %s, want %s from 0.13.0", checksum, released59)
+	}
 	if err := store.pool.QueryRow(t.Context(), "SELECT display_name FROM organizations WHERE id=system_organization_id()").Scan(&name); err != nil || name != "retained organization" {
 		t.Fatal(name, err)
 	}
@@ -1115,6 +1122,10 @@ func TestSchema58UpgradePreservesClientRevisions(t *testing.T) {
 	testClientRevisions(t, 58)
 }
 
+func TestSchema59ServiceAccountUpgrade(t *testing.T) {
+	testClientRevisions(t, 59)
+}
+
 func testClientRevisions(t *testing.T, source int) {
 	ctx, dsn := t.Context(), schema53Database(t)
 	db := recoveryConnection(t, dsn)
@@ -1181,8 +1192,13 @@ func testClientRevisions(t *testing.T, source int) {
  SELECT member_id,id,data::text FROM issued`, org, id, api, selection, acceptance).Scan(&member, &grant, &snapshot); err != nil {
 		t.Fatal(err)
 	}
-	if source == 58 {
+	if source >= 58 {
 		if _, err := db.Exec(ctx, upgrade58); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if source >= 59 {
+		if _, err := db.Exec(ctx, upgrade59); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1211,6 +1227,9 @@ func testClientRevisions(t *testing.T, source int) {
 	var references int
 	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM operator_client_registrations").Scan(&references); err != nil || references != 0 {
 		t.Fatal("upgrade assigned an operator reference to an existing client", err)
+	}
+	if err := store.pool.QueryRow(ctx, "SELECT count(*) FROM service_accounts").Scan(&references); err != nil || references != 0 {
+		t.Fatal("upgrade inferred a Service Account from an existing registration", err)
 	}
 	var revision int64
 	if err := store.pool.QueryRow(ctx, "SELECT recipient_revision FROM oidc_clients WHERE client_id=$1 AND scope_loss_revision=0", id).Scan(&revision); err != nil || revision != 8 {

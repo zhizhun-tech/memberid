@@ -34,7 +34,7 @@ type peopleRequest struct {
 func peopleParams(r *http.Request, names []string) (peopleRequest, bool) {
 	p := peopleRequest{Request: r, org: r.PathValue("organizationId"), member: r.PathValue("memberId")}
 	for _, key := range []string{
-		"organizationId", "groupId", "memberId", "factorId", "grantId",
+		"organizationId", "groupId", "memberId", "factorId", "grantId", "serviceAccountId",
 		"clientId", "id", "applicationId", "serviceProviderId", "resourceId", "delegationId",
 	} {
 		if value := r.PathValue(key); value != "" && !validID(value) {
@@ -149,6 +149,7 @@ func (s *Service) registerPeople(routes routeMux) {
 	s.registerEmployees(routes)
 	s.registerProviders(routes)
 	s.registerGroups(routes)
+	s.registerServiceAccounts(routes)
 	s.registerHistory(routes)
 	s.registerMemberAccess(routes)
 	routes.HandleFunc("GET "+organizationsPath, s.peopleRead([]string{"after", "limit"}, func(ctx context.Context, p peopleRequest) (any, error) {

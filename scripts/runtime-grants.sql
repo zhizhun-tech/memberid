@@ -66,6 +66,8 @@ GRANT SELECT (data, consumed_at, revision), UPDATE (consumed_at, revision)
 GRANT SELECT (member_id, data), DELETE ON account_link_requests TO :"management_role";
 
 -- Management owns registration, policy changes, enrollment and password resets.
+GRANT SELECT, INSERT, UPDATE (display_name, status, revision, lifecycle_revision)
+    ON service_accounts TO :"management_role";
 GRANT INSERT ON administrators, member_group_memberships, admission_members,
     oauth_api_scope_members, admission_losses, oauth_api_scope_losses TO :"management_role";
 GRANT SELECT, INSERT ON organization_enrollments, member_updates, oauth_evidence_audiences TO :"management_role";

@@ -167,7 +167,7 @@ It has no management bearer. Member eligibility stays on management.
 
 ## Upgrades and recovery
 
-The core target is schema 59 after frozen 58 in `0.12.0`. The portal starts
+The core target for these checks was schema 59 after frozen 58 in `0.12.0`. The portal starts
 at its own schema 1. No service version or schema was published by these
 checks. See the [core recovery procedure](database-upgrades.md#recover-an-unusable-deployment)
 and [portal storage rules](portal-storage.md).

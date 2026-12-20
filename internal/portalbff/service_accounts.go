@@ -1,0 +1,38 @@
+package portalbff
+
+import (
+	"context"
+
+	api "github.com/zhizhun-tech/memberid/internal/contracts/generated/management"
+)
+
+func (s *Service) registerServiceAccounts(routes routeMux) {
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/service-accounts", s.peopleRead([]string{"after"}, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.ListServiceAccountsWithResponse(ctx, p.org, &api.ListServiceAccountsParams{XRequestID: p.id, After: p.value("after")})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("POST /bff/v1/organizations/{organizationId}/service-accounts", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.CreateServiceAccount) (any, error) {
+		result, err := s.sdk.CreateServiceAccountWithResponse(ctx, p.org, &api.CreateServiceAccountParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/service-accounts/{serviceAccountId}", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.GetServiceAccountWithResponse(ctx, p.org, p.PathValue("serviceAccountId"), &api.GetServiceAccountParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("PATCH /bff/v1/organizations/{organizationId}/service-accounts/{serviceAccountId}", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.ServiceAccountChange) (any, error) {
+		result, err := s.sdk.UpdateServiceAccountWithResponse(ctx, p.org, p.PathValue("serviceAccountId"), &api.UpdateServiceAccountParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+}

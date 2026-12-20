@@ -659,6 +659,51 @@ the previous and resulting decisions. A selection-only edit records
 `oauth.access.groupRemoved` with affected scopes for each client.
 For a confirmed departure, see [correcting direct selections](member-lifecycle.md#correcting-direct-api-scope-selections).
 
+## Service Accounts
+
+A Service Account belongs to a single organization. Use a management bearer
+token with the current platform or owning organization administrator role.
+Writes require a Member administrator. Creation and status changes use the
+[recent authentication check](oidc.md#recent-authentication-at-a-resource-api).
+The portal backend uses the same operations through the management SDK.
+
+Use `/api/v1/organizations/{organizationId}/service-accounts` as the collection.
+`GET` lists up to 50 records including retired subjects. Pass the previous
+`nextAfter` as `after`. Append `/{serviceAccountId}` to read one record.
+
+Send this example body with `POST` to the collection. Generate a fresh
+canonical UUID for each intentional creation.
+
+```json
+{"displayName":"Inventory","creationKey":"11111111-1111-4111-8111-111111111111"}
+```
+
+The server allocates the permanent subject ID. A retry in the same organization
+with the same key and original name returns the current account, even after
+rename or retirement. A different original name with that key returns 409.
+No Member, sign-in method, OAuth client, directory access, role or API grant
+is created. A workload cannot sign in or recover a password with its account ID.
+
+Send `PATCH` to the individual record with `expectedRevision` and exactly one
+of `displayName` or `status`, for example
+`{"expectedRevision":1,"status":"suspended"}`. Read the updated account in the
+response. Unchanged values keep their revision. A stale revision or edit to a
+retired account returns 409. Reload before deciding whether to retry.
+Invalid input returns 400, an unauthorized organization returns 403 and an
+unknown subject in an authorized organization returns 404.
+
+| Operation | Result | Revision behavior |
+| --- | --- | --- |
+| Create | `active` | `revision` and `lifecycleRevision` start at 1. |
+| Rename | Same subject and status | Only the edit revision advances. |
+| Suspend | `suspended` | Both advance. Earlier authority cannot be used. |
+| Reactivate | `active` | Both advance. Old access stays invalid. |
+| Retire | `retired` | Both advance. The ID remains reserved permanently. |
+
+Management history retains the administrator, account ID, display name and
+prior state. To replace a retired account, create a new subject with a fresh
+creation key.
+
 ## Unattended application access
 
 1. Register an ordinary confidential OIDC application with `clientCredentials: true`, or enable **启用客户端凭据授权（Client Credentials）** in its OIDC registration. An operator can also use `memberid-operator client add --directory INSTALLATION --client-credentials --owner-organization ORG_ID --name WORKER`. A backend-only application can omit redirect URIs. An application supporting both flows retains its registered login callbacks. Use `audience: "enrollable"` to make the registration available to other organizations.
