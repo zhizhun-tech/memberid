@@ -2840,6 +2840,47 @@
         }
       }
     },
+    "/api/v1/organizations/{organizationId}/service-enrollments/{id}": {
+      "get": {
+        "operationId": "getServiceEnrollment",
+        "summary": "Inspect an installation enrollment without its challenge",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/OrganizationId"}, {"$ref": "#/components/parameters/EnrollmentRequestId"}],
+        "responses": {
+          "200": {
+            "description": "Inspect an installation enrollment without its challenge",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceEnrollment"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "post": {
+        "operationId": "changeServiceEnrollment",
+        "summary": "Prepare, cancel or activate a direct installation",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/OrganizationId"}, {"$ref": "#/components/parameters/EnrollmentRequestId"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceEnrollmentChange"}}}},
+        "responses": {
+          "200": {
+            "description": "Prepare, cancel or activate a direct installation",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceEnrollment"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/api/v1/organizations/{organizationId}/service-accounts": {
       "get": {
         "operationId": "listServiceAccounts",
@@ -4084,6 +4125,7 @@
       "ServiceApplicationId": {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
       "GrantRecipientId": {"in": "path", "name": "id", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
       "ServiceResourceId": {"in": "path", "name": "resourceId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+      "EnrollmentRequestId": {"in": "path", "name": "id", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
       "ServiceAccountId": {"in": "path", "name": "serviceAccountId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
       "GroupId": { "in": "path", "name": "groupId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"} },
       "EventType": {
@@ -5955,6 +5997,40 @@
           "authority": {"type":"string","enum":["resource","client","consumer","subject"]},
           "scopes": {"type":"array","items":{"type":"string"},"maxItems":64,"uniqueItems":true},
           "expectedReview": {"type":"string"}
+        }
+      },
+      "ServiceEnrollment": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["requestId","organizationId","administratorId","displayName","fingerprint","expiresAt","status","permissions","review"],
+        "properties": {
+          "requestId": {"$ref":"#/components/schemas/ResourceID"},
+          "organizationId": {"$ref":"#/components/schemas/ResourceID"},
+          "administratorId": {"$ref":"#/components/schemas/ResourceID"},
+          "displayName": {"type":"string"},
+          "serviceAccountId": {"$ref":"#/components/schemas/ResourceID"},
+          "clientId": {"$ref":"#/components/schemas/ResourceID"},
+          "keyId": {"$ref":"#/components/schemas/ResourceID"},
+          "fingerprint": {"type":"string"},
+          "expiresAt": {"type":"string","format":"date-time"},
+          "status": {"type":"string","enum":["pending","cancelled","expired","locked","activated"]},
+          "permissions": {"type":"array","items":{"$ref":"#/components/schemas/ServicePermission"}},
+          "review": {"type":"string"},
+          "challenge": {"type":"string","description":"Returned only once after preparation. Keep private."}
+        }
+      },
+      "ServiceEnrollmentChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["operation"],
+        "properties": {
+          "operation": {"type":"string","enum":["prepare","activate","cancel"]},
+          "displayName": {"type":"string"},
+          "serviceAccountId": {"$ref":"#/components/schemas/ResourceID"},
+          "publicKey": {"type":"string"},
+          "expectedReview": {"type":"string"},
+          "fingerprint": {"type":"string"},
+          "proof": {"type":"string"}
         }
       },
       "ServiceAccount": {

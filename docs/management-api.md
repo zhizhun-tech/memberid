@@ -858,6 +858,73 @@ Each approved permission has independent revisions. Reapproval cannot
 restore an old authorization. Member consent, eligibility, sign-in enrollment,
 directory access and management assignments confer no service permission.
 
+### Installation enrollment
+
+Each installation generates its own P-256 key pair locally. Use an authenticated
+channel between the installation and its administrator to transfer the public
+key, challenge and signed response. Compare the public key fingerprint at both
+ends. Keep the private key local. Only the administrator calls the management
+API. Never give the installation the administrator's bearer token.
+
+Use the same path for GET and POST throughout the exchange. Choose a fresh
+request UUID for this installation and retain it until delivery is confirmed.
+
+```text
+/api/v1/organizations/{organizationId}/service-enrollments/{id}
+```
+
+1. A recently authenticated Member administrator sends the preparation
+   request below. The default is a separate Service Account. Alternatively
+   replace `displayName` with `serviceAccountId` to choose an active account
+   with no direct client or a retired direct client. Use [key rotation](#service-keys)
+   for an existing registration. The organization controls the new direct client.
+2. Check the returned organization, account, existing `permissions`, fingerprint
+   and `expiresAt`. Compare the fingerprint with the installation's base64url
+   SHA-256 digest of the DER public SubjectPublicKeyInfo. Give that installation
+   the one-time `challenge` from this response only. No subject or credential
+   has been created yet.
+3. The installation checks the exact prefix
+   `memberid-installation-v1.{organizationId}.{id}.{fingerprint}.` and 43-character
+   base64url nonce. Sign the entire unmodified ASCII challenge using ECDSA
+   with SHA-256. Return the DER signature encoded as unpadded base64url.
+4. The same administrator submits the activation request with the independently
+   checked fingerprint and proof. This single approval is valid for ten minutes
+   from preparation and is locked after five failed proof checks. A successful
+   transaction binds the account, direct client and key together. Give the
+   installation the issuer, organization ID, client ID and key ID. The
+   [Client Credentials flow](oidc.md#signed-client-authentication) still requires
+   [separate API approval](#application-only-api-grants). A publisher receives
+   no authority. A separate hosting Application needs its own [trust](#service-access-and-hosting-trust).
+
+For example, prepare the first scanner in a museum with a fresh request ID.
+
+```json
+{"operation":"prepare","displayName":"Scanner A","publicKey":"<one PEM PUBLIC KEY>"}
+```
+
+Activate using the values verified above. Use a new request ID and key pair
+for Scanner B. Retiring Scanner A has no effect on Scanner B.
+
+```json
+{"operation":"activate","expectedReview":"<review>","fingerprint":"<local fingerprint>","proof":"<signature>"}
+```
+
+GET returns the status and public receipt without the challenge. If the
+activation response was lost, read it using the same request ID. For an
+unused invitation send `{"operation":"cancel","expectedReview":"<review>"}`.
+After a lost preparation response, changed account or grant, cancel any
+pending invitation and start a fresh review. Activated, expired, locked
+and cancelled invitations cannot be redeemed again. Keep challenges,
+proofs and request bodies out of logs. Events identify the administrator,
+organization, request and public result.
+
+Run the [two-installation example](../internal/oidcprovider/service_enrollments_integration_test.go)
+using an isolated PostgreSQL 18 instance and synthetic administrators.
+
+```sh
+MEMBERID_TEST_PATTERN='^TestInstallationEnrollment' sh scripts/test-integration.sh
+```
+
 ### Service keys
 
 A recently authenticated Member administrator of the controller organization

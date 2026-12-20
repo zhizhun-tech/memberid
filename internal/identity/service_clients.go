@@ -25,6 +25,15 @@ func retireServiceClient(ctx context.Context, tx pgx.Tx, id string) error {
 	return err
 }
 
+func allocateServiceClient(ctx context.Context, tx pgx.Tx) (resourceKey[ServiceClient], error) {
+	client, err := newResourceKey[ServiceClient]()
+	if err != nil {
+		return client, err
+	}
+	_, err = tx.Exec(ctx, "INSERT INTO resource_ids(id,kind) VALUES($1,'serviceClient')", client)
+	return client, storageError(err)
+}
+
 // The account revision fences replacement so a delayed request cannot disable a successor.
 func (s *ManagementService) changeServiceClient(ctx context.Context, p Principal, org, id string, revision int64, action string) (ServiceAccount, error) {
 	var result ServiceAccount
@@ -40,12 +49,9 @@ func (s *ManagementService) changeServiceClient(ctx context.Context, p Principal
 			if before.Status != "active" || before.ClientID != "" && before.ClientStatus != "retired" {
 				return ErrConflict
 			}
-			client, err = newResourceKey[ServiceClient]()
+			client, err = allocateServiceClient(ctx, tx)
 			if err != nil {
 				return err
-			}
-			if _, err = tx.Exec(ctx, "INSERT INTO resource_ids(id,kind) VALUES($1,'serviceClient')", client); err != nil {
-				return storageError(err)
 			}
 			status = "active"
 		case "disable":

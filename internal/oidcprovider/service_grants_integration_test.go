@@ -201,13 +201,21 @@ func TestRaceServiceGrantReview(t *testing.T) {
 	api := a.catalog()
 	path := grantPath(a.third, client, api)
 	before := a.request(a.third, "GET", path, "", 200)
-	request := func(scope string) int {
-		body := fmt.Sprintf(`{"authority":"resource","scopes":[%q],"expectedReview":%q}`, scope, before["review"])
-		req, err := http.NewRequestWithContext(t.Context(), "PUT", a.server.URL+path, strings.NewReader(body))
+	body := func(scope string) string {
+		return fmt.Sprintf(`{"authority":"resource","scopes":[%q],"expectedReview":%q}`, scope, before["review"])
+	}
+	a.raceManagement(a.third, "PUT", path, body("read"), body("publish"))
+}
+
+func (a *applicationAPI) raceManagement(m identity.Member, method, path, first, second string) {
+	t := a.t
+	t.Helper()
+	request := func(body string) int {
+		req, err := http.NewRequestWithContext(t.Context(), method, a.server.URL+path, strings.NewReader(body))
 		if err != nil {
 			return 0
 		}
-		req.Header.Set("Authorization", "Bearer "+a.tokens[a.third.ID])
+		req.Header.Set("Authorization", "Bearer "+a.tokens[m.ID])
 		req.Header.Set("Content-Type", "application/json")
 		r, err := a.server.Client().Do(req)
 		if err != nil {
@@ -217,8 +225,8 @@ func TestRaceServiceGrantReview(t *testing.T) {
 		return r.StatusCode
 	}
 	results := make(chan int, 2)
-	go func() { results <- request("read") }()
-	go func() { results <- request("publish") }()
+	go func() { results <- request(first) }()
+	go func() { results <- request(second) }()
 	x, y := <-results, <-results
 	if (x != 200 || y != 409) && (x != 409 || y != 200) {
 		t.Fatal("concurrent edit", x, y)
