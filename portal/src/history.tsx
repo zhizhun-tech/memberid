@@ -24,6 +24,31 @@ const actions = {
   "group.member.add": "加入成员组",
   "group.member.remove": "移出成员组",
 }
+const historyLabels = {
+  ...actions,
+  "applicationIdentity.serviceAccess": "应用身份服务访问",
+  "serviceAccount.create": "创建服务账号",
+  "serviceAccount.update": "修改服务账号",
+  "serviceAccount.status.update": "变更服务账号状态",
+  "serviceAccount.client.register": "注册直属客户端",
+  "serviceAccount.client.disable": "停用直属客户端",
+  "serviceAccount.client.enable": "启用直属客户端",
+  "serviceAccount.client.retire": "退役直属客户端",
+  "serviceAccount.trust": "变更托管信任",
+  "serviceGrant.client": "选择应用权限",
+  "serviceGrant.consumer": "组织批准客户端权限",
+  "serviceGrant.resource": "API 提供权限",
+  "serviceGrant.subject": "授予服务身份权限",
+  "serviceKey.register": "登记服务公钥",
+  "serviceKey.stage": "轮换服务公钥",
+  "serviceKey.cancel": "取消公钥轮换",
+  "serviceKey.retire": "退役服务公钥",
+  "serviceKey.compromise": "标记密钥泄露",
+  "serviceEnrollment.prepare": "发起安装登记",
+  "serviceEnrollment.activate": "激活安装",
+  "serviceEnrollment.cancel": "取消安装登记",
+  "serviceEnrollment.rejected": "安装证明未通过",
+}
 const types = {
   "sms.send": "发送短信",
   "authentication.verify": "验证身份",
@@ -169,7 +194,7 @@ export function ManagementHistory({
             locale={{ emptyText: "暂无管理记录" }}
             columns={[
               { title: "操作时间", key: "at", render: (_, row) => time(row.createdAt) },
-              { title: "操作", key: "action", render: (_, row) => label(actions, row.action) },
+              { title: "操作", key: "action", render: (_, row) => label(historyLabels, row.action) },
               {
                 title: "操作人",
                 key: "actor",

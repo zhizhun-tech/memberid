@@ -20,7 +20,8 @@ export function useReview(workspace: Workspace) {
     change: Change<T>,
     reload: Query<U>,
     unchanged: (target: U) => boolean,
-    saved: (result: T) => void
+    saved: (result: T) => void,
+    failed?: () => void
   ) {
     submit({
       title,
@@ -31,6 +32,7 @@ export function useReview(workspace: Workspace) {
       },
       send: (signal, confirmation) => change(csrf, signal, confirmation),
       done: saved,
+      failed,
     })
   }
   return { review, feedback }

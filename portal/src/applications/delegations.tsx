@@ -1,4 +1,4 @@
-import { Button, Input, Tag } from "antd"
+import { Button, Input, Select, Tag } from "antd"
 import { useState } from "react"
 import { type Scope, Identifier, lines, OneTimeSecret, useQuery, useReview, uuid } from "./tasks.tsx"
 import type { Models } from "./transport.ts"
@@ -11,6 +11,7 @@ export function Delegations(props: Scope) {
   const [id, change] = useState("")
   const [selected, select] = useState("")
   const [error, setError] = useState("")
+  const [actor, chooseActor] = useState<Models["DelegationServiceActor"]["use"] | "dedicated">("dedicated")
   const { review, feedback } = useReview(workspace)
   if (selected)
     return (
@@ -23,13 +24,21 @@ export function Delegations(props: Scope) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
     const field = (name: string) => String(form.get(name)).trim()
-    const body = {
+    const body: Models["APIDelegationProposal"] = {
       clientId: field("clientId"),
       sourceId: field("sourceId"),
       targetId: field("targetId"),
       sourceScope: field("sourceScope"),
       targetScopes: lines(field("targetScopes")),
+      serviceActor: actor === "dedicated" ? undefined : {
+        clientId: field("actorClient"),
+        use: actor,
+        bindingId: actor === "host" ? field("binding") : undefined,
+      },
     }
+    if (body.serviceActor && (!uuid.test(body.serviceActor.clientId) ||
+      (actor === "host" && !uuid.test(body.serviceActor.bindingId ?? ""))))
+      return setError("请核对执行客户端和托管信任 ID")
     if (
       ![body.clientId, body.sourceId, body.targetId].every((v) => uuid.test(v)) ||
       body.sourceId === body.targetId
@@ -49,6 +58,8 @@ export function Delegations(props: Scope) {
         <Identifier name="应用" id={body.clientId} />
         <Identifier name={"来源 · " + body.sourceScope} id={body.sourceId} />
         <Identifier name={"目标 · " + body.targetScopes.join("、")} id={body.targetId} />
+        {body.serviceActor && <Identifier name="执行客户端" id={body.serviceActor.clientId} />}
+        {body.serviceActor?.bindingId && <Identifier name="托管信任" id={body.serviceActor.bindingId} />}
       </div>,
       api.createAPIDelegation(org, body),
       (_, signal) =>
@@ -79,8 +90,19 @@ export function Delegations(props: Scope) {
       </div>
       <form onSubmit={propose} className="app-fields">
         <h2>为本组织提出委托</h2>
+        <label>代表成员执行的身份
+          <Select aria-label="代表成员执行的身份" value={actor} onChange={chooseActor}
+            options={[
+              { value: "dedicated", label: "专用委托客户端" },
+              { value: "application", label: "应用身份" },
+              { value: "host", label: "服务账号 · 托管应用" },
+              { value: "account", label: "服务账号 · 直属客户端" },
+            ]} />
+        </label>
+        {actor !== "dedicated" && <label>执行客户端 ID<Input required name="actorClient" /></label>}
+        {actor === "host" && <label>托管信任 ID<Input required name="binding" /></label>}
         <label>
-          应用 ID
+          发起应用 ID
           <Input required name="clientId" />
         </label>
         <div className="app-grid">
@@ -126,6 +148,11 @@ function Mapping({ item, org }: { item: Record; org: string }) {
     <div className="app-fields">
       <Identifier name={"委托 · 修订 " + item.revision} id={item.id} />
       <Identifier name={item.clientName} id={item.clientId} />
+      {item.serviceActor && <>
+        <Identifier name="执行客户端" id={item.serviceActor.clientId} />
+        {item.actorSubjectId && <Identifier name={item.actorName + (item.actorKind === "serviceAccount" ? " · 服务账号" : " · 应用身份")} id={item.actorSubjectId} />}
+        {item.serviceActor.bindingId && <Identifier name="托管信任" id={item.serviceActor.bindingId} />}
+      </>}
       {[item.source, item.target].map((r, i) => (
         <div key={r.id}>
           <Identifier name={(i ? "目标 · " : "来源 · ") + r.displayName} id={r.id} />

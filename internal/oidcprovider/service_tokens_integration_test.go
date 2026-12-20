@@ -122,6 +122,12 @@ func TestAutonomousServiceTokens(t *testing.T) {
 	c.post("revoke", url.Values{"token": {first}}, 200)
 	c.inspect(first, false)
 	other.inspect(second, true)
+	activity := a.request(a.consumer, "GET", appRoot+org+"/service-activity/"+local, "", 200)
+	history := activity["recent"].([]any)
+	if len(history) != 1 || history[0].(map[string]any)["revokedAt"] == nil || history[0].(map[string]any)["clientId"] != app || activity["kind"] != "applicationIdentity" {
+		t.Fatal("incorrect local service history")
+	}
+	a.request(a.owner, "GET", appRoot+a.owner.OrganizationID+"/service-activity/"+local, "", 404)
 	verifyRestoredTokens(t, a.fixture, api, first, second)
 	if _, err := verifyAPIProfile(first, a.fixture.server.URL, a.service.configuration.JWKS(), api, a.service.now(), true); err != nil {
 		t.Fatal("unexpected offline revocation", err)

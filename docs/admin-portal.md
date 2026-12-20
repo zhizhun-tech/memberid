@@ -272,11 +272,36 @@ After a lost response check operation history first. See the equivalent
   After a conflict, read the current review before preparing a new change.
 - In **授权管理 → API 委托**, the consumer proposes the source scope and target scopes.
   Give the resulting ID to the other participants. Each organization must
-  review all of its roles. Only the source approval shows the actor
-  credential. Withdrawal is permanent.
+  review all of its roles. For a dedicated actor only the source approval
+  shows the credential. For a service actor choose the exact Application
+  Identity or Service Account, authenticated client and applicable binding.
+  Verify the initiating Application separately. A service actor uses its
+  current credential. Withdrawal is permanent.
 
 See the [management API](management-api.md#api-access-decisions) for
 decision lifetimes, revocation and credential recovery.
+
+### Service administration
+
+Open an organization and choose **身份管理 → 服务身份**. Use **服务账号**
+to create an account or open its details. Creation gives no client or access.
+Check the organization and permanent subject ID before editing. The same
+name can be used by more than one installation.
+
+| Task | Where to work | What to check |
+| --- | --- | --- |
+| Connect an Application | **应用身份服务访问** | Look up the Application ID. Confirm its controller and the local Application Identity. Approval here does not turn on Member login or management access. |
+| Approve a host | **服务账号 → 查看详情 → 托管信任** | Check the exact Application, account and common approved permissions. A binding has no permission editor. Withdraw this pair to keep other hosts and the direct client. |
+| Register an installation | **安装登记** for a new account, or **安装登记** in an existing account | Keep the registration ID. Paste only the installation's public key. Compare fingerprints, deliver the challenge securely once, then enter the independently obtained fingerprint and signature. Only the initiating administrator can activate. After loss, cancellation, lockout or expiry, review the receipt and prepare a fresh invitation. |
+| Rotate one key | **服务账号 → 查看详情 → 直属客户端** or **应用管理 → 注册的应用 → OIDC → 查看详情 → 服务凭据** | Check the fingerprint and affected organizations, hosts or permissions. Register the new public key with a 1–60 minute overlap. Switch deployments, verify traffic and retire the old key. Cancellation requires a live overlap. Mark a compromised key separately to block its tokens online. |
+| Grant autonomous access | **应用权限** | Use the client ID and API ID for the API owner, client controller and consumer decisions. Then use the local subject ID and API ID for the subject decision. Compare all affected paths. Clear selected permissions to withdraw. A wider subject grant can immediately expand access through a trusted host. |
+| Investigate a failure | **访问与记录** and **审计日志** | Check suspension, client availability, expired keys, missing trust and API decisions. Compare issuing client, binding and acting subject with the Member and initiating Application on delegated calls. The latest 20 issuances are historical evidence. Use introspection for current authorization. |
+
+Review the impact before suspension or retirement. Retiring a direct client
+leaves the account and its hosts in place. Retiring the account ends all its
+paths permanently. After a conflict check the refreshed record before
+submitting a new decision. See the [CLI workflow](management-cli.md#service-administration)
+and [installation protocol](management-api.md#installation-enrollment).
 
 ### Application identities
 

@@ -123,6 +123,7 @@ func (s *ManagementService) CreateServiceAccount(ctx context.Context, p Principa
 }
 
 type ServiceAccountChange struct {
+	ExpectedImpact   *string `json:"expectedImpact"`
 	ExpectedRevision int64   `json:"expectedRevision"`
 	DisplayName      *string `json:"displayName"`
 	Status           *string `json:"status"`
@@ -138,7 +139,7 @@ func (s *ManagementService) UpdateServiceAccount(ctx context.Context, p Principa
 		if change.DisplayName != nil || change.Status != nil {
 			return result, ErrInvalid
 		}
-		return s.changeServiceClient(ctx, p, org, id, change.ExpectedRevision, *change.ClientAction)
+		return s.changeServiceClient(ctx, p, org, id, change.ExpectedRevision, *change.ClientAction, change.ExpectedImpact)
 	}
 	if (change.DisplayName == nil) == (change.Status == nil) {
 		return result, ErrInvalid
@@ -157,6 +158,9 @@ func (s *ManagementService) UpdateServiceAccount(ctx context.Context, p Principa
 	err := pgx.BeginFunc(ctx, s.store.pool, func(tx pgx.Tx) error {
 		before, err := lockAccountRevision(ctx, tx, p, org, id, action, change.ExpectedRevision)
 		if err != nil {
+			return err
+		}
+		if err := checkServiceImpact(ctx, tx, org, id, change.ExpectedImpact); err != nil {
 			return err
 		}
 		owner, key := ParseKey[Organization](org), ParseKey[ServiceAccount](id)

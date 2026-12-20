@@ -167,7 +167,7 @@ const platformMenu: Entry[] = [
   },
 ]
 const organizationMenu: Entry[] = [
-  { name: "身份管理", icon: <TeamOutlined />, children: ["members", "groups", "identity"] },
+  { name: "身份管理", icon: <TeamOutlined />, children: ["members", "groups", "identity", "services"] },
   { name: "身份源管理", icon: <ClusterOutlined />, children: ["providers"] },
   { name: "应用管理", icon: <AppstoreOutlined />, children: ["uses", "owned"] },
   { name: "API 资源", icon: <ApiOutlined />, children: ["resources"] },

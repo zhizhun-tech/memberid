@@ -735,6 +735,22 @@ retired account returns 409. Reload before deciding whether to retry.
 Invalid input returns 400, an unauthorized organization returns 403 and an
 unknown subject in an authorized organization returns 404.
 
+Before a change, call `GET /api/v1/organizations/{organizationId}/service-activity/{id}`
+with a local Service Account or Application Identity ID. A Member administrator
+can inspect the subject, routes, controller, credential availability and the
+common client and subject permissions. Check `enabled` and `credential` separately.
+Permissions can remain approved on a suspended path. A controller in another
+organization receives no consumer activity. The latest 20 issuance records
+distinguish the acting subject and client from the optional Member, initiating
+Application, source API and delegation. They contain no bearer material and
+cannot establish current access. Use [introspection](oidc.md#resource-server-introspection).
+
+Supply the activity `review` as `expectedImpact` alongside `expectedRevision`
+on an account PATCH to reject concurrent changes to the reviewed paths.
+Issuance alone does not invalidate this review. A service key review also
+includes the affected organization count and any common permissions of a
+direct client. Application controllers receive aggregate impact across consumers.
+
 | Operation | Result | Revision behavior |
 | --- | --- | --- |
 | Create | `active` | `revision` and `lifecycleRevision` start at 1. |

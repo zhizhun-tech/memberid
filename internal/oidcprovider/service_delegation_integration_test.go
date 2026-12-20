@@ -150,6 +150,11 @@ func TestServiceDelegationSeparation(t *testing.T) {
 		if view["sub"] != f.member.ID || view["service"].(map[string]any)["sub"] != actor {
 			t.Fatal("actor substitution")
 		}
+		activity := f.manage("GET", appRoot+f.member.OrganizationID+"/service-activity/"+actor, "", 200)
+		recent := activity["recent"].([]any)
+		if len(recent) != 1 || recent[0].(map[string]any)["memberId"] != f.member.ID || recent[0].(map[string]any)["id"] != f.signedClaims(token)["jti"] {
+			t.Fatal("incorrect delegated service history")
+		}
 		var attributed bool
 		if err := f.store.Database().QueryRow(t.Context(), `SELECT EXISTS(SELECT FROM service_tokens WHERE id=$1 AND member_id=$2 AND actor_id=$3 AND client_id=$4 AND initiating_client_id=$5 AND source_id=$6 AND resource_id=$7 AND decisions ? 'delegationRevision' AND binding_id IS NOT NULL)`,
 			f.signedClaims(token)["jti"], f.member.ID, actor, c.ClientID, exampleClientID, f.source.ID, f.target.ID).Scan(&attributed); err != nil || !attributed {

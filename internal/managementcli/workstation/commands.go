@@ -32,6 +32,7 @@ type failure struct {
 }
 
 var (
+	errService      = errors.New("supply a valid --organization and --subject for inspect or --name and --creation-key for create")
 	errName         = errors.New("supply an organization display name with --name")
 	errMemberCreate = errors.New("supply --organization ID and --name for the new Member")
 	errTarget       = errors.New("supply valid --organization and --member IDs")
@@ -59,7 +60,7 @@ func report(out io.Writer, err error) int {
 		exit, f.Error = 3, errExpired.Error()
 	} else if errors.Is(err, errResult) {
 		exit = 6
-	} else if err == errName || err == errMemberCreate || err == errTarget || errors.Is(err, errDirectory) {
+	} else if err == errName || err == errMemberCreate || err == errTarget || err == errService || errors.Is(err, errDirectory) {
 		exit = 2
 	} else if errors.Is(err, managementsdk.ErrRequest) {
 		exit, f.Error = 2, "use a documented management method, /api/v1 path and JSON body"
@@ -116,6 +117,7 @@ func (cli CLI) Run(ctx context.Context, args []string, in io.Reader, out, errOut
 	run.sessionCommands(root, ctx, out, errOut)
 	run.requests(root, ctx, out)
 	run.members(root, ctx, out)
+	run.services(root, ctx, out)
 	run.directory(root)
 	started := false
 	root.PersistentPreRun = func(*cobra.Command, []string) { started = true }

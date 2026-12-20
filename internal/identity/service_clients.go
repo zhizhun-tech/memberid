@@ -35,11 +35,14 @@ func allocateServiceClient(ctx context.Context, tx pgx.Tx) (resourceKey[ServiceC
 }
 
 // The account revision fences replacement so a delayed request cannot disable a successor.
-func (s *ManagementService) changeServiceClient(ctx context.Context, p Principal, org, id string, revision int64, action string) (ServiceAccount, error) {
+func (s *ManagementService) changeServiceClient(ctx context.Context, p Principal, org, id string, revision int64, action string, impact *string) (ServiceAccount, error) {
 	var result ServiceAccount
 	err := pgx.BeginFunc(ctx, s.store.pool, func(tx pgx.Tx) error {
 		before, err := lockAccountRevision(ctx, tx, p, org, id, actionStatusUpdate, revision)
 		if err != nil {
+			return err
+		}
+		if err := checkServiceImpact(ctx, tx, org, id, impact); err != nil {
 			return err
 		}
 		client := ParseKey[ServiceClient](before.ClientID)

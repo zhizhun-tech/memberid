@@ -14,6 +14,7 @@ import {
 } from "./tasks.tsx"
 import { registrationError } from "./registration-values.ts"
 import { DirectoryButton } from "./directory.tsx"
+import { ServiceKeys } from "./service-keys.tsx"
 
 type App = Models["OIDCApplication"]
 type Directory = Models["OIDCApplicationList"]
@@ -316,6 +317,9 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
                     ? "离线续期"
                     : "不可续期"}
               </span>
+              {!panel.app.system && panel.app.clientCredentials && (
+                <ServiceKeys workspace={workspace} organizationId={panel.app.ownerOrganizationId} id={panel.app.clientId} />
+              )}
               {!panel.app.system && (global || panel.app.subjectKind === "member") && (
                 <div className="app-actions">
                   <Button type="primary" onClick={() => setPanel({ ...panel, mode: "edit" })}>
