@@ -8,6 +8,20 @@ import (
 )
 
 func (s *operations) registerServiceAccounts(prefix string) {
+	grants := prefix + "/organizations/{organizationId}/service-grants/{id}/{resourceId}"
+	grant := func(w http.ResponseWriter, r *http.Request) {
+		var input *identity.ServiceGrantChange
+		if r.Method == http.MethodPut {
+			input = new(identity.ServiceGrantChange)
+			if !management.DecodeRequest(w, r, input) {
+				return
+			}
+		}
+		result, err := s.management.ServiceGrant(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("id"), r.PathValue("resourceId"), input)
+		Respond(w, result, err)
+	}
+	s.routes.HandleFunc("GET "+grants, grant)
+	s.routes.HandleFunc("PUT "+grants, grant)
 	collection := prefix + "/organizations/{organizationId}/service-accounts"
 	item := collection + "/{serviceAccountId}"
 	for _, path := range []string{

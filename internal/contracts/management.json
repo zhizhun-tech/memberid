@@ -2799,6 +2799,47 @@
         }
       }
     },
+    "/api/v1/organizations/{organizationId}/service-grants/{id}/{resourceId}": {
+      "get": {
+        "operationId": "getServiceGrant",
+        "summary": "Review application-only access to a registered API",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/OrganizationId"}, {"$ref": "#/components/parameters/GrantRecipientId"}, {"$ref": "#/components/parameters/ServiceResourceId"}],
+        "responses": {
+          "200": {
+            "description": "Review application-only access to a registered API",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceGrantReview"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "operationId": "setServiceGrant",
+        "summary": "Approve, narrow or withdraw one service decision",
+        "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/OrganizationId"}, {"$ref": "#/components/parameters/GrantRecipientId"}, {"$ref": "#/components/parameters/ServiceResourceId"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceGrantChange"}}}},
+        "responses": {
+          "200": {
+            "description": "Approve, narrow or withdraw one service decision",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceGrantReview"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/api/v1/organizations/{organizationId}/service-accounts": {
       "get": {
         "operationId": "listServiceAccounts",
@@ -4041,6 +4082,8 @@
       "FactorId": { "in": "path", "name": "factorId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"} },
       "GrantId": { "in": "path", "name": "grantId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"} },
       "ServiceApplicationId": {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+      "GrantRecipientId": {"in": "path", "name": "id", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+      "ServiceResourceId": {"in": "path", "name": "resourceId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
       "ServiceAccountId": {"in": "path", "name": "serviceAccountId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
       "GroupId": { "in": "path", "name": "groupId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"} },
       "EventType": {
@@ -5779,8 +5822,9 @@
       "ServiceAccessReview": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["organizationId", "clientId", "clientName", "controllerId", "controllerName", "revision", "enabled", "available", "review"],
+        "required": ["organizationId", "clientId", "clientName", "controllerId", "controllerName", "revision", "enabled", "available", "permissions", "review"],
         "properties": {
+          "permissions": {"type":"array","items":{"$ref":"#/components/schemas/ServicePermission"}},
           "organizationId": {"$ref": "#/components/schemas/ResourceID"},
           "clientId": {"$ref": "#/components/schemas/ResourceID"},
           "clientName": {"type": "string"},
@@ -5845,6 +5889,72 @@
           "publicKey": {"type": "string","description":"One PEM-encoded P-256 public SubjectPublicKeyInfo."},
           "keyId": {"$ref":"#/components/schemas/ResourceID"},
           "overlapMinutes": {"type":"integer","minimum":1,"maximum":60}
+        }
+      },
+      "ServicePermission": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["resourceId","resourceUri","scope"],
+        "properties": {
+          "resourceId": {"$ref":"#/components/schemas/ResourceID"},
+          "resourceUri": {"type":"string"},
+          "scope": {"type":"string"}
+        }
+      },
+      "ServiceGrantPath": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clientId","clientName","subjectId","subjectName","available","approved","granted","effective"],
+        "properties": {
+          "clientId": {"$ref":"#/components/schemas/ResourceID"},
+          "clientName": {"type":"string"},
+          "subjectId": {"$ref":"#/components/schemas/ResourceID"},
+          "subjectName": {"type":"string"},
+          "bindingId": {"$ref":"#/components/schemas/ResourceID"},
+          "available": {"type":"boolean"},
+          "approved": {"type":"array","items":{"type":"string"}},
+          "granted": {"type":"array","items":{"type":"string"}},
+          "effective": {"type":"array","items":{"type":"string"}}
+        }
+      },
+      "ServiceGrantDecision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["authority","allowed","scopes"],
+        "properties": {
+          "authority": {"type":"string","enum":["resource","client","consumer","subject"]},
+          "allowed": {"type":"array","items":{"type":"string"}},
+          "scopes": {"type":"array","items":{"type":"string"}}
+        }
+      },
+      "ServiceGrantReview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["organizationId","recipientId","recipientKind","displayName","controllerId","resourceId","resourceName","resourceUri","resourceOwnerId","available","decisions","paths","review"],
+        "properties": {
+          "organizationId": {"$ref":"#/components/schemas/ResourceID"},
+          "recipientId": {"$ref":"#/components/schemas/ResourceID"},
+          "recipientKind": {"type":"string","enum":["oidcApplication","serviceClient","applicationIdentity","serviceAccount"]},
+          "displayName": {"type":"string"},
+          "controllerId": {"$ref":"#/components/schemas/ResourceID"},
+          "resourceId": {"$ref":"#/components/schemas/ResourceID"},
+          "resourceName": {"type":"string"},
+          "resourceUri": {"type":"string"},
+          "resourceOwnerId": {"$ref":"#/components/schemas/ResourceID"},
+          "available": {"type":"array","items":{"$ref":"#/components/schemas/APIScope"}},
+          "decisions": {"type":"array","items":{"$ref":"#/components/schemas/ServiceGrantDecision"}},
+          "paths": {"type":"array","items":{"$ref":"#/components/schemas/ServiceGrantPath"}},
+          "review": {"type":"string"}
+        }
+      },
+      "ServiceGrantChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["authority","scopes","expectedReview"],
+        "properties": {
+          "authority": {"type":"string","enum":["resource","client","consumer","subject"]},
+          "scopes": {"type":"array","items":{"type":"string"},"maxItems":64,"uniqueItems":true},
+          "expectedReview": {"type":"string"}
         }
       },
       "ServiceAccount": {

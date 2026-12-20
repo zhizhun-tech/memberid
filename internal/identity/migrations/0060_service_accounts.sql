@@ -85,6 +85,25 @@ CREATE INDEX service_assertions_expiry ON service_assertions(expires_at);
 ALTER TABLE management_application_tokens ADD COLUMN service_key_id uuid REFERENCES service_keys(id);
 CREATE INDEX management_tokens_by_key ON management_application_tokens(service_key_id) WHERE service_key_id IS NOT NULL;
 
+-- Resource and client decisions apply to the registration. Each consumer
+-- approves that client locally and separately grants its own subjects.
+-- Retain withdrawals so an old empty review cannot be used after a round trip.
+CREATE TABLE service_grants (
+    resource_id uuid NOT NULL REFERENCES oauth_api_resources(id),
+    recipient_id uuid NOT NULL,
+    recipient_kind text NOT NULL,
+    authority text NOT NULL,
+    organization_id uuid NOT NULL REFERENCES organizations(id),
+    permission text NOT NULL,
+    approved boolean NOT NULL,
+    revision uuid NOT NULL DEFAULT gen_random_uuid(),
+    PRIMARY KEY (resource_id, recipient_id, authority, organization_id, permission),
+    FOREIGN KEY (recipient_id, recipient_kind) REFERENCES resource_ids(id,kind),
+    CHECK ((authority IN ('resource','client','consumer') AND recipient_kind IN ('oidcApplication','serviceClient'))
+        OR (authority='subject' AND recipient_kind IN ('applicationIdentity','serviceAccount')))
+);
+CREATE INDEX service_grants_by_recipient ON service_grants(recipient_id,organization_id);
+
 -- Preserve the exact order, descriptions, revisions and reviewed Member
 -- grants. Existing APIs offered no application-only permissions.
 UPDATE oauth_api_resources r

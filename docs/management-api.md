@@ -803,8 +803,60 @@ calling client, target, controller, decision and previous revision.
 For service operations select the Application itself, the directly authenticated
 account or one explicit binding belonging to the authenticated Application in
 the selected organization. There is no default host, subject override or
-chaining. An invalid selection fails without trying another path. API grants
-and registered API token issuance are tracked by #553 and #555.
+chaining. An invalid selection fails without trying another path. The
+`permissions` in a trust review show what that client could exercise with
+the proposed subject. Changes to the relevant grants invalidate the review.
+
+### Application-only API grants
+
+Use GET and PUT on `/api/v1/organizations/{organizationId}/service-grants/{id}/{resourceId}`.
+Select the organization **making the decision**. Use the exact client or
+subject ID and API resource ID supplied by the responsible administrators.
+Only a recently authenticated Member administrator can write. A client
+cannot approve itself. The API owner sees a direct client's ID without
+the local account name or subject ID. Each organization sees its own paths.
+
+| Who decides | `id` | `authority` | What the decision allows |
+| --- | --- | --- | --- |
+| API owner | Client | `resource` | Offer current `application` or `both` permissions. |
+| Client controller | Same client | `client` | Select permissions from the offer. The account's organization controls a direct client. |
+| Consumer | Same client | `consumer` | Approve the client selection for this organization with an available service path. |
+| Consumer | Local Application Identity or Service Account | `subject` | Grant permissions to the named subject. New permissions must be approved on at least one available path. |
+
+Review the recipient, resource URI, applicable decisions, scope descriptions
+and local `paths`. Each path lists its client approval, subject grant and
+effective intersection. Review **all** paths before expanding a subject's
+grant. Adding `publish` applies to every available host or direct client
+already approved for it. A host approved only for `read` still cannot publish.
+A host's own Application Identity never supplements an account's permissions.
+
+Make each decision explicitly, even when the same administrator holds all
+three roles. For each step GET the current review, then PUT one replacement
+set of local scope names drawn from that decision's `allowed` list.
+
+```json
+{"expectedReview":"<review from GET>","authority":"subject","scopes":["read","publish"]}
+```
+
+An empty array withdraws the decision. Reload after a conflict (409) or
+uncertain response. Changed decisions record the administrator, calling
+client, previous decision, recipient, affected paths and current review in
+management history. Saving approvals alone cannot issue tokens. The issuer
+work is tracked in #555.
+
+| Change | Surviving access |
+| --- | --- |
+| Narrow an offer or selection | Prune the removed scopes from downstream client approvals. Re-offering requires new approvals. Independent subject grants remain. |
+| Withdraw one consumer approval | Other consumers and other clients remain independent. |
+| Withdraw a subject permission | Remove it on every path to that subject. Other subjects and client approvals remain. |
+| Withdraw one binding | Preserve the subject grant, direct client and other hosts. A new review can authorize use of the current grant again. |
+| Suspend a subject, client or organization | Pause the affected paths. Reactivation preserves independent approvals with fresh lifecycle checks. Disabling an Application also withdraws its client approvals and service decisions. |
+| Replace a retired direct client | Start with no client approvals. Its predecessor can never authenticate. Account grants and other hosts remain. |
+| Remove application mode or disable an API | Withdraw affected permissions across all four decisions. Restoring a mode or re-enabling the API requires fresh approvals. |
+
+Each approved permission has independent revisions. Reapproval cannot
+restore an old authorization. Member consent, eligibility, sign-in enrollment,
+directory access and management assignments confer no service permission.
 
 ### Service keys
 

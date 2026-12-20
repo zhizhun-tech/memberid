@@ -11,19 +11,20 @@ import (
 type TrustBinding struct{}
 
 type ServiceAccessReview struct {
-	OrganizationID        string `json:"organizationId"`
-	ClientID              string `json:"clientId"`
-	ClientName            string `json:"clientName"`
-	ControllerID          string `json:"controllerId"`
-	ControllerName        string `json:"controllerName"`
-	ApplicationIdentityID string `json:"applicationIdentityId,omitempty"`
-	ServiceAccountID      string `json:"serviceAccountId,omitempty"`
-	ServiceAccountName    string `json:"serviceAccountName,omitempty"`
-	BindingID             string `json:"bindingId,omitempty"`
-	Revision              int64  `json:"revision"`
-	Enabled               bool   `json:"enabled"`
-	Available             bool   `json:"available"`
-	Review                string `json:"review"`
+	Permissions           []ServicePermission `json:"permissions"`
+	OrganizationID        string              `json:"organizationId"`
+	ClientID              string              `json:"clientId"`
+	ClientName            string              `json:"clientName"`
+	ControllerID          string              `json:"controllerId"`
+	ControllerName        string              `json:"controllerName"`
+	ApplicationIdentityID string              `json:"applicationIdentityId,omitempty"`
+	ServiceAccountID      string              `json:"serviceAccountId,omitempty"`
+	ServiceAccountName    string              `json:"serviceAccountName,omitempty"`
+	BindingID             string              `json:"bindingId,omitempty"`
+	Revision              int64               `json:"revision"`
+	Enabled               bool                `json:"enabled"`
+	Available             bool                `json:"available"`
+	Review                string              `json:"review"`
 }
 
 type ServiceAccessChange struct {
@@ -59,7 +60,16 @@ func readServiceAccess(ctx context.Context, db queryer, org, client, account str
 	if err != nil {
 		return ServiceAccessReview{}, storageError(err)
 	}
-	r.Review = reviewKey("service access", r, orgRevision, ownerRevision, clientRevision, accountRevision, generations)
+	subject := account
+	if subject == "" {
+		subject = r.ApplicationIdentityID
+	}
+	permissions, decisions, err := serviceAccessImpact(ctx, db, org, client, subject)
+	if err != nil {
+		return r, err
+	}
+	r.Permissions = permissions
+	r.Review = reviewKey("service access", r, orgRevision, ownerRevision, clientRevision, accountRevision, generations, decisions)
 	return r, nil
 }
 
@@ -67,10 +77,16 @@ func (s *ManagementService) ServiceAccess(ctx context.Context, p Principal, org,
 	if p.kind != memberPrincipal {
 		return ServiceAccessReview{}, ErrForbidden
 	}
-	if err := s.store.authorizeManagementRead(ctx, p, serviceAccessResource.require(actionGet, org, client)); err != nil {
-		return ServiceAccessReview{}, err
-	}
-	return readServiceAccess(ctx, s.store.pool, org, client, account)
+	var result ServiceAccessReview
+	err := pgx.BeginTxFunc(ctx, s.store.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		if err := authorizeAll(ctx, tx, p, serviceAccessResource.require(actionGet, org, client)); err != nil {
+			return err
+		}
+		var err error
+		result, err = readServiceAccess(ctx, tx, org, client, account)
+		return err
+	})
+	return result, err
 }
 
 func (s *ManagementService) SetServiceAccess(ctx context.Context, p Principal, org, client, account string, in ServiceAccessChange) (ServiceAccessReview, error) {
@@ -139,6 +155,11 @@ func (s *ManagementService) SetServiceAccess(ctx context.Context, p Principal, o
 // A client that stops offering a service must not regain withdrawn paths
 // when republished. A credential rotation does not call this function.
 func withdrawServiceAccess(ctx context.Context, tx pgx.Tx, client, exceptOrg string) error {
+	if _, err := tx.Exec(ctx, `UPDATE service_grants SET approved=false,revision=gen_random_uuid()
+ WHERE recipient_id=$1 AND approved AND ($2::uuid IS NULL OR (authority='consumer' AND organization_id<>$2))`,
+		ParseKey[OIDCApplication](client), OptionalKey[Organization](exceptOrg)); err != nil {
+		return err
+	}
 	_, err := tx.Exec(ctx, `WITH affected AS (
  SELECT id FROM management_application_identities WHERE client_id=$1 AND ($2::uuid IS NULL OR organization_id<>$2)
  ), closed AS (
