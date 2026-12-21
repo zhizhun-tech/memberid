@@ -144,9 +144,18 @@ func TestClientGrantRotationAndSSOAge(t *testing.T) {
 	page, verifier := f.loginPage(exampleClientID, "openid")
 	code := f.complete(page, f.member.ID)
 	clock.Store(absolute.Add(-5 * time.Minute).UnixMicro())
-	f.invalidRefresh(exampleClientID, secret)
+	last := f.refresh(exampleClientID, secret, "")
+	f.status(last, 200)
+	tokens = jsonObject(t, last)
+	secret = tokens["refresh_token"].(string)
 	clock.Add(time.Second.Microseconds())
-	f.status(f.exchange(exampleClientID, code, verifier), 400)
+	exchanged := f.exchange(exampleClientID, code, verifier)
+	f.status(exchanged, 200)
+	for _, name := range []string{"access_token", "id_token"} {
+		if f.signedClaims(jsonObject(t, exchanged)[name].(string))["exp"] != float64(absolute.Unix()) {
+			t.Fatal("SSO extended the deadline")
+		}
+	}
 	clock.Store(absolute.UnixMicro())
 	f.status(f.userinfo(tokens["access_token"].(string)), 401)
 	f.invalidRefresh(exampleClientID, secret)

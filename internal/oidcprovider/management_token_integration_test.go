@@ -49,6 +49,13 @@ func TestRefreshedManagementTokenRequiresRecentAuthentication(t *testing.T) {
 	ageManagementLogin(t, f)
 	refreshed := f.refresh(app.ClientID, jsonObject(t, response)["refresh_token"].(string), "")
 	f.status(refreshed, 200)
+	for _, result := range []reply{response, refreshed} {
+		tokens := jsonObject(t, result)
+		access, id := f.signedClaims(tokens["access_token"].(string)), f.signedClaims(tokens["id_token"].(string))
+		if access["exp"].(float64)-access["iat"].(float64) != 600 || id["exp"].(float64)-id["iat"].(float64) != 3600 {
+			t.Fatal("management access and ID token lifetimes must be independent")
+		}
+	}
 	token := jsonObject(t, refreshed)["access_token"].(string)
 	current := f.call(api.Client(), "GET", api.URL+"/api/v1/me", nil, map[string]string{"Authorization": "Bearer " + token})
 	f.status(current, 200)

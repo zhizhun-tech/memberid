@@ -25,7 +25,8 @@ import (
 
 const accessLifetime = 10 * time.Minute
 const maximumLifetime = 365 * 24 * time.Hour
-const idTokenLifetime = 5 * time.Minute
+const idTokenLifetime = time.Hour
+const memberAccessLifetime = time.Hour
 
 type client struct {
 	registration config.Client
@@ -158,6 +159,9 @@ func (scopes *grantScopes) UnmarshalJSON(data []byte) error {
 }
 
 type grant struct {
+	// Capture the issuance clock and hard cap for this response only.
+	issuedAt, tokenDeadline time.Time
+
 	InteractionID  string      `json:"interactionId,omitempty"`
 	ID             string      `json:"id"`
 	ClientID       string      `json:"clientId"`
@@ -255,6 +259,25 @@ func newID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", value[:4], value[4:6], value[6:8], value[8:10], value[10:])
 }
 func sameSecret(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
+
+// JWT timestamps have whole-second precision. Never round a deadline up.
+func canIssue(now, deadline time.Time) bool {
+	return deadline.Unix() > now.Unix()
+}
+
+func (g *grant) prepareTokens(now, deadline time.Time, registered client) time.Time {
+	g.issuedAt = now.Truncate(time.Second)
+	g.tokenDeadline = deadline.Truncate(time.Second)
+	lifetime := memberAccessLifetime
+	c := registered.registration
+	if g.MemberID == "" || c.ManagementCLI || g.Delegated ||
+		slices.Contains(g.Scopes, identity.ManagementScope) ||
+		c.EvidenceScope != "" && slices.Contains(g.Scopes, c.EvidenceScope) {
+		lifetime = accessLifetime
+	}
+	return minimum(g.issuedAt.Add(lifetime), g.tokenDeadline)
+}
+
 func minimum(a, b time.Time) time.Time {
 	if a.Before(b) {
 		return a

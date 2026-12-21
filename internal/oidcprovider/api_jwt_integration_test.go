@@ -44,6 +44,9 @@ func TestRegisteredAPIJWT(t *testing.T) {
 			t.Fatal("incorrect API authority")
 		}
 		claims := f.signedClaims(raw)
+		if clientID == secondClientID && claims["exp"].(float64)-claims["iat"].(float64) != 3600 {
+			t.Fatal("ordinary API token did not receive one hour")
+		}
 		if clientID == exampleClientID && (claims["exp"].(float64)-claims["iat"].(float64) > 360 || tokens["expires_in"].(float64) > 360) {
 			t.Fatal("API credential outlived the six-minute idle window")
 		}
@@ -110,7 +113,7 @@ func TestRegisteredAPIJWT(t *testing.T) {
 		delete(missing, key)
 		reject(sign(missing, "at+jwt", jose.RS256), now)
 	}
-	for key, value := range map[string]any{"aud": []string{r.ResourceURI, issuer}, "scope": identity.ManagementScope, "exp": now.Add(time.Hour).Unix(), "nbf": now.Add(time.Minute).Unix(), "tokenUse": "id"} {
+	for key, value := range map[string]any{"aud": []string{r.ResourceURI, issuer}, "scope": identity.ManagementScope, "exp": int64(claims["iat"].(float64)) + 3601, "nbf": now.Add(time.Minute).Unix(), "tokenUse": "id"} {
 		wrong := maps.Clone(claims)
 		wrong[key] = value
 		reject(sign(wrong, "at+jwt", jose.RS256), now)

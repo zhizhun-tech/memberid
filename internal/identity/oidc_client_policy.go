@@ -21,8 +21,7 @@ const (
 	DefaultGrantMaxAge = 365 * 24 * time.Hour
 )
 
-// Zero selects the issuer default. The five-minute ID Token must fit
-// inside both windows, including after a successful refresh.
+// Zero selects the issuer default. Token lifetimes are capped at issuance.
 type OIDCGrantLimits struct {
 	GrantIdleMinutes   int `json:"grantIdleMinutes,omitempty"`
 	GrantMaxAgeMinutes int `json:"grantMaxAgeMinutes,omitempty"`

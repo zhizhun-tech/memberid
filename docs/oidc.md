@@ -419,7 +419,7 @@ This synthetic decoded payload shows a client authorized to read reports for one
   "client_id": "7160a273-0f93-456d-988f-000000000004",
   "iat": 1800000000,
   "nbf": 1800000000,
-  "exp": 1800000600,
+  "exp": 1800003600,
   "jti": "00000000-0000-4000-8000-000000000001",
   "scope": "7160a273-0f93-456d-988f-000000000005/read",
   "tokenUse": "access"
@@ -431,10 +431,10 @@ This synthetic decoded payload shows a client authorized to read reports for one
 1. Configure the exact trusted HTTPS issuer, API URI, resource ID and accepted permissions. Fetch `/.well-known/openid-configuration` from that issuer and verify `issuer` exactly before trusting `jwks_uri`. An [authenticated offline key distribution](operations.md#export-public-verification-keys) also works. Ignore token-supplied key locations.
 2. Use a maintained JOSE library with an RS256-only allowlist. Require a signed compact token with protected `typ` equal to `at+jwt` or `application/at+jwt`. Select one trusted RSA signing key by `kid` and verify the signature. On an unfamiliar key ID, refresh the trusted JWKS with rate limiting. Reject unknown or ambiguous keys. [Retain previous keys during rollover](operations.md#signing-key-material) until all tokens they signed have expired.
 3. Enforce [issuer and audience validation](https://www.rfc-editor.org/rfc/rfc9068.html#section-4). Require exactly one audience matching the configured API URI. Require nonempty `client_id`, a stable Member `sub`, its `org_id` and a unique token identifier `jti`. Require `tokenUse=access` in addition to the protected type. Use `(iss, sub)` as the identity and verify that the organization and client may perform this operation.
-4. Require `iat` and `exp`. Reject future issuance, a future `nbf`, an expired token or a lifetime over 600 seconds. The provider also caps expiry at the original grant deadline. The reference verifier uses no clock tolerance. Synchronize clocks.
+4. Require `iat` and `exp`. Reject future issuance, a future `nbf`, an expired token or a lifetime over 3,600 seconds for a direct Member token. Enforce the shorter service and delegation limits for their respective profiles. The provider also caps expiry at the original grant deadline. The reference verifier uses no clock tolerance. Synchronize clocks.
 5. Parse `scope` as space-separated exact permissions for this registration. Require the operation's full permission, such as `7160a273-0f93-456d-988f-000000000005/read`. Do not infer access from the local name alone. Check business permissions separately. Profile, login evidence and management roles are absent.
 
-The [verification implementation](../internal/oidcprovider/api_jwt.go) and [rollover tests](../internal/oidcprovider/api_jwt_integration_test.go) demonstrate these checks. Offline validation can accept a revoked credential until expiry, at most ten minutes from issuance. The issuing client can use authenticated `POST /oauth/introspect` for current status. Never distribute its secret to other services.
+The [verification implementation](../internal/oidcprovider/api_jwt.go) and [rollover tests](../internal/oidcprovider/api_jwt_integration_test.go) demonstrate these checks. Offline validation can accept a revoked Member credential until expiry, up to one hour from issuance. Update resource servers that enforce the former 600-second ceiling before activating longer issuance. Keep accepting valid shorter tokens. The issuing client can use authenticated `POST /oauth/introspect` for current status. Never distribute its secret to other services.
 
 ### Service token verification contract
 
@@ -640,7 +640,21 @@ Current organization, Member, factor, and binding eligibility is checked during 
 
 ## Lifetimes, revocation, and logout
 
-Authorization transactions expire after ten minutes. Access tokens last at most ten minutes, capped by the grant's current deadline. ID Tokens last five minutes. Browser SSO lasts seven days. By default a client grant expires after seven days without a successful refresh and cannot extend past 365 days from the original authentication. A [registration can shorten either window](#per-client-grant-limits). Ordinary page requests and token introspection do not extend either deadline. MemberID defines these durations.
+Authorization transactions expire after ten minutes. The issuer applies the following ceilings at code exchange and renewal.
+
+| Recipient or use | Maximum lifetime | Verification |
+| --- | --- | --- |
+| Ordinary Member UserInfo and current organization | 60 minutes | Verify the audience and current authorization at the issuer. |
+| Registered API, direct Member access | 60 minutes | Validate the API JWT profile and use introspection for live status. |
+| Management API, including the public CLI and Admin Portal | 10 minutes | Check the management audience and live grant. The public CLI obtains no RT. |
+| Factor or authentication evidence | 10 minutes | Check the registered recipient and evidence contract. |
+| Client Credentials including management, directory and service access | 10 minutes | Verify the corresponding application or service profile. |
+| Token Exchange | 2 minutes | Validate the actor and source authority. |
+| ID Token for the OIDC client | 60 minutes | Verify the issuer, signature, audience, expiry and applicable nonce. Use the original `auth_time` for freshness. |
+
+Earlier deadlines take precedence. The issuer truncates timestamps to whole seconds and reports the remaining access lifetime in `expires_in`. The ID Token has its own ceiling. Renewing it cannot satisfy a five-minute recent-authentication requirement. Issuing an access token alone does not move the browser or grant deadline.
+
+Browser SSO lasts seven days. By default a client grant expires after seven days without a successful refresh and cannot extend past 365 days from the original authentication. A [registration can shorten either window](#per-client-grant-limits). Ordinary page requests and token introspection do not extend either deadline. MemberID defines these durations.
 
 Session credentials, authorization-code values, and random Refresh Token credentials are retained only as hashes. Authorization, session, grant, and token records persist in PostgreSQL, and expired records are cleaned periodically. A server restart does not require a new login when its configuration, keys, database, and browser cookies are retained. Protect the database, private keys, provider credentials, client secrets, and backups.
 
@@ -672,9 +686,9 @@ Use the [Admin Portal](admin-portal.md#manage-applications) or [operator CLI](op
 | `grantIdleMinutes` | 6–10080 | 10080 (7 days) |
 | `grantMaxAgeMinutes` | 6–525600 | 525600 (365 days) |
 
-The earlier deadline wins, even when the idle window is longer than the maximum age. The six-minute minimum leaves room for a five-minute ID Token. A negative, fractional or out-of-range value is invalid. The issuer accepts no lifetime override in a token request.
+The earlier deadline wins, even when the idle window is longer than the maximum age. The six-minute registration minimum does not impose a minimum remaining lifetime for renewal. A negative, fractional or out-of-range value is invalid. The issuer accepts no lifetime override in a token request.
 
-The idle window starts at code redemption. Only a successful refresh replaces it. The absolute deadline starts at the original authentication, including when a client reuses SSO. At either deadline the grant is expired. With five minutes or less left before the absolute deadline, SSO reuse for this client, code issuance, redemption and rotation require fresh authentication. Access tokens issued on redemption or rotation cannot outlive either grant limit, even if a later refresh extends the idle deadline.
+The idle window starts at code redemption. Only a successful refresh replaces it. The absolute deadline starts at the original authentication, including when a client reuses SSO. At either deadline the grant is expired. SSO reuse, code issuance, redemption and renewal remain eligible until the applicable cutoff if a positive JWT lifetime is representable. Access and ID Tokens cannot outlive the resulting grant deadline. For example, with an absolute cutoff at 18:00 a successful refresh at 17:59 issues at most one minute of validity. At 18:00 it fails.
 
 For example, set `grantIdleMinutes` to 240 and `grantMaxAgeMinutes` to 1440. A Member authenticates at 08:00 and authorizes this client at 09:00. The grant expires at 13:00 without refresh. A refresh at 12:45 moves that deadline to 16:45. Further rotation cannot move the 08:00 deadline the next day. The RP must still [check its own user activity](web-sessions.md#local-session-rules). The [Admin Portal BFF](portal-bff.md) can renew a refresh-enabled grant during foreground use within the original limits.
 
@@ -773,7 +787,7 @@ Keep the client secret and Refresh Token on the backend, outside browser storage
 
 For grants created without resource indicators, a refresh may retain or narrow its scope and later rotations retain that restriction. For [explicit resource grants](#request-access-tokens-for-separate-apis), rotation preserves the full approval and each access token receives the selected API's scope. Both flows retain the original subject, authentication time, client binding and absolute deadline. MemberID rechecks current identity eligibility and registered client policy before issuing tokens. Rotation and replay revocation are database transactions, so multiple MemberID replicas share the same result.
 
-Session renewal caps the [client grant](#per-client-grant-limits) at the source sign-in's server-side expiry. Refresh never extends that sign-in. Deleting a cookie alone does not notify the issuer. A successful issuer logout ends both renewal modes for the selected sign-in. On local logout, end the RP session, revoke its session-bound grant at `/oauth/revoke` and discard the credentials. An approved offline grant can remain usable after browser expiry. In both modes the server requires fresh authorization with five minutes or less left before the effective absolute deadline. Access tokens last at most ten minutes and cannot outlive the effective grant.
+Session renewal caps the [client grant](#per-client-grant-limits) at the source sign-in's server-side expiry. Refresh never extends that sign-in. Deleting a cookie alone does not notify the issuer. A successful issuer logout ends both renewal modes for the selected sign-in. On local logout, end the RP session, revoke its session-bound grant at `/oauth/revoke` and discard the credentials. An approved offline grant can remain usable after browser expiry. Both modes use the actual deadline. A shortened response does not imply a new authentication.
 
 An application can refresh automatically when foreground activity needs an almost-expired Access Token. Avoid refreshing from background polling. MemberID cannot determine whether an arbitrary RP's refresh originated from human foreground activity; that scheduling policy belongs to the client. On `invalid_grant`, discard local token state and start a new standard authorization flow instead of repeatedly retrying a consumed or expired token. Follow [OAuth security guidance on refresh protection](https://www.rfc-editor.org/rfc/rfc9700.html#name-refresh-token-protection).
 
