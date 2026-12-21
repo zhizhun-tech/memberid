@@ -157,14 +157,14 @@ mutation. Keep the existing stale-tab protection on protected reads.
 Store session lookup hashes, encrypted OAuth credentials, original authentication
 time, deadlines, CSRF binding and refresh state in the BFF database. Keep keys
 outside it. Serialize refresh per grant across replicas. Mark a rotation in
-progress durably before sending it. A lost response or crash with uncertain
-completion requires a new authorization. Never replay a possibly consumed
-refresh token. Preserve the [current session limits](web-sessions.md) of four
+progress durably before sending it. Use the latest saved credentials after uncertain
+delivery. Fence late completions by claim ID and generation as described
+in [portal storage](portal-storage.md). Preserve the [current session limits](web-sessions.md) of four
 hours of idle time and 24 hours from original authentication, capped by the
 actual grant. Use `max_age=14400` for ordinary sign-in. A visible or resumed
-view with its original CSRF value can silently renew an expired bearer token
-to check live authority. A session check or token exchange cannot advance
-either local deadline. Require authorization when renewal is unavailable.
+view with its original CSRF value can silently renew a bearer token in its last
+five minutes or after expiry to check live authority. A session check or token exchange cannot advance
+either local deadline. A confirmed grant denial requires authorization.
 
 **Identity switching.** Retain the initiating session and selected Member in
 the login transaction. Use `login_hint` and `memberid_organization` to select the target and allow consent when needed.

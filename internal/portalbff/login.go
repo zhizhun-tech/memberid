@@ -224,7 +224,11 @@ func (s *Service) credentials(response *oidc.Tokens[*oidc.IDTokenClaims], renewa
 		!access.Expiration.AsTime().After(time.Now()) {
 		return portalstore.Tokens{}, false
 	}
-	return portalstore.Tokens{Access: response.AccessToken, Refresh: response.RefreshToken, AccessExpiresAt: access.Expiration.AsTime()}, true
+	expires := access.Expiration.AsTime()
+	return portalstore.Tokens{
+		Access: response.AccessToken, Refresh: response.RefreshToken,
+		AccessExpiresAt: expires, RefreshAtExpiry: time.Until(expires) <= earlyRefresh,
+	}, true
 }
 
 func validID(s string) bool {

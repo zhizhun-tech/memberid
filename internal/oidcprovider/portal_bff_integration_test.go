@@ -146,6 +146,16 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 		Refresh string `json:"refresh_token"`
 	}
 	issued := make(chan pair, 20)
+	takeIssued := func() pair {
+		t.Helper()
+		select {
+		case p := <-issued:
+			return p
+		default:
+			t.Fatal("request did not issue credentials")
+			return pair{}
+		}
+	}
 	cancelDuringExchange := make(chan context.CancelFunc, 1)
 	issuer.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if keysDown.Load() && r.Method == http.MethodGet {
@@ -313,7 +323,7 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 	if response.header.Get("Location") != "/people" {
 		t.Fatalf("login failed: %s (%d token calls)", response.header.Get("Location"), requests.Load())
 	}
-	tokens := <-issued
+	tokens := takeIssued()
 	var cookie *http.Cookie
 	for _, c := range (&http.Response{Header: response.header}).Cookies() {
 		if c.Name == "__Host-memberid-admin" {
@@ -369,9 +379,9 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 		t.Fatal("ignored the shorter grant deadline")
 	}
 
-	// Substitute a locally expired access deadline for the actual ten-minute
+	// Substitute a local access deadline for the actual ten-minute
 	// wait. Keep the genuine refresh credential and all its issuer bindings.
-	expire := func(issued pair) {
+	setLifetime := func(issued pair, remaining time.Duration) {
 		t.Helper()
 		old, err := sessionDB.Session(ctx, secret)
 		if err != nil {
@@ -380,11 +390,12 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 		if _, err := admin.Exec(ctx, "DELETE FROM admin_portal.sessions"); err != nil {
 			t.Fatal(err)
 		}
-		expired := portalstore.Tokens{Access: issued.Access, Refresh: issued.Refresh, AccessExpiresAt: time.Now().Add(-time.Minute)}
-		if err := sessionDB.CreateSession(ctx, portalstore.Login{}, secret, old.Identity, expired, old.AuthenticatedAt, old.AbsoluteExpiresAt); err != nil {
+		adjusted := portalstore.Tokens{Access: issued.Access, Refresh: issued.Refresh, AccessExpiresAt: time.Now().Add(remaining)}
+		if err := sessionDB.CreateSession(ctx, portalstore.Login{}, secret, old.Identity, adjusted, old.AuthenticatedAt, old.AbsoluteExpiresAt); err != nil {
 			t.Fatal(err)
 		}
 	}
+	expire := func(p pair) { setLifetime(p, -time.Minute) }
 	expire(tokens)
 	check := func() reply {
 		return f.call(f.browser, "GET", origin+path, nil, map[string]string{"X-CSRF-Token": csrf})
@@ -434,12 +445,20 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 	if err != nil || !current.ExpiresAt.After(idle) || !current.AbsoluteExpiresAt.Equal(firstSession.AbsoluteExpiresAt) {
 		t.Fatal("activity did not renew only the idle deadline", err)
 	}
-	expire(<-issued)
+	tokens = takeIssued()
+	setLifetime(tokens, 6*time.Minute)
+	f.status(check(), 200)
+	setLifetime(tokens, 5*time.Minute)
+	f.status(get(path), 200)
+	f.status(f.call(f.browser, "GET", origin+path, nil, map[string]string{"X-CSRF-Token": "wrong"}), 403)
+	if requests.Load() != 2 {
+		t.Fatal("early or unbound exchange")
+	}
 	concurrent(func() reply { return post(activity, origin, csrf) })
 
 	// Hiding the tab cancels its GET as the issuer returns the new tokens.
 	// The next visible check must use the saved reply without a second exchange.
-	expire(<-issued)
+	expire(takeIssued())
 	before := requests.Load()
 	read, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -457,24 +476,77 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 		t.Fatal("repeated the interrupted tab's exchange")
 	}
 
-	expire(<-issued)
+	// Lost early responses leave a usable AT and suppress repeat attempts.
+	tokens = takeIssued()
+	setLifetime(tokens, 4*time.Minute)
 	before = requests.Load()
 	loseResponse.Store(true)
-	f.status(check(), 401)
-	f.status(post(activity, origin, csrf), 401)
+	f.status(check(), 200)
+	f.status(check(), 200)
 	if requests.Load() != before+1 {
-		t.Fatal("replayed uncertain request")
+		t.Fatal("early attempt repeated after response loss")
 	}
-	if _, err := sessionDB.Session(ctx, secret); !errors.Is(err, portalstore.ErrSession) {
-		t.Fatal("uncertain session was retained")
+	takeIssued()
+	// An expired AT cannot be used. No retry in this request, but the
+	// next bound read recovers with the last saved RT.
+	expire(tokens)
+	before = requests.Load()
+	f.status(check(), 503)
+	if requests.Load() != before+1 {
+		t.Fatal("retried uncertain request")
 	}
-	<-issued
+	takeIssued()
 	loseResponse.Store(false)
+	concurrent(check)
+
+	// A store failure can prevent both saving and releasing. The next
+	// request can reclaim the abandoned exchange after its time limit.
+	expire(takeIssued())
+	if _, err := admin.Exec(ctx, "ALTER TABLE admin_portal.sessions ADD CONSTRAINT block_save CHECK (generation=1) NOT VALID"); err != nil {
+		t.Fatal(err)
+	}
+	before = requests.Load()
+	f.status(check(), 503)
+	takeIssued()
+	if _, err := admin.Exec(ctx, "ALTER TABLE admin_portal.sessions DROP CONSTRAINT block_save; UPDATE admin_portal.sessions SET rotating_since=clock_timestamp()-interval '20 seconds' WHERE rotation_id IS NOT NULL"); err != nil {
+		t.Fatal(err)
+	}
+	if requests.Load() != before+1 {
+		t.Fatal("retried failed save")
+	}
+	concurrent(check)
+
+	// Cap the actual issuer response. Its short AT should not create a
+	// new exchange for every read while the local session is still valid.
+	setLifetime(takeIssued(), 4*time.Minute)
+	if _, err := f.store.Database().Exec(ctx, "UPDATE oidc_grants SET absolute_expires_at=clock_timestamp()+interval '2 minutes' WHERE id=$1", identity.ParseRuntimeUUID(firstSession.GrantID)); err != nil {
+		t.Fatal(err)
+	}
+	before = requests.Load()
+	f.status(check(), 200)
+	short := takeIssued()
+	f.status(check(), 200)
+	if requests.Load() != before+1 {
+		t.Fatal("repeated a capped exchange")
+	}
+	current, err = sessionDB.Session(ctx, secret)
+	if err != nil || !current.RefreshAtExpiry || current.AccessExpiresAt.Sub(current.ServerTime) > 2*time.Minute {
+		t.Fatal("expected capped credential", err)
+	}
+	// Confirmed revocation is terminal even during the early window.
+	setLifetime(short, time.Minute)
+	if _, err := f.store.Database().Exec(ctx, "UPDATE oidc_grants SET revoked_at=clock_timestamp() WHERE id=$1", identity.ParseRuntimeUUID(firstSession.GrantID)); err != nil {
+		t.Fatal(err)
+	}
+	f.status(check(), 401)
+	if _, err := sessionDB.Session(ctx, secret); !errors.Is(err, portalstore.ErrSession) {
+		t.Fatal("rejected grant remained usable", err)
+	}
 	response = login(f.member.ID)
 	if response.header.Get("Location") != "/people" {
 		t.Fatal("failed to authorize again")
 	}
-	<-issued
+	takeIssued()
 	newCSRF := jsonObject(t, get(path))["csrf"].(string)
 	if csrf == newCSRF {
 		t.Fatal("CSRF value was reused")

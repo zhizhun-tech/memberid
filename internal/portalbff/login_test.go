@@ -6,7 +6,35 @@ import (
 	"net/url"
 	"testing"
 	"time"
+
+	"github.com/zhizhun-tech/memberid/internal/portalstore"
 )
+
+func TestPortalRefreshWindow(t *testing.T) {
+	now := time.Unix(1_750_000_000, 0)
+	s := portalstore.Session{ServerTime: now, CanRefresh: true, AbsoluteExpiresAt: now.Add(time.Hour)}
+	for _, d := range []time.Duration{5*time.Minute + time.Nanosecond, 5 * time.Minute, 5*time.Minute - time.Nanosecond, 0, -time.Second} {
+		s.AccessExpiresAt = now.Add(d)
+		if needsRefresh(s, false) || needsRefresh(s, true) != (d <= 5*time.Minute) {
+			t.Errorf("remaining %v", d)
+		}
+	}
+	s.CanRefresh = false
+	if needsRefresh(s, true) {
+		t.Fatal("attempt with no RT")
+	}
+	s.CanRefresh = true
+	s.AccessExpiresAt = now.Add(time.Minute)
+	s.RefreshAtExpiry = true
+	if needsRefresh(s, true) {
+		t.Fatal("repeated early refresh on short response")
+	}
+	s.RefreshAtExpiry = false
+	s.AbsoluteExpiresAt = s.AccessExpiresAt.Add(500 * time.Millisecond)
+	if needsRefresh(s, true) {
+		t.Fatal("no room before hard deadline")
+	}
+}
 
 func TestPortalFreshAuthentication(t *testing.T) {
 	now := time.Unix(1_750_000_000, 0)

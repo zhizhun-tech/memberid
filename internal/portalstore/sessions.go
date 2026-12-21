@@ -16,6 +16,10 @@ import (
 const MaxSessionAge = 24 * time.Hour
 const LoginLifetime = 12 * time.Minute
 
+// Bound the exchange beyond the issuer HTTP timeout. Only a subsequent
+// request can reclaim an interrupted exchange.
+const RotationTimeout = 16 * time.Second
+
 var (
 	ErrLogin    = errors.New("missing or expired BFF login")
 	ErrSession  = errors.New("missing or expired BFF session")
@@ -197,6 +201,7 @@ type Tokens struct {
 	Access          string    `json:"access"`
 	Refresh         string    `json:"refresh"`
 	AccessExpiresAt time.Time `json:"accessExpiresAt"`
+	RefreshAtExpiry bool      `json:"refreshAtExpiry,omitempty"`
 }
 
 // RevocationToken covers renewable sessions and access-only reviews.
@@ -225,7 +230,7 @@ type payload struct {
 type Session struct {
 	Identity                                 `json:"-"`
 	Access                                   string `json:"-"`
-	CanRefresh                               bool
+	CanRefresh, RefreshAtExpiry              bool
 	AccessExpiresAt                          time.Time
 	AuthenticatedAt                          time.Time
 	ServerTime, ExpiresAt, AbsoluteExpiresAt time.Time
@@ -343,8 +348,7 @@ func minTime(a, b time.Time) time.Time {
 }
 
 // Session never discloses a refresh token or extends a deadline. An in-flight
-// marker allows the caller to wait for another replica or require a new login
-// after an uncertain exchange, and still permits local logout.
+// marker lets the caller wait for another replica while still permitting logout.
 func (s *Store) Session(ctx context.Context, secret string) (Session, error) {
 	var session Session
 	var sealed []byte
@@ -365,6 +369,7 @@ func (s *Store) Session(ctx context.Context, secret string) (Session, error) {
 	if session.RotatingSince == nil {
 		session.Access, session.AccessExpiresAt = data.Access, data.AccessExpiresAt
 		session.CanRefresh = data.Refresh != ""
+		session.RefreshAtExpiry = data.RefreshAtExpiry
 	}
 	return session, nil
 }
@@ -376,7 +381,7 @@ func (s *Store) RecordActivity(ctx context.Context, secret string) error {
  SELECT secret_hash,expires_at,absolute_expires_at FROM admin_portal.sessions WHERE secret_hash=$1 FOR UPDATE
  ), activity AS MATERIALIZED (SELECT *,clock_timestamp() AS observed FROM locked)
  UPDATE admin_portal.sessions s SET expires_at=least(a.absolute_expires_at,a.observed+interval '4 hours')
- FROM activity a WHERE s.secret_hash=a.secret_hash AND a.observed<a.expires_at AND s.rotation_id IS NULL`, hash(secret))
+ FROM activity a WHERE s.secret_hash=a.secret_hash AND a.observed<a.expires_at`, hash(secret))
 	if err == nil && result.RowsAffected() == 0 {
 		return ErrSession
 	}
@@ -384,25 +389,25 @@ func (s *Store) RecordActivity(ctx context.Context, secret string) error {
 }
 
 type Rotation struct {
-	id    uuid.UUID
-	key   []byte
-	actor Identity
-	Token string `json:"-"`
+	id       uuid.UUID
+	key      []byte
+	previous payload
+	Token    string `json:"-"`
 }
 
-// BeginRefresh commits the claim before returning a credential. There is
-// deliberately no reset or lease expiry. An ambiguous exchange requires a
-// new authorization, even after a crash. A stale reader cannot claim again.
+// BeginRefresh commits the claim before returning a credential. Only the
+// current generation is eligible. A replacement claim fences a late writer
+// even if the previous holder resumes after a crash.
 func (s *Store) BeginRefresh(ctx context.Context, secret string, generation int64) (Rotation, error) {
 	claim := Rotation{id: uuid.New(), key: hash(secret)}
 	var sealed []byte
 	err := s.pool.QueryRow(ctx, `WITH locked AS MATERIALIZED (
  SELECT secret_hash,expires_at FROM admin_portal.sessions
- WHERE secret_hash=$1 AND generation=$3 AND rotation_id IS NULL FOR UPDATE
+ WHERE secret_hash=$1 AND generation=$3 AND (rotation_id IS NULL OR rotating_since<=clock_timestamp()-$4::interval) FOR UPDATE
  )
  UPDATE admin_portal.sessions s SET rotation_id=$2,rotating_since=clock_timestamp()
  FROM locked l WHERE s.secret_hash=l.secret_hash AND l.expires_at>clock_timestamp()
- RETURNING s.sealed`, claim.key, claim.id, generation).Scan(&sealed)
+ RETURNING s.sealed`, claim.key, claim.id, generation, RotationTimeout).Scan(&sealed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Rotation{}, ErrRotation
 	}
@@ -416,7 +421,7 @@ func (s *Store) BeginRefresh(ctx context.Context, secret string, generation int6
 	if data.Refresh == "" {
 		return Rotation{}, ErrSession
 	}
-	claim.actor, claim.Token = data.Identity, data.Refresh
+	claim.previous, claim.Token = data, data.Refresh
 	return claim, nil
 }
 
@@ -424,14 +429,37 @@ func (s *Store) FinishRefresh(ctx context.Context, claim Rotation, next Tokens, 
 	if claim.id == uuid.Nil || next.Refresh == "" || next.Refresh == claim.Token || next.Access == "" || next.AccessExpiresAt.IsZero() {
 		return ErrRotation
 	}
-	sealed, err := s.encrypt("session", claim.key, payload{claim.actor, next})
+	return s.saveRefresh(ctx, claim, next, deadline)
+}
+
+// ReleaseRefresh keeps the last saved RT after uncertain delivery. Suppress
+// another early attempt with the same AT. A later request may try at expiry.
+func (s *Store) ReleaseRefresh(ctx context.Context, claim Rotation) error {
+	prior := claim.previous.Tokens
+	prior.RefreshAtExpiry = true
+	return s.saveRefresh(ctx, claim, prior, time.Time{})
+}
+
+// RejectRefresh cannot terminate a session already renewed by another replica.
+func (s *Store) RejectRefresh(ctx context.Context, claim Rotation) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return s.retireSessions(ctx, tx, "secret_hash=$1 AND rotation_id=$2", claim.key, claim.id)
+	})
+}
+
+func (s *Store) saveRefresh(ctx context.Context, claim Rotation, next Tokens, deadline time.Time) error {
+	sealed, err := s.encrypt("session", claim.key, payload{claim.previous.Identity, next})
 	if err != nil {
 		return err
+	}
+	var limit *time.Time
+	if !deadline.IsZero() {
+		limit = &deadline
 	}
 	result, err := s.pool.Exec(ctx, `UPDATE admin_portal.sessions
  SET sealed=$3,rotation_id=NULL,rotating_since=NULL,generation=generation+1,
  expires_at=least(expires_at,$4),absolute_expires_at=least(absolute_expires_at,$4)
- WHERE secret_hash=$1 AND rotation_id=$2 AND least(expires_at,$4)>clock_timestamp()`, claim.key, claim.id, sealed, deadline)
+ WHERE secret_hash=$1 AND rotation_id=$2 AND least(expires_at,$4)>clock_timestamp()`, claim.key, claim.id, sealed, limit)
 	if err == nil && result.RowsAffected() == 0 {
 		return ErrRotation
 	}
