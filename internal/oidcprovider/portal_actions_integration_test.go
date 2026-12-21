@@ -155,6 +155,26 @@ func TestPortalSensitiveReview(t *testing.T) {
 	})
 }
 
+func switchCallback(t *testing.T, f *fixture, address string) string {
+	t.Helper()
+	r := f.call(f.browser, "GET", address, nil, nil)
+	f.status(r, 302)
+	r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
+	if r.status == 303 && strings.HasPrefix(r.header.Get("Location"), "/login") {
+		r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
+	}
+	if r.status == 200 {
+		if !strings.Contains(r.body, "offline_access") {
+			t.Fatal("missing offline disclosure for target Member")
+		}
+		r = f.submit(r.body, "continue", url.Values{"member": {f.otherMember.ID}, "consent": {"yes"}})
+	}
+	f.status(r, 303)
+	r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
+	f.status(r, 302)
+	return r.header.Get("Location")
+}
+
 func TestPortalIdentitySwitch(t *testing.T) {
 	runPortalBFF(t, func(f *fixture, portal *httptest.Server, csrf string) {
 		if err := f.store.SetAdministrator(t.Context(), identity.OperatorPrincipal(), f.otherMember.OrganizationID, f.otherMember.ID, true); err != nil {
@@ -186,20 +206,8 @@ func TestPortalIdentitySwitch(t *testing.T) {
 			if q.Has("prompt") || q.Get("memberid_organization") != f.otherMember.OrganizationID || q.Get("scope") != "openid memberid.management offline_access" || q.Get("login_hint") != f.otherMember.ID || q.Get("max_age") != "14400" {
 				t.Fatal("unexpected targeted switch request")
 			}
-			r := f.call(f.browser, "GET", address, nil, nil)
-			f.status(r, 302)
-			r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
-			if r.status == 303 && strings.HasPrefix(r.header.Get("Location"), "/login") {
-				r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
-			}
-			if r.status == 200 {
-				r = f.submit(r.body, "continue", url.Values{"member": {f.otherMember.ID}, "consent": {"yes"}})
-			}
-			f.status(r, 303)
-			r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
-			f.status(r, 302)
-			callback := r.header.Get("Location")
-			r = f.call(f.browser, "GET", callback, nil, nil)
+			callback := switchCallback(t, f, address)
+			r := f.call(f.browser, "GET", callback, nil, nil)
 			ref := strings.TrimPrefix(r.header.Get("Location"), "/#finish=")
 			if !strings.HasPrefix(ref, "action.") || ref == q.Get("state") {
 				t.Fatal("unclean handoff")
