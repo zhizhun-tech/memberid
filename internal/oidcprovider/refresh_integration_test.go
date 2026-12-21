@@ -189,9 +189,10 @@ func TestRefreshSurvivesBrowserExpiryAndPreservesDeadline(t *testing.T) {
 	f.service.browserSSOLifetime = 24 * time.Hour
 	tokens := f.refreshTokens()
 	var requestID, grantID string
-	var originalAuth, originalAbsolute, browserExpiry, grantExpiry time.Time
+	var originalAuth, browserExpiry, grantExpiry time.Time
+	var originalAbsolute bool
 	if err := f.store.Database().QueryRow(t.Context(), `SELECT (g.data->>'authTime')::timestamptz,
-		g.absolute_expires_at,s.expires_at,g.expires_at,q.id,g.id FROM oidc_grants g
+		g.absolute_expires_at='infinity',s.expires_at,g.expires_at,q.id,g.id FROM oidc_grants g
 		JOIN authentication_requests q ON q.grant_id=g.id AND q.consumed_at IS NOT NULL
 		JOIN authentication_sessions s ON s.id=g.session_id
 		JOIN oidc_refresh_tokens r ON r.grant_id=g.id
@@ -203,7 +204,7 @@ func TestRefreshSurvivesBrowserExpiryAndPreservesDeadline(t *testing.T) {
 	if requestID == grantID {
 		t.Fatal("refreshable grant reused the request ID")
 	}
-	const grantWindow = 7 * 24 * time.Hour
+	const grantWindow = refreshLifetime
 	if !browserExpiry.Equal(start.Add(24*time.Hour)) || !grantExpiry.Equal(start.Add(grantWindow)) {
 		t.Fatalf("unexpected initial windows: browser %v, grant %v", browserExpiry.Sub(start), grantExpiry.Sub(start))
 	}
@@ -220,11 +221,12 @@ func TestRefreshSurvivesBrowserExpiryAndPreservesDeadline(t *testing.T) {
 	}
 	response := f.refresh(exampleClientID, tokens["refresh_token"].(string), "")
 	f.status(response, 200)
-	var afterAuth, afterAbsolute, afterIdle time.Time
-	if err := f.store.Database().QueryRow(t.Context(), "SELECT (data->>'authTime')::timestamptz,absolute_expires_at,expires_at FROM oidc_grants WHERE id=$1", grantID).Scan(&afterAuth, &afterAbsolute, &afterIdle); err != nil {
+	var afterAuth, afterIdle time.Time
+	var afterAbsolute bool
+	if err := f.store.Database().QueryRow(t.Context(), "SELECT (data->>'authTime')::timestamptz,absolute_expires_at='infinity',expires_at FROM oidc_grants WHERE id=$1", grantID).Scan(&afterAuth, &afterAbsolute, &afterIdle); err != nil {
 		t.Fatal(err)
 	}
-	if !afterAuth.Equal(originalAuth) || !afterAbsolute.Equal(originalAbsolute) || !afterIdle.Equal(f.service.now().Add(grantWindow)) {
+	if !afterAuth.Equal(originalAuth) || !afterAbsolute || !originalAbsolute || !afterIdle.Equal(f.service.now().Add(grantWindow)) {
 		t.Fatal("rotation reset original authentication or failed to renew inactivity deadline")
 	}
 	if err := f.service.Cleanup(t.Context()); err != nil {

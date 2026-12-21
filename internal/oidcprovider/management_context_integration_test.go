@@ -161,8 +161,16 @@ func TestManagementAdministratorContext(t *testing.T) {
 	if err != nil || current.JSON200 == nil || current.JSON200.SourceGrantID != source || current.JSON200.MemberID != f.member.ID {
 		t.Fatal("management SDK read a different actor", err)
 	}
-	if !current.JSON200.GrantExpiresAt.After(time.Now()) || current.JSON200.GrantExpiresAt.After(current.JSON200.GrantAbsoluteExpiresAt) {
+	if !current.JSON200.GrantExpiresAt.After(time.Now()) || current.JSON200.GrantAbsoluteExpiresAt != nil {
 		t.Fatal("invalid administrator grant deadlines")
+	}
+	limit := time.Now().UTC().Truncate(time.Second).Add(5 * time.Minute)
+	if _, err := f.store.Database().Exec(ctx, "UPDATE oidc_grants SET absolute_expires_at=$2 WHERE id=$1", identity.ParseRuntimeUUID(source), limit); err != nil {
+		t.Fatal(err)
+	}
+	capped, err := sdk.GetCurrentAdministratorWithResponse(ctx, nil)
+	if err != nil || capped.JSON200 == nil || capped.JSON200.GrantAbsoluteExpiresAt == nil || !capped.JSON200.GrantAbsoluteExpiresAt.Equal(limit) || !capped.JSON200.GrantExpiresAt.Equal(limit) {
+		t.Fatal("hard limit omitted or misreported", err)
 	}
 	seen := map[string]bool{}
 	for item, err := range sdk.EligibleIdentities(ctx, 1) {

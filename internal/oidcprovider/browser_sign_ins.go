@@ -47,7 +47,7 @@ func (service *Service) renewBrowserSignIn(ctx context.Context, tx pgx.Tx, reque
 	// previously issued deadlines, including a shorter browser expiry.
 	if absolute != nil {
 		if request.SAML == nil {
-			request.AbsoluteExpiry = minimum(request.AbsoluteExpiry, *absolute)
+			request.AbsoluteExpiry = request.cap(*absolute)
 		}
 		return nil
 	}

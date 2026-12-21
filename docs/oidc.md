@@ -670,7 +670,7 @@ A sign-in has no default absolute age limit. Reuse preserves the original authen
 
 PostgreSQL stores the rolling deadline in `authentication_sessions.expires_at` and uses its native unbounded timestamp `infinity` for the absent maximum. Rows with a finite maximum keep both their original deadlines. Existing application grants retain their separate deadlines, including session-bound grants. Store and restore the issuer database and keys together.
 
-By default a new client grant expires after seven days without a successful refresh and cannot extend past 365 days from authorization. A [registration can shorten either window](#per-client-grant-limits). An explicit maximum on the registration remains relative to the original authentication.
+A new offline grant can renew while an eligible Refresh Token remains. Each new credential lasts up to 90 days from issuance. The grant has no independent inactivity timer or default fixed maximum age. See [renewal deadlines](#renewal-deadlines).
 
 Session credentials, authorization-code values, and random Refresh Token credentials are retained only as hashes. Authorization, session, grant, and token records persist in PostgreSQL, and expired records are cleaned periodically. A server restart does not require a new login when its configuration, keys, database, and browser cookies are retained. Protect the database, private keys, provider credentials, client secrets, and backups.
 
@@ -693,22 +693,13 @@ revocation, browser logout, and operator grant revocation use the same independe
 event writer. A shared-session logout records platform session context and each
 actually revoked organization grant; an idempotent no-op adds no state-change event.
 
-### Per-client grant limits
+### Renewal deadlines
 
-Use the [Admin Portal](admin-portal.md#manage-applications) or [operator CLI](operations.md#register-confidential-clients) to set whole minutes on a client with a login redirect. The settings apply to Authorization Code grants, including offline access. They do not enable refresh, change consent, alter browser SSO or local RP sessions, or apply to client credentials tokens.
+The issuer checks the submitted Refresh Token and grant under lock. A new credential receives its own deadline, capped by any real hard limit. An input token with one minute left can receive another 90 days. With a hard cutoff at 18:00 a successful refresh at 17:59 gives at most one minute for all returned credentials. At 18:00 it fails. Signed expiry is rounded down to whole seconds and the exchange requires a positive representable lifetime.
 
-| Registration field | Accepted override | Default when omitted or zero at creation |
-| --- | --- | --- |
-| `grantIdleMinutes` | 6–10080 | 10080 (7 days) |
-| `grantMaxAgeMinutes` | 6–525600 | 525600 (365 days) |
+PostgreSQL stores each credential's expiry in `oidc_refresh_tokens.expires_at` and the renewal horizon in `oidc_grants.expires_at`. Only issuance can advance the latter. An access-only grant stays available for the lifetime of its Access Token. The issuer retains the underlying authentication evidence while a grant needs it, without extending browser access or changing `auth_time`. A missing maximum uses PostgreSQL `infinity` internally. Operator inspection and the management API omit the optional absolute date.
 
-The earlier deadline wins, even when the idle window is longer than the maximum age. The six-minute registration minimum does not impose a minimum remaining lifetime for renewal. A negative, fractional or out-of-range value is invalid. The issuer accepts no lifetime override in a token request.
-
-The idle window starts at code redemption. Only a successful refresh replaces it. The absolute deadline starts at the original authentication, including when a client reuses SSO. At either deadline the grant is expired. SSO reuse, code issuance, redemption and renewal remain eligible until the applicable cutoff if a positive JWT lifetime is representable. Access and ID Tokens cannot outlive the resulting grant deadline. For example, with an absolute cutoff at 18:00 a successful refresh at 17:59 issues at most one minute of validity. At 18:00 it fails.
-
-For example, set `grantIdleMinutes` to 240 and `grantMaxAgeMinutes` to 1440. A Member authenticates at 08:00 and authorizes this client at 09:00. The grant expires at 13:00 without refresh. A refresh at 12:45 moves that deadline to 16:45. Further rotation cannot move the 08:00 deadline the next day. The RP must still [check its own user activity](web-sessions.md#local-session-rules). The [Admin Portal BFF](portal-bff.md) can renew a refresh-enabled grant during foreground use within the original limits.
-
-Changing either stored setting, including resetting it or relaxing a limit, revokes the client's existing user grants atomically with the registration edit. The client must start a new authorization. Stale codes and revoked refresh tokens cannot revive a grant. Online checks reject the old grant immediately after commit. Offline JWT verification can continue until the signed expiry. Other clients keep their own deadlines.
+Applications enforce [local deadlines](web-sessions.md#local-session-rules). The common policy replaces both client lifetime settings. Follow the [upgrade procedure](database-upgrades.md#preparing-the-oidc-renewal-cutover) for pending codes and sessions. Online verification checks revocations. Offline signature verification can continue to accept an issued JWT until its signed expiry.
 
 ### Manual Member blocks
 
@@ -803,7 +794,7 @@ Keep the client secret and Refresh Token on the backend, outside browser storage
 
 For grants created without resource indicators, a refresh may retain or narrow its scope and later rotations retain that restriction. For [explicit resource grants](#request-access-tokens-for-separate-apis), rotation preserves the full approval and each access token receives the selected API's scope. Both flows retain the original subject, authentication time, client binding and absolute deadline. MemberID rechecks current identity eligibility and registered client policy before issuing tokens. Rotation and replay revocation are database transactions, so multiple MemberID replicas share the same result.
 
-Session renewal caps the [client grant](#per-client-grant-limits) at the source sign-in's server-side expiry. Refresh never extends that sign-in. Deleting a cookie alone does not notify the issuer. A successful issuer logout ends both renewal modes for the selected sign-in. On local logout, end the RP session, revoke its session-bound grant at `/oauth/revoke` and discard the credentials. An approved offline grant can remain usable after browser expiry. Both modes use the actual deadline. A shortened response does not imply a new authentication.
+Session renewal caps the [client grant](#renewal-deadlines) at the source sign-in's server-side expiry. Refresh never extends that sign-in. Deleting a cookie alone does not notify the issuer. A successful issuer logout ends both renewal modes for the selected sign-in. On local logout, end the RP session, revoke its session-bound grant at `/oauth/revoke` and discard the credentials. An approved offline grant can remain usable after browser expiry. Both modes use the actual deadline. A shortened response does not imply a new authentication.
 
 An application can refresh automatically when foreground activity needs an almost-expired Access Token. Avoid refreshing from background polling. MemberID cannot determine whether an arbitrary RP's refresh originated from human foreground activity; that scheduling policy belongs to the client. On `invalid_grant`, discard local token state and start a new standard authorization flow instead of repeatedly retrying a consumed or expired token. Follow [OAuth security guidance on refresh protection](https://www.rfc-editor.org/rfc/rfc9700.html#name-refresh-token-protection).
 

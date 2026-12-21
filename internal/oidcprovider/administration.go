@@ -28,7 +28,7 @@ type GrantInfo struct {
 	Audience          []string   `json:"audience"`
 	State             string     `json:"state"`
 	ExpiresAt         time.Time  `json:"expiresAt"`
-	AbsoluteExpiresAt time.Time  `json:"absoluteExpiresAt"`
+	AbsoluteExpiresAt time.Time  `json:"absoluteExpiresAt,omitzero"`
 	RevokedAt         *time.Time `json:"revokedAt"`
 	SessionRevokedAt  *time.Time `json:"sessionRevokedAt"`
 }
@@ -41,13 +41,13 @@ type GrantFilter struct {
 	Limit       int
 }
 
-const grantInfoColumns = `g.id,g.client_id,g.session_id,g.data,g.expires_at,g.absolute_expires_at,g.revoked_at,s.revoked_at,least(s.absolute_expires_at,g.absolute_expires_at)`
+const grantInfoColumns = `g.id,g.client_id,g.session_id,g.data,least(g.expires_at,g.absolute_expires_at,s.absolute_expires_at),nullif(least(s.absolute_expires_at,g.absolute_expires_at),'infinity'),g.revoked_at,s.revoked_at`
 
 func readGrantInfo(row pgx.Row) (GrantInfo, error) {
 	var result GrantInfo
 	var data []byte
-	var sessionDeadline time.Time
-	err := row.Scan(&result.ID, identity.ScanKey[identity.OIDCApplication](&result.ClientID), &result.SessionID, &data, &result.ExpiresAt, &result.AbsoluteExpiresAt, &result.RevokedAt, &result.SessionRevokedAt, &sessionDeadline)
+	var absolute *time.Time
+	err := row.Scan(&result.ID, identity.ScanKey[identity.OIDCApplication](&result.ClientID), &result.SessionID, &data, &result.ExpiresAt, &absolute, &result.RevokedAt, &result.SessionRevokedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return result, identity.ErrNotFound
 	}
@@ -68,7 +68,10 @@ func readGrantInfo(row pgx.Row) (GrantInfo, error) {
 	result.FactorID, result.FactorType = stored.FactorID, stored.FactorType
 	result.AuthenticatedAt = stored.AuthTime.UTC()
 	result.OriginalScopes, result.Audience = stored.Scopes, stored.Audience
-	result.ExpiresAt, result.AbsoluteExpiresAt = result.ExpiresAt.UTC(), result.AbsoluteExpiresAt.UTC()
+	result.ExpiresAt = result.ExpiresAt.UTC()
+	if absolute != nil {
+		result.AbsoluteExpiresAt = absolute.UTC()
+	}
 	if result.RevokedAt != nil {
 		value := result.RevokedAt.UTC()
 		result.RevokedAt = &value
@@ -81,7 +84,7 @@ func readGrantInfo(row pgx.Row) (GrantInfo, error) {
 	now := time.Now()
 	if result.RevokedAt != nil || result.SessionRevokedAt != nil {
 		result.State = "revoked"
-	} else if !result.ExpiresAt.After(now) || !result.AbsoluteExpiresAt.After(now) || !sessionDeadline.After(now) {
+	} else if !result.ExpiresAt.After(now) {
 		result.State = "expired"
 	}
 	return result, nil

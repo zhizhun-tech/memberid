@@ -47,6 +47,10 @@ func recoveryData(version int) string {
 		}
 		data = strings.ReplaceAll(data, "uuidv7()", "gen_random_uuid()")
 	}
+	if version >= 61 {
+		data = strings.Replace(data, "grant_id,data,created_at)", "grant_id,data,expires_at,created_at)", 1)
+		data = strings.Replace(data, "'{}',now());", "'{}',now()+interval '1 hour',now());", 1)
+	}
 	return data
 }
 

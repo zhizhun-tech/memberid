@@ -51,8 +51,7 @@ a convenience for this empty installation only.
 
 1. In **应用接入 → OIDC 应用**, add an organization-owned application
    `Quarterly reports` with login callback `<RP origin>/callback`. Select
-   **仅在本次登录有效期内续期** (`sessionRefresh`), idle 240 minutes and maximum
-   age 1440 minutes. Keep personal confirmation enabled. Save the client ID
+   **仅在本次登录有效期内续期** (`sessionRefresh`). Keep personal confirmation enabled. Save the client ID
    and one-time secret.
 2. In **API 资源**, add `Reports` with resource URI `<RP origin>/reports`
    and permission `publish` described as `Publish sample reports`. Record

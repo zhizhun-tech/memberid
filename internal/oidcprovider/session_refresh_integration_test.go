@@ -74,57 +74,41 @@ func TestSessionRefreshPolicy(t *testing.T) {
 }
 
 func TestSessionRefreshDeadlines(t *testing.T) {
-	for _, limit := range []string{"sign-in", "idle", "absolute"} {
-		t.Run(limit, func(t *testing.T) {
-			f := newSessionRefreshFixture(t)
-			start := time.Now().UTC().Truncate(time.Microsecond)
-			var elapsed atomic.Int64
-			f.service.now = func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
-			switch limit {
-			case "sign-in":
-				f.service.browserSSOLifetime = 17 * time.Minute
-			case "idle":
-				f.updateClient(exampleClientID, func(c *config.Client) { c.GrantIdleMinutes = 17 })
-			case "absolute":
-				f.updateClient(exampleClientID, func(c *config.Client) { c.GrantMaxAgeMinutes = 17 })
-			}
-			tokens := f.tokens()
-			secret := tokens["refresh_token"].(string)
-			_, id := f.grantTarget(secret)
-			initial, err := InspectGrant(t.Context(), f.store, id)
-			if err != nil {
-				t.Fatal(err)
-			}
-			deadline := start.Add(17 * time.Minute)
-			if limit == "absolute" {
-				deadline = initial.AuthenticatedAt.Add(17 * time.Minute).Truncate(time.Microsecond)
-			}
-			if !initial.ExpiresAt.Equal(deadline) {
-				t.Fatal("initial session grant exceeded its limit")
-			}
-			if limit != "idle" {
-				elapsed.Store(int64(11 * time.Minute))
-				f.status(f.userinfo(tokens["access_token"].(string)), 200)
-				r := f.refresh(exampleClientID, secret, "")
-				f.status(r, 200)
-				next := jsonObject(t, r)
-				secret = next["refresh_token"].(string)
-				if f.signedClaims(next["access_token"].(string))["exp"] != float64(deadline.Unix()) {
-					t.Fatal("replacement outlived its source")
-				}
-				elapsed.Store(int64(deadline.Sub(start) - time.Minute))
-				last := f.refresh(exampleClientID, secret, "")
-				f.status(last, 200)
-				tokens = jsonObject(t, last)
-				secret = tokens["refresh_token"].(string)
-				if tokens["expires_in"] != float64(60) {
-					t.Fatal("incorrect final minute")
-				}
-			}
-			elapsed.Store(int64(deadline.Sub(start)))
-			f.invalidRefresh(exampleClientID, secret)
-		})
+	f := newSessionRefreshFixture(t)
+	start := time.Now().UTC().Truncate(time.Microsecond)
+	var elapsed atomic.Int64
+	f.service.now = func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
+	f.service.browserSSOLifetime = 17 * time.Minute
+	tokens := f.tokens()
+	secret := tokens["refresh_token"].(string)
+	_, id := f.grantTarget(secret)
+	initial, err := InspectGrant(t.Context(), f.store, id)
+	if err != nil {
+		t.Fatal(err)
 	}
+	deadline := start.Add(17 * time.Minute)
+	if !initial.ExpiresAt.Equal(deadline) {
+		t.Fatal("initial session grant exceeded its limit")
+	}
+	elapsed.Store(int64(11 * time.Minute))
+	f.status(f.userinfo(tokens["access_token"].(string)), 200)
+	r := f.refresh(exampleClientID, secret, "")
+	f.status(r, 200)
+	next := jsonObject(t, r)
+	secret = next["refresh_token"].(string)
+	if f.signedClaims(next["access_token"].(string))["exp"] != float64(deadline.Unix()) {
+		t.Fatal("replacement outlived its source")
+	}
+	elapsed.Store(int64(deadline.Sub(start) - time.Minute))
+	last := f.refresh(exampleClientID, secret, "")
+	f.status(last, 200)
+	tokens = jsonObject(t, last)
+	secret = tokens["refresh_token"].(string)
+	if tokens["expires_in"] != float64(60) {
+		t.Fatal("incorrect final minute")
+	}
+	elapsed.Store(int64(deadline.Sub(start)))
+	f.invalidRefresh(exampleClientID, secret)
 }
 
 func TestSessionRefreshEndsWithAuthority(t *testing.T) {

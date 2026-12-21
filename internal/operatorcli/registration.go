@@ -121,8 +121,6 @@ func registerClient() *cobra.Command {
 	flags.BoolVar(&req.ClientCredentials, "client-credentials", false, "enable Client Credentials for an application")
 	flags.BoolVar(&req.SessionRefresh, "session-refresh", false, "allow rotating refresh during the original sign-in")
 	flags.BoolVar(&req.Preauthorized, "preauthorized", false, "preauthorize the web client's scope policy")
-	flags.IntVar(&req.GrantIdleMinutes, "grant-idle-minutes", 0, "interactive grant inactivity limit in minutes")
-	flags.IntVar(&req.GrantMaxAgeMinutes, "grant-max-age-minutes", 0, "interactive grant age limit in minutes")
 	flags.StringVar(&secretFile, "secret-file", "", "new file in a protected directory for a confidential client")
 	flags.StringVar(&adoptID, "adopt-console", "", "explicitly enable management on this configured console client ID")
 	flags.Int64Var(&revision, "expected-revision", 0, "reviewed revision for console adoption")

@@ -33,8 +33,6 @@ export function registrationError(
     !redirects.length &&
     (input.refresh ||
       input.sessionRefresh ||
-      input.grantIdleMinutes ||
-      input.grantMaxAgeMinutes ||
       input.backchannelLogoutUri)
   )
     return "续期、时限或后通道登出需要登录回调地址"

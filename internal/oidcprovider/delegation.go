@@ -157,7 +157,7 @@ func (service *Service) exchangeWithActor(r *http.Request, policy, secret string
 		if err != nil {
 			return oidc.ErrServerError()
 		}
-		if err := service.storage.persistTokens(ctx, tx, &g, nil, tokenID, "", expiry); err != nil {
+		if err := service.storage.persistTokens(ctx, tx, &g, tokenID, expiry, refreshCredential{}); err != nil {
 			return err
 		}
 		if actor != nil {

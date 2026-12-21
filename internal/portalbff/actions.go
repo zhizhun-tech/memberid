@@ -218,7 +218,7 @@ func (s *Service) finishAction(w http.ResponseWriter, r *http.Request, login por
 			return false
 		}
 		next := rand.Text()
-		if err := s.store.SwitchSession(ctx, old, next, actor, tokens, authenticated, me.GrantAbsoluteExpiresAt); err != nil {
+		if err := s.store.SwitchSession(ctx, old, next, actor, tokens, authenticated, sessionLimit(authenticated, me.GrantAbsoluteExpiresAt)); err != nil {
 			failure(w, err)
 			return false
 		}

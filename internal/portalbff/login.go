@@ -184,7 +184,7 @@ func (s *Service) exchange(w http.ResponseWriter, r *http.Request, login portals
 		established = s.finishAction(w, r.WithContext(ctx), login, *source, actor, tokens, c.GetAuthTime(), me)
 		return
 	}
-	if err := s.store.CreateSession(ctx, secret, actor, tokens, c.GetAuthTime(), me.GrantAbsoluteExpiresAt); err != nil {
+	if err := s.store.CreateSession(ctx, secret, actor, tokens, c.GetAuthTime(), sessionLimit(c.GetAuthTime(), me.GrantAbsoluteExpiresAt)); err != nil {
 		fail("unavailable")
 		return
 	}

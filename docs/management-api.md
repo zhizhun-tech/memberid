@@ -18,8 +18,8 @@ as a signed-in Member, even when assigned an administrator role.
 
 1. Call `GET /api/v1/me`. The response contains `memberId`, `organizationId`,
    `displayName`, `platform`, `recentlyAuthenticated` and `sourceGrantId`.
-   Cap local deadlines by `grantExpiresAt` and `grantAbsoluteExpiresAt` from
-   the same authority check. The first can advance on successful renewal.
+   Cap local deadlines by `grantExpiresAt` and the optional `grantAbsoluteExpiresAt`.
+   The first can advance on renewal. The second is omitted when there is no hard upper bound.
    Neither is the expiry of the current bearer.
    A platform administrator can operate across organizations. Other
    administrators are scoped to their organization. These are display hints.

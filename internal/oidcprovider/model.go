@@ -24,7 +24,7 @@ import (
 )
 
 const accessLifetime = 10 * time.Minute
-const maximumLifetime = 365 * 24 * time.Hour
+const refreshLifetime = 90 * 24 * time.Hour
 const idTokenLifetime = time.Hour
 const memberAccessLifetime = time.Hour
 
@@ -88,12 +88,6 @@ func (c client) LoginURL(id string) string {
 func (c client) AccessTokenType() op.AccessTokenType { return op.AccessTokenTypeJWT }
 func (c client) IDTokenLifetime() time.Duration      { return idTokenLifetime }
 
-func (c client) grantDeadline(g *grant) time.Time {
-	if c.registration.GrantMaxAgeMinutes == 0 {
-		return g.AbsoluteExpiry
-	}
-	return minimum(g.AbsoluteExpiry, g.AuthTime.Add(c.registration.GrantMaxAge()))
-}
 func (c client) DevMode() bool { return false }
 func (c client) RestrictAdditionalIdTokenScopes() func([]string) []string {
 	return func(scopes []string) []string {
@@ -180,7 +174,7 @@ type grant struct {
 	BindingID      string        `json:"bindingId,omitempty"`
 	Method         string        `json:"method"`
 	AuthTime       time.Time     `json:"authTime"`
-	AbsoluteExpiry time.Time     `json:"absoluteExpiry"`
+	AbsoluteExpiry time.Time     `json:"absoluteExpiry,omitzero"`
 	SessionRefresh bool          `json:"sessionRefresh,omitempty"`
 	Scopes         grantScopes   `json:"scopes"`
 	Audience       []string      `json:"audience"`
@@ -270,6 +264,13 @@ func canIssue(now, deadline time.Time) bool {
 	return deadline.Unix() > now.Unix()
 }
 
+func (g *grant) cap(deadline time.Time) time.Time {
+	if g.AbsoluteExpiry.IsZero() {
+		return deadline
+	}
+	return minimum(deadline, g.AbsoluteExpiry)
+}
+
 func (g *grant) prepareTokens(now, deadline time.Time, registered client) time.Time {
 	g.issuedAt = now.Truncate(time.Second)
 	g.tokenDeadline = deadline.Truncate(time.Second)
@@ -349,7 +350,7 @@ func (s *storage) registeredClient(registration identity.OIDCClientRegistration,
 		return client{}, oidc.ErrServerError()
 	}
 	registration.Client.ManagementAccess = registration.System && registration.Client.SubjectKind == "member" && registration.Client.ManagementAccess
-	if !registration.Client.OIDCGrantLimits.Valid() || registration.Client.ManagementCLI && !registration.Client.ManagementAccess {
+	if registration.Client.ManagementCLI && !registration.Client.ManagementAccess {
 		return client{}, oidc.ErrInvalidClient()
 	}
 	// A stale renewal flag must not change a public client's capabilities.

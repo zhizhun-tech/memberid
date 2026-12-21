@@ -557,7 +557,7 @@ similar outcome remotely. Use #613 for normal remote administration.
 | `database init`, `check`, `application-id-plan`, `upgrade-plan`, `upgrade`, `backup-check` | Explicit maintenance and backup validation. Never upgrade on startup |
 | `database id-migration-plan` with no action or `create`, `verify`, `reconcile`, `export`, `verify-export`, `stage-config`, `verify-config`. Also `id encode`, `id decode` | Offline legacy ID mapping, manifest and handoff evidence only |
 | `setup identities`, `setup reset-password`, `member set-password` | Bootstrap and recovery, protect one-time password delivery |
-| `client add`, `show`, `rotate-secret`, `set-audience`, `set-backchannel-logout`, `set-grant-limits` | Installation registrations and protected client settings. Check drift explicitly and never rotate on startup |
+| `client add`, `show`, `rotate-secret`, `set-audience`, `set-backchannel-logout` | Installation registrations and protected client settings. Check drift explicitly and never rotate on startup |
 | `organization create`, `member create`, `member block`, `member unblock` | Local O4, M4, M6. Preserve blocking impact and server-assigned IDs |
 | `member email inspect`, `member email set`, `factor inspect`, `member bind-factor` | M10, B4, B2. Retain revision checks and the protected phone lookup |
 | `administrator status`, `grant`, `revoke` | Local availability and A2–A3 recovery |
