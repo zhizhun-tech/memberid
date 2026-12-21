@@ -5,6 +5,41 @@ Schema 26 is the first supported baseline. Upgrades are explicit operator operat
 This guide covers the core database. The [Admin Portal BFF database](portal-storage.md)
 starts at its own schema 1 with independent checksums, backup and recovery.
 
+## Preparing the OIDC renewal cutover
+
+Release 0.14.0 froze schema 60. Before changing its client registrations,
+run [the read-only inventory](renewal-preflight.sql) on an isolated restored
+copy with the schema owner. Use `psql -X -v ON_ERROR_STOP=1 -f docs/renewal-preflight.sql`
+with the connection selected through protected PostgreSQL settings. Repeat
+after stopping writers before the coordinated upgrade. Keep the report
+private. It contains client IDs and counts, without token values or Member
+identifiers. The report alone does not activate the new policy.
+
+| Schema 60 evidence | Required treatment during the coordinated upgrade |
+| --- | --- |
+| Custom idle or maximum age | End grants issued under the override before removing the settings. Changing either limit already revokes earlier grants. |
+| Session-only renewal | End the grant. Replace affected registrations, including the protected portal registration, without inferring offline permission. |
+| Offline scope or any refresh family | End the grant because the old approval ended access at ordinary logout. Even a narrowed RT may have dropped the scope. Require explicit offline approval for independent renewal. |
+| Affected pending request or code | Restart authorization. Reject obsolete browser-held login entries as well. They are outside the database counts. Preserve consumed code evidence. |
+| Consumed RT, revoked or expired grant, or missing registration | Keep access denied. Do not copy consumed credentials into the reusable set. Reconcile missing registrations before proceeding. |
+| Other online grant | Preserve the subject, scope, approvals, revocations and existing deadlines. Online approval provides no evidence of consent to offline use. |
+
+The report counts each grant once. An inactive record takes precedence over
+reauthorization. Counts describe stored policy evidence, not live eligibility.
+The consumed-token column counts credentials separately. Pending counts
+exclude expired and consumed requests. No inventory can recall an already
+issued JWT from an offline verifier.
+
+Rehearse the upgrade and a second invocation on the same populated copy.
+Check both affected and unaffected grants for a shared sign-in, code
+redemption, renewal, introspection and cleanup. Prepare new readers, client
+registrations and logout delivery before activating new issuance. Keep old
+and new RT handlers from serving the same credentials concurrently. For
+recovery follow the [same-version procedure](#recover-an-unusable-deployment).
+Reconcile intervening consumption, withdrawals, revocations and cutover
+invalidations before reopening traffic. If evidence is incomplete, keep
+the affected credentials disabled.
+
 ## Operator client references
 
 The frozen 58 → 59 step adds an empty `operator_client_registrations`
