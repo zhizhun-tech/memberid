@@ -6,7 +6,6 @@ type Gate =
   | "expired"
   | "stale"
   | "forbidden"
-  | "resume"
   | "unavailable"
   | "signingOut"
   | "logoutFailed"
@@ -112,7 +111,7 @@ export function watchSession(render: (screen: Screen) => void) {
 
   async function inspect(activity = false) {
     if (gate === "signingOut" || listeners.signal.aborted || document.hidden) return
-    if (activity && (!csrf || (gate && gate !== "resume"))) return
+    if (activity && (!csrf || gate)) return
     if (check) return
     const pending = new AbortController()
     check = pending
@@ -127,13 +126,7 @@ export function watchSession(render: (screen: Screen) => void) {
       const result = await (activity && csrf ? api.activity(csrf, signal) : api.session(csrf, signal))
       if (pending.signal.aborted) return
       const { data: session, error, response } = result
-      if (response.status === 401) {
-        if (error?.code === "activity_required" && csrf && !activity) {
-          window.clearTimeout(timer)
-          return show("resume")
-        }
-        return end(csrf ? "expired" : "signIn")
-      }
+      if (response.status === 401) return end(csrf ? "expired" : "signIn")
       if (response.status === 403) {
         return end(error?.code === "invalid_csrf" ? "stale" : "forbidden")
       }
@@ -267,7 +260,7 @@ export function watchSession(render: (screen: Screen) => void) {
       check = undefined
       show("checking")
       void inspect()
-    } else if (data === "activity" && (workspace?.warning || gate === "resume")) {
+    } else if (data === "activity" && workspace?.warning) {
       void inspect()
     }
   }

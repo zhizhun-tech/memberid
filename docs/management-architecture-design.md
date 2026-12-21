@@ -161,9 +161,10 @@ progress durably before sending it. A lost response or crash with uncertain
 completion requires a new authorization. Never replay a possibly consumed
 refresh token. Preserve the [current session limits](web-sessions.md) of four
 hours of idle time and 24 hours from original authentication, capped by the
-actual grant. Use `max_age=14400` for ordinary sign-in. Background polling
-cannot prolong the session. On expiry of a bearer token renew only for
-foreground use or require authorization before showing protected data.
+actual grant. Use `max_age=14400` for ordinary sign-in. A visible or resumed
+view with its original CSRF value can silently renew an expired bearer token
+to check live authority. A session check or token exchange cannot advance
+either local deadline. Require authorization when renewal is unavailable.
 
 **Identity switching.** Retain the initiating session and selected Member in
 the login transaction. Use `login_hint` and `prompt=none` only when permitted.

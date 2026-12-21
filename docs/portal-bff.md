@@ -76,12 +76,15 @@ traffic. Key rotation and registration are operator actions.
   exact portal Origin. Application requests never supply Authorization.
   The BFF calls only explicitly registered SDK methods. There is no generic
   proxy or application-only fallback. Use `X-Request-ID` for correlation.
+* A read with the original CSRF header can silently rotate expired access
+  credentials before checking live authority. A cookie alone cannot start
+  rotation. A new view that needs renewal must authorize again. A successful
+  exchange can renew the issuer grant within its limits. It leaves local
+  idle and absolute deadlines unchanged.
 * Call `POST /bff/v1/session/activity` with no body only for actual foreground
-  use. A session read checks live authority without rotating or extending
-  any deadline. On `401 activity_required` an active tab with a CSRF value
-  may report activity. Otherwise authorize again. Both operations return
-  server time and deadlines capped by the current grant and sign-in. Idle
-  time is four hours. The absolute limit is 24 hours from original
+  use. Session reads and activity reports return server time and deadlines
+  capped by the current grant and sign-in. Idle time is four hours.
+  The absolute limit is 24 hours from original
   authentication. Only the replica holding the durable refresh claim can
   send the token. Ambiguous completion requires a new authorization. No
   request retries an uncertain exchange.

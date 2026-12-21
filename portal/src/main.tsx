@@ -95,14 +95,13 @@ function Gate({ screen, controls }: { screen: Screen; controls: Controls }) {
     stale: "登录身份已变化，请重新打开门户",
     expired: "会话已过期，请重新登录",
     forbidden: "当前身份没有管理权限",
-    resume: "继续使用前需要验证会话",
     unavailable: "暂时无法验证会话，请检查网络后重试",
     logoutFailed: "无法确认是否已退出，请重试",
   }
   const pending = gate === "checking" || gate === "signingOut"
   const login =
     "/auth/login?" + new URLSearchParams({ returnTo: location.pathname + location.search })
-  const error = !pending && gate !== "signedOut" && gate !== "resume" && !!messages[gate]
+  const error = !pending && gate !== "signedOut" && !!messages[gate]
   return (
     <main className="gate">
       <Card style={{ width: "min(100%, 400px)" }}>
@@ -117,10 +116,6 @@ function Gate({ screen, controls }: { screen: Screen; controls: Controls }) {
             {gate === "unavailable" ? (
               <Button type="primary" onClick={controls.retry}>
                 重试
-              </Button>
-            ) : gate === "resume" ? (
-              <Button type="primary" onClick={controls.continueSession}>
-                继续使用
               </Button>
             ) : gate === "stale" ? (
               <Button type="primary" href="/">

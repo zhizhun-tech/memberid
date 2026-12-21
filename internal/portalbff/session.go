@@ -23,7 +23,6 @@ import (
 
 var (
 	errCSRF        = errors.New("session binding mismatch")
-	errActivity    = errors.New("foreground activity required")
 	errInput       = errors.New("invalid request")
 	errUnavailable = errors.New("upstream unavailable")
 )
@@ -46,8 +45,6 @@ func classify(err error) (int, string) {
 		return 400, "invalid_request"
 	case errors.Is(err, errCSRF):
 		return 403, "invalid_csrf"
-	case errors.Is(err, errActivity):
-		return 401, "activity_required"
 	case errors.Is(err, portalstore.ErrSession):
 		return 401, "sign_in_required"
 	case errors.Is(err, portalstore.ErrLogin):
@@ -116,7 +113,9 @@ func (s *Service) live(r *http.Request, requestID string, activity, bootstrap bo
 		return session, nil, err
 	}
 	ctx := r.Context()
-	session, err = s.access(ctx, secret, session, activity)
+	// local validated the view's CSRF binding when present. A bound read
+	// may renew credentials, but only activity advances the idle deadline.
+	session, err = s.access(ctx, secret, session, r.Header.Get("X-CSRF-Token") != "")
 	if err != nil {
 		return session, nil, err
 	}
@@ -196,18 +195,16 @@ func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 // Other replicas can observe an in-progress exchange but can never take
-// over its credential. Only explicit foreground activity can start one.
-func (s *Service) access(ctx context.Context, secret string, session portalstore.Session, foreground bool) (portalstore.Session, error) {
-	ctx, cancel := context.WithTimeout(ctx, 16*time.Second)
+// over its credential. A cookie alone cannot start an exchange.
+func (s *Service) access(ctx context.Context, secret string, session portalstore.Session, bound bool) (portalstore.Session, error) {
+	deadline := time.Now().Add(16 * time.Second)
+	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	for {
 		switch {
 		case session.RotatingSince != nil:
 			if session.ServerTime.Sub(*session.RotatingSince) > 16*time.Second {
 				return session, portalstore.ErrSession
-			}
-			if !foreground {
-				return session, errActivity
 			}
 			select {
 			case <-ctx.Done():
@@ -216,15 +213,18 @@ func (s *Service) access(ctx context.Context, secret string, session portalstore
 			}
 		case session.AccessExpiresAt.After(session.ServerTime):
 			return session, nil
-		case !session.CanRefresh:
+		case !bound || !session.CanRefresh:
 			return session, portalstore.ErrSession
-		case !foreground:
-			return session, errActivity
 		default:
-			claim, err := s.store.BeginRefresh(ctx, secret, session.Generation)
+			// Hiding a tab aborts its read. Keep the claim and exchange
+			// together under the same time limit even if the tab leaves.
+			exchange, finish := context.WithDeadline(context.WithoutCancel(ctx), deadline)
+			claim, err := s.store.BeginRefresh(exchange, secret, session.Generation)
 			if err == nil {
-				return s.rotate(ctx, secret, session, claim)
+				defer finish()
+				return s.rotate(exchange, secret, session, claim)
 			}
+			finish()
 			if !errors.Is(err, portalstore.ErrRotation) {
 				return session, err
 			}

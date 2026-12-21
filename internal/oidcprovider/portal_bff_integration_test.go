@@ -146,6 +146,7 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 		Refresh string `json:"refresh_token"`
 	}
 	issued := make(chan pair, 10)
+	cancelDuringExchange := make(chan context.CancelFunc, 1)
 	issuer.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if keysDown.Load() && r.Method == http.MethodGet {
 			w.WriteHeader(503)
@@ -170,6 +171,11 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 				t.Error("expected rotating credentials")
 			}
 			issued <- response
+		}
+		select {
+		case cancel := <-cancelDuringExchange:
+			cancel()
+		default:
 		}
 		if loseResponse.Load() {
 			w.WriteHeader(503)
@@ -377,34 +383,83 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 		}
 	}
 	expire(tokens)
+	check := func() reply {
+		return f.call(f.browser, "GET", origin+path, nil, map[string]string{"X-CSRF-Token": csrf})
+	}
 	f.status(get(path), 401)
+	f.status(f.call(f.browser, "GET", origin+path, nil, map[string]string{"X-CSRF-Token": "wrong"}), 403)
 	if requests.Load() != 1 {
-		t.Fatal("poll rotated the token")
+		t.Fatal("unbound read rotated the token")
 	}
-	done := make(chan reply, 2)
-	for range 2 {
-		go func() { done <- post(activity, origin, csrf) }()
+	// A tab with an existing binding can keep checking authority without
+	// reporting user activity. Make any idle extension easy to detect.
+	var idle time.Time
+	if err := admin.QueryRow(ctx, "UPDATE admin_portal.sessions SET expires_at=clock_timestamp()+interval '30 minutes' RETURNING expires_at").Scan(&idle); err != nil {
+		t.Fatal(err)
 	}
-	for range 2 {
-		select {
-		case result := <-done:
-			f.status(result, 200)
-		case <-time.After(12 * time.Second):
-			t.Fatal("concurrent foreground requests did not complete")
+	concurrent := func(request func() reply) {
+		t.Helper()
+		before := requests.Load()
+		done := make(chan reply, 2)
+		for range 2 {
+			go func() { done <- request() }()
+		}
+		for range 2 {
+			select {
+			case result := <-done:
+				f.status(result, 200)
+				session := jsonObject(t, result)
+				if session["csrf"] != csrf || session["actor"].(map[string]any)["memberId"] != f.member.ID ||
+					session["absoluteExpiresAt"] != actor["absoluteExpiresAt"] {
+					t.Fatal("refresh changed the view or its absolute deadline")
+				}
+			case <-time.After(12 * time.Second):
+				t.Fatal("concurrent requests did not complete")
+			}
+		}
+		if requests.Load() != before+1 {
+			t.Fatal("concurrent requests must share one rotation")
 		}
 	}
-	if requests.Load() != 2 {
-		t.Fatal("more than one rotation")
+	concurrent(check)
+	current, err := sessionDB.Session(ctx, secret)
+	if err != nil || !current.ExpiresAt.Equal(idle) {
+		t.Fatal("silent refresh moved the idle deadline", err)
 	}
-	next := <-issued
-	if jsonObject(t, get(path))["absoluteExpiresAt"] != actor["absoluteExpiresAt"] {
-		t.Fatal("refresh moved absolute expiry")
+	f.status(post(activity, origin, csrf), 200)
+	current, err = sessionDB.Session(ctx, secret)
+	if err != nil || !current.ExpiresAt.After(idle) || !current.AbsoluteExpiresAt.Equal(firstSession.AbsoluteExpiresAt) {
+		t.Fatal("activity did not renew only the idle deadline", err)
 	}
-	expire(next)
+	expire(<-issued)
+	concurrent(func() reply { return post(activity, origin, csrf) })
+
+	// Hiding the tab cancels its GET as the issuer returns the new tokens.
+	// The next visible check must use the saved reply without a second exchange.
+	expire(<-issued)
+	before := requests.Load()
+	read, cancel := context.WithCancel(ctx)
+	defer cancel()
+	request := httptest.NewRequestWithContext(read, "GET", path, nil)
+	request.Host = portal.Listener.Addr().String()
+	request.AddCookie(cookie)
+	request.Header.Set("X-CSRF-Token", csrf)
+	cancelDuringExchange <- cancel
+	first.ServeHTTP(httptest.NewRecorder(), request)
+	if read.Err() == nil {
+		t.Fatal("expected an interrupted read")
+	}
+	f.status(check(), 200)
+	if requests.Load() != before+1 {
+		t.Fatal("repeated the interrupted tab's exchange")
+	}
+
+	expire(<-issued)
+	before = requests.Load()
 	loseResponse.Store(true)
+	f.status(check(), 401)
 	f.status(post(activity, origin, csrf), 401)
-	f.status(post(activity, origin, csrf), 401)
-	if requests.Load() != 3 {
+	if requests.Load() != before+1 {
 		t.Fatal("replayed uncertain request")
 	}
 	if _, err := sessionDB.Session(ctx, secret); !errors.Is(err, portalstore.ErrSession) {
@@ -571,5 +626,16 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 	event.id = newID()
 	f.status(notify(sign(event)), 200)
 	checkRows(1, 2)
-	f.status(get(path), 200)
+	view = get(path)
+	f.status(view, 200)
+	csrf = jsonObject(t, view)["csrf"].(string)
+	if _, err := admin.Exec(ctx, "UPDATE admin_portal.sessions SET expires_at=clock_timestamp()"); err != nil {
+		t.Fatal(err)
+	}
+	before = requests.Load()
+	f.status(check(), 401)
+	f.status(post(activity, origin, csrf), 401)
+	if requests.Load() != before {
+		t.Fatal("expired local session attempted renewal")
+	}
 }
