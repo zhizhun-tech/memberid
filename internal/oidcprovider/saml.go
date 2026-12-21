@@ -105,6 +105,7 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 	if status == "" {
 		observation, observationErr = service.storage.observeDirectory(r.Context(), &request.grant)
 	}
+	use := browserUse{w: w, r: r}
 	var body []byte
 	var acs string
 	replayed := false
@@ -116,15 +117,13 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 		auth := samlprovider.Authentication{}
 		if status == "" {
 			var verifiedData []byte
-			var absoluteExpiry time.Time
-			if err := tx.QueryRow(r.Context(), "SELECT verification,expires_at,absolute_expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2 FOR UPDATE", identity.ParseRuntimeUUID(request.SessionID), now).Scan(&verifiedData, &auth.ExpiresAt, &absoluteExpiry); err != nil {
+			if err := tx.QueryRow(r.Context(), "SELECT verification,least(expires_at,absolute_expires_at) FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2 FOR UPDATE", identity.ParseRuntimeUUID(request.SessionID), now).Scan(&verifiedData, &auth.ExpiresAt); err != nil {
 				return accountVerificationError(err)
 			}
 			var verification identity.Verification
 			if json.Unmarshal(verifiedData, &verification) != nil || verification.Factor.ID != request.FactorID || !verification.AuthenticatedAt.Equal(request.AuthTime) {
 				return identity.ErrIneligible
 			}
-			auth.ExpiresAt = minimum(minimum(auth.ExpiresAt, absoluteExpiry), request.AbsoluteExpiry)
 			auth.AuthenticatedAt, auth.SessionID = request.AuthTime, request.SessionID
 		}
 		var revision int64
@@ -214,6 +213,14 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 		if !requestExpiry.After(now) || authenticated && !auth.ExpiresAt.After(now) {
 			return identity.ErrIneligible
 		}
+		if status == "" {
+			if err := service.renewBrowserSignIn(r.Context(), tx, request, &use); err != nil {
+				return err
+			}
+			if !use.expires.IsZero() {
+				auth.ExpiresAt = use.expires
+			}
+		}
 		if !usernameDenied || request.SAML.Passive {
 			body, err = service.saml.Response(r, request.SAML, sp, auth, status, now)
 			if err != nil {
@@ -244,6 +251,7 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 	}
 	request.Complete = true
 	if status == "" {
+		use.commit(service)
 		service.samlEvent(r, request, "saml.assertion.issue", "succeeded", "")
 	} else if usernameDenied {
 		service.samlEvent(r, request, "saml.assertion.issue", "rejected", "ineligible")

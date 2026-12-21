@@ -1,20 +1,87 @@
 package oidcprovider
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
 // The current account cookie remains the default for self-service. Each
 // verification also has its own cookie so parallel callbacks cannot overwrite
-// one another. Neither value is written when reusing a sign-in.
+// one another. Only successful authorization renews the selected slot.
 const maxBrowserSignIns = 12
+
+type browserUseKey struct{}
+
+// Keep the selected secret and response writer in this request only. An
+// issuance rollback must not update a cookie or the server's idle deadline.
+type browserUse struct {
+	w       http.ResponseWriter
+	r       *http.Request
+	secret  string
+	expires time.Time
+}
+
+func (service *Service) renewBrowserSignIn(ctx context.Context, tx pgx.Tx, request *authorizationRequest, use *browserUse) error {
+	var hash string
+	var expires time.Time
+	var absolute *time.Time
+	id := identity.ParseRuntimeUUID(request.SessionID)
+	err := tx.QueryRow(ctx, `SELECT secret_hash,expires_at,nullif(absolute_expires_at,'infinity')
+ FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL FOR UPDATE`, id).Scan(&hash, &expires, &absolute)
+	if err != nil {
+		return err
+	}
+	now := service.now()
+	if !expires.After(now) || absolute != nil && !absolute.After(now) {
+		return identity.ErrIneligible
+	}
+	// All pre-upgrade rows have a real upper bound. Keep both of their
+	// previously issued deadlines, including a shorter browser expiry.
+	if absolute != nil {
+		if request.SAML == nil {
+			request.AbsoluteExpiry = minimum(request.AbsoluteExpiry, *absolute)
+		}
+		return nil
+	}
+	if use == nil || request.Fresh {
+		return nil
+	}
+	secret := service.signInSecrets(use.r)[hash]
+	if secret == "" {
+		return nil
+	}
+	next := now.Add(service.browserSSOLifetime)
+	if !next.After(expires) {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, "UPDATE authentication_sessions SET expires_at=$2 WHERE id=$1", id, next); err != nil {
+		return err
+	}
+	use.secret, use.expires = secret, next
+	return nil
+}
+
+func (use *browserUse) commit(service *Service) {
+	if use == nil || use.secret == "" {
+		return
+	}
+	lifetime := use.expires.Sub(service.now())
+	if lifetime < time.Second {
+		return
+	}
+	service.cookie(use.w, signInSlot(use.secret), use.secret, lifetime)
+	if service.cookieValue(use.r, "session") == use.secret {
+		service.cookie(use.w, "session", use.secret, lifetime)
+	}
+}
 
 func signInSlot(secret string) string {
 	return "signin_" + config.SecretHash("slot:" + secret)[:24]

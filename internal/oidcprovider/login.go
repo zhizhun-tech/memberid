@@ -115,7 +115,6 @@ func setVerification(request *authorizationRequest, verified identity.Verificati
 	request.Verification = &verified
 	request.FactorID, request.FactorType, request.Method = verified.Factor.ID, verified.Factor.Type, verified.Method
 	request.AuthTime = verified.AuthenticatedAt
-	request.AbsoluteExpiry = verified.AuthenticatedAt.Add(maximumLifetime)
 	request.MemberID, request.OrganizationID, request.BindingID = "", "", ""
 }
 func (service *Service) members(r *http.Request, request *authorizationRequest, client loginPolicy) ([]identity.Member, error) {
@@ -209,6 +208,10 @@ func (service *Service) finish(w http.ResponseWriter, r *http.Request, request *
 	if request.HintSubject != "" && request.GetSubject() != request.HintSubject {
 		service.loginError(w, r, request, "login_required")
 		return nil
+	}
+	// Bound a new application grant separately from the browser login.
+	if request.AbsoluteExpiry.IsZero() {
+		request.AbsoluteExpiry = service.now().Add(maximumLifetime)
 	}
 	if !canIssue(service.now(), request.AbsoluteExpiry) {
 		return oidc.ErrInvalidGrant()

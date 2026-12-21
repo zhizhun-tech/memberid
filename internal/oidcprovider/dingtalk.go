@@ -101,9 +101,8 @@ func (service *Service) completeExternalLogin(w http.ResponseWriter, r *http.Req
 		if err != nil {
 			return err
 		}
-		absolute := verified.AuthenticatedAt.Add(maximumLifetime)
-		expires = minimum(service.now().Add(service.browserSSOLifetime), absolute)
-		if _, err := tx.Exec(r.Context(), "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at,account_member_id) VALUES($1,$2,$3,$4,$5,$6)", identity.ParseRuntimeUUID(id), config.SecretHash(secret), session, expires, absolute, identity.OptionalKey[identity.Member](admitted.MemberID)); err != nil {
+		expires = service.now().Add(service.browserSSOLifetime)
+		if _, err := tx.Exec(r.Context(), "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at,account_member_id) VALUES($1,$2,$3,$4,'infinity',$5)", identity.ParseRuntimeUUID(id), config.SecretHash(secret), session, expires, identity.OptionalKey[identity.Member](admitted.MemberID)); err != nil {
 			return err
 		}
 		completed.DingTalk, completed.Feishu = nil, nil

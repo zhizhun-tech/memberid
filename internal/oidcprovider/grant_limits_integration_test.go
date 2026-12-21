@@ -69,7 +69,7 @@ func TestClientGrantIdleAndIsolation(t *testing.T) {
 	otherSession, otherID := f.grantTarget(otherSecret)
 	other, err := InspectGrant(ctx, f.store, otherID)
 	if err != nil || session != otherSession || !other.ExpiresAt.Equal(start.Add(7*24*time.Hour)) ||
-		!other.AbsoluteExpiresAt.Equal(initial.AuthenticatedAt.Add(365*24*time.Hour).Truncate(time.Microsecond)) {
+		!other.AuthenticatedAt.Equal(initial.AuthenticatedAt) || !other.AbsoluteExpiresAt.Equal(start.Add(365*24*time.Hour)) {
 		t.Fatal("different client's default grant changed", err)
 	}
 	active := func(want bool) {

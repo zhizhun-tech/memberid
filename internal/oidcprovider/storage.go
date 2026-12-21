@@ -174,7 +174,8 @@ func (s *storage) AuthRequestByCode(ctx context.Context, code string) (op.AuthRe
 	return request, nil
 }
 func (s *storage) SaveAuthCode(ctx context.Context, id, code string) error {
-	return pgx.BeginFunc(ctx, s.service.store.Database(), func(tx pgx.Tx) error {
+	use, _ := ctx.Value(browserUseKey{}).(*browserUse)
+	err := pgx.BeginFunc(ctx, s.service.store.Database(), func(tx pgx.Tx) error {
 		var data []byte
 		if err := tx.QueryRow(ctx, "SELECT data FROM authentication_requests WHERE id=$1 AND protocol='oidc' AND code_hash IS NULL AND consumed_at IS NULL AND expires_at>$2 FOR UPDATE", identity.ParseRuntimeUUID(id), s.service.now()).Scan(&data); err != nil {
 			return grantEligibilityError(err)
@@ -192,6 +193,9 @@ func (s *storage) SaveAuthCode(ctx context.Context, id, code string) error {
 		}
 		if !request.permitsClient(registered) || !canIssue(s.service.now(), registered.grantDeadline(&request.grant)) {
 			return oidc.ErrInvalidGrant()
+		}
+		if err := s.service.renewBrowserSignIn(ctx, tx, &request, use); err != nil {
+			return grantEligibilityError(err)
 		}
 		if err := s.lockMemberOrganization(ctx, tx, &request.grant); err != nil {
 			return err
@@ -218,6 +222,10 @@ func (s *storage) SaveAuthCode(ctx context.Context, id, code string) error {
 		}
 		return nil
 	})
+	if err == nil {
+		use.commit(s.service)
+	}
+	return err
 }
 func (s *storage) DeleteAuthRequest(context.Context, string) error { return nil }
 

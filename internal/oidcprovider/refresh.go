@@ -102,7 +102,7 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		var sessionID string
 		// Lock sessions before grants, matching code issuance and RP-initiated logout.
 		var sessionDeadline, signInExpiry time.Time
-		if err := tx.QueryRow(ctx, "SELECT id,absolute_expires_at,expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL FOR UPDATE", identity.ParseRuntimeUUID(request.SessionID)).Scan(&sessionID, &sessionDeadline, &signInExpiry); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id,least(absolute_expires_at,$2),expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL FOR UPDATE", identity.ParseRuntimeUUID(request.SessionID), request.AbsoluteExpiry).Scan(&sessionID, &sessionDeadline, &signInExpiry); err != nil {
 			return grantEligibilityError(err)
 		}
 		if request.SessionRefresh {

@@ -56,7 +56,7 @@ func New(configuration *config.Loaded, store *identity.Store, phone *identity.Ph
 	service := &Service{
 		configuration: configuration, store: store, phone: phone, dingtalk: dingtalk, feishu: feishu, directory: directory,
 		now: time.Now, passwordWork: make(chan struct{}, 4),
-		browserSSOLifetime: 7 * 24 * time.Hour,
+		browserSSOLifetime: 90 * 24 * time.Hour,
 	}
 	service.storage = &storage{service: service}
 	if configuration.SAML != nil && configuration.SAML.Enabled {
@@ -460,6 +460,9 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writer := &userinfoWriter{ResponseWriter: w}
 		r = r.WithContext(context.WithValue(r.Context(), userinfoStatusKey{}, writer))
 		w = writer
+	}
+	if r.URL.Path == "/oauth/authorize/callback" {
+		r = r.WithContext(context.WithValue(r.Context(), browserUseKey{}, &browserUse{w: w, r: r}))
 	}
 	service.protocol.ServeHTTP(w, r)
 }
