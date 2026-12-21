@@ -1,4 +1,4 @@
-import { Alert, Button, Checkbox, Input, Modal, Radio, Table, Tag, Typography, Badge } from "antd"
+import { Alert, Button, Checkbox, Input, Modal, Table, Tag, Typography, Badge } from "antd"
 import { PlusOutlined, SearchOutlined } from "@ant-design/icons"
 import { useState } from "react"
 import * as api from "./registration.ts"
@@ -72,13 +72,11 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
         {body.redirectUris?.map((uri, i) => (
           <code key={i}>{uri}</code>
         ))}
-        {body.preauthorized && <strong className="app-danger">登录将跳过用户确认</strong>}
+        {body.preauthorized && <strong className="app-danger">登录将跳过在线访问确认</strong>}
         {body.clientCredentials && <strong>允许无用户登录的客户端凭据模式</strong>}
-        {item &&
-          ((item.refresh && !body.refresh) ||
-            (item.sessionRefresh && !body.sessionRefresh)) && (
-            <span className="app-danger">更改续期设置可能使已有授权失效。</span>
-          )}
+        {item?.refresh && !body.refresh && (
+          <span className="app-danger">关闭续期将撤销已有授权。</span>
+        )}
       </div>
     )
     if (!item) {
@@ -301,11 +299,7 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
               )}
               <span>
                 {panel.app.clientCredentials ? "允许客户端凭据" : "未启用客户端凭据"} ·{" "}
-                {panel.app.sessionRefresh
-                  ? "会话内续期"
-                  : panel.app.refresh
-                    ? "离线续期"
-                    : "不可续期"}
+                {panel.app.refresh ? "可申请离线访问" : "不可续期"}
               </span>
               {!panel.app.system && panel.app.clientCredentials && (
                 <ServiceKeys workspace={workspace} organizationId={panel.app.ownerOrganizationId} id={panel.app.clientId} />
@@ -363,9 +357,6 @@ function Editor({
   save: (body: Registration) => void
 }) {
   const [error, setError] = useState("")
-  const [mode, setMode] = useState(
-    app?.sessionRefresh ? "session" : app?.refresh ? "offline" : "disabled"
-  )
   const evidence = platform && (!app || app.subjectKind === "member")
   return (
     <form
@@ -383,8 +374,7 @@ function Editor({
           backchannelLogoutUri: field("backchannelLogoutUri"),
           backchannelLogoutSessionRequired:
             !!field("backchannelLogoutUri") && form.has("sessionRequired"),
-          refresh: mode === "offline",
-          sessionRefresh: mode === "session",
+          refresh: form.has("refresh"),
           ...(platform ? { preauthorized: form.has("preauthorized") } : {}),
           ...(evidence
             ? { evidenceScope: field("scope"), evidenceAudience: field("audience") }
@@ -427,21 +417,12 @@ function Editor({
       <Checkbox name="sessionRequired" defaultChecked={app?.backchannelLogoutSessionRequired}>
         后通道登出要求会话 ID
       </Checkbox>
-      <fieldset>
-        <legend>令牌续期</legend>
-        <Radio.Group
-          value={mode}
-          onChange={(event) => setMode(event.target.value)}
-          options={[
-            { value: "disabled", label: "不允许" },
-            { value: "session", label: "会话内续期" },
-            { value: "offline", label: "离线续期" },
-          ]}
-        />
-      </fieldset>
+      <Checkbox name="refresh" defaultChecked={app?.refresh}>
+        允许申请离线访问（offline_access）
+      </Checkbox>
       {platform && (
         <Checkbox name="preauthorized" defaultChecked={app?.preauthorized}>
-          跳过用户确认
+          跳过在线访问确认
         </Checkbox>
       )}
       {evidence && (

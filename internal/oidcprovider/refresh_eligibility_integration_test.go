@@ -32,16 +32,13 @@ func TestPublicClientCannotRenew(t *testing.T) {
 	if err := identity.ValidateOIDCClients([]identity.OIDCClient{c}, identity.OIDCURLPolicy{}); err != nil {
 		t.Fatal(err)
 	}
-	for _, offline := range []bool{false, true} {
-		c.Refresh, c.SessionRefresh = offline, !offline
-		if identity.ValidateOIDCClients([]identity.OIDCClient{c}, identity.OIDCURLPolicy{}) == nil {
-			t.Fatal("public renewal accepted")
-		}
+	c.Refresh = true
+	if identity.ValidateOIDCClients([]identity.OIDCClient{c}, identity.OIDCURLPolicy{}) == nil {
+		t.Fatal("public renewal accepted")
 	}
 	// Even a stale approval and verifier cannot make a CLI confidential.
 	f.updateClient(reg.ClientID, func(c *config.Client) {
 		c.Refresh = true
-		c.SessionRefresh = true
 		c.Preauthorized = true
 		c.SecretSHA256 = config.SecretHash(f.secret)
 	})

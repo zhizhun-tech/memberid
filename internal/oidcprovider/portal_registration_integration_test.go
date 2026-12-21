@@ -25,7 +25,7 @@ func customerAdministration(t *testing.T, f *fixture) (string, func(method, path
 	secret := rand.Text()
 	cfg := f.service.configuration
 	app, err := f.store.CreateOIDCClient(t.Context(), identity.OperatorPrincipal(), identity.OIDCClientRegistration{
-		Client:              config.Client{SecretSHA256: config.SecretHash(secret), RedirectURIs: []string{callback}, SubjectKind: "member", ManagementAccess: true, Preauthorized: true, SessionRefresh: true},
+		Client:              config.Client{SecretSHA256: config.SecretHash(secret), RedirectURIs: []string{callback}, SubjectKind: "member", ManagementAccess: true, Preauthorized: true, Refresh: true},
 		OwnerOrganizationID: f.store.SystemOrganizationID(), System: true,
 	}, cfg.OIDCURLPolicy())
 	if err != nil {

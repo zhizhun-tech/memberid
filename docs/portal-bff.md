@@ -16,7 +16,7 @@ a retired console cookie or profile-only grant in the BFF.
 2. Use the protected [web client registration](operations.md) with
    `--resource https://id.example.test/management`,
    `--redirect https://admin.example.test/auth/callback` and
-   `--session-refresh`. Transfer the resulting one-time secret to
+   `--refresh`. Transfer the resulting one-time secret to
    `client-secret` in the BFF directory. Restrict it to the service account
    (mode 0600 or equivalent). Never pass this secret through the browser.
    Repeating registration checks for drift. Registration alone grants no
@@ -62,7 +62,7 @@ traffic. Key rotation and registration are operator actions.
 
 * Navigate to `GET /auth/login?returnTo=%2Fpeople` with a local path. The
   issuer receives S256 PKCE, a nonce, state, `max_age=14400`, the management
-  resource and `openid memberid.management`. A separate Secure HttpOnly Lax
+  resource and `openid memberid.management offline_access`. The first login needs offline approval. A separate Secure HttpOnly Lax
   cookie correlates the top-level GET callback for twelve minutes. Only
   the bound browser can consume the transaction, once. The BFF authenticates
   with `client_secret_basic` and checks the signed ID Token, access-token
@@ -115,10 +115,12 @@ Documentation reads never extend a session.
   common verified phone factor and eligible administrator assignments.
 * Send `{"memberId":"…"}` to `POST /bff/v1/identity-switch` and navigate
   to the returned `authorizationUrl`. The BFF checks the selection and sends
-  `login_hint` and `prompt=none` with the four-hour limit. Consent and SSO
-  failures stop here. Preauthorize the registration for silent switching.
+  `login_hint` and `memberid_organization` with the four-hour limit and
+  `offline_access`. The selected Member may need to approve access.
+  A different underlying sign-in cannot replace the original session.
 * `POST /bff/v1/account-link` accepts no body. It requests `prompt=login`
-  and `max_age=300` for the signed-in Member. The signed authentication
+  and `max_age=300` for the signed-in Member. One-off actions and write reviews
+  omit `offline_access`, receive no RT and never create a renewable session. The signed authentication
   must be at least as recent as the request and under five minutes old.
 
 Each flow has a separate twelve-minute Lax cookie and encrypted transaction.

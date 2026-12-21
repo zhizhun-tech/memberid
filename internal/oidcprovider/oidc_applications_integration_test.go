@@ -289,8 +289,8 @@ func TestOrganizationAdministratorManagesOwnedOIDCApplication(t *testing.T) {
 	const rules = "/api/v1/oidc-private-logout-destinations"
 	server.request("GET", rules, "", 403)
 	server.request("POST", rules, `{"hostname":"app.example.test","networks":["10.1.1.1"],"enabled":true}`, 403)
-	create := `{"displayName":"Local application","backchannelLogoutUri":"https://app.example.test/logout","backchannelLogoutSessionRequired":true,"redirectUris":["https://example.test/callback"],"sessionRefresh":true}`
-	server.request("POST", base, strings.TrimSuffix(create, "}")+`,"refresh":true}`, 400)
+	create := `{"displayName":"Local application","backchannelLogoutUri":"https://app.example.test/logout","backchannelLogoutSessionRequired":true,"redirectUris":["https://example.test/callback"]}`
+	server.request("POST", base, strings.TrimSuffix(create, "}")+`,"sessionRefresh":true}`, 400)
 	for _, field := range []string{"grantIdleMinutes", "grantMaxAgeMinutes"} {
 		server.request("POST", base, strings.TrimSuffix(create, "}")+`,"`+field+`":240}`, 400)
 	}
@@ -308,14 +308,14 @@ func TestOrganizationAdministratorManagesOwnedOIDCApplication(t *testing.T) {
 	if app["backchannelLogoutUri"] != "https://app.example.test/logout" || app["backchannelLogoutSessionRequired"] != true {
 		t.Fatal("missing logout registration")
 	}
-	if app["sessionRefresh"] != true || app["refresh"] != false {
-		t.Fatal("expected session-only renewal")
+	if app["sessionRefresh"] != nil || app["refresh"] != false {
+		t.Fatal("offline permission must default off")
 	}
 	if !identity.ValidID(id, identity.ApplicationKind) || app["ownerOrganizationId"] != owner || app["audience"] != "ownerOnly" {
 		t.Fatal("registration did not use the assigned ID and authorized owner")
 	}
 	item := base + "/" + id
-	update := `{"expectedRevision":1,"displayName":"Updated","backchannelLogoutUri":"https://app.example.test/end","redirectUris":["https://example.test/new-callback"],"sessionRefresh":false,"refresh":true}`
+	update := `{"expectedRevision":1,"displayName":"Updated","backchannelLogoutUri":"https://app.example.test/end","redirectUris":["https://example.test/new-callback"],"refresh":true}`
 	server.request("PATCH", item, `{"expectedRevision":1,"enabled":false,"sessionRefresh":false}`, 400)
 	server.request("PATCH", item, `{"expectedRevision":1,"enabled":false,"grantIdleMinutes":60}`, 400)
 	for _, policy := range []string{`"preauthorized":true`, `"evidenceScope":"member:evidence","evidenceAudience":"https://api.example.test"`} {
@@ -325,7 +325,7 @@ func TestOrganizationAdministratorManagesOwnedOIDCApplication(t *testing.T) {
 	if edited["backchannelLogoutUri"] != "https://app.example.test/end" || edited["backchannelLogoutSessionRequired"] != true {
 		t.Fatal("logout edit lost session requirement")
 	}
-	if edited["sessionRefresh"] == true || edited["refresh"] != true {
+	if edited["sessionRefresh"] != nil || edited["refresh"] != true {
 		t.Fatal("expected offline policy after edit")
 	}
 	server.request("PATCH", item, update, 409)

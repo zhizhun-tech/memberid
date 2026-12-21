@@ -51,7 +51,7 @@ a convenience for this empty installation only.
 
 1. In **应用接入 → OIDC 应用**, add an organization-owned application
    `Quarterly reports` with login callback `<RP origin>/callback`. Select
-   **仅在本次登录有效期内续期** (`sessionRefresh`). Keep personal confirmation enabled. Save the client ID
+   **允许申请离线访问** (`refresh`). Keep personal confirmation enabled. Save the client ID
    and one-time secret.
 2. In **API 资源**, add `Reports` with resource URI `<RP origin>/reports`
    and permission `publish` described as `Publish sample reports`. Record
@@ -111,7 +111,7 @@ Restart the example to reset the published flag. Perform withdrawal last.
 | --- | --- |
 | Open a second tab, switch back and select **Continue** | The tabs share one cookie. Only deliberate activity updates the four-hour idle deadline. |
 | Leave the page alone across access-token expiry (at most ten minutes) | Data disappears. **Continue** rotates the Refresh Token once and verifies the replacement. The original authentication time still applies. |
-| Choose **Publish report** five minutes after authentication | Sign in again and approve access. The report remains a draft until **Confirm publication**. Cancel leaves it unchanged. |
+| Choose **Publish report** five minutes after authentication | Sign in again and approve any new permissions. The report remains a draft until **Confirm publication**. Cancel leaves it unchanged. |
 | Stop the issuer with `python3 dev/local.py stop` while the access token is valid. Reload, then restart with `python3 dev/local.py start` | Access is unavailable. **Retry check** restores the report after online verification without extending either deadline or repeating a write. |
 | Sign out locally | Both tabs lose the RP session and the RP requests revocation of this grant. A separate browser and issuer sign-ins are unaffected. |
 | End the corresponding sign-in at the issuer's `/oauth/logout` | The next online check denies access. A separate sign-in by the same Member remains usable. |

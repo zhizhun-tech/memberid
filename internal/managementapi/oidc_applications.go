@@ -75,7 +75,6 @@ func (s *operations) oidcRegistrations(prefix string, installation *config.Loade
 			EvidenceAudience                 string   `json:"evidenceAudience"`
 			Preauthorized                    bool     `json:"preauthorized"`
 			Refresh                          bool     `json:"refresh"`
-			SessionRefresh                   bool     `json:"sessionRefresh"`
 		}
 		if !management.DecodeRequest(w, r, &input) {
 			return
@@ -86,7 +85,7 @@ func (s *operations) oidcRegistrations(prefix string, installation *config.Loade
 				ClientCredentials: input.ClientCredentials, DisplayName: input.DisplayName, Audience: input.Audience,
 				RedirectURIs: input.RedirectURIs, PostLogoutRedirectURIs: input.PostLogoutRedirectURIs,
 				BackchannelLogoutURI: input.BackchannelLogoutURI, BackchannelLogoutSessionRequired: input.BackchannelLogoutSessionRequired,
-				Refresh: input.Refresh, SessionRefresh: input.SessionRefresh,
+				Refresh:           input.Refresh,
 				AccountReturnURIs: input.AccountReturnURIs, Preauthorized: input.Preauthorized,
 				EvidenceScope: input.EvidenceScope, EvidenceAudience: input.EvidenceAudience,
 			}, config.SecretHash(secret), installation.OIDCURLPolicy())

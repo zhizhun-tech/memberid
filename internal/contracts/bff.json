@@ -4375,7 +4375,6 @@
           "clientCredentials": {"type": "boolean"},
           "audience": {"type": "string", "enum": ["ownerOnly", "enrollable"]},
           "refresh": {"type": "boolean"},
-          "sessionRefresh": {"type": "boolean"},
           "preauthorized": {"type": "boolean"},
           "evidenceScope": {"type": "string"},
           "evidenceAudience": {"type": "string"},
@@ -4407,7 +4406,6 @@
           "clientCredentials": {"type": "boolean"},
           "audience": {"type": "string", "enum": ["ownerOnly", "enrollable"]},
           "refresh": {"type": "boolean"},
-          "sessionRefresh": {"type": "boolean"},
           "preauthorized": {"type": "boolean"},
           "evidenceScope": {"type": "string"},
           "evidenceAudience": {"type": "string"}
@@ -4437,7 +4435,6 @@
           "clientCredentials": {"type": "boolean"},
           "audience": {"type": "string", "enum": ["ownerOnly", "enrollable"]},
           "refresh": {"type": "boolean"},
-          "sessionRefresh": {"type": "boolean"},
           "preauthorized": {"type": "boolean"},
           "evidenceScope": {"type": "string"},
           "evidenceAudience": {"type": "string"},

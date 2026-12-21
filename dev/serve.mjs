@@ -108,7 +108,7 @@ async function packaged() {
       operator({ MEMBERID_BFF_DATABASE_URL: connection("portal_owner") }, "bff", "init", "--directory",
         file("portal"), "--runtime-role", "portal_runtime", "--core-database", "postgres");
       const clientId = register("--profile", "web", "--reference", "portal", "--name", "Admin Portal",
-        "--redirect", origin + "/auth/callback", "--session-refresh", "--preauthorized", "--secret-file", file("portal/client-secret"));
+        "--redirect", origin + "/auth/callback", "--refresh", "--preauthorized", "--secret-file", file("portal/client-secret"));
       write("portal/portal.json", { origin, issuer, clientId, managementOrigin: management, documentation: true });
       copyFileSync(file("tls/ca.pem"), file("portal/ca.pem"));
     }

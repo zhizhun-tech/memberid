@@ -12,12 +12,12 @@ import (
 // OperatorClientRequest describes one installation-owned reference. The
 // issuer comes from protected configuration, independently of Resource.
 type OperatorClientRequest struct {
-	Reference, Issuer, Profile, DisplayName          string
-	Resource, OwnerOrganizationID                    string
-	RedirectURIs                                     []string
-	BackchannelLogoutURI                             string
-	SessionRefresh, Preauthorized, ClientCredentials bool
-	Console                                          *ConsoleAdoption
+	Reference, Issuer, Profile, DisplayName   string
+	Resource, OwnerOrganizationID             string
+	RedirectURIs                              []string
+	BackchannelLogoutURI                      string
+	Refresh, Preauthorized, ClientCredentials bool
+	Console                                   *ConsoleAdoption
 }
 
 type ConsoleAdoption struct {
@@ -50,7 +50,7 @@ func (store *Store) desiredClient(req OperatorClientRequest) (OIDCClientRegistra
 	if req.Profile == "application" {
 		if !req.ClientCredentials || !ValidID(req.OwnerOrganizationID, OrganizationKind) ||
 			req.Resource != "" || req.Console != nil || len(req.RedirectURIs) != 0 ||
-			req.SessionRefresh || req.Preauthorized {
+			req.Refresh || req.Preauthorized {
 			return reg, errors.New("application requires an owner and client credentials without interactive policy")
 		}
 		reg.OwnerOrganizationID, c.OrganizationID = req.OwnerOrganizationID, req.OwnerOrganizationID
@@ -63,7 +63,7 @@ func (store *Store) desiredClient(req OperatorClientRequest) (OIDCClientRegistra
 	reg.System, reg.OwnerOrganizationID, c.ManagementAccess = true, store.systemOrganizationID, true
 	switch req.Profile {
 	case "native":
-		if req.Console != nil || req.SessionRefresh || req.Preauthorized ||
+		if req.Console != nil || req.Refresh || req.Preauthorized ||
 			len(req.RedirectURIs) > 0 && !slices.Equal(req.RedirectURIs, []string{ManagementCLIRedirect}) {
 			return reg, errors.New("native clients use the fixed loopback callback, interactive consent and no refresh")
 		}
@@ -79,7 +79,7 @@ func (store *Store) desiredClient(req OperatorClientRequest) (OIDCClientRegistra
 				return reg, errors.New("expected distinct exact HTTPS callbacks")
 			}
 		}
-		c.SessionRefresh, c.Preauthorized = req.SessionRefresh, req.Preauthorized
+		c.Refresh, c.Preauthorized = req.Refresh, req.Preauthorized
 	default:
 		return reg, errors.New("choose web, native or application")
 	}
@@ -102,7 +102,7 @@ func clientDifferences(want, got OIDCClientRegistration) []string {
 	check("resource", a.ManagementAccess == b.ManagementAccess)
 	check("redirectUris", slices.Equal(a.RedirectURIs, slices.Sorted(slices.Values(b.RedirectURIs))))
 	check("backchannelLogout", a.BackchannelLogoutURI == b.BackchannelLogoutURI && a.BackchannelLogoutSessionRequired == b.BackchannelLogoutSessionRequired)
-	check("refresh", !b.Refresh && a.SessionRefresh == b.SessionRefresh)
+	check("refresh", a.Refresh == b.Refresh)
 	check("preauthorized", a.Preauthorized == b.Preauthorized)
 	check("evidence", b.EvidenceScope == "" && b.EvidenceAudience == "")
 	check("credential", a.ManagementCLI && b.SecretSHA256 == "" || !a.ManagementCLI && validOIDCSecretHash(b.SecretSHA256))
@@ -197,7 +197,7 @@ func (store *Store) consoleEligible(reg OIDCClientRegistration, console ConsoleA
 		reg.Enabled && reg.System && reg.OwnerOrganizationID == store.systemOrganizationID && !reg.Published &&
 		c.ID == console.ClientID && c.OrganizationID == "" && c.SubjectKind == "member" &&
 		validOIDCSecretHash(c.SecretSHA256) && c.SecretSHA256 == console.SecretHash &&
-		!c.ManagementCLI && !c.ClientCredentials && !c.Refresh && c.EvidenceScope == "" && c.EvidenceAudience == "" &&
+		!c.ManagementCLI && !c.ClientCredentials && c.EvidenceScope == "" && c.EvidenceAudience == "" &&
 		slices.Equal(c.RedirectURIs, []string{console.Origin + "/auth/callback"})
 }
 
@@ -232,12 +232,12 @@ func (store *Store) adoptConsole(ctx context.Context, tx pgx.Tx, principal Princ
 	if !store.consoleEligible(reg, console) {
 		return result, errors.New("console is ineligible, register a replacement")
 	}
-	previous := map[string]any{"managementAccess": reg.Client.ManagementAccess, "sessionRefresh": reg.Client.SessionRefresh}
+	previous := map[string]any{"managementAccess": reg.Client.ManagementAccess, "refresh": reg.Client.Refresh}
 	// Never change a recipient, waive consent or remove existing renewal.
 	reg.Client.ManagementAccess = true
-	enableRefresh := want.Client.SessionRefresh && !reg.Client.SessionRefresh
+	enableRefresh := want.Client.Refresh && !reg.Client.Refresh
 	if enableRefresh {
-		reg.Client.SessionRefresh = true
+		reg.Client.Refresh = true
 	}
 	if len(clientDifferences(want, reg)) > 0 {
 		return result, errors.New("console settings differ, inspect the registration or register a replacement")
@@ -248,7 +248,7 @@ func (store *Store) adoptConsole(ctx context.Context, tx pgx.Tx, principal Princ
 		id, reg.Revision, reg.Client, enableRefresh); err != nil {
 		return result, err
 	}
-	changes := map[string]any{"clientId": reg.Client.ID, "displayName": reg.DisplayName, "managementAccess": true, "sessionRefresh": reg.Client.SessionRefresh, "revision": reg.Revision}
+	changes := map[string]any{"clientId": reg.Client.ID, "displayName": reg.DisplayName, "managementAccess": true, "refresh": reg.Client.Refresh, "revision": reg.Revision}
 	if err := managementEvent(ctx, tx, principal, reg.OwnerOrganizationID, "", "oidc.application.adopt", changes, previous); err != nil {
 		return result, err
 	}

@@ -32,10 +32,10 @@ function run(binary, args, environment, input) {
 }
 const sql = (cluster, input) => run("psql", ["-X", "-qAt", "-v", "ON_ERROR_STOP=1"], cluster.env, input);
 const version = (cluster) => Number(sql(cluster, "SELECT version FROM memberid_schema"));
-const snapshot = (cluster) => sql(cluster, `
+const snapshot = (cluster, upgraded = false) => sql(cluster, `
   SELECT root_member_id FROM installation_identities;
   SELECT id FROM members ORDER BY id;
-  SELECT client_id,revision,registration->>'secret_sha256' FROM oidc_clients ORDER BY client_id;
+  SELECT client_id,revision - ${upgraded ? 1 : 0},registration->>'secret_sha256' FROM oidc_clients ORDER BY client_id;
   SELECT id,actor,action,organization_id FROM management_events ORDER BY id;`);
 
 function browser() {
@@ -117,13 +117,13 @@ try {
     organization: sql(source, "SELECT system_organization_id()") };
   const signIn = () => signInTokens(browser(), issuer, credentials, callback, account,
     { scope: "openid memberid.management", resource: issuer + "/management", memberid_organization: account.organization });
-  const refresh = async (value, status) => {
+  const refresh = async (value, status, expectedError = "invalid_grant") => {
     const basic = Buffer.from(credentials.client_id + ":" + credentials.client_secret).toString("base64");
     const result = await browser()(issuer + "/oauth/token", { grant_type: "refresh_token", refresh_token: value },
       { Authorization: "Basic " + basic });
     assert.equal(result.status, status, "unexpected renewal decision");
     const body = JSON.parse(result.body);
-    if (status === 400) assert.equal(body.error, "invalid_grant");
+    if (status === 400) assert.equal(body.error, expectedError);
     return body;
   };
   const check = (tokens) => {
@@ -138,9 +138,14 @@ try {
   assert.ok(Number(sql(source, "SELECT count(*) FROM management_events")) > 0);
   const backup = file("before");
   upgrade(source, home, backup);
-  assert.ok(snapshot(source) === before, "upgrade changed an identity, credential or historical actor");
-  check(await serve(source, identity, home, () => refresh(original.refresh_token, 200)));
-  console.log("Verified schema 59 login, upgrade to 61 and renewal with the original registration");
+  assert.ok(snapshot(source, true) === before, "upgrade changed an identity, credential or historical actor");
+  const checkCutover = async (token) => {
+    await refresh(token, 400, "unauthorized_client");
+    const online = await signIn();
+    assert.ok(online.access_token && !online.refresh_token, "retired policy gained offline access");
+  };
+  await serve(source, identity, home, () => checkCutover(original.refresh_token));
+  console.log("Verified schema 59 upgrade, retirement of session renewal and access-only login");
 
   restored = await startPostgres(file("restored"));
   run("pg_restore", ["--dbname=postgres", "--exit-on-error", "--single-transaction", "--no-owner", "--no-acl",
@@ -162,9 +167,9 @@ try {
   });
   check(fresh);
   upgrade(restored, copy, file("next"));
-  assert.ok(snapshot(restored) === before, "subsequent upgrade changed retained records");
-  check(await serve(restored, identity, copy, () => refresh(fresh.refresh_token, 200)));
-  console.log("Verified original version restore, old renewal rejection, fresh login, independent upgrade and renewal");
+  assert.ok(snapshot(restored, true) === before, "subsequent upgrade changed retained records");
+  await serve(restored, identity, copy, () => checkCutover(fresh.refresh_token));
+  console.log("Verified original version restore, old renewal rejection, fresh login, independent upgrade and rejection of former renewal");
 } finally {
   try {
     restored?.stop();

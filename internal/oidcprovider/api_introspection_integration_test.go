@@ -165,7 +165,7 @@ func TestAPIIntrospectionTransitions(t *testing.T) {
 func TestMemberBlockEndsPriorAccess(t *testing.T) {
 	a := newAccessFixture(t)
 	a.updateClient(exampleClientID, func(c *config.Client) {
-		c.Refresh, c.SessionRefresh = false, true
+		c.Refresh = true
 	})
 	target := a.otherMember
 	api := a.approvedReadAPI()
@@ -173,7 +173,7 @@ func TestMemberBlockEndsPriorAccess(t *testing.T) {
 	key := a.verifierFor(api, target.OrganizationID)
 	start := func(m identity.Member) (reply, string) {
 		t.Helper()
-		r, verifier := a.authorization(exampleClientID, "openid "+api.ScopeToken("read"), url.Values{
+		r, verifier := a.authorization(exampleClientID, "openid offline_access "+api.ScopeToken("read"), url.Values{"prompt": {"consent"},
 			"resource": {api.ResourceURI}, "memberid_organization": {m.OrganizationID},
 		})
 		a.status(r, 302)

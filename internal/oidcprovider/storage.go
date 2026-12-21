@@ -85,7 +85,6 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 	request.Input.IDTokenHint = "" // The OP already validated the hint and supplied its subject.
 	request.UserInfoGroups = slices.Contains(input.Scopes, "groups")
 	request.ExplicitResources = explicit
-	request.SessionRefresh = registered.registration.SessionRefresh
 	request.APIAccess = access
 	if id, ok := ctx.Value(delegationKey{}).(string); ok {
 		d, err := identity.ActiveDelegation(ctx, s.service.store.Database(), id)
@@ -407,7 +406,7 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		if withRefresh && !registered.authenticatedRenewal(ctx, &request.grant) {
 			return oidc.ErrInvalidClient()
 		}
-		if !request.permitsClient(registered) || withRefresh != (request.SessionRefresh || slices.Contains(request.Scopes, oidc.ScopeOfflineAccess)) {
+		if !request.permitsClient(registered) || withRefresh != slices.Contains(request.Scopes, oidc.ScopeOfflineAccess) {
 			return oidc.ErrInvalidGrant()
 		}
 		if err := request.lockAPIs(ctx, tx); err != nil {
@@ -486,9 +485,6 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		}
 		issued := request.grant
 		issued.ID = grantID
-		if issued.SessionRefresh {
-			issued.AbsoluteExpiry = issued.cap(sessionExpiry)
-		}
 		// A missing maximum is omitted in JSON and stored as PostgreSQL infinity.
 		var absolute *time.Time
 		if !issued.AbsoluteExpiry.IsZero() {

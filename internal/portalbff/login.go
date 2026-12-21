@@ -89,17 +89,24 @@ func (s *Service) begin(w http.ResponseWriter, r *http.Request, login portalstor
 	login.Verifier, login.Nonce = oauth2.GenerateVerifier(), rand.Text()
 	opts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(login.Verifier),
 		oauth2.SetAuthURLParam("resource", s.Issuer+"/management"), oauth2.SetAuthURLParam("nonce", login.Nonce)}
+	if login.Action == "" || login.Action == switchMember {
+		opts = append(opts, oauth2.SetAuthURLParam("scope", "openid memberid.management offline_access"))
+	}
 	age := "14400"
 	if login.Action != "" {
 		login.StartedAt = time.Now().Unix()
 		state = "action." + state
 		key = actionReference(state)
 		name, browser = actionCookie+state, actionBinding(r, key)
-		prompt := "none"
-		if login.Action != switchMember {
-			prompt, age = "login", "300"
+		opts = append(opts, oauth2.SetAuthURLParam("login_hint", login.TargetMemberID))
+		if login.Action == switchMember {
+			// A different Member may still need to approve offline access. The
+			// management API verifies the shared sign-in before the switch commits.
+			opts = append(opts, oauth2.SetAuthURLParam("memberid_organization", login.TargetOrganizationID))
+		} else {
+			age = "300"
+			opts = append(opts, oauth2.SetAuthURLParam("prompt", "login"))
 		}
-		opts = append(opts, oauth2.SetAuthURLParam("login_hint", login.TargetMemberID), oauth2.SetAuthURLParam("prompt", prompt))
 	}
 	if err := s.store.BeginLogin(r.Context(), key, browser, login); err != nil {
 		return "", err
@@ -149,9 +156,12 @@ func (s *Service) exchange(w http.ResponseWriter, r *http.Request, login portals
 		fail("authorization_failed")
 		return
 	}
-	tokens, ok := s.credentials(response)
+	tokens, ok := s.credentials(response, login.Action == "" || login.Action == switchMember)
 	c := response.IDTokenClaims
 	if !ok {
+		if response.RefreshToken != "" {
+			s.revokeUnused(ctx, response.RefreshToken)
+		}
 		fail("invalid_login")
 		return
 	}
@@ -160,7 +170,7 @@ func (s *Service) exchange(w http.ResponseWriter, r *http.Request, login portals
 	established := false
 	defer func() {
 		if !established {
-			s.revokeUnused(r.Context(), tokens.Refresh)
+			s.revokeUnused(r.Context(), tokens.RevocationToken())
 		}
 	}()
 	if c.Nonce != login.Nonce || c.IssuedAt.AsTime().Sub(c.GetAuthTime()) > 4*time.Hour {
@@ -195,12 +205,12 @@ func (s *Service) exchange(w http.ResponseWriter, r *http.Request, login portals
 
 // CodeExchange and RefreshTokens verify the signature, nonce, issuer,
 // audience and at_hash. Restrict additional ID Token audiences to the
-// requested resource and require the MemberID session-renewal profile.
-func (s *Service) credentials(response *oidc.Tokens[*oidc.IDTokenClaims]) (portalstore.Tokens, bool) {
+// requested resource and require exactly the requested renewal profile.
+func (s *Service) credentials(response *oidc.Tokens[*oidc.IDTokenClaims], renewable bool) (portalstore.Tokens, bool) {
 	c := response.IDTokenClaims
 	if c == nil || c.AuthorizedParty != s.ClientID || c.AccessTokenHash == "" || c.SessionID == "" ||
 		c.GetAuthTime().Unix() <= 0 || c.GetAuthTime().After(c.IssuedAt.AsTime()) || c.GetAuthTime().After(time.Now()) ||
-		response.AccessToken == "" || response.RefreshToken == "" || !strings.EqualFold(response.TokenType, "Bearer") {
+		response.AccessToken == "" || (response.RefreshToken != "") != renewable || !strings.EqualFold(response.TokenType, "Bearer") {
 		return portalstore.Tokens{}, false
 	}
 	for _, aud := range c.Audience {

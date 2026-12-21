@@ -101,7 +101,7 @@ backend using exactly the same profile as the portal.
 
 | Client profile | Registration and exchange | Renewal |
 | --- | --- | --- |
-| Portal BFF or customer web backend | Protected confidential Member client, exact HTTPS callback, `client_secret_basic`, Authorization Code with S256 PKCE, state and nonce | Opt in to session-bound rotating refresh, omit `offline_access` |
+| Portal BFF or customer web backend | Protected confidential Member client, exact HTTPS callback, `client_secret_basic`, Authorization Code with S256 PKCE, state and nonce | Request `offline_access` for renewable sessions. Omit it for a one-off review |
 | Management CLI or equivalent native client | Protected public Member client, system browser, S256 PKCE, `http://127.0.0.1:{port}/memberid/callback` with only the port variable | Short-lived access token, repeat sign-in on expiry |
 | Application backend | Eligible confidential registration with explicit Client Credentials opt-in and separate organization grants | Request a fresh resource-specific token, no Member or refresh grant |
 
@@ -167,7 +167,7 @@ to check live authority. A session check or token exchange cannot advance
 either local deadline. Require authorization when renewal is unavailable.
 
 **Identity switching.** Retain the initiating session and selected Member in
-the login transaction. Use `login_hint` and `prompt=none` only when permitted.
+the login transaction. Use `login_hint` and `memberid_organization` to select the target and allow consent when needed.
 Expose a non-authorizing source grant reference to its own client through
 `/me`. Call `POST /api/v1/me/identity-switch-checks` with the new Member
 access token and that reference. The management service resolves both grants,

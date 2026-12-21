@@ -62,7 +62,7 @@ func TestExplicitConsoleAdoption(t *testing.T) {
 		}
 	}
 	register := []string{"register", "--profile", "web", "--name", "Console", "--resource", managementResource,
-		"--redirect", redirect, "--session-refresh", "--preauthorized", "--reference", "migrating"}
+		"--redirect", redirect, "--refresh", "--preauthorized", "--reference", "migrating"}
 	adopt := func(id, rev string) []string {
 		return append(slices.Clone(register), "--adopt-console", id, "--expected-revision", rev)
 	}
@@ -92,12 +92,12 @@ func TestExplicitConsoleAdoption(t *testing.T) {
 	registrationResult(t, dir, "unchanged", adopt(configured, "1")...)
 	registrationResult(t, dir, "unchanged", register...)
 	reg, err := store.OIDCClient(ctx, configured)
-	if err != nil || !reg.Client.ManagementAccess || !reg.Client.SessionRefresh || reg.Client.SecretSHA256 != verifier ||
+	if err != nil || !reg.Client.ManagementAccess || !reg.Client.Refresh || reg.Client.SecretSHA256 != verifier ||
 		reg.Revision != 2 || reg.LoginRevision != 2 || !reg.Client.Preauthorized {
 		t.Fatal("adoption changed the wrong settings", err)
 	}
 	other, err := store.OIDCClient(ctx, unrelated)
-	if err != nil || other.Client.ManagementAccess || other.Client.SessionRefresh || other.Revision != 1 {
+	if err != nil || other.Client.ManagementAccess || other.Client.Refresh || other.Revision != 1 {
 		t.Fatal("unrelated registration was promoted", err)
 	}
 	var events int
@@ -167,7 +167,7 @@ func TestOperatorClientRegistration(t *testing.T) {
 			"--resource", resource, "--redirect", callback}
 	}
 	const callback = "https://admin.example.test/auth/callback"
-	web := append(webClient("portal", managementResource, callback), "--session-refresh", "--preauthorized")
+	web := append(webClient("portal", managementResource, callback), "--refresh", "--preauthorized")
 	clientCommand(t, dir, false, web...)
 	clientCommand(t, dir, false, append(web, "--secret-file", filepath.Join(dir, "missing", "secret"))...)
 	clientCommand(t, dir, false, append(web, "--secret-file", filepath.Join(dir, "memberid.json"))...)
@@ -183,7 +183,7 @@ func TestOperatorClientRegistration(t *testing.T) {
 	if again.ClientID != first.ClientID || again.Revision != first.Revision || readSecret(t, credential) != original {
 		t.Fatal("repeat changed the credential or registration")
 	}
-	other := append(webClient("customer", managementResource, "https://customer.example.test/callback"), "--session-refresh", "--preauthorized")
+	other := append(webClient("customer", managementResource, "https://customer.example.test/callback"), "--refresh", "--preauthorized")
 	const destination = "https://customer.example.test/auth/backchannel-logout"
 	customerFile := filepath.Join(dir, "customer")
 	withoutLogout := other
@@ -200,7 +200,7 @@ func TestOperatorClientRegistration(t *testing.T) {
 	for id, file := range map[string]string{customer.ClientID: customerFile, first.ClientID: credential} {
 		reg, err := store.OIDCClient(ctx, id)
 		if err != nil || !reg.System || !reg.Client.ManagementAccess || reg.Client.ManagementCLI || reg.Client.ClientCredentials ||
-			!reg.Client.SessionRefresh || reg.Client.Refresh || !reg.Client.Preauthorized || reg.Client.SecretSHA256 != config.SecretHash(readSecret(t, file)) {
+			!reg.Client.Refresh || !reg.Client.Preauthorized || reg.Client.SecretSHA256 != config.SecretHash(readSecret(t, file)) {
 			t.Fatal("incorrect web registration", err)
 		}
 		if id == customer.ClientID {
@@ -247,7 +247,7 @@ func TestOperatorClientRegistration(t *testing.T) {
 	}
 
 	native := []string{"register", "--profile", "native", "--reference", "workstation", "--name", "Workstation", "--resource", managementResource}
-	for _, extra := range [][]string{{"--session-refresh"}, {"--preauthorized"}, {"--redirect", "http://localhost/memberid/callback"}, {"--secret-file", stale}, {"--backchannel-logout-uri", destination}} {
+	for _, extra := range [][]string{{"--refresh"}, {"--preauthorized"}, {"--redirect", "http://localhost/memberid/callback"}, {"--secret-file", stale}, {"--backchannel-logout-uri", destination}} {
 		clientCommand(t, dir, false, append(native, extra...)...)
 	}
 	cli := registrationResult(t, dir, "created", native...)

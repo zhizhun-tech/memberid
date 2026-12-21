@@ -61,7 +61,7 @@ func (c client) GrantTypes() []oidc.GrantType {
 	if c.registration.ClientCredentials {
 		grants = append(grants, oidc.GrantTypeClientCredentials)
 	}
-	if c.registration.Refresh || c.registration.SessionRefresh {
+	if c.registration.Refresh {
 		grants = append(grants, oidc.GrantTypeRefreshToken)
 	}
 	return grants
@@ -175,7 +175,6 @@ type grant struct {
 	Method         string        `json:"method"`
 	AuthTime       time.Time     `json:"authTime"`
 	AbsoluteExpiry time.Time     `json:"absoluteExpiry,omitzero"`
-	SessionRefresh bool          `json:"sessionRefresh,omitempty"`
 	Scopes         grantScopes   `json:"scopes"`
 	Audience       []string      `json:"audience"`
 
@@ -355,7 +354,7 @@ func (s *storage) registeredClient(registration identity.OIDCClientRegistration,
 	}
 	// A stale renewal flag must not change a public client's capabilities.
 	if !registration.Client.CanRenew() {
-		registration.Client.Refresh, registration.Client.SessionRefresh = false, false
+		registration.Client.Refresh = false
 	}
 	localPolicy := !registration.System && registration.Client.SubjectKind == "member"
 	if registration.Published {
@@ -408,7 +407,7 @@ func (s *storage) issuanceClient(ctx context.Context, tx pgx.Tx, id string) (cli
 func (c client) authenticatedRenewal(ctx context.Context, g *grant) bool {
 	auth, _ := ctx.Value(authenticatedClientKey{}).(*authenticatedClient)
 	return auth != nil && auth.verifier != "" && g.MemberID != "" && c.registration.CanRenew() &&
-		(c.registration.Refresh || c.registration.SessionRefresh)
+		c.registration.Refresh
 }
 
 func (c client) permitsRedirect(raw string) bool {
@@ -431,7 +430,7 @@ func (request *authorizationRequest) permitsClient(registered client) bool {
 	if revision == 0 {
 		revision = 1 // Pre-upgrade pending requests were created from the imported policy.
 	}
-	return registered.revision == revision && registered.registration.SessionRefresh == request.SessionRefresh && registered.permitsRedirect(request.Input.RedirectURI)
+	return registered.revision == revision && registered.permitsRedirect(request.Input.RedirectURI)
 }
 
 func (s *storage) GetClientByClientID(ctx context.Context, id string) (op.Client, error) {

@@ -13,7 +13,6 @@ test("backend registrations need no redirect and never opt into login renewal", 
   const input = { displayName: "Directory", clientCredentials: true }
   assert.equal(registrationError(input, rules), "")
   assert.ok(registrationError({ ...input, refresh: true }, rules))
-  assert.ok(registrationError({ ...input, sessionRefresh: true }, rules))
   assert.ok(registrationError({ ...input, clientCredentials: false }, rules))
   const old = "http://127.0.0.1:8080/"
   assert.ok(registrationError({ ...input, redirectUris: [old] }, rules))

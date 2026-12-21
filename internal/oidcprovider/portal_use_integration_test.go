@@ -19,13 +19,10 @@ func consumingPortal(t *testing.T, f *fixture, portal *httptest.Server, csrf str
 		t.Fatal(err)
 	}
 	start := portalAction(t, f, portal, "POST", "identity-switch", csrf, `{"memberId":"`+f.otherMember.ID+`"}`, 200)
-	location := start["authorizationUrl"].(string)
-	for _, want := range []int{302, 303, 302, 303} {
-		r := f.call(f.browser, "GET", location, nil, nil)
-		f.status(r, want)
-		location = r.header.Get("Location")
-	}
-	ref := strings.TrimPrefix(location, "/#finish=")
+	callback := switchCallback(t, f, start["authorizationUrl"].(string))
+	r := f.call(f.browser, "GET", callback, nil, nil)
+	f.status(r, 303)
+	ref := strings.TrimPrefix(r.header.Get("Location"), "/#finish=")
 	portalAction(t, f, portal, "POST", "complete", csrf, `{"state":"`+ref+`"}`, 200)
 	view := jsonObject(t, f.call(f.browser, "GET", portal.URL+"/bff/v1/session", nil, nil))
 	if view["actor"].(map[string]any)["memberId"] != f.otherMember.ID || view["csrf"] == csrf {

@@ -29,13 +29,8 @@ export function registrationError(
   }
   if (!input.displayName) return "请填写应用名称"
   if (!redirects.length && !input.clientCredentials) return "请填写登录回调地址或启用客户端凭据"
-  if (
-    !redirects.length &&
-    (input.refresh ||
-      input.sessionRefresh ||
-      input.backchannelLogoutUri)
-  )
-    return "续期、时限或后通道登出需要登录回调地址"
+  if (!redirects.length && (input.refresh || input.backchannelLogoutUri))
+    return "续期或后通道登出需要登录回调地址"
   if (redirects.some((value) => !allowed(value, true))) return "请核对登录回调地址和允许的协议"
   if (
     [...(input.accountReturnUris ?? []), ...(input.postLogoutRedirectUris ?? [])].some(

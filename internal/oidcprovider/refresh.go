@@ -97,26 +97,18 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		if !registered.authenticatedRenewal(ctx, &request.grant) {
 			return oidc.ErrInvalidClient()
 		}
-		// An offline family may have downscoped away offline_access. Keep
-		// the original renewal mode independent of current token scopes.
-		if request.SessionRefresh != registered.registration.SessionRefresh || !request.SessionRefresh && !registered.registration.Refresh {
-			return oidc.ErrInvalidGrant()
-		}
 		if err := request.lockAPIs(ctx, tx); err != nil {
 			return err
 		}
 		var sessionID string
 		// Lock sessions before grants, matching code issuance and RP-initiated logout.
 		var sessionDeadline, absolute *time.Time
-		var signInExpiry, horizon, tokenExpiry time.Time
-		if err := tx.QueryRow(ctx, "SELECT id,nullif(absolute_expires_at,'infinity'),expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL FOR UPDATE", identity.ParseRuntimeUUID(request.SessionID)).Scan(&sessionID, &sessionDeadline, &signInExpiry); err != nil {
+		var horizon, tokenExpiry time.Time
+		if err := tx.QueryRow(ctx, "SELECT id,nullif(absolute_expires_at,'infinity') FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL FOR UPDATE", identity.ParseRuntimeUUID(request.SessionID)).Scan(&sessionID, &sessionDeadline); err != nil {
 			return grantEligibilityError(err)
 		}
-		if request.SessionRefresh {
-			request.AbsoluteExpiry = request.cap(signInExpiry)
-		}
 		var grantID string
-		if err := tx.QueryRow(ctx, "SELECT id,expires_at,nullif(absolute_expires_at,'infinity') FROM oidc_grants WHERE id=$1 AND client_id=$2 AND session_id=$3 AND revoked_at IS NULL FOR UPDATE", identity.ParseRuntimeUUID(request.ID), identity.ParseKey[identity.OIDCApplication](request.ClientID), identity.ParseRuntimeUUID(sessionID)).Scan(&grantID, &horizon, &absolute); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id,expires_at,nullif(absolute_expires_at,'infinity') FROM oidc_grants WHERE id=$1 AND client_id=$2 AND session_id=$3 AND revoked_at IS NULL AND data->'scopes' ? 'offline_access' FOR UPDATE", identity.ParseRuntimeUUID(request.ID), identity.ParseKey[identity.OIDCApplication](request.ClientID), identity.ParseRuntimeUUID(sessionID)).Scan(&grantID, &horizon, &absolute); err != nil {
 			return grantEligibilityError(err)
 		}
 		for _, limit := range []*time.Time{sessionDeadline, absolute} {

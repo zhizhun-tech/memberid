@@ -65,7 +65,7 @@ def browser_login(origin, password, env, *, authorization=None, expect_consent=F
 
             submit("password", {"username": "root@system", "password": password}, "password")
             if expect_consent:
-                # The first workstation login needs approval. The fresh browser
+                # The first login needs approval. The fresh browser
                 # after certificate renewal must reach the callback without it.
                 submit("consent", {"consent": True}, "continue")
             for _ in range(120):
@@ -183,7 +183,7 @@ def main(package=None, without_portal=False):
                 if without_portal:
                     workstation_login(package, state, password, client_env, expect_consent=command == "check")
                 else:
-                    browser_login(origin, password, client_env)
+                    browser_login(origin, password, client_env, expect_consent=command == "check")
                 client = "workstation CLI without portal" if without_portal else "Admin Portal"
                 print("Verified Chrome login for", client, "after", command, flush=True)
         finally:
