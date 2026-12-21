@@ -183,12 +183,18 @@ func TestPortalIdentitySwitch(t *testing.T) {
 			t.Helper()
 			u, _ := url.Parse(address)
 			q := u.Query()
-			if q.Get("prompt") != "none" || q.Get("login_hint") != f.otherMember.ID || q.Get("max_age") != "14400" {
-				t.Fatal("unexpected silent request")
+			if q.Has("prompt") || q.Get("memberid_organization") != f.otherMember.OrganizationID || q.Get("scope") != "openid memberid.management offline_access" || q.Get("login_hint") != f.otherMember.ID || q.Get("max_age") != "14400" {
+				t.Fatal("unexpected targeted switch request")
 			}
 			r := f.call(f.browser, "GET", address, nil, nil)
 			f.status(r, 302)
 			r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
+			if r.status == 303 && strings.HasPrefix(r.header.Get("Location"), "/login") {
+				r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
+			}
+			if r.status == 200 {
+				r = f.submit(r.body, "continue", url.Values{"member": {f.otherMember.ID}, "consent": {"yes"}})
+			}
 			f.status(r, 303)
 			r = f.call(f.browser, "GET", r.header.Get("Location"), nil, nil)
 			f.status(r, 302)
@@ -210,14 +216,12 @@ func TestPortalIdentitySwitch(t *testing.T) {
 		auth := f.call(withoutSSO, "GET", start(), nil, nil)
 		f.status(auth, 302)
 		returned := f.call(withoutSSO, "GET", auth.header.Get("Location"), nil, nil)
-		f.status(returned, 302)
-		location, _ := url.Parse(returned.header.Get("Location"))
-		if location.Query().Get("error") != "login_required" {
-			t.Fatal("silent sign-in without SSO")
+		if returned.status == 303 {
+			returned = f.call(withoutSSO, "GET", returned.header.Get("Location"), nil, nil)
 		}
-		r := f.call(f.browser, "GET", location.String(), nil, nil)
-		if r.header.Get("Location") != "/?loginError=action_failed" {
-			t.Fatal("missing error")
+		f.status(returned, 200)
+		if !strings.Contains(returned.body, "password") {
+			t.Fatal("missing sign-in did not require authentication")
 		}
 		for _, reason := range []string{"consent_required", "interaction_required"} {
 			auth, _ := url.Parse(start())
@@ -314,7 +318,7 @@ func ageManagementLogin(t *testing.T, f *fixture) {
 func confirmationCallback(t *testing.T, f *fixture, challenge map[string]any, member identity.Member) string {
 	t.Helper()
 	u, err := url.Parse(challenge["authorizationUrl"].(string))
-	if err != nil || u.Query().Get("prompt") != "login" || u.Query().Get("max_age") != "300" ||
+	if err != nil || u.Query().Get("scope") != "openid memberid.management" || u.Query().Get("prompt") != "login" || u.Query().Get("max_age") != "300" ||
 		u.Query().Get("state") != challenge["state"] || u.Query().Get("login_hint") != f.member.ID {
 		t.Fatal("expected a fresh login for the initiating administrator")
 	}

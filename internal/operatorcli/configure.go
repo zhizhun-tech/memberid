@@ -121,7 +121,6 @@ func configure(ctx context.Context, args []string, stdout, stderr io.Writer) err
 			flags.StringVar(&client.EvidenceScope, "evidence-scope", "", "custom scope releasing identity evidence")
 			flags.StringVar(&client.EvidenceAudience, "evidence-audience", "", "fixed resource audience for identity evidence")
 			flags.BoolVar(&client.Refresh, "refresh", false, "allow refresh with approved offline_access")
-			flags.BoolVar(&client.SessionRefresh, "session-refresh", false, "rotate refresh tokens only during the source sign-in")
 			flags.BoolVar(&client.Preauthorized, "preauthorized", false, "operator grants consent to registered scope policy")
 		}
 		if err := flags.Parse(args[2:]); err != nil {

@@ -113,7 +113,8 @@ func TestSchema60RenewalPreflight(t *testing.T) {
     AND EXISTS (SELECT FROM oidc_grants g JOIN oidc_clients c USING(client_id)
       WHERE display_name='mixed' AND g.data->>'case'='online' AND g.revoked_at IS NULL
       AND g.absolute_expires_at-g.expires_at=interval '1 hour')
-    AND NOT EXISTS(SELECT FROM oidc_clients WHERE registration ?| ARRAY['grantIdleMinutes','grantMaxAgeMinutes'])
+    AND NOT EXISTS(SELECT FROM oidc_clients WHERE registration ?| ARRAY['grantIdleMinutes','grantMaxAgeMinutes','sessionRefresh'])
+    AND NOT EXISTS(SELECT FROM oidc_clients WHERE display_name='session' AND registration ? 'refresh')
     AND NOT EXISTS(SELECT FROM oidc_refresh_tokens WHERE expires_at>clock_timestamp())
     AND (SELECT count(*) FROM authentication_requests WHERE consumed_at IS NULL AND expires_at>clock_timestamp())=2
     AND (SELECT count(*) FROM authentication_requests WHERE consumed_at IS NOT NULL)=8`).Scan(&ok); err != nil || !ok {

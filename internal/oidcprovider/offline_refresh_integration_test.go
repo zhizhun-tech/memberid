@@ -16,14 +16,7 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
-func newSessionRefreshFixture(t *testing.T) *fixture {
-	t.Helper()
-	f := newFixture(t)
-	f.updateClient(exampleClientID, func(c *config.Client) { c.SessionRefresh = true })
-	return f
-}
-
-func TestSessionRefreshPolicy(t *testing.T) {
+func TestExplicitOfflineRenewal(t *testing.T) {
 	f := newFixture(t)
 	page, verifier := f.loginPage(exampleClientID, "openid")
 	page = f.verifyPhone(page)
@@ -35,87 +28,34 @@ func TestSessionRefreshPolicy(t *testing.T) {
 	if jsonObject(t, disabled)["refresh_token"] != nil {
 		t.Fatal("renewal enabled by default")
 	}
-	f.updateClient(exampleClientID, func(c *config.Client) { c.SessionRefresh = true })
+	denied, _ := f.authorization(exampleClientID, "openid offline_access", nil)
+	requireAuthorizationError(t, denied, "invalid_scope")
+	f.updateClient(exampleClientID, func(c *config.Client) { c.Refresh = true })
 	discovery := f.call(browserClient(), "GET", "/.well-known/openid-configuration", nil, nil)
 	f.status(discovery, 200)
 	metadata := jsonObject(t, discovery)
 	if !slices.Contains(metadata["grant_types_supported"].([]any), "refresh_token") ||
-		slices.Contains(metadata["scopes_supported"].([]any), "offline_access") {
-		t.Fatal("session-only discovery advertised the wrong policy")
+		!slices.Contains(metadata["scopes_supported"].([]any), "offline_access") {
+		t.Fatal("offline discovery advertised the wrong policy")
 	}
-	denied, _ := f.authorization(exampleClientID, "openid offline_access", nil)
-	requireAuthorizationError(t, denied, "invalid_scope")
 	page, verifier = f.loginPage(exampleClientID, "openid profile")
-	if !strings.Contains(page.body, "renew access only during this MemberID sign-in") || strings.Contains(page.body, "offline") {
-		t.Fatal("expected session-only consent")
-	}
 	initial := f.exchange(exampleClientID, f.complete(page, f.member.ID), verifier)
 	f.status(initial, 200)
 	tokens := jsonObject(t, initial)
-	secret := tokens["refresh_token"].(string)
-	if tokens["scope"] != "openid profile" || len(secret) != 43 || f.signedClaims(tokens["id_token"].(string))["nonce"] != "example-nonce" {
-		t.Fatal("unexpected session grant")
+	if tokens["refresh_token"] != nil {
+		t.Fatal("registration alone enabled renewal")
 	}
-	denied = f.refresh(exampleClientID, secret, "openid offline_access")
-	f.status(denied, 400)
-	if jsonObject(t, denied)["error"] != "invalid_scope" {
-		t.Fatal("session renewal accepted offline scope")
-	}
-	next := f.refresh(exampleClientID, secret, "openid")
-	f.status(next, 200)
-	rotated := jsonObject(t, next)
-	if rotated["refresh_token"] == secret || rotated["scope"] != "openid" {
-		t.Fatal("rotation did not narrow the session grant")
-	}
-	f.status(f.userinfo(rotated["access_token"].(string)), 200)
-	f.invalidRefresh(exampleClientID, secret)
-	f.invalidRefresh(exampleClientID, rotated["refresh_token"].(string))
-	f.status(f.userinfo(rotated["access_token"].(string)), 401)
-}
-
-func TestSessionRefreshDeadlines(t *testing.T) {
-	f := newSessionRefreshFixture(t)
-	start := time.Now().UTC().Truncate(time.Microsecond)
-	var elapsed atomic.Int64
-	f.service.now = func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
-	f.service.browserSSOLifetime = 17 * time.Minute
-	tokens := f.tokens()
-	secret := tokens["refresh_token"].(string)
-	_, id := f.grantTarget(secret)
-	initial, err := InspectGrant(t.Context(), f.store, id)
-	if err != nil {
+	if err := f.service.Cleanup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	deadline := start.Add(17 * time.Minute)
-	if !initial.ExpiresAt.Equal(deadline) {
-		t.Fatal("initial session grant exceeded its limit")
-	}
-	elapsed.Store(int64(11 * time.Minute))
 	f.status(f.userinfo(tokens["access_token"].(string)), 200)
-	r := f.refresh(exampleClientID, secret, "")
-	f.status(r, 200)
-	next := jsonObject(t, r)
-	secret = next["refresh_token"].(string)
-	if f.signedClaims(next["access_token"].(string))["exp"] != float64(deadline.Unix()) {
-		t.Fatal("replacement outlived its source")
-	}
-	elapsed.Store(int64(deadline.Sub(start) - time.Minute))
-	last := f.refresh(exampleClientID, secret, "")
-	f.status(last, 200)
-	tokens = jsonObject(t, last)
-	secret = tokens["refresh_token"].(string)
-	if tokens["expires_in"] != float64(60) {
-		t.Fatal("incorrect final minute")
-	}
-	elapsed.Store(int64(deadline.Sub(start)))
-	f.invalidRefresh(exampleClientID, secret)
 }
 
-func TestSessionRefreshEndsWithAuthority(t *testing.T) {
+func TestOfflineRefreshEndsWithAuthority(t *testing.T) {
 	for _, reason := range []string{"logout", "blocked", "withdrawn", "policy"} {
 		t.Run(reason, func(t *testing.T) {
-			f := newSessionRefreshFixture(t)
-			tokens := f.tokens()
+			f := newConfiguredFixture(t, true)
+			tokens := f.refreshTokens()
 			secret := tokens["refresh_token"].(string)
 			switch reason {
 			case "logout":
@@ -128,24 +68,32 @@ func TestSessionRefreshEndsWithAuthority(t *testing.T) {
 				session, grant := f.grantTarget(secret)
 				f.status(f.revokeFromPage(f.signIns(), session, grant), 200)
 			case "policy":
-				session := false
+
 				management := identity.NewManagementService(f.store, nil, nil, 0)
 				_, err := management.UpdateOIDCApplication(t.Context(), identity.OperatorPrincipal(), "", exampleClientID,
-					identity.OIDCApplicationChange{ExpectedRevision: 1, DisplayName: "Web", RedirectURIs: []string{callback}, Refresh: true, SessionRefresh: &session},
+					identity.OIDCApplicationChange{ExpectedRevision: 1, DisplayName: "Web", RedirectURIs: []string{callback}, Refresh: false},
 					f.service.configuration.OIDCURLPolicy())
 				if err != nil {
 					t.Fatal(err)
 				}
 			}
-			f.invalidRefresh(exampleClientID, secret)
+			if reason == "policy" {
+				r := f.refresh(exampleClientID, secret, "")
+				f.status(r, 400)
+				if jsonObject(t, r)["error"] != "unauthorized_client" {
+					t.Fatal("disabled registration may not refresh")
+				}
+			} else {
+				f.invalidRefresh(exampleClientID, secret)
+			}
 			f.status(f.userinfo(tokens["access_token"].(string)), 401)
 		})
 	}
 }
 
-func TestSessionRefreshAcrossReplicas(t *testing.T) {
-	f := newSessionRefreshFixture(t)
-	secret := f.tokens()["refresh_token"].(string)
+func TestOfflineRefreshAcrossReplicas(t *testing.T) {
+	f := newConfiguredFixture(t, true)
+	secret := f.refreshTokens()["refresh_token"].(string)
 	store, err := identity.Open(t.Context(), f.store.Database().Config().ConnString())
 	if err != nil {
 		t.Fatal(err)
@@ -178,7 +126,7 @@ func TestSessionRefreshAcrossReplicas(t *testing.T) {
 	f.status(f.userinfo(successor["access_token"].(string)), 401)
 }
 
-func TestSessionRefreshAPIApprovals(t *testing.T) {
+func TestOfflineRefreshAPIApprovals(t *testing.T) {
 	f := newAccessFixture(t)
 	var elapsed atomic.Int64
 	f.service.now = func() time.Time { return time.Now().Add(time.Duration(elapsed.Load())) }
@@ -188,11 +136,11 @@ func TestSessionRefreshAPIApprovals(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.manage("PATCH", "/api/v1/oidc-applications/"+exampleClientID, fmt.Sprintf(
-		`{"expectedRevision":%d,"displayName":"Web","redirectUris":[%q],"sessionRefresh":true}`, reg.Revision, callback), 200)
+		`{"expectedRevision":%d,"displayName":"Web","redirectUris":[%q],"refresh":true}`, reg.Revision, callback), 200)
 	api := f.register(org, "https://reports.example.test")
 	read := api.ScopeToken("read")
 	request := func() (reply, string) {
-		return f.authorization(exampleClientID, "openid "+read, url.Values{"resource": {api.ResourceURI}, "memberid_organization": {org}})
+		return f.authorization(exampleClientID, "openid offline_access "+read, url.Values{"resource": {api.ResourceURI}, "memberid_organization": {org}})
 	}
 	denied, _ := request()
 	requireAuthorizationError(t, denied, "invalid_target")
@@ -205,7 +153,7 @@ func TestSessionRefreshAPIApprovals(t *testing.T) {
 		page = f.call(f.browser, "GET", page.header.Get("Location"), nil, nil)
 	}
 	f.status(page, 200)
-	if !strings.Contains(page.body, "Read totals") || !strings.Contains(page.body, "renew access only during this MemberID sign-in") ||
+	if !strings.Contains(page.body, "Read totals") || !strings.Contains(page.body, "offline access") ||
 		strings.Contains(page.body, "offlineConsent") {
 		t.Fatal("missing API permission or wrong consent policy")
 	}

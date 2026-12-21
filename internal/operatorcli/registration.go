@@ -119,7 +119,7 @@ func registerClient() *cobra.Command {
 	flags.StringVar(&req.BackchannelLogoutURI, "backchannel-logout-uri", "", "optional HTTPS endpoint for signed web session logout")
 	flags.StringVar(&req.OwnerOrganizationID, "owner-organization", "", "organization ID for an application")
 	flags.BoolVar(&req.ClientCredentials, "client-credentials", false, "enable Client Credentials for an application")
-	flags.BoolVar(&req.SessionRefresh, "session-refresh", false, "allow rotating refresh during the original sign-in")
+	flags.BoolVar(&req.Refresh, "refresh", false, "allow explicit offline_access with approval")
 	flags.BoolVar(&req.Preauthorized, "preauthorized", false, "preauthorize the web client's scope policy")
 	flags.StringVar(&secretFile, "secret-file", "", "new file in a protected directory for a confidential client")
 	flags.StringVar(&adoptID, "adopt-console", "", "explicitly enable management on this configured console client ID")

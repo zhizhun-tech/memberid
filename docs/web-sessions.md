@@ -84,15 +84,14 @@ checks type, signature and claims but may accept a revoked token until expiry.
 Never use it as a fallback for an unavailable online check.
 
 **Renewal during use.** Register a confidential Member web client with
-`sessionRefresh=true` and omit `offline_access`. When foreground work needs
+`refresh=true` and request `offline_access`. When foreground work needs
 a new access token, check the local session and use
 [`grant_type=refresh_token`](oidc.md#standard-refresh) at `/oauth/token`.
-The issuer caps this grant at the original sign-in's expiry. The RP enforces
+The RP enforces
 user activity and revokes the grant on local sign-out. Serialize rotation
 per grant across tabs and replicas and save the replacement on the backend.
 Start a new authorization when renewal is unavailable or its outcome is
-unknown. Never replay the old token. Approved offline access remains a
-separate policy.
+unknown. Never replay the old token.
 
 ## Changes in access
 

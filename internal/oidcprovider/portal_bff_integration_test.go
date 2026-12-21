@@ -216,7 +216,7 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 	f.managementAPI = management
 	portal := httptest.NewUnstartedServer(nil)
 	origin := "https://" + portal.Listener.Addr().String()
-	c := config.Client{SecretSHA256: config.SecretHash(f.secret), RedirectURIs: []string{origin + "/auth/callback"}, SubjectKind: "member", ManagementAccess: true, Preauthorized: true, SessionRefresh: true}
+	c := config.Client{SecretSHA256: config.SecretHash(f.secret), RedirectURIs: []string{origin + "/auth/callback"}, SubjectKind: "member", ManagementAccess: true, Preauthorized: true, Refresh: true}
 	c.BackchannelLogoutURI, c.BackchannelLogoutSessionRequired = "https://example.com/auth/backchannel-logout", true
 	reg, err := f.store.CreateOIDCClient(ctx, op, identity.OIDCClientRegistration{Client: c, OwnerOrganizationID: f.store.SystemOrganizationID(), System: true}, cfg.OIDCURLPolicy())
 	if err != nil {
@@ -264,7 +264,7 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 		}
 		location, _ := url.Parse(start.header.Get("Location"))
 		q := location.Query()
-		if q.Get("code_challenge_method") != "S256" || q.Get("max_age") != "14400" || q.Get("resource") != issuer.URL+"/management" || q.Get("scope") != "openid memberid.management" || q.Get("nonce") == "" || q.Get("state") == "" {
+		if q.Get("code_challenge_method") != "S256" || q.Get("max_age") != "14400" || q.Get("resource") != issuer.URL+"/management" || q.Get("scope") != "openid memberid.management offline_access" || q.Get("nonce") == "" || q.Get("state") == "" {
 			t.Fatal("unexpected authorization request")
 		}
 		response := f.call(f.browser, "GET", location.String(), nil, nil)
@@ -284,6 +284,9 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 				page = f.verifyPhone(page)
 			}
 			response = f.submit(page.body, "continue", url.Values{"member": {member}, "consent": {"yes"}})
+		}
+		if response.status == 200 && strings.Contains(response.body, "offline_access") {
+			response = f.submit(response.body, "continue", url.Values{"member": {member}, "consent": {"yes"}})
 		}
 		f.status(response, 303)
 		response = f.call(f.browser, "GET", response.header.Get("Location"), nil, nil)

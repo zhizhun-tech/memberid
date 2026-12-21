@@ -37,7 +37,7 @@ func (s *Service) cancelConfirmation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err == nil && login.Review != nil {
-		s.revokeUnused(r.Context(), login.Review.Refresh)
+		s.revokeUnused(r.Context(), login.Review.RevocationToken())
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -87,7 +87,7 @@ func (s *Service) submit(w http.ResponseWriter, r *http.Request, body []byte, in
 			problem(w, 409, "invalid_action")
 			return
 		}
-		defer s.revokeUnused(ctx, review.Refresh)
+		defer s.revokeUnused(ctx, review.RevocationToken())
 		now := time.Now()
 		if login.Action != verifyWrite || login.Issuer != s.Issuer || login.ClientID != s.ClientID || login.Callback != s.Origin+callbackPath ||
 			login.TargetMemberID != session.Subject || login.TargetOrganizationID != session.OrganizationID ||

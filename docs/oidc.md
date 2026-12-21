@@ -27,7 +27,7 @@ Authorization uses `response_type=code`, mandatory PKCE `S256`, and the `openid`
 
 Authorization responses support `query` (the default) and `fragment`, as advertised in Discovery. `form_post` and other response modes are not enabled and receive `invalid_request` before login. Clients must select one of the advertised modes; successful responses and interaction errors use that selected mode.
 
-Only interactive confidential clients acting for a Member can opt into [session-bound or offline renewal](#standard-refresh). Discovery advertises `refresh_token` when an enabled client supports either mode and `offline_access` only when an enabled client supports offline access. The issuer requires client authentication on both code exchange for a Refresh Token and every refresh. A public CLI starts a new Authorization Code flow with PKCE when its access token expires. Client Credentials never issues a Refresh Token. See [constrained service delegation](#constrained-service-delegation) for Token Exchange. Implicit flow, password grants, dynamic registration, request objects, device flow, and iframe session checks are not enabled.
+Only interactive confidential clients acting for a Member can opt into [offline renewal](#standard-refresh). Discovery advertises `refresh_token` and `offline_access` together when an enabled client can request renewal. The issuer requires client authentication on both code exchange for a Refresh Token and every refresh. A public CLI starts a new Authorization Code flow with PKCE when its access token expires. Client Credentials never issues a Refresh Token. See [constrained service delegation](#constrained-service-delegation) for Token Exchange. Implicit flow, password grants, dynamic registration, request objects, device flow, and iframe session checks are not enabled.
 
 Malformed requests at the token, introspection, and revocation endpoints return HTTP 400 with the OAuth `invalid_request` JSON error, including repeated parameters, invalid form encoding, and requests exceeding the configured size limit. These responses retain the endpoint's no-store cache policy.
 
@@ -307,7 +307,7 @@ An [API registration](management-api.md#oauth-api-resources) defines a recipient
 
 The multi-resource convention pairs one exact `resource` parameter per destination with one space-separated `scope` parameter containing qualified names. Each prefix must identify one of the selected resources. A name from one API never grants the same local permission on another. Ordinary API permissions do not request login evidence or identity claims.
 
-After [approval by all three authorities](management-api.md#api-access-decisions), an interactive Member client can request one or more registered APIs with their approved scopes. Include `openid`. The examples below request offline access. For session-bound renewal omit `offline_access` and keep the same resource and permission parameters. Use the following decoded fields with the normal Authorization Code and PKCE parameters, replacing the placeholder with the actual resource ID.
+After [approval by all three authorities](management-api.md#api-access-decisions), an interactive Member client can request one or more registered APIs with their approved scopes. Include `openid`. The examples below request offline access. For access without renewal omit `offline_access` and keep the same resource and permission parameters. Use the following decoded fields with the normal Authorization Code and PKCE parameters, replacing the placeholder with the actual resource ID.
 
 ```text
 resource=https://api.example.test/reports
@@ -668,7 +668,7 @@ A new persistent browser sign-in starts a 90-day inactivity window after success
 
 A sign-in has no default absolute age limit. Reuse preserves the original authentication time and does not satisfy a request for fresh verification. The issuer still checks `max_age`, forced authentication, Member cutoffs, revocation and eligibility. A missing cookie, failed or abandoned request, chooser, status check, token cache hit, code or Refresh Token exchange, API request or introspection cannot extend browser SSO. Applications must not poll for the purpose of keeping the sign-in alive.
 
-PostgreSQL stores the rolling deadline in `authentication_sessions.expires_at` and uses its native unbounded timestamp `infinity` for the absent maximum. Rows with a finite maximum keep both their original deadlines. Existing application grants retain their separate deadlines, including session-bound grants. Store and restore the issuer database and keys together.
+PostgreSQL stores the rolling deadline in `authentication_sessions.expires_at` and uses its native unbounded timestamp `infinity` for the absent maximum. Rows with a finite maximum keep both their original deadlines. The [cutover](database-upgrades.md#preparing-the-oidc-renewal-cutover) preserves unaffected grant deadlines. Store and restore the issuer database and keys together.
 
 A new offline grant can renew while an eligible Refresh Token remains. Each new credential lasts up to 90 days from issuance. The grant has no independent inactivity timer or default fixed maximum age. See [renewal deadlines](#renewal-deadlines).
 
@@ -771,17 +771,15 @@ Monitor `Back-channel logout delivery failed` warnings by client ID, reason, HTT
 
 ## Standard refresh
 
-[Register](operations.md#register-confidential-clients) one renewal policy per client. Existing registrations retain their behavior. The options follow [OpenID Connect Core sections 11 and 12](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess).
+[Register](operations.md#register-confidential-clients) a confidential Member web client with `refresh=true` to allow a request for offline use. The default is off. Follow [OpenID Connect Core sections 11 and 12](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess).
 
-| Registration | Authorization Code with S256 PKCE | Refresh Token |
+| Permission | Authorization Code with S256 PKCE | Result |
 | --- | --- | --- |
-| Neither flag (default) | Omit `offline_access` | None |
-| `sessionRefresh=true` | Omit `offline_access`. Consent covers renewal during this sign-in. | Issued to the confidential Member web client on code redemption. Bound to the source sign-in. |
-| `refresh=true` | Request `offline_access` for offline renewal. Without that scope, login grants no renewal. | Issued only with offline approval. Can outlive browser SSO. |
+| Either setting | Omit `offline_access` | Access without renewal |
+| Disabled | Request `offline_access` | Invalid scope |
+| Enabled | Request `offline_access` | Issue an RT only after [informed consent](#remembered-consent) and current eligibility checks |
 
-MemberID rejects both flags together. A session client cannot request `offline_access` at authorization or add it during rotation. Session renewal preserves the usual consent and preauthorization checks for identity information and each API. Offline use requires [informed consent](#remembered-consent) for all requested permissions.
-
-For either mode, authenticate the backend with `client_secret_basic` at the standard token endpoint. No confirmation, browser navigation, iframe, SSO cookie or shared origin is needed for a valid rotation.
+An online preauthorization cannot approve offline use. Keep the requested scope explicit even when the previous decision covers it. Authenticate the backend with `client_secret_basic` at the standard token endpoint. No confirmation, browser navigation, iframe, SSO cookie or shared origin is needed for a valid rotation.
 
 ```sh
 curl --request POST "$ISSUER/oauth/token" \
@@ -794,7 +792,7 @@ Keep the client secret and Refresh Token on the backend, outside browser storage
 
 For grants created without resource indicators, a refresh may retain or narrow its scope and later rotations retain that restriction. For [explicit resource grants](#request-access-tokens-for-separate-apis), rotation preserves the full approval and each access token receives the selected API's scope. Both flows retain the original subject, authentication time, client binding and absolute deadline. MemberID rechecks current identity eligibility and registered client policy before issuing tokens. Rotation and replay revocation are database transactions, so multiple MemberID replicas share the same result.
 
-Session renewal caps the [client grant](#renewal-deadlines) at the source sign-in's server-side expiry. Refresh never extends that sign-in. Deleting a cookie alone does not notify the issuer. A successful issuer logout ends both renewal modes for the selected sign-in. On local logout, end the RP session, revoke its session-bound grant at `/oauth/revoke` and discard the credentials. An approved offline grant can remain usable after browser expiry. Both modes use the actual deadline. A shortened response does not imply a new authentication.
+Refresh never extends browser SSO. A successful issuer logout ends grants for the selected sign-in. On local logout, end the RP session, revoke its interactive grant at `/oauth/revoke` and discard the credentials. An approved offline grant can remain usable after browser expiry. A shortened response does not imply a new authentication.
 
 An application can refresh automatically when foreground activity needs an almost-expired Access Token. Avoid refreshing from background polling. MemberID cannot determine whether an arbitrary RP's refresh originated from human foreground activity; that scheduling policy belongs to the client. On `invalid_grant`, discard local token state and start a new standard authorization flow instead of repeatedly retrying a consumed or expired token. Follow [OAuth security guidance on refresh protection](https://www.rfc-editor.org/rfc/rfc9700.html#name-refresh-token-protection).
 

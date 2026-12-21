@@ -15,7 +15,7 @@ or profiling settings. Each invocation starts a disposable cluster.
 unset MEMBERID_TEST_DATABASE_URL MEMBERID_TEST_SELECTION MEMBERID_TEST_QUERY_PROFILE
 MEMBERID_TEST_PATTERN='^TestLibraryService.*$' sh scripts/test-integration.sh
 MEMBERID_TEST_PATTERN='^(TestService.*|TestAutonomousServiceTokens|TestIndependentJobTokens|TestInstallationEnrollment.*|TestPortalServiceAdministration|TestRaceServiceGrantReview|TestCoincidentServiceGrantRoles)$' sh scripts/test-integration.sh
-MEMBERID_TEST_PATTERN='^(TestPasswordLoginOrganizationIsolationAndRefreshRevocation|TestSessionRefresh.*|TestRefresh.*|TestConcurrentRefreshRevokesFamily|TestResourceIndicatorsCodeAndRefresh|TestAPIVerifier.*|TestIntrospectionUnavailable|TestAPIIntrospectionTransitions|TestConstrainedDelegation|TestDelegationCombinedAuthority)$' sh scripts/test-integration.sh
+MEMBERID_TEST_PATTERN='^(TestPasswordLoginOrganizationIsolationAndRefreshRevocation|TestOfflineRefresh.*|TestExplicitOfflineRenewal|TestRefresh.*|TestConcurrentRefreshRevokesFamily|TestResourceIndicatorsCodeAndRefresh|TestAPIVerifier.*|TestIntrospectionUnavailable|TestAPIIntrospectionTransitions|TestConstrainedDelegation|TestDelegationCombinedAuthority)$' sh scripts/test-integration.sh
 MEMBERID_TEST_PATTERN='^(TestSchema59.*|TestDatabaseUpgradeRecovery)$' sh scripts/test-integration.sh
 ```
 
@@ -74,7 +74,7 @@ PostgreSQL 18.7. The test issuer uses loopback HTTP. Resource URIs under
 ## Repeat the versioned recovery rehearsal
 
 Use two source trees, the archived `0.13.0` tag
-(`d540691ce6689f3af1e5f4e038186478d12242a6`) and the schema 60 checkout.
+(`d540691ce6689f3af1e5f4e038186478d12242a6`) and the current checkout.
 In each tree set `OUT` to a different private absolute output directory.
 On Windows append `.exe` to the four binary paths when building and running.
 
@@ -84,7 +84,7 @@ go build -o "$OUT/operator" ./cmd/memberid-operator
 go build -o "$OUT/issuer" ./cmd/memberid-identity
 ```
 
-From the schema 60 checkout supply those directories as `OLD` and `CURRENT`,
+From the current checkout supply those directories as `OLD` and `CURRENT`,
 and the archived source root as `SOURCE59`.
 
 ```sh
@@ -92,7 +92,9 @@ node dev/test_service_upgrade.mjs "$OLD/operator" "$OLD/issuer" \
   "$CURRENT/operator" "$CURRENT/issuer" "$SOURCE59/scripts/runtime-grants.sql"
 ```
 
-The [rehearsal](../dev/test_service_upgrade.mjs) used each version's runtime
+The [rehearsal](../dev/test_service_upgrade.mjs) now expects schema 61 to retire session-only grants and remove the registration flag. Reuse must fail after both upgrades. The client can still sign in without renewal. The edit revision advances once. Run the same script with the original executable for the intermediate recovery.
+
+The earlier schema 60 run used each version's runtime
 grants. An existing login renewed after upgrade. The original executable
 started against the restored schema 59 database, configuration and keys.
 After recovery cleanup the previous renewal failed and the same Member

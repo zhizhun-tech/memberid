@@ -37,9 +37,6 @@ func (service *Service) loadSession(r *http.Request, request *authorizationReque
 
 func (service *Service) reuseSignIn(r *http.Request, request *authorizationRequest, registered loginPolicy, session browserSignIn) bool {
 	verified := session.verified
-	if request.SessionRefresh && !canIssue(service.now(), session.expires) {
-		return false
-	}
 	if maxAge := request.Input.MaxAge; request.SAML == nil && maxAge != nil {
 		age := service.now().Sub(verified.AuthenticatedAt)
 		// OIDC Core 3.1.2.1 equates zero with prompt=login, even within the same second.

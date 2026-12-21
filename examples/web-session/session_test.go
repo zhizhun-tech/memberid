@@ -231,7 +231,7 @@ func (b *browser) finish(address string, fresh bool) string {
 	if fresh {
 		age = "0"
 	}
-	if q.Get("max_age") != age || q.Get("resource") != b.f.resource() || q.Get("scope") != "openid resource/publish" || q.Get("code_challenge_method") != "S256" || q.Get("nonce") == "" {
+	if q.Get("max_age") != age || q.Get("resource") != b.f.resource() || q.Get("scope") != "openid offline_access resource/publish" || q.Get("code_challenge_method") != "S256" || q.Get("nonce") == "" {
 		b.f.t.Fatal("bad authorization request")
 	}
 	b.f.nonce, b.f.challenge = q.Get("nonce"), q.Get("code_challenge")

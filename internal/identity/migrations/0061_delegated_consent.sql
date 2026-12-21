@@ -80,9 +80,9 @@ WHERE r.protocol='oidc' AND r.consumed_at IS NULL AND r.expires_at>statement_tim
              coalesce((c.registration->>'grantIdleMinutes')::int,0)<>0 OR
              coalesce((c.registration->>'grantMaxAgeMinutes')::int,0)<>0)));
 
-UPDATE oidc_clients SET registration=registration-'grantIdleMinutes'-'grantMaxAgeMinutes',
+UPDATE oidc_clients SET registration=registration-'grantIdleMinutes'-'grantMaxAgeMinutes'-'sessionRefresh',
     revision=revision+1,login_revision=revision+1
-WHERE registration ?| ARRAY['grantIdleMinutes','grantMaxAgeMinutes'];
+WHERE registration ?| ARRAY['grantIdleMinutes','grantMaxAgeMinutes','sessionRefresh'];
 
 ALTER TABLE oidc_refresh_tokens ADD COLUMN expires_at timestamptz;
 UPDATE oidc_refresh_tokens t SET expires_at=least(g.expires_at,g.absolute_expires_at,g.revoked_at)

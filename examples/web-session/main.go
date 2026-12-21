@@ -115,7 +115,7 @@ func newApp(cfg settings, httpClient *http.Client) (*app, error) {
 			oauth: oauth2.Config{
 				ClientID: cfg.ClientID, ClientSecret: cfg.ClientSecret, RedirectURL: cfg.Origin + "/callback",
 				Endpoint: oauth2.Endpoint{AuthURL: d.AuthorizationEndpoint, TokenURL: d.TokenEndpoint, AuthStyle: oauth2.AuthStyleInHeader},
-				Scopes:   []string{"openid", cfg.ResourceID + "/publish"},
+				Scopes:   []string{"openid", "offline_access", cfg.ResourceID + "/publish"},
 			},
 		},
 	}, nil

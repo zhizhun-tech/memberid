@@ -32,7 +32,6 @@ type OIDCClient struct {
 	EvidenceScope                    string   `json:"evidenceScope,omitempty"`
 	EvidenceAudience                 string   `json:"evidenceAudience,omitempty"`
 	Refresh                          bool     `json:"refresh,omitempty"`
-	SessionRefresh                   bool     `json:"sessionRefresh,omitempty"`
 	Preauthorized                    bool     `json:"preauthorized,omitempty"`
 }
 
@@ -84,11 +83,8 @@ func validateClients(clients []OIDCClient, policy OIDCURLPolicy, registeredRedir
 			return errors.New("invalid or repeated client identifier or credential verifier")
 		}
 		seen[client.ID] = true
-		if !legacy && (client.Refresh || client.SessionRefresh) && !client.CanRenew() {
+		if !legacy && client.Refresh && !client.CanRenew() {
 			return errors.New("renewal requires an interactive confidential Member client")
-		}
-		if client.SessionRefresh && (legacy || client.Refresh) {
-			return errors.New("session refresh requires a confidential Member web client without offline access")
 		}
 		if client.BackchannelLogoutURI != "" {
 			if legacy || client.ManagementCLI || len(client.RedirectURIs) == 0 || !ValidBackchannelLogoutURI(client.BackchannelLogoutURI) {

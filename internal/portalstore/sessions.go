@@ -188,6 +188,14 @@ type Tokens struct {
 	AccessExpiresAt time.Time `json:"accessExpiresAt"`
 }
 
+// RevocationToken covers renewable sessions and access-only reviews.
+func (t Tokens) RevocationToken() string {
+	if t.Refresh != "" {
+		return t.Refresh
+	}
+	return t.Access
+}
+
 type Identity struct {
 	Issuer         string `json:"issuer"`
 	ClientID       string `json:"clientId"`
@@ -443,11 +451,7 @@ func (s *Store) logout(ctx context.Context, tx pgx.Tx, key []byte) error {
 	if err := s.decrypt("session", key, sealed, &data); err != nil {
 		return err
 	}
-	token := data.Refresh
-	if token == "" {
-		token = data.Access
-	}
-	return s.queueRevocation(ctx, tx, token, deadline)
+	return s.queueRevocation(ctx, tx, data.RevocationToken(), deadline)
 }
 
 // QueueRevocation also covers a completed exchange that could not be
@@ -521,7 +525,7 @@ func (s *Store) Cleanup(ctx context.Context) error {
 			var login Login
 			// A damaged expired record can no longer be used or revoked.
 			if s.decrypt("login", append(state, binding...), sealed, &login) == nil && login.Review != nil {
-				pending = append(pending, login.Review.Refresh)
+				pending = append(pending, login.Review.RevocationToken())
 			}
 		}
 		if err := rows.Err(); err != nil {

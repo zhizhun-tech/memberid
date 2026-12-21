@@ -142,12 +142,12 @@ it in deployment configuration. Display names can repeat.
 ```sh
 memberid-operator client register --directory DIR --reference admin-portal \
   --profile web --name "Admin Portal" --resource https://id.example.test/management \
-  --redirect https://admin.example.test/auth/callback --session-refresh \
+  --redirect https://admin.example.test/auth/callback --refresh \
   --secret-file /protected/portal-secret
 
 memberid-operator client register --directory DIR --reference customer-web \
   --profile web --name "Customer backend" --resource https://id.example.test/management \
-  --redirect https://customer.example.test/callback --session-refresh \
+  --redirect https://customer.example.test/callback --refresh \
   --secret-file /protected/customer-secret
 
 memberid-operator client register --directory DIR --reference workstation \
@@ -160,7 +160,7 @@ memberid-operator client register --directory DIR --reference reader \
 
 | Profile | Registration policy |
 | --- | --- |
-| `web` | Confidential, system-protected Member client. Repeat `--redirect` for additional exact HTTPS callbacks. Explicit `--session-refresh` allows rotating refresh during the original sign-in. Consent is interactive unless the operator chooses `--preauthorized`. No offline access. |
+| `web` | Confidential, system-protected Member client. Repeat `--redirect` for additional exact HTTPS callbacks. Explicit `--refresh` permits requests for `offline_access`. `--preauthorized` covers online confirmation only. |
 | `native` | Public, system-protected Member client. Uses `http://127.0.0.1/memberid/callback` with only the runtime port variable. No secret, refresh or consent waiver. |
 | `application` | Ordinary confidential client owned by the selected organization. Requires explicit Client Credentials opt-in. No redirects, interactive access, renewal or implicit organization grants. |
 
@@ -213,7 +213,7 @@ installation and client settings for [recovery](database-upgrades.md).
 memberid-operator client inspect-console --directory DIR
 memberid-operator client register --directory DIR --profile web --reference admin-portal \
   --name "MemberID Console" --resource https://id.example.test/management \
-  --redirect https://admin.example.test/auth/callback --preauthorized --session-refresh \
+  --redirect https://admin.example.test/auth/callback --preauthorized --refresh \
   --adopt-console CLIENT_ID --expected-revision REVISION
 ```
 
@@ -226,7 +226,7 @@ ownership or consent. If ineligible, register a replacement as a new web
 client with its own secret, then switch configuration deliberately.
 
 `adopted` enables management requests without rotating the existing secret.
-Opting into session refresh changes the policy bound to pending sign-ins
+Opting into offline access changes the policy bound to pending sign-ins
 for that client. Restart those requests to avoid issuing refresh credentials
 under the previous terms. An old cookie or profile-only grant cannot be
 used for management. Start a new code flow and reuse eligible issuer SSO.
@@ -260,7 +260,7 @@ Custom evidence scope names such as `member.evidence` and `member:evidence` are 
 
 The management API and Identity use the same registry. The workstation CLI and [Admin Portal](admin-portal.md#manage-applications) access registrations through the management API. Registration changes are available without a restart. Approved discovery metadata is computed from currently enabled clients. Registration is available to installation operators and platform administrators, and to organization administrators for their own Member clients, with Authorization Code flow, PKCE S256, and `client_secret_basic`.
 
-Choose a [renewal policy](oidc.md#standard-refresh) on `client add`. Omit both flags to disable renewal. For a confidential Member web client that renews credentials during use, replace `--refresh` above with `--session-refresh`. Its backend receives rotating Refresh Tokens without requesting offline access. Keep `--refresh` for clients that need approved `offline_access`. The two flags are mutually exclusive. Public CLI, factor-only and machine-only clients cannot enable either renewal mode. Remove any older factor-only refresh setting before editing that registration. Public clients must start a new authorization with PKCE when access expires.
+Set `--refresh` to allow a confidential Member web client to request [offline access](oidc.md#standard-refresh). Omit it to disable renewal. Public CLI, factor-only and machine-only clients cannot opt in. A public client starts a new authorization with PKCE when access expires.
 
 Use [web client registration and secret rotation](#register-clients-by-stable-reference) for the Admin Portal. Update its protected client-secret file and restart the BFF during coordinated maintenance.
 
@@ -319,9 +319,9 @@ memberid-operator grant revoke --id GRANT_ID
 
 Listing returns `items` and an optional `nextAfter` cursor. Use `--client` and `--subject` for exact identifiers. The optional `--subject-kind` filters by `member` or `factor`, with or without `--subject`. When you omit the kind, a subject must resolve to a single stored identity. An unknown well-formed ID returns an empty page. An ambiguous ID requires an explicit kind. A factor filter only matches grants issued to the factor itself. A Member who used that factor to sign in still has a Member grant. A mismatched kind and ID return an error. Page sizes range from 1 through 100. Use `nextAfter` as `--after` for the next page. Pages are ordered by the opaque grant identifier and reflect current stored records, not a snapshot. Periodic cleanup removes expired records; these commands are not a historical audit archive.
 
-Grant metadata includes the client, `subjectKind`, subject, organization when applicable, factor, session identifier, original authentication time, original scopes, audience, current inactivity deadline (`expiresAt`), absolute deadline, and grant/session revocation timestamps. It contains no access tokens, Refresh Tokens, browser credentials, or credential verifiers. Treat the identity metadata as private operator data. `originalScopes` describes the initial grant: an individual refresh chain may have narrowed its scopes afterward and cannot regain removed scopes by using this metadata.
+Grant metadata includes the client, `subjectKind`, subject, organization when applicable, factor, session identifier, original authentication time, original scopes, audience, current horizon (`expiresAt`), optional hard deadline, and grant/session revocation timestamps. It contains no access tokens, Refresh Tokens, browser credentials, or credential verifiers. Treat the identity metadata as private operator data. `originalScopes` describes the initial grant: an individual refresh chain may have narrowed its scopes afterward and cannot regain removed scopes by using this metadata.
 
-`state` is `active`, `expired`, or `revoked`. It describes the persisted grant/session lifecycle only. An active record does not guarantee that its client is still registered or that its Member, organization, factor, and binding remain eligible. Actual token use rechecks those policies. Session-bound grants expire no later than their source sign-in. Offline grants may survive browser SSO expiry.
+`state` is `active`, `expired`, or `revoked`. It describes the persisted grant/session lifecycle only. An active record does not guarantee that its client is still registered or that its Member, organization, factor, and binding remain eligible. Actual token use rechecks those policies. Offline grants may survive browser SSO expiry.
 
 Revocation targets exactly one grant and serializes with refresh rotation on that grant's database row. It invalidates the grant's Refresh Token family and its access tokens at online verifiers. Repeating the command preserves the first revocation timestamp. It does not revoke another grant, end the parent browser SSO session, remove an application's local session, or erase identity records. A new authorization flow may create a new grant if login and consent policy permit it. Already issued JWTs remain usable at offline verifiers until their short expiry. Use standard RP-initiated logout when the intended operation is to end the associated MemberID SSO session and its grants.
 

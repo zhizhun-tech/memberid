@@ -79,7 +79,7 @@ func (service *Service) tokenResponse(ctx context.Context, request op.IDTokenReq
 	apiToken := len(g.APIAccess) > 0 && !slices.Equal(requestedResources(ctx), []string{service.configuration.Issuer + identity.UserInfoPath})
 	var id, rotated string
 	var expiry time.Time
-	if refresh != "" || g.SessionRefresh || slices.Contains(request.GetScopes(), oidc.ScopeOfflineAccess) {
+	if refresh != "" || slices.Contains(request.GetScopes(), oidc.ScopeOfflineAccess) {
 		id, rotated, expiry, err = service.storage.CreateAccessAndRefreshTokens(ctx, request, refresh)
 	} else {
 		id, expiry, err = service.storage.CreateAccessToken(ctx, request)

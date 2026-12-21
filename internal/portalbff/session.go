@@ -251,7 +251,7 @@ func (s *Service) access(ctx context.Context, secret string, session portalstore
 func (s *Service) rotate(ctx context.Context, secret string, old portalstore.Session, claim portalstore.Rotation) (portalstore.Session, error) {
 	response, err := rp.RefreshTokens[*oidc.IDTokenClaims](ctx, s.party, claim.Token, "", "")
 	if err == nil {
-		next, ok := s.credentials(response)
+		next, ok := s.credentials(response, true)
 		c := response.IDTokenClaims
 		if ok && c.Subject == old.Subject && c.SessionID == old.SID && c.Claims["org_id"] == old.OrganizationID && c.GetAuthTime().Equal(old.AuthenticatedAt) {
 			if err = s.store.FinishRefresh(ctx, claim, next, old.AbsoluteExpiresAt); err == nil {
