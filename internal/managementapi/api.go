@@ -86,6 +86,15 @@ func (s *operations) createMemberPassword(w http.ResponseWriter, r *http.Request
 	}
 	s.generateMemberPassword(w, r, input.Username)
 }
+func (s *operations) revokeMemberSignIns(w http.ResponseWriter, r *http.Request) {
+	var body struct{}
+	if !management.DecodeRequest(w, r, &body) {
+		return
+	}
+	org, member := r.PathValue("organizationId"), r.PathValue("memberId")
+	err := s.management.RevokeMemberSignIns(r.Context(), management.RequestPrincipal(r), org, member)
+	Respond(w, map[string]string{"organizationId": org, "memberId": member}, err)
+}
 func (s *operations) resetMemberPassword(w http.ResponseWriter, r *http.Request) {
 	var input struct{}
 	if !management.DecodeRequest(w, r, &input) {

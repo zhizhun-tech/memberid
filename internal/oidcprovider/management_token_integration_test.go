@@ -63,6 +63,7 @@ func TestRefreshedManagementTokenRequiresRecentAuthentication(t *testing.T) {
 		t.Fatal("refresh reset management freshness")
 	}
 	base := "/api/v1/organizations/" + org
+	directoryRequests(t, f)(token, "POST", base+"/members/"+f.member.ID+"/sign-ins/revoke", "{}", 401)
 	f.status(f.call(api.Client(), "GET", api.URL+base, nil, map[string]string{"Authorization": "Bearer " + token}), 200)
 	for path, body := range map[string]string{
 		base + "/members/" + f.member.ID + "/administrator": `{"enabled":false}`,

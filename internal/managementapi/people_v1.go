@@ -24,6 +24,7 @@ func RegisterPeopleV1(routes management.RouteMux, service *identity.ManagementSe
 	routes.HandleFunc("PUT "+member+"/administrator", management.WithQuery(s.administrator))
 	routes.HandleFunc("PUT "+member+"/login-name", management.WithQuery(s.changeMemberLoginName))
 	routes.HandleFunc("POST "+member+"/password", management.WithQuery(s.createMemberPassword))
+	routes.HandleFunc("POST "+member+"/sign-ins/revoke", management.WithQuery(s.revokeMemberSignIns))
 	routes.HandleFunc("POST "+member+"/password/reset", management.WithQuery(s.resetMemberPassword))
 	routes.HandleFunc("GET "+member+"/sign-in-checks", management.WithQuery(s.signInChecks,
 		"q", "after", "result", "applicationId", "includeAccess", "resourceAfter"))

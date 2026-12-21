@@ -99,10 +99,9 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 		request.Delegation = &d
 	}
 	request.ProviderOrganizationID = registered.registration.OrganizationID
-	if registered.localPolicy {
-		if err := s.service.store.Database().QueryRow(ctx, `SELECT admission_revision,scope_loss_revision,
- CASE WHEN $2 THEN nextval('authentication_order') ELSE 0 END FROM oidc_clients WHERE client_id=$1`,
-			identity.ParseKey[identity.OIDCApplication](input.ClientID), len(access) > 0).Scan(&request.AdmissionRevision, &request.ScopeLossRevision, &request.APIRequestOrder); err != nil {
+	if registered.registration.SubjectKind == "member" {
+		if err := s.service.store.Database().QueryRow(ctx, `SELECT admission_revision,scope_loss_revision,nextval('authentication_order') FROM oidc_clients WHERE client_id=$1`,
+			identity.ParseKey[identity.OIDCApplication](input.ClientID)).Scan(&request.AdmissionRevision, &request.ScopeLossRevision, &request.RequestOrder); err != nil {
 			return nil, oidc.ErrServerError()
 		}
 	}
@@ -455,7 +454,7 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		// we issue first. Renewal already locks the grant itself.
 		if request.MemberID != "" {
 			var memberID string
-			if err := tx.QueryRow(ctx, "SELECT id FROM members WHERE id=$1 FOR SHARE", identity.ParseKey[identity.Member](request.MemberID)).Scan(&memberID); err != nil {
+			if err := tx.QueryRow(ctx, "SELECT id FROM members WHERE id=$1 AND sign_in_floor<=$2 FOR SHARE", identity.ParseKey[identity.Member](request.MemberID), request.RequestOrder).Scan(&memberID); err != nil {
 				return grantEligibilityError(err)
 			}
 		}

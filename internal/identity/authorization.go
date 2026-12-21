@@ -35,6 +35,7 @@ func managementPermissions(actor ManagementActor) []authorization.Permission {
 		permission(memberLoginNameResource.pattern(organizationID, "?"), actionCreate, actionUpdate),
 		permission(memberLifecycleResource.pattern(organizationID, "?"), actionGet, actionUpdate),
 		permission(memberEmailResource.pattern(organizationID, "?"), actionGet, actionUpdate),
+		permission(memberSignInsResource.pattern(organizationID, "?"), actionDelete),
 		permission(memberGrantsResource.pattern(organizationID, "?"), actionList),
 		permission(bindingsResource.pattern(organizationID, "?"), actionList),
 		permission(roleAssignmentsResource.pattern(organizationID), actionList, actionCreate),
@@ -106,7 +107,7 @@ func requiresRecentAuthentication(r authorization.Requirement) bool {
 		return r.Action == actionUpdate
 	case roleAssignmentsResource:
 		return r.Action == actionCreate
-	case memberRoleAssignmentResource, applicationRoleAssignmentResource, memberPasswordResource, providerTypeResource:
+	case memberSignInsResource, memberRoleAssignmentResource, applicationRoleAssignmentResource, memberPasswordResource, providerTypeResource:
 		return true
 	case providerResource:
 		return r.Action != "credential.check"

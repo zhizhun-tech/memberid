@@ -49,7 +49,10 @@ or mixed credentials and check key role differences at startup. These checks
 cannot audit all PostgreSQL privileges or role memberships.
 
 Only Identity creates login sessions and issues tokens. Management can
-revoke grants, issue or reset passwords and administer roles. It cannot
+revoke grants, issue or reset passwords and administer roles. For Member
+revocation, reapply the runtime grants before starting the updated services.
+Management needs column-level updates to queue logout on existing bindings
+(`logged_out_at` and `next_attempt_at` on `oidc_logout_sessions`). It cannot
 read password digests, insert token records or read Admin Portal sessions with
 these grants. Both services need current policy, provider reconciliation
 and departure handling. Departure removes dependent memberships and

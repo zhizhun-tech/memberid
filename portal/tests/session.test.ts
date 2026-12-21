@@ -237,6 +237,18 @@ test("a stale tab never adopts a different actor or anonymous bootstrap", async 
   assert.equal(page.calls.length, 2)
 })
 
+test("self-revocation can discard the workspace even when the grant is already gone", async (t) => {
+  const page = browser(t)
+  const before = await page.read()
+  page.mock.respond = async () => problem(401, "unauthorized")
+  await before.workspace!.signOut()
+  const result = await page.read()
+  assert.ok(before.workspace!.signal.aborted)
+  assert.equal(result.gate, "signedOut")
+  assert.equal(result.workspace, undefined)
+  assert.equal(page.calls.at(-1)?.url, "https://portal.example.test/bff/v1/logout")
+})
+
 test("a denied administrator can still sign out locally", async (t) => {
   const page = browser(t)
   await page.read()

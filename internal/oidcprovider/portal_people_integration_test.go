@@ -46,6 +46,12 @@ func TestPortalPeople(t *testing.T) {
 		call("PATCH", path, `{"displayName":"Renamed"}`, 200)
 		check("Renamed")
 		call("POST", path+"/password", `{"username":"private"}`, 403)
+		revoke := path + "/sign-ins/revoke"
+		portalAction(t, f, portal, "POST", revoke, "stale", "{}", 403)
+		call("POST", revoke, `{"memberId":"other"}`, 400)
+		if receipt := call("POST", revoke, "{}", 200); receipt["memberId"] != target["id"] || receipt["organizationId"] != f.member.OrganizationID {
+			t.Fatal("wrong revocation target")
+		}
 		call("POST", path+"/password/reset", `{"ignored":false}`, 400)
 		call("PUT", path+"/email", `{"address":""}`, 400)
 		call("PUT", path+"/email", `{"revision":0,"address":"member@example.test"}`, 200)

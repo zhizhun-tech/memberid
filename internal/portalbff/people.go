@@ -290,6 +290,13 @@ func (s *Service) registerPeople(routes routeMux) {
 		}
 		return peopleResult(result.JSON200)
 	}))
+	routes.HandleFunc("POST "+memberPath+"/sign-ins/revoke", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body struct{}) (any, error) {
+		result, err := s.sdk.RevokeMemberSignInsWithResponse(ctx, p.org, p.member, &api.RevokeMemberSignInsParams{XRequestID: p.id}, api.RevokeMemberSignInsInput{})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
 	routes.HandleFunc("POST "+memberPath+"/password/reset", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body struct{}) (any, error) {
 		result, err := s.sdk.ResetMemberPasswordWithResponse(ctx, p.org, p.member, &api.ResetMemberPasswordParams{XRequestID: p.id}, api.ResetPasswordInput{})
 		if err != nil {

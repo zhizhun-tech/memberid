@@ -27,7 +27,7 @@ type signInsView struct {
 	MemberID, Name, OrgID, OrgName, CSRF, Nonce, Login string
 	Result                                             string
 	EndedCurrent                                       bool
-	RemoteGrant                                        bool
+	RemoteGrant, RevokedAll                            bool
 	Sessions                                           []memberSignIn
 	OtherMembers                                       []identity.AccountSessionMember
 }
@@ -54,7 +54,8 @@ func (service *Service) memberSignIns(r *http.Request, member identity.Member, c
 		AND g.revoked_at IS NULL AND least(g.expires_at,g.absolute_expires_at)>$3
 		AND (s.expires_at>$3 OR EXISTS (SELECT 1 FROM oidc_refresh_tokens t WHERE t.grant_id=g.id AND t.consumed_at IS NULL))
 	LEFT JOIN oidc_clients c ON c.client_id=g.client_id
-	WHERE s.revoked_at IS NULL AND s.absolute_expires_at>$3 AND ((s.account_member_id=$1 AND s.expires_at>$3) OR g.id IS NOT NULL)
+	WHERE s.sign_in_order >= (SELECT sign_in_floor FROM members WHERE id=$1)
+ AND s.revoked_at IS NULL AND s.absolute_expires_at>$3 AND ((s.account_member_id=$1 AND s.expires_at>$3) OR g.id IS NOT NULL)
 	ORDER BY (s.id=$4) DESC,2 DESC,s.id,g.id`
 	rows, err := service.store.Database().Query(r.Context(), query, identity.ParseKey[identity.Member](member.ID), identity.ParseKey[identity.Organization](member.OrganizationID), service.now(), identity.ParseRuntimeUUID(current))
 	if err != nil {
@@ -110,7 +111,7 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 	case http.MethodPost:
-		fields = append(fields, "csrf", "sessionId", "grantId")
+		fields = append(fields, "csrf", "sessionId", "grantId", "revokeAll")
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "Method not allowed", 405)
@@ -134,6 +135,11 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	member, binding, err := service.accountMember(r, session, id)
+	if errors.Is(err, identity.ErrIneligible) {
+		view.Login = "/login?reauth=1"
+		writeHTMLPageStatus(w, signInsPage, view, 401)
+		return
+	}
 	if err != nil {
 		http.Error(w, "Member identity unavailable", 403)
 		return
@@ -167,6 +173,28 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 	}
 	if !validLoginSubmission(r, service.configuration.Issuer, view.CSRF) {
 		http.Error(w, "Invalid account submission", 403)
+		return
+	}
+	if r.PostForm.Has("revokeAll") {
+		if len(r.PostForm) != 3 || r.PostForm.Get("revokeAll") != "confirm" {
+			http.Error(w, "Invalid revocation confirmation", 400)
+			return
+		}
+		err := service.store.RevokeOwnSignIns(r.Context(), principal, org.ID)
+		event := authevent.Event{EventID: authevent.NewID(), OccurredAt: service.now().UTC(), Type: "session.revoke", Trigger: "memberRequest", MemberID: id, OrganizationID: org.ID,
+			Actor: authevent.Actor{Kind: "member", ID: id}, RequestID: authevent.FromContext(r.Context()).RequestID}
+		service.events.Offer(operationResult(event, err, false))
+		switch {
+		case errors.Is(err, identity.ErrForbidden), errors.Is(err, identity.ErrIneligible), errors.Is(err, identity.ErrNotFound):
+			http.Error(w, "Sign in again before revoking access.", 403)
+		case err != nil:
+			http.Error(w, "Revocation could not be confirmed. Reopen My sign-ins.", 503)
+		default:
+			// Preserve the cookie for independent Members sharing this sign-in.
+			view.RevokedAll = true
+			view.Result = "Revoked all sign-ins and app grants for this Member."
+			writeHTMLPage(w, signInsPage, view)
+		}
 		return
 	}
 	target, grantID := r.PostForm.Get("sessionId"), r.PostForm.Get("grantId")
@@ -215,6 +243,9 @@ func (service *Service) revokeAccountSignIn(r *http.Request, member identity.Mem
 			return identity.ErrForbidden
 		}
 		if _, err := tx.Exec(ctx, "SELECT id FROM organizations WHERE id=$1 FOR SHARE", identity.ParseKey[identity.Organization](member.OrganizationID)); err != nil {
+			return err
+		}
+		if err := identity.CheckMemberSignIn(ctx, tx, member.ID, current.id); err != nil {
 			return err
 		}
 		evidence, err := identity.MemberEvidence(ctx, tx, current.verified.Factor.ID, member.ID, member.OrganizationID)
