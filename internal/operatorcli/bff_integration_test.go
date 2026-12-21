@@ -240,7 +240,7 @@ func TestPortalDatabaseLifecycle(t *testing.T) {
 	if got, err := live.Session(ctx, "ordinary"); err != nil || got.Access == "" {
 		t.Fatal("backup altered a live session", err)
 	}
-	if _, err := live.BeginRefresh(ctx, "uncertain", 1); !errors.Is(err, portalstore.ErrRotation) {
+	if current, err := live.Session(ctx, "uncertain"); err != nil || current.RotatingSince == nil {
 		t.Fatal("restart lost in-flight claim", err)
 	}
 	live.Close()
@@ -436,7 +436,23 @@ func testPortalSessions(t *testing.T, a, b *portalstore.Store, operator *pgx.Con
 	claim, err := b.BeginRefresh(ctx, "ordinary", 1)
 	require(err)
 	next := portalstore.Tokens{Access: "updated", Refresh: "rotated", AccessExpiresAt: now.Add(10 * time.Minute)}
+	// Simulate a replica disappearing with an unfinished exchange.
+	stale := claim
+	_, err = operator.Exec(ctx, "UPDATE admin_portal.sessions SET rotating_since=clock_timestamp()-interval '17 seconds' WHERE secret_hash=sha256('ordinary'::bytea)")
+	require(err)
+	claim, err = a.BeginRefresh(ctx, "ordinary", 1)
+	require(err)
+	if claim.Token != "second-grant" {
+		t.Fatal("lost prior credential")
+	}
+	if err := b.FinishRefresh(ctx, stale, next, now.Add(time.Hour)); !errors.Is(err, portalstore.ErrRotation) {
+		t.Fatal("late writer replaced a newer claim", err)
+	}
+	require(b.RejectRefresh(ctx, stale))
 	require(b.FinishRefresh(ctx, claim, next, now.Add(time.Hour)))
+	if err := a.ReleaseRefresh(ctx, stale); !errors.Is(err, portalstore.ErrRotation) {
+		t.Fatal("late failure restored old credentials", err)
+	}
 	if err := a.FinishRefresh(ctx, claim, next, now.Add(time.Hour)); !errors.Is(err, portalstore.ErrRotation) {
 		t.Fatal("rotation replay", err)
 	}

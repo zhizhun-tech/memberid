@@ -387,8 +387,9 @@ The page checks access on startup, return to the foreground, page
 restoration and trusted activity. Overlapping reads share one check.
 Warning and expiry timers operate locally. An unattended tab sends no
 periodic session requests, including when a token expires. On a subsequent
-request the BFF can silently renew an expired token for a view with its original
-CSRF value and checks current authority. A new view without that value must
+request the BFF can silently renew a token with five minutes or less left,
+including after expiry, for a view with its original CSRF value. It checks
+current authority before use. This renewal window displays no warning. A new view without that value must
 sign in again if renewal is needed.
 
 These checks leave the four-hour idle deadline and the 24-hour limit from

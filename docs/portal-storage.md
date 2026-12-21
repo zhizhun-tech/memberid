@@ -77,10 +77,18 @@ must separately verify live authority and all [browser protections](management-a
 
 One session owns each grant's rotation. Commit the claim before sending
 the refresh request. An in-flight marker survives a process restart.
-On an uncertain exchange require a new authorization for that session.
-Never expire the claim into a reusable token. Maintain durable PostgreSQL
-commits. A standby missing acknowledged writes requires the same continuity
-precautions as backup recovery. Local logout, replacement, verified back-channel logout and expiry queue
+After 16 seconds a subsequent bound request can replace an interrupted
+claim for the same generation. Only the matching claim can save credentials,
+release the claim or retire the session on denial. A late response cannot
+overwrite a newer result. On uncertain delivery, keep the latest saved
+credentials and suppress repeated early attempts until access token expiry.
+A new request can then use the saved refresh token under its original
+expiry and eligibility checks. Deploy the issuer's reusable refresh token
+contract before enabling this behavior. Maintain durable PostgreSQL commits.
+A standby missing acknowledged writes requires the same continuity
+precautions as backup recovery.
+
+Local logout, replacement, verified back-channel logout and expiry queue
 an encrypted revocation credential atomically with session removal. Keep
 it until acknowledgement or 90 days after queueing. It cannot renew access.
 A failed queue insert rolls back removal. Expired sessions still deny access.

@@ -76,21 +76,26 @@ traffic. Key rotation and registration are operator actions.
   exact portal Origin. Application requests never supply Authorization.
   The BFF calls only explicitly registered SDK methods. There is no generic
   proxy or application-only fallback. Use `X-Request-ID` for correlation.
-* The BFF checks token expiry when handling a request. A read with the
-  original CSRF header can silently renew an expired access token before
-  checking live authority. This includes [event-driven session checks](admin-portal.md#session-behavior). A cookie alone cannot
-  start rotation. A new view that needs renewal must authorize again.
-  A successful exchange can renew the issuer grant within its limits.
-  It leaves local idle and absolute deadlines unchanged. The BFF never
-  schedules refreshes. Its background work cleans up expired records and
+* On a request with the original CSRF header, the BFF checks the issuer's
+  actual access token expiry before calling management. When five minutes
+  or less remain, including after expiry, it can silently renew. This
+  includes [event-driven session checks](admin-portal.md#session-behavior).
+  A cookie alone cannot start renewal. A new view needs authorization
+  when the stored access token has expired. Use a short token until expiry
+  if it already covers the hard deadline or was issued for at most five
+  minutes. The renewal window never triggers a session warning or a
+  scheduled request. Background work cleans up expired records and
   retries pending revocations.
 * Call `POST /bff/v1/session/activity` with no body only for actual foreground
   use. Session reads and activity reports return server time and deadlines
   capped by the current grant and sign-in. Idle time is four hours.
   The absolute limit is 24 hours from original
-  authentication. Only the replica holding the durable refresh claim can
-  send the token. Ambiguous completion requires a new authorization. No
-  request retries an uncertain exchange.
+  authentication. Renewal alone advances neither local deadline.
+* Replicas [coordinate one exchange](portal-storage.md). If the result is
+  uncertain, use the latest saved access token only after live validation.
+  When it expires a later bound request can try the saved refresh token.
+  A confirmed grant denial ends the session. Never replay a business
+  request or trigger renewal on an HTTP 401 or 403.
 * Hide protected state on denial or outage. `401 sign_in_required` needs a
   new login. A `403 forbidden` indicates loss of permission. A `503` allows
   another read when the dependency is available. Never replay a mutation.

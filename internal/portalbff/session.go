@@ -147,6 +147,9 @@ func (s *Service) live(r *http.Request, requestID string, activity, bootstrap bo
 	if current.Identity != session.Identity || !current.ServerTime.Before(me.GrantExpiresAt) {
 		return session, nil, portalstore.ErrSession
 	}
+	// A concurrent early exchange does not invalidate the bearer we just
+	// checked. Never forward a newer, unchecked credential for this request.
+	current.Access = session.Access
 	if me.GrantExpiresAt.Before(current.ExpiresAt) {
 		current.ExpiresAt = me.GrantExpiresAt
 	}
@@ -202,32 +205,45 @@ func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// Other replicas can observe an in-progress exchange but can never take
-// over its credential. A cookie alone cannot start an exchange.
+const earlyRefresh = 5 * time.Minute
+
+// A capped token can already cover the entire remaining session. Signed
+// token expiry is rounded down to whole seconds.
+func needsRefresh(session portalstore.Session, bound bool) bool {
+	remaining := session.AccessExpiresAt.Sub(session.ServerTime)
+	return bound && session.CanRefresh && (remaining <= 0 || remaining <= earlyRefresh && !session.RefreshAtExpiry &&
+		session.AccessExpiresAt.Truncate(time.Second).Before(session.AbsoluteExpiresAt.Truncate(time.Second)))
+}
+
 func (s *Service) access(ctx context.Context, secret string, session portalstore.Session, bound bool) (portalstore.Session, error) {
-	deadline := time.Now().Add(16 * time.Second)
+	deadline := time.Now().Add(portalstore.RotationTimeout)
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
+	generation := session.Generation
 	for {
 		switch {
-		case session.RotatingSince != nil:
-			if session.ServerTime.Sub(*session.RotatingSince) > 16*time.Second {
-				return session, portalstore.ErrSession
-			}
+		case session.RotatingSince != nil && session.ServerTime.Sub(*session.RotatingSince) < portalstore.RotationTimeout:
 			select {
 			case <-ctx.Done():
 				return session, ctx.Err()
 			case <-time.After(100 * time.Millisecond):
 			}
-		case session.AccessExpiresAt.After(session.ServerTime):
+		case session.RotatingSince == nil && !needsRefresh(session, bound):
+			if !session.AccessExpiresAt.After(session.ServerTime) {
+				return session, portalstore.ErrSession
+			}
 			return session, nil
-		case !bound || !session.CanRefresh:
+		case !bound:
 			return session, portalstore.ErrSession
+		case generation != session.Generation:
+			// A concurrent attempt already completed without a usable AT.
+			// Leave recovery to a subsequent foreground request.
+			return session, errUnavailable
 		default:
-			// Hiding a tab aborts its read. Keep the claim and exchange
-			// together under the same time limit even if the tab leaves.
+			// Hiding a tab may cancel its GET. Finish the exchange and save
+			// under the same deadline even when the browser disconnects.
 			exchange, finish := context.WithDeadline(context.WithoutCancel(ctx), deadline)
-			claim, err := s.store.BeginRefresh(exchange, secret, session.Generation)
+			claim, err := s.store.BeginRefresh(exchange, secret, generation)
 			if err == nil {
 				defer finish()
 				return s.rotate(exchange, secret, session, claim)
@@ -250,6 +266,7 @@ func (s *Service) access(ctx context.Context, secret string, session portalstore
 
 func (s *Service) rotate(ctx context.Context, secret string, old portalstore.Session, claim portalstore.Rotation) (portalstore.Session, error) {
 	response, err := rp.RefreshTokens[*oidc.IDTokenClaims](ctx, s.party, claim.Token, "", "")
+	denied := false
 	if err == nil {
 		next, ok := s.credentials(response, true)
 		c := response.IDTokenClaims
@@ -257,16 +274,37 @@ func (s *Service) rotate(ctx context.Context, secret string, old portalstore.Ses
 			if err = s.store.FinishRefresh(ctx, claim, next, old.AbsoluteExpiresAt); err == nil {
 				return s.store.Session(ctx, secret)
 			}
+		} else {
+			denied = true
 		}
+	} else if protocol, ok := errors.AsType[*oidc.Error](err); ok {
+		denied = protocol.ErrorType == oidc.InvalidGrant || protocol.ErrorType == oidc.UnauthorizedClient
 	}
-	// The response might have been lost. The durable marker still prevents
-	// replay if cleanup fails or the caller disconnected during the exchange.
+
+	// A response or commit acknowledgement may have been lost. Only the
+	// owner may release or retire this claim. Prefer a newer committed result.
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	if err := s.store.Logout(cleanup, secret); err != nil {
+	if denied {
+		err = s.store.RejectRefresh(cleanup, claim)
+	} else {
+		err = s.store.ReleaseRefresh(cleanup, claim)
+	}
+	if err != nil && !errors.Is(err, portalstore.ErrRotation) {
 		return old, err
 	}
-	return old, portalstore.ErrSession
+	current, err := s.store.Session(cleanup, secret)
+	if err != nil {
+		return old, err
+	}
+	if current.Identity != old.Identity {
+		return old, portalstore.ErrSession
+	}
+	if current.RotatingSince != nil || !current.AccessExpiresAt.After(current.ServerTime) {
+		return old, errUnavailable
+	}
+	// The caller always verifies the selected bearer against live authority.
+	return current, nil
 }
 
 func (s *Service) maintain(ctx context.Context) {
