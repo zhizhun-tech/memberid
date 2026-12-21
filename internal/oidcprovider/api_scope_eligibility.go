@@ -16,7 +16,7 @@ import (
 // resource and approval bindings before projecting a smaller permission set.
 func (g grant) continuousScopes(ctx context.Context, db databaseReader) (grantScopes, error) {
 	if len(g.APIAccess) == 0 {
-		return g.Scopes, nil
+		return g.consentScopes(ctx, db, g.Scopes)
 	}
 	requested := g.Scopes
 	if g.Delegated {
@@ -41,10 +41,11 @@ func (g grant) continuousScopes(ctx context.Context, db databaseReader) (grantSc
 		}
 		names[id] = eligible
 	}
-	return slices.DeleteFunc(slices.Clone(requested), func(token string) bool {
+	remaining := slices.DeleteFunc(slices.Clone(requested), func(token string) bool {
 		id, name, ok := strings.Cut(token, "/")
 		return ok && !slices.Contains(names[id], name)
-	}), nil
+	})
+	return g.consentScopes(ctx, db, remaining)
 }
 
 // A signed token is indivisible. A delegated token depends on the source
@@ -64,7 +65,8 @@ func (g grant) checkIssuedScopes(ctx context.Context, db databaseReader) error {
 // projection. An independently authorized UserInfo audience can survive.
 func (g grant) effectiveGrant(ctx context.Context, db databaseReader, issuer string) (grant, error) {
 	if len(g.APIAccess) == 0 {
-		return g, nil
+		_, err := g.consentScopes(ctx, db, g.Scopes)
+		return g, err
 	}
 	scopes, err := g.continuousScopes(ctx, db)
 	if err != nil {

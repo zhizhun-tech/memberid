@@ -11,12 +11,23 @@ import (
 // RevokeOwnSignIns derives the target from an authenticated account, never
 // from a separate submitted Member ID.
 func (store *Store) RevokeOwnSignIns(ctx context.Context, p Principal, organizationID string) error {
+	return store.changeAccountAccess(ctx, p, organizationID, memberSignInsResource, nil, func(tx pgx.Tx) error {
+		return revokeMemberSignIns(ctx, tx, p, organizationID, p.memberID.String())
+	})
+}
+
+func (store *Store) changeAccountAccess(ctx context.Context, p Principal, organizationID string, resource managementResource, lock, change func(pgx.Tx) error) error {
 	if p.kind != accountPrincipal {
 		return ErrForbidden
 	}
 	return pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
 		if err := managementLock(ctx, tx); err != nil {
 			return err
+		}
+		if lock != nil {
+			if err := lock(tx); err != nil {
+				return err
+			}
 		}
 		var at time.Time
 		err := tx.QueryRow(ctx, `SELECT (verification->>'authenticatedAt')::timestamptz FROM authentication_sessions
@@ -27,13 +38,13 @@ func (store *Store) RevokeOwnSignIns(ctx context.Context, p Principal, organizat
 		if err != nil {
 			return err
 		}
-		if err := authorizeAll(ctx, tx, p, memberSignInsResource.require(actionDelete, organizationID, p.memberID.String())); err != nil {
+		if err := authorizeAll(ctx, tx, p, resource.require(actionDelete, organizationID, p.memberID.String())); err != nil {
 			return err
 		}
 		if now := time.Now(); at.After(now) || !at.Add(AccountFreshness).After(now) {
 			return ErrIneligible
 		}
-		return revokeMemberSignIns(ctx, tx, p, organizationID, p.memberID.String())
+		return change(tx)
 	})
 }
 

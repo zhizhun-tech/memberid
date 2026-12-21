@@ -162,24 +162,25 @@ type grant struct {
 	// Capture the issuance clock and hard cap for this response only.
 	issuedAt, tokenDeadline time.Time
 
-	InteractionID  string      `json:"interactionId,omitempty"`
-	ID             string      `json:"id"`
-	ClientID       string      `json:"clientId"`
-	ClientName     string      `json:"clientName,omitempty"`
-	SessionID      string      `json:"sessionId"`
-	RPSessionID    string      `json:"rpSessionId,omitempty"`
-	FactorID       string      `json:"factorId"`
-	FactorType     string      `json:"factorType"`
-	MemberID       string      `json:"memberId,omitempty"`
-	OrganizationID string      `json:"organizationId,omitempty"`
-	EnablementID   string      `json:"enablementId,omitempty"`
-	BindingID      string      `json:"bindingId,omitempty"`
-	Method         string      `json:"method"`
-	AuthTime       time.Time   `json:"authTime"`
-	AbsoluteExpiry time.Time   `json:"absoluteExpiry"`
-	SessionRefresh bool        `json:"sessionRefresh,omitempty"`
-	Scopes         grantScopes `json:"scopes"`
-	Audience       []string    `json:"audience"`
+	Consent        *consentLimit `json:"consent,omitempty"`
+	InteractionID  string        `json:"interactionId,omitempty"`
+	ID             string        `json:"id"`
+	ClientID       string        `json:"clientId"`
+	ClientName     string        `json:"clientName,omitempty"`
+	SessionID      string        `json:"sessionId"`
+	RPSessionID    string        `json:"rpSessionId,omitempty"`
+	FactorID       string        `json:"factorId"`
+	FactorType     string        `json:"factorType"`
+	MemberID       string        `json:"memberId,omitempty"`
+	OrganizationID string        `json:"organizationId,omitempty"`
+	EnablementID   string        `json:"enablementId,omitempty"`
+	BindingID      string        `json:"bindingId,omitempty"`
+	Method         string        `json:"method"`
+	AuthTime       time.Time     `json:"authTime"`
+	AbsoluteExpiry time.Time     `json:"absoluteExpiry"`
+	SessionRefresh bool          `json:"sessionRefresh,omitempty"`
+	Scopes         grantScopes   `json:"scopes"`
+	Audience       []string      `json:"audience"`
 
 	// Earlier versions allowed "groups" as a custom evidence scope. Only
 	// a new UserInfo authorization can give the scope its directory meaning.
@@ -224,6 +225,7 @@ type authorizationRequest struct {
 	entry          *oidcLoginEntry
 	entryToken     string
 	ClientRevision int64                     `json:"clientRevision,omitempty"`
+	Approved       bool                      `json:"approved,omitempty"`
 	RequestOrder   int64                     `json:"apiRequestOrder,omitempty"`
 	Input          oidc.AuthRequest          `json:"input,omitempty"`
 	HintSubject    string                    `json:"hintSubject,omitempty"`

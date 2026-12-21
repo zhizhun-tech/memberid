@@ -155,7 +155,13 @@ function Editor(props: Scope & { current: Review; reload: () => void }) {
           <div key={d.authority}>
             <strong>{titles[d.authority]}</strong>
             <p>{d.scopes.join("、") || "不授权"}</p>
-            {d.preauthorized && <span className="app-danger">在线访问免个人确认</span>}
+            {d.preauthorized && (
+              <span className="app-danger">
+                {d.offlineConsent
+                  ? "代表本组织符合条件的成员批准以上权限，包括成员离线时的持续访问。"
+                  : "代表本组织符合条件的成员批准以上权限，仅限在线访问。"}
+              </span>
+            )}
           </div>
         ))}
         {comparison}
@@ -204,10 +210,20 @@ function Editor(props: Scope & { current: Review; reload: () => void }) {
               <Checkbox
                 disabled={!d.scopes.length}
                 checked={!!d.preauthorized}
-                onChange={(e) => update({ ...d, preauthorized: e.target.checked })}
+                onChange={(e) =>
+                  update({
+                    ...d,
+                    preauthorized: e.target.checked,
+                    offlineConsent: e.target.checked && current.offlineEligible,
+                  })
+                }
               >
-                免个人确认（仅在线访问）
+                代表本组织符合条件的成员批准所选权限
+                {current.offlineEligible ? "，包括成员离线时的持续访问" : "（仅在线访问）"}
               </Checkbox>
+            )}
+            {d.preauthorized && current.offlineEligible && !d.offlineConsent && (
+              <p>原批准仅限在线访问。要批准持续访问，请取消后重新勾选并确认。</p>
             )}
           </fieldset>
         )

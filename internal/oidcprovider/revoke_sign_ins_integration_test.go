@@ -94,7 +94,7 @@ func TestRevokeAllSignInsSharedBrowser(t *testing.T) {
 	f := newConfiguredFixture(t, true)
 	f.registerLogout(exampleClientID, true)
 	f.registerLogout(secondClientID, true)
-	now := time.Now()
+	now := time.Now().Truncate(time.Microsecond)
 	f.service.now = func() time.Time { return now }
 	first := f.refreshTokens()
 	session, _ := f.grantTarget(first["refresh_token"].(string))
@@ -105,7 +105,9 @@ func TestRevokeAllSignInsSharedBrowser(t *testing.T) {
 	if mixed, _ := f.grantTarget(other["refresh_token"].(string)); mixed != session {
 		t.Fatal("expected shared sign-in")
 	}
-	f.status(f.revokeAll(f.signIns()), 200)
+	inventory := f.signIns()
+	f.status(inventory, 200)
+	f.status(f.revokeAll(inventory), 200)
 	f.status(f.userinfo(first["access_token"].(string)), 401)
 	f.status(f.userinfo(other["access_token"].(string)), 200)
 	f.status(f.refresh(secondClientID, other["refresh_token"].(string), ""), 200)

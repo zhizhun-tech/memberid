@@ -167,14 +167,11 @@ func TestPasswordLoginOrganizationIsolationAndRefreshRevocation(t *testing.T) {
 	}
 	form.Set("password", second)
 	login := f.submit(page.body, "password", form)
-	f.status(login, 303)
-	login = f.call(f.browser, "GET", login.header.Get("Location"), nil, nil)
-	f.status(login, 302)
-	redirect, err := url.Parse(login.header.Get("Location"))
-	if err != nil {
-		t.Fatal(err)
+	f.status(login, 200)
+	if !strings.Contains(login.body, "while you are away") {
+		t.Fatal("missing disclosure after password authentication")
 	}
-	tokens := f.exchange(secondClientID, redirect.Query().Get("code"), verifier)
+	tokens := f.exchange(secondClientID, f.complete(login, f.otherMember.ID), verifier)
 	f.status(tokens, 200)
 	issued := jsonObject(t, tokens)
 	claims := f.signedClaims(issued["id_token"].(string))

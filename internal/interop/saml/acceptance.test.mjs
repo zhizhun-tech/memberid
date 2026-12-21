@@ -1012,7 +1012,7 @@ test(
         const snapshot = (systemID) =>
           Object.fromEntries(
             pg(
-              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','application_ids','resource_ids','oidc_application_enablements','saml_application_enablements','saml_organization_approvals','saml_username_templates','management_application_identities','management_application_tokens','dingtalk_provisioning_guards','authentication_providers','oauth_api_resources','oauth_evidence_audiences','oidc_logout_sessions','oauth_api_decisions','oauth_api_verifiers','oauth_api_delegations','oidc_grant_api_resources','application_withdrawals') ORDER BY tablename",
+              "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename NOT IN ('memberid_schema','installation_identities','database_upgrades','feishu_memberships','oidc_clients','organization_login_slugs','application_ids','resource_ids','oidc_application_enablements','saml_application_enablements','saml_organization_approvals','saml_username_templates','management_application_identities','management_application_tokens','dingtalk_provisioning_guards','authentication_providers','oauth_api_resources','oauth_evidence_audiences','oidc_logout_sessions','oauth_personal_consents','oauth_organization_consents','oauth_api_decisions','oauth_api_verifiers','oauth_api_delegations','oidc_grant_api_resources','application_withdrawals') ORDER BY tablename",
             )
               .split(/\r?\n/)
               .map((name) => {
@@ -1287,7 +1287,7 @@ test(
         ];
         const upgraded = JSON.parse(cli(...cutover));
         assert.equal(upgraded.upgraded, true);
-        assert.equal(upgraded.currentVersion, 60);
+        assert.equal(upgraded.currentVersion, 61);
         assert.equal(pg("SELECT count(*) FROM oidc_grants"), "0");
         assert.equal(pg("SELECT count(*) FROM authentication_sessions"), "0");
         const { organizationId: systemID } = JSON.parse(cli("setup", "identities"));
@@ -1298,7 +1298,7 @@ test(
         const currentMember = mapped("member", oldMember);
         organization.id = currentOrg;
         member.id = currentMember;
-        t.diagnostic("upgrade rehearsal: schema 52 checkpoint verified and schema 60 committed");
+        t.diagnostic("upgrade rehearsal: schema 52 checkpoint verified and schema 61 committed");
         cli(
           "client",
           "add",

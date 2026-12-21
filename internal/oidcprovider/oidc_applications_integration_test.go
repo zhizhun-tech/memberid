@@ -419,8 +419,8 @@ func TestOIDCApplicationPolicyManagement(t *testing.T) {
 	if strings.Contains(page.body, `id="phone"`) {
 		page = f.verifyPhone(page)
 	}
-	if !strings.Contains(page.body, `name="consent" type="checkbox" value="yes" checked`) {
-		t.Fatal("live policy did not skip consent")
+	if !strings.Contains(page.body, `name="consent" type="checkbox" value="yes" required`) {
+		t.Fatal("online registration alone supplied offline consent")
 	}
 	token := f.exchange(policy, f.complete(page, f.member.ID), verifier)
 	f.status(token, 200)

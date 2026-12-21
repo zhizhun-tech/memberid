@@ -71,9 +71,6 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 	if err != nil {
 		return nil, err
 	}
-	if (len(access) > 0 || !registered.registration.Preauthorized) && slices.Contains(input.Scopes, "offline_access") && !slices.Contains(input.Prompt, "consent") && !slices.Contains(input.Prompt, "none") {
-		input.Prompt = append(input.Prompt, "consent")
-	}
 	if len(access) == 0 {
 		if explicit {
 			err = registered.validateResources(issuer, input.Scopes, audiences)
@@ -202,10 +199,17 @@ func (s *storage) SaveAuthCode(ctx context.Context, id, code string) error {
 		if err := s.eligible(ctx, tx, &request.grant); err != nil {
 			return err
 		}
+		if err := s.approveConsent(ctx, tx, &request, registered); err != nil {
+			return err
+		}
 		if _, err := request.effectiveGrant(ctx, tx, s.service.configuration.Issuer); err != nil {
 			return err
 		}
-		result, err := tx.Exec(ctx, "UPDATE authentication_requests SET code_hash=$2,expires_at=LEAST(expires_at,$3) WHERE id=$1 AND code_hash IS NULL AND consumed_at IS NULL AND expires_at>$4", identity.ParseRuntimeUUID(id), config.SecretHash(code), s.service.now().Add(time.Minute), s.service.now())
+		data, err = json.Marshal(&request)
+		if err != nil {
+			return err
+		}
+		result, err := tx.Exec(ctx, "UPDATE authentication_requests SET data=$5,code_hash=$2,expires_at=LEAST(expires_at,$3) WHERE id=$1 AND code_hash IS NULL AND consumed_at IS NULL AND expires_at>$4", identity.ParseRuntimeUUID(id), config.SecretHash(code), s.service.now().Add(time.Minute), s.service.now(), data)
 		if err != nil {
 			return err
 		}

@@ -96,7 +96,7 @@ function upgrade(cluster, directory, backup) {
   run(operator, ["database", "upgrade", "--maintenance-confirmed", "--directory", directory, ...destination], env(cluster));
   run(operator, ["database", "backup-check", ...destination], env(cluster));
   run(operator, ["database", "check"], env(cluster));
-  assert.equal(version(cluster), 60);
+  assert.equal(version(cluster), 61);
   assert.equal(sql(cluster, "SELECT count(*) FROM service_grants"), "0");
 }
 
@@ -140,7 +140,7 @@ try {
   upgrade(source, home, backup);
   assert.ok(snapshot(source) === before, "upgrade changed an identity, credential or historical actor");
   check(await serve(source, identity, home, () => refresh(original.refresh_token, 200)));
-  console.log("Verified schema 59 login, upgrade to 60 and renewal with the original registration");
+  console.log("Verified schema 59 login, upgrade to 61 and renewal with the original registration");
 
   restored = await startPostgres(file("restored"));
   run("pg_restore", ["--dbname=postgres", "--exit-on-error", "--single-transaction", "--no-owner", "--no-acl",
