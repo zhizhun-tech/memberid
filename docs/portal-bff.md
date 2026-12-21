@@ -15,7 +15,7 @@ a retired console cookie or profile-only grant in the BFF.
    process.
 2. Use the protected [web client registration](operations.md) with
    `--resource https://id.example.test/management`,
-   `--redirect https://admin.example.test/auth/callback` and
+   `--portal-origin https://admin.example.test` and
    `--refresh`. Transfer the resulting one-time secret to
    `client-secret` in the BFF directory. Restrict it to the service account
    (mode 0600 or equivalent). Never pass this secret through the browser.
@@ -35,6 +35,7 @@ a retired console cookie or profile-only grant in the BFF.
   "issuer": "https://id.example.test",
   "clientId": "11111111-1111-4111-8111-111111111111",
   "managementOrigin": "https://management.example.test",
+  "backchannelLogout": true,
   "documentation": false
 }
 ```
@@ -298,15 +299,70 @@ late response cannot revive a discarded operation. Unused verification
 grants enter the encrypted revocation queue after use, cancellation or expiry.
 Omit confirmation headers, sign-in URLs, bodies and callback queries from logs.
 
-## Optional back-channel logout
+## Back-channel logout
 
-Set `"backchannelLogout": true` in `portal.json` on every replica. At
-initial web client registration, include
-`--backchannel-logout-uri https://admin.example.test/auth/backchannel-logout`.
-Use the actual portal origin and an exact path without query parameters.
-Arrange HTTPS reachability under the issuer's [outbound policy](oidc.md#back-channel-logout).
-The endpoint returns 404 by default. Local sign-out and live management
-checks work independently of delivery.
+Portal registration with `--portal-origin` and the BFF receiver both default
+to signed, session-specific logout. The BFF now treats an omitted
+`backchannelLogout` as true. To opt out, register with
+`--portal-backchannel-logout=false` and set `"backchannelLogout": false`
+on all replicas. Other web clients continue to choose their own endpoints.
+
+### Verify the installation
+
+1. Repeat [registration](operations.md#register-clients-by-stable-reference)
+   with the same reference and intended settings. Expect `unchanged` and the
+   client ID in `portal.json`. Check the exact HTTPS login and logout URLs,
+   session ID requirement and refresh permission. A destination mismatch or
+   missing setting reports `backchannelLogout` drift. This checks only the issuer.
+2. Check DNS, routing and certificate trust from each issuer delivery network.
+   Use the portal's normal HTTPS hostname and port, even with split DNS.
+   Verify the gateway forwards form POSTs with the original Host to each BFF.
+   With no cookies, credentials or redirects, probe the receiver with an empty
+   form. The probe cannot end a session.
+
+   ```sh
+   curl --noproxy '*' -i --data '' https://admin.example.test/auth/backchannel-logout
+   ```
+
+   | Registration | Expected BFF reply | If the reply differs |
+   | --- | --- | --- |
+   | Session logout enabled | 400 with `invalid_request` and `Cache-Control: no-store` | 404 indicates a disabled receiver or incorrect route. Check the BFF request ID and every replica. |
+   | Explicitly disabled | BFF 404 | 400 with `invalid_request` indicates an enabled receiver without a matching registration. |
+
+   A redirect, login page or static 200 is a routing error. A probe does
+   not test the issuer's outbound policy or validate a signature.
+3. For an internal gateway, review an installation-wide
+   [private destination rule](management-api.md#private-logout-destinations)
+   for only the exact hostname, effective port and actual gateway address.
+   Check all resolved addresses and review the rule before changing gateways.
+   Other clients using that destination share the exception. Registration
+   adds no exception. Keep certificate and hostname validation enabled.
+   Loopback is always blocked.
+4. Sign in afresh, then end that sign-in at the issuer. Check delivery
+   acknowledgement and the next protected portal request (401). Confirm a
+   second device stays signed in and an unrelated offline grant still works.
+   Check portal grant revocation after any queued work drains. Never record
+   cookies or tokens. An unattended tab may display previously loaded data
+   until its next event or local expiry.
+
+If the issuer reports `policyDenied`, check its DNS view and the precise
+destination rule. For `transport`, check reachability and certificate trust.
+For HTTP 404, review the path, gateway and receiver. See [retry limits](oidc.md#back-channel-logout).
+Issuer sign-out can succeed while the local portal session remains active.
+
+### Replace a protected registration
+
+An existing protected client cannot acquire a different destination in place.
+Follow the [coordinated upgrade](database-upgrades.md). Inventory the old
+client, back up both databases and prepare a fresh reference, secret and
+matching BFF settings. Test the replacement in isolation with a separate
+BFF store. Require fresh authorization with approved `offline_access` and
+verify logout for the new `sid`. Old grants have no new session association.
+Drain the old portal, retire affected local sessions and confirm queued
+revocations with the old client before retiring its credentials. Switch
+all replicas together. Keep the two client IDs out of the same BFF store.
+
+### Receiver behavior
 
 Forward the issuer's form POST without browser authentication. Exclude
 the body from logs. A single `logout_token` must match the [MemberID

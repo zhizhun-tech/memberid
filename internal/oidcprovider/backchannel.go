@@ -187,7 +187,16 @@ func (service *Service) deliverLogout(ctx context.Context, client *http.Client, 
 	reason, retry, status := d.send(ctx, client, service.configuration, service.now())
 	retry = retry && d.attempt < logoutAttempts
 	if reason != "" {
-		slog.Warn("Back-channel logout delivery failed", "clientId", d.clientID, "attempt", d.attempt, "retry", retry, "reason", reason, "status", status)
+		message := "Back-channel logout delivery failed"
+		switch {
+		case reason == "policyDenied":
+			message += ": check the destination policy against issuer DNS, hostname, port and gateway address"
+		case reason == "transport":
+			message += ": check issuer DNS, gateway reachability and certificate trust"
+		case status == http.StatusNotFound:
+			message += ": check the registered path, POST routing and receiver setting"
+		}
+		slog.Warn(message, "clientId", d.clientID, "attempt", d.attempt, "retry", retry, "reason", reason, "status", status)
 	}
 	var err error
 	if retry {

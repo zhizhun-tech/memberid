@@ -107,9 +107,11 @@ async function packaged() {
         "GRANT CONNECT ON DATABASE memberid_portal TO portal_runtime;");
       operator({ MEMBERID_BFF_DATABASE_URL: connection("portal_owner") }, "bff", "init", "--directory",
         file("portal"), "--runtime-role", "portal_runtime", "--core-database", "postgres");
+      // Loopback destinations are intentionally ineligible for issuer delivery.
       const clientId = register("--profile", "web", "--reference", "portal", "--name", "Admin Portal",
-        "--redirect", origin + "/auth/callback", "--refresh", "--preauthorized", "--secret-file", file("portal/client-secret"));
-      write("portal/portal.json", { origin, issuer, clientId, managementOrigin: management, documentation: true });
+        "--portal-origin", origin, "--portal-backchannel-logout=false", "--refresh", "--preauthorized",
+        "--secret-file", file("portal/client-secret"));
+      write("portal/portal.json", { origin, issuer, clientId, managementOrigin: management, backchannelLogout: false, documentation: true });
       copyFileSync(file("tls/ca.pem"), file("portal/ca.pem"));
     }
     write("initialized", issuer);

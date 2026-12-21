@@ -125,7 +125,9 @@ The complete image starts Identity. Choose another program explicitly by
    console cookies, confirmation state and profile-only grants cannot become
    BFF sessions. Do not invalidate unrelated issuer sessions or relying-party
    grants merely because the software changed.
-6. Verify session creation, CSRF, sensitive confirmation, logout, independent
+6. Check [portal logout registration and delivery](portal-bff.md#back-channel-logout)
+   from the issuer's network, including any private gateway rule.
+   Verify session creation, CSRF, sensitive confirmation, logout, independent
    workstation use, audit attribution, directory paging and current access
    before restoring traffic. Review any interrupted mutations by receipt or
    read-back. Preserve old registration evidence and disable obsolete access

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -156,6 +157,60 @@ func readSecret(t *testing.T, file string) string {
 		t.Fatal("missing protected credential", err)
 	}
 	return strings.TrimSpace(string(data))
+}
+
+func TestPortalClientRegistration(t *testing.T) {
+	store, dir := registrationFixture(t)
+	const origin = "https://admin.example.test:8443"
+	setup := func(reference, host string, extra ...string) []string {
+		return append([]string{"register", "--profile", "web", "--name", "Administration", "--reference", reference,
+			"--resource", managementResource, "--refresh", "--portal-origin", host}, extra...)
+	}
+	const disable = "--portal-backchannel-logout=false"
+	for _, test := range []struct {
+		ref     string
+		enabled bool
+	}{{"original", false}, {"replacement", true}} {
+		args, opposite := setup(test.ref, origin), setup(test.ref, origin, disable)
+		if !test.enabled {
+			args, opposite = opposite, args
+		}
+		file := filepath.Join(dir, test.ref)
+		first := registrationResult(t, dir, "created", append(args, "--secret-file", file)...)
+		secret := readSecret(t, file)
+		drift := registrationResult(t, dir, "drift", opposite...)
+		if !slices.Equal(drift.Differences, []string{"backchannelLogout"}) || drift.ClientID != first.ClientID {
+			t.Fatal("missing portal logout drift", drift)
+		}
+		again := registrationResult(t, dir, "unchanged", args...)
+		reg, err := store.OIDCClient(t.Context(), first.ClientID)
+		destination := ""
+		if test.enabled {
+			destination = origin + "/auth/backchannel-logout"
+		}
+		if err != nil || again.ClientID != first.ClientID || again.Revision != first.Revision || !reg.System ||
+			!reg.Client.Refresh || !slices.Equal(reg.Client.RedirectURIs, []string{origin + "/auth/callback"}) ||
+			reg.Client.SecretSHA256 != config.SecretHash(secret) || reg.Client.BackchannelLogoutURI != destination ||
+			reg.Client.BackchannelLogoutSessionRequired != test.enabled {
+			t.Fatal("unexpected portal registration or mutation", err)
+		}
+	}
+	changed := registrationResult(t, dir, "drift", setup("replacement", "https://other.example.test")...)
+	if !slices.Contains(changed.Differences, "backchannelLogout") || !slices.Contains(changed.Differences, "redirectUris") {
+		t.Fatal("did not detect changed gateway", changed)
+	}
+	for i, args := range [][]string{
+		setup("invalid", origin+"/"), setup("invalid", origin+"?x"), setup("invalid", "https://portal.localhost"),
+		setup("invalid", operatorIssuer), setup("invalid", origin, "--redirect", origin+"/auth/callback"),
+		setup("invalid", origin, "--backchannel-logout-uri", origin+"/other"),
+		{"register", "--profile", "web", "--name", "App", "--reference", "invalid", "--resource", managementResource, "--redirect", origin + "/auth/callback", disable},
+	} {
+		file := filepath.Join(dir, "bad"+strconv.Itoa(i))
+		clientCommand(t, dir, false, append(args, "--secret-file", file)...)
+		if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("delivered a secret for invalid portal settings")
+		}
+	}
 }
 
 func TestOperatorClientRegistration(t *testing.T) {

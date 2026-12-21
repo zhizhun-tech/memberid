@@ -46,7 +46,7 @@ type Service struct {
 }
 
 func readSettings(directory string) (settings, string, *x509.CertPool, error) {
-	var cfg settings
+	cfg := settings{BackchannelLogout: true}
 	raw, err := os.ReadFile(filepath.Join(directory, "portal.json"))
 	if err != nil {
 		return cfg, "", nil, errors.New("missing portal.json")
