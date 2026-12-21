@@ -136,10 +136,10 @@ func TestResourceIndicatorsCodeAndRefresh(t *testing.T) {
 	refreshForm.Del("scope")
 	orgToken, latest := read(refreshForm, org, organizationReadScope)
 	refreshForm.Set("refresh_token", refresh)
-	wantError(post(refreshForm), "invalid_grant")
+	read(refreshForm, org, organizationReadScope)
 	refreshForm.Set("refresh_token", latest)
-	wantError(post(refreshForm), "invalid_grant")
-	f.status(get(org, orgToken), 401)
+	read(refreshForm, org, organizationReadScope)
+	f.status(get(org, orgToken), 200)
 
 	// A singleton resource is unambiguous. Other targets remain outside the grant.
 	single := authorize("openid offline_access "+evidence, business)

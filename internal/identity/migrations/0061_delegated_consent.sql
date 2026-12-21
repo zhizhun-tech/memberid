@@ -84,6 +84,10 @@ UPDATE oidc_clients SET registration=registration-'grantIdleMinutes'-'grantMaxAg
     revision=revision+1,login_revision=revision+1
 WHERE registration ?| ARRAY['grantIdleMinutes','grantMaxAgeMinutes','sessionRefresh'];
 
+-- Remove spent verifiers only after classifying their grants. Authorization
+-- code consumption and historical audit evidence remain independent.
+DELETE FROM oidc_refresh_tokens WHERE consumed_at IS NOT NULL;
+ALTER TABLE oidc_refresh_tokens DROP COLUMN consumed_at;
 ALTER TABLE oidc_refresh_tokens ADD COLUMN expires_at timestamptz;
 UPDATE oidc_refresh_tokens t SET expires_at=least(g.expires_at,g.absolute_expires_at,g.revoked_at)
     FROM oidc_grants g WHERE t.grant_id=g.id;

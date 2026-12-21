@@ -53,7 +53,7 @@ func (service *Service) memberSignIns(r *http.Request, member identity.Member, c
 	FROM owned JOIN authentication_sessions s ON s.id=owned.id
 	LEFT JOIN oidc_grants g ON g.session_id=s.id AND g.member_id=$1 AND g.organization_id=$2
 		AND g.revoked_at IS NULL AND least(g.expires_at,g.absolute_expires_at)>$3
-		AND (s.expires_at>$3 OR EXISTS (SELECT 1 FROM oidc_refresh_tokens t WHERE t.grant_id=g.id AND t.consumed_at IS NULL))
+		AND (s.expires_at>$3 OR EXISTS (SELECT 1 FROM oidc_refresh_tokens t WHERE t.grant_id=g.id AND t.expires_at>$3))
 	LEFT JOIN oidc_clients c ON c.client_id=g.client_id
 	WHERE s.sign_in_order >= (SELECT sign_in_floor FROM members WHERE id=$1)
  AND s.revoked_at IS NULL AND s.absolute_expires_at>$3 AND ((s.account_member_id=$1 AND s.expires_at>$3) OR g.id IS NOT NULL)

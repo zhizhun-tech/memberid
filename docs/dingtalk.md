@@ -140,9 +140,9 @@ Phone Members without an active DingTalk binding, including an explicit prebindi
 
 Provider I/O has a total 15-second deadline and occurs before the token transaction. A short-lived local observation binds organization lifecycle, Member eligibility, application configuration and authorization revisions, binding, and provider identifiers. The token transaction rechecks that snapshot and current eligibility; a change during provider I/O can reject issuance, including disable/re-enable or block/unblock cycles. After upstream application revocation, phone-based issuance still requires current evidence for any external authority. Directory verification does not create an authentication credential, reset `auth_time`, or extend the original absolute grant deadline.
 
-When an unavailable lookup rejects issuance, it leaves a first-use code or Refresh Token unconsumed. Replay handling still runs when the provider fails: a replayed code or Refresh Token revokes the issued grant. UserInfo, introspection, and management eligibility use stored facts rather than calling the provider for every read. Previously issued offline JWTs remain usable until their expiry.
+An unavailable lookup that blocks issuance leaves a first-use code unconsumed and creates no new RT. Code replay still revokes the issued grant during an outage. A valid RT can be reused when current directory evidence allows it. UserInfo, introspection, and management eligibility use stored facts rather than calling the provider for every read. Previously issued offline JWTs remain usable until their expiry.
 
-Automated tests cover phone fallback, definitive denial, directory-only transport, bounded observation lifetime, code/refresh replay during a failed lookup, replay revocation during outages, and concurrent changes to organization, Member, binding, application credentials, and authorization observations. These tests simulate DingTalk; they are not live provider acceptance.
+Automated tests cover phone fallback, definitive denial, directory-only transport, bounded observation lifetime, code replay revocation and repeated eligible refresh during outages, and concurrent changes to organization, Member, binding, application credentials, and authorization observations. These tests simulate DingTalk; they are not live provider acceptance.
 
 ## Periodic reconciliation
 

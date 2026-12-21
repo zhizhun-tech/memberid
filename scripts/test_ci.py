@@ -57,7 +57,7 @@ class PRChecks(unittest.TestCase):
         selected = json.loads(select(changed)["integration"])
         self.assertIn("TestDatabaseUpgradeRecovery", selected["internal/identity"])
         self.assertIn("TestSchema30UpgradePreservesOIDCRegistrations", selected["internal/identity"])
-        self.assertIn("TestConcurrentRefreshRevokesFamily", selected["internal/oidcprovider"])
+        self.assertIn("TestConcurrentRefreshAndExplicitRevocation", selected["internal/oidcprovider"])
         self.assertIn("TestManagementOrganizationIsolationAndEligibility", selected["internal/management"])
 
     def test_current_schema_recovery_uses_the_candidate_package(self):

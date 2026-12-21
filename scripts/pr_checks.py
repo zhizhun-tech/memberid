@@ -12,7 +12,7 @@ import sys
 ISOLATION = {
     "internal/identity": ["TestOrganizationIsolationAndExplicitBindings"],
     "internal/management": ["TestManagementOrganizationIsolationAndEligibility"],
-    "internal/oidcprovider": ["TestRefreshRotationAndScopeNarrowing", "TestConcurrentRefreshRevokesFamily"],
+    "internal/oidcprovider": ["TestRefreshRotationAndScopeNarrowing", "TestConcurrentRefreshAndExplicitRevocation"],
 }
 OPT_IN = {"TestManagementQueryProfile", "TestFeishuTopLevelBrowser"}
 CLAIM_PATHS = {"internal/oidcprovider/" + name + ".go" for name in ("http", "model", "storage", "refresh")}

@@ -116,14 +116,12 @@ func TestOfflineRefreshAcrossReplicas(t *testing.T) {
 	}
 	close(start)
 	first, second := <-results, <-results
-	if first.status != 200 {
-		first, second = second, first
+	for _, r := range []reply{first, second} {
+		f.status(r, 200)
+		successor := jsonObject(t, r)
+		replica.status(replica.refresh(exampleClientID, successor["refresh_token"].(string), ""), 200)
+		f.status(f.userinfo(successor["access_token"].(string)), 200)
 	}
-	f.status(first, 200)
-	f.status(second, 400)
-	successor := jsonObject(t, first)
-	replica.invalidRefresh(exampleClientID, successor["refresh_token"].(string))
-	f.status(f.userinfo(successor["access_token"].(string)), 401)
 }
 
 func TestOfflineRefreshAPIApprovals(t *testing.T) {

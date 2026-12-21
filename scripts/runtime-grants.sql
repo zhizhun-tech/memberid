@@ -45,7 +45,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON authentication_requests, authentication_
     password_attempt_windows TO :"identity_role";
 GRANT SELECT, INSERT, DELETE ON oidc_access_tokens, management_application_tokens,
     authentication_events TO :"identity_role";
-GRANT SELECT, INSERT, UPDATE, DELETE ON oidc_refresh_tokens TO :"identity_role";
+REVOKE UPDATE ON oidc_refresh_tokens FROM :"identity_role";
+GRANT SELECT, INSERT, DELETE ON oidc_refresh_tokens TO :"identity_role";
 GRANT SELECT, INSERT ON oidc_grant_api_resources, dingtalk_events TO :"identity_role";
 GRANT SELECT, INSERT, UPDATE (value) ON saml_name_ids TO :"identity_role", :"management_role";
 GRANT SELECT, DELETE ON system_dingtalk_admissions TO :"identity_role";

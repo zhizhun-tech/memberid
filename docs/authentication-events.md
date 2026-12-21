@@ -46,7 +46,7 @@ authorization actions and need not use CRUD verbs.
 | `oidc.token.exchange` | `succeeded` | Committed delegated access token. `eventId` matches its `jti`. `actor.id` identifies the source API, `clientId` the original application, `targetResourceId` the destination and `delegationId` the policy. `grantId` links the original authorization. |
 | `oidc.grant.issue` | `succeeded`, `rejected`, `failed` | Initial application grant establishment completed or was refused/failed at its issuance boundary. Success follows the committed grant and token records at code redemption, not merely code issuance or successful factor verification. |
 | `oidc.authorizationCode.reuse` | `detected` | Protocol validation recognized reuse of a legitimate authorization code. Arbitrary invalid codes and wrong-client/PKCE attempts are not automatically classified as confirmed reuse. |
-| `oidc.refreshToken.reuse` | `detected` | Protocol validation recognized reuse of a consumed Refresh Token. This does not identify which presenter is legitimate or prove malicious intent. |
+| `oidc.refreshToken.reuse` | `detected` | Historical only. Earlier releases detected reuse of a spent Refresh Token. The issuer no longer generates this event. |
 | `saml.request` | `succeeded`, `rejected`, `failed` | A validated SP request was reserved, rejected during parsing, or could not be reserved. Success does not establish Member authentication or issue an assertion. |
 | `saml.request.reuse` | `detected` | Durable request reservation or completion recognized a previously reserved/consumed SAML request. This does not identify the presenter as its Member. |
 | `saml.assertion.issue` | `succeeded`, `rejected`, `failed` | A signed assertion and request consumption committed, a protocol/eligibility rule refused issuance, or an operational failure prevented confirmation. A committed signed error response has outcome `rejected` and contains no assertion. Success does not prove receipt or creation of an SP session. |
@@ -339,7 +339,7 @@ service unready solely because auditing is unavailable.
 
 The following remain required business writes with their existing failure
 semantics: SMS budget admission, OTP/code consumption, session and grant
-creation, Refresh Token rotation/replay state, and session/grant revocation.
+creation, Refresh Token issuance and expiry, and session/grant revocation.
 Failure to persist them is not an ignorable audit failure. In particular, replay
 detection must still attempt its required revocation regardless of event
 delivery, and must not report a completed revocation without confirmation.
@@ -406,7 +406,7 @@ platform-only with no inferred identity. Provider-reported `access_denied` is
 classified as cancellation; standard server/unavailable errors and provider I/O
 failures are operational failures. Raw callback error descriptions are excluded.
 Reused external callbacks are rejected verification attempts, not confirmed OIDC
-code or Refresh Token reuse events. A local cancellation alone does not invent an
+authorization code reuse events. A local cancellation alone does not invent an
 upstream verification; any later invalid callback is recorded when received.
 
 When a manually blocked Member attempts to sign in with an existing Feishu or
@@ -429,13 +429,13 @@ Client, redirect URI, and PKCE validation remain in the maintained OIDC library;
 requests rejected there never reach this issuance boundary or become confirmed
 reuse events. Normal successful refresh remains outside the event catalog.
 
-Confirmed code/Refresh Token reuse records the authenticated client as actor,
+Confirmed authorization code reuse records the authenticated client as actor,
 with the grant's Member or factor as the affected subject. Reuse and any resulting
 revocation have distinct event IDs, linked by `causationId`. Detection remains
 valid when the revocation transaction fails; only a confirmed commit produces a
 successful revocation event. An already-revoked grant does not produce another
-state-change event. Refresh processing still stops at an ineligible/revoked family
-before testing consumption. Code expiry between lookup and consumption is a
+state-change event. Each refresh checks current eligibility and expiry.
+Concurrent exchanges with a valid credential do not signal reuse. Code expiry between lookup and consumption is a
 rejected issuance, not evidence of reuse. No code, token, verifier, client secret,
 or credential hash is copied into events.
 

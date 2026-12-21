@@ -56,6 +56,7 @@ func TestRevocationRejectsUnverifiedInputAndIgnoresTypeHints(t *testing.T) {
 	f.status(response, 200)
 	next := jsonObject(t, response)
 	revoke(exampleClientID, next["refresh_token"].(string), "access_token")
+	f.invalidRefresh(exampleClientID, refresh)
 	f.invalidRefresh(exampleClientID, next["refresh_token"].(string))
 	f.status(f.userinfo(next["access_token"].(string)), 401)
 }

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/zhizhun-tech/memberid/internal/authevent"
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
@@ -34,8 +33,6 @@ func (s *storage) TokenRequestByRefreshToken(ctx context.Context, secret string)
 		return nil, oidc.ErrInvalidGrant()
 	}
 	request := &refreshRequest{secretHash: config.SecretHash(secret)}
-	// Retain consumed-token lookup until the family expires. Revocation happens only
-	// after the protocol layer has authenticated and matched the owning client.
 	id, err := scanTokenGrant(s.service.store.Database().QueryRow(ctx, refreshTokenGrant, request.secretHash), &request.grant)
 	if err != nil {
 		return nil, oidc.ErrInvalidGrant()
@@ -85,8 +82,6 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 	}
 	accessID, nextSecret := newID(), config.RandomSecret()
 	var expiry time.Time
-	replayed, revoked, commitReady := false, false, false
-	var reuse authevent.Event
 	observation, observationErr := s.observeDirectory(ctx, &request.grant)
 	var accessGrant grant
 	err := pgx.BeginFunc(ctx, s.service.store.Database(), func(tx pgx.Tx) error {
@@ -116,24 +111,13 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 				request.AbsoluteExpiry = request.cap(*limit)
 			}
 		}
-		var consumed *time.Time
-		if err := tx.QueryRow(ctx, "SELECT consumed_at,expires_at FROM oidc_refresh_tokens WHERE id=$1 AND grant_id=$2 AND secret_hash=$3 FOR UPDATE", identity.ParseRuntimeUUID(request.tokenID), identity.ParseRuntimeUUID(grantID), request.secretHash).Scan(&consumed, &tokenExpiry); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT expires_at FROM oidc_refresh_tokens WHERE id=$1 AND grant_id=$2 AND secret_hash=$3", identity.ParseRuntimeUUID(request.tokenID), identity.ParseRuntimeUUID(grantID), request.secretHash).Scan(&tokenExpiry); err != nil {
 			return grantEligibilityError(err)
 		}
 		now := s.service.now()
 		validUntil := request.cap(minimum(horizon, tokenExpiry))
 		if !validUntil.After(now) {
 			return oidc.ErrInvalidGrant()
-		}
-		if consumed != nil {
-			replayed = true
-			reuse = grantEvent(ctx, &request.grant)
-			reuse.EventID, reuse.Type, reuse.Outcome = authevent.NewID(), "oidc.refreshToken.reuse", "detected"
-			reuse.Actor = authevent.Actor{Kind: "client", ID: request.ClientID}
-			reuse.OccurredAt = s.service.now().UTC()
-			changed, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=$2 WHERE id=$1 AND revoked_at IS NULL", identity.ParseRuntimeUUID(grantID), now)
-			revoked, commitReady = changed.RowsAffected() == 1, err == nil
-			return err
 		}
 		if err := s.validateDirectory(ctx, tx, observation, observationErr); err != nil {
 			return err
@@ -151,10 +135,12 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		if !validUntil.After(now) || !canIssue(now, deadline) {
 			return oidc.ErrInvalidGrant()
 		}
-		if _, err := tx.Exec(ctx, "UPDATE oidc_refresh_tokens SET consumed_at=$2 WHERE id=$1", identity.ParseRuntimeUUID(request.tokenID), now); err != nil {
-			return err
+		// The grant lock serializes issuance and revocation. A replica with a
+		// slower clock must not shorten another credential’s lifetime.
+		if horizon.Before(deadline) {
+			horizon = deadline
 		}
-		if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET expires_at=$2 WHERE id=$1", identity.ParseRuntimeUUID(grantID), deadline); err != nil {
+		if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET expires_at=$2 WHERE id=$1", identity.ParseRuntimeUUID(grantID), request.cap(horizon)); err != nil {
 			return err
 		}
 		effective, err := request.effectiveGrant(ctx, tx, s.service.configuration.Issuer)
@@ -175,14 +161,8 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		}
 		return s.persistTokens(ctx, tx, &accessGrant, accessID, expiry, refreshCredential{nextSecret, refreshData, now, deadline})
 	})
-	if replayed {
-		s.recordReuse(reuse, revoked, err, commitReady)
-	}
 	if err != nil {
 		return "", "", time.Time{}, err
-	}
-	if replayed {
-		return "", "", time.Time{}, oidc.ErrInvalidGrant()
 	}
 	request.grant = accessGrant
 	return accessID, nextSecret, expiry, nil

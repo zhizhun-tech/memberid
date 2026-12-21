@@ -88,34 +88,47 @@ func TestRefreshRotationAndScopeNarrowing(t *testing.T) {
 	response = f.refresh(exampleClientID, nextSecret, "")
 	f.status(response, 200)
 	newest := jsonObject(t, response)
-	f.invalidRefresh(exampleClientID, originalSecret)
-	f.invalidRefresh(exampleClientID, newest["refresh_token"].(string))
-	f.status(f.userinfo(newest["access_token"].(string)), 401)
+	f.status(f.refresh(exampleClientID, originalSecret, ""), 200)
+	f.status(f.refresh(exampleClientID, newest["refresh_token"].(string), ""), 200)
+	f.status(f.userinfo(newest["access_token"].(string)), 200)
 }
 
-func TestConcurrentRefreshRevokesFamily(t *testing.T) {
+func TestConcurrentRefreshAndExplicitRevocation(t *testing.T) {
 	f := newConfiguredFixture(t, true)
-	tokens := f.refreshTokens()
+	original := f.refreshTokens()["refresh_token"].(string)
 	results := make(chan reply, 10)
 	for range 10 {
-		go func() { results <- f.refresh(exampleClientID, tokens["refresh_token"].(string), "") }()
+		go func() { results <- f.refresh(exampleClientID, original, "") }()
 	}
-	successes := 0
-	var issued map[string]any
+	credentials := map[string]bool{original: true}
 	for range 10 {
 		response := <-results
-		if response.status == 200 {
-			successes++
-			issued = jsonObject(t, response)
-		} else {
-			f.status(response, 400)
+		f.status(response, 200)
+		secret := jsonObject(t, response)["refresh_token"].(string)
+		if len(secret) != 43 || credentials[secret] {
+			t.Fatal("expected a fresh credential on each exchange")
+		}
+		credentials[secret] = true
+	}
+
+	// Any exchange that commits before revocation must also be covered.
+	go func() { results <- f.refresh(exampleClientID, original, "") }()
+	basic := map[string]string{"Authorization": "Basic " + base64.StdEncoding.EncodeToString([]byte(exampleClientID+":"+f.secret))}
+	f.status(f.call(browserClient(), "POST", "/oauth/revoke", url.Values{"token": {original}}, basic), 200)
+	raced := <-results
+	if raced.status == 200 {
+		issued := jsonObject(t, raced)
+		credentials[issued["refresh_token"].(string)] = true
+		f.status(f.userinfo(issued["access_token"].(string)), 401)
+	} else {
+		f.status(raced, 400)
+		if jsonObject(t, raced)["error"] != "invalid_grant" {
+			t.Fatal("unexpected revocation result")
 		}
 	}
-	if successes != 1 {
-		t.Fatalf("successful concurrent refreshes: %d", successes)
+	for secret := range credentials {
+		f.invalidRefresh(exampleClientID, secret)
 	}
-	f.invalidRefresh(exampleClientID, issued["refresh_token"].(string))
-	f.status(f.userinfo(issued["access_token"].(string)), 401)
 }
 
 func TestRefreshReuseAcrossAppsAndSessions(t *testing.T) {
@@ -124,8 +137,8 @@ func TestRefreshReuseAcrossAppsAndSessions(t *testing.T) {
 	rotated := f.refresh(exampleClientID, expense, "")
 	f.status(rotated, 200)
 	replacement := jsonObject(t, rotated)["refresh_token"].(string)
-	f.invalidRefresh(exampleClientID, expense)
-	f.invalidRefresh(exampleClientID, replacement)
+	f.status(f.refresh(exampleClientID, expense, ""), 200)
+	f.status(f.refresh(exampleClientID, replacement, ""), 200)
 	for client, credential := range map[string]string{attendanceClientID: attendance, exampleClientID: phone} {
 		response := f.refresh(client, credential, "")
 		f.status(response, 200)
@@ -339,12 +352,12 @@ func TestRefreshAcrossProviderInstances(t *testing.T) {
 	f.status(response, 200)
 	next := jsonObject(t, response)
 	f.server = originalServer
-	f.invalidRefresh(exampleClientID, tokens["refresh_token"].(string))
+	f.status(f.refresh(exampleClientID, tokens["refresh_token"].(string), ""), 200)
 	f.server = replica
-	f.invalidRefresh(exampleClientID, next["refresh_token"].(string))
+	f.status(f.refresh(exampleClientID, next["refresh_token"].(string), ""), 200)
 }
 
-func TestRefreshIssuanceFailureRollsBackConsumption(t *testing.T) {
+func TestRefreshIssuanceFailureRollsBackHorizon(t *testing.T) {
 	f := newConfiguredFixture(t, true)
 	tokens := f.refreshTokens()
 	if _, err := f.store.Database().Exec(t.Context(), "ALTER TABLE oidc_refresh_tokens ADD CONSTRAINT simulated_storage_failure CHECK (false) NOT VALID"); err != nil {
@@ -352,11 +365,12 @@ func TestRefreshIssuanceFailureRollsBackConsumption(t *testing.T) {
 	}
 	response := f.refresh(exampleClientID, tokens["refresh_token"].(string), "")
 	f.status(response, 500)
-	var consumed, accessCount, refreshCount int
-	if err := f.store.Database().QueryRow(t.Context(), "SELECT (SELECT count(*) FROM oidc_refresh_tokens WHERE consumed_at IS NOT NULL),(SELECT count(*) FROM oidc_access_tokens),(SELECT count(*) FROM oidc_refresh_tokens)").Scan(&consumed, &accessCount, &refreshCount); err != nil {
+	var unchanged bool
+	var accessCount, refreshCount int
+	if err := f.store.Database().QueryRow(t.Context(), "SELECT (SELECT g.expires_at=t.expires_at FROM oidc_refresh_tokens t JOIN oidc_grants g ON g.id=t.grant_id),(SELECT count(*) FROM oidc_access_tokens),(SELECT count(*) FROM oidc_refresh_tokens)").Scan(&unchanged, &accessCount, &refreshCount); err != nil {
 		t.Fatal(err)
 	}
-	if consumed != 0 || accessCount != 1 || refreshCount != 1 {
+	if !unchanged || accessCount != 1 || refreshCount != 1 {
 		t.Fatal("failed issuance partially changed the family")
 	}
 	if _, err := f.store.Database().Exec(t.Context(), "ALTER TABLE oidc_refresh_tokens DROP CONSTRAINT simulated_storage_failure"); err != nil {

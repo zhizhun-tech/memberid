@@ -49,6 +49,13 @@ func TestDirectoryOutageRetryAndReplayRevocation(t *testing.T) {
 			tokens := jsonObject(t, recovered)
 			provider.directoryError = dingtalk.ErrUnavailable
 			replayed := request()
+			if kind == "refresh" {
+				f.status(replayed, 200)
+				provider.directoryError = nil
+				f.status(f.refresh(exampleClientID, tokens["refresh_token"].(string), ""), 200)
+				f.status(f.userinfo(tokens["access_token"].(string)), 200)
+				return
+			}
 			f.status(replayed, 400)
 			if jsonObject(t, replayed)["error"] != "invalid_grant" {
 				t.Fatal("provider failure masked replay")
@@ -187,9 +194,9 @@ func TestDirectoryObservationRejectsConcurrentInvalidation(t *testing.T) {
 			if jsonObject(t, response)["error"] != "invalid_grant" {
 				t.Fatal("stale observation issued tokens")
 			}
-			var consumed bool
-			if err := f.store.Database().QueryRow(t.Context(), "SELECT consumed_at IS NOT NULL FROM oidc_refresh_tokens WHERE secret_hash=$1", config.SecretHash(secret)).Scan(&consumed); err != nil || consumed {
-				t.Fatal("rejected observation consumed refresh", err)
+			var unchanged bool
+			if err := f.store.Database().QueryRow(t.Context(), "SELECT count(*)=1 AND bool_and(secret_hash=$1) FROM oidc_refresh_tokens", config.SecretHash(secret)).Scan(&unchanged); err != nil || !unchanged {
+				t.Fatal("rejected observation changed credentials", err)
 			}
 		})
 	}

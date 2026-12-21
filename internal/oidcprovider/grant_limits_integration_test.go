@@ -72,6 +72,52 @@ func TestGrantRenewalPastAnniversary(t *testing.T) {
 	}
 }
 
+func TestGrantIndependentRefreshDeadlines(t *testing.T) {
+	for _, exchange := range []bool{false, true} {
+		f := newConfiguredFixture(t, true)
+		const day = 24 * time.Hour
+		start := time.Now().UTC().Truncate(time.Microsecond)
+		var elapsed atomic.Int64
+		f.service.now = func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
+		first := f.refreshTokens()["refresh_token"].(string)
+		renew := func(rt string) string {
+			t.Helper()
+			r := f.refresh(exampleClientID, rt, "")
+			f.status(r, 200)
+			return jsonObject(t, r)["refresh_token"].(string)
+		}
+		elapsed.Store(int64(30 * day))
+		second := renew(first)
+		elapsed.Store(int64(60 * day))
+		third := renew(second)
+		for index, secret := range []string{first, second, third} {
+			var expiry time.Time
+			if err := f.store.Database().QueryRow(t.Context(), "SELECT expires_at FROM oidc_refresh_tokens WHERE secret_hash=$1", config.SecretHash(secret)).Scan(&expiry); err != nil || !expiry.Equal(start.Add(time.Duration(90+index*30)*day)) {
+				t.Fatal("wrong credential deadline", index, err)
+			}
+		}
+		elapsed.Store(int64(90 * day))
+		f.invalidRefresh(exampleClientID, first)
+		if err := f.service.Cleanup(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		var rows int
+		if err := f.store.Database().QueryRow(t.Context(), "SELECT count(*) FROM oidc_refresh_tokens").Scan(&rows); err != nil || rows != 2 {
+			t.Fatal("cleanup removed a live credential or kept an expired one", err)
+		}
+		if exchange {
+			renew(second)
+			renew(third)
+			f.invalidRefresh(exampleClientID, first)
+			continue
+		}
+		elapsed.Store(int64(120 * day))
+		f.invalidRefresh(exampleClientID, second)
+		elapsed.Store(int64(150 * day))
+		f.invalidRefresh(exampleClientID, third)
+	}
+}
+
 func TestPresentedRefreshDeadline(t *testing.T) {
 	for _, atExpiry := range []bool{false, true} {
 		f := newConfiguredFixture(t, true)
