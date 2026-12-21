@@ -203,6 +203,20 @@ to prepare and activate at `$O/service-enrollments/$REQUEST`. Protect the
 one-time challenge output. Inspect with GET after an uncertain response.
 Never place private keys, challenges or proofs in command arguments or logs.
 
+For [batch approval](management-api.md#batch-approval-for-enrolled-installations),
+set `O` to the deciding organization's path. Use the same signed-in Member
+for the preview, submission and receipt. Preserve `list.json` and its order
+in `approval.json`. Add an `expectedReviews` object mapping only selected
+client IDs to their `result.rows[].review` values. Retain the new UUIDv4
+`BATCH` before submitting. Read the receipt after an uncertain response.
+
+```sh
+P="$O/service-grant-batches/$API"
+memberid --profile team request POST "$P" < list.json
+memberid --profile team request PUT "$P/$BATCH" < approval.json
+memberid --profile team request GET "$P/$BATCH"
+```
+
 For [rotation](management-api.md#service-keys) use GET and POST on
 `$O/service-accounts/$ACCOUNT/service-keys` for one installation or
 `$O/oidc-applications/$APP/service-keys` for a shared Application. Review

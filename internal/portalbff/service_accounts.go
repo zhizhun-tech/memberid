@@ -7,6 +7,28 @@ import (
 )
 
 func (s *Service) registerServiceAccounts(routes routeMux) {
+	batches := organizationPath + "/service-grant-batches/{resourceId}"
+	routes.HandleFunc("POST "+batches, peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.ServiceGrantBatchInput) (any, error) {
+		result, err := s.sdk.PreviewServiceGrantBatchWithResponse(ctx, p.org, p.PathValue("resourceId"), &api.PreviewServiceGrantBatchParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("PUT "+batches+"/{id}", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.ServiceGrantBatchApproval) (any, error) {
+		result, err := s.sdk.ApproveServiceGrantBatchWithResponse(ctx, p.org, p.PathValue("resourceId"), p.PathValue("id"), &api.ApproveServiceGrantBatchParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("GET "+batches+"/{id}", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.GetServiceGrantBatchWithResponse(ctx, p.org, p.PathValue("resourceId"), p.PathValue("id"), &api.GetServiceGrantBatchParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
 	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/service-activity/{id}", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
 		result, err := s.sdk.GetServiceActivityWithResponse(ctx, p.org, p.PathValue("id"), &api.GetServiceActivityParams{XRequestID: p.id})
 		if err != nil {

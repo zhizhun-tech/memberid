@@ -122,14 +122,14 @@ export function Activity({ item, impact, onHost }: {
   )
 }
 
-const authorities = { resource: "API 所有方提供权限", client: "客户端控制方选择权限", consumer: "使用组织批准客户端权限", subject: "使用组织授予身份权限" }
+export const authorities = { resource: "API 所有方提供权限", client: "客户端控制方选择权限", consumer: "使用组织批准客户端权限", subject: "使用组织授予身份权限" }
 const recipients = { serviceClient: "直属客户端", oidcApplication: "应用", serviceAccount: "服务账号", applicationIdentity: "应用身份" }
 
 function describe(error?: Problem) {
   return error?.status === 404 ? "当前没有可审的权限，请核对 ID、托管信任和上游 API 审批" : message(error)
 }
 
-function Impact({ item }: { item: Grant }) {
+export function Impact({ item }: { item: Grant }) {
   return (
     <div className="app-preview">
       <Identifier name={item.displayName + " · " + recipients[item.recipientKind]} id={item.recipientId} />

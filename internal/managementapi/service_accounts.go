@@ -40,6 +40,21 @@ func (s *operations) registerServiceAccounts(prefix string) {
 	}
 	s.routes.HandleFunc("GET "+grants, grant)
 	s.routes.HandleFunc("PUT "+grants, grant)
+	batches := prefix + "/organizations/{organizationId}/service-grant-batches/{resourceId}"
+	batch := func(w http.ResponseWriter, r *http.Request) {
+		var input identity.ServiceGrantBatchInput
+		if !management.DecodeRequest(w, r, &input) {
+			return
+		}
+		result, err := s.management.ServiceGrantBatch(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("resourceId"), r.PathValue("id"), input)
+		Respond(w, result, err)
+	}
+	s.routes.HandleFunc("POST "+batches, batch)
+	s.routes.HandleFunc("PUT "+batches+"/{id}", batch)
+	s.routes.HandleFunc("GET "+batches+"/{id}", func(w http.ResponseWriter, r *http.Request) {
+		result, err := s.management.ServiceGrantBatchReceipt(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("resourceId"), r.PathValue("id"))
+		Respond(w, result, err)
+	})
 	collection := prefix + "/organizations/{organizationId}/service-accounts"
 	item := collection + "/{serviceAccountId}"
 	for _, path := range []string{

@@ -186,16 +186,40 @@ func (s *ManagementService) ServiceGrant(ctx context.Context, p Principal, org, 
 		if slices.Equal(next, d.Scopes) {
 			return ErrConflict
 		}
-		if err = saveServiceGrant(ctx, tx, before, d, next); err != nil {
-			return err
-		}
-		result, err = readServiceGrant(ctx, tx, org, id, resource)
-		if err != nil {
-			return err
-		}
-		return managementEvent(ctx, tx, p, org, "", "serviceGrant."+d.Authority, result, map[string]any{"decision": d, "review": before.Review})
+		result, err = commitServiceGrant(ctx, tx, p, before, d, next, "")
+		return err
 	})
 	return result, err
+}
+
+func commitServiceGrant(ctx context.Context, tx pgx.Tx, p Principal, before ServiceGrantReview, d ServiceGrantDecision, next []string, batchID string) (ServiceGrantReview, error) {
+	if err := saveServiceGrant(ctx, tx, before, d, next); err != nil {
+		return ServiceGrantReview{}, err
+	}
+	result, err := readServiceGrant(ctx, tx, before.OrganizationID, before.RecipientID, before.ResourceID)
+	if err != nil {
+		return result, err
+	}
+	previous := map[string]any{"decision": d, "review": before.Review}
+	var changes any = result
+	if batchID != "" {
+		// Record exactly which generations this authority added. A narrowed
+		// grant may later have different revisions for the same scope names.
+		var revisions map[string]string
+		err := tx.QueryRow(ctx, `SELECT jsonb_object_agg(permission,revision) FROM service_grants
+ WHERE resource_id=$1 AND recipient_id=$2 AND authority=$3 AND organization_id=$4
+ AND approved AND NOT (permission=ANY($5::text[]))`, ParseKey[APIResource](before.ResourceID),
+			ParseRuntimeUUID(before.RecipientID), d.Authority, ParseKey[Organization](before.OrganizationID), d.Scopes).Scan(&revisions)
+		if err != nil {
+			return result, err
+		}
+		changes = struct {
+			ServiceGrantReview
+			BatchID   string            `json:"batchId"`
+			Revisions map[string]string `json:"revisions"`
+		}{result, batchID, revisions}
+	}
+	return result, managementEvent(ctx, tx, p, before.OrganizationID, "", "serviceGrant."+d.Authority, changes, previous)
 }
 
 func saveServiceGrant(ctx context.Context, tx pgx.Tx, r ServiceGrantReview, d ServiceGrantDecision, next []string) error {

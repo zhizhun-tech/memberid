@@ -1,8 +1,21 @@
 import assert from "node:assert/strict"
 import { createHash, generateKeyPairSync } from "node:crypto"
 import test from "node:test"
-import { fingerprint, keyActions, routeStatus, usable } from "../src/applications/service-values.ts"
+import { fingerprint, keyActions, reviewsStillCurrent, routeStatus, selectedGrantReviews, usable } from "../src/applications/service-values.ts"
 import type { Models } from "../src/applications/transport.ts"
+
+test("batch confirmation keeps the exact eligible selection across pages and reauthentication", () => {
+  const rows: Models["ServiceGrantBatchRow"][] = Array.from({ length: 100 }, (_, i) =>
+    ({ clientId: String(i), status: "ready", review: "review-" + i }))
+  rows[2] = { clientId: "2", status: "individual" }
+  const selected = selectedGrantReviews(rows, ["0", "2", "99", "100"])
+  assert.deepEqual(selected, { "0": "review-0", "99": "review-99" })
+  rows[1].review = "another approval"
+  assert.equal(reviewsStillCurrent(rows, selected), true)
+  assert.equal(reviewsStillCurrent(rows.slice(1), selected), false)
+  rows[99].review = "new version"
+  assert.equal(reviewsStillCurrent(rows, selected), false)
+})
 
 test("distinguish withdrawn trust, credential loss and pending approval", () => {
   const route: Models["ServiceRoute"] = {

@@ -35,6 +35,7 @@ const historyLabels = {
   "serviceAccount.client.enable": "启用直属客户端",
   "serviceAccount.client.retire": "退役直属客户端",
   "serviceAccount.trust": "变更托管信任",
+  serviceGrantBatch: "批量审批安装实例权限",
   "serviceGrant.client": "选择应用权限",
   "serviceGrant.consumer": "组织批准客户端权限",
   "serviceGrant.resource": "API 提供权限",
