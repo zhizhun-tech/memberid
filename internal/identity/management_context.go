@@ -9,10 +9,10 @@ import (
 // nor the display hints can stand in for a verified access token.
 type AdministratorContext struct {
 	ManagementActor
-	SourceGrantID          string    `json:"sourceGrantId"`
-	RecentlyAuthenticated  bool      `json:"recentlyAuthenticated"`
-	GrantExpiresAt         time.Time `json:"grantExpiresAt"`
-	GrantAbsoluteExpiresAt time.Time `json:"grantAbsoluteExpiresAt"`
+	SourceGrantID          string     `json:"sourceGrantId"`
+	RecentlyAuthenticated  bool       `json:"recentlyAuthenticated"`
+	GrantExpiresAt         time.Time  `json:"grantExpiresAt"`
+	GrantAbsoluteExpiresAt *time.Time `json:"grantAbsoluteExpiresAt,omitempty"`
 }
 
 func (service *ManagementService) CurrentAdministrator(ctx context.Context, p Principal) (AdministratorContext, error) {

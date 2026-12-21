@@ -166,8 +166,7 @@ memberid-operator client register --directory DIR --reference reader \
 
 Both interactive profiles use the exact resource `ISSUER/management`,
 independent of the API address. Use Authorization Code with S256 PKCE and
-`openid memberid.management`. Both accept the [grant limits](#register-confidential-clients)
-below. Registration alone grants no administrator role. Approved application
+`openid memberid.management`. Registration alone grants no administrator role. Approved application
 identities require their own [assignments](management-api.md).
 
 For a new web client, `--backchannel-logout-uri https://admin.example.test/auth/backchannel-logout`
@@ -220,8 +219,7 @@ memberid-operator client register --directory DIR --profile web --reference admi
 
 Inspect the configured `console.json`, owner, exact redirect, current policy,
 revision and `secretMatches` before deciding. The second command illustrates
-an existing preauthorized registration. Supply its actual name, grant limits
-and consent policy. Adoption requires the configured ID, current revision,
+an existing preauthorized registration. Supply its actual name and consent policy. Adoption requires the configured ID, current revision,
 matching local secret and an enabled protected all-organization Member client
 with only the configured HTTPS callback. It cannot change recipients,
 ownership or consent. If ineligible, register a replacement as a new web
@@ -250,15 +248,7 @@ The [MemberID account linking page](account-linking.md) uses `--account-return` 
 
 The installation operator can set `--owner-organization ORGANIZATION_ID` on `client add`. It defaults to the generated system organization ID and is fixed at registration. Protected system clients require that owner. The owning organization manages its ordinary Member registrations and chooses their audience.
 
-To shorten an interactive client's [grant limits](oidc.md#per-client-grant-limits), add `--grant-idle-minutes 240 --grant-max-age-minutes 1440` to `client add`. For an existing registration, including a protected console client, read the current revision and replace both settings explicitly. Use zero for either issuer default. A change revokes all current user grants for this client, including offline grants. Check the effect on sign-in before applying it.
-
-```sh
-memberid-operator client show --directory DIR --id "$CLIENT_ID"
-memberid-operator client set-grant-limits --directory DIR --id "$CLIENT_ID" \
-  --expected-revision REVISION --grant-idle-minutes 240 --grant-max-age-minutes 1440
-```
-
-Both operations return the administrator view without credential material. An outdated revision fails without changing the registration. The optional settings use the existing registration JSON and grant deadline columns. There is no additional migration or data conversion. Existing clients retain their prior defaults. Upgrade all serving and registration-writing processes before configuring limits, since older executables do not enforce or preserve these fields. Follow the [same-version recovery procedure](database-upgrades.md#recover-an-unusable-deployment) with the matching configuration and keys.
+MemberID uses [common renewal deadlines](oidc.md#renewal-deadlines). Enforce application inactivity and session limits locally. Remove client lifetime options from provisioning commands before the [schema 61 cutover](database-upgrades.md#preparing-the-oidc-renewal-cutover).
 
 For a temporary organization-specific suspension, select the application under **本组织使用** and save **阻止使用**. The app stays enrolled and MemberID revokes only that organization's grants for it. The `client set-audience` CLI command changes which organizations can enroll the registration. To automate a local suspension or change the default for enrolled external apps, use the [private sign-in policy endpoints](management-api.md#ordinary-member-oidc-applications).
 

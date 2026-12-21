@@ -27,7 +27,6 @@ type OIDCClientRegistration struct {
 // OIDCApplication contains only registration information safe to show to an
 // administrator. Credential verifiers are never part of this projection.
 type OIDCApplication struct {
-	OIDCGrantLimits
 	ClientCredentials                bool     `json:"clientCredentials,omitempty"`
 	ClientID                         string   `json:"clientId"`
 	DisplayName                      string   `json:"displayName"`
@@ -81,7 +80,6 @@ func (registration *OIDCClientRegistration) setAudience(audience string) error {
 func (registration OIDCClientRegistration) Application() OIDCApplication {
 	client := registration.Client
 	return OIDCApplication{
-		OIDCGrantLimits:   client.OIDCGrantLimits,
 		ClientCredentials: client.ClientCredentials, ClientID: client.ID, DisplayName: registration.DisplayName, Audience: registration.audience(),
 		OwnerOrganizationID:  registration.OwnerOrganizationID,
 		BackchannelLogoutURI: client.BackchannelLogoutURI, BackchannelLogoutSessionRequired: client.BackchannelLogoutSessionRequired,
@@ -226,7 +224,6 @@ func (service *ManagementService) CreateOIDCApplication(ctx context.Context, pri
 		DisplayName:         application.DisplayName,
 		OwnerOrganizationID: ownerID,
 		Client: OIDCClient{
-			OIDCGrantLimits:   application.OIDCGrantLimits,
 			ClientCredentials: application.ClientCredentials, ID: application.ClientID, SecretSHA256: secretHash, SubjectKind: "member",
 			OrganizationID: ownerID, RedirectURIs: application.RedirectURIs,
 			PostLogoutRedirectURIs: application.PostLogoutRedirectURIs,
@@ -337,30 +334,10 @@ func (store *Store) SetBackchannelLogout(ctx context.Context, principal Principa
 	})
 }
 
-// SetOIDCGrantLimits is the operator path for protected console registrations
-// as well as ordinary clients. It cannot change any other registration fields.
-func (store *Store) SetOIDCGrantLimits(ctx context.Context, principal Principal, id string, revision int64, limits OIDCGrantLimits) (OIDCApplication, error) {
-	if principal.kind != operatorPrincipal {
-		return OIDCApplication{}, ErrForbidden
-	}
-	if revision < 1 || !limits.Valid() {
-		return OIDCApplication{}, ErrInvalid
-	}
-	return store.changeOIDCClient(ctx, principal, "", id, revision, actionUpdate, true, func(registration *OIDCClientRegistration) (bool, error) {
-		if len(registration.Client.RedirectURIs) == 0 {
-			return false, ErrInvalid
-		}
-		registration.Client.OIDCGrantLimits = limits
-		return false, nil
-	})
-}
-
 type OIDCApplicationChange struct {
 	Retire                           *bool     `json:"retire"`
 	BackchannelLogoutURI             *string   `json:"backchannelLogoutUri"`
 	BackchannelLogoutSessionRequired *bool     `json:"backchannelLogoutSessionRequired"`
-	GrantIdleMinutes                 *int      `json:"grantIdleMinutes"`
-	GrantMaxAgeMinutes               *int      `json:"grantMaxAgeMinutes"`
 	ClientCredentials                *bool     `json:"clientCredentials"`
 	ExpectedRevision                 int64     `json:"expectedRevision"`
 	DisplayName                      string    `json:"displayName"`
@@ -389,7 +366,7 @@ func (service *ManagementService) UpdateOIDCApplication(ctx context.Context, pri
 		change.Enabled = &disabled
 	}
 	if change.Enabled != nil {
-		if change.BackchannelLogoutURI != nil || change.BackchannelLogoutSessionRequired != nil || change.GrantIdleMinutes != nil || change.GrantMaxAgeMinutes != nil || change.ClientCredentials != nil || change.DisplayName != "" || change.Audience != nil || change.RedirectURIs != nil || change.PostLogoutRedirectURIs != nil || change.AccountReturnURIs != nil || change.Preauthorized != nil || change.EvidenceScope != nil || change.EvidenceAudience != nil || change.Refresh || change.SessionRefresh != nil {
+		if change.BackchannelLogoutURI != nil || change.BackchannelLogoutSessionRequired != nil || change.ClientCredentials != nil || change.DisplayName != "" || change.Audience != nil || change.RedirectURIs != nil || change.PostLogoutRedirectURIs != nil || change.AccountReturnURIs != nil || change.Preauthorized != nil || change.EvidenceScope != nil || change.EvidenceAudience != nil || change.Refresh || change.SessionRefresh != nil {
 			return OIDCApplication{}, ErrInvalid
 		}
 		action = actionStatusUpdate
@@ -424,12 +401,6 @@ func (service *ManagementService) UpdateOIDCApplication(ctx context.Context, pri
 		}
 		if change.BackchannelLogoutSessionRequired != nil {
 			client.BackchannelLogoutSessionRequired = *change.BackchannelLogoutSessionRequired
-		}
-		if change.GrantIdleMinutes != nil {
-			client.GrantIdleMinutes = *change.GrantIdleMinutes
-		}
-		if change.GrantMaxAgeMinutes != nil {
-			client.GrantMaxAgeMinutes = *change.GrantMaxAgeMinutes
 		}
 		if change.ClientCredentials != nil {
 			client.ClientCredentials = *change.ClientCredentials
@@ -558,11 +529,6 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 		if err != nil {
 			return err
 		}
-		// Serialize policy edits with code redemption and refresh. Neither a
-		// shorter nor a longer window can reopen a previous grant family.
-		if previous.OIDCGrantLimits != registration.Client.OIDCGrantLimits {
-			revoke = true
-		}
 		if previous.EvidenceAudience != registration.Client.EvidenceAudience {
 			if err := reserveEvidenceAudience(ctx, tx, registration.Client.EvidenceAudience); err != nil {
 				return err
@@ -591,7 +557,7 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 		client := registration.Client
 		recipientChanged := previous.Enabled != registration.Enabled ||
 			!slices.Equal(slices.Sorted(slices.Values(previous.RedirectURIs)), slices.Sorted(slices.Values(client.RedirectURIs)))
-		loginChanged := recipientChanged || previous.OIDCGrantLimits != client.OIDCGrantLimits ||
+		loginChanged := recipientChanged ||
 			previous.Refresh != client.Refresh || previous.SessionRefresh != client.SessionRefresh ||
 			previous.Preauthorized != client.Preauthorized || previous.EvidenceScope != client.EvidenceScope ||
 			previous.EvidenceAudience != client.EvidenceAudience

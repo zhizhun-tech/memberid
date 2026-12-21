@@ -1313,9 +1313,9 @@ func testClientRevisions(t *testing.T, source int) {
 	}
 	if err := store.pool.QueryRow(ctx, `SELECT EXISTS (SELECT FROM oidc_grants g
  JOIN oidc_refresh_tokens t ON t.grant_id=g.id JOIN oidc_grant_api_resources a ON a.grant_id=g.id
- WHERE g.id=$1 AND a.resource_id=$2 AND g.revoked_at IS NULL AND t.consumed_at IS NULL
+ WHERE g.id=$1 AND a.resource_id=$2 AND g.revoked_at IS NOT NULL AND t.expires_at<=now() AND t.consumed_at IS NULL
  AND g.expires_at>now() AND g.data=$3::jsonb AND t.data=g.data)`, grant, api, snapshot).Scan(&valid); err != nil || !valid {
-		t.Fatal("existing API grant or renewal changed", err)
+		t.Fatal("earlier logout terms must retire renewal without changing the original API approval evidence", err)
 	}
 	names, err := EligibleAPIScopes(ctx, store.pool, org, id, api, member, []string{"read"}, 0)
 	if err != nil || len(names) != 1 || names[0] != "read" {

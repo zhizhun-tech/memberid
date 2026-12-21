@@ -40,9 +40,6 @@ func (service *Service) reuseSignIn(r *http.Request, request *authorizationReque
 	if request.SessionRefresh && !canIssue(service.now(), session.expires) {
 		return false
 	}
-	if registered.grantMaxAge > 0 && !canIssue(service.now(), verified.AuthenticatedAt.Add(registered.grantMaxAge)) {
-		return false
-	}
 	if maxAge := request.Input.MaxAge; request.SAML == nil && maxAge != nil {
 		age := service.now().Sub(verified.AuthenticatedAt)
 		// OIDC Core 3.1.2.1 equates zero with prompt=login, even within the same second.
@@ -210,10 +207,7 @@ func (service *Service) finish(w http.ResponseWriter, r *http.Request, request *
 		return nil
 	}
 	// Bound a new application grant separately from the browser login.
-	if request.AbsoluteExpiry.IsZero() {
-		request.AbsoluteExpiry = service.now().Add(maximumLifetime)
-	}
-	if !canIssue(service.now(), request.AbsoluteExpiry) {
+	if !request.AbsoluteExpiry.IsZero() && !canIssue(service.now(), request.AbsoluteExpiry) {
 		return oidc.ErrInvalidGrant()
 	}
 	if err := service.storage.eligible(r.Context(), service.store.Database(), &request.grant); err != nil {

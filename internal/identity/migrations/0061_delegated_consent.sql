@@ -61,6 +61,35 @@ END $$;
 CREATE TRIGGER record_organization_consent AFTER INSERT OR UPDATE OF preauthorized,offline_consent,scopes
     ON oauth_api_decisions FOR EACH ROW WHEN (NEW.authority='consumer') EXECUTE FUNCTION track_organization_consent();
 
+-- Classify under the old terms before stripping registration fields. Even a
+-- narrowed credential came from an approval which ended at SSO logout.
+UPDATE oidc_grants g SET revoked_at=statement_timestamp()
+WHERE g.revoked_at IS NULL AND (g.data @> '{"sessionRefresh":true}'
+    OR g.data->'scopes' ? 'offline_access'
+    OR EXISTS (SELECT FROM oidc_refresh_tokens t WHERE t.grant_id=g.id)
+    OR EXISTS (SELECT FROM oidc_clients c WHERE c.client_id=g.client_id AND
+        (coalesce((c.registration->>'grantIdleMinutes')::int,0)<>0 OR
+         coalesce((c.registration->>'grantMaxAgeMinutes')::int,0)<>0)));
+
+-- Restart only affected interactions. Keep consumed codes as replay evidence.
+UPDATE authentication_requests r SET expires_at=statement_timestamp()
+WHERE r.protocol='oidc' AND r.consumed_at IS NULL AND r.expires_at>statement_timestamp()
+    AND (r.data @> '{"sessionRefresh":true}' OR r.data->'scopes' ? 'offline_access'
+         OR EXISTS (SELECT FROM oidc_clients c WHERE c.client_id=r.client_id AND
+            (c.registration @> '{"sessionRefresh":true}' OR
+             coalesce((c.registration->>'grantIdleMinutes')::int,0)<>0 OR
+             coalesce((c.registration->>'grantMaxAgeMinutes')::int,0)<>0)));
+
+UPDATE oidc_clients SET registration=registration-'grantIdleMinutes'-'grantMaxAgeMinutes',
+    revision=revision+1,login_revision=revision+1
+WHERE registration ?| ARRAY['grantIdleMinutes','grantMaxAgeMinutes'];
+
+ALTER TABLE oidc_refresh_tokens ADD COLUMN expires_at timestamptz;
+UPDATE oidc_refresh_tokens t SET expires_at=least(g.expires_at,g.absolute_expires_at,g.revoked_at)
+    FROM oidc_grants g WHERE t.grant_id=g.id;
+ALTER TABLE oidc_refresh_tokens ALTER COLUMN expires_at SET NOT NULL;
+CREATE INDEX oidc_refresh_expiry ON oidc_refresh_tokens(expires_at);
+
 ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
 UPDATE memberid_schema SET version = 61;
 ALTER TABLE memberid_schema ADD CONSTRAINT memberid_schema_version_check CHECK (version = 61);

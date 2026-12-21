@@ -76,10 +76,8 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
         {body.clientCredentials && <strong>允许无用户登录的客户端凭据模式</strong>}
         {item &&
           ((item.refresh && !body.refresh) ||
-            (item.sessionRefresh && !body.sessionRefresh) ||
-            body.grantIdleMinutes !== (item.grantIdleMinutes ?? 0) ||
-            body.grantMaxAgeMinutes !== (item.grantMaxAgeMinutes ?? 0)) && (
-            <span className="app-danger">更改续期或授权时限可能使已有授权失效。</span>
+            (item.sessionRefresh && !body.sessionRefresh)) && (
+            <span className="app-danger">更改续期设置可能使已有授权失效。</span>
           )}
       </div>
     )
@@ -285,14 +283,6 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
               {panel.app.audience === "enrollable" && (
                 <EnrollmentAddress protocol="oidc" id={panel.app.clientId} />
               )}
-              {!!panel.app.redirectUris?.length && (
-                <span>
-                  授权空闲 ·{" "}
-                  {panel.app.grantIdleMinutes ? panel.app.grantIdleMinutes + " 分钟" : "默认"}
-                  　最长 ·{" "}
-                  {panel.app.grantMaxAgeMinutes ? panel.app.grantMaxAgeMinutes + " 分钟" : "默认"}
-                </span>
-              )}
               {panel.app.postLogoutRedirectUris?.map((uri) => (
                 <Identifier key={uri} name="登出回调" id={uri} />
               ))}
@@ -393,8 +383,6 @@ function Editor({
           backchannelLogoutUri: field("backchannelLogoutUri"),
           backchannelLogoutSessionRequired:
             !!field("backchannelLogoutUri") && form.has("sessionRequired"),
-          grantIdleMinutes: Number(field("idle")),
-          grantMaxAgeMinutes: Number(field("maximum")),
           refresh: mode === "offline",
           sessionRefresh: mode === "session",
           ...(platform ? { preauthorized: form.has("preauthorized") } : {}),
@@ -451,16 +439,6 @@ function Editor({
           ]}
         />
       </fieldset>
-      <div className="app-grid">
-        <label>
-          空闲时限（分钟）
-          <Input type="number" min={0} name="idle" defaultValue={app?.grantIdleMinutes} />
-        </label>
-        <label>
-          绝对时限（分钟）
-          <Input type="number" min={0} name="maximum" defaultValue={app?.grantMaxAgeMinutes} />
-        </label>
-      </div>
       {platform && (
         <Checkbox name="preauthorized" defaultChecked={app?.preauthorized}>
           跳过用户确认

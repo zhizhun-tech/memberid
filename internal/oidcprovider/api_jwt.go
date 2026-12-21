@@ -163,7 +163,7 @@ type apiAccessClaims struct {
 var errAPIJWT = errors.New("invalid API access token")
 
 func (service *Service) signAPIJWT(g *grant, id string, now, expiry time.Time) (string, error) {
-	if len(g.Audience) != 1 || len(g.Scopes) == 0 || expiry.Unix() <= now.Unix() || expiry.After(g.AbsoluteExpiry) || expiry.After(now.Add(memberAccessLifetime)) {
+	if len(g.Audience) != 1 || len(g.Scopes) == 0 || expiry.Unix() <= now.Unix() || !g.AbsoluteExpiry.IsZero() && expiry.After(g.AbsoluteExpiry) || expiry.After(now.Add(memberAccessLifetime)) {
 		return "", errAPIJWT
 	}
 	for _, scope := range g.Scopes {

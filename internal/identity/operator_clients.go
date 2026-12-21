@@ -17,8 +17,7 @@ type OperatorClientRequest struct {
 	RedirectURIs                                     []string
 	BackchannelLogoutURI                             string
 	SessionRefresh, Preauthorized, ClientCredentials bool
-	OIDCGrantLimits
-	Console *ConsoleAdoption
+	Console                                          *ConsoleAdoption
 }
 
 type ConsoleAdoption struct {
@@ -36,7 +35,7 @@ type OperatorClientResult struct {
 func (store *Store) desiredClient(req OperatorClientRequest) (OIDCClientRegistration, error) {
 	var reg OIDCClientRegistration
 	if !validText(req.Reference, 128) || strings.TrimSpace(req.Reference) != req.Reference ||
-		!validText(req.DisplayName, 128) || req.Issuer == "" || !req.OIDCGrantLimits.Valid() {
+		!validText(req.DisplayName, 128) || req.Issuer == "" {
 		return reg, ErrInvalid
 	}
 	reg.DisplayName, reg.Enabled = req.DisplayName, true
@@ -51,7 +50,7 @@ func (store *Store) desiredClient(req OperatorClientRequest) (OIDCClientRegistra
 	if req.Profile == "application" {
 		if !req.ClientCredentials || !ValidID(req.OwnerOrganizationID, OrganizationKind) ||
 			req.Resource != "" || req.Console != nil || len(req.RedirectURIs) != 0 ||
-			req.SessionRefresh || req.Preauthorized || req.OIDCGrantLimits != (OIDCGrantLimits{}) {
+			req.SessionRefresh || req.Preauthorized {
 			return reg, errors.New("application requires an owner and client credentials without interactive policy")
 		}
 		reg.OwnerOrganizationID, c.OrganizationID = req.OwnerOrganizationID, req.OwnerOrganizationID
@@ -62,7 +61,6 @@ func (store *Store) desiredClient(req OperatorClientRequest) (OIDCClientRegistra
 		return reg, errors.New("interactive clients require the exact issuer management resource and no application credentials or owner override")
 	}
 	reg.System, reg.OwnerOrganizationID, c.ManagementAccess = true, store.systemOrganizationID, true
-	c.OIDCGrantLimits = req.OIDCGrantLimits
 	switch req.Profile {
 	case "native":
 		if req.Console != nil || req.SessionRefresh || req.Preauthorized ||
@@ -106,7 +104,6 @@ func clientDifferences(want, got OIDCClientRegistration) []string {
 	check("backchannelLogout", a.BackchannelLogoutURI == b.BackchannelLogoutURI && a.BackchannelLogoutSessionRequired == b.BackchannelLogoutSessionRequired)
 	check("refresh", !b.Refresh && a.SessionRefresh == b.SessionRefresh)
 	check("preauthorized", a.Preauthorized == b.Preauthorized)
-	check("grantLimits", a.OIDCGrantLimits == b.OIDCGrantLimits)
 	check("evidence", b.EvidenceScope == "" && b.EvidenceAudience == "")
 	check("credential", a.ManagementCLI && b.SecretSHA256 == "" || !a.ManagementCLI && validOIDCSecretHash(b.SecretSHA256))
 	return fields

@@ -59,7 +59,13 @@ func (s *storage) CreateAccessAndRefreshTokens(ctx context.Context, input op.Tok
 	}
 }
 
-func (s *storage) persistTokens(ctx context.Context, tx pgx.Tx, g *grant, refreshData []byte, accessID, refreshSecret string, expiry time.Time) error {
+type refreshCredential struct {
+	secret          string
+	data            []byte
+	issued, expires time.Time
+}
+
+func (s *storage) persistTokens(ctx context.Context, tx pgx.Tx, g *grant, accessID string, expiry time.Time, rt refreshCredential) error {
 	data, err := json.Marshal(g)
 	if err != nil {
 		return err
@@ -67,8 +73,8 @@ func (s *storage) persistTokens(ctx context.Context, tx pgx.Tx, g *grant, refres
 	if _, err := tx.Exec(ctx, "INSERT INTO oidc_access_tokens(id,grant_id,data,expires_at) VALUES($1,$2,$3,$4)", identity.ParseRuntimeUUID(accessID), identity.ParseRuntimeUUID(g.ID), data, expiry); err != nil {
 		return err
 	}
-	if refreshSecret != "" {
-		_, err = tx.Exec(ctx, "INSERT INTO oidc_refresh_tokens(id,secret_hash,grant_id,data,created_at) VALUES($1,$2,$3,$4,$5)", identity.ParseRuntimeUUID(newID()), config.SecretHash(refreshSecret), identity.ParseRuntimeUUID(g.ID), refreshData, s.service.now())
+	if rt.secret != "" {
+		_, err = tx.Exec(ctx, "INSERT INTO oidc_refresh_tokens(id,secret_hash,grant_id,data,created_at,expires_at) VALUES($1,$2,$3,$4,$5,$6)", identity.ParseRuntimeUUID(newID()), config.SecretHash(rt.secret), identity.ParseRuntimeUUID(g.ID), rt.data, rt.issued, rt.expires)
 	}
 	return err
 }
@@ -101,25 +107,30 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		}
 		var sessionID string
 		// Lock sessions before grants, matching code issuance and RP-initiated logout.
-		var sessionDeadline, signInExpiry time.Time
-		if err := tx.QueryRow(ctx, "SELECT id,least(absolute_expires_at,$2),expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL FOR UPDATE", identity.ParseRuntimeUUID(request.SessionID), request.AbsoluteExpiry).Scan(&sessionID, &sessionDeadline, &signInExpiry); err != nil {
+		var sessionDeadline, absolute *time.Time
+		var signInExpiry, horizon, tokenExpiry time.Time
+		if err := tx.QueryRow(ctx, "SELECT id,nullif(absolute_expires_at,'infinity'),expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL FOR UPDATE", identity.ParseRuntimeUUID(request.SessionID)).Scan(&sessionID, &sessionDeadline, &signInExpiry); err != nil {
 			return grantEligibilityError(err)
 		}
 		if request.SessionRefresh {
-			sessionDeadline = minimum(sessionDeadline, signInExpiry)
+			request.AbsoluteExpiry = request.cap(signInExpiry)
 		}
 		var grantID string
-		var idle, absolute time.Time
-		if err := tx.QueryRow(ctx, "SELECT id,expires_at,absolute_expires_at FROM oidc_grants WHERE id=$1 AND client_id=$2 AND session_id=$3 AND revoked_at IS NULL FOR UPDATE", identity.ParseRuntimeUUID(request.ID), identity.ParseKey[identity.OIDCApplication](request.ClientID), identity.ParseRuntimeUUID(sessionID)).Scan(&grantID, &idle, &absolute); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT id,expires_at,nullif(absolute_expires_at,'infinity') FROM oidc_grants WHERE id=$1 AND client_id=$2 AND session_id=$3 AND revoked_at IS NULL FOR UPDATE", identity.ParseRuntimeUUID(request.ID), identity.ParseKey[identity.OIDCApplication](request.ClientID), identity.ParseRuntimeUUID(sessionID)).Scan(&grantID, &horizon, &absolute); err != nil {
 			return grantEligibilityError(err)
 		}
+		for _, limit := range []*time.Time{sessionDeadline, absolute} {
+			if limit != nil {
+				request.AbsoluteExpiry = request.cap(*limit)
+			}
+		}
 		var consumed *time.Time
-		if err := tx.QueryRow(ctx, "SELECT consumed_at FROM oidc_refresh_tokens WHERE id=$1 AND grant_id=$2 AND secret_hash=$3 FOR UPDATE", identity.ParseRuntimeUUID(request.tokenID), identity.ParseRuntimeUUID(grantID), request.secretHash).Scan(&consumed); err != nil {
+		if err := tx.QueryRow(ctx, "SELECT consumed_at,expires_at FROM oidc_refresh_tokens WHERE id=$1 AND grant_id=$2 AND secret_hash=$3 FOR UPDATE", identity.ParseRuntimeUUID(request.tokenID), identity.ParseRuntimeUUID(grantID), request.secretHash).Scan(&consumed, &tokenExpiry); err != nil {
 			return grantEligibilityError(err)
 		}
 		now := s.service.now()
-		request.AbsoluteExpiry = minimum(registered.grantDeadline(&request.grant), minimum(absolute, sessionDeadline))
-		if !idle.After(now) || !request.AbsoluteExpiry.After(now) {
+		validUntil := request.cap(minimum(horizon, tokenExpiry))
+		if !validUntil.After(now) {
 			return oidc.ErrInvalidGrant()
 		}
 		if consumed != nil {
@@ -141,12 +152,13 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		if err := s.eligible(ctx, tx, &request.grant); err != nil {
 			return err
 		}
-		// Directory and row locks may have outlasted the old idle window.
-		now = s.service.now()
-		if !idle.After(now) || !canIssue(now, request.AbsoluteExpiry) {
+		// Recheck the presented credential after blocking work. Only a genuine
+		// hard limit carries over to the replacement.
+		now = s.service.now().Truncate(time.Microsecond)
+		deadline := request.cap(now.Add(refreshLifetime))
+		if !validUntil.After(now) || !canIssue(now, deadline) {
 			return oidc.ErrInvalidGrant()
 		}
-		deadline := minimum(now.Add(registered.registration.GrantIdle()), request.AbsoluteExpiry)
 		if _, err := tx.Exec(ctx, "UPDATE oidc_refresh_tokens SET consumed_at=$2 WHERE id=$1", identity.ParseRuntimeUUID(request.tokenID), now); err != nil {
 			return err
 		}
@@ -169,7 +181,7 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		if !canIssue(s.service.now(), expiry) {
 			return oidc.ErrInvalidGrant()
 		}
-		return s.persistTokens(ctx, tx, &accessGrant, refreshData, accessID, nextSecret, expiry)
+		return s.persistTokens(ctx, tx, &accessGrant, accessID, expiry, refreshCredential{nextSecret, refreshData, now, deadline})
 	})
 	if replayed {
 		s.recordReuse(reuse, revoked, err, commitReady)

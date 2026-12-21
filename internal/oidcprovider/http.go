@@ -485,8 +485,8 @@ func (service *Service) rejectAuthorization(w http.ResponseWriter, r *http.Reque
 }
 
 func (service *Service) Cleanup(ctx context.Context) error {
-	for _, table := range []string{"account_link_requests", "oidc_access_tokens", "oidc_grants", "management_application_tokens", "password_attempt_windows"} {
-		if _, err := service.store.Database().Exec(ctx, "DELETE FROM "+table+" WHERE expires_at<$1", service.now()); err != nil {
+	for _, table := range []string{"account_link_requests", "oidc_refresh_tokens", "oidc_access_tokens", "oidc_grants", "management_application_tokens", "password_attempt_windows"} {
+		if _, err := service.store.Database().Exec(ctx, "DELETE FROM "+table+" WHERE expires_at<=$1", service.now()); err != nil {
 			return err
 		}
 	}
@@ -498,7 +498,7 @@ func (service *Service) Cleanup(ctx context.Context) error {
 	}
 	// Expired browser SSO does not end an actively renewed client grant.
 	if _, err := service.store.Database().Exec(ctx, `DELETE FROM authentication_sessions s
-		WHERE (s.absolute_expires_at<$1 OR (s.expires_at<$1 AND NOT EXISTS(SELECT 1 FROM oidc_grants g WHERE g.session_id=s.id)))
+		WHERE least(s.absolute_expires_at,s.expires_at)<=$1 AND NOT EXISTS(SELECT 1 FROM oidc_grants g WHERE g.session_id=s.id)
 		AND NOT EXISTS (SELECT 1 FROM oidc_logout_sessions l WHERE l.session_id=s.id AND l.logged_out_at>$2)`, service.now(), service.now().Add(-logoutLifetime)); err != nil {
 		return err
 	}

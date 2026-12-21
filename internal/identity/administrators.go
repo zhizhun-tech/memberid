@@ -33,12 +33,22 @@ func managementActor(ctx context.Context, db queryer, memberID, grantID string) 
 	return actor, err
 }
 
-const activeMemberGrant = ` FROM oidc_grants g JOIN authentication_sessions s ON s.id=g.session_id
+const boundMemberGrant = ` FROM oidc_grants g JOIN authentication_sessions s ON s.id=g.session_id
  WHERE g.revoked_at IS NULL AND s.revoked_at IS NULL
  AND g.expires_at>clock_timestamp() AND g.absolute_expires_at>clock_timestamp()
- AND s.expires_at>clock_timestamp() AND s.absolute_expires_at>clock_timestamp()
+ AND (s.expires_at>clock_timestamp() OR g.data->'scopes' ? 'offline_access') AND s.absolute_expires_at>clock_timestamp()
  AND g.member_id=m.id AND g.organization_id=m.organization_id AND g.authentication_factor_id=f.id
  AND s.authentication_factor_id=f.id AND g.binding_id=b.id`
+
+const activeMemberGrant = boundMemberGrant + ` AND s.sign_in_order>=m.sign_in_floor`
+
+func (format idFormat) memberGrant() string {
+	// Only synthetic source fixtures predate the schema 54 sign-in floor.
+	if format == source52 {
+		return boundMemberGrant
+	}
+	return activeMemberGrant
+}
 
 // Evaluate the role, original grant and any required freshness in one snapshot.
 func memberAuthority(ctx context.Context, db queryer, p Principal, sensitive bool) (ManagementActor, bool, error) {
@@ -48,7 +58,7 @@ func memberAuthority(ctx context.Context, db queryer, p Principal, sensitive boo
 
 func readMemberAuthority(ctx context.Context, db queryer, p Principal, sensitive bool) (AdministratorContext, error) {
 	var actor AdministratorContext
-	var deadlines []time.Time
+	var deadlines []*time.Time
 	freshness := "true"
 	args := []any{p.memberID, ParseRuntimeUUID(p.grantID)}
 	if sensitive {
@@ -56,12 +66,14 @@ func readMemberAuthority(ctx context.Context, db queryer, p Principal, sensitive
 		args = append(args, ManagementFreshness)
 	}
 	err := db.QueryRow(ctx, `SELECT m.id,m.organization_id,m.display_name,m.organization_id=system_organization_id(),`+freshness+`,
- (SELECT ARRAY[least(g.expires_at,s.expires_at),least(g.absolute_expires_at,s.absolute_expires_at)]`+activeMemberGrant+` AND g.id=$2)
+ (SELECT ARRAY[least(g.expires_at,g.absolute_expires_at,s.absolute_expires_at,
+    CASE WHEN NOT (g.data->'scopes' ? 'offline_access') THEN s.expires_at END),
+    nullif(least(g.absolute_expires_at,s.absolute_expires_at),'infinity')]`+currentFormat.memberGrant()+` AND g.id=$2)
  `+currentFormat.eligibleBindings()+`
  AND m.id=$1 AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)
  AND b.id=(SELECT binding_id FROM oidc_grants WHERE id=$2)`, args...).
 		Scan(ScanKey[Member](&actor.MemberID), ScanKey[Organization](&actor.OrganizationID), &actor.DisplayName, &actor.Platform, &actor.RecentlyAuthenticated, &deadlines)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && len(deadlines) != 2 {
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && (len(deadlines) != 2 || deadlines[0] == nil) {
 		return AdministratorContext{}, ErrManagementSession
 	}
 	if err != nil {
@@ -69,7 +81,7 @@ func readMemberAuthority(ctx context.Context, db queryer, p Principal, sensitive
 	}
 	actor.GrantID = p.grantID
 	actor.SourceGrantID = p.grantID
-	actor.GrantExpiresAt, actor.GrantAbsoluteExpiresAt = deadlines[0].UTC(), deadlines[1].UTC()
+	actor.GrantExpiresAt, actor.GrantAbsoluteExpiresAt = deadlines[0].UTC(), deadlines[1]
 	return actor, nil
 }
 

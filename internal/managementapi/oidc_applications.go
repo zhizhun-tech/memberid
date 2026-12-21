@@ -65,8 +65,6 @@ func (s *operations) oidcRegistrations(prefix string, installation *config.Loade
 		var input struct {
 			BackchannelLogoutURI             string   `json:"backchannelLogoutUri"`
 			BackchannelLogoutSessionRequired bool     `json:"backchannelLogoutSessionRequired"`
-			GrantIdleMinutes                 int      `json:"grantIdleMinutes"`
-			GrantMaxAgeMinutes               int      `json:"grantMaxAgeMinutes"`
 			ClientCredentials                bool     `json:"clientCredentials"`
 			DisplayName                      string   `json:"displayName"`
 			Audience                         string   `json:"audience"`
@@ -85,7 +83,6 @@ func (s *operations) oidcRegistrations(prefix string, installation *config.Loade
 		secret := config.RandomSecret()
 		value, err := s.management.CreateOIDCApplication(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"),
 			identity.OIDCApplication{
-				OIDCGrantLimits:   identity.OIDCGrantLimits{GrantIdleMinutes: input.GrantIdleMinutes, GrantMaxAgeMinutes: input.GrantMaxAgeMinutes},
 				ClientCredentials: input.ClientCredentials, DisplayName: input.DisplayName, Audience: input.Audience,
 				RedirectURIs: input.RedirectURIs, PostLogoutRedirectURIs: input.PostLogoutRedirectURIs,
 				BackchannelLogoutURI: input.BackchannelLogoutURI, BackchannelLogoutSessionRequired: input.BackchannelLogoutSessionRequired,

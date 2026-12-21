@@ -9,48 +9,14 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 )
 
 const ManagementScope = "memberid.management"
 const ManagementResourcePath = "/management"
 const ManagementCLIRedirect = "http://127.0.0.1/memberid/callback"
 
-const (
-	DefaultGrantIdle   = 7 * 24 * time.Hour
-	DefaultGrantMaxAge = 365 * 24 * time.Hour
-)
-
-// Zero selects the issuer default. Token lifetimes are capped at issuance.
-type OIDCGrantLimits struct {
-	GrantIdleMinutes   int `json:"grantIdleMinutes,omitempty"`
-	GrantMaxAgeMinutes int `json:"grantMaxAgeMinutes,omitempty"`
-}
-
-func (l OIDCGrantLimits) Valid() bool {
-	valid := func(minutes int, limit time.Duration) bool {
-		return minutes == 0 || minutes >= 6 && minutes <= int(limit/time.Minute)
-	}
-	return valid(l.GrantIdleMinutes, DefaultGrantIdle) && valid(l.GrantMaxAgeMinutes, DefaultGrantMaxAge)
-}
-
-func (l OIDCGrantLimits) GrantIdle() time.Duration {
-	if l.GrantIdleMinutes == 0 {
-		return DefaultGrantIdle
-	}
-	return time.Duration(l.GrantIdleMinutes) * time.Minute
-}
-
-func (l OIDCGrantLimits) GrantMaxAge() time.Duration {
-	if l.GrantMaxAgeMinutes == 0 {
-		return DefaultGrantMaxAge
-	}
-	return time.Duration(l.GrantMaxAgeMinutes) * time.Minute
-}
-
 // OIDCClient is the protocol policy and credential verifier for one registered client.
 type OIDCClient struct {
-	OIDCGrantLimits
 	ClientCredentials                bool     `json:"clientCredentials,omitempty"`
 	ManagementCLI                    bool     `json:"managementCli,omitempty"`
 	ManagementAccess                 bool     `json:"managementAccess,omitempty"`
@@ -118,9 +84,6 @@ func validateClients(clients []OIDCClient, policy OIDCURLPolicy, registeredRedir
 			return errors.New("invalid or repeated client identifier or credential verifier")
 		}
 		seen[client.ID] = true
-		if !client.OIDCGrantLimits.Valid() || (legacy || len(client.RedirectURIs) == 0) && client.OIDCGrantLimits != (OIDCGrantLimits{}) {
-			return errors.New("invalid OIDC grant limits for this registration")
-		}
 		if !legacy && (client.Refresh || client.SessionRefresh) && !client.CanRenew() {
 			return errors.New("renewal requires an interactive confidential Member client")
 		}

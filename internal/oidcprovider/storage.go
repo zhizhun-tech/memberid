@@ -191,7 +191,7 @@ func (s *storage) SaveAuthCode(ctx context.Context, id, code string) error {
 		if err != nil {
 			return err
 		}
-		if !request.permitsClient(registered) || !canIssue(s.service.now(), registered.grantDeadline(&request.grant)) {
+		if !request.permitsClient(registered) || !request.AbsoluteExpiry.IsZero() && !canIssue(s.service.now(), request.AbsoluteExpiry) {
 			return oidc.ErrInvalidGrant()
 		}
 		if err := s.service.renewBrowserSignIn(ctx, tx, &request, use); err != nil {
@@ -269,7 +269,7 @@ type databaseReader interface {
 }
 
 func (s *storage) eligible(ctx context.Context, database databaseReader, g *grant) error {
-	if g.FactorID == "" || !g.AbsoluteExpiry.After(s.service.now()) {
+	if g.FactorID == "" || !g.AbsoluteExpiry.IsZero() && !g.AbsoluteExpiry.After(s.service.now()) {
 		return oidc.ErrInvalidGrant()
 	}
 	registered, err := s.clientAt(ctx, database, g.ClientID)
@@ -486,18 +486,23 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		}
 		issued := request.grant
 		issued.ID = grantID
-		// Cap the grant, never the source browser sign-in shared by clients.
-		// The JSON snapshot and the PostgreSQL timestamp must agree on renewal.
-		issued.AbsoluteExpiry = registered.grantDeadline(&issued).Truncate(time.Microsecond)
 		if issued.SessionRefresh {
-			issued.AbsoluteExpiry = minimum(issued.AbsoluteExpiry, sessionExpiry)
+			issued.AbsoluteExpiry = issued.cap(sessionExpiry)
 		}
-		now = s.service.now()
-		if !canIssue(now, minimum(issued.AbsoluteExpiry, sessionExpiry)) {
+		// A missing maximum is omitted in JSON and stored as PostgreSQL infinity.
+		var absolute *time.Time
+		if !issued.AbsoluteExpiry.IsZero() {
+			issued.AbsoluteExpiry = issued.AbsoluteExpiry.Truncate(time.Microsecond)
+			absolute = &issued.AbsoluteExpiry
+		}
+		now = s.service.now().Truncate(time.Microsecond)
+		if !canIssue(now, issued.cap(sessionExpiry)) {
 			return oidc.ErrInvalidGrant()
 		}
-		deadline := minimum(now.Add(registered.registration.GrantIdle()), issued.AbsoluteExpiry)
-		tokenDeadline := minimum(deadline, sessionExpiry)
+		deadline := issued.cap(now.Add(refreshLifetime))
+		if !withRefresh {
+			deadline = issued.cap(minimum(sessionExpiry, now.Add(idTokenLifetime)))
+		}
 		data, err := json.Marshal(&issued)
 		if err != nil {
 			return err
@@ -508,8 +513,8 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		}
 		grantKey := identity.ParseRuntimeUUID(issued.ID)
 		if _, err := tx.Exec(ctx, `INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at,delegation_id)
-            VALUES($1,$2,$3,$4,$5,$6,$7)`, grantKey, identity.ParseKey[identity.OIDCApplication](issued.ClientID), identity.ParseRuntimeUUID(issued.SessionID),
-			data, deadline, issued.AbsoluteExpiry, identity.OptionalKey[identity.APIDelegation](delegationID)); err != nil {
+            VALUES($1,$2,$3,$4,$5,coalesce($6,'infinity'::timestamptz),$7)`, grantKey, identity.ParseKey[identity.OIDCApplication](issued.ClientID), identity.ParseRuntimeUUID(issued.SessionID),
+			data, deadline, absolute, identity.OptionalKey[identity.APIDelegation](delegationID)); err != nil {
 			return err
 		}
 		// Bind the whole grant before narrowing a token to its requested audience.
@@ -531,11 +536,17 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		if err != nil {
 			return err
 		}
-		expiry = accessGrant.prepareTokens(now, tokenDeadline, registered)
+		expiry = accessGrant.prepareTokens(now, deadline, registered)
 		if !canIssue(s.service.now(), expiry) {
 			return oidc.ErrInvalidGrant()
 		}
-		err = s.persistTokens(ctx, tx, &accessGrant, data, tokenID, refreshSecret, expiry)
+		if !withRefresh {
+			// With no RT, retain only the authorization needed by the issued AT.
+			if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET expires_at=$2 WHERE id=$1", grantKey, expiry); err != nil {
+				return err
+			}
+		}
+		err = s.persistTokens(ctx, tx, &accessGrant, tokenID, expiry, refreshCredential{refreshSecret, data, now, deadline})
 		commitReady = err == nil
 		return err
 	})
@@ -595,7 +606,7 @@ func (s *storage) GetPrivateClaimsFromRequest(ctx context.Context, input op.Toke
 		claims["org_id"] = g.OrganizationID
 	}
 	if registered.registration.EvidenceScope != "" && slices.Contains(g.Scopes, registered.registration.EvidenceScope) {
-		evidence := map[string]any{"factorId": g.FactorID, "factorType": g.FactorType, "method": g.Method, "authenticatedAt": g.AuthTime.Unix(), "expiresAt": g.AbsoluteExpiry.Unix()}
+		evidence := map[string]any{"factorId": g.FactorID, "factorType": g.FactorType, "method": g.Method, "authenticatedAt": g.AuthTime.Unix(), "expiresAt": g.cap(g.issuedAt.Add(accessLifetime)).Unix()}
 		claims["authentication"] = evidence
 		if g.MemberID != "" {
 			claims["memberId"] = g.MemberID

@@ -80,10 +80,18 @@ func (s *Service) me(ctx context.Context, token, requestID string) (*api.Adminis
 	}
 	actor := result.JSON200
 	if actor == nil || !validID(actor.MemberID) || !validID(actor.OrganizationID) || !validID(actor.SourceGrantID) ||
-		actor.GrantExpiresAt.IsZero() || actor.GrantExpiresAt.After(actor.GrantAbsoluteExpiresAt) {
+		actor.GrantExpiresAt.IsZero() || actor.GrantAbsoluteExpiresAt != nil && actor.GrantExpiresAt.After(*actor.GrantAbsoluteExpiresAt) {
 		return nil, errUnavailable
 	}
 	return actor, nil
+}
+
+func sessionLimit(authenticated time.Time, hard *time.Time) time.Time {
+	limit := authenticated.Add(portalstore.MaxSessionAge)
+	if hard != nil && hard.Before(limit) {
+		return *hard
+	}
+	return limit
 }
 
 func (s *Service) local(r *http.Request, bootstrap bool) (string, portalstore.Session, error) {
@@ -142,8 +150,8 @@ func (s *Service) live(r *http.Request, requestID string, activity, bootstrap bo
 	if me.GrantExpiresAt.Before(current.ExpiresAt) {
 		current.ExpiresAt = me.GrantExpiresAt
 	}
-	if me.GrantAbsoluteExpiresAt.Before(current.AbsoluteExpiresAt) {
-		current.AbsoluteExpiresAt = me.GrantAbsoluteExpiresAt
+	if me.GrantAbsoluteExpiresAt != nil && me.GrantAbsoluteExpiresAt.Before(current.AbsoluteExpiresAt) {
+		current.AbsoluteExpiresAt = *me.GrantAbsoluteExpiresAt
 	}
 	return current, me, nil
 }

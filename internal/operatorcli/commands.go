@@ -48,7 +48,7 @@ func command(version string) *cobra.Command {
 	root.AddCommand(config, clients, database, setup, organizations, members, factors, admins, grants, dingTalk, saml, ids)
 
 	operations(config, configure, "init check export-jwks")
-	operations(clients, configure, "add show rotate-secret set-audience set-backchannel-logout set-grant-limits")
+	operations(clients, configure, "add show rotate-secret set-audience set-backchannel-logout")
 	clients.AddCommand(registerClient(), inspectConsole())
 	operations(database, manage, "init check application-id-plan upgrade-plan upgrade backup-check")
 	database.AddCommand(directoryPreflight())

@@ -14,7 +14,6 @@ import (
 )
 
 type loginPolicy struct {
-	grantMaxAge       time.Duration
 	usernameTemplates identity.SAMLUsernameTemplates
 	registration      browserauth.Policy
 	displayName       string
@@ -126,7 +125,6 @@ func (service *Service) loginPolicy(ctx context.Context, request *authorizationR
 		consentScopes = append(consentScopes, "no access renewal")
 	}
 	return loginPolicy{
-		grantMaxAge:  time.Duration(c.GrantMaxAgeMinutes) * time.Minute,
 		activation:   activation,
 		registration: browserauth.Policy{ID: c.ID, OrganizationID: c.OrganizationID, SubjectKind: c.SubjectKind, Preauthorized: c.Preauthorized, ReturnURI: request.Input.RedirectURI, IdentityInformation: strings.Join(consentScopes, ", ")},
 		displayName:  registered.displayName,

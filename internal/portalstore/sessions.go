@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
+const MaxSessionAge = 24 * time.Hour
 const LoginLifetime = 12 * time.Minute
 
 var (
@@ -232,7 +233,7 @@ func (s *Store) createSession(ctx context.Context, source, secret string, actor 
 	if secret == "" || actor.Issuer == "" || actor.ClientID == "" || actor.Subject == "" || actor.SID == "" || actor.GrantID == "" || actor.CSRF == "" || tokens.Access == "" || tokens.AccessExpiresAt.IsZero() || authenticated.IsZero() || deadline.IsZero() {
 		return ErrSession
 	}
-	deadline = minTime(deadline, authenticated.Add(24*time.Hour))
+	deadline = minTime(deadline, authenticated.Add(MaxSessionAge))
 	key := hash(secret)
 	sealed, err := s.encrypt("session", key, payload{actor, tokens})
 	if err != nil {
