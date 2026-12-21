@@ -56,8 +56,7 @@ func (f *fixture) logoutPasswordLogin(client string, m identity.Member) map[stri
 	}
 	login, verifier := f.loginPage(client, "openid")
 	login = f.submit(login.body, "password", url.Values{"username": {"example-user"}, "password": {password}})
-	f.status(login, 200)
-	response := f.exchange(client, f.complete(login, m.ID), verifier)
+	response := f.exchange(client, f.rememberedCode(login), verifier)
 	f.status(response, 200)
 	return jsonObject(t, response)
 }

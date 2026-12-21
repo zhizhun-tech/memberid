@@ -153,15 +153,12 @@ func (f *fixture) officeAndPhoneGrants() (officeExpense, officeAttendance, phone
 		page, verifier := f.loginPage(client, "openid offline_access")
 		if signIn {
 			page = f.submit(page.body, "password", url.Values{"username": {"expense-user"}, "password": {password}})
-			if page.status != 303 {
-				f.status(page, 200)
-			}
 		}
 		var code string
-		if page.status == 303 {
-			// A previous decision applies even after a fresh password login.
-			code = consentedCode(f.t, f.call(f.browser, "GET", page.header.Get("Location"), nil, nil))
+		if signIn && officeExpense != "" {
+			code = f.rememberedCode(page)
 		} else {
+			f.status(page, 200)
 			code = f.complete(page, member.ID)
 		}
 		response := f.exchange(client, code, verifier)

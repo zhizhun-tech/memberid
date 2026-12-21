@@ -20,6 +20,14 @@ func consentedCode(t *testing.T, r reply) string {
 	return u.Query().Get("code")
 }
 
+func (f *fixture) rememberedCode(response reply) string {
+	f.t.Helper()
+	f.status(response, 303)
+	callback := f.call(f.browser, "GET", response.header.Get("Location"), nil, nil)
+	f.status(callback, 302)
+	return consentedCode(f.t, callback)
+}
+
 func (f *fixture) withdrawPersonal(scope string) string {
 	f.t.Helper()
 	page := f.signIns()

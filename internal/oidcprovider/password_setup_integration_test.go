@@ -31,10 +31,18 @@ func TestManagementFirstLoginAndMemberPasswordManagement(t *testing.T) {
 		f.status(page, 200)
 		return f.selectOrganization(page, organizationID)
 	}
+	approved := map[string]bool{}
 	finishLogin := func(response reply, member string) {
 		t.Helper()
-		f.status(response, 200)
-		tokens := f.exchange(server.clientID, f.complete(response, member), verifier)
+		var code string
+		if approved[member] {
+			code = f.rememberedCode(response)
+		} else {
+			f.status(response, 200)
+			code = f.complete(response, member)
+			approved[member] = true
+		}
+		tokens := f.exchange(server.clientID, code, verifier)
 		f.status(tokens, 200)
 		server.access = jsonObject(t, tokens)["access_token"].(string)
 	}

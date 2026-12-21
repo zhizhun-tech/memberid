@@ -117,12 +117,12 @@ func TestDingTalkFirstLoginNameKeepsOIDCSubject(t *testing.T) {
 	f.status(callback, 303)
 	consent := f.call(f.browser, "GET", callback.header.Get("Location"), nil, nil)
 	member := admittedMember(t, f, org)
-	subject := func(page reply, v string) string {
-		tokens := f.exchange(exampleClientID, f.complete(page, member), v)
+	subject := func(code, v string) string {
+		tokens := f.exchange(exampleClientID, code, v)
 		f.status(tokens, 200)
 		return f.signedClaims(jsonObject(t, tokens)["id_token"].(string))["sub"].(string)
 	}
-	before := subject(consent, verifier)
+	before := subject(f.complete(consent, member), verifier)
 	setUsernamePolicy(t, f, org, true)
 	account := f.call(f.browser, "GET", "/account?memberId="+member, nil, nil)
 	f.status(account, 200)
@@ -138,7 +138,7 @@ func TestDingTalkFirstLoginNameKeepsOIDCSubject(t *testing.T) {
 	f.browser = browserClient()
 	page, verifier := f.loginPage(exampleClientID, "openid")
 	confirmed := f.submit(page.body, "password", url.Values{"username": {"casey"}, "password": {password}})
-	if after := subject(confirmed, verifier); before != member || after != before {
+	if after := subject(f.rememberedCode(confirmed), verifier); before != member || after != before {
 		t.Fatal("different OIDC subject after password provisioning")
 	}
 }
