@@ -261,6 +261,7 @@ func TestAPIApprovalsAcrossOrganizations(t *testing.T) {
 	}
 	secret := tokens["refresh_token"].(string)
 	a.status(a.refresh(exampleClientID, secret, write), 400)
+	ctx = a.authenticatedRenewalContext()
 	inFlight, err := a.service.storage.TokenRequestByRefreshToken(ctx, secret)
 	if err != nil {
 		t.Fatal(err)

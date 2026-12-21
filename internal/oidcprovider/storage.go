@@ -393,6 +393,9 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		if err != nil {
 			return err
 		}
+		if withRefresh && !registered.authenticatedRenewal(ctx, &request.grant) {
+			return oidc.ErrInvalidClient()
+		}
 		if !request.permitsClient(registered) || withRefresh != (request.SessionRefresh || slices.Contains(request.Scopes, oidc.ScopeOfflineAccess)) {
 			return oidc.ErrInvalidGrant()
 		}

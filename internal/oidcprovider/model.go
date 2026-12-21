@@ -347,6 +347,10 @@ func (s *storage) registeredClient(registration identity.OIDCClientRegistration,
 	if !registration.Client.OIDCGrantLimits.Valid() || registration.Client.ManagementCLI && !registration.Client.ManagementAccess {
 		return client{}, oidc.ErrInvalidClient()
 	}
+	// A stale renewal flag must not change a public client's capabilities.
+	if !registration.Client.CanRenew() {
+		registration.Client.Refresh, registration.Client.SessionRefresh = false, false
+	}
 	localPolicy := !registration.System && registration.Client.SubjectKind == "member"
 	if registration.Published {
 		registration.Client.OrganizationID = ""
@@ -393,6 +397,14 @@ func (s *storage) issuanceClient(ctx context.Context, tx pgx.Tx, id string) (cli
 	return registered, nil
 }
 
+// issuanceClient has already locked this registration and checked the
+// presented verifier against its current credential.
+func (c client) authenticatedRenewal(ctx context.Context, g *grant) bool {
+	auth, _ := ctx.Value(authenticatedClientKey{}).(*authenticatedClient)
+	return auth != nil && auth.verifier != "" && g.MemberID != "" && c.registration.CanRenew() &&
+		(c.registration.Refresh || c.registration.SessionRefresh)
+}
+
 func (c client) permitsRedirect(raw string) bool {
 	if c.registration.ManagementCLI {
 		redirect, err := identity.ParseExactURL(raw, true)
@@ -424,6 +436,9 @@ func (s *storage) AuthorizeClientIDSecret(ctx context.Context, id, secret string
 	entry, err := s.client(ctx, id)
 	if err != nil {
 		return err
+	}
+	if entry.registration.ManagementCLI {
+		return oidc.ErrInvalidClient()
 	}
 	expected, err := hex.DecodeString(entry.registration.SecretSHA256)
 	actual, _ := hex.DecodeString(config.SecretHash(secret))

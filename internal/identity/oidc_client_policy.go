@@ -72,6 +72,13 @@ type OIDCClient struct {
 
 var legacyClientID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 
+// CanRenew identifies interactive confidential Member clients from trusted
+// registration data. The token endpoint must also authenticate the caller.
+func (client OIDCClient) CanRenew() bool {
+	return !client.ManagementCLI && client.SubjectKind == "member" &&
+		len(client.RedirectURIs) > 0 && validOIDCSecretHash(client.SecretSHA256)
+}
+
 func validOIDCClientID(id string) bool { return ValidID(id, ApplicationKind) }
 
 var evidenceScope = regexp.MustCompile(`^[a-z][a-z0-9.:_-]{0,127}$`)
@@ -114,7 +121,10 @@ func validateClients(clients []OIDCClient, policy OIDCURLPolicy, registeredRedir
 		if !client.OIDCGrantLimits.Valid() || (legacy || len(client.RedirectURIs) == 0) && client.OIDCGrantLimits != (OIDCGrantLimits{}) {
 			return errors.New("invalid OIDC grant limits for this registration")
 		}
-		if client.SessionRefresh && (legacy || client.Refresh || client.ManagementCLI || client.SubjectKind != "member" || len(client.RedirectURIs) == 0) {
+		if !legacy && (client.Refresh || client.SessionRefresh) && !client.CanRenew() {
+			return errors.New("renewal requires an interactive confidential Member client")
+		}
+		if client.SessionRefresh && (legacy || client.Refresh) {
 			return errors.New("session refresh requires a confidential Member web client without offline access")
 		}
 		if client.BackchannelLogoutURI != "" {
