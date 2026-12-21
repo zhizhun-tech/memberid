@@ -47,6 +47,7 @@ export function watchSession(render: (screen: Screen) => void) {
   let timer: number | undefined
   let elapsed = () => 0
   let budget = 0
+  let absoluteBudget = 0
 
   function show(next?: Gate) {
     gate = next
@@ -87,26 +88,28 @@ export function watchSession(render: (screen: Screen) => void) {
     show("unavailable")
   }
 
-  function inspectSoon() {
+  // Timers can shorten visibility but must never trigger a request or assert activity.
+  function updateDeadlines() {
     window.clearTimeout(timer)
-    const remaining = budget - elapsed()
-    const delay = Math.min(minute, workspace?.warning ? remaining : remaining - warningWindow)
-    timer = window.setTimeout(
-      () => {
-        if (document.hidden || !workspace) return
-        if (overdue()) show("checking")
-        void inspect()
-      },
-      Math.max(0, delay)
-    )
-  }
-
-  function safeTime() {
-    return Math.min(budget, minute + 15_000) - elapsed()
+    if (!workspace) return
+    const age = elapsed()
+    const remaining = budget - age
+    if (remaining <= 0) return end("expired")
+    const absolute = absoluteBudget - age
+    const warning = absolute <= warningWindow ? "absolute" : remaining <= warningWindow ? "idle" : undefined
+    if (workspace.warning !== warning) workspace = { ...workspace, warning }
+    // A warning must never lift a shield while another tab requests verification.
+    show(document.hidden ? "checking" : gate)
+    const delay = !warning
+      ? remaining - warningWindow
+      : warning === "idle"
+        ? Math.min(remaining, absolute - warningWindow)
+        : remaining
+    timer = window.setTimeout(updateDeadlines, delay)
   }
 
   function overdue() {
-    return safeTime() <= 0
+    return elapsed() >= budget
   }
 
   async function inspect(activity = false) {
@@ -117,11 +120,7 @@ export function watchSession(render: (screen: Screen) => void) {
     check = pending
     const signal = AbortSignal.any([pending.signal, AbortSignal.timeout(20_000)])
     const duration = clock()
-    // A slow check cannot extend the previous observation's deadline.
-    if (workspace && !gate) {
-      window.clearTimeout(timer)
-      timer = window.setTimeout(() => show("checking"), Math.max(0, safeTime()))
-    }
+    // Leave the previous local deadline armed during a foreground request.
     try {
       const result = await (activity && csrf ? api.activity(csrf, signal) : api.session(csrf, signal))
       if (pending.signal.aborted) return
@@ -155,22 +154,17 @@ export function watchSession(render: (screen: Screen) => void) {
 
       const absolute = Date.parse(session.absoluteExpiresAt)
       const now = Date.parse(session.serverTime)
-      budget = Math.min(absolute, Date.parse(session.expiresAt)) - now
+      absoluteBudget = absolute - now
+      budget = Math.min(absoluteBudget, Date.parse(session.expiresAt) - now)
       elapsed = duration
       if (!Number.isFinite(budget)) return unavailable()
       if (overdue()) return end("expired")
       if (!csrf) channel.postMessage("verify")
       csrf = session.csrf
-      const warning =
-        absolute - now - elapsed() <= warningWindow
-          ? "absolute"
-          : budget - elapsed() <= warningWindow
-            ? "idle"
-            : undefined
-      workspace = { session, signal: lifetime.signal, warning }
-      show(document.hidden ? "checking" : undefined)
+      workspace = { session, signal: lifetime.signal }
+      gate = undefined
       if (activity) channel.postMessage("activity")
-      inspectSoon()
+      updateDeadlines()
     } catch {
       if (!pending.signal.aborted) unavailable()
     } finally {
@@ -215,8 +209,7 @@ export function watchSession(render: (screen: Screen) => void) {
     if (overdue()) {
       event.preventDefault()
       event.stopImmediatePropagation()
-      show("checking")
-      void inspect()
+      end("expired")
       return
     }
     if (
