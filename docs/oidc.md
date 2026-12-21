@@ -662,7 +662,15 @@ Authorization transactions expire after ten minutes. The issuer applies the foll
 
 Earlier deadlines take precedence. The issuer truncates timestamps to whole seconds and reports the remaining access lifetime in `expires_in`. The ID Token has its own ceiling. Renewing it cannot satisfy a five-minute recent-authentication requirement. Issuing an access token alone does not move the browser or grant deadline.
 
-Browser SSO lasts seven days. By default a client grant expires after seven days without a successful refresh and cannot extend past 365 days from the original authentication. A [registration can shorten either window](#per-client-grant-limits). Ordinary page requests and token introspection do not extend either deadline. MemberID defines these durations.
+### Rolling browser sign-in
+
+A new persistent browser sign-in starts a 90-day inactivity window after successful password, phone, DingTalk or Feishu verification. Successful interactive or silent OIDC authorization with that sign-in moves its expiry to 90 days after use. The change commits with the authorization code. A successful SAML assertion uses the same rule. Only the matching browser slot is renewed. The default cookie is refreshed only when it represents that slot. For example, successful use on day 80 moves that sign-in's deadline to day 170.
+
+A sign-in has no default absolute age limit. Reuse preserves the original authentication time and does not satisfy a request for fresh verification. The issuer still checks `max_age`, forced authentication, Member cutoffs, revocation and eligibility. A missing cookie, failed or abandoned request, chooser, status check, token cache hit, code or Refresh Token exchange, API request or introspection cannot extend browser SSO. Applications must not poll for the purpose of keeping the sign-in alive.
+
+PostgreSQL stores the rolling deadline in `authentication_sessions.expires_at` and uses its native unbounded timestamp `infinity` for the absent maximum. Rows with a finite maximum keep both their original deadlines. Existing application grants retain their separate deadlines, including session-bound grants. Store and restore the issuer database and keys together.
+
+By default a new client grant expires after seven days without a successful refresh and cannot extend past 365 days from authorization. A [registration can shorten either window](#per-client-grant-limits). An explicit maximum on the registration remains relative to the original authentication.
 
 Session credentials, authorization-code values, and random Refresh Token credentials are retained only as hashes. Authorization, session, grant, and token records persist in PostgreSQL, and expired records are cleaned periodically. A server restart does not require a new login when its configuration, keys, database, and browser cookies are retained. Protect the database, private keys, provider credentials, client secrets, and backups.
 

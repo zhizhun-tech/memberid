@@ -41,7 +41,7 @@ type GrantFilter struct {
 	Limit       int
 }
 
-const grantInfoColumns = `g.id,g.client_id,g.session_id,g.data,g.expires_at,g.absolute_expires_at,g.revoked_at,s.revoked_at,s.absolute_expires_at`
+const grantInfoColumns = `g.id,g.client_id,g.session_id,g.data,g.expires_at,g.absolute_expires_at,g.revoked_at,s.revoked_at,least(s.absolute_expires_at,g.absolute_expires_at)`
 
 func readGrantInfo(row pgx.Row) (GrantInfo, error) {
 	var result GrantInfo

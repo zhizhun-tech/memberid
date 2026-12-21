@@ -89,6 +89,9 @@ func (c client) AccessTokenType() op.AccessTokenType { return op.AccessTokenType
 func (c client) IDTokenLifetime() time.Duration      { return idTokenLifetime }
 
 func (c client) grantDeadline(g *grant) time.Time {
+	if c.registration.GrantMaxAgeMinutes == 0 {
+		return g.AbsoluteExpiry
+	}
 	return minimum(g.AbsoluteExpiry, g.AuthTime.Add(c.registration.GrantMaxAge()))
 }
 func (c client) DevMode() bool { return false }

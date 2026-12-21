@@ -14,6 +14,7 @@ import (
 
 func TestMultiResourceAuthorization(t *testing.T) {
 	f := newAccessFixture(t)
+	f.service.now = func() time.Time { return time.Now().Truncate(time.Microsecond).Add(987 * time.Nanosecond) }
 	org := f.member.OrganizationID
 	first := f.register(org, "https://reports.example.test/v1")
 	second := f.register(org, "https://archive.example.test/v1")

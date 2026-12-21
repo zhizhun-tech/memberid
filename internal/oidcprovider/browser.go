@@ -126,7 +126,7 @@ func (service *Service) loginPolicy(ctx context.Context, request *authorizationR
 		consentScopes = append(consentScopes, "no access renewal")
 	}
 	return loginPolicy{
-		grantMaxAge:  c.GrantMaxAge(),
+		grantMaxAge:  time.Duration(c.GrantMaxAgeMinutes) * time.Minute,
 		activation:   activation,
 		registration: browserauth.Policy{ID: c.ID, OrganizationID: c.OrganizationID, SubjectKind: c.SubjectKind, Preauthorized: c.Preauthorized, ReturnURI: request.Input.RedirectURI, IdentityInformation: strings.Join(consentScopes, ", ")},
 		displayName:  registered.displayName,
@@ -203,10 +203,10 @@ func (service *Service) persistVerifiedSession(ctx context.Context, tx pgx.Tx, c
 	if err != nil {
 		return time.Time{}, err
 	}
-	expires := minimum(now.Add(service.browserSSOLifetime), completed.AbsoluteExpiry)
+	expires := now.Add(service.browserSSOLifetime)
 	_, err = tx.Exec(ctx, `INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at,account_member_id)
-		VALUES($1,$2,$3,$4,$5,coalesce($6,(SELECT member_id FROM member_auth_factor_bindings
-			WHERE organization_id=$7 AND authentication_factor_id=$8 AND status='active')))`,
-		identity.ParseRuntimeUUID(completed.SessionID), config.SecretHash(secret), session, expires, completed.AbsoluteExpiry, identity.OptionalKey[identity.Member](memberID), identity.OptionalKey[identity.Organization](completed.ProviderOrganizationID), identity.ParseKey[identity.Factor](verified.Factor.ID))
+		VALUES($1,$2,$3,$4,'infinity',coalesce($5,(SELECT member_id FROM member_auth_factor_bindings
+			WHERE organization_id=$6 AND authentication_factor_id=$7 AND status='active')))`,
+		identity.ParseRuntimeUUID(completed.SessionID), config.SecretHash(secret), session, expires, identity.OptionalKey[identity.Member](memberID), identity.OptionalKey[identity.Organization](completed.ProviderOrganizationID), identity.ParseKey[identity.Factor](verified.Factor.ID))
 	return expires, err
 }

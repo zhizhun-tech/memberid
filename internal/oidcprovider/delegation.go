@@ -129,7 +129,7 @@ func (service *Service) exchangeWithActor(r *http.Request, policy, secret string
 			return err
 		}
 		var expiry time.Time
-		if err := tx.QueryRow(ctx, `SELECT absolute_expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL FOR SHARE`, identity.ParseRuntimeUUID(g.SessionID)).Scan(&expiry); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT least(absolute_expires_at,$2) FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL FOR SHARE`, identity.ParseRuntimeUUID(g.SessionID), claims.Expiration.AsTime()).Scan(&expiry); err != nil {
 			return oidc.ErrInvalidRequest()
 		}
 		var limit time.Time
