@@ -1726,6 +1726,39 @@
         }
       }
     },
+    "/bff/v1/organizations/{organizationId}/service-grant-batches/{resourceId}": {
+      "post": {
+        "operationId": "previewServiceGrantBatch",
+        "summary": "Preview additional permissions for an exact list of enrolled clients",
+        "parameters": [{"$ref": "#/components/parameters/OrganizationId"}, {"$ref": "#/components/parameters/ServiceResourceId"}, {"$ref": "#/components/parameters/CSRF"}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Confirmation"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceGrantBatchInput"}}}},
+        "responses": {
+          "200": {"description": "Preview additional permissions for an exact list of enrolled clients", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceGrantBatchResult"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/service-grant-batches/{resourceId}/{id}": {
+      "get": {
+        "operationId": "getServiceGrantBatch",
+        "summary": "Read the original outcome of a submitted grant batch",
+        "parameters": [{"$ref": "#/components/parameters/OrganizationId"}, {"$ref": "#/components/parameters/ServiceResourceId"}, {"$ref": "#/components/parameters/EnrollmentRequestId"}, {"$ref": "#/components/parameters/CSRF"}],
+        "responses": {
+          "200": {"description": "Read the original outcome of a submitted grant batch", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceGrantBatchResult"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "operationId": "approveServiceGrantBatch",
+        "summary": "Approve the selected installation grants once",
+        "parameters": [{"$ref": "#/components/parameters/OrganizationId"}, {"$ref": "#/components/parameters/ServiceResourceId"}, {"$ref": "#/components/parameters/EnrollmentRequestId"}, {"$ref": "#/components/parameters/CSRF"}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Confirmation"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceGrantBatchApproval"}}}},
+        "responses": {
+          "200": {"description": "Approve the selected installation grants once", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceGrantBatchResult"}}}},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/bff/v1/organizations/{organizationId}/service-grants/{id}/{resourceId}": {
       "get": {
         "operationId": "getServiceGrant",
@@ -4743,6 +4776,55 @@
           "decisions": {"type":"array","items":{"$ref":"#/components/schemas/ServiceGrantDecision"}},
           "paths": {"type":"array","items":{"$ref":"#/components/schemas/ServiceGrantPath"}},
           "review": {"type":"string"}
+        }
+      },
+      "ServiceGrantBatchInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["consumerId","authority","scopes","clientIds"],
+        "properties": {
+          "consumerId": {"$ref":"#/components/schemas/ResourceID"},
+          "authority": {"type":"string","enum":["resource","client","consumer","subject"]},
+          "scopes": {"type":"array","items":{"type":"string"},"minItems":1,"maxItems":64,"uniqueItems":true},
+          "clientIds": {"type":"array","items":{"$ref":"#/components/schemas/ResourceID"},"minItems":1,"maxItems":100,"uniqueItems":true}
+        }
+      },
+      "ServiceGrantBatchApproval": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["consumerId","authority","scopes","clientIds","expectedReviews"],
+        "properties": {
+          "consumerId": {"$ref":"#/components/schemas/ResourceID"},
+          "authority": {"type":"string","enum":["resource","client","consumer","subject"]},
+          "scopes": {"type":"array","items":{"type":"string"},"minItems":1,"maxItems":64,"uniqueItems":true},
+          "clientIds": {"type":"array","items":{"$ref":"#/components/schemas/ResourceID"},"minItems":1,"maxItems":100,"uniqueItems":true},
+          "expectedReviews": {"type":"object","minProperties":1,"maxProperties":100,"additionalProperties":{"type":"string"},"description":"Selected client IDs mapped to their individual batch review values."}
+        }
+      },
+      "ServiceGrantBatchRow": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clientId","status"],
+        "properties": {
+          "clientId": {"$ref":"#/components/schemas/ResourceID"},
+          "status": {"type":"string","enum":["ready","unavailable","individual","unchanged","approved","changed","excluded"]},
+          "grant": {"$ref":"#/components/schemas/ServiceGrantReview"},
+          "proposed": {"type":"array","items":{"type":"string"}},
+          "review": {"type":"string"}
+        }
+      },
+      "ServiceGrantBatchResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["organizationId","resourceId","consumerId","authority","scopes","rows"],
+        "properties": {
+          "batchId": {"$ref":"#/components/schemas/ResourceID"},
+          "organizationId": {"$ref":"#/components/schemas/ResourceID"},
+          "resourceId": {"$ref":"#/components/schemas/ResourceID"},
+          "consumerId": {"$ref":"#/components/schemas/ResourceID"},
+          "authority": {"type":"string","enum":["resource","client","consumer","subject"]},
+          "scopes": {"type":"array","items":{"type":"string"},"minItems":1,"maxItems":64,"uniqueItems":true},
+          "rows": {"type":"array","items":{"$ref":"#/components/schemas/ServiceGrantBatchRow"}}
         }
       },
       "ServiceGrantChange": {

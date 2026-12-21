@@ -885,6 +885,67 @@ Each approved permission has independent revisions. Reapproval cannot
 restore an old authorization. Member consent, eligibility, sign-in enrollment,
 directory access and management assignments confer no service permission.
 
+### Batch approval for enrolled installations
+
+Use individual review by default. When 100 scanners in one organization
+need the same additional permissions on one API, each administrator can
+review a fixed list for **one** of the four decisions above. The API owner
+offers permissions, the client controller selects them, then the consumer
+approves the clients and separately grants the accounts. Perform each step
+explicitly even when one administrator holds several roles.
+
+Start at `/api/v1/organizations/{organizationId}/service-grant-batches/{resourceId}`.
+The path names the organization making the decision. For `resource` this
+is the API owner. For the other three steps use the organization that owns
+the installations. Use a Member administrator throughout.
+
+1. POST a preview with the consuming organization, authority, 1–64 local
+   scope names and 1–100 distinct direct client IDs from completed
+   [enrollments](#installation-enrollment). Keep the original order.
+
+   ```json
+   {
+     "consumerId": "<consuming organization ID>",
+     "authority": "resource",
+     "scopes": ["read"],
+     "clientIds": ["<first client ID>", "<second client ID>"]
+   }
+   ```
+
+2. Compare each row's `grant.decisions`, local `grant.paths` and `proposed`
+   permissions. Only `ready` rows have a batch `review`. Existing permissions
+   survive. A request must be allowed in full. An `unchanged` row already has
+   these permissions. For `unavailable`, check enrollment, organization,
+   status and upstream decisions. Use individual review for `individual` rows,
+   including subject grants with other trusted hosts. A foreign API owner
+   does not receive local account names, subject IDs or hosting paths.
+3. Generate and retain a fresh UUIDv4 batch ID. PUT the **same list and
+   fields** to the path above followed by `/{id}`, using that ID. Add
+   `"expectedReviews": {"<first client ID>": "<rows[0].review>"}` to approve
+   just the first row. The same Member must be authorized and recently
+   authenticated. Editing the roster or requested scope invalidates the
+   review. A change to one recipient's decisions invalidates its row.
+4. Inspect the receipt. Each row is `approved`, `excluded` (omitted from
+   `expectedReviews`) or `changed` (requires a fresh preview). Eligible
+   approvals, individual audit events and the receipt commit together.
+   On a lost response or repeated ID (409), the submitting administrator
+   can GET the same path including the batch ID. Reconcile this historical
+   result with current grants before making any further changes.
+
+For example, find a scanner's `serviceGrant.subject` event by account and
+resource. Its `batchId`, added permission revisions and recorded direct path
+link the decision to the `serviceGrantBatch` receipt and client. Follow the
+client ID through the consumer, controller and resource events in the
+respective organizations' histories. Each shows its own administrator and
+calling client. Use [introspection](oidc.md#autonomous-service-access) to
+check current access. An offline verifier can accept an issued JWT until
+expiry even after withdrawal.
+
+Review a later scanner, a replacement client or a second organization's
+installations separately. A common software name grants no access. Key
+rotation keeps the client ID. Use the individual operation to narrow or
+withdraw access, including revocation of a single scanner.
+
 ### Installation enrollment
 
 Each installation generates its own P-256 key pair locally. Use an authenticated

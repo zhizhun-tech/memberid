@@ -66,6 +66,29 @@ export function enroll(organizationId: string, id: string, body: Models["Service
   )
 }
 
+const batches = "/bff/v1/organizations/{organizationId}/service-grant-batches/{resourceId}" as const
+const batch = `${batches}/{id}` as const
+
+export function previewBatch(organizationId: string, resourceId: string, body: Models["ServiceGrantBatchInput"]) {
+  return read((signal, header) =>
+    client.POST(batches, {
+      signal, body, params: { header: { ...header, Origin: window.location.origin }, path: { organizationId, resourceId } },
+    })
+  )
+}
+
+export function approveBatch(organizationId: string, resourceId: string, id: string, body: Models["ServiceGrantBatchApproval"]) {
+  return write((signal, header) =>
+    client.PUT(batch, { signal, body, params: { header, path: { organizationId, resourceId, id } } })
+  )
+}
+
+export function batchReceipt(organizationId: string, resourceId: string, id: string) {
+  return read((signal, header) =>
+    client.GET(batch, { signal, params: { header, path: { organizationId, resourceId, id } } })
+  )
+}
+
 export function getGrant(organizationId: string, id: string, resourceId: string) {
   return read((signal, header) =>
     client.GET("/bff/v1/organizations/{organizationId}/service-grants/{id}/{resourceId}", {

@@ -1,5 +1,21 @@
 import type { Models } from "./transport.ts"
 
+export function selectedGrantReviews(rows: Models["ServiceGrantBatchRow"][], selected: string[]) {
+  const expected: Record<string, string> = {}
+  for (const row of rows) {
+    if (row.status === "ready" && row.review && selected.includes(row.clientId)) {
+      expected[row.clientId] = row.review
+    }
+  }
+  return expected
+}
+
+export function reviewsStillCurrent(rows: Models["ServiceGrantBatchRow"][], expected: Record<string, string>) {
+  return Object.entries(expected).every(([clientId, review]) =>
+    rows.some((row) => row.clientId === clientId && row.status === "ready" && row.review === review)
+  )
+}
+
 export const statuses = {
   active: "正常", suspended: "已暂停", retired: "已退役", disabled: "已停用",
   pending: "待激活", activated: "已激活", cancelled: "已取消", expired: "已过期",

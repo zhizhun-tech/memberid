@@ -7,6 +7,7 @@ import * as api from "./service-api.ts"
 import { statuses } from "./service-values.ts"
 import { Enrollment, ServiceKeys } from "./service-keys.tsx"
 import { Activity, ServiceAccess, ServiceGrants } from "./service-grants.tsx"
+import { GrantBatches } from "./grant-batches.tsx"
 
 type Account = Models["ServiceAccount"]
 
@@ -132,6 +133,7 @@ export function Services(props: Scope) {
       { key: "accounts", label: "服务账号", children: <Accounts {...props} /> },
       { key: "access", label: "应用身份服务访问", children: <ServiceAccess {...props} /> },
       { key: "grants", label: "应用权限", children: <ServiceGrants {...props} /> },
+      { key: "batches", label: "批量审批", children: <GrantBatches key={props.organizationId} {...props} /> },
       { key: "enroll", label: "安装登记", children: <Enrollment {...props} /> },
     ]} />
   )

@@ -297,7 +297,7 @@ flowchart TD
     J -.-> N["#559 Federation"]
     M -.-> O["#560 SPIFFE checks"]
     N -.-> O
-    H -.-> P["#562 Installation preapproval"]
+    H -.-> P["#562 Batch review of enrolled installations"]
     I -.-> P
 ```
 
@@ -310,6 +310,7 @@ follow in #552–#556.
 
 [#557](https://github.com/zhizhun-tech/memberid/issues/557) gates core
 acceptance, including populated upgrade and recovery, independent key rotation
-and revocation, and both modes for one assistant. Mutual TLS, workload
-federation, SPIFFE and repeated-installation preapproval remain separate
-extensions.
+and revocation, and both modes for one assistant. [Batch review](management-api.md#batch-approval-for-enrolled-installations)
+in #562 covers only named installations that have already enrolled. Each
+approval remains independent. Future installations need fresh review.
+Mutual TLS, workload federation and SPIFFE remain separate extensions.

@@ -118,6 +118,35 @@ func TestPortalServiceAdministration(t *testing.T) {
 			t.Fatal("rotation not isolated")
 		}
 		call("POST", first, replace, 409)
+		batches := base + "service-grant-batches/" + resource
+		clientIDs := []string{one["clientId"].(string), two["clientId"].(string)}
+		for i, authority := range []string{"resource", "client", "consumer", "subject"} {
+			input := map[string]any{"consumerId": org, "authority": authority, "clientIds": clientIDs, "scopes": []string{"read"}}
+			preview := call("POST", batches, batchJSON(input), 200)
+			if !reflect.DeepEqual(preview, cli("POST", batches, batchJSON(input))) {
+				t.Fatal("different batch previews", authority)
+			}
+			selected := map[string]string{}
+			for _, row := range batchRows(t, preview, 2) {
+				if row.Status != "ready" || row.Review == "" {
+					t.Fatal("missing batch review", authority)
+				}
+				selected[row.ClientID] = row.Review
+			}
+			input["expectedReviews"] = selected
+			target := batches + "/" + newID()
+			var saved, received map[string]any
+			if i%2 == 0 {
+				saved = cli("PUT", target, batchJSON(input))
+				received = call("GET", target, "", 200)
+			} else {
+				saved = call("PUT", target, batchJSON(input), 200)
+				received = cli("GET", target, "")
+			}
+			if !reflect.DeepEqual(saved, received) || batchRows(t, received, 2)[0].Status != "approved" {
+				t.Fatal("inconsistent batch receipt", authority)
+			}
+		}
 		events := "events?organizationId=" + org
 		history := call("GET", events, "", 200)
 		if !reflect.DeepEqual(history, cli("GET", events, "")) {
