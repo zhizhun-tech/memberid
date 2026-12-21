@@ -560,7 +560,7 @@ func TestAPIVerifierIntrospection(t *testing.T) {
 	inspect(first, raw, 401, false)
 	inspect(rotated, raw, 200, true)
 	now := a.service.now
-	a.service.now = func() time.Time { return now().Add(accessLifetime) }
+	a.service.now = func() time.Time { return now().Add(memberAccessLifetime) }
 	inspect(rotated, raw, 200, false)
 	a.service.now = now
 	session, id := a.grantTarget(grant["refresh_token"].(string))

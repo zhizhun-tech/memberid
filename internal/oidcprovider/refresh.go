@@ -140,11 +140,10 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		}
 		// Directory and row locks may have outlasted the old idle window.
 		now = s.service.now()
-		if !idle.After(now) || !request.AbsoluteExpiry.After(now.Add(idTokenLifetime)) {
+		if !idle.After(now) || !canIssue(now, request.AbsoluteExpiry) {
 			return oidc.ErrInvalidGrant()
 		}
 		deadline := minimum(now.Add(registered.registration.GrantIdle()), request.AbsoluteExpiry)
-		expiry = minimum(now.Add(accessLifetime), deadline)
 		if _, err := tx.Exec(ctx, "UPDATE oidc_refresh_tokens SET consumed_at=$2 WHERE id=$1", identity.ParseRuntimeUUID(request.tokenID), now); err != nil {
 			return err
 		}
@@ -162,6 +161,10 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		refreshData, err := json.Marshal(&request.grant)
 		if err != nil {
 			return err
+		}
+		expiry = accessGrant.prepareTokens(now, deadline, registered)
+		if !canIssue(s.service.now(), expiry) {
+			return oidc.ErrInvalidGrant()
 		}
 		return s.persistTokens(ctx, tx, &accessGrant, refreshData, accessID, nextSecret, expiry)
 	})

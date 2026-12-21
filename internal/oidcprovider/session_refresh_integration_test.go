@@ -104,7 +104,7 @@ func TestSessionRefreshDeadlines(t *testing.T) {
 			}
 			if limit != "idle" {
 				elapsed.Store(int64(11 * time.Minute))
-				f.status(f.userinfo(tokens["access_token"].(string)), 401)
+				f.status(f.userinfo(tokens["access_token"].(string)), 200)
 				r := f.refresh(exampleClientID, secret, "")
 				f.status(r, 200)
 				next := jsonObject(t, r)
@@ -112,10 +112,14 @@ func TestSessionRefreshDeadlines(t *testing.T) {
 				if f.signedClaims(next["access_token"].(string))["exp"] != float64(deadline.Unix()) {
 					t.Fatal("replacement outlived its source")
 				}
-				elapsed.Store(int64(deadline.Sub(start) - idTokenLifetime))
-				f.invalidRefresh(exampleClientID, secret)
-				silent, _ := f.authorization(exampleClientID, "openid", url.Values{"prompt": {"none"}})
-				requireAuthorizationError(t, f.call(f.browser, "GET", silent.header.Get("Location"), nil, nil), "login_required")
+				elapsed.Store(int64(deadline.Sub(start) - time.Minute))
+				last := f.refresh(exampleClientID, secret, "")
+				f.status(last, 200)
+				tokens = jsonObject(t, last)
+				secret = tokens["refresh_token"].(string)
+				if tokens["expires_in"] != float64(60) {
+					t.Fatal("incorrect final minute")
+				}
 			}
 			elapsed.Store(int64(deadline.Sub(start)))
 			f.invalidRefresh(exampleClientID, secret)
@@ -229,7 +233,7 @@ func TestSessionRefreshAPIApprovals(t *testing.T) {
 	secret := original["refresh_token"].(string)
 	f.invalidRefresh(secondClientID, secret)
 	f.status(f.refresh(exampleClientID, secret, api.ScopeToken("write")), 400)
-	elapsed.Store(int64(11 * time.Minute))
+	elapsed.Store(int64(61 * time.Minute))
 	issuer, keys := f.server.URL, f.service.configuration.JWKS()
 	if _, err := verifyAPIJWT(original["access_token"].(string), issuer, keys, api, f.service.now()); err == nil {
 		t.Fatal("original API token still valid")
@@ -239,7 +243,7 @@ func TestSessionRefreshAPIApprovals(t *testing.T) {
 	next := jsonObject(t, result)
 	claims, err := verifyAPIJWT(next["access_token"].(string), issuer, keys, api, f.service.now())
 	if err != nil || claims.Scope != read || claims.OrganizationID != org || claims.Subject != f.member.ID ||
-		claims.ClientID != exampleClientID || next["expires_in"].(float64) > 600 {
+		claims.ClientID != exampleClientID || next["expires_in"].(float64) > 3600 {
 		t.Fatal("invalid renewed API access", err)
 	}
 	oldID, newID := f.signedClaims(original["id_token"].(string)), f.signedClaims(next["id_token"].(string))

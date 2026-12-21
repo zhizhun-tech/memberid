@@ -194,7 +194,7 @@ func (s *storage) SaveAuthCode(ctx context.Context, id, code string) error {
 		if err != nil {
 			return err
 		}
-		if !request.permitsClient(registered) || !registered.grantDeadline(&request.grant).After(s.service.now().Add(idTokenLifetime)) {
+		if !request.permitsClient(registered) || !canIssue(s.service.now(), registered.grantDeadline(&request.grant)) {
 			return oidc.ErrInvalidGrant()
 		}
 		if err := s.lockMemberOrganization(ctx, tx, &request.grant); err != nil {
@@ -478,11 +478,11 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 			issued.AbsoluteExpiry = minimum(issued.AbsoluteExpiry, sessionExpiry)
 		}
 		now = s.service.now()
-		if !issued.AbsoluteExpiry.After(now.Add(idTokenLifetime)) || !sessionExpiry.After(now) {
+		if !canIssue(now, minimum(issued.AbsoluteExpiry, sessionExpiry)) {
 			return oidc.ErrInvalidGrant()
 		}
 		deadline := minimum(now.Add(registered.registration.GrantIdle()), issued.AbsoluteExpiry)
-		expiry = minimum(minimum(now.Add(accessLifetime), deadline), sessionExpiry)
+		tokenDeadline := minimum(deadline, sessionExpiry)
 		data, err := json.Marshal(&issued)
 		if err != nil {
 			return err
@@ -515,6 +515,10 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		accessGrant, err = registered.accessForResource(s.service.configuration.Issuer, effective, requestedResources(ctx), requested)
 		if err != nil {
 			return err
+		}
+		expiry = accessGrant.prepareTokens(now, tokenDeadline, registered)
+		if !canIssue(s.service.now(), expiry) {
+			return oidc.ErrInvalidGrant()
 		}
 		err = s.persistTokens(ctx, tx, &accessGrant, data, tokenID, refreshSecret, expiry)
 		commitReady = err == nil

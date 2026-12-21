@@ -12,6 +12,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/zhizhun-tech/memberid/internal/identity"
+	"github.com/zitadel/oidc/v3/pkg/crypto"
 	oidchttp "github.com/zitadel/oidc/v3/pkg/http"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"github.com/zitadel/oidc/v3/pkg/op"
@@ -76,11 +77,6 @@ func (service *Service) tokenResponse(ctx context.Context, request op.IDTokenReq
 		return nil, err
 	}
 	apiToken := len(g.APIAccess) > 0 && !slices.Equal(requestedResources(ctx), []string{service.configuration.Issuer + identity.UserInfoPath})
-	// The library's code flow issues refresh tokens only for offline_access.
-	// Keep the actual scopes and use its JWT signer for session renewal.
-	if !apiToken && !g.SessionRefresh {
-		return op.CreateTokenResponse(ctx, request, client, service.protocol, true, code, refresh)
-	}
 	var id, rotated string
 	var expiry time.Time
 	if refresh != "" || g.SessionRefresh || slices.Contains(request.GetScopes(), oidc.ScopeOfflineAccess) {
@@ -91,25 +87,68 @@ func (service *Service) tokenResponse(ctx context.Context, request op.IDTokenReq
 	if err != nil {
 		return nil, err
 	}
-	// Issuance has already applied resource and scope selection.
-	now := service.now()
-	if expiry.Unix() <= now.Unix() {
-		return nil, oidc.ErrServerError()
+	// ZITADEL's response helper adds a duration to the wall clock. Use
+	// its claims and signer with the exact timestamps selected under lock.
+	now := g.issuedAt
+	idExpiry := minimum(now.Add(client.IDTokenLifetime()), g.tokenDeadline)
+	if !canIssue(service.now(), minimum(expiry, idExpiry)) {
+		return nil, oidc.ErrInvalidGrant()
 	}
+	key, err := service.storage.SigningKey(ctx)
+	if err != nil {
+		return nil, err
+	}
+	signer, err := op.SignerFromKey(key)
+	if err != nil {
+		return nil, err
+	}
+	issuer := service.configuration.Issuer
 	var access string
 	if apiToken {
 		access, err = service.signAPIJWT(g, id, now, expiry)
 	} else {
-		access, err = op.CreateJWT(ctx, service.configuration.Issuer, request, expiry, id, client, service.storage)
+		claims := oidc.NewAccessTokenClaims(issuer, g.GetSubject(), g.Audience, expiry, id, client.GetID(), 0)
+		claims.IssuedAt, claims.NotBefore = oidc.FromTime(now), oidc.FromTime(now)
+		claims.Claims, err = service.storage.GetPrivateClaimsFromRequest(ctx, request, g.Scopes)
+		if err != nil {
+			return nil, err
+		}
+		access, err = crypto.Sign(claims, signer)
 	}
 	if err != nil {
 		return nil, oidc.ErrServerError()
 	}
-	idToken, err := op.CreateIDToken(ctx, service.configuration.Issuer, request, client.IDTokenLifetime(), access, code, service.storage, client)
+	var nonce, acr string
+	if auth, ok := request.(op.AuthRequest); ok {
+		nonce, acr = auth.GetNonce(), auth.GetACR()
+	}
+	claims := oidc.NewIDTokenClaims(issuer, g.GetSubject(), g.Audience, idExpiry, g.AuthTime, nonce, acr, g.GetAMR(), client.GetID(), 0)
+	claims.IssuedAt = oidc.FromTime(now)
+	claims.AccessTokenHash, err = oidc.ClaimHash(access, key.SignatureAlgorithm())
 	if err != nil {
 		return nil, err
 	}
-	return &oidc.AccessTokenResponse{AccessToken: access, IDToken: idToken, RefreshToken: rotated, TokenType: oidc.BearerToken, ExpiresIn: uint64(expiry.Unix() - now.Unix()), Scope: oidc.SpaceDelimitedArray(g.Scopes)}, nil
+	if code != "" {
+		claims.CodeHash, err = oidc.ClaimHash(code, key.SignatureAlgorithm())
+		if err != nil {
+			return nil, err
+		}
+	}
+	// ID tokens carry the session claims. Profile data belongs at UserInfo.
+	info := new(oidc.UserInfo)
+	if err := service.storage.SetUserinfoFromRequest(ctx, info, request, []string{oidc.ScopeOpenID}); err != nil {
+		return nil, err
+	}
+	claims.SetUserInfo(info)
+	idToken, err := crypto.Sign(claims, signer)
+	if err != nil {
+		return nil, oidc.ErrServerError()
+	}
+	sent := service.now()
+	if !canIssue(sent, minimum(expiry, idExpiry)) {
+		return nil, oidc.ErrInvalidGrant()
+	}
+	return &oidc.AccessTokenResponse{AccessToken: access, IDToken: idToken, RefreshToken: rotated, TokenType: oidc.BearerToken, ExpiresIn: uint64(expiry.Unix() - sent.Unix()), Scope: oidc.SpaceDelimitedArray(g.Scopes)}, nil
 }
 
 type apiAccessClaims struct {
@@ -124,7 +163,7 @@ type apiAccessClaims struct {
 var errAPIJWT = errors.New("invalid API access token")
 
 func (service *Service) signAPIJWT(g *grant, id string, now, expiry time.Time) (string, error) {
-	if len(g.Audience) != 1 || len(g.Scopes) == 0 || expiry.Unix() <= now.Unix() || expiry.After(g.AbsoluteExpiry) || expiry.After(now.Add(accessLifetime)) {
+	if len(g.Audience) != 1 || len(g.Scopes) == 0 || expiry.Unix() <= now.Unix() || expiry.After(g.AbsoluteExpiry) || expiry.After(now.Add(memberAccessLifetime)) {
 		return "", errAPIJWT
 	}
 	for _, scope := range g.Scopes {
@@ -193,10 +232,14 @@ func verifyAPIProfile(raw, issuer string, keys jose.JSONWebKeySet, resource iden
 		return nil, errAPIJWT
 	}
 	issued, expiry := c.IssuedAt.AsTime(), c.Expiration.AsTime()
+	lifetime := accessLifetime
+	if c.TokenUse == "access" && c.Actor == nil && c.Service == nil {
+		lifetime = memberAccessLifetime
+	}
 	if issuer == "" || c.Issuer != issuer || !validTokenID(c.JWTID) || !validTokenID(c.ClientID) ||
 		!identity.ValidID(c.OrganizationID, identity.OrganizationKind) ||
 		!resource.Enabled || resource.ResourceURI == "" || !slices.Equal(c.Audience, []string{resource.ResourceURI}) ||
-		issued.Unix() <= 0 || issued.After(now) || c.NotBefore.AsTime().After(now) || !now.Before(expiry) || expiry.Sub(issued) > accessLifetime {
+		issued.Unix() <= 0 || issued.After(now) || c.NotBefore.AsTime().After(now) || !now.Before(expiry) || expiry.Sub(issued) > lifetime {
 		return nil, errAPIJWT
 	}
 	if !c.validAPIActor(resource, allowServices) || c.Actor != nil && expiry.Sub(issued) > delegationLifetime {
