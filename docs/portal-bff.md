@@ -76,11 +76,15 @@ traffic. Key rotation and registration are operator actions.
   exact portal Origin. Application requests never supply Authorization.
   The BFF calls only explicitly registered SDK methods. There is no generic
   proxy or application-only fallback. Use `X-Request-ID` for correlation.
-* A read with the original CSRF header can silently rotate expired access
-  credentials before checking live authority. A cookie alone cannot start
-  rotation. A new view that needs renewal must authorize again. A successful
-  exchange can renew the issuer grant within its limits. It leaves local
-  idle and absolute deadlines unchanged.
+* The BFF checks token expiry when handling a request. A read with the
+  original CSRF header can silently renew an expired access token before
+  checking live authority. This includes the [visible page's minute-by-minute
+  session check](admin-portal.md#session-behavior). A cookie alone cannot
+  start rotation. A new view that needs renewal must authorize again.
+  A successful exchange can renew the issuer grant within its limits.
+  It leaves local idle and absolute deadlines unchanged. The BFF never
+  schedules refreshes. Its background work cleans up expired records and
+  retries pending revocations.
 * Call `POST /bff/v1/session/activity` with no body only for actual foreground
   use. Session reads and activity reports return server time and deadlines
   capped by the current grant and sign-in. Idle time is four hours.
