@@ -11,10 +11,11 @@ import (
 )
 
 type APIDecision struct {
-	Authority     string              `json:"authority"`
-	Scopes        []string            `json:"scopes"`
-	Preauthorized bool                `json:"preauthorized"`
-	Selections    []APIScopeSelection `json:"selections,omitempty"`
+	Authority      string              `json:"authority"`
+	Scopes         []string            `json:"scopes"`
+	Preauthorized  bool                `json:"preauthorized"`
+	OfflineConsent bool                `json:"offlineConsent,omitempty"`
+	Selections     []APIScopeSelection `json:"selections,omitempty"`
 }
 
 type APIAccessChange struct {
@@ -23,6 +24,7 @@ type APIAccessChange struct {
 }
 
 type APIAccessReview struct {
+	OfflineEligible   bool              `json:"offlineEligible,omitempty"`
 	OrganizationID    string            `json:"organizationId"`
 	ClientID          string            `json:"clientId"`
 	ClientName        string            `json:"clientName"`
@@ -45,6 +47,7 @@ type storedDecision struct {
 	Reviewed        string           `json:"reviewed"`
 	Scopes          []string         `json:"scopes"`
 	Preauthorized   bool             `json:"preauthorized"`
+	OfflineConsent  bool             `json:"offline_consent"`
 	BindingRevision string           `json:"binding_revision"`
 	Version         int64            `json:"decision_version"`
 	ScopeVersions   map[string]int64 `json:"scope_versions"`
@@ -101,7 +104,8 @@ func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourc
 		applicationID:   parseResource[OIDCApplication](clientID, format),
 		consumerID:      consumer,
 	}
-	err := db.QueryRow(ctx, `SELECT r.display_name,r.resource_uri,r.scopes,r.revision,`+resourceAccessColumn(format)+`,ro.id,ro.`+format.organizationNameColumn()+`,ro.lifecycle_revision,
+	var registration OIDCClient
+	err := db.QueryRow(ctx, `SELECT c.registration,r.display_name,r.resource_uri,r.scopes,r.revision,`+resourceAccessColumn(format)+`,ro.id,ro.`+format.organizationNameColumn()+`,ro.lifecycle_revision,
   c.display_name,c.revision,`+recipient+`,co.id,co.`+format.organizationNameColumn()+`,co.lifecycle_revision,
   coalesce(o.lifecycle_revision,0),coalesce(e.allowed,false) AND o.status='enabled',coalesce(e.activation_id::text,''),
   coalesce(to_jsonb(rd),'{}'),coalesce(to_jsonb(cd),'{}'),coalesce(to_jsonb(ud),'{}')
@@ -114,12 +118,13 @@ func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourc
  LEFT JOIN oauth_api_decisions ud ON ud.resource_id=r.id AND ud.client_id=c.client_id AND ud.organization_id=o.id AND ud.authority='consumer'
  WHERE r.id=$3 AND r.enabled AND c.enabled AND NOT c.system AND c.registration->>'subjectKind'='member'
  AND c.registration->'redirect_uris'->>0 IS NOT NULL AND ro.status='enabled' AND co.status='enabled'`, p.consumerID, p.applicationID, p.apiID).Scan(
-		&p.DisplayName, &p.ResourceURI, &p.Available, &p.resourceEdit, &p.resourceRevision, keyScanner[Organization]{dest: &p.ResourceOwnerID, format: format}, &p.ResourceOwnerName, &p.resourceLifecycle,
+		&registration, &p.DisplayName, &p.ResourceURI, &p.Available, &p.resourceEdit, &p.resourceRevision, keyScanner[Organization]{dest: &p.ResourceOwnerID, format: format}, &p.ResourceOwnerName, &p.resourceLifecycle,
 		&p.ClientName, &p.clientEdit, &p.clientRevision, keyScanner[Organization]{dest: &p.ClientOwnerID, format: format}, &p.ClientOwnerName, &p.clientLifecycle,
 		&p.consumerLifecycle, &p.enrolled, &p.activation, &p.resource, &p.client, &p.consumer)
 	if err != nil {
 		return apiPolicy{}, storageError(err)
 	}
+	p.OfflineEligible = format != source52 && registration.CanRenew() && registration.Refresh
 	// All three approvals on this path concern a Member, including when
 	// the consumer allows skipping the individual consent screen.
 	p.Available = slices.DeleteFunc(p.Available, func(s APIScope) bool { return !s.AllowsMember() })
@@ -206,7 +211,7 @@ func (p *apiPolicy) review() (APIAccessReview, error) {
 	if p.enrolled && (len(selected) > 0 || org == p.ClientOwnerID && len(view.Decisions) > 0) {
 		view.Selected = selected
 		current := p.consumer.current(p.consumerKey())
-		view.Decisions = append(view.Decisions, APIDecision{Authority: "consumer", Scopes: current, Preauthorized: len(current) > 0 && p.consumer.Preauthorized})
+		view.Decisions = append(view.Decisions, APIDecision{Authority: "consumer", Scopes: current, Preauthorized: len(current) > 0 && p.consumer.Preauthorized, OfflineConsent: len(current) > 0 && p.consumer.Preauthorized && p.consumer.OfflineConsent && p.OfflineEligible})
 	}
 	if len(view.Decisions) == 0 {
 		return APIAccessReview{}, ErrNotFound
@@ -286,7 +291,7 @@ func (p *apiPolicy) decide(ctx context.Context, tx pgx.Tx, principal Principal, 
 	if len(next.Scopes) == 0 && len(before.Scopes) == 0 {
 		return nil
 	}
-	sameApproval := dest.Reviewed == key && slices.Equal(dest.Scopes, next.Scopes) && dest.Preauthorized == next.Preauthorized
+	sameApproval := dest.Reviewed == key && slices.Equal(dest.Scopes, next.Scopes) && dest.Preauthorized == next.Preauthorized && dest.OfflineConsent == next.OfflineConsent
 	if sameApproval && slices.EqualFunc(before.Selections, next.Selections, sameScopeSelection) {
 		return nil
 	}
@@ -340,6 +345,7 @@ func (p *apiPolicy) decide(ctx context.Context, tx pgx.Tx, principal Principal, 
 func (d *storedDecision) prune(removed []string) {
 	d.Scopes = slices.DeleteFunc(slices.Clone(d.Scopes), func(name string) bool { return slices.Contains(removed, name) })
 	d.Preauthorized = d.Preauthorized && len(d.Scopes) > 0
+	d.OfflineConsent = d.Preauthorized && d.OfflineConsent
 }
 
 // Every explicit edit has a fresh revision for stale forms and audit. Only
@@ -347,9 +353,14 @@ func (d *storedDecision) prune(removed []string) {
 // Snapshot the current subset again after any earlier role in the same PUT.
 func (p *apiPolicy) saveDecision(ctx context.Context, tx pgx.Tx, dest *storedDecision, key string, next APIDecision) error {
 	args := []any{p.apiID, p.applicationID, p.consumerID, next.Authority, key, next.Scopes, next.Preauthorized}
-	query := `INSERT INTO oauth_api_decisions AS d(resource_id,client_id,organization_id,authority,reviewed,scopes,preauthorized)
- VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(resource_id,client_id,organization_id,authority) DO UPDATE
- SET revision=gen_random_uuid(),reviewed=excluded.reviewed,scopes=excluded.scopes,preauthorized=excluded.preauthorized`
+	extraColumn, extraArg, extraUpdate := "", "", ""
+	if currentFormat != source52 {
+		extraColumn, extraArg, extraUpdate = ",offline_consent", ",$8", ",offline_consent=excluded.offline_consent"
+		args = append(args, next.OfflineConsent)
+	}
+	query := `INSERT INTO oauth_api_decisions AS d(resource_id,client_id,organization_id,authority,reviewed,scopes,preauthorized` + extraColumn + `)
+ VALUES($1,$2,$3,$4,$5,$6,$7` + extraArg + `) ON CONFLICT(resource_id,client_id,organization_id,authority) DO UPDATE
+ SET revision=gen_random_uuid(),reviewed=excluded.reviewed,scopes=excluded.scopes,preauthorized=excluded.preauthorized` + extraUpdate
 	if currentFormat != source52 {
 		continued := dest.Reviewed == key && len(dest.Scopes) > 0 && len(next.Scopes) > 0
 		versions := map[string]int64{}
@@ -362,8 +373,8 @@ func (p *apiPolicy) saveDecision(ctx context.Context, tx pgx.Tx, dest *storedDec
 				}
 			}
 		}
-		query += `,binding_revision=CASE WHEN $8 THEN coalesce(d.binding_revision,d.revision) END,
- decision_version=d.decision_version+1,scope_versions=$9,
+		query += `,binding_revision=CASE WHEN $9 THEN coalesce(d.binding_revision,d.revision) END,
+ decision_version=d.decision_version+1,scope_versions=$10,
  consent_version=CASE WHEN d.preauthorized AND NOT excluded.preauthorized THEN d.decision_version+1 ELSE d.consent_version END`
 		args = append(args, continued, versions)
 	}

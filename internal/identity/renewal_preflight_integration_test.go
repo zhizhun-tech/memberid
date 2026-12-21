@@ -96,3 +96,47 @@ func TestSchema60RenewalPreflight(t *testing.T) {
 		}
 	}
 }
+
+func TestSchema60OrganizationConsent(t *testing.T) {
+	ctx, dsn := t.Context(), schema53Database(t)
+	db := recoveryConnection(t, dsn)
+	for _, sql := range []string{upgrade54, upgrade55, upgrade56, upgrade57, upgrade58, upgrade59, upgrade60, `
+ WITH api AS (INSERT INTO oauth_api_resources(id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision)
+ VALUES(gen_random_uuid(),system_organization_id(),'https://example.test/legacy','Existing','[{"name":"read","description":"Read"}]',true,6)
+ RETURNING id,owner_organization_id), app AS (
+ INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id,login_organization_id)
+ VALUES(gen_random_uuid(),'Existing',true,false,8,'{"subjectKind":"member","redirect_uris":["https://client.example.test/cb"]}',system_organization_id(),system_organization_id()) RETURNING client_id)
+ INSERT INTO oauth_api_decisions(resource_id,client_id,organization_id,authority,reviewed,scopes,preauthorized)
+ SELECT api.id,app.client_id,api.owner_organization_id,'consumer','legacy','{read}',true FROM api CROSS JOIN app`} {
+		if _, err := db.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	closeUpgradeFixture(t, db)
+	for range 2 {
+		if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db = recoveryConnection(t, dsn)
+	defer closeUpgradeFixture(t, db)
+	check := func(want int) {
+		t.Helper()
+		var count, active, offline int
+		if err := db.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE withdrawn_order IS NULL),count(*) FILTER(WHERE offline)
+ FROM oauth_organization_consents WHERE recipient='https://example.test/legacy' AND permission=resource_id::text||'/read'`).Scan(&count, &active, &offline); err != nil || count != 1 || active != want || offline != 0 {
+			t.Fatal(count, active, offline, err)
+		}
+	}
+	check(1)
+	cleanup, err := os.ReadFile("../../docs/recovery-sessions.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := db.Exec(ctx, string(cleanup)); err != nil {
+			t.Fatal(err)
+		}
+		check(0)
+	}
+}

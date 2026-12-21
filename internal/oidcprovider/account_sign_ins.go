@@ -30,6 +30,7 @@ type signInsView struct {
 	RemoteGrant, RevokedAll                            bool
 	Sessions                                           []memberSignIn
 	OtherMembers                                       []identity.AccountSessionMember
+	Consents                                           []identity.PersonalConsent
 }
 
 // A factor-level or another Member's grant prevents account-wide revocation
@@ -111,7 +112,7 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 	case http.MethodPost:
-		fields = append(fields, "csrf", "sessionId", "grantId", "revokeAll")
+		fields = append(fields, "csrf", "sessionId", "grantId", "revokeAll", "consentId")
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "Method not allowed", 405)
@@ -164,6 +165,9 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 	view.CSRF = service.accountCSRF("account-sign-ins", r, session, id, binding)
 	if r.Method == http.MethodGet {
 		view.Sessions, err = service.memberSignIns(r, member, session.id)
+		if err == nil {
+			view.Consents, err = service.store.PersonalConsents(r.Context(), principal, org.ID)
+		}
 		if err != nil {
 			http.Error(w, "Sign-ins temporarily unavailable", 503)
 			return
@@ -173,6 +177,24 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 	}
 	if !validLoginSubmission(r, service.configuration.Issuer, view.CSRF) {
 		http.Error(w, "Invalid account submission", 403)
+		return
+	}
+	if r.PostForm.Has("consentId") {
+		target := r.PostForm.Get("consentId")
+		if len(r.PostForm) != 3 || !validTokenID(target) {
+			http.Error(w, "Invalid consent", 400)
+			return
+		}
+		err := service.store.WithdrawOwnConsent(r.Context(), principal, org.ID, target)
+		switch {
+		case errors.Is(err, identity.ErrForbidden), errors.Is(err, identity.ErrIneligible), errors.Is(err, identity.ErrNotFound):
+			http.Error(w, "Approval unavailable. Reopen My sign-ins.", 403)
+		case err != nil:
+			http.Error(w, "Withdrawal could not be confirmed. Reopen My sign-ins.", 503)
+		default:
+			view.Result = "Personal approval withdrawn. Independent organization approvals still apply."
+			writeHTMLPage(w, signInsPage, view)
+		}
 		return
 	}
 	if r.PostForm.Has("revokeAll") {

@@ -14,6 +14,7 @@ const AccountFreshness = 5 * time.Minute
 
 func accountPermissions(organizationID, memberID string) []authorization.Permission {
 	return []authorization.Permission{
+		permission(memberConsentResource.pattern(organizationID, memberID), actionList, actionDelete),
 		permission(memberSignInsResource.pattern(organizationID, memberID), actionDelete),
 		permission(memberResource.pattern(organizationID, memberID), actionGet),
 		permission(memberLoginNameResource.pattern(organizationID, memberID), actionCreate),

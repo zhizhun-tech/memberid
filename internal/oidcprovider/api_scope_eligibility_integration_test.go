@@ -308,8 +308,8 @@ func TestAPIScopeConsent(t *testing.T) {
 		denied, _ := f.scopeLogin(org, write, prompt, a)
 		requireAuthorizationError(t, denied, "access_denied")
 	}
-	silent, _ := f.scopeLogin(org, read+" "+write, "none", a)
-	requireAuthorizationError(t, silent, "consent_required")
+	silent, existing := f.scopeLogin(org, read+" "+write, "none", a)
+	f.selectToken(apiCodeForm(consentedCode(t, silent), existing), a, "", read)
 	page, proof := f.scopeLogin(org, write+" "+catalog, "consent", a, b)
 	f.status(page, 200)
 	if strings.Contains(page.body, write) || strings.Contains(page.body, a) || !strings.Contains(page.body, catalog) {

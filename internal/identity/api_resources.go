@@ -349,14 +349,15 @@ func (loss apiAccessLoss) apply(ctx context.Context, tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE oauth_api_decisions SET
    scopes=ARRAY(SELECT name FROM unnest(scopes) name WHERE name<>ALL($2::text[])),
    scope_versions=scope_versions-$2::text[],
-   preauthorized=preauthorized AND NOT scopes <@ $2::text[]
+   preauthorized=preauthorized AND NOT scopes <@ $2::text[],
+   offline_consent=offline_consent AND NOT scopes <@ $2::text[]
    WHERE resource_id=$1 AND scopes && $2::text[] AND
    ($3::uuid IS NULL OR (client_id=$3 AND (authority='consumer' OR (authority='client' AND $4='resource'))))`, loss.resource, loss.removed, loss.client, loss.authority); err != nil {
 			return err
 		}
 	}
 	// Preserve the entire original grant limit, even after issuing a narrower
-	// token. Offline and delegated flows always require individual consent.
+	// token. New grants track continuous permission coverage separately.
 	_, err := tx.Exec(ctx, `WITH retired AS (
   UPDATE oauth_api_delegations SET withdrawn=true,secret_sha256=NULL,revision=revision+1
   WHERE NOT withdrawn AND ($5::uuid IS NULL OR client_id=$5) AND ($6::uuid IS NULL OR organization_id=$6)
@@ -368,7 +369,7 @@ func (loss apiAccessLoss) apply(ctx context.Context, tx pgx.Tx) error {
   delegation_id IN (SELECT id FROM retired) OR
   (id IN (SELECT grant_id FROM oidc_grant_api_resources WHERE resource_id=$1)
     AND ($2 OR data->'scopes' ?| $4::text[] OR
-      ($7 AND delegation_id IS NULL AND NOT data->'scopes' ? 'offline_access'
+      ($7 AND NOT data ? 'consent' AND delegation_id IS NULL AND NOT data->'scopes' ? 'offline_access'
        AND NOT coalesce((data->'apiAccess'->$8::text->>'consentRequired')::boolean,false)))))`,
 		loss.resource, loss.disabled, loss.removed, tokens, loss.client, loss.consumer, loss.waiverLost, r.ID)
 	return err

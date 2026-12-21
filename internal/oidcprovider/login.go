@@ -615,20 +615,6 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 				service.renderLogin(w, r, request, registered, message)
 				return
 			}
-			requireConsent := !registered.registration.Preauthorized || slices.Contains(request.prompts(), "consent")
-			if requireConsent && r.PostForm.Get("consent") != "yes" {
-				message = "Approve the requested identity information before continuing."
-				if len(request.APIAccess) > 0 {
-					message = "Approve the requested API permissions before continuing."
-				}
-				service.renderLogin(w, r, request, registered, message)
-				return
-			}
-			if request.APIRequiresOfflineConsent() && r.PostForm.Get("offlineConsent") != "yes" {
-				message = "Confirm offline access before continuing."
-				service.renderLogin(w, r, request, registered, message)
-				return
-			}
 			if registered.registration.SubjectKind == "member" {
 				members, err := service.submittedMembers(r, request, registered)
 				if err != nil {
@@ -651,14 +637,20 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 				http.Error(w, "Invalid subject selection", http.StatusBadRequest)
 				return
 			}
-			// A prompt or another recipient can require individual consent
-			// even when one API permits a silent sign-in.
-			if requireConsent {
-				for id, b := range request.APIAccess {
-					b.ConsentRequired = true
-					request.APIAccess[id] = b
-				}
+			requireConsent, err := service.consentNeeded(r.Context(), request, registered, request.MemberID, request.OrganizationID)
+			if err != nil {
+				http.Error(w, "Approval unavailable", 503)
+				return
 			}
+			if requireConsent && r.PostForm.Get("consent") != "yes" {
+				message = "Approve the requested identity information before continuing."
+				if len(request.APIAccess) > 0 {
+					message = "Approve the requested API permissions before continuing."
+				}
+				service.renderLogin(w, r, request, registered, message)
+				return
+			}
+			request.Approved = requireConsent
 			if err := service.finish(w, r, request); err != nil {
 				http.Error(w, "Identity is no longer eligible. Start a new login.", http.StatusForbidden)
 			}
@@ -728,7 +720,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			service.loginError(w, r, request, "login_required")
 			return
 		}
-		if len(request.APIAccess) == 0 && !registered.registration.Preauthorized {
+		if registered.registration.SubjectKind != "member" && !registered.registration.Preauthorized {
 			service.loginError(w, r, request, "consent_required")
 			return
 		}
@@ -749,10 +741,13 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 				if !service.prepareAPIConsent(w, r, request, members[0], &registered) {
 					return
 				}
-				if !registered.registration.Preauthorized {
-					service.loginError(w, r, request, "consent_required")
-					return
-				}
+			}
+			if need, err := service.consentNeeded(r.Context(), request, registered, request.MemberID, request.OrganizationID); err != nil {
+				service.loginError(w, r, request, "interaction_required")
+				return
+			} else if need {
+				service.loginError(w, r, request, "consent_required")
+				return
 			}
 		}
 		if err := service.finish(w, r, request); err != nil {

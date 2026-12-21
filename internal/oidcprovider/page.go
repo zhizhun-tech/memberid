@@ -104,6 +104,14 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 	if len(request.APIAccess) > 0 && len(members) == 1 && !service.prepareAPIConsent(w, r, request, members[0], &client) {
 		return
 	}
+	required := !client.registration.Preauthorized || slices.Contains(request.prompts(), "consent")
+	if len(members) == 1 {
+		required, err = service.consentNeeded(r.Context(), request, client, members[0].ID, members[0].OrganizationID)
+		if err != nil {
+			http.Error(w, "Approval unavailable", 503)
+			return
+		}
+	}
 	choices := []memberChoice{}
 	for _, member := range members {
 		organization, err := service.store.Organization(r.Context(), identity.ParseKey[identity.Organization](member.OrganizationID))
@@ -131,7 +139,7 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 		Pending:              request.phonePending() || request.externalPending(), PhonePending: request.ChallengeID != "",
 		PhoneEnabled: service.phone != nil, ProviderEnabled: client.registration.SubjectKind == "member" && (service.dingtalk != nil || service.feishu != nil),
 		OrganizationRestricted: client.registration.OrganizationID != "", ProviderOrganizationID: client.registration.OrganizationID,
-		FactorClient: client.registration.SubjectKind == "factor", ConsentRequired: !client.registration.Preauthorized || slices.Contains(request.prompts(), "consent"),
+		FactorClient: client.registration.SubjectKind == "factor", ConsentRequired: required,
 	}
 	if request.ClientID == "" && data.OrganizationRequired {
 		sessions, err := service.browserSignIns(r)

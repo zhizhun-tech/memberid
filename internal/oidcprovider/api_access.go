@@ -124,11 +124,6 @@ func (g *grant) approvedAPI(ctx context.Context, db databaseReader, org, id stri
 	if binding.URI != api.Resource.ResourceURI || binding.Client != api.ClientRevision || binding.Consumer != "" && binding.Consumer != api.ConsumerRevision {
 		return identity.ApprovedAPI{}, identity.ErrIneligible
 	}
-	// Issued grants are revoked under the client lock. Recheck outstanding
-	// interactions and codes independently of persisted grant revocations.
-	if g.ID == "" && binding.Consumer != "" && !binding.ConsentRequired && g.Delegation == nil && !g.APIRequiresOfflineConsent() && binding.ConsumerVersion < api.ConsentVersion {
-		return identity.ApprovedAPI{}, identity.ErrIneligible
-	}
 	for _, scope := range g.Scopes {
 		prefix, name, qualified := strings.Cut(scope, "/")
 		if g.Delegated || !qualified || prefix != id {
@@ -195,10 +190,6 @@ func (g *grant) checkAPIs(ctx context.Context, db databaseReader) error {
 	return nil
 }
 
-func (g *grant) APIRequiresOfflineConsent() bool {
-	return len(g.APIAccess) > 0 && slices.Contains(g.Scopes, "offline_access")
-}
-
 func (g *grant) apiConsent(ctx context.Context, db databaseReader, org string) ([]string, bool, error) {
 	descriptions := []string{"stable Member ID and organization ID"}
 	preauthorized := org != ""
@@ -235,7 +226,6 @@ func (g *grant) apiConsent(ctx context.Context, db databaseReader, org string) (
 		}
 	}
 	if slices.Contains(g.Scopes, "offline_access") {
-		descriptions = append(descriptions, "offline access to renew this grant while you are away")
 		preauthorized = false
 	}
 	return descriptions, preauthorized, nil

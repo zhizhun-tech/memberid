@@ -3603,6 +3603,7 @@
         "additionalProperties": false,
         "required": ["organizationId", "clientId", "clientName", "clientOwnerId", "clientOwnerName", "resourceId", "displayName", "resourceOwnerId", "resourceOwnerName", "resourceUri", "available", "decisions", "review"],
         "properties": {
+          "offlineEligible": {"type": "boolean"},
           "organizationId": {"$ref": "#/components/schemas/ResourceID"},
           "clientId": {"$ref": "#/components/schemas/ResourceID"},
           "clientName": {"type": "string"},
@@ -3632,6 +3633,7 @@
           },
           "scopes": {"type": "array", "items": {"type": "string"}},
           "preauthorized": {"type": "boolean"},
+          "offlineConsent": {"type": "boolean", "description": "Consumer approval covers continued delegated access while eligible Members are away. Requires preauthorization and offline eligibility."},
           "selections": {"type": "array", "items": {"$ref": "#/components/schemas/APIScopeSelection"}}
         }
       },

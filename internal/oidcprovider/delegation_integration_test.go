@@ -297,10 +297,8 @@ func testDelegationCombinedAuthority(t *testing.T, applicationOnly bool) {
 	for i := 0; i < 5 && !strings.HasPrefix(start.header.Get("Location"), callback) && (start.status == 302 || start.status == 303); i++ {
 		start = a.call(a.browser, "GET", start.header.Get("Location"), nil, nil)
 	}
-	u, _ := url.Parse(start.header.Get("Location"))
-	if u.Query().Get("error") != "consent_required" {
-		t.Fatal("personal confirmation was not required", u.Query().Get("error"))
-	}
+	// The same actor, mapping and target permissions have explicit personal approval.
+	consentedCode(t, start)
 	pending, proof := a.apiCodeWithPolicy(a.member, scope, []string{source.ResourceURI}, id, nil)
 	// Narrowing the offer retires only mappings consuming the removed name.
 	a.decide(org, source.ID, `[{"authority":"resource","scopes":["read","write"]},{"authority":"client","scopes":["read","write"]},{"authority":"consumer","scopes":["read","write"],"preauthorized":true}]`, 200)

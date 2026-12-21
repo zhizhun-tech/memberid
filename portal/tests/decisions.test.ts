@@ -10,6 +10,7 @@ const rules: Models["APIDecision"][] = [
     authority: "consumer",
     scopes: ["read", "write"],
     preauthorized: true,
+    offlineConsent: true,
     selections: [
       { scope: "read", mode: "all" },
       { scope: "write", mode: "selected", memberIds: ["member"], groupIds: [] },
@@ -22,8 +23,10 @@ test("restoring an offer cannot restore a withdrawn scope or broaden waived acce
   assert.deepEqual(offered[1].scopes, ["read"])
   assert.deepEqual(offered[2].scopes, ["read"])
   assert.equal(offered[2].preauthorized, true)
+  assert.equal(offered[2].offlineConsent, true)
   const expanded = editScopes(editScopes(offered, 1, ["read", "write"]), 2, ["read", "write"])
   assert.equal(expanded[2].preauthorized, false)
+  assert.equal(expanded[2].offlineConsent, undefined)
   assert.deepEqual(expanded[2].selections, [{ scope: "read", mode: "all" }])
 })
 test("bulk list changes preserve other scopes and submit only changed selections", () => {

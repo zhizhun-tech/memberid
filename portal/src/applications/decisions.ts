@@ -15,6 +15,7 @@ export function editScopes(decisions: Decision[], index: number, scopes: string[
       ...d,
       scopes: kept,
       preauthorized: !!(kept.length && !expanded && d.preauthorized),
+      offlineConsent: kept.length && !expanded && d.preauthorized ? d.offlineConsent : undefined,
       selections: d.selections?.filter((rule) => kept.includes(rule.scope)),
     }
   })

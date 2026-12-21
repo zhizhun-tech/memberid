@@ -12,7 +12,7 @@ from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 
-def browser_login(origin, password, env, *, authorization=None):
+def browser_login(origin, password, env, *, authorization=None, expect_consent=False):
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -64,8 +64,9 @@ def browser_login(origin, password, env, *, authorization=None):
                 raise RuntimeError("Browser did not reach the " + field + " form")
 
             submit("password", {"username": "root@system", "password": password}, "password")
-            if authorization:
-                # The public workstation registration requires explicit consent.
+            if expect_consent:
+                # The first workstation login needs approval. The fresh browser
+                # after certificate renewal must reach the callback without it.
                 submit("consent", {"consent": True}, "continue")
             for _ in range(120):
                 page = call("GET", prefix + "/url")
@@ -92,7 +93,7 @@ def browser_login(origin, password, env, *, authorization=None):
         driver.wait(timeout=10)
 
 
-def workstation_login(package, state, password, env):
+def workstation_login(package, state, password, env, *, expect_consent):
     registration = json.loads((state / "workstation.json").read_text())
     cli = [package / "components/memberid/memberid", "--profile", "local"]
     login = subprocess.Popen([*cli, "login", "--manual", "--issuer", registration["issuer"],
@@ -104,7 +105,7 @@ def workstation_login(package, state, password, env):
         address = login.stderr.readline().strip()
         if not address.startswith(registration["issuer"] + "/"):
             raise RuntimeError("Management CLI did not start a sign-in")
-        browser_login(registration["issuer"], password, env, authorization=address)
+        browser_login(registration["issuer"], password, env, authorization=address, expect_consent=expect_consent)
         output, _ = login.communicate(timeout=30)
         assert login.returncode == 0
         signed = json.loads(output)
@@ -180,7 +181,7 @@ def main(package=None, without_portal=False):
                 if command == "renew":
                     assert cert.read_bytes() != before, "renewal must replace the leaf"
                 if without_portal:
-                    workstation_login(package, state, password, client_env)
+                    workstation_login(package, state, password, client_env, expect_consent=command == "check")
                 else:
                     browser_login(origin, password, client_env)
                 client = "workstation CLI without portal" if without_portal else "Admin Portal"

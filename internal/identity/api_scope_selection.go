@@ -38,7 +38,7 @@ func decodeAccessFields(raw []byte, fields map[string]any) error {
 
 func (d *APIDecision) UnmarshalJSON(raw []byte) error {
 	return decodeAccessFields(raw, map[string]any{
-		"authority": &d.Authority, "scopes": &d.Scopes, "preauthorized": &d.Preauthorized, "selections": &d.Selections,
+		"authority": &d.Authority, "scopes": &d.Scopes, "preauthorized": &d.Preauthorized, "offlineConsent": &d.OfflineConsent, "selections": &d.Selections,
 	})
 }
 
@@ -134,7 +134,7 @@ func (p *apiPolicy) prepareDecisions(ctx context.Context, tx pgx.Tx, in APIAcces
 		}
 		next := pending[0]
 		pending = pending[1:]
-		if next.Scopes == nil || next.Preauthorized && (next.Authority != "consumer" || len(next.Scopes) == 0) ||
+		if next.OfflineConsent && (!p.OfflineEligible || !next.Preauthorized) || next.Scopes == nil || next.Preauthorized && (next.Authority != "consumer" || len(next.Scopes) == 0) ||
 			next.Selections != nil && next.Authority != "consumer" {
 			return nil, ErrInvalid
 		}

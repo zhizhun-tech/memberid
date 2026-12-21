@@ -57,7 +57,7 @@ Stop writers and retain the matching database, configuration, keys and executabl
 
 ## Schema version policy
 
-Stable release [0.13.0](https://github.com/zhizhun-tech/memberid/releases/tag/0.13.0) froze schema 59. MemberID supports forward upgrades from **every schema from 26 through 59**, including intermediate versions, and from every subsequent frozen schema. This includes schemas first shipped in a Beta or RC, even if the series never reaches a stable release. Preserve the schema 26 fixture, the ordered steps through 59, and their checksums. An older installation follows all outstanding steps in order up to the selected target.
+Stable release [0.14.0](https://github.com/zhizhun-tech/memberid/releases/tag/0.14.0) froze schema 60. MemberID supports forward upgrades from **every schema from 26 through 60**, including intermediate versions, and from every subsequent frozen schema. This includes schemas first shipped in a Beta or RC, even if the series never reaches a stable release. Preserve the schema 26 fixture, the ordered steps through 60, and their checksums. An older installation follows all outstanding steps in order up to the selected target.
 
 Track three values independently. The executable's `SchemaVersion` declares its target. A numbered service release other than Alpha freezes the definition and migration history it ships. Each database records its applied version in `memberid_schema` only when initialization or upgrade commits successfully. A tag, image rollout, or failed service check cannot change that record.
 
@@ -104,7 +104,9 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 
 ## Support matrix
 
-The source target is **60**. The pending `59 → 60` step adds [Service Accounts](management-api.md#service-accounts), direct clients, keys, enrollment, trust, permissions, service-bound delegation and issuance evidence. It reserves distinct kinds for the account and its optional direct client. Existing permissions remain Member-delegated. Upgrading creates no accounts, clients, credentials, service tokens or grants. Keep the 0.13.0 executable, schema 59 backup, configuration and keys together for recovery.
+The source target is **61**. The pending `60 → 61` step records delegated consent by organization, Member, client, recipient and permission. An existing consumer waiver covers online use only. No personal decision is inferred from old sessions, grants or tokens. Retain the schema 60 recovery set, configuration, keys and 0.14.0 executable. Stop writers, upgrade the database and reapply [runtime privileges](../scripts/runtime-grants.sql) before restarting either service. Verify that online approvals remain online only and that a fresh informed decision allows offline use for eligible clients.
+
+The frozen `59 → 60` step added [Service Accounts](management-api.md#service-accounts), direct clients, keys, enrollment, trust, permissions, service-bound delegation and issuance evidence. It reserves distinct kinds for the account and its optional direct client. Existing permissions remain Member-delegated. Upgrading creates no accounts, clients, credentials, service tokens or grants. Keep the 0.13.0 executable, schema 59 backup, configuration and keys together for recovery.
 
 Reapply [runtime grants](../scripts/runtime-grants.sql) for installations using separate runtime roles after migration. Include the issuer's column-level update of `oauth_api_verifiers.last_used_at` for verifier authentication. Verify introspection with the deployed role. Restore the service token journal with the rest of the database to retain revocation and key attribution.
 
@@ -204,7 +206,7 @@ Schema 36 widens the login slug constraint. Before switching binaries, register 
 
 Schema 37 preserves existing enrollment receipts with a null key and enforces uniqueness for new enrollment keys. Follow the [caller cutover procedure](management-api.md#cut-over-callers-with-pending-enrollments) before reopening provisioning.
 
-Each applied migration records its source and target versions and SQL checksum together with the recovery-set receipt. Registration import, all applied migrations, and the ledger commit in the same transaction. Fresh schema 60 installations have an empty ledger.
+Each applied migration records its source and target versions and SQL checksum together with the recovery-set receipt. Registration import, all applied migrations, and the ledger commit in the same transaction. Fresh schema 61 installations have an empty ledger.
 
 ### Member groups in schema 54
 
@@ -486,8 +488,8 @@ memberid-operator database directory-preflight --directory ./installation > ./pr
 # Review the inventory before proceeding.
 memberid-operator database upgrade --directory ./installation \
   --directory-preflight ./protected-backups/review.json \
-  --backup-directory ./protected-backups/before-schema-60 --maintenance-confirmed
-memberid-operator database backup-check --backup-directory ./protected-backups/before-schema-60
+  --backup-directory ./protected-backups/before-schema-61 --maintenance-confirmed
+memberid-operator database backup-check --backup-directory ./protected-backups/before-schema-61
 memberid-operator database check
 ```
 
@@ -546,7 +548,7 @@ The offline check requires at least one readable PEM certificate, as required by
 - Preflight or backup failure commits no database changes. An incomplete recovery directory may remain for inspection; it is not a completed backup without a valid manifest. Choose a new destination on a new attempt. Never delete the source to make initialization or upgrade pass.
 - Concurrent upgrades fail promptly on the database advisory lock. No process is terminated automatically. Locks are released with the connection/transaction; there is no stale filesystem lock to remove.
 - A SQL error or interruption before commit rolls back the DDL, ledger and version together. Keep the source offline, inspect it and correct the cause before retrying.
-- A connection failure around commit is an uncertain response, not proof of rollback. Run `upgrade-plan` and `database check` after the first connection has ended. Schema 60 means the complete transaction committed. For sources before 52, verify the separate schema 52 checkpoint first. Inspect `database_upgrades` and verify the recorded recovery set. Repeating `upgrade` at schema 60 returns a no-op without touching its backup destination. An unchanged source version (26 through 59) means retry the supported upgrade with a new recovery destination. Never attempt a reverse SQL script.
+- A connection failure around commit is an uncertain response, not proof of rollback. Run `upgrade-plan` and `database check` after the first connection has ended. Schema 61 means the complete transaction committed. For sources before 52, verify the separate schema 52 checkpoint first. Inspect `database_upgrades` and verify the recorded recovery set. Repeating `upgrade` at schema 61 returns a no-op without touching its backup destination. An unchanged source version (26 through 60) means retry the supported upgrade with a new recovery destination. Never attempt a reverse SQL script.
 - Filesystem or storage failure can invalidate a backup independently of the database transaction. Verify and protect the complete recovery set; the workflow is not a distributed transaction between PostgreSQL and backup storage, a continuous backup service or protection against losing both copies on one disk.
 
 ```sh
@@ -581,7 +583,7 @@ Recovery returns to the backup point. It does not preserve writes made after the
 
    This preserves identities, bindings, administrator assignments, registrations and NameID values. It deletes recovered browser/console sessions and phone challenges, and marks authentication requests consumed while retaining their replay reservations until normal expiry. Session deletion cascades to grants, access/refresh token records and account-link requests. Require fresh login. Reconcile administrator assignments, factor status, application publication, consumer withdrawals, disclosure policies and other revocations that occurred after the backup before reopening traffic. Record any slugs published after the backup with their original organization IDs. Restore those reservations before accepting new assignments. Sources before schema 30 cannot store slugs. Sources before schema 36 cannot store `callback`, `dingtalk` or `feishu`. Retain the original name-to-ID mappings until those names can be restored on a compatible schema. Offline JWT validation and existing SP application sessions remain subject to downstream expiry/revocation policy; clearing MemberID state alone cannot invalidate them.
 
-   For schema 60 the script also revokes unexpired service and service-delegated tokens and cancels pending installation requests. A snapshot can predate a withdrawal or a successful activation. Keep issuance history and assertion replay reservations. Reconcile accounts, keys, bindings, approvals, delegations and activation receipts against changes since backup. Allow outstanding client assertions to expire before reopening traffic if the backup may lack replay records (up to 120 seconds after stopping the original issuer with synchronized clocks). Have clients obtain fresh access tokens and administrators prepare new invitations as needed. Check [service recovery](service-identity-acceptance.md) online. Offline consumers can still accept already signed tokens until expiry.
+   For schema 61 the script withdraws remembered personal approvals and clears consumer waivers. A restored copy cannot prove continuity through a later withdrawal. Obtain new decisions before relying on them. For schema 60 and later the script also revokes unexpired service and service-delegated tokens and cancels pending installation requests. A snapshot can predate a withdrawal or a successful activation. Keep issuance history and assertion replay reservations. Reconcile accounts, keys, bindings, approvals, delegations and activation receipts against changes since backup. Allow outstanding client assertions to expire before reopening traffic if the backup may lack replay records (up to 120 seconds after stopping the original issuer with synchronized clocks). Have clients obtain fresh access tokens and administrators prepare new invitations as needed. Check [service recovery](service-identity-acceptance.md) online. Offline consumers can still accept already signed tokens until expiry.
 5. Start the old executable in isolation, verify metadata and complete a fresh OIDC/SAML login with the same subject/NameID. Verify that recovered Refresh Tokens are rejected. Reopen traffic only after validation and authorization-state reconciliation. Leave post-backup data in the preserved upgraded database for explicit investigation/reconciliation.
 
 ## Session and grant contract
@@ -623,7 +625,7 @@ On 2026-12-02 a Windows amd64 HTTPS rehearsal upgraded a populated schema 41 dat
 
 The PostgreSQL recovery test creates a populated source at each version from the frozen baseline through the executable's current schema. It dumps each source, restores it into a new database and runs the operator's recovery SQL there. Required PR checks select this test for migration, schema and recovery-script changes. The packaged rehearsals below additionally verify fresh sign-in with specific matching baseline executables.
 
-PostgreSQL integration tests additionally preserve populated schema 27 Feishu identities and seed unknown membership observations. They cover backup refusal, active legacy clients, competing upgrades, blocked current-version startup, cancellation, SQL failure after DDL starts, rollback, retry, unsupported versions, and catalog equivalence between a migrated and freshly initialized schema 60. Recovery-set tests reject changed, missing and extra files.
+PostgreSQL integration tests additionally preserve populated schema 27 Feishu identities and seed unknown membership observations. They cover backup refusal, active legacy clients, competing upgrades, blocked current-version startup, cancellation, SQL failure after DDL starts, rollback, retry, unsupported versions, and catalog equivalence between a migrated and freshly initialized schema 61. Recovery-set tests reject changed, missing and extra files.
 
 For current artifacts follow [the cutover checks](management-cutover-acceptance.md#after-the-switch).
 Use `node dev/test_recovery.mjs dist/package` for paired core and BFF backup

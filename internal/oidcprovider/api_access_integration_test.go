@@ -134,7 +134,7 @@ func (a *accessFixture) apiCode(m identity.Member, scopes string, targets ...str
 
 func (a *accessFixture) apiCodeWithPolicy(m identity.Member, scopes string, targets []string, policy string, details []string) (string, string) {
 	a.t.Helper()
-	params := url.Values{"resource": targets, "memberid_organization": {m.OrganizationID}}
+	params := url.Values{"resource": targets, "memberid_organization": {m.OrganizationID}, "prompt": {"consent"}}
 	if policy != "" {
 		params.Set("memberid_delegation", policy)
 	}
@@ -159,12 +159,12 @@ func (a *accessFixture) apiCodeWithPolicy(m identity.Member, scopes string, targ
 			a.t.Fatalf("consent missing %q", item)
 		}
 	}
-	missing := a.submit(page.body, "continue", url.Values{"member": {m.ID}, "consent": {"yes"}})
+	missing := a.submit(page.body, "continue", url.Values{"member": {m.ID}})
 	a.status(missing, 200)
-	if !strings.Contains(missing.body, "Confirm offline access") {
-		a.t.Fatal("offline access did not require a separate choice")
+	if !strings.Contains(missing.body, "Approve the requested API permissions") || strings.Contains(missing.body, "offlineConsent") {
+		a.t.Fatal("expected one informed decision")
 	}
-	result := a.submit(missing.body, "continue", url.Values{"member": {m.ID}, "consent": {"yes"}, "offlineConsent": {"yes"}})
+	result := a.submit(missing.body, "continue", url.Values{"member": {m.ID}, "consent": {"yes"}})
 	a.status(result, 303)
 	result = a.call(a.browser, "GET", result.header.Get("Location"), nil, nil)
 	a.status(result, 302)
@@ -400,6 +400,10 @@ func TestAPIApprovalConsentAndDisable(t *testing.T) {
 		result, _ := silent(scope)
 		requireAuthorizationError(t, result, "consent_required")
 	}
+	// An ended grant leaves the personal decision intact.
+	remembered, _ := silent("openid offline_access " + read)
+	consentedCode(t, remembered)
+	a.withdrawPersonal(read)
 	requireConsent("openid " + read)
 	a.decide(org, r.ID, `[{"authority":"consumer","scopes":["read"],"preauthorized":true}]`, 200)
 	requireConsent("openid offline_access " + read)
@@ -416,17 +420,21 @@ func TestAPIApprovalConsentAndDisable(t *testing.T) {
 	tokens := a.exchange(exampleClientID, online, challenge)
 	a.status(tokens, 200)
 	online, challenge = silentCode()
+	a.decide(org, r.ID, `[{"authority":"consumer","scopes":["read"]}]`, 200)
+	claims := a.signedClaims(jsonObject(t, tokens)["access_token"].(string))
+	if _, err := a.service.storage.accessGrant(t.Context(), claims["jti"].(string), claims["sub"].(string)); err == nil {
+		t.Fatal("withdrawn consent still accepted online")
+	}
+	requireConsent("openid " + read)
+	a.decide(org, r.ID, `[{"authority":"consumer","scopes":["read"],"preauthorized":true}]`, 200)
+	a.status(a.exchange(exampleClientID, online, challenge), 400)
+	// Removing the waiver leaves a separate personal decision intact.
 	code, verifier = a.apiCode(a.member, read, r.ResourceURI)
 	issued := a.exchange(exampleClientID, code, verifier)
 	a.status(issued, 200)
 	issuedTokens := jsonObject(t, issued)
 	secret := issuedTokens["refresh_token"].(string)
 	a.decide(org, r.ID, `[{"authority":"consumer","scopes":["read"]}]`, 200)
-	a.requireAPIGrantRevoked(jsonObject(t, tokens)["access_token"].(string))
-	requireConsent("openid " + read)
-	a.decide(org, r.ID, `[{"authority":"consumer","scopes":["read"],"preauthorized":true}]`, 200)
-	a.status(a.exchange(exampleClientID, online, challenge), 400)
-	// The offline grant had explicit consent, independent of the waiver.
 	renewed := a.refresh(exampleClientID, secret, "")
 	a.status(renewed, 200)
 	secret = jsonObject(t, renewed)["refresh_token"].(string)

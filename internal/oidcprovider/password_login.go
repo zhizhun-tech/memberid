@@ -81,7 +81,7 @@ func (service *Service) passwordLogin(w http.ResponseWriter, r *http.Request, re
 		http.Error(w, "Login could not complete. Start a new login.", http.StatusServiceUnavailable)
 		return
 	}
-	if !registered.registration.Preauthorized || slices.Contains(request.prompts(), "consent") {
+	if required, err := service.consentNeeded(r.Context(), request, registered, event.MemberID, event.OrganizationID); err != nil || required {
 		service.renderLogin(w, r, request, registered, "")
 		return
 	}

@@ -93,7 +93,7 @@ func TestSCIMGroups(t *testing.T) {
 	consent := authorize("consent")
 	a.status(consent, 200)
 	a.complete(a.selectOrganization(consent, reader.org), a.consumer.ID)
-	requireAuthorizationError(t, authorize("none"), "consent_required")
+	consentedCode(t, authorize("none"))
 	admin("PUT", use+"/sign-in-policy", `{"policy":"block"}`)
 	requireAuthorizationError(t, authorize("none"), "login_required")
 	call(members, "GET", "/Users/"+a.consumer.ID, "", 200)

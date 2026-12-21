@@ -153,9 +153,15 @@ func (f *fixture) officeAndPhoneGrants() (officeExpense, officeAttendance, phone
 		page, verifier := f.loginPage(client, "openid offline_access")
 		if signIn {
 			page = f.submit(page.body, "password", url.Values{"username": {"expense-user"}, "password": {password}})
-			f.status(page, 200)
 		}
-		response := f.exchange(client, f.complete(page, member.ID), verifier)
+		var code string
+		if signIn && officeExpense != "" {
+			code = f.rememberedCode(page)
+		} else {
+			f.status(page, 200)
+			code = f.complete(page, member.ID)
+		}
+		response := f.exchange(client, code, verifier)
 		f.status(response, 200)
 		tokens := jsonObject(f.t, response)
 		claims := f.signedClaims(tokens["id_token"].(string))

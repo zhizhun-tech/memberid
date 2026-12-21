@@ -120,7 +120,9 @@ func (service *Service) loginPolicy(ctx context.Context, request *authorizationR
 		consentScopes = append(consentScopes, "renew access only during this MemberID sign-in")
 	} else if i := slices.Index(consentScopes, "offline_access"); i >= 0 {
 		consentScopes[i] = "offline_access (renew access while you are away)"
-	} else if !request.APIRequiresOfflineConsent() {
+	} else if c.Refresh && c.CanRenew() {
+		consentScopes = append(consentScopes, "includes offline access to these permissions while you are away")
+	} else {
 		consentScopes = append(consentScopes, "no access renewal")
 	}
 	return loginPolicy{
