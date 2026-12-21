@@ -139,7 +139,11 @@ func TestAPIIntrospectionTransitions(t *testing.T) {
 			}
 			// Check before any logout delivery. Disabling the organization
 			// also retires its verifier, so only the client can query the grant.
-			if change == "organization" {
+			if change == "logout" {
+				if a.introspect(key, access, 200, true)["active"] != true {
+					t.Fatal("ordinary logout revoked independent offline access")
+				}
+			} else if change == "organization" {
 				a.introspect(key, access, 401, true)
 				if a.introspect(basicCredential(exampleClientID, a.secret), access, 200, false)["active"] != false {
 					t.Fatal("disabled organization retained access")

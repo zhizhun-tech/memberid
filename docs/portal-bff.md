@@ -78,8 +78,7 @@ traffic. Key rotation and registration are operator actions.
   proxy or application-only fallback. Use `X-Request-ID` for correlation.
 * The BFF checks token expiry when handling a request. A read with the
   original CSRF header can silently renew an expired access token before
-  checking live authority. This includes the [visible page's minute-by-minute
-  session check](admin-portal.md#session-behavior). A cookie alone cannot
+  checking live authority. This includes [event-driven session checks](admin-portal.md#session-behavior). A cookie alone cannot
   start rotation. A new view that needs renewal must authorize again.
   A successful exchange can renew the issuer grant within its limits.
   It leaves local idle and absolute deadlines unchanged. The BFF never
@@ -98,8 +97,12 @@ traffic. Key rotation and registration are operator actions.
 * `POST /bff/v1/logout` takes no body. A 204 confirms local logout even if
   management access was withdrawn or the issuer is unavailable. The local
   store must be available. The BFF queues encrypted revocation of this grant
-  only, retries on startup and every 15 seconds and expires the work by
-  the session's absolute deadline. Other grants and issuer SSO remain
+  only and retries on startup and every 15 seconds. The same transaction
+  protects the revocation credential on local expiry, replacement and
+  verified back-channel logout. Cleanup runs without browser traffic.
+  Failed or denied logins queue any unused grant. Work expires 90 days
+  after queueing or is removed on acknowledgement. Failed delivery leaves
+  upstream authority in place until revocation or expiry. Other grants and issuer SSO remain
   independent. Recovery from a snapshot requires [fresh sign-in](portal-storage.md#recover-to-new-destinations).
 
 Set `documentation` to true to mount the [OpenAPI document](../internal/contracts/bff.json)
@@ -310,7 +313,9 @@ outages return 503 for retry.
 
 A 200 acknowledges the event, including repeat deliveries. The BFF stores
 only hashes for the issuer, client and event ID and for the issuer, client,
-subject and session ID binding. It deletes matching sessions in the same
-transaction. The receipt blocks delayed callbacks for twelve minutes and
+subject and session ID binding. It deletes matching sessions and queues revocation of each
+portal grant in the same transaction. An undelivered notification leaves
+local sessions and independent offline grants active until another limit
+or explicit revocation applies. The receipt blocks delayed callbacks for twelve minutes and
 through token expiry. Other devices and newer sign-ins retain their own
 sessions. The next local check with a terminated cookie requires login.

@@ -74,7 +74,7 @@ func (s *Service) login(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "invalid_return")
 		return
 	}
-	target, err := s.begin(w, r, portalstore.Login{ReturnTo: path})
+	target, err := s.begin(w, r, portalstore.NewLogin(path, readCookie(r, sessionCookie)))
 	if err != nil {
 		problem(w, 503, "unavailable")
 		return
@@ -194,7 +194,7 @@ func (s *Service) exchange(w http.ResponseWriter, r *http.Request, login portals
 		established = s.finishAction(w, r.WithContext(ctx), login, *source, actor, tokens, c.GetAuthTime(), me)
 		return
 	}
-	if err := s.store.CreateSession(ctx, secret, actor, tokens, c.GetAuthTime(), sessionLimit(c.GetAuthTime(), me.GrantAbsoluteExpiresAt)); err != nil {
+	if err := s.store.CreateSession(ctx, login, secret, actor, tokens, c.GetAuthTime(), sessionLimit(c.GetAuthTime(), me.GrantAbsoluteExpiresAt)); err != nil {
 		fail("unavailable")
 		return
 	}

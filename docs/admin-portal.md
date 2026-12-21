@@ -411,7 +411,10 @@ read for the same identity preserves drafts and focus. **重试** only checks th
 session. A stale tab, permission loss, expiry or sign-out discards the
 workspace and aborts its outstanding requests. Cross-tab messages request a
 new check without carrying identity or credentials. **退出登录** ends the local
-session. Other issuer sessions remain independent. An interrupted logout
+session and schedules revocation of its grant. Signing out of MemberID
+elsewhere ends the portal session when a verified logout event arrives.
+If delivery fails, the portal can remain active until local expiry or
+explicit revocation. Other issuer sessions remain independent. An interrupted logout
 requires an explicit retry.
 
 ## Browser verification

@@ -16,6 +16,38 @@ func (f *fixture) logoutConfirmation(page reply, action string) reply {
 	return f.call(f.browser, "POST", "/logout/confirm", url.Values{"request": {hidden(f.t, page.body, "request")}, "action": {action}}, map[string]string{"Origin": f.server.URL})
 }
 
+func TestLogoutDuringOfflineExchange(t *testing.T) {
+	f := newConfiguredFixture(t, true)
+	tokens := f.refreshTokens()
+	secret := tokens["refresh_token"].(string)
+	pending, verifier := f.loginPage(secondClientID, "openid profile")
+	code := f.complete(pending, f.otherMember.ID)
+	page := f.call(f.browser, "GET", "/oauth/logout", nil, nil)
+	f.status(page, 200)
+	if !strings.Contains(page.body, "Offline access continues") {
+		t.Fatal("missing offline grant preview")
+	}
+	result := make(chan reply, 1)
+	go func() { result <- f.refresh(exampleClientID, secret, "openid") }()
+	f.status(f.logoutConfirmation(page, "confirm"), 302)
+	r := <-result
+	f.status(r, 200)
+	f.status(f.exchange(secondClientID, code, verifier), 400)
+	if err := f.service.Cleanup(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.status(f.refresh(exampleClientID, jsonObject(t, r)["refresh_token"].(string), ""), 200)
+	f.status(f.refresh(exampleClientID, secret, ""), 200)
+	if pending, err := f.service.claimLogouts(t.Context(), 10); err != nil || len(pending) != 0 {
+		t.Fatal("opted-out client received notification", err)
+	}
+	if _, err := f.store.SetManualBlock(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	f.invalidRefresh(exampleClientID, secret)
+	f.invalidRefresh(exampleClientID, jsonObject(t, r)["refresh_token"].(string))
+}
+
 func TestLogoutWithoutHint(t *testing.T) {
 	for _, method := range []string{"GET", "POST"} {
 		t.Run(method, func(t *testing.T) {

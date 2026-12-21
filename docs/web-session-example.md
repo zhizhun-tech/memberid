@@ -110,11 +110,12 @@ Restart the example to reset the published flag. Perform withdrawal last.
 | Check | Expected observation |
 | --- | --- |
 | Open a second tab, switch back and select **Continue** | The tabs share one cookie. Only deliberate activity updates the four-hour idle deadline. |
-| Leave the page alone across access-token expiry (at most ten minutes) | Data disappears. **Continue** rotates the Refresh Token once and verifies the replacement. The original authentication time still applies. |
+| Leave the page alone across access-token expiry (at most one hour) | Data disappears. **Continue** rotates the Refresh Token once and verifies the replacement. The original authentication time still applies. |
 | Choose **Publish report** five minutes after authentication | Sign in again and approve any new permissions. The report remains a draft until **Confirm publication**. Cancel leaves it unchanged. |
 | Stop the issuer with `python3 dev/local.py stop` while the access token is valid. Reload, then restart with `python3 dev/local.py start` | Access is unavailable. **Retry check** restores the report after online verification without extending either deadline or repeating a write. |
 | Sign out locally | Both tabs lose the RP session and the RP requests revocation of this grant. A separate browser and issuer sign-ins are unaffected. |
-| End the corresponding sign-in at the issuer's `/oauth/logout` | The next online check denies access. A separate sign-in by the same Member remains usable. |
+| Sign out through `/oauth/logout` | This example has no logout receiver. Its approved offline access survives ordinary sign-out. |
+| Choose **End this sign-in** in **My sign-ins** | The next online check denies access. A separate sign-in by the same Member remains usable. |
 | Withdraw the consumer approval in **API 授权** with a pending publication | Confirmation fails on the next check. Restoring approval requires a new authorization. |
 
 The Go tests use a controlled clock, signed ID Tokens and an in-process HTTP
@@ -130,7 +131,7 @@ the development CA or PostgreSQL.
   every protected operation. Only sensitive operations ask for
   `memberid_auth_time=true`. No response, a malformed response or a verifier
   error withholds data. An inactive token ends the dependent session.
-- The example uses online checks for upstream logout. It does not register a
+- The example uses online checks for explicit revocation. It does not register a
   back-channel URL because MemberID disallows delivery to loopback. A page
   already displayed can remain visible until the next check. The next
   protected request always requires a new decision.

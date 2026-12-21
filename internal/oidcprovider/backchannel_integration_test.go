@@ -225,7 +225,8 @@ func TestBackchannelLogoutDelivery(t *testing.T) {
 		t.Fatal("cancelled logout queued deliveries", err)
 	}
 	f.status(f.logoutConfirmation(page, "confirm"), 302)
-	f.status(f.userinfo(first["access_token"].(string)), 401)
+	f.status(f.userinfo(first["access_token"].(string)), 200)
+	f.status(f.userinfo(repeated["access_token"].(string)), 401)
 	f.status(f.userinfo(second["access_token"].(string)), 401)
 	f.status(f.userinfo(otherDevice["access_token"].(string)), 200)
 	f.status(f.userinfo(otherMember["access_token"].(string)), 200)
@@ -237,6 +238,10 @@ func TestBackchannelLogoutDelivery(t *testing.T) {
 	// A persisted delivery survives restart. Only the new active key signs it.
 	oldKey := f.service.configuration.KeyID
 	keys := f.restartWithSigningKeyRollover()
+	if err := f.service.Cleanup(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	f.status(f.refresh(exampleClientID, jsonObject(t, renewed)["refresh_token"].(string), ""), 200)
 	issuer := f.server.URL
 	type receipt struct{ client, id, raw string }
 	received := make(chan receipt, 8)

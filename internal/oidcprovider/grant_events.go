@@ -79,18 +79,31 @@ func grantEligibilityError(err error) error {
 	return err
 }
 
-// Retain bounded audit evidence while revoking every grant atomically with its session.
+// Only the original approval determines independence from browser SSO.
+// An individual token may subsequently have narrowed its scope.
+const offlineGrant = "coalesce(g.data->'scopes' ? 'offline_access', false)"
+
+type sessionEnd int
+
+const (
+	browserSignOut sessionEnd = iota
+	explicitRevocation
+)
+
+// Retain bounded audit evidence for grants actually revoked with the sign-in.
 type sessionGrantEffects struct {
 	grants  []authevent.Event
 	dropped uint64
 }
 
-func (e *sessionGrantEffects) revoke(ctx context.Context, tx pgx.Tx, sessionID string, now time.Time, event authevent.Event) error {
+func (e *sessionGrantEffects) revoke(ctx context.Context, tx pgx.Tx, sessionID string, now time.Time, event authevent.Event, reason sessionEnd) error {
 	if _, err := tx.Exec(ctx, `UPDATE oidc_logout_sessions SET logged_out_at=$2,next_attempt_at=$2
 		WHERE session_id=$1 AND logged_out_at IS NULL`, identity.ParseRuntimeUUID(sessionID), now); err != nil {
 		return err
 	}
-	rows, err := tx.Query(ctx, "UPDATE oidc_grants SET revoked_at=$2 WHERE session_id=$1 AND revoked_at IS NULL RETURNING id,data", identity.ParseRuntimeUUID(sessionID), now)
+	rows, err := tx.Query(ctx, `UPDATE oidc_grants g SET revoked_at=$2
+ WHERE session_id=$1 AND revoked_at IS NULL AND ($3 OR NOT `+offlineGrant+`) RETURNING id,data`,
+		identity.ParseRuntimeUUID(sessionID), now, reason == explicitRevocation)
 	if err != nil {
 		return err
 	}

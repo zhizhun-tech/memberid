@@ -145,7 +145,7 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 		Access  string `json:"access_token"`
 		Refresh string `json:"refresh_token"`
 	}
-	issued := make(chan pair, 10)
+	issued := make(chan pair, 20)
 	cancelDuringExchange := make(chan context.CancelFunc, 1)
 	issuer.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if keysDown.Load() && r.Method == http.MethodGet {
@@ -381,7 +381,7 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 			t.Fatal(err)
 		}
 		expired := portalstore.Tokens{Access: issued.Access, Refresh: issued.Refresh, AccessExpiresAt: time.Now().Add(-time.Minute)}
-		if err := sessionDB.CreateSession(ctx, secret, old.Identity, expired, old.AuthenticatedAt, old.AbsoluteExpiresAt); err != nil {
+		if err := sessionDB.CreateSession(ctx, portalstore.Login{}, secret, old.Identity, expired, old.AuthenticatedAt, old.AbsoluteExpiresAt); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -513,23 +513,34 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 		t.Fatalf("unauthorized Member: %s", response.header.Get("Location"))
 	}
 	f.status(get(path), 401)
-	revocationDown.Store(false)
-	// A new replica drains outstanding work immediately after restart.
-	start()
-	for until := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		pending, err := sessionDB.Revocations(ctx)
-		if err != nil || time.Now().After(until) {
-			t.Fatal("revocation not acknowledged", err)
+	// End local access first. A new replica must drain encrypted work,
+	// including credentials rejected during login, even after an outage.
+	drain := func(want int) {
+		t.Helper()
+		revocationDown.Store(false)
+		start()
+		for until := time.Now().Add(5 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			pending, err := sessionDB.Revocations(ctx)
+			if err != nil || time.Now().After(until) {
+				t.Fatal("revocation not acknowledged", err)
+			}
+			if len(pending) == 0 {
+				break
+			}
 		}
-		if len(pending) == 0 {
-			break
+		var live int
+		if err := f.store.Database().QueryRow(ctx, "SELECT count(*) FROM oidc_grants WHERE client_id=$1 AND revoked_at IS NULL", identity.ParseRuntimeUUID(reg.ClientID)).Scan(&live); err != nil || live != want {
+			t.Fatalf("remaining portal grants %d, want %d: %v", live, want, err)
 		}
 	}
-	var live int
-	if err := f.store.Database().QueryRow(ctx, "SELECT count(*) FROM oidc_grants WHERE client_id=$1 AND revoked_at IS NULL", identity.ParseRuntimeUUID(reg.ClientID)).Scan(&live); err != nil || live != 0 {
-		t.Fatalf("remaining portal grants %d: %v", live, err)
+	drain(0)
+	assertQueued := func() {
+		t.Helper()
+		var durable bool
+		if err := admin.QueryRow(ctx, "SELECT count(*)=1 AND min(expires_at)>clock_timestamp()+interval '89 days' FROM admin_portal.revocations").Scan(&durable); err != nil || !durable {
+			t.Fatal("expected one durable revocation independent of local expiry", err)
+		}
 	}
-
 	// End an issuer sign-in. Use the actual queued event and issuer key
 	// over isolated HTTPS without connecting to any registered DNS name.
 	if err := f.store.SetAdministrator(ctx, op, f.member.OrganizationID, f.member.ID, true); err != nil {
@@ -541,7 +552,11 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 	f.status(get(path), 200)
 	page := f.call(f.browser, "GET", "/oauth/logout", nil, nil)
 	f.status(page, 200)
+	revocationDown.Store(true)
 	f.status(f.logoutConfirmation(page, "confirm"), 302)
+	// Notification is still pending. The issuer retained the offline
+	// grant and the BFF has not received a verified message yet.
+	f.status(get(path), 200)
 	batch, err := provider.claimLogouts(ctx, 10)
 	if err != nil || len(batch) != 1 || batch[0].uri != c.BackchannelLogoutURI || batch[0].sid != firstSession.SID {
 		t.Fatal("missing portal logout event", err)
@@ -619,7 +634,9 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 	}
 	checkRows(0, 1)
 	f.status(get(path), 401)
-	if err := sessionDB.CreateSession(ctx, rand.Text(), firstSession.Identity, portalstore.Tokens{Access: rand.Text(), AccessExpiresAt: time.Now().Add(time.Minute)}, firstSession.AuthenticatedAt, firstSession.AbsoluteExpiresAt); !errors.Is(err, portalstore.ErrSession) {
+	assertQueued()
+	drain(0)
+	if err := sessionDB.CreateSession(ctx, portalstore.Login{}, rand.Text(), firstSession.Identity, portalstore.Tokens{Access: rand.Text(), AccessExpiresAt: time.Now().Add(time.Minute)}, firstSession.AuthenticatedAt, firstSession.AbsoluteExpiresAt); !errors.Is(err, portalstore.ErrSession) {
 		t.Fatal("delayed callback restored a terminated session", err)
 	}
 	if login(f.member.ID).header.Get("Location") != "/people" {
@@ -629,6 +646,14 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 	event.id = newID()
 	f.status(notify(sign(event)), 200)
 	checkRows(1, 2)
+	revocationDown.Store(true)
+	if login(f.member.ID).header.Get("Location") != "/people" {
+		t.Fatal("login replacement failed")
+	}
+	checkRows(1, 2)
+	assertQueued()
+	drain(1)
+	revocationDown.Store(true)
 	view = get(path)
 	f.status(view, 200)
 	csrf = jsonObject(t, view)["csrf"].(string)
@@ -636,9 +661,32 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 		t.Fatal(err)
 	}
 	before = requests.Load()
+	if err := sessionDB.Cleanup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	checkRows(0, 2)
+	assertQueued()
 	f.status(check(), 401)
 	f.status(post(activity, origin, csrf), 401)
+	drain(0)
 	if requests.Load() != before {
 		t.Fatal("expired local session attempted renewal")
+	}
+	if login(f.member.ID).header.Get("Location") != "/people" {
+		t.Fatal("new login before absolute expiry")
+	}
+	revocationDown.Store(true)
+	if _, err := admin.Exec(ctx, "UPDATE admin_portal.sessions SET absolute_expires_at=statement_timestamp(),expires_at=statement_timestamp()"); err != nil {
+		t.Fatal(err)
+	}
+	before = requests.Load()
+	if err := sessionDB.Cleanup(ctx); err != nil {
+		t.Fatal(err)
+	}
+	assertQueued()
+	drain(0)
+	f.status(get(path), 401)
+	if requests.Load() != before {
+		t.Fatal("background work renewed an expired session")
 	}
 }

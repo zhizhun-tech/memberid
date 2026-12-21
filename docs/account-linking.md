@@ -6,13 +6,13 @@ MemberID hosts self-service pages for linking a freshly verified phone, DingTalk
 
 Open `/login` and choose **Sign out** next to the verified account and time. This view covers live sign-ins held in this browser. The confirmation lists affected Member choices, alternative verifications and active MemberID grants grouped by application and Member. Application policies determine which alternatives are usable. An organization-specific chooser shows the effects for that organization and links to the full browser view.
 
-Confirming ends the selected sign-in and all of its MemberID grants, including grants for other organizations or a phone-only identity. It also covers grants added between review and confirmation. MemberID queues back-channel logout where configured. Online checks and refresh reject the revoked grants. Applications can retain their own sessions and offline token validators can accept previously issued tokens until expiry.
+Confirming ends this browser sign-in, its pending sign-ins and dependent grants across organizations. It also covers grants added between review and confirmation. The review distinguishes access that ends from approved offline access that continues. MemberID queues back-channel logout where configured. Each application manages its own sessions and can revoke its interactive grants on receipt. Delivery can fail. To end independent offline access use **My sign-ins**. Offline token validators can accept previously issued tokens until expiry.
 
 Other sign-ins, including ones on other devices, keep their original lifetimes. The credential stays linked and the upstream provider keeps its own session. After sign-out, the chooser recalculates which methods can still represent each Member. A pending authorization tied to the ended sign-in cannot switch to another method.
 
 ## My sign-ins
 
-Open **My sign-ins** on the personal account page to see this Member’s app grants grouped by sign-in time. The page marks the current browser. An expired browser sign-in stays visible while one of its grants has an unused refresh token within its renewal period.
+Open **My sign-ins** on the personal account page to see this Member’s app grants grouped by sign-in time. The page marks the current browser. A signed-out or expired browser sign-in stays visible while one of its grants has a valid Refresh Token.
 
 The page and its action receipts identify the organization and Member by name and ID. A receipt says whether this browser stayed signed in. Other Members are named only when the caller holds the original live browser session, that session actually granted access for those Members, and their original bindings are still eligible. Remote sessions do not disclose other identities or applications.
 

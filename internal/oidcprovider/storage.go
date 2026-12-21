@@ -832,8 +832,9 @@ func (s *storage) endSession(ctx context.Context, sessionID, secret string) erro
 	err := pgx.BeginFunc(ctx, s.service.store.Database(), func(tx pgx.Tx) error {
 		var expected string
 		var verification []byte
-		var revokedAt *time.Time
-		err := tx.QueryRow(ctx, "SELECT secret_hash,verification,revoked_at FROM authentication_sessions WHERE id=$1 FOR UPDATE", identity.ParseRuntimeUUID(sessionID)).Scan(&expected, &verification, &revokedAt)
+		var active bool
+		now := s.service.now()
+		err := tx.QueryRow(ctx, "SELECT secret_hash,verification,revoked_at IS NULL AND expires_at>$2 FROM authentication_sessions WHERE id=$1 FOR UPDATE", identity.ParseRuntimeUUID(sessionID), now).Scan(&expected, &verification, &active)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -843,7 +844,7 @@ func (s *storage) endSession(ctx context.Context, sessionID, secret string) erro
 		if !sameSecret(expected, config.SecretHash(secret)) {
 			return oidc.ErrInvalidRequest()
 		}
-		if revokedAt != nil {
+		if !active {
 			return nil
 		}
 		event.SessionID = sessionID
@@ -853,10 +854,12 @@ func (s *storage) endSession(ctx context.Context, sessionID, secret string) erro
 			event.Actor = authevent.Actor{Kind: "factor", ID: verified.Factor.ID}
 		}
 		changed = true
-		if _, err := tx.Exec(ctx, "UPDATE authentication_sessions SET revoked_at=$2 WHERE id=$1", identity.ParseRuntimeUUID(sessionID), s.service.now()); err != nil {
+		// Expire browser authority and dependent codes. Keep the original
+		// evidence for independently approved grants and explicit revocation.
+		if _, err := tx.Exec(ctx, "UPDATE authentication_sessions SET expires_at=$2 WHERE id=$1", identity.ParseRuntimeUUID(sessionID), now); err != nil {
 			return err
 		}
-		err = effects.revoke(ctx, tx, sessionID, s.service.now(), event)
+		err = effects.revoke(ctx, tx, sessionID, now, event, browserSignOut)
 		commitReady = err == nil
 		return err
 	})

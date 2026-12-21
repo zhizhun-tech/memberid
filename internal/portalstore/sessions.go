@@ -47,21 +47,32 @@ func (s *Store) decrypt(purpose string, key, sealed []byte, value any) error {
 // Login retains the relying party's validated authorization transaction.
 // The BFF checks the issuer, callback, nonce and redirect before using it.
 type Login struct {
-	ClientID             string  `json:"clientId"`
-	Issuer               string  `json:"issuer"`
-	Callback             string  `json:"callback"`
-	Verifier             string  `json:"verifier"`
-	Nonce                string  `json:"nonce"`
-	ReturnTo             string  `json:"returnTo"`
-	Action               string  `json:"action,omitempty"`
-	TargetMemberID       string  `json:"targetMemberId,omitempty"`
-	TargetOrganizationID string  `json:"targetOrganizationId,omitempty"`
-	StartedAt            int64   `json:"startedAt,omitempty"`
-	Code                 string  `json:"code,omitempty"`
-	Digest               string  `json:"digest,omitempty"`
-	Verifying            bool    `json:"verifying,omitempty"`
-	Review               *Review `json:"review,omitempty"`
-	Reference            string  `json:"-"`
+	PreviousSession      [sha256.Size]byte `json:"previousSession,omitzero"`
+	ClientID             string            `json:"clientId"`
+	Issuer               string            `json:"issuer"`
+	Callback             string            `json:"callback"`
+	Verifier             string            `json:"verifier"`
+	Nonce                string            `json:"nonce"`
+	ReturnTo             string            `json:"returnTo"`
+	Action               string            `json:"action,omitempty"`
+	TargetMemberID       string            `json:"targetMemberId,omitempty"`
+	TargetOrganizationID string            `json:"targetOrganizationId,omitempty"`
+	StartedAt            int64             `json:"startedAt,omitempty"`
+	Code                 string            `json:"code,omitempty"`
+	Digest               string            `json:"digest,omitempty"`
+	Verifying            bool              `json:"verifying,omitempty"`
+	Review               *Review           `json:"review,omitempty"`
+	Reference            string            `json:"-"`
+}
+
+// NewLogin binds the prior local session before the cross-site redirect.
+// The Strict session cookie may be absent from the callback.
+func NewLogin(returnTo, previous string) Login {
+	login := Login{ReturnTo: returnTo}
+	if previous != "" {
+		login.PreviousSession = sha256.Sum256([]byte(previous))
+	}
+	return login
 }
 
 // Review holds a separate management grant for one exact submission.
@@ -224,8 +235,12 @@ type Session struct {
 
 // CreateSession starts one rotation stream per grant. A shorter issuer limit
 // or a preserved original deadline may further restrict the 24-hour ceiling.
-func (s *Store) CreateSession(ctx context.Context, secret string, actor Identity, tokens Tokens, authenticated, deadline time.Time) error {
-	return s.createSession(ctx, "", secret, actor, tokens, authenticated, deadline)
+func (s *Store) CreateSession(ctx context.Context, login Login, secret string, actor Identity, tokens Tokens, authenticated, deadline time.Time) error {
+	var previous []byte
+	if login.PreviousSession != [sha256.Size]byte{} {
+		previous = login.PreviousSession[:]
+	}
+	return s.createSession(ctx, previous, false, secret, actor, tokens, authenticated, deadline)
 }
 
 // SwitchSession consumes exactly one live source and queues only its grant
@@ -234,10 +249,10 @@ func (s *Store) SwitchSession(ctx context.Context, source, secret string, actor 
 	if source == "" || source == secret {
 		return ErrSession
 	}
-	return s.createSession(ctx, source, secret, actor, tokens, authenticated, deadline)
+	return s.createSession(ctx, hash(source), true, secret, actor, tokens, authenticated, deadline)
 }
 
-func (s *Store) createSession(ctx context.Context, source, secret string, actor Identity, tokens Tokens, authenticated, deadline time.Time) error {
+func (s *Store) createSession(ctx context.Context, previous []byte, switching bool, secret string, actor Identity, tokens Tokens, authenticated, deadline time.Time) error {
 	if secret == "" || actor.Issuer == "" || actor.ClientID == "" || actor.Subject == "" || actor.SID == "" || actor.GrantID == "" || actor.CSRF == "" || tokens.Access == "" || tokens.AccessExpiresAt.IsZero() || authenticated.IsZero() || deadline.IsZero() {
 		return ErrSession
 	}
@@ -249,12 +264,11 @@ func (s *Store) createSession(ctx context.Context, source, secret string, actor 
 	}
 	binding := tupleHash(actor.Issuer, actor.ClientID, actor.Subject, actor.SID)
 	return s.withSessionLock(ctx, binding, func(tx pgx.Tx) error {
-		if source != "" {
-			key := hash(source)
+		if switching {
 			var original time.Time
 			err := tx.QueryRow(ctx, `WITH locked AS MATERIALIZED (
  SELECT expires_at,absolute_expires_at FROM admin_portal.sessions WHERE secret_hash=$1 AND rotation_id IS NULL FOR UPDATE
- ) SELECT absolute_expires_at FROM locked WHERE expires_at>clock_timestamp()`, key).Scan(&original)
+ ) SELECT absolute_expires_at FROM locked WHERE expires_at>clock_timestamp()`, previous).Scan(&original)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrSession
 			}
@@ -262,7 +276,9 @@ func (s *Store) createSession(ctx context.Context, source, secret string, actor 
 				return err
 			}
 			deadline = minTime(deadline, original)
-			if err := s.logout(ctx, tx, key); err != nil {
+		}
+		if previous != nil {
+			if err := s.retireSessions(ctx, tx, "secret_hash=$1", previous); err != nil {
 				return err
 			}
 		}
@@ -298,7 +314,7 @@ func (s *Store) withSessionLock(ctx context.Context, binding []byte, fn func(pgx
 
 // BackchannelLogout accepts only verified events. Keep the receipt through
 // token expiry and any in-flight login. A duplicate succeeds without
-// processing its payload again. The issuer already ended these grants.
+// processing its payload again. Revoke our own independent grants.
 func (s *Store) BackchannelLogout(ctx context.Context, issuer, clientID, subject, sid, jti string, expiry time.Time) error {
 	binding := tupleHash(issuer, clientID, subject, sid)
 	return s.withSessionLock(ctx, binding, func(tx pgx.Tx) error {
@@ -315,8 +331,7 @@ func (s *Store) BackchannelLogout(ctx context.Context, issuer, clientID, subject
 		if err != nil || result.RowsAffected() == 0 {
 			return err
 		}
-		_, err = tx.Exec(ctx, "DELETE FROM admin_portal.sessions WHERE logout_hash=$1", binding)
-		return err
+		return s.retireSessions(ctx, tx, "logout_hash=$1", binding)
 	})
 }
 
@@ -433,42 +448,59 @@ type Revocation struct {
 // the session. This queue is never a source of credentials for renewal.
 func (s *Store) Logout(ctx context.Context, secret string) error {
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		return s.logout(ctx, tx, hash(secret))
+		return s.retireSessions(ctx, tx, "secret_hash=$1", hash(secret))
 	})
 }
 
-func (s *Store) logout(ctx context.Context, tx pgx.Tx, key []byte) error {
-	var sealed []byte
-	var deadline time.Time
-	err := tx.QueryRow(ctx, `DELETE FROM admin_portal.sessions WHERE secret_hash=$1 RETURNING sealed,absolute_expires_at`, key).Scan(&sealed, &deadline)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
+// All termination paths remove local access and preserve a revocation
+// credential in the same transaction. The predicate is an internal SQL
+// fragment. Bind every identifier separately.
+func (s *Store) retireSessions(ctx context.Context, tx pgx.Tx, predicate string, args ...any) error {
+	rows, err := tx.Query(ctx, "DELETE FROM admin_portal.sessions WHERE "+predicate+" RETURNING secret_hash,sealed", args...)
 	if err != nil {
 		return err
 	}
-	var data payload
-	if err := s.decrypt("session", key, sealed, &data); err != nil {
+	defer rows.Close()
+	var tokens []string
+	for rows.Next() {
+		var key, sealed []byte
+		if err := rows.Scan(&key, &sealed); err != nil {
+			return err
+		}
+		var data payload
+		if err := s.decrypt("session", key, sealed, &data); err != nil {
+			return err
+		}
+		tokens = append(tokens, data.RevocationToken())
+	}
+	if err := rows.Err(); err != nil {
 		return err
 	}
-	return s.queueRevocation(ctx, tx, data.RevocationToken(), deadline)
+	for _, token := range tokens {
+		if err := s.queueRevocation(ctx, tx, token); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // QueueRevocation also covers a completed exchange that could not be
 // attached to a local session, for example after a denied /me check.
-func (s *Store) QueueRevocation(ctx context.Context, token string, deadline time.Time) error {
-	return s.queueRevocation(ctx, s.pool, token, deadline)
+func (s *Store) QueueRevocation(ctx context.Context, token string) error {
+	return s.queueRevocation(ctx, s.pool, token)
 }
 
 func (s *Store) queueRevocation(ctx context.Context, db interface {
 	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
-}, token string, deadline time.Time) error {
+}, token string) error {
 	id := uuid.New()
 	protected, err := s.encrypt("revocation", id[:], token)
 	if err != nil {
 		return err
 	}
-	_, err = db.Exec(ctx, `INSERT INTO admin_portal.revocations (id,sealed,expires_at) VALUES ($1,$2,$3)`, id, protected, deadline)
+	// A grant may survive local expiry or a concurrent exchange. Keep
+	// retries through the full RT lifetime, deleting on acknowledgement.
+	_, err = db.Exec(ctx, `INSERT INTO admin_portal.revocations (id,sealed,expires_at) VALUES ($1,$2,clock_timestamp()+interval '2160 hours')`, id, protected)
 	return err
 }
 
@@ -501,7 +533,14 @@ func (s *Store) ConfirmRevocation(ctx context.Context, id uuid.UUID) error {
 
 // Cleanup removes at most 100 expired records of each kind per call.
 func (s *Store) Cleanup(ctx context.Context) error {
-	for _, table := range []string{"admin_portal.sessions", "admin_portal.revocations", "admin_portal.logout_receipts"} {
+	if err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		return s.retireSessions(ctx, tx, `secret_hash IN (
+ SELECT secret_hash FROM admin_portal.sessions WHERE expires_at<=statement_timestamp()
+ ORDER BY expires_at LIMIT 100 FOR UPDATE SKIP LOCKED)`)
+	}); err != nil {
+		return err
+	}
+	for _, table := range []string{"admin_portal.revocations", "admin_portal.logout_receipts"} {
 		_, err := s.pool.Exec(ctx, `DELETE FROM `+table+` WHERE ctid IN
  (SELECT ctid FROM `+table+` WHERE expires_at<=statement_timestamp() ORDER BY expires_at LIMIT 100)`)
 		if err != nil {
@@ -532,7 +571,7 @@ func (s *Store) Cleanup(ctx context.Context) error {
 			return err
 		}
 		for _, token := range pending {
-			if err := s.queueRevocation(ctx, tx, token, time.Now().Add(24*time.Hour)); err != nil {
+			if err := s.queueRevocation(ctx, tx, token); err != nil {
 				return err
 			}
 		}

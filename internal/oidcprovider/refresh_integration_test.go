@@ -279,6 +279,8 @@ func TestRefreshExpiryEligibilityAndRevocation(t *testing.T) {
 			case "logout":
 				response := f.call(f.browser, "GET", "/oauth/logout?"+url.Values{"id_token_hint": {tokens["id_token"].(string)}}.Encode(), nil, nil)
 				f.status(response, 302)
+				f.status(f.refresh(exampleClientID, secret, ""), 200)
+				return
 			}
 			f.invalidRefresh(exampleClientID, secret)
 		})

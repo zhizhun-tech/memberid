@@ -385,7 +385,7 @@ func testPortalSessions(t *testing.T, a, b *portalstore.Store, operator *pgx.Con
 		t.Helper()
 		actor := portalstore.Identity{Issuer: login.Issuer, ClientID: "example", Subject: uuid.NewString(), SID: uuid.NewString(), GrantID: uuid.NewString(), CSRF: "synthetic-csrf"}
 		tokens := portalstore.Tokens{Access: "synthetic-access", Refresh: refresh, AccessExpiresAt: now.Add(time.Minute)}
-		require(a.CreateSession(ctx, secret, actor, tokens, now, now.Add(48*time.Hour)))
+		require(a.CreateSession(ctx, portalstore.Login{}, secret, actor, tokens, now, now.Add(48*time.Hour)))
 	}
 	create("uncertain", "synthetic-refresh")
 	var lookup []byte

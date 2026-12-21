@@ -112,7 +112,8 @@ presented token. Never cache an earlier authorization decision across requests.
 | Grant revoked or required API approval withdrawn | Affected tokens are inactive. End access through that grant. Other grants remain independent. | None |
 | Client disabled | Its API tokens are inactive. Its own credentials can no longer authenticate. | None |
 | RP sign-out | End the local session immediately and revoke its interactive grant. A local cookie change alone has no issuer effect. | None |
-| **End this sign-in** or confirmed issuer logout | Deny the selected sign-in's grants before delivery. Preserve independent sign-ins for the same Member. | Enqueued for participating RPs on that sign-in |
+| Ordinary issuer logout | End browser-dependent access. Independent offline grants remain usable. On a verified notification end the matching local session and revoke its interactive grant. | Enqueued for participating RPs on that sign-in |
+| **End this sign-in** in My sign-ins | Deny the selected sign-in's grants before delivery. Preserve independent sign-ins for the same Member. | Enqueued for participating RPs on that sign-in |
 | Cancelled logout | No change to grants or sessions. | None |
 | Verifier timeout, invalid response, authentication error or outage | Withhold protected data and writes. Keep the existing deadlines. Retry a read only after verification recovers. | No signal of token status |
 
@@ -145,7 +146,7 @@ activity reporting and recovery. Each RP supplies its own browser backend.
   expiry, offer login with a safe local return page. Never replay a mutation.
 - Local sign-out deletes the selected session and clears its cookie. Allow
   sign-out after permission loss. Use [issuer logout](oidc.md#lifetimes-revocation-and-logout)
-  separately to end the selected sign-in and its grants. Invalidate matching
+  separately to end the browser sign-in and dependent grants. Invalidate matching
   local sessions on verified [back-channel logout](oidc.md#back-channel-logout).
   Delivery is best effort. Individual grant revocation, eligibility changes
   and passive expiry do not send that notification.
@@ -185,7 +186,7 @@ specifies expected outcomes.
 | Restart | Restart the issuer and RP at 10:00 with keys, configuration, session state and cookies preserved. | An observation at 10:01 succeeds. With no activity, expiry remains 12:00. Missing state requires sign-in. |
 | Token expiry | Present an API token at its 08:10 expiry. | Reject it. Obtain a valid token before calling again. The local session can remain live. |
 | Local logout | Sign out in tab A at 09:00. Resume B with a pending edit. | Both lose this session. Discard the edit. The other browser and eligible issuer SSO remain usable. |
-| Issuer logout | End this sign-in at 09:00. Delay or duplicate its logout notice. | The next online check denies affected access. End only matching sessions on delivery. Preserve other sign-ins. |
+| Explicit revocation | Choose **End this sign-in** at 09:00. Delay or duplicate its logout notice. | The next online check denies affected access. End only matching sessions on delivery. Preserve other sign-ins. |
 | Revocation | At 09:00 revoke a grant or remove a local permission while a form is open. | Deny the next affected operation without waiting for a notification. No write occurs. |
 | Outage | At 09:00 the required verifier times out. Retry a read at 09:01 after recovery. | No protected result during the outage. Resume only after fresh checks succeed. Never retry a write automatically. |
 | Recent authentication | At 08:06 try an action requiring authentication within five minutes. The token was issued at 08:05 after authentication at 08:00. | Request reauthentication. Cancellation or a different Member leaves the target unchanged. With fresh matching proof, confirm and check permission again. |

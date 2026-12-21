@@ -20,11 +20,11 @@ main{overflow-wrap:anywhere}h2{font-size:1rem;margin:1.25rem 0 .5rem}ul{padding-
 {{if .Alternatives}}<small>Also verified here: {{.Alternatives}}. Each application decides which methods it accepts.</small>
 {{else}}<small>No other verified sign-in for this Member in this browser.</small>{{end}}</li>
 {{else}}<li>No current Member choices{{if .Scoped}} in this organization{{end}}.</li>{{end}}</ul>
-<h2>MemberID grants to revoke</h2>
-<ul>{{range .Grants}}<li><bdi>{{.App}}</bdi> × {{.Count}}<small>{{.ClientID}}{{if .Member}} · <bdi>{{.Member}}</bdi>{{end}}</small></li>
+<h2>Application access</h2>
+<ul>{{range .Grants}}<li><bdi>{{.App}}</bdi> × {{.Count}} · {{if .Offline}}Offline access continues{{else}}Access ends{{end}}<small>{{.ClientID}}{{if .Member}} · <bdi>{{.Member}}</bdi>{{end}}</small></li>
 {{else}}<li>No active grants{{if .Scoped}} in this organization{{end}}.</li>{{end}}</ul>
 {{if .Scoped}}<p>Only this organization is shown. Signing out affects this sign-in everywhere it was used. <a href="/login" target="_blank" rel="noopener">Review all organizations</a></p>{{end}}
-<p>All grants from this sign-in will end, including any added before you confirm. Apps may keep their own sessions. Offline validation may accept issued tokens until expiry.</p>
+<p>Signing out ends browser access. Approved offline access continues until expiry or revocation. Use My sign-ins to revoke an application grant. Apps may keep their own sessions or revoke their own grants. Offline validation may accept issued tokens until expiry.</p>
 <p>Your linked credentials, upstream provider session and other sign-ins on this or another device stay in place.</p>
 {{else}}
 <h1>No current sign-in</h1>

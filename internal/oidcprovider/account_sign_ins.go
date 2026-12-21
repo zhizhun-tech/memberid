@@ -296,7 +296,7 @@ func (service *Service) revokeAccountSignIn(r *http.Request, member identity.Mem
 		if tag.RowsAffected() != 1 {
 			return identity.ErrForbidden
 		}
-		return effects.revoke(ctx, tx, target, now, event)
+		return effects.revoke(ctx, tx, target, now, event, explicitRevocation)
 	})
 	if err == nil {
 		event.OccurredAt, event.Outcome = service.now().UTC(), "succeeded"
