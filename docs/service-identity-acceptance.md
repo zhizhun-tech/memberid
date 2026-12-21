@@ -15,7 +15,7 @@ or profiling settings. Each invocation starts a disposable cluster.
 unset MEMBERID_TEST_DATABASE_URL MEMBERID_TEST_SELECTION MEMBERID_TEST_QUERY_PROFILE
 MEMBERID_TEST_PATTERN='^TestLibraryService.*$' sh scripts/test-integration.sh
 MEMBERID_TEST_PATTERN='^(TestService.*|TestAutonomousServiceTokens|TestIndependentJobTokens|TestInstallationEnrollment.*|TestPortalServiceAdministration|TestRaceServiceGrantReview|TestCoincidentServiceGrantRoles)$' sh scripts/test-integration.sh
-MEMBERID_TEST_PATTERN='^(TestPasswordLoginOrganizationIsolationAndRefreshRevocation|TestOfflineRefresh.*|TestExplicitOfflineRenewal|TestRefresh.*|TestConcurrentRefreshRevokesFamily|TestResourceIndicatorsCodeAndRefresh|TestAPIVerifier.*|TestIntrospectionUnavailable|TestAPIIntrospectionTransitions|TestConstrainedDelegation|TestDelegationCombinedAuthority)$' sh scripts/test-integration.sh
+MEMBERID_TEST_PATTERN='^(TestPasswordLoginOrganizationIsolationAndRefreshRevocation|TestOfflineRefresh.*|TestExplicitOfflineRenewal|TestRefresh.*|TestConcurrentRefreshAndExplicitRevocation|TestResourceIndicatorsCodeAndRefresh|TestAPIVerifier.*|TestIntrospectionUnavailable|TestAPIIntrospectionTransitions|TestConstrainedDelegation|TestDelegationCombinedAuthority)$' sh scripts/test-integration.sh
 MEMBERID_TEST_PATTERN='^(TestSchema59.*|TestDatabaseUpgradeRecovery)$' sh scripts/test-integration.sh
 ```
 

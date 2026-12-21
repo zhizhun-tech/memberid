@@ -338,9 +338,9 @@ all still-effective permissions for that resource. Check the returned
 selecting the lost resource returns `invalid_target`. An explicit subset
 must contain only distinct, effective permissions for the chosen resource.
 After `invalid_target` or `invalid_scope`, retry a valid selection with
-the same unused code or Refresh Token before it expires. A successful
-rotation preserves the original grant ceiling and deadlines. Reuse of a
-consumed Refresh Token still revokes that family.
+the same unused code or a valid Refresh Token. A successful exchange
+preserves the original grant ceiling and any hard deadline. Earlier Refresh
+Tokens keep their own expiries.
 
 Issuance and withdrawal serialize on the client. A committed withdrawal
 limits subsequent issuance. [Introspection](#resource-server-introspection)
@@ -372,7 +372,7 @@ Send exactly one approved `resource` on each token request for this grant. Authe
 
 Any approved API may come first. Omit `scope` at the token endpoint for the selected resource's approved scopes, or provide a subset for that audience. Only UserInfo can return the requested profile. Only the selected audience receives a usable bearer token. No login evidence, management or current-organization API permissions are part of this combination.
 
-Use the latest refresh token once, even when switching audiences. Concurrent use or replay revokes the family. Selecting a subset preserves the original permissions, Member, organization, authentication time and absolute grant deadline. Withdrawal of any required decision invalidates the combined grant, including online checks for its other tokens.
+Save the latest refresh token when switching audiences. Concurrent exchanges may return different credentials for the same grant. Selecting a subset preserves the original permissions, Member, organization, authentication time and absolute grant deadline. Withdrawal of any required decision invalidates the combined grant, including online checks for its other tokens.
 
 All requested targets must be approved together. If the Member declines, a permission is missing or an optional API is unavailable, stop that flow. Offer a fresh authorization with a smaller set, or sign in with `openid profile` alone and omit all `resource` parameters. Request new permissions through an interactive authorization. Without renewal approval a code obtains only one access token. Start another authorization for another audience.
 
@@ -406,7 +406,7 @@ refresh_token=<latest-refresh-token>
 resource=https://business.example.test/api
 ```
 
-The new access token has only the business audience and its evidence scope. Only this token carries the configured authentication evidence. Either API can be selected first. Cache access tokens per resource and replace the shared refresh token after each successful exchange. Serialize refresh requests to avoid triggering replay revocation.
+The new access token has only the business audience and its evidence scope. Only this token carries the configured authentication evidence. Either API can be selected first. Cache access tokens per resource and replace the shared refresh token after each successful exchange. Serialize refresh requests to avoid unnecessary exchanges and stale writes.
 
 With multiple approved resources, select exactly one on each token request. With one approved resource, selection is optional. Unknown, empty, repeated or unapproved targets, and ambiguous token requests, receive `invalid_target`. An explicit refresh `scope` must be within the original grant and include the selected API's permission. The token response reports the actual access-token scope. Refresh rotation preserves the original resource and scope approvals. Existing grants created without resource indicators continue to use their original audience and refresh rules.
 
@@ -684,7 +684,7 @@ Production cookies use `Secure`, `HttpOnly`, `SameSite=Lax`, and the `__Host-` p
 
 Authentication pages use `Referrer-Policy: same-origin`: same-origin form submissions retain their `Origin`, while cross-origin navigations send no `Referer`. Keep this policy at reverse proxies. `no-referrer` causes browsers to send `Origin: null` on ordinary form POSTs and breaks the strict origin check; see the [Fetch origin-header algorithm](https://fetch.spec.whatwg.org/#append-a-request-origin-header). Login submissions still require the exact issuer origin, a valid transaction cookie, and the transaction's CSRF value. Missing, opaque (`null`), and foreign origins are rejected.
 
-Initial grant establishment and confirmed code/Refresh Token reuse produce
+Initial grant establishment and confirmed authorization code reuse produce
 [best-effort authentication events](authentication-events.md). A replay observation
 and its actual grant revocation are separate events; audit failure never replaces
 or gates the protocol transaction. Issuance success means committed grant/token
@@ -697,7 +697,7 @@ actually revoked organization grant; an idempotent no-op adds no state-change ev
 
 The issuer checks the submitted Refresh Token and grant under lock. A new credential receives its own deadline, capped by any real hard limit. An input token with one minute left can receive another 90 days. With a hard cutoff at 18:00 a successful refresh at 17:59 gives at most one minute for all returned credentials. At 18:00 it fails. Signed expiry is rounded down to whole seconds and the exchange requires a positive representable lifetime.
 
-PostgreSQL stores each credential's expiry in `oidc_refresh_tokens.expires_at` and the renewal horizon in `oidc_grants.expires_at`. Only issuance can advance the latter. An access-only grant stays available for the lifetime of its Access Token. The issuer retains the underlying authentication evidence while a grant needs it, without extending browser access or changing `auth_time`. A missing maximum uses PostgreSQL `infinity` internally. Operator inspection and the management API omit the optional absolute date.
+PostgreSQL stores each credential's expiry in `oidc_refresh_tokens.expires_at` and the renewal horizon in `oidc_grants.expires_at`. The latest eligible RT expiry determines this horizon, subject to hard limits. Only successful issuance can advance it. For example, RTs issued on days 0, 30 and 60 expire on days 90, 120 and 150. On day 90 only the latter two still work. With no further exchanges the grant cannot renew on day 150, even before cleanup. An access-only grant stays available for the lifetime of its Access Token. The issuer retains the underlying authentication evidence while a grant needs it, without extending browser access or changing `auth_time`. A missing maximum uses PostgreSQL `infinity` internally. Operator inspection and the management API omit the optional absolute date.
 
 Applications enforce [local deadlines](web-sessions.md#local-session-rules). The common policy replaces both client lifetime settings. Follow the [upgrade procedure](database-upgrades.md#preparing-the-oidc-renewal-cutover) for pending codes and sessions. Online verification checks revocations. Offline signature verification can continue to accept an issued JWT until its signed expiry.
 
@@ -788,13 +788,15 @@ curl --request POST "$ISSUER/oauth/token" \
   --data-urlencode "refresh_token=$REFRESH_TOKEN"
 ```
 
-Keep the client secret and Refresh Token on the backend, outside browser storage, URLs and logs. Serialize refresh for the same grant across tabs and replicas. Persist the replacement securely before releasing the lock. If a timeout, lost response or failed save leaves the outcome unknown, stop using that family, discard the local credentials and start a new authorization. Never retry the old credential. Reuse of a consumed token revokes the family. There is no replay grace window or private recovery token.
+Keep the client secret and Refresh Token on the backend, outside browser storage, URLs and logs. Serialize refresh for the same grant across tabs and replicas. Persist the replacement securely before releasing the lock. Discard the previous credential after saving its replacement. A successful exchange does not consume the submitted token. After a lost response or a failed save, the authenticated client can present its last saved credential again while it remains valid. It may receive a different response. Never replay a business operation automatically.
 
-For grants created without resource indicators, a refresh may retain or narrow its scope and later rotations retain that restriction. For [explicit resource grants](#request-access-tokens-for-separate-apis), rotation preserves the full approval and each access token receives the selected API's scope. Both flows retain the original subject, authentication time, client binding and absolute deadline. MemberID rechecks current identity eligibility and registered client policy before issuing tokens. Rotation and replay revocation are database transactions, so multiple MemberID replicas share the same result.
+Every earlier credential remains sensitive until its own expiry or revocation. A repeated exchange alone does not trigger a replay alarm or revoke the grant. Use `/oauth/revoke` with a valid credential to revoke the entire grant, including concurrent replacements. Authorization codes remain single-use. Public clients receive no Refresh Tokens.
+
+For grants created without resource indicators, a refresh may retain or narrow its scope and its replacement and descendants retain that restriction. For [explicit resource grants](#request-access-tokens-for-separate-apis), rotation preserves the full approval and each access token receives the selected API's scope. Both flows retain the original subject, authentication time, client binding and absolute deadline. MemberID rechecks current identity eligibility and registered client policy before issuing tokens. All credentials remain subject to the original scope ceiling, continuous consent and current permissions. Removing a permission and approving it again cannot restore it to a previous grant. Issuance and revocation serialize on the same grant across replicas.
 
 Refresh never extends browser SSO. A successful issuer logout ends grants for the selected sign-in. On local logout, end the RP session, revoke its interactive grant at `/oauth/revoke` and discard the credentials. An approved offline grant can remain usable after browser expiry. A shortened response does not imply a new authentication.
 
-An application can refresh automatically when foreground activity needs an almost-expired Access Token. Avoid refreshing from background polling. MemberID cannot determine whether an arbitrary RP's refresh originated from human foreground activity; that scheduling policy belongs to the client. On `invalid_grant`, discard local token state and start a new standard authorization flow instead of repeatedly retrying a consumed or expired token. Follow [OAuth security guidance on refresh protection](https://www.rfc-editor.org/rfc/rfc9700.html#name-refresh-token-protection).
+An application can refresh automatically when foreground activity needs an almost-expired Access Token. Avoid refreshing from background polling. MemberID cannot determine whether an arbitrary RP's refresh originated from human foreground activity; that scheduling policy belongs to the client. On `invalid_grant`, discard local token state and start a new standard authorization flow instead of repeatedly retrying an expired or revoked token. Follow [OAuth security guidance on refresh protection](https://www.rfc-editor.org/rfc/rfc9700.html#name-refresh-token-protection).
 
 ## Running the provider
 
@@ -819,7 +821,7 @@ Confirm the intended organization and person through the administrator's enrollm
 
 ## Validation status
 
-Automated HTTP tests use the actual provider, RSA tokens, browser cookie jars, and disposable PostgreSQL databases. They exercise login, discovery, client/PKCE/redirect checks, CSRF and browser binding, consent, distinct organization subjects, factor-only subjects, concurrent code replay, current eligibility, introspection, revocation, logout, authentication age, persisted SSO/JWKS behavior across a signing-key rollover restart, refresh rotation and scope narrowing, concurrent family replay, independent provider instances, and transactional rollback on issuance failure. SMS delivery and upstream DingTalk and Feishu responses are simulated. A browser rendering check of the actual login template at 320-pixel width confirmed stable control positions across initial, pending, verified, and failed states, with no horizontal overflow; this is synthetic UI validation, not live provider acceptance. The [packaged GitLab fixture](gitlab.md) has established an actual GitLab account session through its unmodified OIDC client; independent interactive browser acceptance and live upstream-provider acceptance remain pending. This is not a claim of OpenID certification.
+Automated HTTP tests use the actual provider, RSA tokens, browser cookie jars, and disposable PostgreSQL databases. They exercise login, discovery, client/PKCE/redirect checks, CSRF and browser binding, consent, distinct organization subjects, factor-only subjects, concurrent code replay, current eligibility, introspection, revocation, logout, authentication age, persisted SSO/JWKS behavior across a signing-key rollover restart, refresh rotation and scope narrowing, concurrent replacement and revocation, independent provider instances, and transactional rollback on issuance failure. SMS delivery and upstream DingTalk and Feishu responses are simulated. A browser rendering check of the actual login template at 320-pixel width confirmed stable control positions across initial, pending, verified, and failed states, with no horizontal overflow; this is synthetic UI validation, not live provider acceptance. The [packaged GitLab fixture](gitlab.md) has established an actual GitLab account session through its unmodified OIDC client; independent interactive browser acceptance and live upstream-provider acceptance remain pending. This is not a claim of OpenID certification.
 
 The login page permits form navigation to its own origin, the current registered OIDC callback origin, and the fixed DingTalk and Feishu login origins for the enabled methods. Redirect-URI validation remains exact at protocol boundaries. Script execution and framing remain disabled.
 

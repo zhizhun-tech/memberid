@@ -83,6 +83,7 @@ func TestAPIScopeContinuity(t *testing.T) {
 	authorize := func() url.Values { return apiCodeForm(f.apiCode(f.member, read+" "+write+" "+catalog, a, b)) }
 	pending := authorize()
 	catalogToken, refresh := f.selectToken(authorize(), b, "", catalog)
+	earlier := refresh
 	mixed, refresh := f.selectToken(refresh, a, "", read+" "+write)
 	retained, refresh := f.selectToken(refresh, a, read, read)
 	independent, other := f.selectToken(apiCodeForm(f.apiCode(f.member, read, a)), a, "", read)
@@ -104,7 +105,7 @@ func TestAPIScopeContinuity(t *testing.T) {
 	if c, err := verifyAPIJWT(mixed, f.server.URL, f.service.configuration.JWKS(), first, f.service.now()); err != nil || c.Scope != read+" "+write {
 		t.Fatal("offline signature changed", err)
 	}
-	for _, form := range []url.Values{pending, refresh} {
+	for _, form := range []url.Values{pending, earlier, refresh} {
 		for _, subset := range []string{read + " " + write, write, read + " " + read, catalog} {
 			f.expectSelectionError(form, a, subset, "invalid_scope")
 		}
@@ -197,17 +198,17 @@ func TestAPIScopeConcurrentRotation(t *testing.T) {
 	for range 2 {
 		go func() { results <- f.scopeRequest(next, target, "") }()
 	}
-	success, failure := <-results, <-results
-	if failure.status == 200 {
-		success, failure = failure, success
+	for range 2 {
+		response := <-results
+		f.status(response, 200)
+		issued := jsonObject(t, response)
+		if issued["scope"] != read {
+			t.Fatal("concurrent replacement recovered write")
+		}
+		f.selectToken(apiRefreshForm(issued["refresh_token"].(string)), target, "", read)
 	}
-	f.status(success, 200)
-	f.status(failure, 400)
-	issued := jsonObject(t, success)
-	if issued["scope"] != read || jsonObject(t, failure)["error"] != "invalid_grant" {
-		t.Fatal("unexpected replay result")
-	}
-	f.invalidRefresh(exampleClientID, issued["refresh_token"].(string))
+	f.expectSelectionError(first, target, write, "invalid_scope")
+	f.selectToken(first, target, "", read)
 	f.selectToken(independent, target, "", read)
 }
 

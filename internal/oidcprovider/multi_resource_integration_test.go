@@ -144,23 +144,12 @@ func TestMultiResourceAuthorization(t *testing.T) {
 		for _, target := range []string{a, b} {
 			go func() { results <- post(refresh(secret, target)) }()
 		}
-		var winner string
 		for range 2 {
 			r := <-results
-			if r.status == 200 {
-				if winner != "" {
-					t.Fatal("multiple refresh winners")
-				}
-				winner = jsonObject(t, r)["refresh_token"].(string)
-			} else {
-				checkError(r, "invalid_grant")
-			}
+			f.status(r, 200)
+			f.status(post(refresh(jsonObject(t, r)["refresh_token"].(string), userinfo)), 200)
 		}
-		if winner == "" {
-			t.Fatal("missing refresh winner")
-		}
-		checkError(post(refresh(winner, userinfo)), "invalid_grant")
-		f.status(f.userinfo(infoToken), 401)
+		f.status(f.userinfo(infoToken), 200)
 		if _, err := f.store.Database().Exec(t.Context(), "DELETE FROM oidc_grants WHERE id=$1", identity.ParseRuntimeUUID(grantID)); err != nil {
 			t.Fatal(err)
 		}

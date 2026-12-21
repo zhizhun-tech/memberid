@@ -165,86 +165,70 @@ func TestCodeExpiryBetweenLookupAndConsumptionIsNotReuse(t *testing.T) {
 }
 
 func TestCredentialReuseEvents(t *testing.T) {
-	for _, kind := range []string{"authorizationCode", "refreshToken"} {
-		for _, mode := range []string{"success", "revocation failed", "commit failed", "already revoked", "audit failed"} {
-			t.Run(kind+"/"+mode, func(t *testing.T) {
-				f := newConfiguredFixture(t, true)
-				page, verifier := f.loginPage(exampleClientID, "openid offline_access")
-				code := f.complete(f.verifyPhone(page), f.member.ID)
-				initial := f.exchange(exampleClientID, code, verifier)
-				f.status(initial, 200)
-				tokens := jsonObject(t, initial)
-				secret := tokens["refresh_token"].(string)
-				reuse := func() reply { return f.exchange(exampleClientID, code, verifier) }
-				if kind == "refreshToken" {
-					f.status(f.refresh(exampleClientID, secret, ""), 200)
-					reuse = func() reply { return f.refresh(exampleClientID, secret, "") }
-				}
-				recorder := enableAuthenticationEvents(t, f)
-				if kind == "refreshToken" {
-					f.status(f.refresh(secondClientID, secret, ""), 400)
-					f.status(f.refresh(exampleClientID, config.RandomSecret(), ""), 400)
-				}
-				switch mode {
-				case "revocation failed":
-					eventSQL(t, f, "ALTER TABLE oidc_grants ADD CONSTRAINT event_revoke_failure CHECK(revoked_at IS NULL) NOT VALID")
-				case "commit failed":
-					eventSQL(t, f, `CREATE FUNCTION event_commit_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic commit failure' USING ERRCODE='23514'; END $$;
+	for _, mode := range []string{"success", "revocation failed", "commit failed", "already revoked", "audit failed"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newConfiguredFixture(t, true)
+			page, verifier := f.loginPage(exampleClientID, "openid offline_access")
+			code := f.complete(f.verifyPhone(page), f.member.ID)
+			initial := f.exchange(exampleClientID, code, verifier)
+			f.status(initial, 200)
+			tokens := jsonObject(t, initial)
+			secret := tokens["refresh_token"].(string)
+			reuse := func() reply { return f.exchange(exampleClientID, code, verifier) }
+			recorder := enableAuthenticationEvents(t, f)
+			switch mode {
+			case "revocation failed":
+				eventSQL(t, f, "ALTER TABLE oidc_grants ADD CONSTRAINT event_revoke_failure CHECK(revoked_at IS NULL) NOT VALID")
+			case "commit failed":
+				eventSQL(t, f, `CREATE FUNCTION event_commit_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic commit failure' USING ERRCODE='23514'; END $$;
  CREATE CONSTRAINT TRIGGER event_commit_failure AFTER UPDATE ON oidc_grants DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION event_commit_failure()`)
-				case "already revoked":
-					eventSQL(t, f, "UPDATE oidc_grants SET revoked_at=clock_timestamp()")
-				case "audit failed":
-					eventSQL(t, f, "ALTER TABLE authentication_events ADD CONSTRAINT event_audit_failure CHECK(false) NOT VALID")
+			case "already revoked":
+				eventSQL(t, f, "UPDATE oidc_grants SET revoked_at=clock_timestamp()")
+			case "audit failed":
+				eventSQL(t, f, "ALTER TABLE authentication_events ADD CONSTRAINT event_audit_failure CHECK(false) NOT VALID")
+			}
+			response := reuse()
+			if response.status == 200 {
+				t.Fatal("reused credential accepted")
+			}
+			recorder.Close(time.Second)
+			events := authenticationEvents(t, f)
+			var revoked bool
+			wantRevoked := mode != "revocation failed" && mode != "commit failed"
+			if err := f.store.Database().QueryRow(t.Context(), "SELECT revoked_at IS NOT NULL FROM oidc_grants").Scan(&revoked); err != nil || revoked != wantRevoked {
+				t.Fatal("revocation transaction changed", err, revoked)
+			}
+			if mode == "audit failed" {
+				if len(events) != 0 || recorder.Stats().RetryExhausted != 2 {
+					t.Fatal(events, recorder.Stats())
 				}
-				response := reuse()
-				if response.status == 200 {
-					t.Fatal("reused credential accepted")
+				return
+			}
+			count := 2
+			if mode == "already revoked" {
+				count = 1
+			}
+			if len(events) != count {
+				t.Fatal(events)
+			}
+			detected := events[0]
+			assertGrantEvent(t, f, detected)
+			if detected.Type != "oidc.authorizationCode.reuse" || detected.Outcome != "detected" || detected.GrantID == "" {
+				t.Fatal(detected)
+			}
+			if count == 2 {
+				result := events[1]
+				assertGrantEvent(t, f, result)
+				outcome := "succeeded"
+				if !wantRevoked {
+					outcome = "failed"
 				}
-				recorder.Close(time.Second)
-				events := authenticationEvents(t, f)
-				var revoked bool
-				wantRevoked := mode != "revocation failed" && mode != "commit failed"
-				if err := f.store.Database().QueryRow(t.Context(), "SELECT revoked_at IS NOT NULL FROM oidc_grants").Scan(&revoked); err != nil || revoked != wantRevoked {
-					t.Fatal("revocation transaction changed", err, revoked)
+				if result.Type != "grant.revoke" || result.Outcome != outcome || result.CausationID != detected.EventID || result.Trigger != "replayDetection" || result.GrantID != detected.GrantID || result.RequestID != detected.RequestID || result.InteractionID != detected.InteractionID {
+					t.Fatal(detected, result)
 				}
-				if mode == "audit failed" {
-					if len(events) != 0 || recorder.Stats().RetryExhausted != 2 {
-						t.Fatal(events, recorder.Stats())
-					}
-					return
-				}
-				count := 2
-				if mode == "already revoked" {
-					count = 1
-					if kind == "refreshToken" {
-						count = 0
-					}
-				}
-				if len(events) != count {
-					t.Fatal(events)
-				}
-				if count == 0 {
-					return
-				}
-				detected := events[0]
-				assertGrantEvent(t, f, detected)
-				if detected.Type != "oidc."+kind+".reuse" || detected.Outcome != "detected" || detected.GrantID == "" {
-					t.Fatal(detected)
-				}
-				if count == 2 {
-					result := events[1]
-					assertGrantEvent(t, f, result)
-					outcome := "succeeded"
-					if !wantRevoked {
-						outcome = "failed"
-					}
-					if result.Type != "grant.revoke" || result.Outcome != outcome || result.CausationID != detected.EventID || result.Trigger != "replayDetection" || result.GrantID != detected.GrantID || result.RequestID != detected.RequestID || result.InteractionID != detected.InteractionID {
-						t.Fatal(detected, result)
-					}
-				}
-				assertEventRedaction(t, events, code, verifier, secret, f.secret, tokens["access_token"].(string), tokens["id_token"].(string))
-			})
-		}
+			}
+			assertEventRedaction(t, events, code, verifier, secret, f.secret, tokens["access_token"].(string), tokens["id_token"].(string))
+		})
 	}
 }
 
@@ -316,10 +300,12 @@ func TestConcurrentCodeEventsRevokeOnlyOnce(t *testing.T) {
 	}
 }
 
-func TestConcurrentRefreshEventsRevokeOnlyOnce(t *testing.T) {
+func TestConcurrentRefreshWithoutReuseEvents(t *testing.T) {
 	f := newConfiguredFixture(t, true)
 	tokens := f.refreshTokens()
 	recorder := enableAuthenticationEvents(t, f)
+	f.status(f.refresh(secondClientID, tokens["refresh_token"].(string), ""), 400)
+	f.status(f.refresh(exampleClientID, config.RandomSecret(), ""), 400)
 	results := make(chan reply, 8)
 	for range 8 {
 		go func() { results <- f.refresh(exampleClientID, tokens["refresh_token"].(string), "") }()
@@ -336,7 +322,7 @@ func TestConcurrentRefreshEventsRevokeOnlyOnce(t *testing.T) {
 	for _, event := range events {
 		counts[event.Type]++
 	}
-	if successes != 1 || len(events) != 2 || counts["oidc.refreshToken.reuse"] != 1 || counts["grant.revoke"] != 1 {
-		t.Fatal("normal rotation produced an issuance or duplicate revocation", successes, counts)
+	if successes != 8 || len(events) != 0 {
+		t.Fatal("unexpected refresh outcome or audit events", successes, counts)
 	}
 }

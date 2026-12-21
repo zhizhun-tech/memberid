@@ -90,8 +90,10 @@ a new access token, check the local session and use
 The RP enforces
 user activity and revokes the grant on local sign-out. Serialize rotation
 per grant across tabs and replicas and save the replacement on the backend.
-Start a new authorization when renewal is unavailable or its outcome is
-unknown. Never replay the old token.
+Discard the old credential after a successful save. If delivery is uncertain,
+a later foreground request can use the last saved RT under the
+[replacement rules](oidc.md#standard-refresh). Start a new authorization
+when the grant no longer permits renewal.
 
 ## Changes in access
 
