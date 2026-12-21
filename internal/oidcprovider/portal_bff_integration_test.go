@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -84,6 +85,64 @@ func portalDatabase(t *testing.T, f *fixture) (string, string, *pgx.Conn) {
 	}
 	t.Cleanup(func() { admin.Close(context.Background()) })
 	return dir, db.String(), admin
+}
+
+func testPortalDelivery(t *testing.T, provider *Service, ops *identity.ManagementService, portal *httptest.Server, event logoutDelivery, stillActive func()) *http.Client {
+	t.Helper()
+	ctx := t.Context()
+	// Resolve only the test portal, checking the production policy for each
+	// modeled address. The listener presents a trusted example.com certificate.
+	client := func(socket string) *http.Client {
+		c := logoutClient(nil)
+		tr := c.Transport.(*http.Transport)
+		tr.TLSClientConfig = portal.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+		tr.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+			if address != "example.com:443" {
+				return nil, errors.New("unexpected destination")
+			}
+			if err := checkLogoutAddress(ctx, provider.store.AllowsPrivateLogout, "example.com", socket); err != nil {
+				return nil, err
+			}
+			return new(net.Dialer).DialContext(ctx, network, portal.Listener.Addr().String())
+		}
+		return c
+	}
+	private := client("10.4.0.7:443")
+	now := time.Now()
+	worker := &Service{store: provider.store, configuration: provider.configuration, now: func() time.Time { return now }}
+	worker.deliverLogout(ctx, private, event)
+	stillActive()
+	now = now.Add(4 * time.Second)
+	if early, err := worker.claimLogouts(ctx, 1); err != nil || len(early) != 0 {
+		t.Fatal("retried before the scheduled delay", err)
+	}
+	enabled := true
+	_, err := ops.SaveLogoutDestination(ctx, identity.OperatorPrincipal(), "", identity.LogoutDestinationChange{
+		Hostname: "example.com", Networks: []string{"10.4.0.7"}, Enabled: &enabled,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reason, retry, _ := event.send(ctx, client("10.4.0.8:443"), provider.configuration, time.Now()); reason != "policyDenied" || !retry {
+		t.Fatal("address change escaped private gateway rule", reason)
+	}
+	wrongHost := client("10.4.0.7:443")
+	wrongHost.Transport.(*http.Transport).TLSClientConfig.ServerName = "other.example.test"
+	if reason, retry, _ := event.send(ctx, wrongHost, provider.configuration, time.Now()); reason != "transport" || !retry {
+		t.Fatal("accepted mismatched gateway certificate", reason)
+	}
+	stillActive()
+	now = now.Add(time.Second)
+	batch, err := worker.claimLogouts(ctx, 1)
+	if err != nil || len(batch) != 1 || batch[0].id != event.id || batch[0].attempt != 2 {
+		t.Fatal("missing portal retry", err)
+	}
+	worker.deliverLogout(ctx, private, batch[0])
+	var scheduled bool
+	if err := provider.store.Database().QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM oidc_logout_sessions WHERE sid=$1)", identity.ParseRuntimeUUID(event.sid)).Scan(&scheduled); err != nil || scheduled {
+		t.Fatal("delivery not acknowledged", err)
+	}
+	return client("93.184.216.34:443")
 }
 
 func TestPortalBFF(t *testing.T) {
@@ -226,6 +285,11 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 	f.managementAPI = management
 	portal := httptest.NewUnstartedServer(nil)
 	origin := "https://" + portal.Listener.Addr().String()
+	if actions == nil {
+		// The lifecycle fixture uses the same DNS origin for browser login
+		// and issuer delivery. Route both only to this test's TLS listeners.
+		origin = "https://example.com"
+	}
 	c := config.Client{SecretSHA256: config.SecretHash(f.secret), RedirectURIs: []string{origin + "/auth/callback"}, SubjectKind: "member", ManagementAccess: true, Preauthorized: true, Refresh: true}
 	c.BackchannelLogoutURI, c.BackchannelLogoutSessionRequired = "https://example.com/auth/backchannel-logout", true
 	reg, err := f.store.CreateOIDCClient(ctx, op, identity.OIDCClientRegistration{Client: c, OwnerOrganizationID: f.store.SystemOrganizationID(), System: true}, cfg.OIDCURLPolicy())
@@ -233,7 +297,7 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 		t.Fatal(err)
 	}
 	f.portalClientID = reg.ClientID
-	settings, _ := json.Marshal(map[string]any{"issuer": issuer.URL, "origin": origin, "managementOrigin": management.URL, "clientId": reg.ClientID, "backchannelLogout": true})
+	settings, _ := json.Marshal(map[string]any{"issuer": issuer.URL, "origin": origin, "managementOrigin": management.URL, "clientId": reg.ClientID})
 	for name, data := range map[string][]byte{"portal.json": settings, "client-secret": []byte(f.secret + "\n"), "ca.pem": pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: issuer.Certificate().Raw})} {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
 			t.Fatal(err)
@@ -258,6 +322,20 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 	})
 	portal.StartTLS()
 	t.Cleanup(portal.Close)
+	if actions == nil {
+		transport := portal.Client().Transport.(*http.Transport)
+		transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+			switch address {
+			case "example.com:443":
+				address = portal.Listener.Addr().String()
+			case issuer.Listener.Addr().String():
+			default:
+				return nil, errors.New("unexpected browser destination")
+			}
+			return new(net.Dialer).DialContext(ctx, network, address)
+		}
+		f.browser.Transport = transport
+	}
 	sessionDB, err := portalstore.Open(ctx, dsn, dir)
 	if err != nil {
 		t.Fatal(err)
@@ -463,7 +541,7 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 	read, cancel := context.WithCancel(ctx)
 	defer cancel()
 	request := httptest.NewRequestWithContext(read, "GET", path, nil)
-	request.Host = portal.Listener.Addr().String()
+	request.Host = strings.TrimPrefix(origin, "https://")
 	request.AddCookie(cookie)
 	request.Header.Set("X-CSRF-Token", csrf)
 	cancelDuringExchange <- cancel
@@ -683,7 +761,30 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 			t.Fatalf("sessions=%d receipts=%d: %v", count, processed, err)
 		}
 	}
-	checkRows(1, 0)
+	// A fresh sign-in on another device must survive the pending delivery.
+	previous := f.browser
+	otherDevice := browserClient()
+	otherDevice.Transport = portal.Client().Transport
+	f.browser = otherDevice
+	if login(f.member.ID).header.Get("Location") != "/people" {
+		t.Fatal("could not authorize a second device")
+	}
+	otherCSRF := jsonObject(t, get(path))["csrf"].(string)
+	f.browser = previous
+	checkRows(2, 0)
+	// Exercise the real sender and both BFF replicas through verified TLS.
+	// Only the resolved socket and the wait for the next attempt are simulated.
+	public := testPortalDelivery(t, provider, ops, portal, event, func() {
+		checkRows(2, 0)
+		f.status(get(path), 200)
+	})
+	checkRows(1, 1)
+	f.status(get(path), 401)
+	assertQueued()
+	// A public retry after private delivery must be idempotent.
+	if reason, retry, status := event.send(ctx, public, provider.configuration, time.Now()); reason != "" || retry || status != 200 {
+		t.Fatal("public delivery", reason, status)
+	}
 	delivered := make(chan *http.Response, 2)
 	for range 2 {
 		go func() {
@@ -704,9 +805,12 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 			t.Error("unexpected logout response", r.StatusCode)
 		}
 	}
-	checkRows(0, 1)
+	checkRows(1, 1)
 	f.status(get(path), 401)
 	assertQueued()
+	drain(1)
+	f.status(f.call(otherDevice, "GET", origin+path, nil, map[string]string{"X-CSRF-Token": otherCSRF}), 200)
+	f.status(f.call(otherDevice, "POST", origin+"/bff/v1/logout", nil, map[string]string{"Origin": origin, "X-CSRF-Token": otherCSRF}), 204)
 	drain(0)
 	if err := sessionDB.CreateSession(ctx, portalstore.Login{}, rand.Text(), firstSession.Identity, portalstore.Tokens{Access: rand.Text(), AccessExpiresAt: time.Now().Add(time.Minute)}, firstSession.AuthenticatedAt, firstSession.AbsoluteExpiresAt); !errors.Is(err, portalstore.ErrSession) {
 		t.Fatal("delayed callback restored a terminated session", err)

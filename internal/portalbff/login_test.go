@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -58,6 +60,38 @@ func TestPortalReturnPath(t *testing.T) {
 	for _, path := range []string{"", "external", "https://elsewhere.test/", "//elsewhere.test", "/%2felsewhere.test", "/\\elsewhere.test", "/%5celsewhere.test", "/auth/login", "/bff/v1/session", "/path%0d%0aevil", "/path#fragment"} {
 		if validReturn(path) {
 			t.Errorf("accepted destination %q", path)
+		}
+	}
+}
+
+func TestPortalLogoutReceiver(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "client-secret"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		option string
+		want   int
+	}{{"", 400}, {`,"backchannelLogout":false`, 404}, {`,"backchannelLogout":true`, 400}} {
+		raw := `{"origin":"https://admin.example.test"` + test.option + "}"
+		if err := os.WriteFile(filepath.Join(dir, "portal.json"), []byte(raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, _, _, err := readSettings(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := (&Service{settings: cfg}).handler()
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest(http.MethodPost, "/auth/backchannel-logout", nil)
+		r.Host = "admin.example.test"
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != test.want || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("receiver probe got %d, want %d", w.Code, test.want)
 		}
 	}
 }

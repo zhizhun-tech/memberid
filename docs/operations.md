@@ -142,7 +142,7 @@ it in deployment configuration. Display names can repeat.
 ```sh
 memberid-operator client register --directory DIR --reference admin-portal \
   --profile web --name "Admin Portal" --resource https://id.example.test/management \
-  --redirect https://admin.example.test/auth/callback --refresh \
+  --portal-origin https://admin.example.test --refresh \
   --secret-file /protected/portal-secret
 
 memberid-operator client register --directory DIR --reference customer-web \
@@ -168,6 +168,15 @@ Both interactive profiles use the exact resource `ISSUER/management`,
 independent of the API address. Use Authorization Code with S256 PKCE and
 `openid memberid.management`. Registration alone grants no administrator role. Approved application
 identities require their own [assignments](management-api.md).
+
+For the Admin Portal, `--portal-origin` sets the exact `/auth/callback`
+and `/auth/backchannel-logout` URLs on a normal web client and requires a
+session ID for logout. Supply `--refresh` and an HTTPS origin without a
+trailing slash. Omit separate callback flags. To opt out explicitly use
+`--portal-backchannel-logout=false` and set `backchannelLogout` to false
+on every BFF replica. Use the same options on repeat. A registration check
+only compares issuer settings. [Check the receiver and gateway](portal-bff.md#back-channel-logout)
+separately. Never infer portal policy from a display name or reference.
 
 For a new web client, `--backchannel-logout-uri https://admin.example.test/auth/backchannel-logout`
 opts into [session-specific logout](oidc.md#back-channel-logout). The
