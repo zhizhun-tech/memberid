@@ -487,7 +487,8 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		issued := request.grant
 		issued.ID = grantID
 		// Cap the grant, never the source browser sign-in shared by clients.
-		issued.AbsoluteExpiry = registered.grantDeadline(&issued)
+		// The JSON snapshot and the PostgreSQL timestamp must agree on renewal.
+		issued.AbsoluteExpiry = registered.grantDeadline(&issued).Truncate(time.Microsecond)
 		if issued.SessionRefresh {
 			issued.AbsoluteExpiry = minimum(issued.AbsoluteExpiry, sessionExpiry)
 		}
