@@ -96,7 +96,7 @@ test("only explicit foreground use renews and the absolute limit wins", async (t
   assert.ok(!page.shielded())
   t.mock.timers.tick(minute)
   await page.read()
-  assert.equal(page.calls.length, 4)
+  assert.equal(page.calls.length, 3)
   assert.ok(page.calls.every((r) => r.method === "GET"))
   page.mock.respond = async () => Response.json(view(5, 5))
   await page.controls.continueSession()
@@ -115,7 +115,7 @@ test("only explicit foreground use renews and the absolute limit wins", async (t
   }
 })
 
-test("visible checks and tab resume preserve the workspace until the idle deadline", async (t) => {
+test("a stationary tab warns and expires locally with only one read on resume", async (t) => {
   const page = browser(t)
   const first = await page.read()
   for (let i = 1; i < 240; i++) {
@@ -123,22 +123,89 @@ test("visible checks and tab resume preserve the workspace until the idle deadli
       Response.json({ ...view(), serverTime: new Date(i * minute).toISOString() })
     if (i === 10) page.visibility(true)
     t.mock.timers.tick(minute)
-    if (i === 10) page.visibility(false)
+    if (i === 10) {
+      page.visibility(false)
+      page.focus()
+    }
     const current = await page.read()
     assert.equal(current.gate, undefined)
     assert.equal(current.workspace?.signal, first.workspace?.signal)
     assert.equal(current.workspace?.warning, i >= 235 ? "idle" : undefined)
     assert.ok(!page.shielded())
   }
-  page.mock.respond = async () => problem(401, "sign_in_required")
+  assert.equal(page.calls.length, 2)
   t.mock.timers.tick(minute)
   assert.equal((await page.read()).gate, "expired")
   assert.ok(first.workspace?.signal.aborted)
-  assert.equal(page.calls.length, 241)
+  assert.equal(page.calls.length, 2)
   for (const request of page.calls.slice(1)) {
     assert.equal(request.method, "GET")
     assert.equal(request.headers.get("X-CSRF-Token"), "view-1")
   }
+})
+
+test("passing 75 seconds and token expiry never polls or interrupts editing", async (t) => {
+  const page = browser(t)
+  const before = await page.read()
+  for (const delay of [75_001, 10 * minute, 60 * minute]) {
+    t.mock.timers.tick(delay)
+    const state = await page.read()
+    assert.equal(state.workspace?.signal, before.workspace?.signal)
+    assert.equal(state.gate, undefined)
+    assert.equal(page.shielded(), false)
+    assert.equal(page.calls.length, 1)
+  }
+  page.mock.respond = async () => problem(401, "sign_in_required")
+  page.focus()
+  page.focus()
+  assert.equal((await page.read()).gate, "expired")
+  assert.equal(page.calls.length, 2)
+  assert.ok(before.workspace?.signal.aborted)
+})
+
+test("absolute warning takes precedence without a network or activity request", async (t) => {
+  const page = browser(t)
+  await page.read()
+  page.mock.respond = async () => Response.json(view(6, 7))
+  page.focus()
+  const before = await page.read()
+  t.mock.timers.tick(minute)
+  assert.equal((await page.read()).workspace?.warning, "idle")
+  t.mock.timers.tick(minute)
+  assert.equal((await page.read()).workspace?.warning, "absolute")
+  t.mock.timers.tick(4 * minute)
+  assert.equal((await page.read()).gate, "expired")
+  assert.ok(before.workspace?.signal.aborted)
+  assert.equal(page.calls.length, 2)
+})
+
+test("a clock rollback cannot give a stationary view a longer budget", async (t) => {
+  let monotonic = 0
+  t.mock.method(performance, "now", () => monotonic)
+  const page = browser(t)
+  await page.read()
+  // Only 235 wall-clock minutes pass while the monotonic clock advances four hours.
+  monotonic = 240 * minute
+  t.mock.timers.tick(235 * minute)
+  assert.equal((await page.read()).gate, "expired")
+  assert.equal(page.calls.length, 1)
+})
+
+test("a local warning never lifts a cross-tab verification shield", async (t) => {
+  const page = browser(t)
+  await page.read()
+  const pending = Promise.withResolvers<Response>()
+  page.mock.respond = () => pending.promise
+  const channel = new BroadcastChannel("memberid-admin-portal")
+  t.after(() => channel.close())
+  channel.postMessage("verify")
+  for (let attempt = 0; attempt < 20 && !page.shielded(); attempt++) await setImmediate()
+  assert.ok(page.shielded())
+  t.mock.timers.tick(235 * minute)
+  assert.ok(page.shielded())
+  pending.resolve(problem(401, "sign_in_required"))
+  assert.equal((await page.read()).gate, "expired")
+  assert.equal(page.calls.length, 2)
 })
 
 test("an outage hides the workspace and recovery only repeats the read", async (t) => {
