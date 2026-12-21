@@ -304,7 +304,7 @@ func (s *Service) maintain(ctx context.Context) {
 func (s *Service) revokeUnused(ctx context.Context, token string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	if err := s.store.QueueRevocation(ctx, token, time.Now().Add(24*time.Hour)); err != nil {
+	if err := s.store.QueueRevocation(ctx, token); err != nil {
 		if err := s.revoke(ctx, token); err != nil {
 			slog.Warn("BFF could not revoke an unused grant")
 		}

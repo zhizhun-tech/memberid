@@ -171,9 +171,9 @@ func TestServiceDelegationSeparation(t *testing.T) {
 	c.exchangeService(second, secondRaw, f.target, 200)
 	page := f.call(f.browser, "GET", "/oauth/logout", nil, nil)
 	f.status(f.logoutConfirmation(page, "confirm"), 302)
-	c.inspect(y, false)
-	c.exchangeService(second, secondRaw, f.target, 400)
-	f.invalidRefresh(exampleClientID, secondGrant["refresh_token"].(string))
+	c.inspect(y, true)
+	c.exchangeService(second, secondRaw, f.target, 200)
+	f.status(f.refresh(exampleClientID, secondGrant["refresh_token"].(string), ""), 200)
 }
 
 func TestServiceDelegationConsent(t *testing.T) {

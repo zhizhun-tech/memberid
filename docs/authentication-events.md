@@ -448,6 +448,7 @@ failure event remains platform-only with the authenticated client context.
 
 Browser logout records one platform-owned session event and organization-owned
 events for each grant actually changed, causally linked to that session event.
+A retained offline grant has no revocation event from ordinary sign-out.
 The verified shared-session factor is the initiator; it is not implicitly a Member
 of every affected organization. A rolled-back logout records its failed session
 operation without claiming committed grant effects. The transaction revokes all

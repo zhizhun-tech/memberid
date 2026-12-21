@@ -50,7 +50,7 @@ func TestBrowserSignOutOneMethod(t *testing.T) {
 	pending := s.chooseSignIn(other, "DingTalk verified")
 	saml := s.chooseSignIn(samlPage(t, s.fixture, s.sp), "DingTalk verified")
 	review := s.reviewSignOut(tab, "DingTalk verified")
-	for _, label := range []string{"Example Team — Example Member", "Also verified here: Phone verified by SMS", exampleClientID, "Offline validation", "Apps may keep", "upstream provider"} {
+	for _, label := range []string{"Example Team — Example Member", "Also verified here: Phone verified by SMS", exampleClientID, "Offline access continues", "Offline validation", "Apps may keep", "upstream provider"} {
 		if !strings.Contains(review.body, label) {
 			t.Fatal("Missing effect", label)
 		}
@@ -75,8 +75,8 @@ func TestBrowserSignOutOneMethod(t *testing.T) {
 	if response := s.completeSAML(saml); strings.Contains(response.body, `name="SAMLResponse"`) {
 		t.Fatal("Stale SAML authorization completed")
 	}
-	s.status(s.userinfo(ding["access_token"].(string)), 401)
-	s.invalidRefresh(exampleClientID, ding["refresh_token"].(string))
+	s.status(s.userinfo(ding["access_token"].(string)), 200)
+	s.status(s.refresh(exampleClientID, ding["refresh_token"].(string), ""), 200)
 	s.status(s.userinfo(jsonObject(t, remote)["access_token"].(string)), 200)
 	s.status(s.userinfo(phone["access_token"].(string)), 200)
 	s.status(s.refresh(exampleClientID, phone["refresh_token"].(string), ""), 200)
@@ -149,7 +149,7 @@ func TestBrowserLogoutHintTargetsEarlierSignIn(t *testing.T) {
 	s.status(result, 200)
 	query := url.Values{"id_token_hint": {phone["id_token"].(string)}}
 	s.status(s.call(s.browser, "GET", "/oauth/logout?"+query.Encode(), nil, nil), 302)
-	s.status(s.userinfo(phone["access_token"].(string)), 401)
+	s.status(s.userinfo(phone["access_token"].(string)), 200)
 	s.status(s.userinfo(jsonObject(t, result)["access_token"].(string)), 200)
 	page, _ = s.loginPage(exampleClientID, "openid")
 	if !strings.Contains(page.body, "DingTalk verified") || strings.Contains(page.body, "Phone verified by SMS") {

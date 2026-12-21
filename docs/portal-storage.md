@@ -80,8 +80,10 @@ the refresh request. An in-flight marker survives a process restart.
 On an uncertain exchange require a new authorization for that session.
 Never expire the claim into a reusable token. Maintain durable PostgreSQL
 commits. A standby missing acknowledged writes requires the same continuity
-precautions as backup recovery. Local logout saves only an encrypted token
-for revocation until confirmation or the session's absolute deadline.
+precautions as backup recovery. Local logout, replacement, verified back-channel logout and expiry queue
+an encrypted revocation credential atomically with session removal. Keep
+it until acknowledgement or 90 days after queueing. It cannot renew access.
+A failed queue insert rolls back removal. Expired sessions still deny access.
 Drain outstanding work and call cleanup regularly. Each cleanup pass
 removes at most 100 expired rows per table.
 
@@ -144,7 +146,7 @@ Keep both for diagnosis and retry only with new destinations.
 
 A snapshot cannot prove whether a refresh completed, a transaction was
 consumed or an administrator signed out **after** it was taken. Restoring
-those rows could replay a spent credential or revive revoked access.
+those rows could restore obsolete credentials or revive revoked access.
 The dump therefore [omits login and session data](https://www.postgresql.org/docs/18/app-pgdump.html)
 while retaining schema history, bounded logout receipts and encrypted revocation work. Recovery
 refuses a restored database containing any such login or session. Users

@@ -52,14 +52,12 @@ func TestExplicitOfflineRenewal(t *testing.T) {
 }
 
 func TestOfflineRefreshEndsWithAuthority(t *testing.T) {
-	for _, reason := range []string{"logout", "blocked", "withdrawn", "policy"} {
+	for _, reason := range []string{"blocked", "withdrawn", "policy"} {
 		t.Run(reason, func(t *testing.T) {
 			f := newConfiguredFixture(t, true)
 			tokens := f.refreshTokens()
 			secret := tokens["refresh_token"].(string)
 			switch reason {
-			case "logout":
-				f.status(f.call(f.browser, "GET", "/oauth/logout?"+url.Values{"id_token_hint": {tokens["id_token"].(string)}}.Encode(), nil, nil), 302)
 			case "blocked":
 				if _, err := f.store.SetManualBlock(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, true); err != nil {
 					t.Fatal(err)
