@@ -376,13 +376,16 @@ browser operations. The BFF owns all OAuth credentials. A session read or
 focus change never renews idle time. Trusted foreground interactions report
 activity at most once per 15 seconds, with no trailing report.
 
-The page checks access every minute while visible and on resume. It uses
-the earlier server deadline, accounting for round-trip time. During the
-last five minutes before idle expiry, **继续使用** reports foreground use.
-An absolute expiry warning asks the administrator to save changes. It offers
-no extension. When the BFF needs activity before it can verify a session,
-the page hides protected content until the administrator continues.
-A new view without a CSRF value must sign in again.
+The page checks access every minute while visible and on resume. When the
+access token expires, the BFF silently renews it for a view with its original
+CSRF value and checks current authority. A new view without that value must
+sign in again if renewal is needed.
+
+These checks leave the four-hour idle deadline and the 24-hour limit from
+original authentication unchanged. The page uses the earlier server deadline,
+accounting for round-trip time. During the last five minutes before idle
+expiry, **继续使用** reports foreground use. An absolute expiry warning asks
+the administrator to save changes. It offers no extension.
 
 A hidden page or an outage shields the workspace and dialogs. A successful
 read for the same identity preserves drafts and focus. **重试** only checks the

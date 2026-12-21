@@ -115,21 +115,30 @@ test("only explicit foreground use renews and the absolute limit wins", async (t
   }
 })
 
-test("an expired access token waits for explicit activity, even after focus", async (t) => {
+test("visible checks and tab resume preserve the workspace until the idle deadline", async (t) => {
   const page = browser(t)
-  await page.read()
-  page.mock.respond = async () => problem(401, "activity_required")
-  page.focus()
-  assert.equal((await page.read()).gate, "resume")
-  assert.ok(page.shielded())
-  page.focus()
+  const first = await page.read()
+  for (let i = 1; i < 240; i++) {
+    page.mock.respond = async () =>
+      Response.json({ ...view(), serverTime: new Date(i * minute).toISOString() })
+    if (i === 10) page.visibility(true)
+    t.mock.timers.tick(minute)
+    if (i === 10) page.visibility(false)
+    const current = await page.read()
+    assert.equal(current.gate, undefined)
+    assert.equal(current.workspace?.signal, first.workspace?.signal)
+    assert.equal(current.workspace?.warning, i >= 235 ? "idle" : undefined)
+    assert.ok(!page.shielded())
+  }
+  page.mock.respond = async () => problem(401, "sign_in_required")
   t.mock.timers.tick(minute)
-  await page.read()
-  assert.equal(page.calls.length, 2)
-  page.mock.respond = async () => Response.json(view())
-  await page.controls.continueSession()
-  assert.equal((await page.read()).gate, undefined)
-  assert.equal(page.calls.at(-1)?.method, "POST")
+  assert.equal((await page.read()).gate, "expired")
+  assert.ok(first.workspace?.signal.aborted)
+  assert.equal(page.calls.length, 241)
+  for (const request of page.calls.slice(1)) {
+    assert.equal(request.method, "GET")
+    assert.equal(request.headers.get("X-CSRF-Token"), "view-1")
+  }
 })
 
 test("an outage hides the workspace and recovery only repeats the read", async (t) => {

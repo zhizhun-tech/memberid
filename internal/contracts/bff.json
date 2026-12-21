@@ -2964,6 +2964,7 @@
         "operationId": "getSession",
         "parameters": [{ "in": "header", "name": "X-CSRF-Token", "schema": { "type": "string" }, "description": "Omit only when bootstrapping a new view. An old tab must supply its original token." }],
         "summary": "Read the current actor and deadlines without extending the session",
+        "description": "A view with a valid X-CSRF-Token can renew expired access credentials during the check. A cookie alone cannot start renewal. Neither local session deadline advances.",
         "responses": {
           "200": {
             "description": "Browser session without OAuth credentials",
@@ -3252,7 +3253,7 @@
     },
     "responses": {
       "Error": {
-        "description": "400 invalid input, 401 sign-in, foreground activity or fresh verification required, 403 stale view or forbidden, 404 missing target, 409 confirmation expired, review changed or impact required, 429 rate limited, 503 temporarily unavailable",
+        "description": "400 invalid input, 401 sign-in or fresh verification required, 403 stale view or forbidden, 404 missing target, 409 confirmation expired, review changed or impact required, 429 rate limited, 503 temporarily unavailable",
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } } }
       }
     },
