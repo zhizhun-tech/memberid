@@ -88,6 +88,9 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		if err != nil {
 			return err
 		}
+		if !registered.authenticatedRenewal(ctx, &request.grant) {
+			return oidc.ErrInvalidClient()
+		}
 		// An offline family may have downscoped away offline_access. Keep
 		// the original renewal mode independent of current token scopes.
 		if request.SessionRefresh != registered.registration.SessionRefresh || !request.SessionRefresh && !registered.registration.Refresh {

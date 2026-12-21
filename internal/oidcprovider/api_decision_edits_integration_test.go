@@ -13,7 +13,7 @@ func TestAPIPermissionContinuity(t *testing.T) {
 	for _, role := range []string{"resource", "client", "consumer"} {
 		t.Run(role, func(t *testing.T) {
 			a := newAccessFixture(t)
-			ctx := t.Context()
+			ctx := a.authenticatedRenewalContext()
 			org, other := a.member.OrganizationID, a.otherMember.OrganizationID
 			r := a.register(org, "https://totals.example.test")
 			read, write := r.ScopeToken("read"), r.ScopeToken("write")

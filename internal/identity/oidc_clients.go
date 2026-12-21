@@ -145,8 +145,9 @@ type OIDCClientCapabilities struct {
 
 func (store *Store) OIDCClientCapabilities(ctx context.Context) (OIDCClientCapabilities, error) {
 	var capabilities OIDCClientCapabilities
-	err := store.pool.QueryRow(ctx, `SELECT count(*),COALESCE(bool_or(registration @> '{"clientCredentials":true}'),false),COALESCE(bool_or(system AND registration @> '{"managementAccess":true}'),false),COALESCE(bool_or(system AND registration @> '{"managementCli":true}'),false),COALESCE(bool_or(registration->>'refresh'='true'),false),
- COALESCE(bool_or(registration @> '{"sessionRefresh":true}'),false),
+	err := store.pool.QueryRow(ctx, `SELECT count(*),COALESCE(bool_or(registration @> '{"clientCredentials":true}'),false),COALESCE(bool_or(system AND registration @> '{"managementAccess":true}'),false),COALESCE(bool_or(system AND registration @> '{"managementCli":true}'),false),
+ COALESCE(bool_or(can_renew AND registration @> '{"refresh":true}'),false),
+ COALESCE(bool_or(can_renew AND registration @> '{"sessionRefresh":true}'),false),
  COALESCE(array_agg(DISTINCT registration->>'evidenceScope' ORDER BY registration->>'evidenceScope')
  FILTER (WHERE registration->>'evidenceScope' IS NOT NULL),'{}'),
  EXISTS(SELECT FROM service_keys k WHERE `+eligibleServiceKey+`),
@@ -154,7 +155,11 @@ func (store *Store) OIDCClientCapabilities(ctx context.Context) (OIDCClientCapab
  JOIN oidc_clients c ON c.client_id=d.client_id JOIN oauth_api_resources s ON s.id=d.source_id JOIN oauth_api_resources t ON t.id=d.target_id
  WHERE NOT d.withdrawn AND c.enabled AND s.enabled AND t.enabled AND (d.secret_sha256 IS NOT NULL OR d.service_actor IS NOT NULL)
  AND d.approved_by @> ARRAY[d.organization_id,c.owner_organization_id,s.owner_organization_id,t.owner_organization_id])
- FROM oidc_clients WHERE enabled`).Scan(&capabilities.ActiveClients, &capabilities.ClientCredentials, &capabilities.ManagementAccess, &capabilities.ManagementCLI, &capabilities.Refresh, &capabilities.SessionRefresh, &capabilities.EvidenceScopes, &capabilities.ServiceKeys, &capabilities.Delegation)
+ FROM oidc_clients CROSS JOIN LATERAL (
+    SELECT registration @> '{"subjectKind":"member"}' AND NOT registration @> '{"managementCli":true}'
+       AND registration->>'secret_sha256' ~ '^[0-9a-fA-F]{64}$'
+       AND registration->'redirect_uris'->>0 IS NOT NULL AS can_renew
+ ) eligibility WHERE enabled`).Scan(&capabilities.ActiveClients, &capabilities.ClientCredentials, &capabilities.ManagementAccess, &capabilities.ManagementCLI, &capabilities.Refresh, &capabilities.SessionRefresh, &capabilities.EvidenceScopes, &capabilities.ServiceKeys, &capabilities.Delegation)
 	return capabilities, err
 }
 
