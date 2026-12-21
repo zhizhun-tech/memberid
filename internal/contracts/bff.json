@@ -2894,6 +2894,27 @@
         }
       }
     },
+    "/bff/v1/organizations/{organizationId}/members/{memberId}/sign-ins/revoke": {
+      "post": {
+        "operationId": "revokeMemberSignIns",
+        "summary": "Revoke all sign-ins and grants for one Member",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/PeopleMember"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true,"content": {"application/json": {"schema": {"$ref": "#/components/schemas/RevokeMemberSignInsInput"}}}},
+        "responses": {
+          "200": {
+            "description": "Revoke all sign-ins and grants for one Member",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MemberSignInsRevoked"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/bff/v1/organizations/{organizationId}/members/{memberId}/password/reset": {
       "post": {
         "operationId": "resetMemberPassword",
@@ -5758,6 +5779,16 @@
       },
       "MemberLoginName": {"type": "object", "additionalProperties": false,"required": ["username"],"properties": {"username": {"type": "string"}}},
       "GeneratedMemberPassword": {"type": "object", "additionalProperties": false,"required": ["username", "password"],"properties": {"username": {"type": "string"}, "password": {"type": "string"}}},
+      "RevokeMemberSignInsInput": { "type": "object", "additionalProperties": false, "properties": {} },
+      "MemberSignInsRevoked": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["memberId", "organizationId"],
+        "properties": {
+          "memberId": { "type": "string", "format": "uuid" },
+          "organizationId": { "type": "string", "format": "uuid" }
+        }
+      },
       "ResetPasswordInput": {"type": "object", "additionalProperties": false,"properties": {}},
       "ChangeMemberLoginName": {
         "type": "object",

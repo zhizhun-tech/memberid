@@ -551,6 +551,36 @@ function Profile({
       done: reload,
     })
   }
+  function revokeSignIns() {
+    review({
+      title: "撤销全部登录",
+      check,
+      details: (
+        <>
+          {label}
+          <Alert
+            type="warning"
+            title="该成员在所有设备上的登录和应用授权都将失效，包括离线访问。"
+            description="成员可以重新登录。应用独立管理的会话和已签发的令牌可能继续有效，直到应用再次核验或令牌到期。"
+          />
+        </>
+      ),
+      send: (signal, c) =>
+        client.POST(`${member}/sign-ins/revoke`, {
+          params: { path, header: headers(workspace, c) },
+          body: {},
+          signal,
+        }),
+      done: () => {
+        if (workspace.signal.aborted) return
+        if (actor.memberId === memberId && actor.organizationId === organizationId) {
+          void workspace.signOut()
+        } else {
+          reload()
+        }
+      },
+    })
+  }
   function issue() {
     if (!data.loginUsername && !username.trim()) return
     const reset = !!data.passwordUsername
@@ -618,6 +648,9 @@ function Profile({
                 {data.passwordUsername ? "重置登录密码" : "设置登录密码"}
               </Button>
             )}
+            <Button danger onClick={revokeSignIns}>
+              撤销全部登录
+            </Button>
           </Space>
           {actor.platform && !data.loginUsername && (
             <Form layout="vertical" onFinish={issue}>

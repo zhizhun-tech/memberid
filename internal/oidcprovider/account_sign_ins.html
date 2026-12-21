@@ -10,12 +10,19 @@
 <small>{{.OrgID}} / {{.MemberID}}</small></p>
 {{if .Result}}<p role="status">{{.Result}}</p>
 {{if .RemoteGrant}}<p>Other Members on the selected remote sign-in keep their access. Their names are visible only from their own browser.</p>{{end}}
-{{if .EndedCurrent}}<p>This browser has signed out. Sign-ins on other devices are unaffected.</p><a href="/login/{{.OrgID}}">Sign in</a>
+{{if .RevokedAll}}<p>Sign in again to use this Member on any device.</p><a href="/login/{{.OrgID}}?reauth=1">Sign in</a>
+{{else if .EndedCurrent}}<p>This browser has signed out. Sign-ins on other devices are unaffected.</p><a href="/login/{{.OrgID}}">Sign in</a>
 {{else}}<p>This browser is still signed in as {{.Name}} in {{.OrgName}}.</p><a href="/account/sign-ins?memberId={{.MemberID}}">Back to My sign-ins</a>{{end}}
 {{else}}<a href="/account?memberId={{.MemberID}}">Sign-in methods</a>{{end}}
 {{if .OtherMembers}}<h2>Other Members still signed in on this browser</h2>
 <ul>{{range .OtherMembers}}<li><span>{{.OrganizationName}} · {{.MemberName}}<br><small>{{.OrganizationID}} / {{.MemberID}}</small></span></li>{{end}}</ul>{{end}}
 <p>Ending access stops future renewal through MemberID. An app may keep its own session or accept an issued token until it expires.</p>
+{{if not .Result}}<details><summary>Revoke all sign-ins</summary>
+<p>End access for <strong>{{.Name}}</strong> in <strong>{{.OrgName}}</strong> on this browser and all other devices, including offline app access. Other Members keep their access. You can sign in again.</p>
+<form method="post" action="/account/sign-ins">
+<input type="hidden" name="memberId" value="{{.MemberID}}"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<button type="submit" name="revokeAll" value="confirm">Confirm and revoke all sign-ins</button> <a href="/account/sign-ins?memberId={{.MemberID}}">Cancel</a>
+</form></details>{{end}}
 {{range .Sessions}}{{$session := .}}<section>
 <h2>{{.Time}}{{if .Current}} · Current browser{{end}}</h2>
 {{if .Expired}}<p>Browser sign-in expired. Apps can still renew access.</p>{{end}}

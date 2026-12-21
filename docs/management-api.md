@@ -80,6 +80,24 @@ result.
 
 ## Organizations and Members under /api/v1
 
+`POST /api/v1/organizations/{organizationId}/members/{memberId}/sign-ins/revoke`
+accepts an empty JSON object. Confirm the organization, Member and impact
+before submitting. A successful response returns both target IDs. The
+operation ends prior sign-ins and all application grants for that Member,
+including offline access, and queues logout for participating applications.
+It preserves credentials and other Members sharing the same sign-in.
+Independent application sessions and offline JWT validation may continue.
+Each submission also covers fresh logins made since an earlier request.
+Do not automatically retry after an uncertain result.
+
+Organization administrators may target their own organization. Platform
+administrators may target any organization, including the system organization.
+Interactive administrators need [recent authentication](#recent-authentication).
+An application identity needs a current administrator assignment with the
+same scope. Registration and delegated consent alone give no authority.
+Ordinary Members use [My sign-ins](account-linking.md#my-sign-ins) for themselves.
+The committed `member.signIns.revoke` event records the actor, target and grant count.
+
 Use the [management contract](../internal/contracts/management.json) for the
 exact request, response and error shapes. Replace superseded clients at
 [cutover](management-cutover.md). Use a management bearer for the target

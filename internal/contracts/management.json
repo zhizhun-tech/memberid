@@ -2215,6 +2215,33 @@
         }
       }
     },
+    "/api/v1/organizations/{organizationId}/members/{memberId}/sign-ins/revoke": {
+      "post": {
+        "operationId": "revokeMemberSignIns",
+        "summary": "Revoke all sign-ins and grants for one Member",
+        "parameters": [
+          { "$ref": "#/components/parameters/RequestID" },
+          { "$ref": "#/components/parameters/OrganizationId" },
+          { "$ref": "#/components/parameters/MemberId" }
+        ],
+        "requestBody": { "required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RevokeMemberSignInsInput"}}} },
+        "responses": {
+          "200": {
+            "description": "Revocation committed. Independent app sessions and offline JWT validation can continue.",
+            "headers": { "X-Request-ID": {"$ref": "#/components/headers/RequestID"} },
+            "content": { "application/json": {"schema": {"$ref": "#/components/schemas/MemberSignInsRevoked"}} }
+          },
+          "400": { "$ref": "#/components/responses/Error" },
+          "401": { "$ref": "#/components/responses/Unauthorized" },
+          "403": { "$ref": "#/components/responses/Forbidden" },
+          "404": { "$ref": "#/components/responses/Error" },
+          "409": { "$ref": "#/components/responses/Conflict" },
+          "415": { "$ref": "#/components/responses/Error" },
+          "503": { "$ref": "#/components/responses/Unavailable" },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/api/v1/organizations/{organizationId}/members/{memberId}/password/reset": {
       "post": {
         "operationId": "resetMemberPassword",
@@ -5716,6 +5743,16 @@
         "additionalProperties": false,
         "required": ["username", "password"],
         "properties": { "username": {"type": "string"}, "password": {"type": "string"} }
+      },
+      "RevokeMemberSignInsInput": { "type": "object", "additionalProperties": false, "properties": {} },
+      "MemberSignInsRevoked": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["memberId", "organizationId"],
+        "properties": {
+          "memberId": { "type": "string", "format": "uuid" },
+          "organizationId": { "type": "string", "format": "uuid" }
+        }
       },
       "ResetPasswordInput": { "type": "object", "additionalProperties": false, "properties": {} },
       "SignInEntry": {

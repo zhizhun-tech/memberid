@@ -14,6 +14,7 @@ type Gate =
 export type Workspace = {
   session: Session
   signal: AbortSignal
+  signOut: () => Promise<void>
   warning?: "idle" | "absolute"
 }
 
@@ -161,7 +162,7 @@ export function watchSession(render: (screen: Screen) => void) {
       if (overdue()) return end("expired")
       if (!csrf) channel.postMessage("verify")
       csrf = session.csrf
-      workspace = { session, signal: lifetime.signal }
+      workspace = { session, signal: lifetime.signal, signOut }
       gate = undefined
       if (activity) channel.postMessage("activity")
       updateDeadlines()

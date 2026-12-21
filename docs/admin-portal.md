@@ -16,6 +16,12 @@ administrators always work within their own organization.
 
 ## Organizations and Members
 
+Choose **撤销全部登录** on the Member profile and verify the organization
+and Member before confirming. This affects all devices and offline access.
+The Member can sign in again. Independent application sessions and tokens
+checked offline may last until their own checks or expiry. Revoking your
+own access also invalidates the grant that opened this portal.
+
 Use **组织设置 → 基本信息** to review the selected organization's name, username policy,
 login slug and administrator availability. Only the platform administrator
 can create organizations, change their status or change a previously

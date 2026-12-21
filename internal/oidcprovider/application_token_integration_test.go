@@ -54,6 +54,7 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 	}
 	admin := adminFixture(t, f)
 	admin.signIn(f, f.member.ID)
+	memberAccess := admin.access
 	orgA, orgB := f.member.OrganizationID, f.otherMember.OrganizationID
 	result := admin.request("POST", "/api/v1/organizations/"+orgA+"/oidc-applications", `{"displayName":"Shared worker","clientCredentials":true,"audience":"enrollable","redirectUris":[]}`, 200)
 	clientID := result["application"].(map[string]any)["clientId"].(string)
@@ -105,6 +106,9 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 	change(a, orgA, 201)
 	groupPath := "/api/v1/organizations/" + orgA + "/groups"
 	call := directoryRequests(t, f)
+	revoke := "/api/v1/organizations/" + orgA + "/members/" + f.member.ID + "/sign-ins/revoke"
+	otherRevoke := "/api/v1/organizations/" + orgB + "/members/" + f.otherMember.ID + "/sign-ins/revoke"
+	call(a, "POST", otherRevoke, "{}", 403)
 	call(a, "GET", groupPath, "", 200)
 	call(a, "POST", groupPath, `{"displayName":"Worker group"}`, 200)
 	call(a, "GET", "/api/v1/events?organizationId="+orgA, "", 200)
@@ -130,7 +134,14 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 	wrongOrg := f.signedClaims(b)
 	wrongOrg["org_id"] = orgA
 	change(f.signClaims(wrongOrg), orgB, 401)
+	call(a, "POST", revoke, "{}", 200)
+	admin.call("GET", "/api/v1/me", memberAccess, "", 401)
+	events, err := f.store.ManagementEvents(ctx, orgA, f.member.ID, 0)
+	if err != nil || len(events) == 0 || events[0].Actor != aID || events[0].Action != "member.signIns.revoke" {
+		t.Fatal("missing application revocation actor", err)
+	}
 	role(orgA, false, 200)
+	call(a, "POST", revoke, "{}", 401)
 	call(a, "GET", groupPath, "", 401)
 	change(a, orgA, 401)
 	token(orgA, 400)
@@ -144,6 +155,7 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 	systemID := role(system, true, 200)
 	platform := token(system, 200)
 	change(platform, orgA, 201)
+	call(platform, "POST", otherRevoke, "{}", 200)
 	if f.signedClaims(platform)["sub"] != systemID || systemID == root.ID {
 		t.Fatal("platform application impersonated a Member")
 	}
