@@ -184,6 +184,12 @@ check the assignment and management history before starting another change.
 
 ## Manage applications
 
+In **应用接入**, **所有方已接入** identifies the local use created during
+registration. Use that entry for Member admission, sign-in or local SAML
+disclosure. Manage shared callbacks and output names on the registration.
+Owners need no second enrollment action. An external organization's
+administrator still chooses whether to enroll.
+
 **应用管理 → 注册的应用 → OIDC** lists registrations owned by the selected
 organization. Search by name or ID, then verify the owner and client IDs.
 An application with no login redirect needs client credentials enabled.

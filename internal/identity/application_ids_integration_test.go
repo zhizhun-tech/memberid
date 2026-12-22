@@ -45,11 +45,22 @@ func TestConcurrentApplicationRegistrationIDs(t *testing.T) {
 	}
 	group.Wait()
 	seen := map[string]bool{}
-	for _, id := range ids {
+	for i, id := range ids {
 		if !ValidID(id, ApplicationKind) || seen[id] {
 			t.Fatalf("invalid or repeated registration ID %q", id)
 		}
 		seen[id] = true
+		var count int
+		query := `SELECT count(*) FROM oidc_application_enablements e
+ JOIN management_application_identities i ON i.id=e.owner_identity_id AND i.organization_id=e.organization_id AND i.client_id=e.client_id
+ WHERE e.client_id=$1 AND e.organization_id=system_organization_id() AND i.id<>e.activation_id AND NOT i.assigned`
+		if i%2 == 1 {
+			query = `SELECT count(*) FROM saml_application_enablements WHERE service_provider_id=$1
+ AND organization_id=system_organization_id() AND attributes=ARRAY['DisplayName','Email','OrganizationID']`
+		}
+		if err := store.pool.QueryRow(ctx, query, id).Scan(&count); err != nil || count != 1 {
+			t.Fatal("expected exactly one owner enrollment", count, err)
+		}
 	}
 	// Force a cross-protocol collision that concurrent random allocations are
 	// unlikely to encounter. The database must reject the entire registration.
@@ -58,6 +69,62 @@ func TestConcurrentApplicationRegistrationIDs(t *testing.T) {
 	var conflict *pgconn.PgError
 	if !errors.As(err, &conflict) || conflict.Code != "23505" || conflict.ConstraintName != "resource_ids_pkey" {
 		t.Fatalf("shared application ID reservation did not reject collision: %v", err)
+	}
+}
+
+func TestOIDCOwnerEnrollment(t *testing.T) {
+	ctx, s, op := t.Context(), testStore(t), OperatorPrincipal()
+	owner, _ := organizationAndMember(t, s)
+	service := NewManagementService(s, nil, nil, 0)
+	if err := service.SetOIDCSignInDefault(ctx, op, owner.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	client, _ := directoryRegistration(t, s, owner.ID)
+	read := func(allowed bool) (string, string) {
+		t.Helper()
+		var subject, activation string
+		var ok bool
+		err := s.pool.QueryRow(ctx, `SELECT i.id,p.activation_id,p.allowed=$3 AND NOT i.assigned
+ AND NOT i.directory_provisioning AND NOT i.service_enabled AND i.member_lookup_grant IS NULL
+ AND i.enrollment_read_grant IS NULL AND i.group_directory_read_grant IS NULL
+ AND EXISTS (SELECT FROM management_events WHERE organization_uuid=i.organization_id
+   AND action='oidc.application.create' AND changes->>'clientId'=i.client_id::text AND changes @> '{"ownerEnrolled":true}')
+ FROM management_application_identities i JOIN oidc_organization_application_policies p USING (organization_id,client_id)
+ WHERE i.organization_id=$1 AND i.client_id=$2`, owner.ID, client, allowed).Scan(&subject, &activation, &ok)
+		if err != nil || !ok || subject == activation {
+			t.Fatal("unexpected owner enrollment or authority", err)
+		}
+		return subject, activation
+	}
+	subject, activation := read(true)
+	for range 2 {
+		if err := service.SetOIDCSignInPolicy(ctx, op, owner.ID, client, "block"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if id, after := read(false); id != subject || after == activation {
+		t.Fatal("blocking must replace only the activation")
+	}
+	if _, err := s.RotateOIDCClientSecret(ctx, op, owner.ID, client, 1, strings.Repeat("b", 64)); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SetOIDCSignInPolicy(ctx, op, owner.ID, client, "inherit"); err != nil {
+		t.Fatal(err)
+	}
+	if id, _ := read(true); id != subject {
+		t.Fatal("credential rotation changed subject")
+	}
+	protected, err := s.CreateOIDCClient(ctx, op, OIDCClientRegistration{
+		OwnerOrganizationID: s.SystemOrganizationID(), System: true,
+		Client: OIDCClient{SubjectKind: "member", SecretSHA256: strings.Repeat("c", 64), RedirectURIs: []string{"https://example.test/console"}},
+	}, OIDCURLPolicy{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var isolated bool
+	if err := s.pool.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM oidc_application_enablements WHERE client_id=$1)
+ AND NOT EXISTS(SELECT FROM management_application_identities WHERE client_id=$1)`, protected.ClientID).Scan(&isolated); err != nil || !isolated {
+		t.Fatal("protected client received an owner enrollment", err)
 	}
 }
 

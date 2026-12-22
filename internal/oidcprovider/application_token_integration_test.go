@@ -101,7 +101,14 @@ func TestOrganizationApplicationIdentities(t *testing.T) {
 		}
 	}
 	token(orgA, 400)
+	var ownerSubject string
+	if err := f.store.Database().QueryRow(ctx, "SELECT owner_identity_id FROM oidc_application_enablements WHERE client_id=$1 AND organization_id=$2", clientID, orgA).Scan(&ownerSubject); err != nil {
+		t.Fatal(err)
+	}
 	aID := role(orgA, true, 200)
+	if aID != ownerSubject {
+		t.Fatal("assignment replaced automatic owner identity")
+	}
 	a := token(orgA, 200)
 	change(a, orgA, 201)
 	groupPath := "/api/v1/organizations/" + orgA + "/groups"

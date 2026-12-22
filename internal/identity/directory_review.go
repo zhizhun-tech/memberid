@@ -82,8 +82,6 @@ const directoryReviewQuery = `WITH settings AS (
  LEFT JOIN directory_grant_migrations m ON m.organization_id=o.id AND m.client_id=c.client_id AND m.pending_review
  LEFT JOIN oidc_group_visibility v ON v.organization_id=o.id AND v.client_id=c.client_id
  LEFT JOIN oidc_organization_application_policies p ON p.organization_id=o.id AND p.client_id=c.client_id
-  AND NOT (o.id=c.owner_organization_id AND EXISTS (SELECT FROM oidc_application_enablements e
-   WHERE e.organization_id=o.id AND e.client_id=c.client_id))
  WHERE o.id=$1 AND ($2 IS NOT NULL OR i.id IS NOT NULL)
 ), grants AS (
  SELECT settings.*, CASE WHEN source_version<>0 THEN 'pendingReview'

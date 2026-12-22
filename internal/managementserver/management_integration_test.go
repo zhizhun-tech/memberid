@@ -82,8 +82,8 @@ func TestIndependentServices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := owner.Database().Exec(ctx, `INSERT INTO management_application_identities(id,organization_id,client_id,assigned,revision)
- VALUES(gen_random_uuid(),$1,$2,true,1)`, org.ID, app.ClientID); err != nil {
+	if _, err := owner.Database().Exec(ctx, `UPDATE management_application_identities SET assigned=true
+ WHERE organization_id=$1 AND client_id=$2`, org.ID, app.ClientID); err != nil {
 		t.Fatal(err)
 	}
 

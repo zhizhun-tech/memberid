@@ -219,7 +219,8 @@ authorization decision and its revision independent of the subject ID.
 | Enrollment only | Represent local use with a stable Application Identity. Preserve sign-in policy, including any block. Add no management or API grant. |
 | Management identity only | Reuse the subject and assignments. Do not create a sign-in enrollment or list a new SCIM consumer. |
 | Both | Reuse the existing subject and show the existing enrollment on it. A new sign-in activation never changes the subject. |
-| Implicit use | Preserve owner and system availability without synthesizing consumer enrollments. Keep the owner listed once in the [SCIM enrollment view](scim.md). |
+| Owner use | Schema 61 records the owning organization's local enrollment. Keep its Application Identity or allocate an unassigned one. Preserve the sign-in policy and activation, including a historical null activation. Show one owner in the [SCIM enrollment view](scim.md). |
+| Protected system registration | Preserve its existing availability without creating an organization enrollment. |
 | Available for enrollment only | Show availability. Infer no local assignment, grant or trust from publication. |
 
 ### Transition map

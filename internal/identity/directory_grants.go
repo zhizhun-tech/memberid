@@ -16,10 +16,8 @@ const directoryProfile = `o.id<>system_organization_id() AND NOT c.system
 
 const directoryUse = `(` + directoryProfile + `
  AND NOT EXISTS (SELECT FROM application_withdrawals w WHERE w.organization_id=o.id AND w.application_id=c.client_id)
- AND CASE WHEN c.owner_organization_id=o.id THEN NOT EXISTS (
-   SELECT FROM oidc_application_enablements e WHERE e.organization_id=o.id AND e.client_id=c.client_id)
- ELSE c.published AND EXISTS (
-   SELECT FROM oidc_application_enablements e WHERE e.organization_id=o.id AND e.client_id=c.client_id) END)`
+ AND EXISTS (SELECT FROM oidc_organization_application_policies p
+   WHERE p.organization_id=o.id AND p.client_id=c.client_id))`
 
 type MemberAccess string
 

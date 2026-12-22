@@ -326,6 +326,59 @@ FROM (
 ) a LEFT JOIN organization_domains d ON d.id=a.publisher_domain_id AND d.organization_id=a.organization_id
     AND d.verified_at IS NOT NULL AND d.retired_at IS NULL;
 
+-- An ordinary OIDC registration includes its owner's local enrollment.
+-- Preserve the exact activation, including the original NULL generation
+-- referenced by existing codes, approvals and Member admission.
+ALTER TABLE oidc_application_enablements
+    ADD COLUMN owner_identity_id uuid,
+    ADD FOREIGN KEY (organization_id,owner_identity_id)
+        REFERENCES management_application_identities(organization_id,id),
+    ALTER COLUMN activation_id DROP NOT NULL,
+    ADD CHECK (activation_id IS NOT NULL OR owner_identity_id IS NOT NULL),
+    ADD CHECK (owner_identity_id IS NULL OR allow_sign_in IS NOT NULL);
+
+-- The schema 52 ID cutover forces immediate checks earlier in the same
+-- transaction. Restore the normal ordering for the ID reservation trigger.
+SET CONSTRAINTS management_application_identities_id_resource_kind_fkey DEFERRED;
+INSERT INTO management_application_identities(id,organization_id,client_id,assigned,revision)
+SELECT gen_random_uuid(),c.owner_organization_id,c.client_id,false,1
+FROM oidc_clients c JOIN resource_ids r ON r.id=c.client_id
+WHERE NOT c.system AND NOT r.retired AND c.registration->>'subjectKind'='member'
+ON CONFLICT (organization_id,client_id) DO NOTHING;
+
+INSERT INTO oidc_application_enablements(client_id,organization_id,owner_identity_id,allow_sign_in,activation_id)
+SELECT c.client_id,c.owner_organization_id,i.id,NOT c.owner_blocked,c.owner_activation_id
+FROM oidc_clients c JOIN resource_ids r ON r.id=c.client_id
+JOIN management_application_identities i ON i.client_id=c.client_id AND i.organization_id=c.owner_organization_id
+WHERE NOT c.system AND NOT r.retired AND c.registration->>'subjectKind'='member';
+
+CREATE OR REPLACE VIEW oidc_organization_application_policies AS
+SELECT e.client_id,e.organization_id,
+       CASE WHEN e.allow_sign_in IS FALSE THEN 'block'
+            WHEN e.owner_identity_id IS NULL AND e.allow_sign_in THEN 'allow'
+            ELSE 'inherit' END AS policy,
+       coalesce(e.allow_sign_in,o.oidc_external_allowed) AS allowed,e.activation_id
+FROM oidc_application_enablements e JOIN oidc_clients c USING (client_id)
+JOIN organizations o ON o.id=e.organization_id
+WHERE NOT c.system AND c.registration->>'subjectKind'='member'
+  AND CASE WHEN c.owner_organization_id=e.organization_id THEN e.owner_identity_id IS NOT NULL
+           ELSE c.published AND e.owner_identity_id IS NULL END;
+ALTER TABLE oidc_clients DROP COLUMN owner_blocked, DROP COLUMN owner_activation_id;
+
+CREATE FUNCTION enroll_oidc_owner() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE subject_id uuid := gen_random_uuid();
+BEGIN
+    INSERT INTO management_application_identities(id,organization_id,client_id,assigned,revision)
+    VALUES(subject_id,NEW.owner_organization_id,NEW.client_id,false,1);
+    INSERT INTO oidc_application_enablements(client_id,organization_id,owner_identity_id,allow_sign_in)
+    VALUES(NEW.client_id,NEW.owner_organization_id,subject_id,true);
+    RETURN NEW;
+END;
+$$;
+CREATE TRIGGER enroll_oidc_owner AFTER INSERT ON oidc_clients
+    FOR EACH ROW WHEN (NOT NEW.system AND NEW.registration->>'subjectKind'='member')
+    EXECUTE FUNCTION enroll_oidc_owner();
+
 -- Preserve the effective disclosure of every existing use, including the
 -- owner's uninterrupted enrollment. New enrollments get their own choices.
 ALTER TABLE saml_application_enablements

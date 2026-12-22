@@ -30,8 +30,8 @@ func (service *ManagementService) OIDCApplicationUses(ctx context.Context, princ
 	rows, err := service.store.pool.Query(ctx, `WITH uses AS (
 		SELECT c.client_id, c.display_name, o.id, o.`+currentFormat.organizationNameColumn()+` AS owner_name,
 			coalesce((SELECT name FROM application_publishers WHERE application_id=c.client_id),''),c.enabled,
-			CASE WHEN e.client_id IS NOT NULL THEN 'enabled'
-				WHEN c.owner_organization_id=$1 OR c.system THEN 'included'
+			CASE WHEN c.system OR (c.owner_organization_id=$1 AND p.policy IS NOT NULL) THEN 'included'
+				WHEN e.client_id IS NOT NULL THEN 'enabled'
 				WHEN c.published AND $2::uuid IS NOT NULL AND EXISTS (
                     SELECT 1 FROM application_withdrawals w WHERE w.organization_id=$1 AND w.application_id=c.client_id) THEN 'withdrawn'
 				WHEN c.published THEN 'available' END AS use, p.policy, CASE WHEN p.policy IS NOT NULL THEN p.allowed AND c.enabled END AS sign_in_allowed,

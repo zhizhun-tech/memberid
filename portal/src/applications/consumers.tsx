@@ -24,7 +24,9 @@ type Props<T extends Item> = Scope & {
 function state(app: Item) {
   return !app.enabled
     ? "全局停用"
-    : { enabled: "已接入", included: "已包含", withdrawn: "已解除", available: "可以接入" }[app.use]
+    : app.use === "included" && ("policy" in app || "disclosure" in app)
+      ? "所有方已接入"
+      : { enabled: "已接入", included: "已包含", withdrawn: "已解除", available: "可以接入" }[app.use]
 }
 
 export function Consumers<T extends Item>(props: Props<T>) {

@@ -46,7 +46,7 @@ type DirectoryDisposition struct {
 
 // Check the relationship before temporary availability. Disabling an
 // unenrolled client cannot turn its residual read into a valid grant.
-func (p DirectoryPreflightPair) classify(granted, ownerOnly bool) DirectoryDisposition {
+func (p DirectoryPreflightPair) classify(granted, ownerOnly bool, version int) DirectoryDisposition {
 	owner := p.OrganizationID == p.OwnerOrganizationID
 	switch {
 	case !granted:
@@ -55,7 +55,7 @@ func (p DirectoryPreflightPair) classify(granted, ownerOnly bool) DirectoryDispo
 		return DirectoryDisposition{"invalid", "ineligibleProfile"}
 	case ownerOnly && !owner:
 		return DirectoryDisposition{"invalid", "ownerRequired"}
-	case owner && (p.ExplicitEnrollment || p.Withdrawn) || p.Withdrawn && p.ExplicitEnrollment:
+	case owner && (p.ExplicitEnrollment != (version >= 61) || p.Withdrawn) || p.Withdrawn && p.ExplicitEnrollment:
 		return DirectoryDisposition{"invalid", "conflictingRelationship"}
 	case p.Withdrawn:
 		return DirectoryDisposition{"pendingReview", "withdrawn"}
@@ -143,8 +143,8 @@ func directoryInventory(ctx context.Context, tx pgx.Tx, version int, resource st
 	LEFT JOIN application_withdrawals w ON w.organization_id=o.id AND w.application_id=c.client_id
 	LEFT JOIN oidc_group_visibility v ON v.organization_id=o.id AND v.client_id=c.client_id
 	LEFT JOIN oidc_organization_application_policies p ON p.organization_id=o.id AND p.client_id=c.client_id
-		AND NOT (o.id=c.owner_organization_id AND e.client_id IS NOT NULL)
-	ORDER BY o.id,c.client_id`)
+		AND ($1::integer>=61 OR NOT (o.id=c.owner_organization_id AND e.client_id IS NOT NULL))
+	ORDER BY o.id,c.client_id`, version)
 	if err != nil {
 		return report, err
 	}
@@ -158,9 +158,9 @@ func directoryInventory(ctx context.Context, tx pgx.Tx, version int, resource st
 			&p.GroupSelectionRevision, &p.SelectedGroupCount, &members, &groups, &enrollments); err != nil {
 			return report, err
 		}
-		p.MemberRead = p.classify(members, false)
-		p.GroupDirectoryRead = p.classify(groups, false)
-		p.EnrollmentRead = p.classify(enrollments, true)
+		p.MemberRead = p.classify(members, false, version)
+		p.GroupDirectoryRead = p.classify(groups, false, version)
+		p.EnrollmentRead = p.classify(enrollments, true, version)
 		report.Counts["memberRead"][p.MemberRead.Status]++
 		report.Counts["groupDirectoryRead"][p.GroupDirectoryRead.Status]++
 		report.Counts["enrollmentRead"][p.EnrollmentRead.Status]++

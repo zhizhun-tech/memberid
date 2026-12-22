@@ -25,7 +25,10 @@ func TestPortalApplicationAuthority(t *testing.T) {
 		admin := path + "/administrator"
 		provisioning := path + "/directory-provisioning"
 		directory := path + "/directory-access/" + provider["id"].(string)
-		call("GET", path, "", 404)
+		initial := call("GET", path, "", 200)
+		if initial["id"] == nil || initial["assigned"] != false || initial["directoryProvisioning"] != false {
+			t.Fatal("automatic owner subject must have no assignment")
+		}
 		call("PUT", admin, `{"enabled":true,"directoryProvisioning":true}`, 400)
 		call("GET", path+"/directory-access/not-a-provider", "", 400)
 		call("PUT", admin, `{"enabled":true}`, 200)
@@ -44,7 +47,7 @@ func TestPortalApplicationAuthority(t *testing.T) {
 		call("PUT", directory, `{"access":"search"}`, 200)
 		call("PUT", admin, `{"enabled":false}`, 200)
 		state := call("GET", path, "", 200)
-		if state["assigned"] != false || state["directoryProvisioning"] != false || call("GET", directory, "", 200)["access"] != "search" {
+		if state["id"] != initial["id"] || state["assigned"] != false || state["directoryProvisioning"] != false || call("GET", directory, "", 200)["access"] != "search" {
 			t.Fatal("independent access changed")
 		}
 		csrf = consumingPortal(t, f, portal, csrf)

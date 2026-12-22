@@ -133,8 +133,10 @@ Request `memberid.enrollments.read` with that owner's ID as
 `memberid_organization`. Use `GET /EnrolledOrganizations/{id}`,
 `GET /EnrolledOrganizations` or `POST /EnrolledOrganizations/.search`.
 
-The result includes the owner once and only this client's current explicit
-consumers. A consumer appears even before the first sign-in and while sign-in
+Registration enrolls the owner automatically. Its Application Identity
+alone grants no SCIM scope. The result includes the owner once and only this
+client's current enrolled consumers. An external management assignment alone
+does not add an organization. A consumer appears even before the first sign-in and while sign-in
 is blocked. Withdrawal removes it on the next read, including for previously
 issued tokens. Other applications' customers remain hidden even when the
 publisher is the same. A consumer cannot grant this permission. Reading an
