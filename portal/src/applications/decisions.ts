@@ -10,7 +10,12 @@ type Selection = Models["APIScopeSelection"]
 
 // Dropping an upstream scope also drops downstream approval. Restoring it
 // requires new decisions at every step, including an explicit waiver.
-export function editScopes(decisions: Decision[], index: number, scopes: string[]): Decision[] {
+export function editScopes(
+  initial: Decision[],
+  decisions: Decision[],
+  index: number,
+  scopes: string[]
+): Decision[] {
   return decisions.map((d, i) => {
     if (i < index) return d
     const kept = i === index ? scopes : d.scopes.filter((scope) => scopes.includes(scope))
@@ -21,7 +26,15 @@ export function editScopes(decisions: Decision[], index: number, scopes: string[
       scopes: kept,
       preauthorized: !!(kept.length && !expanded && d.preauthorized),
       offlineConsent: kept.length && !expanded && d.preauthorized ? d.offlineConsent : undefined,
-      selections: d.selections?.filter((rule) => kept.includes(rule.scope)),
+      selections: kept.flatMap<Selection>((scope) => {
+        const draft = d.selections?.find((rule) => rule.scope === scope)
+        if (draft) return [draft]
+        // Toggling a retained approval off and on is not a new approval.
+        // A missing list on the original review must stay incomplete.
+        if (initial[i].scopes.includes(scope))
+          return initial[i].selections?.filter((rule) => rule.scope === scope) ?? []
+        return [{ scope, mode: "all" }]
+      }),
     }
   })
 }

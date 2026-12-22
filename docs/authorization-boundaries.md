@@ -55,8 +55,10 @@ introspection do not decide whether an application business action is allowed.
 
 **Policy for 0.12.0 ([#541](https://github.com/zhizhun-tech/memberid/issues/541)).**
 Existing [three-party approvals](management-api.md#api-access-decisions)
-retain their reach on upgrade. Each newly approved permission requires an
-explicit consumer choice. An empty restricted list admits nobody.
+retain their reach on upgrade. The API requires a selection for every newly
+approved permission. The Admin Portal starts new selections at all eligible
+Members and presents them for review together. Retained restrictions stay
+in force. An empty restricted list admits nobody.
 
 The using organization can narrow each approved `{resourceId}/{localName}`
 for one client through [Member selection](management-api.md#member-selection-for-api-scopes).

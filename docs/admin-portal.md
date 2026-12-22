@@ -324,8 +324,10 @@ After a lost response check operation history first. See the equivalent
   before confirming.
 - In **授权管理 → API 授权**, use the exact client and resource IDs exchanged by the
   administrators. The API owner offers scopes. The client owner selects a
-  subset. The consuming organization makes a separate decision and chooses
-  all eligible Members or an explicit list for each scope. An empty list
+  subset. Each scope newly selected by the consuming organization starts at
+  **所有符合条件的成员**. Keep the defaults or restrict individual scopes
+  under **设置范围** and confirm together. Existing lists stay in place.
+  An empty restricted list
   admits nobody. Choose Members and groups by name or ID. Bulk changes
   can replace or extend lists. A departed Member can be inspected but
   cannot be added to a direct selection. Compare the current and proposed

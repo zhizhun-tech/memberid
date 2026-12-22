@@ -18,16 +18,49 @@ const rules: Models["APIDecision"][] = [
   },
 ]
 test("restoring an offer cannot restore a withdrawn scope or broaden waived access", () => {
-  const narrowed = editScopes(rules, 0, ["read"])
-  const offered = editScopes(narrowed, 0, ["read", "write"])
+  const narrowed = editScopes(rules, rules, 0, ["read"])
+  const offered = editScopes(rules, narrowed, 0, ["read", "write"])
   assert.deepEqual(offered[1].scopes, ["read"])
   assert.deepEqual(offered[2].scopes, ["read"])
   assert.equal(offered[2].preauthorized, true)
   assert.equal(offered[2].offlineConsent, true)
-  const expanded = editScopes(editScopes(offered, 1, ["read", "write"]), 2, ["read", "write"])
+  const declared = editScopes(rules, offered, 1, ["read", "write"])
+  const expanded = editScopes(rules, declared, 2, ["read", "write"])
   assert.equal(expanded[2].preauthorized, false)
   assert.equal(expanded[2].offlineConsent, undefined)
-  assert.deepEqual(expanded[2].selections, [{ scope: "read", mode: "all" }])
+  assert.deepEqual(expanded[2].selections, rules[2].selections)
+  assert.equal(changes(rules, expanded)[2].selections, undefined)
+})
+test("one review can accept two defaults and restrict the third permission", () => {
+  const initial: Models["APIDecision"][] = [{ authority: "consumer", scopes: [] }]
+  const scopes = ["approve", "create", "read"]
+  const selected = editScopes(initial, initial, 0, scopes)
+  assert.deepEqual(selected[0].selections, scopes.map((scope) => ({ scope, mode: "all" })))
+  const list = { mode: "selected" as const, groupIds: ["finance"], memberIds: ["substitute"] }
+  const edited = updateLists(selected[0], ["approve"], () => list)
+  const expected = [
+    { scope: "approve", ...list },
+    { scope: "create", mode: "all" },
+    { scope: "read", mode: "all" },
+  ]
+  assert.deepEqual(selectionChanges([], edited.selections).map((d) => d.proposed), expected)
+  const [submitted] = changes(initial, [edited])
+  assert.deepEqual(submitted.selections, expected)
+  assert.equal(submitted.preauthorized, false)
+  assert.equal(submitted.offlineConsent, undefined)
+})
+test("adding a permission preserves closed and missing lists across repeated edits", () => {
+  const closed = { scope: "closed", mode: "selected" as const, groupIds: [], memberIds: [] }
+  const initial: Models["APIDecision"][] = [
+    { authority: "consumer", scopes: ["closed", "missing"], selections: [closed] },
+  ]
+  const draft = editScopes(initial, initial, 0, ["new"])
+  const again = editScopes(initial, draft, 0, ["new", "closed", "missing"])
+  const added = { scope: "new", mode: "all" }
+  assert.deepEqual(again[0].selections, [added, closed])
+  assert.deepEqual(changes(initial, again)[0].selections, [added])
+  const broadened = updateLists(again[0], ["closed"], () => ({ mode: "all" }))
+  assert.deepEqual(changes(initial, [broadened])[0].selections, [added, { scope: "closed", mode: "all" }])
 })
 test("bulk list changes preserve other scopes and submit only changed selections", () => {
   const edited = updateLists(rules[2], ["read"], () => ({ mode: "selected", memberIds: [], groupIds: [] }))
