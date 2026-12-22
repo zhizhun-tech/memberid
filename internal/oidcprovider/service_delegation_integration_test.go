@@ -97,6 +97,12 @@ func TestServiceDelegationOffline(t *testing.T) {
 	if info := f.host.inspect(delegated, true); info["scope"] != f.target.ResourceURI+"/read" || info["aud"].([]any)[0] != f.target.ID {
 		t.Fatal("delegated client introspection disagrees with issuance")
 	}
+	original := f.target.ResourceURI
+	f.target = f.setURIs(f.target, []string{original + "/v2"}, 200)
+	next := f.host.exchangeService(f.policy, raw, f.target, 200)
+	if f.host.inspect(delegated, true)["scope"] != original+"/read" || f.host.inspect(next, true)["scope"] != f.target.ResourceURI+"/read" {
+		t.Fatal("target URI change rewrote a delegated scope")
+	}
 	f.host.post("revoke", url.Values{"token": {delegated}}, 200)
 	f.host.inspect(delegated, false)
 	// Simulate browser expiry without ending this offline grant.

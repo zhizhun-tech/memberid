@@ -147,6 +147,16 @@ func TestAutonomousServiceTokens(t *testing.T) {
 			t.Fatal("service client introspection disagrees with issuance")
 		}
 	}
+	path := appRoot + a.third.OrganizationID + "/api-resources/" + id
+	alias := api.ResourceURI + "/v2"
+	a.request(a.third, "PATCH", path, fmt.Sprintf(`{"expectedRevision":1,"customUris":[%q,%q]}`, api.ResourceURI, alias), 200)
+	viaAlias := c.issue(alias, alias+"/read")
+	a.request(a.third, "PATCH", path, fmt.Sprintf(`{"expectedRevision":2,"customUris":[%q]}`, api.ResourceURI), 200)
+	if c.inspect(viaAlias, true)["scope"] != alias+"/read" {
+		t.Fatal("removed URI changed the issued scope")
+	}
+	c.post("token", c.form(alias, alias+"/read"), 400)
+	c.issue("api://"+id, qualified)
 	c.post("token", c.form(api.ResourceURI, "api://"+newID()+"/read"), 400)
 	c.post("token", c.form("api://"+newID(), qualified), 400)
 	if _, err := verifyAPIProfile(first, a.fixture.server.URL, a.service.configuration.JWKS(), api, a.service.now(), true); err != nil {
@@ -173,7 +183,7 @@ func TestAutonomousServiceTokens(t *testing.T) {
 	hosted.inspect(x, false)
 	y := hosted.issue(api.ResourceURI, read)
 	key := makeServiceKey(t)
-	path := appRoot + a.owner.OrganizationID + "/oidc-applications/" + app + "/service-keys"
+	path = appRoot + a.owner.OrganizationID + "/oidc-applications/" + app + "/service-keys"
 	a.changeKey(a.owner, path, "register", &key, 0, 200)
 	c.post("token", c.form(api.ResourceURI, read), 401)
 	hosted.key = &key

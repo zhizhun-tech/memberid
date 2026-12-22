@@ -16,7 +16,7 @@ func (a *accessFixture) editAPI(r identity.APIResource, label string, scopes ...
 	service := identity.NewManagementService(a.store, nil, nil, 0)
 	change := identity.APIResourceChange{ExpectedRevision: r.Revision, DisplayName: label, Scopes: scopes}
 	save := func() (identity.APIResource, error) {
-		return service.UpdateAPIResource(a.t.Context(), identity.OperatorPrincipal(), r.OwnerOrganizationID, r.ID, change)
+		return service.UpdateAPIResource(a.t.Context(), identity.OperatorPrincipal(), r.OwnerOrganizationID, r.ID, a.server.URL, change)
 	}
 	next, err := save()
 	if err != nil {

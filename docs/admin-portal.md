@@ -287,7 +287,11 @@ After a lost response check operation history first. See the equivalent
 - In **API 资源**, register the API with named scopes and descriptions.
   Leave the custom URI blank for the generated default. For an HTTPS
   identifier, use **验证组织域名** to verify the API owner's domain in a
-  separate tab, then return to the registration form.
+  separate tab, then return to the registration form. Open an enabled API
+  and choose **添加自定义 URI** to keep both names during a migration.
+  **替换** releases the previous name immediately. **移除** releases
+  only the selected name. Review the affected permissions and remaining
+  URIs before saving. See [changing custom identifiers](management-api.md#changing-custom-https-identifiers).
   Check the revision before saving changes. Disabling an API
   ends dependent access. Use **令牌查询凭据** to set each verifier's deployment
   name and organizations. Review broad coverage carefully. Save the ID and

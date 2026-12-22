@@ -83,15 +83,25 @@ func (d *APIDelegation) resolveForFormat(ctx context.Context, db queryer, format
 	var lifecycle, access int64
 	d.Target.ID = d.TargetID
 	target := parseResource[APIResource](d.TargetID, format)
+	var sourceURIs, targetURIs []string
+	aliases := "ARRAY[]::text[], ARRAY[]::text[]"
+	args := []any{parseResource[OIDCApplication](d.ClientID, format), target}
+	if format != source52 {
+		aliases = `ARRAY(SELECT uri FROM oauth_api_domain_bindings WHERE resource_id=$3 AND uri<>$4 ORDER BY uri),
+ ARRAY(SELECT uri FROM oauth_api_domain_bindings WHERE resource_id=r.id AND uri<>r.resource_uri ORDER BY uri)`
+		args = append(args, parseResource[APIResource](d.SourceID, format), d.Source.ResourceURI)
+	}
 	err = db.QueryRow(ctx, `SELECT c.owner_organization_id,c.display_name,o.id,o.lifecycle_revision,
-  r.resource_uri,r.display_name,r.scopes,r.revision,`+resourceAccessColumn(format)+`,r.enabled
+  r.resource_uri,r.display_name,r.scopes,r.revision,`+resourceAccessColumn(format)+`,r.enabled,`+aliases+`
   FROM oauth_api_resources r JOIN organizations o ON o.id=r.owner_organization_id JOIN oidc_clients c ON c.client_id=$1
-  WHERE r.id=$2 AND r.enabled AND o.status='enabled'`, parseResource[OIDCApplication](d.ClientID, format), target).Scan(
-		keyScanner[Organization]{dest: &d.ClientOwnerID, format: format}, &d.ClientName, keyScanner[Organization]{dest: &d.Target.OwnerOrganizationID, format: format}, &lifecycle, &d.Target.ResourceURI, &d.Target.DisplayName, &d.Target.Scopes, &d.Target.Revision, &access, &d.Target.Enabled)
+  WHERE r.id=$2 AND r.enabled AND o.status='enabled'`, args...).Scan(
+		keyScanner[Organization]{dest: &d.ClientOwnerID, format: format}, &d.ClientName, keyScanner[Organization]{dest: &d.Target.OwnerOrganizationID, format: format}, &lifecycle, &d.Target.ResourceURI, &d.Target.DisplayName, &d.Target.Scopes, &d.Target.Revision, &access, &d.Target.Enabled, &sourceURIs, &targetURIs)
 	if err != nil {
 		return storageError(err)
 	}
 	d.Target.setURIs()
+	d.Source.CustomURIs = append(d.Source.CustomURIs, sourceURIs...)
+	d.Target.CustomURIs = append(d.Target.CustomURIs, targetURIs...)
 	d.Target.Scopes = slices.DeleteFunc(d.Target.Scopes, func(s APIScope) bool { return !s.AllowsMember() || !slices.Contains(d.TargetScopes, s.Name) })
 	if len(d.Target.Scopes) != len(d.TargetScopes) {
 		return ErrInvalid

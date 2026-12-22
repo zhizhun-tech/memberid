@@ -302,10 +302,14 @@ affected tokens. Re-enabling a client or organization cannot restore them.
 ## Registered API identifiers
 
 Every API has a permanent `api://{resourceId}` identifier even when its
-owner also registers an HTTPS URI. Copy the qualified scope from the
+owner also registers one or more HTTPS URIs. Copy the qualified scope from the
 API Resource, including the final local name. Use the resource UUID in
 the default URI and keep the separate permission UUID out of OAuth.
-Configure the API endpoint independently of either identifier.
+Configure the API endpoint independently of these identifiers. During
+[a URI migration](management-api.md#changing-custom-https-identifiers),
+switch to the new qualified name before the owner releases the old one.
+Existing signed tokens retain their UUID audience. The issuing client's
+introspection result retains the names returned at issuance.
 
 MemberID validates the entire request against the registered resources and
 approvals before applying [Member eligibility for registered API

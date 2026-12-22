@@ -143,18 +143,14 @@ func TestApplicationRefreshDefinitions(t *testing.T) {
 	originalRT := original["refresh_token"].(string)
 	a.apiRefresh(rt, read, "", 200)
 	next := "https://api.example.test/renamed"
-	// Rename the binding in the fixture, preserving both definition IDs.
-	if _, err := a.store.Database().Exec(t.Context(), `WITH renamed AS (
- UPDATE oauth_api_resources SET resource_uri=$2 WHERE id=$1 RETURNING id
- ) UPDATE oauth_api_domain_bindings SET uri=$2 WHERE resource_id IN (SELECT id FROM renamed)`, identity.ParseKey[identity.APIResource](api.ID), next); err != nil {
-		t.Fatal(err)
-	}
+	old := api.ResourceURI
+	api = a.setURIs(api, []string{next}, 200)
 	a.apiRefresh(rt, read, "", 400)
-	a.apiRefresh(originalRT, "", api.ResourceURI, 400)
+	a.apiRefresh(originalRT, "", old, 400)
 	a.assertAPIResponse(a.apiRefresh(originalRT, "", "", 200), api, "api://"+api.ID+"/read", "read")
 	a.assertAPIResponse(a.apiRefresh(originalRT, "", next, 200), api, next+"/read", "read")
 	a.assertAPIResponse(a.apiRefresh(rt, next+"/read", "", 200), api, next+"/read", "read")
-	replacement := a.register(org, api.ResourceURI)
+	replacement := a.register(org, old)
 	a.decide(org, replacement.ID, bothAPIScopes, 200)
 	a.apiRefresh(rt, read, "", 400)
 	a.apiRefresh(originalRT, read, "", 400)

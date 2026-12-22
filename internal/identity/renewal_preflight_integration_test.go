@@ -226,11 +226,23 @@ func TestSchema60OrganizationConsent(t *testing.T) {
 		if err := db.QueryRow(ctx, "SELECT id FROM oauth_api_resources WHERE resource_uri='https://example.test/legacy'").Scan(ScanKey[APIResource](&legacy)); err != nil {
 			t.Fatal(err)
 		}
-		updated, err := m.UpdateAPIResource(ctx, admin, owner, legacy, APIResourceChange{
+		updated, err := m.UpdateAPIResource(ctx, admin, owner, legacy, apiTestIssuer, APIResourceChange{
 			ExpectedRevision: 6, DisplayName: "Renamed", Scopes: []APIScope{{Name: "read", Description: "Read"}},
 		})
 		if err != nil || updated.ResourceURI != "https://example.test/legacy" || updated.Scopes[0].ID != original {
 			t.Fatal("legacy registration did not survive a metadata edit", err)
+		}
+		seedVerifiedDomain(t, s, owner, "verified.test")
+		const next = "https://verified.test/current"
+		names := []string{updated.ResourceURI, next}
+		for _, uris := range [][]string{names, {next}} {
+			updated, err = m.UpdateAPIResource(ctx, admin, owner, legacy, apiTestIssuer, APIResourceChange{ExpectedRevision: updated.Revision, CustomURIs: uris})
+			if err != nil || updated.ResourceURI != uris[0] || updated.Scopes[0].ID != original {
+				t.Fatal("migration changed the API permission", err)
+			}
+		}
+		if _, err := m.UpdateAPIResource(ctx, admin, owner, legacy, apiTestIssuer, APIResourceChange{ExpectedRevision: updated.Revision, CustomURIs: names}); !errors.Is(err, ErrVerifiedDomainRequired) {
+			t.Fatal("reclaimed a legacy URI without verification", err)
 		}
 	})
 	check(1)

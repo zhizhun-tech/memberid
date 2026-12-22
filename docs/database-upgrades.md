@@ -248,7 +248,12 @@ inventory. A historical HTTPS identifier stays reserved and usable under
 its existing access rules. Editing the display name or permission
 descriptions does not require domain verification. The upgrade creates
 no domain claims or bindings for historical URIs. A historical identifier
-alone cannot authorize a new registration under the same host.
+alone cannot authorize a new registration under the same host. Retain the
+exact legacy URI in `customUris` when adding a second name. Once removed,
+the legacy name requires fresh domain coverage like any new binding.
+Complete the [UUID audience cutover](oidc.md#moving-from-uri-audiences)
+before releasing identifiers. Reapply the runtime grants so management
+can remove bindings.
 
 Ask the responsible organizations to [verify their domains](management-api.md#organization-domains)
 before registering new HTTPS names. Resolve conflicting claims with the

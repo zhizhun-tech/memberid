@@ -144,7 +144,7 @@ func TestOrganizationDomains(t *testing.T) {
 		t.Fatal(err)
 	}
 	off := false
-	if _, err := m.UpdateAPIResource(ctx, platform, org.ID, api.ID, APIResourceChange{ExpectedRevision: api.Revision, Enabled: &off}); err != nil {
+	if _, err := m.UpdateAPIResource(ctx, platform, org.ID, api.ID, apiTestIssuer, APIResourceChange{ExpectedRevision: api.Revision, Enabled: &off}); err != nil {
 		t.Fatal(err)
 	}
 	conflict := start(other.ID, "api.example.test")

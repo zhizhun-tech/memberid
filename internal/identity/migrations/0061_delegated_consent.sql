@@ -241,6 +241,7 @@ CREATE TABLE oauth_api_domain_bindings (
     domain_id uuid NOT NULL REFERENCES organization_domains(id)
 );
 CREATE INDEX oauth_api_domain_references ON oauth_api_domain_bindings(domain_id);
+CREATE INDEX oauth_api_resource_uris ON oauth_api_domain_bindings(resource_id);
 
 ALTER TABLE oidc_clients ADD COLUMN publisher_domain_id uuid REFERENCES organization_domains(id);
 ALTER TABLE saml_service_providers ADD COLUMN publisher_domain_id uuid REFERENCES organization_domains(id);
