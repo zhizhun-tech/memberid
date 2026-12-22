@@ -5,6 +5,7 @@ package oidcprovider
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/zhizhun-tech/memberid/internal/identity"
@@ -43,15 +44,36 @@ func TestAPIResourceTransition(t *testing.T) {
 	rt := issued["refresh_token"].(string)
 	pending := apiCodeForm(a.apiCode(a.member, qualified))
 	originalVerifier := a.verifierFor(old, org)
+	publisher := appRoot + org + "/oidc-applications/" + exampleClientID + "/publisher-domain"
+	a.manage("PUT", publisher, setPublisher("", domain), 200)
+	remove := func() map[string]any {
+		t.Helper()
+		return a.manage("POST", appRoot+org+"/domains/"+domain, `{"operation":"remove"}`, 200)
+	}
+	blocked := remove()
+	refs := blocked["references"].([]any)
+	if blocked["outcome"] != "inUse" || len(refs) != 2 || !slices.Contains(refs, any(uri)) || !slices.Contains(refs, any("OIDC "+exampleClientID)) {
+		t.Fatal("incomplete domain dependencies", blocked)
+	}
 	const replacement = "https://orders.example.test/replacement"
 	old = a.setURIs(old, []string{replacement}, 200)
 	a.apiRefresh(rt, qualified, "", 400)
 	a.apiRefresh(rt, "", uri, 400)
 	a.assertAPIResponse(a.apiRefresh(rt, "", replacement, 200), old, replacement+"/read", "read")
 	old = a.setURIs(old, []string{}, 200)
-	a.manage("POST", appRoot+org+"/domains/"+domain, `{"operation":"remove"}`, 200)
+	if still := remove(); still["outcome"] != "inUse" || !slices.Equal(still["references"].([]any), []any{"OIDC " + exampleClientID}) {
+		t.Fatal("unbinding the API also removed the publisher", still)
+	}
+	a.manage("PUT", publisher, fmt.Sprintf(`{"operation":"clear","expectedDomainId":%q}`, domain), 200)
+	if cleared := remove(); cleared["outcome"] != "removed" {
+		t.Fatal(cleared)
+	}
 	a.setURIs(next, []string{uri}, 409)
-	a.publisherDomain(other, "orders.example.test")
+	newDomain := a.publisherDomain(other, "orders.example.test")
+	a.manage("PUT", publisher, setPublisher("", newDomain), 404)
+	if current := a.manage("GET", publisher, "", 200); current["name"] != "" || current["domainId"] != "" {
+		t.Fatal("publisher followed a transferred name", current)
+	}
 	next = a.setURIs(next, []string{uri}, 200)
 	newVerifier := a.verifierFor(next, org)
 	client := basicCredential(exampleClientID, a.secret)

@@ -106,6 +106,14 @@ func TestDomainReviewAPI(t *testing.T) {
 	org := a.member.OrganizationID
 	domain := a.publisherDomain(org, "orders.test")
 	endpoint := appRoot + org + "/domains/" + domain + "/review"
+	publisher := appRoot + org + "/oidc-applications/" + exampleClientID + "/publisher-domain"
+	checkPublisher := func(id, name string) {
+		t.Helper()
+		got := a.manage("GET", publisher, "", 200)
+		if got["domainId"] != id || got["name"] != name {
+			t.Fatal("unexpected publisher", got)
+		}
+	}
 	r := a.register(org, "https://orders.test/api")
 	a.decide(org, r.ID, bothAPIScopes, 200)
 	extra := "https://keep.test/orders"
@@ -116,11 +124,19 @@ func TestDomainReviewAPI(t *testing.T) {
 	if len(view["references"].([]any)) != 2 {
 		t.Fatal(view)
 	}
+	a.manage("PUT", publisher, setPublisher("", domain), 200)
+	a.manage("POST", endpoint, domainDecision(view, "release"), 409)
+	view = a.manage("GET", endpoint, "", 200)
+	if refs := view["references"].([]any); len(refs) != 3 || !slices.Contains(refs, any("OIDC "+exampleClientID)) {
+		t.Fatal(view)
+	}
+	checkPublisher(domain, "orders.test")
 	code, proof := a.apiCode(a.member, r.ResourceURI+"/read")
 	result := a.exchange(exampleClientID, code, proof)
 	a.status(result, 200)
 	rt := jsonObject(t, result)["refresh_token"].(string)
 	paused := a.manage("POST", endpoint, domainDecision(view, "suspend"), 200)
+	checkPublisher(domain, "")
 	for _, name := range []string{r.ResourceURI, alias} {
 		a.apiRefresh(rt, "", name, 400)
 		start, _ := a.authorization(exampleClientID, "openid "+name+"/read", url.Values{"memberid_organization": {org}})
@@ -131,6 +147,7 @@ func TestDomainReviewAPI(t *testing.T) {
 	next = a.apiRefresh(next["refresh_token"].(string), "", extra, 200)
 	a.assertAPIResponse(next, r, extra+"/read", "read")
 	kept := a.manage("POST", endpoint, domainDecision(paused, "dismiss"), 200)
+	checkPublisher(domain, "orders.test")
 	next = a.apiRefresh(next["refresh_token"].(string), "", alias, 200)
 	a.assertAPIResponse(next, r, alias+"/read", "read")
 	path := appRoot + org + "/api-resources/" + r.ID
@@ -143,6 +160,7 @@ func TestDomainReviewAPI(t *testing.T) {
 	}
 	restore(r.Revision+1, 409)
 	restore(r.Revision+2, 200)
+	checkPublisher("", "")
 	got := a.manage("GET", path, "", 200)
 	if names := got["customUris"].([]any); len(names) != 1 || names[0] != extra || got["resourceUri"] != r.DefaultURI {
 		t.Fatal(got)
