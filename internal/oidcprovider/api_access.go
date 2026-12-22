@@ -236,7 +236,7 @@ func (g *grant) checkAPIs(ctx context.Context, db databaseReader, projecting boo
 }
 
 func (g *grant) apiConsent(ctx context.Context, db databaseReader, org string) ([]string, bool, error) {
-	descriptions := []string{"stable Member ID and organization ID"}
+	descriptions := []string{"openid"}
 	preauthorized := org != ""
 	for _, id := range slices.Sorted(maps.Keys(g.APIAccess)) {
 		b := g.APIAccess[id]

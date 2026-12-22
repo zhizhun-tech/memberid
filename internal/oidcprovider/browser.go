@@ -87,21 +87,31 @@ func (service *Service) loginPolicy(ctx context.Context, request *authorizationR
 		consentScopes = append(consentScopes, "UserInfo ("+userinfo+")")
 		if len(request.APIAccess) > 0 {
 			for _, scope := range request.Scopes {
-				switch scope {
-				case "groups":
-					consentScopes = append(consentScopes, "groups")
-				case "profile":
-					consentScopes = append(consentScopes, "profile (display name and stable username)")
-				case "phone":
-					consentScopes = append(consentScopes, "phone (verified number for phone sign-in)")
-				case "email":
-					consentScopes = append(consentScopes, "email (no email address released)")
+				if scope != "openid" && userInfoScope(scope) {
+					consentScopes = append(consentScopes, scope)
 				}
 			}
 		}
 	}
-	if i := slices.Index(consentScopes, "groups"); i >= 0 {
-		consentScopes[i] = "groups (your group memberships visible to this application, IDs only)"
+	for i, scope := range consentScopes {
+		switch scope {
+		case "openid":
+			consentScopes[i] = "openid (stable Member ID and organization ID)"
+			if c.SubjectKind == "factor" {
+				consentScopes[i] = "openid (sign-in method identifier)"
+			}
+		case "profile":
+			consentScopes[i] = "profile (display name and stable Member ID as username)"
+			if c.SubjectKind == "factor" {
+				consentScopes[i] = "profile (no Member profile shared)"
+			}
+		case "phone":
+			consentScopes[i] = "phone (verified number and verification status only when signing in by phone)"
+		case "email":
+			consentScopes[i] = "email (no email address or verification status shared)"
+		case "groups":
+			consentScopes[i] = "groups (your group memberships visible to this application, IDs only)"
+		}
 	}
 	if i := slices.Index(consentScopes, identity.ManagementScope); c.ManagementAccess && i >= 0 {
 		consentScopes[i] = "manage MemberID using your current management role (" + service.configuration.Issuer + identity.ManagementResourcePath + ")"

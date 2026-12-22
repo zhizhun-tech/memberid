@@ -9,7 +9,15 @@ import (
 	"testing"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
+	"github.com/zhizhun-tech/memberid/internal/identity"
 )
+
+var identityDisclosures = []string{
+	"openid (stable Member ID and organization ID)",
+	"profile (display name and stable Member ID as username)",
+	"phone (verified number and verification status only when signing in by phone)",
+	"email (no email address or verification status shared)",
+}
 
 func consentedCode(t *testing.T, r reply) string {
 	t.Helper()
@@ -55,8 +63,8 @@ func TestRememberedPersonalConsent(t *testing.T) {
 	f := newConfiguredFixture(t, true)
 	page, proof := f.loginPage(exampleClientID, "openid profile")
 	page = f.verifyPhone(page)
-	if !strings.Contains(page.body, "while you are away") {
-		t.Fatal("missing continued access disclosure")
+	if !strings.Contains(page.body, "while you are away") || !strings.Contains(page.body, "profile (display name and stable Member ID as username)") || strings.Contains(page.body, "phone (verified") {
+		t.Fatal("incorrect initial disclosure")
 	}
 	first := f.exchange(exampleClientID, f.complete(page, f.member.ID), proof)
 	f.status(first, 200)
@@ -70,8 +78,63 @@ func TestRememberedPersonalConsent(t *testing.T) {
 		}
 		return result, verifier
 	}
-	denied, _ := silent("openid profile phone")
+	const expanded = "openid profile phone email"
+	for _, scope := range []string{"phone", "email"} {
+		denied, _ := silent("openid profile " + scope)
+		requireAuthorizationError(t, denied, "consent_required")
+	}
+	page, proof = f.loginPage(exampleClientID, expanded)
+	for _, detail := range identityDisclosures {
+		if !strings.Contains(page.body, detail) {
+			t.Fatal("missing disclosure", detail)
+		}
+	}
+	refused := f.submit(page.body, "continue", url.Values{"member": {f.member.ID}})
+	f.status(refused, 200)
+	denied, _ := silent(expanded)
 	requireAuthorizationError(t, denied, "consent_required")
+
+	name := "Updated display name"
+	if _, err := f.store.UpdateMember(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, identity.MemberChange{DisplayName: &name}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(tokens reply, phone bool) {
+		t.Helper()
+		f.status(tokens, 200)
+		data := jsonObject(t, tokens)
+		info := f.userinfo(data["access_token"].(string))
+		f.status(info, 200)
+		claims := jsonObject(t, info)
+		id := f.signedClaims(data["id_token"].(string))
+		if claims["name"] != name || claims["preferred_username"] != f.member.ID || claims["sub"] != f.member.ID || id["sub"] != f.member.ID || id["org_id"] != f.member.OrganizationID {
+			t.Fatal("profile change affected the wrong claims")
+		}
+		for _, set := range []map[string]any{id, claims} {
+			for _, key := range []string{"email", "email_verified", "picture", "birthdate"} {
+				if _, ok := set[key]; ok {
+					t.Fatal("undisclosed claim", key)
+				}
+			}
+		}
+		if phone {
+			if claims["phone_number"] != "+8619900000001" || claims["phone_number_verified"] != true {
+				t.Fatal("missing verified phone")
+			}
+		} else if claims["phone_number"] != nil || claims["phone_number_verified"] != nil {
+			t.Fatal("phone shared before consent")
+		}
+	}
+	check(first, false)
+	repeat, p := silent("openid profile")
+	check(f.exchange(exampleClientID, consentedCode(t, repeat), p), false)
+	check(f.exchange(exampleClientID, f.complete(refused, f.member.ID), proof), true)
+	repeat, p = silent(expanded)
+	check(f.exchange(exampleClientID, consentedCode(t, repeat), p), true)
+	f.withdrawPersonal("phone")
+	denied, _ = silent(expanded)
+	requireAuthorizationError(t, denied, "consent_required")
+	denied, _ = silent("openid profile email")
+	consentedCode(t, denied)
 	narrow, proof := silent("openid offline_access")
 	issued := f.exchange(exampleClientID, consentedCode(t, narrow), proof)
 	f.status(issued, 200)
