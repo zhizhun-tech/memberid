@@ -146,7 +146,7 @@ func (p *apiPolicy) prepareDecisions(ctx context.Context, tx pgx.Tx, in APIAcces
 			if i > 0 && name == next.Scopes[i-1] ||
 				!slices.ContainsFunc(p.Available, func(s APIScope) bool { return s.Name == name }) ||
 				next.Authority != "resource" && !slices.Contains(offered, name) ||
-				next.Authority == "consumer" && !slices.Contains(selected, name) {
+				next.Authority == "consumer" && !slices.Contains(selected, name) && !slices.Contains(before.Scopes, name) {
 				return nil, ErrInvalid
 			}
 		}

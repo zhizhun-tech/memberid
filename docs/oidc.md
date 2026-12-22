@@ -390,6 +390,13 @@ can deny it even after consent. Existing APIs retain their earlier
 restrictions. An open permission still requires an eligible application,
 organization and Member, with applicable consent.
 
+[Static declarations](management-api.md#application-declarations) let
+administrators review an application's intended permissions before sign-in.
+Request the actual permissions by their qualified names in the authorization
+request. Removing a declaration does not revoke already approved access.
+Stop requesting unused permissions and arrange withdrawal with the
+consuming organization when access should end.
+
 After [approval](management-api.md#api-access-decisions), an interactive
 Member client can include these decoded fields with its normal Authorization
 Code and PKCE parameters. Omit `offline_access` for access without renewal.

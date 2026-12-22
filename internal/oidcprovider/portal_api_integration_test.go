@@ -67,8 +67,18 @@ func TestPortalAPIAccess(t *testing.T) {
 		review := call("GET", owner+route, "", 200)
 		offer := fmt.Sprintf(`{"expectedReview":%q,"decisions":[{"authority":"resource","scopes":["read"]},{"authority":"client","scopes":["read"]}]}`, review["review"])
 		call("PUT", owner+route, offer, 200)
+		permissions := "/api-access/" + id
+		row := call("GET", owner+permissions, "", 200)["items"].([]any)[0].(map[string]any)
+		if len(call("GET", owner+permissions+"?after="+source, "", 200)["items"].([]any)) != 0 {
+			t.Fatal("unexpected permission page")
+		}
+		if row["resourceId"] != source || row["declared"].([]any)[0] != "read" || len(row["approved"].([]any)) != 0 {
+			t.Fatal("declaring a permission implied approval")
+		}
 		direct("PUT", owner+route, offer, 409)
 		csrf = consumingPortal(t, f, portal, csrf)
+		call("GET", owner+permissions, "", 403)
+		call("GET", consumer+permissions, "", 404)
 		call("GET", resources, "", 403)
 		call("POST", verifiers, issue, 403)
 		enrolled := consumer + "/oidc-applications/" + id + "/enablement"
@@ -81,6 +91,9 @@ func TestPortalAPIAccess(t *testing.T) {
 			t.Fatal("incorrect preview")
 		}
 		call("PUT", access, accept, 200)
+		if row := call("GET", consumer+permissions, "", 200)["items"].([]any)[0].(map[string]any); row["approved"].([]any)[0] != "read" {
+			t.Fatal("missing local approval")
+		}
 		call("POST", preview, accept, 409)
 		proposal := fmt.Sprintf(`{"clientId":%q,"sourceId":%q,"sourceScope":"read","targetId":%q,"targetScopes":["read"]}`, id, source, target)
 		proposed := call("POST", consumer+"/api-delegations", proposal, 200)

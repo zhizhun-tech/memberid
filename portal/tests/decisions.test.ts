@@ -17,6 +17,16 @@ const rules: Models["APIDecision"][] = [
     ],
   },
 ]
+test("removing declarations preserves independent approvals, lists and offline consent", () => {
+  const removed = editScopes(rules, rules, 1, [])
+  assert.deepEqual(removed[1].scopes, [])
+  assert.deepEqual(removed[2], rules[2])
+  const withdrawn = editScopes(rules, removed, 2, ["read"])
+  const declared = editScopes(rules, withdrawn, 1, ["write"])
+  assert.deepEqual(declared[2], withdrawn[2])
+  assert.deepEqual(declared[2].scopes, ["read"])
+})
+
 test("restoring an offer cannot restore a withdrawn scope or broaden waived access", () => {
   const narrowed = editScopes(rules, rules, 0, ["read"])
   const offered = editScopes(rules, narrowed, 0, ["read", "write"])

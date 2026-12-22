@@ -50,7 +50,12 @@ func (s *operations) registerAPIResourceRoutes(prefix, issuer string) {
 		}
 		Respond(w, project(out), err)
 	})
-	access := prefix + "/organizations/{organizationId}/api-access/{clientId}/{resourceId}"
+	permissions := prefix + "/organizations/{organizationId}/api-access/{clientId}"
+	s.routes.HandleFunc("GET "+permissions, management.WithQuery(func(w http.ResponseWriter, r *http.Request) {
+		page, err := s.management.ApplicationPermissions(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.URL.Query().Get("after"))
+		Respond(w, page, err)
+	}, "after"))
+	access := permissions + "/{resourceId}"
 	s.routes.HandleFunc("GET "+access, func(w http.ResponseWriter, r *http.Request) {
 		review, err := s.management.APIAccess(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.PathValue("resourceId"))
 		Respond(w, review, err)

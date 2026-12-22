@@ -1,4 +1,4 @@
-import { Alert, Button, Checkbox, Input, Tag } from "antd"
+import { Alert, Button, Checkbox, Flex, Input, Table, Tag } from "antd"
 import { useState } from "react"
 import { type Scope, Identifier, useQuery, useReview, uuid } from "./tasks.tsx"
 import type { Models } from "./transport.ts"
@@ -11,7 +11,7 @@ type Review = Models["APIAccessReview"]
 type Rule = Models["APIScopeSelection"]
 const titles = {
   resource: "API 所有方 · 允许应用申请",
-  client: "应用所有方 · 申请权限",
+  client: "应用所有方 · 静态权限声明",
   consumer: "使用方 · 允许成员授权",
 }
 
@@ -23,7 +23,11 @@ export function Approvals(props: Scope) {
     return (
       <>
         <Button onClick={() => check(undefined)}>返回查询</Button>
-        <Inspect {...props} {...pair} />
+        {pair.resourceId ? (
+          <Inspect {...props} {...pair} close={() => check(undefined)} />
+        ) : (
+          <ApplicationPermissions {...props} clientId={pair.clientId} />
+        )}
       </>
     )
   return (
@@ -31,7 +35,7 @@ export function Approvals(props: Scope) {
       className="app-fields"
       onSubmit={(e) => {
         e.preventDefault()
-        if (uuid.test(client) && uuid.test(resource)) check({ clientId: client, resourceId: resource })
+        if (uuid.test(client) && (!resource || uuid.test(resource))) check({ clientId: client, resourceId: resource })
       }}
     >
       <h2>查询应用与 API 的授权</h2>
@@ -40,19 +44,80 @@ export function Approvals(props: Scope) {
         <Input name="clientId" value={client} onChange={(e) => setClient(e.target.value.trim())} />
       </label>
       <label>
-        API 资源 ID
+        API 资源 ID（可选）
         <Input name="resourceId" value={resource} onChange={(e) => setResource(e.target.value.trim())} />
       </label>
       <div>
-        <Button type="primary" htmlType="submit" disabled={!uuid.test(client) || !uuid.test(resource)}>
-          查看授权
+        <Button type="primary" htmlType="submit" disabled={!uuid.test(client) || (!!resource && !uuid.test(resource))}>
+          {resource ? "查看授权" : "查看应用权限"}
         </Button>
       </div>
     </form>
   )
 }
 
-function Inspect(props: Scope & { clientId: string; resourceId: string }) {
+export function ApplicationPermissions(props: Scope & { clientId: string }) {
+  const [resourceId, inspect] = useState("")
+  if (resourceId)
+    return (
+      <>
+        <Button onClick={() => inspect("")}>返回应用权限</Button>
+        <Inspect {...props} resourceId={resourceId} close={() => inspect("")} />
+      </>
+    )
+  return <PermissionList {...props} inspect={inspect} />
+}
+
+function PermissionList({ workspace, organizationId, clientId, inspect }: Scope & {
+  clientId: string
+  inspect: (id: string) => void
+}) {
+  const [resource, setResource] = useState("")
+  const [after, page] = useState<string>()
+  const { data, status } = useQuery(
+    workspace,
+    organizationId + clientId + (after ?? ""),
+    api.listApplicationPermissions(organizationId, clientId, after)
+  )
+  return (
+    <Flex vertical gap="small">
+      <strong>应用 API 权限</strong>
+      <Identifier name="应用 ID" id={clientId} />
+      <Flex gap="small">
+        <Input aria-label="API 资源 ID" placeholder="API 资源 ID" value={resource}
+          onChange={(e) => setResource(e.target.value.trim())} />
+        <Button disabled={!uuid.test(resource)} onClick={() => inspect(resource)}>管理权限</Button>
+      </Flex>
+      {status}
+      {data && !data.items.length && <span>暂无声明或本组织批准的权限</span>}
+      {data?.items.map((item) => (
+        <Flex vertical gap="small" key={item.resourceId}>
+          <Flex wrap gap="small" align="center">
+            <Identifier name={item.displayName} id={item.resourceId} />
+            {!item.enabled && <Tag>已暂停</Tag>}
+            {item.clientRestricted && <Tag>指定权限名单</Tag>}
+            <Button onClick={() => inspect(item.resourceId)}>查看与编辑</Button>
+          </Flex>
+          <Identifier name="资源 URI" id={item.resourceUri} />
+          <Table size="small" dataSource={item.scopes} pagination={false} rowKey="id" columns={[
+            { title: "权限", render: (_, s) => <>{s.name} · {s.description}</> },
+            { title: "权限模式", render: (_, s) => s.mode === "both" ? "委托及应用" : "委托" },
+            { title: "同意要求", render: (_, s) => consentLabels[s.consentBy ?? "member"] },
+            { title: "应用声明", render: (_, s) => item.declared.includes(s.name) ? "已声明" : "未声明" },
+            { title: "本组织批准", render: (_, s) => !item.approved.includes(s.name) ? "未批准" :
+              !item.preauthorized ? "需另行同意" : item.offlineConsent ? "已同意，含离线" : "已同意，仅在线" },
+          ]} />
+        </Flex>
+      ))}
+      <Flex gap="small">
+        {after && <Button onClick={() => page(undefined)}>首页</Button>}
+        {data?.nextAfter && <Button onClick={() => page(data.nextAfter)}>下一页</Button>}
+      </Flex>
+    </Flex>
+  )
+}
+
+function Inspect(props: Scope & { clientId: string; resourceId: string; close: () => void }) {
   const { clientId, resourceId, workspace, organizationId } = props
   const { data, status, reload } = useQuery(
     workspace,
@@ -87,7 +152,7 @@ function Pair({ item }: { item: Review }) {
   )
 }
 
-function Editor(props: Scope & { current: Review; reload: () => void }) {
+function Editor(props: Scope & { current: Review; reload: () => void; close: () => void }) {
   const { current, workspace, organizationId, reload } = props
   const { clientId, resourceId, available } = current
   const [rows, set] = useState(current.decisions)
@@ -97,8 +162,9 @@ function Editor(props: Scope & { current: Review; reload: () => void }) {
   const { review, feedback } = useReview(workspace)
   const offer = rows.find((d) => d.authority === "resource")
   const request = rows.find((d) => d.authority === "client")
-  const selected =
-    request?.scopes ?? current.selected?.filter((s) => !offer || offer.scopes.includes(s)) ?? []
+  const declared = request?.scopes ?? current.selected ?? []
+  const retained = current.decisions.find((d) => d.authority === "consumer")?.scopes ?? []
+  const selected = [...declared, ...retained].filter((s) => !offer || offer.scopes.includes(s))
   const consumer = rows.find((d) => d.authority === "consumer")
   const differences = selectionChanges(
     current.decisions.find((d) => d.authority === "consumer")?.selections,
@@ -158,7 +224,7 @@ function Editor(props: Scope & { current: Review; reload: () => void }) {
           <div key={d.authority}>
             <strong>{titles[d.authority]}</strong>
             {d.authority === "resource" && <Tag>{d.useDefaults ? "遵循默认规则" : "仅允许申请所选权限"}</Tag>}
-            <p>{d.scopes.join("、") || "不授权"}</p>
+            <p>{d.scopes.join("、") || (d.authority === "client" ? "未声明" : "不授权")}</p>
             {d.preauthorized && (
               <span className="app-danger">
                 {d.offlineConsent
@@ -171,13 +237,13 @@ function Editor(props: Scope & { current: Review; reload: () => void }) {
         {comparison}
         {consumer?.selections?.filter((s) => !differences.some((d) => d.scope === s.scope)).map(summary)}
         <span className="app-danger">
-          缩减范围将终止依赖已移除权限的授权和委托。恢复权限不会恢复原授权。
+          移除声明保留已有授权。限制应用申请或撤销本组织批准将终止依赖该权限的授权和委托。
         </span>
       </div>,
       api.putAPIAccess(organizationId, clientId, resourceId, body),
       api.getAPIAccess(organizationId, clientId, resourceId),
       (fresh) => fresh.review === current.review,
-      reload
+      !offer && !request && !declared.length && !consumer?.scopes.length ? props.close : reload
     )
   }
   return (
@@ -226,6 +292,7 @@ function Editor(props: Scope & { current: Review; reload: () => void }) {
                   }}
                 >
                   {s.name} · {s.description} · {consentLabels[s.consentBy ?? "member"]}
+                  {d.authority === "consumer" && !declared.includes(s.name) && <Tag>未声明</Tag>}
                 </Checkbox>
               </div>
             ))}

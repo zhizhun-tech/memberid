@@ -64,7 +64,8 @@ The using organization can narrow each approved `{resourceId}/{localName}`
 for one client through [Member selection](management-api.md#member-selection-for-api-scopes).
 First require a valid sign-in, application admission, eligibility under
 the API's [default or per-client policy](management-api.md#client-eligibility-for-delegated-requests),
-client configuration and consuming organization approval. Then filter the requested
+and consuming organization approval. An application's static declaration
+keeps its permission list available for review. Then filter the requested
 permissions by the selected Member's eligibility and applicable consent.
 An API still decides which records the Member can act on. This policy discloses
 no group IDs and grants no directory access or management role.
