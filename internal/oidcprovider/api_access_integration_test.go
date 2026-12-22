@@ -119,7 +119,7 @@ func newAccessFixture(t *testing.T) *accessFixture {
 func (a *accessFixture) register(owner, uri string) identity.APIResource {
 	a.t.Helper()
 	resource, err := identity.NewManagementService(a.store, nil, nil, 0).CreateAPIResource(a.t.Context(), identity.OperatorPrincipal(), owner, a.server.URL, identity.APIResourceInput{
-		DisplayName: "Reports", ResourceURI: uri, Scopes: []identity.APIScope{{Name: "read", Description: "Read totals"}, {Name: "write", Description: "Update reports"}},
+		DisplayName: "Reports", ResourceURI: &uri, Scopes: []identity.APIScope{{Name: "read", Description: "Read totals"}, {Name: "write", Description: "Update reports"}},
 	})
 	if err != nil {
 		a.t.Fatal(err)

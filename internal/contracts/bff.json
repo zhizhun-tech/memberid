@@ -3492,12 +3492,14 @@
       "APIResource": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "ownerOrganizationId", "displayName", "resourceUri", "scopes", "enabled", "revision"],
+        "required": ["id", "ownerOrganizationId", "displayName", "resourceUri", "defaultUri", "customUris", "scopes", "enabled", "revision"],
         "properties": {
           "id": {"$ref": "#/components/schemas/ResourceID"},
           "ownerOrganizationId": {"$ref": "#/components/schemas/ResourceID"},
           "displayName": {"type": "string"},
-          "resourceUri": {"type": "string"},
+          "resourceUri": {"type": "string", "description": "Original recipient, or the default URI for a registration without a custom URI."},
+          "defaultUri": {"type": "string", "description": "Permanent api:// identifier derived from the API Resource ID."},
+          "customUris": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
           "scopes": {"type": "array", "items": {"$ref": "#/components/schemas/APIScope"}, "minItems": 1, "maxItems": 64},
           "enabled": {"type": "boolean"},
           "revision": {"type": "integer", "format": "int64", "minimum": 1}
@@ -3529,10 +3531,10 @@
       "APIResourceRegistration": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["displayName", "resourceUri", "scopes"],
+        "required": ["displayName", "scopes"],
         "properties": {
           "displayName": {"type": "string"},
-          "resourceUri": {"type": "string"},
+          "resourceUri": {"type": "string", "description": "Optional custom HTTPS URI. Omit to use the generated default alone."},
           "scopes": {"type": "array", "items": {"$ref": "#/components/schemas/APIScopeInput"}, "minItems": 1, "maxItems": 64}
         }
       },
