@@ -163,6 +163,7 @@ func TestApplicationRefreshDefinitions(t *testing.T) {
 	previous := definition()
 	scopes := api.Scopes
 	api = a.editAPI(api, api.DisplayName, scopes[1])
+	scopes[0].ID = ""
 	api = a.editAPI(api, api.DisplayName, scopes...)
 	if previous == definition() {
 		t.Fatal("recreated permission reused its identity")

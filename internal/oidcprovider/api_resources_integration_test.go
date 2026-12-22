@@ -3,6 +3,7 @@
 package oidcprovider
 
 import (
+	"fmt"
 	"net/url"
 	"testing"
 
@@ -33,6 +34,12 @@ func TestManagementAPIResourceRegistration(t *testing.T) {
 		t.Fatal("missing registration")
 	}
 	item := base + "/" + id
+	readID := resource["scopes"].([]any)[0].(map[string]any)["id"].(string)
+	writeID := resource["scopes"].([]any)[1].(map[string]any)["id"].(string)
+	if !identity.ParseKey[identity.APIScope](readID).Valid() || !identity.ParseKey[identity.APIScope](writeID).Valid() || readID == writeID {
+		t.Fatal("invalid permission identities", resource)
+	}
+	server.request("PATCH", item, fmt.Sprintf(`{"expectedRevision":1,"displayName":"Published","scopes":[{"id":%q,"name":"read","description":"Wrong identity"}]}`, writeID), 409)
 	server.request("PATCH", item, `{"expectedRevision":1,"resourceUri":"https://changed.example.test"}`, 400)
 	server.request("PATCH", item, `{"expectedRevision":1,"clientId":"example-web"}`, 400)
 	server.request("PATCH", item, `{"expectedRevision":1,"displayName":"Published","scopes":[{"name":"read","description":"Read public reports"}]}`, 200)
@@ -47,5 +54,16 @@ func TestManagementAPIResourceRegistration(t *testing.T) {
 	got := server.request("GET", item, "", 200)
 	if got["enabled"] != false || got["displayName"] != "Published" || got["revision"] != float64(3) || len(got["scopes"].([]any)) != 1 {
 		t.Fatal(got)
+	}
+	if got["scopes"].([]any)[0].(map[string]any)["id"] != readID {
+		t.Fatal("description edit or status update changed scope identity")
+	}
+	restore := `{"expectedRevision":3,"displayName":"Published","scopes":[%s,{"id":%q,"name":"read","description":"Read"}]}`
+	server.request("PATCH", item, fmt.Sprintf(restore, fmt.Sprintf(`{"id":%q,"name":"write","description":"Write"}`, writeID), readID), 409)
+	updated := server.request("PATCH", item, fmt.Sprintf(restore, `{"name":"write","description":"Write"}`, readID), 200)
+	scopes := updated["scopes"].([]any)
+	newID := scopes[0].(map[string]any)["id"].(string)
+	if !identity.ParseKey[identity.APIScope](newID).Valid() || newID == writeID || scopes[1].(map[string]any)["id"] != readID {
+		t.Fatal("recreation or reorder did not preserve the right identities", scopes)
 	}
 }

@@ -104,6 +104,19 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 
 ## Support matrix
 
+The pending schema 61 upgrade resolves each registered API permission
+within its own resource. Owner, client and consumer decisions, eligibility
+policies, application grants and both ends of delegations retain those
+IDs. Pending OIDC interactions, codes, grants and online token records
+keep the IDs of their requested permissions alongside the original names.
+This does not change an issued token, refresh a deadline, broaden an
+approval or override the renewal cutover below. Before resuming writes,
+check a known API through the management API and confirm that the same
+permission IDs appear after a second read. Check restricted Members and
+groups as well as an authorized client. A recovery to schema 60 uses
+the original recovery set and executable. Repeating the upgrade from
+that source assigns fresh IDs, so discard IDs from an abandoned attempt.
+
 The source target is **61**. The pending `60 → 61` step records delegated consent by organization, Member, client, recipient and permission. It assigns each existing registered API permission a UUIDv4 and binds each imported consumer approval to that specific definition. Legacy array entries without a nonempty string `name` remain in storage and receive no permission identity or approval. Removing a permission retires its UUID. Adding the same name creates a separate definition. An existing consumer waiver covers online use only. No personal decision is inferred from old sessions, grants or tokens. The same step classifies existing requests and grants before removing `grantIdleMinutes` and `grantMaxAgeMinutes`. It invalidates affected pending interactions and grants under the [cutover matrix](#preparing-the-oidc-renewal-cutover), preserves consumed code evidence and leaves unaffected deadlines intact. After classification, the migration deletes spent RT verifiers and drops their consumption column. Historical audit events are retained. The identity database role needs DELETE on expired refresh credentials and no longer needs UPDATE on this table. Never mix single-use and reusable RT issuers against the same database. Retain the schema 60 recovery set, configuration, keys and 0.14.0 executable. Stop writers, upgrade the database and reapply [runtime privileges](../scripts/runtime-grants.sql) before restarting either service. Verify that online approvals remain online only and that a fresh informed decision allows offline use for eligible clients.
 
 The frozen `59 → 60` step added [Service Accounts](management-api.md#service-accounts), direct clients, keys, enrollment, trust, permissions, service-bound delegation and issuance evidence. It reserves distinct kinds for the account and its optional direct client. Existing permissions remain Member-delegated. Upgrading creates no accounts, clients, credentials, service tokens or grants. Keep the 0.13.0 executable, schema 59 backup, configuration and keys together for recovery.

@@ -64,27 +64,19 @@ func (s *storage) requestedConsent(r *authorizationRequest, c client) *consentLi
 	return cover
 }
 
-// Bind the reviewed names to the current definitions before recording a
-// decision. Names and recipient spellings remain available for display.
-func (g *grant) bindConsentScopes(ctx context.Context, db databaseReader) error {
+// Consent covers exactly the definitions bound to the reviewed request.
+func (g *grant) bindConsentScopes() error {
 	c := g.Consent
-	var names []string
+	c.ScopeIDs = make(map[string]string)
 	for scope := range c.Recipients {
-		if isAPIScope(scope) {
-			names = append(names, scope)
+		if resource, ok := apiScope(scope); ok {
+			_, name, _ := strings.Cut(scope, "/")
+			id := g.APIAccess[resource].ScopeIDs[name]
+			if id == "" {
+				return oidc.ErrInvalidScope()
+			}
+			c.ScopeIDs[scope] = id
 		}
-	}
-	if len(names) == 0 {
-		return nil
-	}
-	err := db.QueryRow(ctx, `SELECT coalesce(jsonb_object_agg(token,d.id),'{}'::jsonb)
- FROM unnest($1::text[]) token JOIN oauth_api_scope_identities d
- ON d.resource_id=split_part(token,'/',1)::uuid AND d.name=split_part(token,'/',2) AND NOT d.retired`, names).Scan(&c.ScopeIDs)
-	if err != nil {
-		return err
-	}
-	if len(c.ScopeIDs) != len(names) {
-		return oidc.ErrInvalidScope()
 	}
 	return nil
 }
@@ -94,7 +86,7 @@ func (g *grant) bindConsentScopes(ctx context.Context, db databaseReader) error 
 func (g *grant) covered(ctx context.Context, db databaseReader) (map[string]bool, error) {
 	c := g.Consent
 	if c.Since == 0 {
-		if err := g.bindConsentScopes(ctx, db); err != nil {
+		if err := g.bindConsentScopes(); err != nil {
 			return nil, err
 		}
 	}

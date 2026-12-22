@@ -142,7 +142,25 @@ func TestSchema60OrganizationConsent(t *testing.T) {
  INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id,login_organization_id)
  VALUES(gen_random_uuid(),'Existing',true,false,8,'{"subjectKind":"member","redirect_uris":["https://client.example.test/cb"]}',system_organization_id(),system_organization_id()) RETURNING client_id)
  INSERT INTO oauth_api_decisions(resource_id,client_id,organization_id,authority,reviewed,scopes,preauthorized)
- SELECT api.id,app.client_id,api.owner_organization_id,'consumer','legacy','{read}',true FROM api CROSS JOIN app`} {
+ SELECT api.id,app.client_id,api.owner_organization_id,'consumer','legacy','{read}',true FROM api CROSS JOIN app;
+ INSERT INTO oauth_api_scope_policies(organization_id,client_id,resource_id,scope,selected)
+ SELECT organization_id,client_id,resource_id,'read',true FROM oauth_api_decisions WHERE reviewed='legacy';
+ WITH team AS (INSERT INTO member_groups(id,organization_id,display_name)
+ VALUES(gen_random_uuid(),system_organization_id(),'Readers') RETURNING id)
+ INSERT INTO oauth_api_scope_groups(organization_id,client_id,resource_id,scope,group_id)
+ SELECT organization_id,client_id,resource_id,scope,team.id FROM oauth_api_scope_policies CROSS JOIN team;
+ INSERT INTO service_grants(resource_id,recipient_id,recipient_kind,authority,organization_id,permission,approved)
+ SELECT resource_id,client_id,'oidcApplication','client',organization_id,'read',true FROM oauth_api_decisions WHERE reviewed='legacy';
+ WITH target AS (INSERT INTO oauth_api_resources(id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision)
+ VALUES(gen_random_uuid(),system_organization_id(),'https://example.test/target','Target','[{"name":"read","description":"Read"}]',true,1)
+ RETURNING id)
+ INSERT INTO oauth_api_delegations(id,organization_id,client_id,source_id,source_scope,target_id,target_scopes,reviewed)
+ SELECT gen_random_uuid(),organization_id,client_id,resource_id,'read',target.id,'{read}','legacy'
+ FROM oauth_api_decisions CROSS JOIN target WHERE reviewed='legacy';
+ INSERT INTO authentication_requests(id,client_id,data,expires_at,code_hash)
+ SELECT gen_random_uuid(),client_id,jsonb_build_object('apiAccess',jsonb_build_object(resource_id::text,'{}'::jsonb),
+ 'scopes',jsonb_build_array(resource_id::text||'/read')),now()+interval '1 hour',gen_random_uuid()::text
+ FROM oauth_api_decisions WHERE reviewed='legacy'`} {
 		if _, err := db.Exec(ctx, sql); err != nil {
 			t.Fatal(err)
 		}
@@ -172,6 +190,22 @@ func TestSchema60OrganizationConsent(t *testing.T) {
 		}
 	}
 	check(1)
+	var retained bool
+	if err := db.QueryRow(ctx, `SELECT EXISTS (
+ SELECT FROM oauth_api_decisions d JOIN oauth_api_resources r ON r.id=d.resource_id
+ JOIN oauth_api_scope_policies p USING (resource_id,client_id,organization_id)
+ JOIN oauth_api_scope_groups g USING (resource_id,client_id,organization_id,scope)
+ JOIN service_grants s ON s.resource_id=r.id AND s.recipient_id=d.client_id
+ JOIN oauth_api_delegations e ON e.source_id=r.id AND e.client_id=d.client_id
+ JOIN oauth_api_resources target ON target.id=e.target_id
+ JOIN authentication_requests a ON a.client_id=d.client_id
+ WHERE d.scope_ids=ARRAY[$1::uuid] AND s.scope_id=$1 AND p.selected AND p.scope_id=$1
+ AND r.scopes->0->>'id'=$1::uuid::text AND e.source_scope_id=$1
+ AND e.target_scope_ids=ARRAY[(target.scopes->0->>'id')::uuid] AND e.target_scope_ids[1]<>$1
+ AND a.data->'apiAccess'->(r.id::text)->'scopeIds'->>'read'=$1::uuid::text AND a.expires_at>now())`,
+		ParseKey[APIScope](original)).Scan(&retained); err != nil || !retained {
+		t.Fatal("upgrade lost a permission binding or matched across APIs", err)
+	}
 	cleanup, err := os.ReadFile("../../docs/recovery-sessions.sql")
 	if err != nil {
 		t.Fatal(err)

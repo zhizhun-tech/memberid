@@ -97,6 +97,7 @@ func TestAPIResourceEdits(t *testing.T) {
 	a.status(a.exchange(exampleClientID, pending, proof), 200)
 	a.status(a.exchange(secondClientID, a.complete(page, a.otherMember.ID), v), 200)
 	issue(read)
+	writeScope.ID = "" // Recreate the removed permission.
 	r = a.editAPI(r, r.DisplayName, readScope, writeScope)
 	deny(write)
 	if a.manage("GET", path, "", 200)["items"].([]any)[0].(map[string]any)["retireAt"] != next["retireAt"] {

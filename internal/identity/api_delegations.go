@@ -128,11 +128,13 @@ func readDelegationForFormat(ctx context.Context, db queryer, id string, format 
 		return d, ErrNotFound
 	}
 	var approved []pgtype.UUID
+	var sourceID string
+	var targetIDs []string
 	err := db.QueryRow(ctx, `SELECT id::text,organization_id,client_id,source_id,source_scope,
   target_id,target_scopes,reviewed,revision,withdrawn,coalesce(secret_sha256,''),
-  approved_by,to_jsonb(d)->'service_actor'
+  approved_by,to_jsonb(d)->'service_actor',coalesce(to_jsonb(d)->>'source_scope_id',''),to_jsonb(d)->'target_scope_ids'
   FROM oauth_api_delegations d WHERE id=$1`, key).Scan(&d.ID, keyScanner[Organization]{dest: &d.OrganizationID, format: format}, keyScanner[OIDCApplication]{dest: &d.ClientID, format: format}, keyScanner[APIResource]{dest: &d.SourceID, format: format}, &d.SourceScope,
-		keyScanner[APIResource]{dest: &d.TargetID, format: format}, &d.TargetScopes, &d.reviewed, &d.Revision, &d.Withdrawn, &d.hash, &approved, &d.ServiceActor)
+		keyScanner[APIResource]{dest: &d.TargetID, format: format}, &d.TargetScopes, &d.reviewed, &d.Revision, &d.Withdrawn, &d.hash, &approved, &d.ServiceActor, &sourceID, &targetIDs)
 	if err != nil {
 		return APIDelegation{}, storageError(err)
 	}
@@ -145,6 +147,11 @@ func readDelegationForFormat(ctx context.Context, db queryer, id string, format 
 	}
 	if err = d.resolveForFormat(ctx, db, format); err != nil {
 		return APIDelegation{}, err
+	}
+	if !d.Withdrawn && (d.Source.Scopes[0].ID != sourceID || slices.ContainsFunc(d.Target.Scopes, func(s APIScope) bool {
+		return s.ID != "" && !slices.Contains(targetIDs, s.ID)
+	})) {
+		return APIDelegation{}, ErrIneligible
 	}
 	return d, nil
 }

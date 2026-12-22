@@ -80,7 +80,7 @@ GRANT SELECT, INSERT, UPDATE (attempts, status, challenge_digest, account_id, ke
 GRANT SELECT, INSERT, UPDATE (revoked_at) ON service_tokens TO :"identity_role";
 GRANT SELECT ON service_tokens TO :"management_role";
 GRANT SELECT ON service_grants TO :"identity_role";
-GRANT SELECT, INSERT, UPDATE (approved, revision) ON service_grants TO :"management_role";
+GRANT SELECT, INSERT, UPDATE (approved, revision, scope_id) ON service_grants TO :"management_role";
 GRANT SELECT ON service_accounts, service_trust_bindings TO :"identity_role";
 GRANT SELECT ON service_keys TO :"identity_role";
 GRANT SELECT, INSERT, DELETE ON service_assertions TO :"identity_role";

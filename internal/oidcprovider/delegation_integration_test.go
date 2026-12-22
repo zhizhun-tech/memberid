@@ -325,6 +325,7 @@ func testDelegationCombinedAuthority(t *testing.T, applicationOnly bool) {
 		a.status(exchange(), 401)
 	} else {
 		target = a.editAPI(target, "Revised", original[0])
+		original[1].ID = ""
 	}
 	a.editAPI(target, "Revised", original...)
 	a.requireAPIGrantRevoked(result["access_token"].(string))
