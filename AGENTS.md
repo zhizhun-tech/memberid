@@ -130,6 +130,11 @@ Identity and management build as [separate Go executables](docs/service-boundari
 - Run checks appropriate to the change and report their results. Distinguish static checks, unit tests, database integration tests, browser verification, real provider verification, and deployed acceptance. Mark checks not performed or blocked explicitly.
 - Do not invent existing CI jobs, scripts, coverage thresholds, or successful checks. Follow the tooling actually present in the repository.
 
+## Issue Management
+
+- Maintain current product decisions in affected issue descriptions. Clearly identify provisional decisions as approved for implementation but subject to change.
+- Use GitHub's native parent, sub-issue and dependency relationships. Avoid duplicating relationship state in labels or manual checklists. Reserve blocking dependencies for genuine prerequisites.
+
 ## Commits and Pull Requests
 
 - When the repository owner requests implementation or fixes, that request authorizes the complete delivery workflow within the requested scope: create branches, edit code, run checks, commit, push, open PRs, address CI and review findings, and squash-merge into `main`. Do not request another merge confirmation once the merge conditions are satisfied.
