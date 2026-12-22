@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"net/http"
-	"slices"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/zhizhun-tech/memberid/internal/identity"
@@ -117,7 +115,7 @@ func (s *Service) checkServiceRecord(ctx context.Context, raw string, c *apiAcce
 		if err != nil {
 			return serviceStateError(err, errAPIJWT)
 		}
-		if delegated != (c.TokenUse == "delegated") || !slices.Equal(scopes, strings.Split(c.Scope, " ")) {
+		if delegated != (c.TokenUse == "delegated") || localAPIScopes(scopes) != c.Scope {
 			return errAPIJWT
 		}
 		if delegated {

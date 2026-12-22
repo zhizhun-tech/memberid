@@ -255,10 +255,9 @@ func verifyAPIProfile(raw, issuer string, keys jose.JSONWebKeySet, resource iden
 	if c.TokenUse == "access" && c.Actor == nil && c.Service == nil {
 		lifetime = memberAccessLifetime
 	}
-	local := c.TokenUse == "access" && c.Actor == nil && identity.ValidID(resource.ID, identity.APIResourceKind) && slices.Equal(c.Audience, []string{resource.ID})
 	if issuer == "" || c.Issuer != issuer || !validTokenID(c.JWTID) || !validTokenID(c.ClientID) ||
 		!identity.ValidID(c.OrganizationID, identity.OrganizationKind) ||
-		!resource.Enabled || resource.ResourceURI == "" || !local && !slices.Equal(c.Audience, []string{resource.ResourceURI}) ||
+		!resource.Enabled || !identity.ValidID(resource.ID, identity.APIResourceKind) || !slices.Equal(c.Audience, []string{resource.ID}) ||
 		issued.Unix() <= 0 || issued.After(now) || c.NotBefore.AsTime().After(now) || !now.Before(expiry) || expiry.Sub(issued) > lifetime {
 		return nil, errAPIJWT
 	}
@@ -267,11 +266,7 @@ func verifyAPIProfile(raw, issuer string, keys jose.JSONWebKeySet, resource iden
 	}
 	scopes := strings.Split(c.Scope, " ")
 	for i, scope := range scopes {
-		token := scope
-		if local {
-			token = resource.ScopeToken(scope)
-		}
-		if scope == "" || slices.Contains(scopes[:i], scope) || !c.permits(resource, token) {
+		if scope == "" || slices.Contains(scopes[:i], scope) || !c.permits(resource, scope) {
 			return nil, errAPIJWT
 		}
 	}

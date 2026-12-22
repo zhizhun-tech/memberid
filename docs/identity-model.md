@@ -39,7 +39,7 @@ Share a value only when it names the same entity for the same lifetime.
 | Management application identity | `sub` of its management access tokens. An application acting in two organizations has two identities. |
 | OIDC application | OAuth `client_id`, including the protected console, and `original_client_id` when it initiated a delegated call. |
 | API delegation | Actor `client_id` for that proposal. A new proposal gets a new ID. |
-| API resource | Resource references, qualified scopes and the source API's `act.sub` in a delegated token. The API audience remains its registered URI. |
+| API resource | Resource references, default URI, sole registered API access token audience and the source API's `act.sub` in a delegated token. The [JWT permission names](oidc.md#jwt-profile-for-registered-apis) are local to the recipient. |
 | SAML service provider | Internal registration ID. Preserve its protocol entity ID and the independent, permanent NameID for each service provider and Member pair. |
 | Authentication provider or binding | Each provider and each binding has its own ID, independent of upstream identifiers and participant IDs. |
 

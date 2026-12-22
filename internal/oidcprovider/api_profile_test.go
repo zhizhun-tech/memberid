@@ -45,7 +45,7 @@ func (op apiOperation) online(response []byte, issuer string, resource identity.
 	}
 	if !exactObject(response, []string{"active", "iss", "aud", "sub", "client_id", "org_id", "exp", "scope", "tokenUse", "act", "original_client_id", "service", "auth_time"}) ||
 		json.Unmarshal(response, &info) != nil || !info.Active || issuer == "" || info.Issuer != issuer ||
-		!resource.Enabled || !slices.Equal(info.Audience, []string{resource.ResourceURI}) || !now.Before(info.Expiration.AsTime()) {
+		!resource.Enabled || !slices.Equal(info.Audience, []string{resource.ID}) || !now.Before(info.Expiration.AsTime()) {
 		return false
 	}
 	// Legacy active responses omit tokenUse. They cannot carry a service.
@@ -109,7 +109,7 @@ func TestServiceTokenContract(t *testing.T) {
 		}
 		return b
 	}
-	scope := r.ScopeToken("read")
+	scope := "read"
 	hosted := apiServiceActor{Kind: "serviceAccount", Subject: account, BindingID: binding}
 	plain := apiOperation{use: "access", org: org, subject: member, client: client, scope: scope}
 	job := apiOperation{use: "service", org: org, subject: account, client: client, scope: scope, service: hosted}
@@ -123,7 +123,7 @@ func TestServiceTokenContract(t *testing.T) {
 	legacy := worker
 	legacy.use, legacy.service = "access", apiServiceActor{}
 	fixture := func(op apiOperation) map[string]any {
-		fields := map[string]any{"iss": issuer, "aud": []string{r.ResourceURI}, "iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(time.Minute).Unix(), "jti": newID(),
+		fields := map[string]any{"iss": issuer, "aud": []string{r.ID}, "iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(time.Minute).Unix(), "jti": newID(),
 			"tokenUse": op.use, "sub": op.subject, "org_id": org, "client_id": client, "scope": scope}
 		if op.service.Kind != "" {
 			fields["service"] = op.service
@@ -166,7 +166,7 @@ func TestServiceTokenContract(t *testing.T) {
 					t.Fatal("incomplete provenance", field)
 				}
 			}
-			for _, change := range []func(*apiOperation){func(x *apiOperation) { x.org = alternate }, func(x *apiOperation) { x.client = alternate }, func(x *apiOperation) { x.scope = r.ScopeToken("edit") }} {
+			for _, change := range []func(*apiOperation){func(x *apiOperation) { x.org = alternate }, func(x *apiOperation) { x.client = alternate }, func(x *apiOperation) { x.scope = "edit" }} {
 				wrong := worker
 				change(&wrong)
 				if wrong.permits(c) || wrong.online(marshal(active), issuer, r, now) {
@@ -182,19 +182,24 @@ func TestServiceTokenContract(t *testing.T) {
 		}
 	}
 	reject(fixture(job), "JWT")
+	for _, op := range []apiOperation{plain, job, direct, app, worker, legacy} {
+		previous := fixture(op)
+		previous["aud"], previous["scope"] = []string{r.ResourceURI}, r.ScopeToken("read")
+		reject(previous, "at+jwt")
+	}
 	for _, name := range []string{"service", "original_client_id", "act", "tokenUse", "client_id", "sub", "org_id", "iss"} {
 		missing := fixture(worker)
 		delete(missing, name)
 		reject(missing, "at+jwt")
 	}
 	for name, value := range map[string]any{"tokenUse": "access", "act": map[string]string{"iss": issuer, "sub": source}, "sub": member,
-		"scope": r.ScopeToken("edit"), "auth_time": now.Unix(), "groups": []string{second}, "sid": second, "email": "test@example.test",
+		"scope": "edit", "auth_time": now.Unix(), "groups": []string{second}, "sid": second, "email": "test@example.test",
 		"service": apiServiceActor{Kind: "unknown", Subject: account}, "original_client_id": original, "client_id": account} {
 		wrong := fixture(job)
 		wrong[name] = value
 		reject(wrong, "at+jwt")
 	}
-	for name, value := range map[string]any{"scope": r.ScopeToken("publish"), "tokenUse": "unknown", "sub": account, "exp": now.Add(3 * time.Minute).Unix(),
+	for name, value := range map[string]any{"scope": "publish", "tokenUse": "unknown", "sub": account, "exp": now.Add(3 * time.Minute).Unix(),
 		"act": map[string]any{"iss": issuer, "sub": source, "act": map[string]string{"sub": client}}, "service": apiServiceActor{Kind: "applicationIdentity", Subject: account, BindingID: binding}} {
 		wrong := fixture(worker)
 		wrong[name] = value

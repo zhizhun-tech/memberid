@@ -95,7 +95,7 @@ func (service *Service) exchangeWithActor(r *http.Request, policy, secret string
 	}
 	claims, err := verifyAPIJWT(input.SubjectToken, service.configuration.Issuer, service.configuration.JWKS(), source.Resource, service.now())
 	if err != nil || claims.Actor != nil || claims.ClientID != d.ClientID || claims.OrganizationID != d.OrganizationID ||
-		!slices.Contains(strings.Split(claims.Scope, " "), d.Source.ScopeToken(d.SourceScope)) {
+		!slices.Contains(strings.Split(claims.Scope, " "), d.SourceScope) {
 		return nil, oidc.ErrInvalidRequest()
 	}
 
@@ -120,9 +120,10 @@ func (service *Service) exchangeWithActor(r *http.Request, policy, secret string
 		}
 		var g grant
 		_, err := scanTokenGrant(tx.QueryRow(ctx, accessTokenGrant, identity.ParseRuntimeUUID(claims.JWTID)), &g)
+		audience, scope := g.apiClaims()
 		if err != nil || g.Delegated || g.Delegation == nil || g.Delegation.ID != d.ID ||
 			g.MemberID != claims.Subject || g.ClientID != claims.ClientID || g.OrganizationID != claims.OrganizationID ||
-			!slices.Equal(g.Audience, claims.Audience) || strings.Join(g.Scopes, " ") != claims.Scope {
+			!slices.Equal(audience, claims.Audience) || scope != claims.Scope {
 			return oidc.ErrInvalidRequest()
 		}
 		if err := g.lockAPIs(ctx, tx); err != nil {

@@ -563,6 +563,11 @@ field retains the HTTPS recipient when present and otherwise returns
 the default. The default derives from the resource ID and requires no
 registration rewrite. Only MemberID can allocate names under `api://`.
 
+Give the API operator the registration's `id` and trusted issuer. This UUID
+is the sole access token audience for the API. Configure local permission
+names such as `read` at the verifier. See the [JWT profile and transition
+procedure](oidc.md#jwt-profile-for-registered-apis).
+
 In the Admin Portal, leave **自定义 HTTPS URI** blank to use only the
 default. Copy the full scope from the permission details, for example
 `api://7160a273-0f93-456d-988f-000000000005/read`. The ID in this name

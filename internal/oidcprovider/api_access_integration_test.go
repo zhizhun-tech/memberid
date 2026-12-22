@@ -248,7 +248,7 @@ func TestAPIApprovalsAcrossOrganizations(t *testing.T) {
 	a.status(token, 200)
 	tokens := jsonObject(t, token)
 	claims := a.signedClaims(tokens["access_token"].(string))
-	if claims["scope"] != read || claims["org_id"] != second || claims["sub"] != a.otherMember.ID || !slices.Equal(claims["aud"].([]any), []any{r.ResourceURI}) || claims["authentication"] != nil || claims["amr"] != nil {
+	if claims["scope"] != "read" || claims["org_id"] != second || claims["sub"] != a.otherMember.ID || !slices.Equal(claims["aud"].([]any), []any{r.ID}) || claims["authentication"] != nil || claims["amr"] != nil {
 		t.Fatal("wrong API identity, permission or audience")
 	}
 	active := func() bool {

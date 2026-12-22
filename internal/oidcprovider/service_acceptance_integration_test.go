@@ -78,7 +78,7 @@ func startLibrary(t *testing.T, f *fixture, org string, api identity.APIResource
 			now = time.Unix(override, 0)
 		}
 		c, err := verifyAPIProfile(raw, issuer, public, api, now, true)
-		if !ok || err != nil || c.OrganizationID != org || c.Scope != api.ScopeToken("read") {
+		if !ok || err != nil || c.OrganizationID != org || c.Scope != "read" {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}

@@ -47,6 +47,14 @@ func (f *accessFixture) expectSelectionError(form url.Values, target, subset, wa
 	}
 }
 
+func expectedAPIClaims(target, scopes string) (string, string) {
+	id, _, api := strings.Cut(scopes, "/")
+	if !api {
+		return target, scopes
+	}
+	return id, strings.ReplaceAll(scopes, id+"/", "")
+}
+
 func (f *accessFixture) selectToken(form url.Values, target, subset, want string) (string, url.Values) {
 	f.t.Helper()
 	r := f.scopeRequest(form, target, subset)
@@ -54,7 +62,8 @@ func (f *accessFixture) selectToken(form url.Values, target, subset, want string
 	tokens := jsonObject(f.t, r)
 	raw := tokens["access_token"].(string)
 	claims := f.signedClaims(raw)
-	if tokens["scope"] != want || claims["scope"] != want || !slices.Equal(claims["aud"].([]any), []any{target}) || claims["groups"] != nil {
+	aud, local := expectedAPIClaims(target, want)
+	if tokens["scope"] != want || claims["scope"] != local || !slices.Equal(claims["aud"].([]any), []any{aud}) || claims["groups"] != nil {
 		f.t.Fatalf("unexpected scope or recipient: %v / %v / %v", tokens["scope"], claims["scope"], claims["aud"])
 	}
 	secret, _ := tokens["refresh_token"].(string)
@@ -102,7 +111,7 @@ func TestAPIScopeContinuity(t *testing.T) {
 	active(verifier, retained, true)
 	active(verifier, independent, true)
 	active(f.verifierFor(second, org), catalogToken, true)
-	if c, err := verifyAPIJWT(mixed, f.server.URL, f.service.configuration.JWKS(), first, f.service.now()); err != nil || c.Scope != read+" "+write {
+	if c, err := verifyAPIJWT(mixed, f.server.URL, f.service.configuration.JWKS(), first, f.service.now()); err != nil || c.Scope != "read write" {
 		t.Fatal("offline signature changed", err)
 	}
 	for _, form := range []url.Values{pending, earlier, refresh} {

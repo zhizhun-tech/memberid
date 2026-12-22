@@ -32,7 +32,7 @@ func TestRegisteredAPIJWT(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if c.Subject != m.ID || c.OrganizationID != m.OrganizationID || c.ClientID != clientID || c.Scope != scope || !slices.Equal(c.Audience, []string{r.ResourceURI}) {
+		if c.Subject != m.ID || c.OrganizationID != m.OrganizationID || c.ClientID != clientID || c.Scope != scope || !slices.Equal(c.Audience, []string{r.ID}) {
 			t.Fatal("incorrect API authority")
 		}
 		claims := f.signedClaims(raw)
@@ -61,7 +61,7 @@ func TestRegisteredAPIJWT(t *testing.T) {
 	response := f.exchange(exampleClientID, code, verifier)
 	f.status(response, 200)
 	original := jsonObject(t, response)
-	old := verify(original, exampleClientID, f.member, read)
+	old := verify(original, exampleClientID, f.member, "read")
 	now := f.service.now()
 	reject := func(raw string, at time.Time) {
 		t.Helper()
@@ -73,7 +73,7 @@ func TestRegisteredAPIJWT(t *testing.T) {
 	reject(old, time.Unix(int64(claims["exp"].(float64)), 0))
 	reject(old, now.Add(-time.Minute))
 	otherResource := r
-	otherResource.ResourceURI += "/other"
+	otherResource.ID = newID()
 	if _, err := verifyAPIJWT(old, issuer, keys, otherResource, now); err == nil {
 		t.Fatal("accepted other audience")
 	}
@@ -97,12 +97,22 @@ func TestRegisteredAPIJWT(t *testing.T) {
 	}
 	reject(sign(claims, "JWT", jose.RS256), now)
 	reject(sign(claims, "at+jwt", jose.RS512), now)
+	for _, audience := range []string{r.ResourceURI, "api://" + r.ID, exampleClientID, owner, r.Scopes[0].ID, newID()} {
+		wrong := maps.Clone(claims)
+		wrong["aud"] = []string{audience}
+		reject(sign(wrong, "at+jwt", jose.RS256), now)
+	}
+	for _, scope := range []string{read, r.ResourceURI + "/read", r.Scopes[0].ID, "read read"} {
+		wrong := maps.Clone(claims)
+		wrong["scope"] = scope
+		reject(sign(wrong, "at+jwt", jose.RS256), now)
+	}
 	for _, key := range []string{"iss", "aud", "iat", "exp", "sub", "jti", "scope", "client_id", "org_id", "tokenUse"} {
 		missing := maps.Clone(claims)
 		delete(missing, key)
 		reject(sign(missing, "at+jwt", jose.RS256), now)
 	}
-	for key, value := range map[string]any{"aud": []string{r.ResourceURI, issuer}, "scope": identity.ManagementScope, "exp": int64(claims["iat"].(float64)) + 3601, "nbf": now.Add(time.Minute).Unix(), "tokenUse": "id"} {
+	for key, value := range map[string]any{"aud": []string{r.ID, issuer}, "scope": identity.ManagementScope, "exp": int64(claims["iat"].(float64)) + 3601, "nbf": now.Add(time.Minute).Unix(), "tokenUse": "id"} {
 		wrong := maps.Clone(claims)
 		wrong[key] = value
 		reject(sign(wrong, "at+jwt", jose.RS256), now)
@@ -114,7 +124,7 @@ func TestRegisteredAPIJWT(t *testing.T) {
 	}
 	rotated := f.refresh(exampleClientID, original["refresh_token"].(string), "")
 	f.status(rotated, 200)
-	newToken := verify(jsonObject(t, rotated), exampleClientID, f.member, read)
+	newToken := verify(jsonObject(t, rotated), exampleClientID, f.member, "read")
 	if _, err := verifyAPIJWT(newToken, issuer, previous, r, f.service.now()); err == nil {
 		t.Fatal("unknown key accepted")
 	}
@@ -124,7 +134,7 @@ func TestRegisteredAPIJWT(t *testing.T) {
 	second := f.exchange(secondClientID, f.complete(page, f.otherMember.ID), verifier)
 	f.status(second, 200)
 	tokens := jsonObject(t, second)
-	verify(tokens, secondClientID, f.otherMember, write)
+	verify(tokens, secondClientID, f.otherMember, "write")
 	if tokens["refresh_token"] != nil {
 		t.Fatal("unexpected offline access")
 	}

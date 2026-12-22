@@ -170,7 +170,7 @@ func TestOfflineRefreshAPIApprovals(t *testing.T) {
 	f.status(result, 200)
 	next := jsonObject(t, result)
 	claims, err := verifyAPIJWT(next["access_token"].(string), issuer, keys, api, f.service.now())
-	if err != nil || claims.Scope != read || claims.OrganizationID != org || claims.Subject != f.member.ID ||
+	if err != nil || claims.Scope != "read" || claims.OrganizationID != org || claims.Subject != f.member.ID ||
 		claims.ClientID != exampleClientID || next["expires_in"].(float64) > 3600 {
 		t.Fatal("invalid renewed API access", err)
 	}

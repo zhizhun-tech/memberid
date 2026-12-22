@@ -523,7 +523,7 @@ func TestAPIVerifierIntrospection(t *testing.T) {
 	mixed := a.call(browserClient(), "POST", "/oauth/introspect", url.Values{"token": {raw}, "client_id": {secondClientID}}, map[string]string{"Authorization": client})
 	a.status(mixed, 401)
 	info := inspect(first, raw, 200, true)
-	if len(info) != 8 || info["sub"] != a.member.ID || info["client_id"] != exampleClientID || info["org_id"] != org || info["scope"] != r.ScopeToken("read") || !slices.Equal(info["aud"].([]any), []any{r.ResourceURI}) || info["exp"] == nil || info["iss"] != a.server.URL {
+	if len(info) != 8 || info["sub"] != a.member.ID || info["client_id"] != exampleClientID || info["org_id"] != org || info["scope"] != "read" || !slices.Equal(info["aud"].([]any), []any{r.ID}) || info["exp"] == nil || info["iss"] != a.server.URL {
 		t.Fatal("wrong verifier metadata")
 	}
 	evidence := a.introspect(first, raw, 200, true)
