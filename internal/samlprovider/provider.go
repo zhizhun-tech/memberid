@@ -375,7 +375,12 @@ func (provider *Provider) Response(r *http.Request, txn *Transaction, sp identit
 			{"Username", auth.Username, releaseUsername},
 		} {
 			if claim.enabled && claim.value != "" {
-				attributes = append(attributes, saml.Attribute{Name: claim.name, NameFormat: "urn:oasis:names:tc:SAML:2.0:attrname-format:basic", Values: []saml.AttributeValue{{Type: "xs:string", Value: claim.value}}})
+				name := sp.AttributeName(claim.name)
+				format := "basic"
+				if strings.Contains(name, ":") {
+					format = "uri"
+				}
+				attributes = append(attributes, saml.Attribute{Name: name, NameFormat: "urn:oasis:names:tc:SAML:2.0:attrname-format:" + format, Values: []saml.AttributeValue{{Type: "xs:string", Value: claim.value}}})
 			}
 		}
 		if len(attributes) > 0 {

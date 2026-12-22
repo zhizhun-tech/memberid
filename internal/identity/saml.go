@@ -38,6 +38,7 @@ type SAMLServiceProvider struct {
 	UsernameTemplates       SAMLUsernameTemplates      `json:"usernameTemplates,omitempty"`
 	UsernameOrganizations   []SAMLUsernameOrganization `json:"usernameOrganizations,omitempty"`
 	Attributes              []string                   `json:"attributes"`
+	OutputNames             map[string]string          `json:"outputNames,omitempty"`
 	Revision                int64                      `json:"revision"`
 	Retired                 bool                       `json:"retired"`
 }
@@ -63,7 +64,7 @@ func (sp SAMLServiceProvider) Validate(loopback bool) error {
 	if !sp.UsernameTemplates.valid() {
 		return ErrInvalid
 	}
-	if !validSAMLAttributes(sp.Attributes) {
+	if !validSAMLAttributes(sp.Attributes) || !sp.validOutputNames() {
 		return ErrInvalid
 	}
 	for _, encoded := range sp.SigningCertificates {
@@ -284,6 +285,12 @@ func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Pri
 		if err := sp.prepareUsernameTemplates(ctx, tx, current); err != nil {
 			return err
 		}
+		if sp.OutputNames == nil {
+			sp.OutputNames = current.OutputNames
+		} else {
+			sp.OutputNames = maps.Clone(sp.OutputNames)
+			maps.DeleteFunc(sp.OutputNames, func(k, name string) bool { return name == samlDefaultNames[k] })
+		}
 		sp.Attributes = slices.Clone(sp.Attributes)
 		slices.Sort(sp.Attributes)
 		if revision == 0 {
@@ -303,7 +310,7 @@ func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Pri
 			sp.LoginRevision = current.LoginRevision
 			approved := slices.Clone(sp.ApprovedOrganizationIDs)
 			slices.Sort(approved)
-			if sp.DisplayName == current.DisplayName && sp.EnrollmentMode == current.EnrollmentMode &&
+			if sp.DisplayName == current.DisplayName && sp.EnrollmentMode == current.EnrollmentMode && maps.Equal(sp.OutputNames, current.OutputNames) &&
 				slices.Equal(approved, current.ApprovedOrganizationIDs) && maps.Equal(sp.UsernameTemplates, current.UsernameTemplates) {
 				result = current
 				return nil

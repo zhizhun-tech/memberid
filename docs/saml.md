@@ -104,6 +104,44 @@ Use `--attributes=` to opt out of all optional fields. The same flag on
 `enable-use` sets the initial selection for a new external organization.
 An omitted flag preserves an existing selection.
 
+### Attribute names
+
+The SP owner edits **所有接入组织共用的输出属性名称** on the registration.
+Use the placeholders for the defaults. Clear an override to restore its
+default. The publisher chooses one spelling for every organization using
+that SP. A name edit applies when the assertion is issued and preserves
+pending logins, existing SP sessions, NameIDs and local disclosure choices.
+
+| Source key | Default signed Name | Value when released |
+| --- | --- | --- |
+| `DisplayName` | `name` | Member display name |
+| `Email` | `email` | Current managed email, omitted when unavailable |
+| `Username` | `username` | Result of the organization's template |
+| `OrganizationID` | `org_id` | Stable organization ID |
+
+MemberID emits each available selected value once. A short name such
+as `User.Email` uses `urn:oasis:names:tc:SAML:2.0:attrname-format:basic`.
+An absolute URI such as `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress`
+uses `urn:oasis:names:tc:SAML:2.0:attrname-format:uri`. Match the exact
+`Attribute/@Name` and format. No FriendlyName lookup is required.
+
+**Breaking transition.** Existing registrations without overrides also
+switch to these defaults. Before resuming sign-in, update the consumer's
+mapping, or set the following member in the inspected registration and
+apply it using the upgraded operator or [management API](management-api.md#saml-output-names)
+to retain the previous wire names. Coordinate the corresponding consumer
+settings on recovery. Local selections continue to use the source keys.
+
+```json
+{"outputNames":{"DisplayName":"DisplayName","Email":"Email","Username":"Username","OrganizationID":"OrganizationID"}}
+```
+
+For example, in [GitLab's SAML provider arguments](https://docs.gitlab.com/integration/saml/),
+map the login name with `attribute_statements: { nickname: ['username'] }`.
+Configure a Username template for each participating organization and
+release managed email where required for provisioning. Keep the stable
+pairwise NameID as the account identifier even if a login name changes.
+
 ## Member admission
 
 Each organization using an SP controls its own [Member admission policy](management-api.md#oidc-and-saml-member-admission). Existing and newly enrolled uses allow all otherwise eligible Members by default. A restricted list accepts a direct selection or membership in any selected group. An empty list blocks everyone. Registration, enrollment, employment, username and authentication requirements still apply. Disabling an SP preserves its rules. Withdrawal or removal of publisher approval clears only the affected enrollment’s rule.
@@ -127,7 +165,7 @@ Use **用户名映射（Username）** on the owning registration or add `usernam
 }
 ```
 
-| Authenticated organization | Local username | Signed `Username` |
+| Authenticated organization | Local username | Signed `username` by default |
 | --- | --- | --- |
 | Owner | `alex` | `alex` |
 | Enrolled partner | `alex` | `partner-alex` |
@@ -136,7 +174,7 @@ Use **用户名映射（Username）** on the owning registration or add `usernam
 
 Each nonempty template contains exactly one literal `{username}`. Prefix and suffix together may contain up to 63 ASCII letters, digits, periods, underscores or hyphens. A prefix must start with a letter or digit. Literal case is preserved. No other placeholders, expressions or escaping are supported. An empty value removes that rule. The `attributes` array does not accept `Username`.
 
-At issuance MemberID reads the authenticated Member’s current organization-local login name regardless of sign-in method or password issuance. It emits one basic-format `Username` attribute with one `xs:string` value. An absent rule, missing or invalid login name, or invalid result (including more than 64 characters) blocks issuance before NameID allocation, even with an existing session or NameID. The interactive page directs the Member to an administrator. A passive request reaching this check receives a signed `Responder / RequestDenied` response without an assertion. With the opt-out enabled these cases omit the attribute and otherwise allow sign-in. MemberID never truncates the value, assigns a name or substitutes an email, display name or upstream identifier.
+At issuance MemberID reads the authenticated Member’s current organization-local login name regardless of sign-in method or password issuance. By default it emits one basic-format `username` attribute with one `xs:string` value. An absent rule, missing or invalid login name, or invalid result (including more than 64 characters) blocks issuance before NameID allocation, even with an existing session or NameID. The interactive page directs the Member to an administrator. A passive request reaching this check receives a signed `Responder / RequestDenied` response without an assertion. With the opt-out enabled these cases omit the attribute and otherwise allow sign-in. MemberID never truncates the value, assigns a name or substitutes an email, display name or upstream identifier.
 
 Names may change, be reused or collide across organizations, including when both rules are `{username}`. Identify the account by the verified issuer and pairwise NameID. Changing the username, rule or organization display name preserves that NameID. Never select, link or transfer an account by username. The SP owns provisioning, uniqueness, renaming and authorization. An SP requiring a username should reject the login or provisioning step when it is absent or conflicts with another account and direct the user to an administrator.
 
@@ -164,7 +202,7 @@ A SaaS with one IdP setting continues to use the common metadata and SSO URL. A 
 
 The assertion omits [MemberID management roles](roles.md). A service provider cannot tell from the assertion whether the Member is a platform or organization administrator.
 
-The local `OrganizationID` choice releases the authenticated Member's stable organization ID. The signed assertion contains one attribute with Name `OrganizationID`, NameFormat `urn:oasis:names:tc:SAML:2.0:attrname-format:basic`, and one `xs:string` value. New uses include it by default. Renaming the organization preserves the value. An SP can map this ID to its own workspace after verifying the assertion and use the pairwise NameID to identify the Member.
+The local `OrganizationID` choice releases the authenticated Member's stable organization ID. By default the signed assertion contains one attribute with Name `org_id`, NameFormat `urn:oasis:names:tc:SAML:2.0:attrname-format:basic`, and one `xs:string` value. New uses include it by default. Renaming the organization preserves the value. An SP can map this ID to its own workspace after verifying the assertion and use the pairwise NameID to identify the Member.
 
 The query is limited to 32 KiB, inflated XML to 256 KiB, nesting to 32 levels, XML elements to 2,048, request IDs to 256 bytes, and RelayState to 80 decoded bytes. A nonempty request ID is required. RelayState is returned as opaque text, never used as a redirect target. DTDs, directives, duplicate parameters/elements, ambiguous XML, unsupported extensions, and unsupported algorithms are rejected. No external XML resources are resolved.
 

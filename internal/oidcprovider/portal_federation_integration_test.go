@@ -25,13 +25,17 @@ func TestPortalFederation(t *testing.T) {
 		other := direct("POST", base, `{"entityId":"urn:example:retire","acsUrl":"https://other.example.test/acs","displayName":"Other","allowUnsignedRequests":true,"enabled":true,"enrollmentMode":"open"}`, 201)
 		retire := base + "/" + other["id"].(string) + "/retire"
 		call("POST", retire, `{"revision":1}`, 200)
-		id := call("POST", base, "{"+fields+"}", 200)["id"].(string)
+		id := call("POST", base, `{"outputNames":{"Email":"User.Email"},`+fields+"}", 200)["id"].(string)
 		path := base + "/" + id
 		call("GET", base+"?limit=1", "", 200)
 		call("GET", base+"?limit=101", "", 400)
-		call("GET", path, "", 200)
-		put := fmt.Sprintf(`{"id":%q,"revision":1,"usernameTemplates":{%q:"team-{username}"},%s}`, id, f.member.OrganizationID, fields)
-		call("PUT", path, put, 200)
+		if call("GET", path, "", 200)["outputNames"].(map[string]any)["Email"] != "User.Email" {
+			t.Fatal("publisher override missing")
+		}
+		put := fmt.Sprintf(`{"id":%q,"revision":1,"outputNames":{},"usernameTemplates":{%q:"team-{username}"},%s}`, id, f.member.OrganizationID, fields)
+		if call("PUT", path, put, 200)["outputNames"] != nil {
+			t.Fatal("empty object must remove the override")
+		}
 		direct("PUT", path, put, 409)
 		csrf = consumingPortal(t, f, portal, csrf)
 		call("GET", path, "", 403)
