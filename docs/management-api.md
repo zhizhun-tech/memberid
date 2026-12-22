@@ -904,17 +904,17 @@ Use **应用接入 → API 资源 → API 授权** in the acting organization. E
 
 | Acting organization | Decision | Scope limit |
 | --- | --- | --- |
-| API owner | `resource` offers permissions to one client | Current permissions of this API |
-| Client owner | `client` selects which permissions to request | Current offer |
+| API owner | Optional `resource` override for one client | Current delegated permissions of this API |
+| Client owner | `client` selects which permissions to request | Open permissions or the explicit client list |
 | Organization using the client | `consumer` accepts this recipient and data for its Members | Current client selection and active sign-in enrollment |
 
-Roles can coincide. Review each role explicitly and save them in the order shown, in one transaction if desired. Only the consumer can approve delegated access for eligible Members. The review exposes `offlineEligible` for confidential clients that support offline renewal. Send `preauthorized: true` for an organization decision and include `offlineConsent: true` only after approving continued access while Members are away. This flag requires both preauthorization and offline eligibility. An omitted or false value approves online use only. The portal discloses the client, API, covered permissions and continued use before confirmation. Expanding the selection clears this approval. Sign-in enrollment and the client's general sign-in preferences never supply API approvals. There is no automatic conversion of existing enrollments or grants.
+Roles can coincide. Save changed decisions in the order shown, in one transaction if desired. Only the consumer can approve delegated access for eligible Members. The review exposes `offlineEligible` for confidential clients that support offline renewal. Send `preauthorized: true` for an organization decision and include `offlineConsent: true` only after approving continued access while Members are away. This flag requires both preauthorization and offline eligibility. An omitted or false value approves online use only. The portal discloses the client, API, covered permissions and continued use before confirmation. Expanding the selection clears this approval. Sign-in enrollment and the client's general sign-in preferences never supply API approvals. There is no automatic conversion of existing enrollments or grants.
 
-GET `/api/v1/organizations/{organizationId}/api-access/{clientId}/{resourceId}` returns the client and API names, IDs, owners, exact `resourceUri`, descriptions in `available`, applicable `decisions` and an opaque `review` value. A consumer sees the selected permissions. The client owner sees the offer. Neither receives a list of consumers or another consumer's choices. There is no cross-organization search. A suspended API remains available for review and withdrawal. A disabled client or a pair with no applicable role returns 404. Review the [data shared with the client and API](oidc.md#registered-api-identifiers) before approval.
+GET `/api/v1/organizations/{organizationId}/api-access/{clientId}/{resourceId}` returns the client and API names, IDs, owners, exact `resourceUri`, descriptions in `available`, applicable `decisions` and an opaque `review` value. A consumer sees the selected permissions. The client owner sees the eligible permissions. Neither receives a list of consumers or another consumer's choices. There is no cross-organization search. A suspended API remains available for review and withdrawal. A disabled client or a pair with no applicable role returns 404. Review the [data shared with the client and API](oidc.md#registered-api-identifiers) before approval.
 
 Treat `review` as opaque. When a service update changes the review format, reload the decision before saving. An outdated `expectedReview` returns 409. New approvals and delegation proposals bind to canonical resource UUIDs and the relevant revisions. A change in how an ID is displayed does not require a new approval. Existing untagged digests are checked against their original encoding without changing approval revisions. Missing or mismatched digests confer no access.
 
-PUT the same path with the latest review and one or more complete decisions. For example, an enrolled client owner can select and approve a permission after the API owner offers it.
+PUT the same path with the latest review and one or more complete decisions. For example, an enrolled client owner can select and approve an open permission without an API owner decision.
 
 ```json
 {
@@ -938,6 +938,35 @@ Extending an offer keeps existing selections and consumer approvals. Offering `p
 Narrowing or withdrawing removes the affected downstream permissions. Re-adding them requires each affected participant to approve again. A combined grant or pending request that includes a lost permission ends as a unit, even if its most recent token was narrower. Restart with the retained subset. Replace affected delegations and obtain fresh consent. Other consumers and independent permissions keep their approvals. Re-enrollment requires a fresh consumer decision. A change to the owner lifecycle requires review from the start. Changing login callbacks alone preserves API approvals. A temporary application or API pause preserves Member approvals. This rule for API access does not change ordinary OIDC or SAML enrollment.
 
 Removing organization consent leaves independently approved personal permissions intact. A Member can withdraw personal consent in **My sign-ins**. A permission loses coverage when its last applicable source ends. A later approval cannot revive an issued token or a revoked grant. It may cover a new explicit exchange on a still-valid grant. Offline validators can still accept issued tokens until expiry. See [remembered consent](oidc.md#remembered-consent).
+
+### Client eligibility for delegated requests
+
+A new delegated permission defaults to `clientPolicy: "open"`. The API owner
+can set `"restricted"` to require explicit permission to request it. This
+field also applies to the delegated side of `both`. Omit it for application
+permissions. Autonomous grants and service delegation approvals are
+independent. Eligibility alone grants no access and never bypasses consent.
+
+Existing definitions without this field stay restricted. To open one, the
+API owner edits the resource and explicitly sets its `clientPolicy` to
+`"open"`. Leaving out the field preserves the existing default. Tightening
+it to `"restricted"` ends affected access for clients using the default.
+
+By default no per-client record is required. The owner's GET shows
+`useDefaults: true` and the currently open scopes. Omit the resource
+decision when configuring other authorities. An explicit `resource`
+decision, including an older one, replaces the default for that client.
+Only the selected permissions can be requested, including after the API
+adds more permissions. The review reports `clientRestricted: true` for
+an override. A list with no entries denies all requests.
+
+For example, to allow this client to request only `read`, include
+`{"authority":"resource","scopes":["read"]}` in the PUT. To return to
+the default when `read` and `create` are open, send
+`{"authority":"resource","useDefaults":true,"scopes":["create","read"]}`.
+The server checks the reviewed list before resetting. The reset follows
+future defaults. Opening the default never clears a client's explicit
+withdrawal. Restoring eligibility never recreates withdrawn approvals.
 
 ### Member selection for API scopes
 
@@ -1412,7 +1441,7 @@ The read-only transaction uses stored evidence only. It never performs a provide
 On the Member page, select **登录与权限检查**, search for the application and open its details. An administrator signed in as a Member can request `includeAccess=true` with a single `applicationId` on the sign-in check. OIDC details include an `access` object from the same read snapshot. SAML keeps its admission and username checks. Application principals cannot request the additional information.
 
 - `visibleGroups` lists the Member's groups that an authorized UserInfo request with the groups scope could disclose.
-- `resources.items` lists APIs with current three-party approval for this client and organization. Use `resources.nextAfter` as `resourceAfter` to read another page of up to 20 APIs. Each resource identifies its approved scopes, selection mode, direct match and all matching groups. Open the group links to inspect rosters.
+- `resources.items` lists APIs with current delegated approval for this client and organization. Use `resources.nextAfter` as `resourceAfter` to read another page of up to 20 APIs. Each resource identifies its approved scopes, selection mode, direct match and all matching groups. Open the group links to inspect rosters.
 - A new request needs a clear sign-in check, a matching scope selection, actual authentication and any required consent. A blocked or undetermined sign-in still permits an administrator to inspect matching paths. A failed check gives no current answer. Review existing grants separately. The application determines access to its own data.
 
 ### Inspect an existing Member grant

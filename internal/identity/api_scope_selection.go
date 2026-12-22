@@ -38,7 +38,7 @@ func decodeAccessFields(raw []byte, fields map[string]any) error {
 
 func (d *APIDecision) UnmarshalJSON(raw []byte) error {
 	return decodeAccessFields(raw, map[string]any{
-		"authority": &d.Authority, "scopes": &d.Scopes, "preauthorized": &d.Preauthorized, "offlineConsent": &d.OfflineConsent, "selections": &d.Selections,
+		"authority": &d.Authority, "scopes": &d.Scopes, "preauthorized": &d.Preauthorized, "offlineConsent": &d.OfflineConsent, "selections": &d.Selections, "useDefaults": &d.UseDefaults,
 	})
 }
 
@@ -126,7 +126,7 @@ func (p *apiPolicy) prepareDecisions(ctx context.Context, tx pgx.Tx, in APIAcces
 	}
 	p.Review = view.Review
 	var edits []apiDecisionEdit
-	offered, selected := p.resource.current(p.resourceKey()), p.client.current(p.clientKey())
+	offered, selected := p.offered(), p.client.current(p.clientKey())
 	pending := in.Decisions
 	for _, before := range view.Decisions {
 		if len(pending) == 0 || pending[0].Authority != before.Authority {
@@ -139,6 +139,9 @@ func (p *apiPolicy) prepareDecisions(ctx context.Context, tx pgx.Tx, in APIAcces
 			return nil, ErrInvalid
 		}
 		slices.Sort(next.Scopes)
+		if next.UseDefaults && (next.Authority != "resource" || !slices.Equal(next.Scopes, p.defaultOffers())) {
+			return nil, ErrInvalid
+		}
 		for i, name := range next.Scopes {
 			if i > 0 && name == next.Scopes[i-1] ||
 				!slices.ContainsFunc(p.Available, func(s APIScope) bool { return s.Name == name }) ||

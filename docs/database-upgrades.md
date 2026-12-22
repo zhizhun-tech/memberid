@@ -104,6 +104,15 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 
 ## Support matrix
 
+Schema 61 retains existing per-client API owner lists, including empty
+withdrawals, and their original client review bindings. Existing permissions
+remain restricted, even for applications with no previous owner decision.
+New delegated permissions are open for requests by default. Review
+[default and per-client policies](management-api.md#client-eligibility-for-delegated-requests)
+before opening existing definitions. Check a restricted client and a client
+with no offer after upgrade. Reconcile later changes to both rules before
+reopening access after a restore.
+
 Schema 61 starts each OIDC registration with an empty `redirect_revisions`
 map. Existing login and API recipient revisions retain their stored values,
 including invalidations recorded before upgrade. A newly added callback

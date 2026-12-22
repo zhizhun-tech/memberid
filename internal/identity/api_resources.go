@@ -16,11 +16,12 @@ const CurrentOrganizationPath = "/api/me/organization"
 const UserInfoPath = "/oauth/userinfo"
 
 type APIScope struct {
-	ID          string `json:"id,omitempty"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Mode        string `json:"mode,omitempty"`
-	ConsentBy   string `json:"consentBy,omitempty"`
+	ID           string `json:"id,omitempty"`
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	Mode         string `json:"mode,omitempty"`
+	ConsentBy    string `json:"consentBy,omitempty"`
+	ClientPolicy string `json:"clientPolicy,omitempty"`
 }
 
 // Scopes read during a legacy upgrade have no mode.
@@ -37,6 +38,14 @@ func explicitModes(scopes, previous []APIScope) []APIScope {
 	for i := range out {
 		if out[i].Mode == "" {
 			out[i].Mode = "delegated"
+		}
+		if out[i].AllowsMember() && out[i].ClientPolicy == "" && currentFormat != source52 {
+			out[i].ClientPolicy = "open"
+			for _, old := range previous {
+				if old.Name == out[i].Name && old.AllowsMember() && old.ClientPolicy != "open" {
+					out[i].ClientPolicy = "restricted"
+				}
+			}
 		}
 		if out[i].AllowsMember() && out[i].ConsentBy == "" {
 			// A full replacement from an older client cannot relax a rule.
@@ -88,16 +97,23 @@ func (in *APIScopeInputs) UnmarshalJSON(raw []byte) error {
 	}
 	scopes := make([]APIScope, len(entries))
 	for i, entry := range entries {
-		var mode, id, consent *string
+		var mode, id, consent, policy *string
 		if err := decodeAccessFields(entry, map[string]any{
 			"id":   &id,
 			"name": &scopes[i].Name, "description": &scopes[i].Description,
 			"mode": &mode, "consentBy": &consent,
+			"clientPolicy": &policy,
 		}); err != nil || mode != nil && *mode == "" || consent != nil && *consent == "" {
 			return ErrInvalid
 		}
 		if consent != nil {
 			scopes[i].ConsentBy = *consent
+		}
+		if policy != nil {
+			if *policy == "" {
+				return ErrInvalid
+			}
+			scopes[i].ClientPolicy = *policy
 		}
 		if mode != nil {
 			scopes[i].Mode = *mode
@@ -165,6 +181,9 @@ func validAPIResourceDetails(displayName string, scopes []APIScope) bool {
 			return false
 		}
 		if scope.ConsentBy != "" && (!scope.AllowsMember() || scope.ConsentBy != "member" && scope.ConsentBy != "administrator") {
+			return false
+		}
+		if scope.ClientPolicy != "" && (!scope.AllowsMember() || scope.ClientPolicy != "open" && scope.ClientPolicy != "restricted") {
 			return false
 		}
 		switch scope.Name {
@@ -351,6 +370,11 @@ func (service *ManagementService) UpdateAPIResource(ctx context.Context, princip
 			return storageError(err)
 		}
 		impact := resourceImpact(previous, resource)
+		if len(impact.RestrictedScopes) > 0 {
+			if err := resource.restrictDefaultClients(ctx, tx, impact.RestrictedScopes); err != nil {
+				return err
+			}
+		}
 		if len(impact.AdministratorRequired) > 0 {
 			if err := resource.endPersonalConsent(ctx, tx, impact.AdministratorRequired); err != nil {
 				return err
@@ -434,6 +458,7 @@ type apiResourceEvent struct {
 	RemovedApplicationScopes []string `json:"removedApplicationScopes,omitempty"`
 	AdministratorRequired    []string `json:"administratorRequired,omitempty"`
 	MemberConsentAllowed     []string `json:"memberConsentAllowed,omitempty"`
+	RestrictedScopes         []string `json:"restrictedScopes,omitempty"`
 	AccessImpact             string   `json:"accessImpact"`
 }
 
@@ -459,6 +484,10 @@ func resourceImpact(before, after APIResource) apiResourceEvent {
 				e.RemovedApplicationScopes = append(e.RemovedApplicationScopes, s.Name)
 			}
 			if i >= 0 && after.Scopes[i].AllowsMember() {
+				if s.ClientPolicy == "open" && after.Scopes[i].ClientPolicy == "restricted" {
+					e.RestrictedScopes = append(e.RestrictedScopes, s.Name)
+					e.AccessImpact = "defaultRequestsRestricted"
+				}
 				switch {
 				case s.ConsentBy != "administrator" && after.Scopes[i].ConsentBy == "administrator":
 					e.AdministratorRequired = append(e.AdministratorRequired, s.Name)
@@ -481,6 +510,32 @@ func resourceImpact(before, after APIResource) apiResourceEvent {
 		}
 	}
 	return e
+}
+
+// The resource lock serializes issuance. A per-client allowlist remains
+// independent of a change to the default. Do not write an offer for each
+// client just to implement a default.
+func (r APIResource) restrictDefaultClients(ctx context.Context, tx pgx.Tx, names []string) error {
+	id := keyOf[APIResource](r.ID)
+	rows, err := tx.Query(ctx, `SELECT DISTINCT a.client_id FROM oauth_api_decisions a
+ WHERE a.resource_id=$1 AND a.authority IN ('client','consumer') AND a.scopes && $2::text[]
+ AND NOT EXISTS (SELECT FROM oauth_api_decisions d WHERE d.resource_id=a.resource_id
+   AND d.client_id=a.client_id AND d.authority='resource' AND NOT d.use_defaults)`, id, names)
+	if err != nil {
+		return err
+	}
+	clients, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, value := range clients {
+		client := keyOf[OIDCApplication](value)
+		loss := apiAccessLoss{resource: id, client: &client, authority: "resource", removed: names}
+		if err := loss.apply(ctx, tx); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Issuance takes a shared resource lock. End only personal intervals for
@@ -531,6 +586,13 @@ func (loss apiAccessLoss) apply(ctx context.Context, tx pgx.Tx) error {
 		tokens[i] = r.ScopeToken(name)
 	}
 	if len(loss.removed) > 0 && loss.consumer == nil {
+		if loss.authority == "resource" && loss.client != nil {
+			if _, err := tx.Exec(ctx, `UPDATE oauth_personal_consents c SET withdrawn_order=nextval('authentication_order')
+ FROM oauth_api_scope_identities i WHERE i.id=c.scope_id AND i.resource_id=$1 AND NOT i.retired
+ AND c.client_id=$2 AND i.name=ANY($3) AND c.withdrawn_order IS NULL`, loss.resource, *loss.client, loss.removed); err != nil {
+				return err
+			}
+		}
 		// Never update a reviewed digest while reducing a downstream subset.
 		if _, err := tx.Exec(ctx, `UPDATE oauth_api_decisions SET
    scopes=ARRAY(SELECT name FROM unnest(scopes) name WHERE name<>ALL($2::text[])),

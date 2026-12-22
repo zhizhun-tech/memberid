@@ -217,7 +217,7 @@ func TestAPIApprovalsAcrossOrganizations(t *testing.T) {
 		requireAuthorizationError(t, result, kind)
 	}
 	deny(first, read, "invalid_target")
-	a.review(first, r.ID, 404)
+	a.review(first, r.ID, 200) // The application owner can request the open permissions.
 	a.review(second, r.ID, 404)
 	a.decide(owner.ID, r.ID, `[{"authority":"client","scopes":["read"]}]`, 403)
 	a.decide(owner.ID, r.ID, `[{"authority":"resource","scopes":["read"],"preauthorized":true}]`, 400)

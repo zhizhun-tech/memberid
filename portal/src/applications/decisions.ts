@@ -79,5 +79,5 @@ export function changes(initial: Decision[], values: Decision[]): Decision[] {
         )
     )
     return { ...value, selections: edited?.length ? edited : undefined }
-  })
+  }).filter((value, i) => !(value.authority === "resource" && value.useDefaults && initial[i].useDefaults))
 }

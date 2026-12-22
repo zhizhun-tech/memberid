@@ -12,6 +12,7 @@ import (
 
 type APIDecision struct {
 	Authority      string              `json:"authority"`
+	UseDefaults    bool                `json:"useDefaults,omitempty"`
 	Scopes         []string            `json:"scopes"`
 	Preauthorized  bool                `json:"preauthorized"`
 	OfflineConsent bool                `json:"offlineConsent,omitempty"`
@@ -24,6 +25,7 @@ type APIAccessChange struct {
 }
 
 type APIAccessReview struct {
+	ClientRestricted  bool              `json:"clientRestricted,omitempty"`
 	OfflineEligible   bool              `json:"offlineEligible,omitempty"`
 	OrganizationID    string            `json:"organizationId"`
 	ClientID          string            `json:"clientId"`
@@ -45,6 +47,7 @@ type APIAccessReview struct {
 }
 
 type storedDecision struct {
+	UseDefaults     bool             `json:"use_defaults"`
 	ScopeIDs        []string         `json:"scope_ids"`
 	Revision        string           `json:"revision"`
 	Reviewed        string           `json:"reviewed"`
@@ -194,7 +197,35 @@ func (p *apiPolicy) resourceKey() string {
 	return reviewKey("resource", p.apiID.canonicalUUID(), p.resourceRevision, p.resourceLifecycle, p.applicationID.canonicalUUID(), p.clientRevision, p.clientLifecycle)
 }
 func (p *apiPolicy) clientKey() string {
-	return reviewKey("client", p.resourceKey(), p.resource.binding())
+	// Scope IDs were added with optional offers. Earlier schemas always
+	// used the decision binding. In 61 only migrated bindings are nonempty.
+	binding := p.resource.BindingRevision
+	if p.resource.ScopeIDs == nil {
+		binding = p.resource.binding()
+	}
+	return reviewKey("client", p.resourceKey(), binding)
+}
+
+func (p *apiPolicy) usesDefaults() bool {
+	return currentFormat != source52 && (p.resource.Revision == "" || p.resource.UseDefaults)
+}
+
+func (p *apiPolicy) defaultOffers() []string {
+	names := []string{}
+	for _, scope := range p.Available {
+		if scope.ClientPolicy == "open" {
+			names = append(names, scope.Name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+func (p *apiPolicy) offered() []string {
+	if p.usesDefaults() {
+		return p.defaultOffers()
+	}
+	return p.resource.current(p.resourceKey())
 }
 func (p *apiPolicy) consumerKey() string {
 	return reviewKey("consumer", p.clientKey(), p.client.binding(), p.consumerID.canonicalUUID(), p.consumerLifecycle, p.activation)
@@ -213,11 +244,12 @@ func (p *apiPolicy) review() (APIAccessReview, error) {
 	view := p.APIAccessReview
 	view.Review = reviewKey("access", p.consumerKey(), p.consumer.Revision, p.enrolled, p.clientEdit, p.resourceEdit, p.resource.Revision, p.client.Revision)
 	org := p.OrganizationID
-	offered := p.resource.current(p.resourceKey())
+	offered := p.offered()
+	view.ClientRestricted = !p.usesDefaults()
 	selected := p.client.current(p.clientKey())
 	allowed := selected
 	if org == p.ResourceOwnerID {
-		view.Decisions = append(view.Decisions, APIDecision{Authority: "resource", Scopes: offered})
+		view.Decisions = append(view.Decisions, APIDecision{Authority: "resource", Scopes: offered, UseDefaults: p.usesDefaults()})
 		allowed = nil
 	}
 	if org == p.ClientOwnerID && (org == p.ResourceOwnerID || len(offered) > 0) {
@@ -314,10 +346,13 @@ func (p *apiPolicy) decide(ctx context.Context, tx pgx.Tx, principal Principal, 
 	default:
 		return ErrForbidden
 	}
-	if len(next.Scopes) == 0 && len(before.Scopes) == 0 {
+	if next.Authority == "resource" && before.UseDefaults && next.UseDefaults {
 		return nil
 	}
-	sameApproval := dest.Reviewed == key && slices.Equal(dest.Scopes, next.Scopes) && dest.Preauthorized == next.Preauthorized && dest.OfflineConsent == next.OfflineConsent
+	if len(next.Scopes) == 0 && len(before.Scopes) == 0 && before.UseDefaults == next.UseDefaults {
+		return nil
+	}
+	sameApproval := dest.Reviewed == key && dest.UseDefaults == next.UseDefaults && slices.Equal(dest.Scopes, next.Scopes) && dest.Preauthorized == next.Preauthorized && dest.OfflineConsent == next.OfflineConsent
 	if sameApproval && slices.EqualFunc(before.Selections, next.Selections, sameScopeSelection) {
 		return nil
 	}
@@ -355,7 +390,9 @@ func (p *apiPolicy) decide(ctx context.Context, tx pgx.Tx, principal Principal, 
 		}
 	}
 	action := "oauth.access.approve"
-	if len(next.Scopes) == 0 {
+	if next.UseDefaults {
+		action = "oauth.access.defaults"
+	} else if len(next.Scopes) == 0 {
 		action = "oauth.access.withdraw"
 	} else if len(removed) > 0 || waiverLost {
 		action = "oauth.access.narrow"
@@ -378,10 +415,15 @@ func (d *storedDecision) prune(removed []string) {
 // a newly granted name needs a new minimum version for pending requests.
 // Snapshot the current subset again after any earlier role in the same PUT.
 func (p *apiPolicy) saveDecision(ctx context.Context, tx pgx.Tx, dest *storedDecision, key string, next APIDecision) error {
+	if next.UseDefaults {
+		// Record the reset for audit and stale edits, without freezing a
+		// snapshot of today's published permissions in an allowlist.
+		next.Scopes = []string{}
+	}
 	args := []any{p.apiID, p.applicationID, p.consumerID, next.Authority, key, next.Scopes, next.Preauthorized}
 	extraColumn, extraArg, extraUpdate := "", "", ""
 	if currentFormat != source52 {
-		extraColumn, extraArg, extraUpdate = ",offline_consent", ",$8", ",offline_consent=excluded.offline_consent"
+		extraColumn, extraArg, extraUpdate = ",offline_consent,use_defaults", ",$8,$11", ",offline_consent=excluded.offline_consent,use_defaults=excluded.use_defaults"
 		args = append(args, next.OfflineConsent)
 	}
 	query := `INSERT INTO oauth_api_decisions AS d(resource_id,client_id,organization_id,authority,reviewed,scopes,preauthorized` + extraColumn + `)
@@ -399,10 +441,10 @@ func (p *apiPolicy) saveDecision(ctx context.Context, tx pgx.Tx, dest *storedDec
 				}
 			}
 		}
-		query += `,binding_revision=CASE WHEN $9 THEN coalesce(d.binding_revision,d.revision) END,
+		query += `,binding_revision=CASE WHEN d.authority='resource' THEN d.binding_revision WHEN $9 THEN coalesce(d.binding_revision,d.revision) END,
  decision_version=d.decision_version+1,scope_versions=$10,
  consent_version=CASE WHEN d.preauthorized AND NOT excluded.preauthorized THEN d.decision_version+1 ELSE d.consent_version END`
-		args = append(args, continued, versions)
+		args = append(args, continued, versions, next.UseDefaults)
 	}
 	var saved storedDecision
 	if err := tx.QueryRow(ctx, query+" RETURNING to_jsonb(d)", args...).Scan(&saved); err != nil {
@@ -445,7 +487,8 @@ func approvedAPI(ctx context.Context, db queryer, org, clientID, resourceID stri
 
 func (p *apiPolicy) approved() (ApprovedAPI, error) {
 	names := p.client.current(p.clientKey())
-	if len(p.resource.current(p.resourceKey())) == 0 || len(names) == 0 {
+	offered := p.offered()
+	if len(offered) == 0 || len(names) == 0 {
 		return ApprovedAPI{}, ErrIneligible
 	}
 	out := ApprovedAPI{ClientRevision: p.client.binding(), ClientVersion: p.client.Version, ClientScopes: p.client.ScopeVersions, Resource: APIResource{ID: p.ResourceID, DisplayName: p.DisplayName, OwnerOrganizationID: p.ResourceOwnerID, ResourceURI: p.ResourceURI, Revision: p.resourceEdit, Enabled: p.resourceEnabled}}
@@ -459,7 +502,7 @@ func (p *apiPolicy) approved() (ApprovedAPI, error) {
 		out.ConsumerVersion, out.ConsumerScopes, out.ConsentVersion = p.consumer.Version, p.consumer.ScopeVersions, p.consumer.ConsentVersion
 	}
 	for _, scope := range p.Available {
-		if slices.Contains(names, scope.Name) && slices.Contains(p.client.Scopes, scope.Name) && slices.Contains(p.resource.Scopes, scope.Name) {
+		if slices.Contains(names, scope.Name) && slices.Contains(p.client.Scopes, scope.Name) && slices.Contains(offered, scope.Name) {
 			out.Resource.Scopes = append(out.Resource.Scopes, scope)
 		}
 	}

@@ -67,7 +67,7 @@ func TestAPIPermissionModes(t *testing.T) {
 		s := r.Scopes[1]
 		s.Mode = mode
 		if mode == "application" {
-			s.ConsentBy = ""
+			s.ConsentBy, s.ClientPolicy = "", ""
 		}
 		r = a.editAPI(r, r.DisplayName, r.Scopes[0], s)
 	}
