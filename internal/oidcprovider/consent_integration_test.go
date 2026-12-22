@@ -114,11 +114,7 @@ func TestOrganizationConsentOverlap(t *testing.T) {
 	// A gap for read cannot be repaired retroactively for this grant.
 	response = a.refresh(exampleClientID, jsonObject(t, response)["refresh_token"].(string), "")
 	a.status(response, 200)
-	value := jsonObject(t, response)
-	scope, _ := value["scope"].(string)
-	if strings.Contains(scope, read) || !strings.Contains(scope, write) {
-		t.Fatalf("expected only the continuously approved API scope, got %q", scope)
-	}
+	a.assertAPIResponse(jsonObject(t, response), r, r.ResourceURI+"/write", "write")
 }
 
 func TestConsentDisclosureAndIncrement(t *testing.T) {
