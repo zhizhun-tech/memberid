@@ -26,6 +26,7 @@ import {
 } from "@ant-design/icons"
 import { lazy, Suspense, useState } from "react"
 import { AssignmentReview } from "./administrator.tsx"
+import { WorkProfile } from "./work-profile.tsx"
 import {
   client,
   RecordName,
@@ -807,6 +808,7 @@ function Profile({
               </div>
             </div>
           </Form>
+          <WorkProfile workspace={workspace} {...path} displayName={record.displayName} />
           <Button
             type="link"
             onClick={() => {

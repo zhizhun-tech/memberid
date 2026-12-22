@@ -269,6 +269,20 @@ func (s *Service) registerPeople(routes routeMux) {
 		}
 		return peopleResult(result.JSON200)
 	}))
+	routes.HandleFunc("GET "+memberPath+"/work-profile", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.GetMemberWorkProfileWithResponse(ctx, p.org, p.member, &api.GetMemberWorkProfileParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("PUT "+memberPath+"/work-profile", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.MemberWorkProfile) (any, error) {
+		result, err := s.sdk.PutMemberWorkProfileWithResponse(ctx, p.org, p.member, &api.PutMemberWorkProfileParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
 	routes.HandleFunc("GET "+memberPath+"/email", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
 		result, err := s.sdk.GetMemberEmailWithResponse(ctx, p.org, p.member, &api.GetMemberEmailParams{XRequestID: p.id})
 		if err != nil {

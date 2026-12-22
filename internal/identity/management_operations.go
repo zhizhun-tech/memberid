@@ -42,6 +42,7 @@ const (
 	memberPasswordResource                   managementResource = memberResource + "/password"
 	memberLifecycleResource                  managementResource = memberResource + "/lifecycle"
 	memberEmailResource                      managementResource = memberResource + "/email"
+	memberWorkProfileResource                managementResource = memberResource + "/work-profile"
 	memberConsentResource                    managementResource = memberResource + "/consents"
 	memberSignInsResource                    managementResource = memberResource + "/signIns"
 	memberGrantsResource                     managementResource = memberResource + "/grants"
@@ -99,6 +100,7 @@ var managementOperations = map[managementResource][]string{
 	memberPasswordResource:                   {actionCreate, actionUpdate},
 	memberLifecycleResource:                  {actionGet, actionUpdate},
 	memberEmailResource:                      {actionGet, actionUpdate},
+	memberWorkProfileResource:                {actionGet, actionUpdate},
 	memberGrantsResource:                     {actionList},
 	memberConsentResource:                    {actionList, actionDelete},
 	memberSignInsResource:                    {actionDelete},

@@ -403,6 +403,17 @@ CREATE OR REPLACE VIEW admission_uses AS
     FROM saml_service_providers s JOIN saml_application_enablements e ON e.service_provider_id=s.id
     WHERE s.retired_at IS NULL AND (s.organization_id=e.organization_id OR s.data @> '{"published":true}');
 
+CREATE TABLE member_work_profiles (
+    member_id uuid PRIMARY KEY,
+    organization_id uuid NOT NULL,
+    employee_id text NOT NULL,
+    department text NOT NULL,
+    job_title text NOT NULL,
+    employee_hire_date timestamptz,
+    revision bigint NOT NULL CHECK (revision > 0),
+    FOREIGN KEY (member_id,organization_id) REFERENCES members(id,organization_id) ON DELETE CASCADE
+);
+
 ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
 UPDATE memberid_schema SET version = 61;
 ALTER TABLE memberid_schema ADD CONSTRAINT memberid_schema_version_check CHECK (version = 61);

@@ -16,6 +16,11 @@ administrators always work within their own organization.
 
 ## Organizations and Members
 
+Open a Member and choose **编辑资料 → 工作资料** to maintain employee ID,
+department, job title and hire date. The time input uses the browser's
+local time. Clear a value and save the profile to remove it. Review the
+changed fields before confirming. See [work profile access and disclosure](management-api.md#member-work-profile).
+
 Choose **撤销全部登录** on the Member profile and verify the organization
 and Member before confirming. This affects all devices and offline access.
 The Member can sign in again. Independent application sessions and tokens

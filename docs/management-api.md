@@ -229,6 +229,43 @@ Provider failures use the [standard error response](#request-correlation-and-fai
 When present, `operation` names the failed step and `requestReference`
 identifies the provider diagnostic in local logs.
 
+### Member work profile
+
+Use GET and PUT on
+`/api/v1/organizations/{organizationId}/members/{memberId}/work-profile`
+with Member administration rights in the selected organization. GET on
+an existing Member without a profile returns four empty strings and
+revision zero. PUT replaces all four values using the last read revision.
+
+```json
+{
+  "employeeId": "00037",
+  "department": "Finance",
+  "jobTitle": "Analyst",
+  "employeeHireDate": "2025-01-02T09:30:00+08:00",
+  "revision": 0
+}
+```
+
+Send an empty string to clear a field. Supply all five keys. The first
+three fields accept up to 256 characters without surrounding whitespace.
+Use RFC 3339 with a time zone for the hire date. Reads use UTC with up to
+microsecond precision. A stale revision returns 409. An equivalent save
+preserves the revision. The `member.workProfile.update` audit event records
+the actor, organization, Member, changed field names and revision transition
+without copying the profile values.
+
+These are locally maintained values. An employee ID preserves leading zeros
+and may repeat. Never use it to identify or link accounts. Department
+membership in a group and activation dates require separate decisions.
+
+| Integration | Effect of saving a work profile |
+| --- | --- |
+| SAML | No default attribute changes. Only explicitly configured sources may be released. |
+| OIDC | No new ID Token or UserInfo claims, including under `profile`. |
+| SCIM | No additional User attributes. Potential mappings to enterprise `employeeNumber`, enterprise `department` and core `title` are deferred. No hire-date mapping is assumed. |
+| Directory sources | No import, synchronization or outbound provisioning. |
+
 ## Signed-in Member access
 
 Administrators on workstations can use the [remote CLI](management-cli.md) with a public CLI registration. Backend clients use the confidential client flow below.

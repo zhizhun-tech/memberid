@@ -151,6 +151,12 @@ func TestSCIMUsers(t *testing.T) {
 	full := reader.token("memberid.members.read")
 	call := reader.request
 	path := "/Users/" + known
+	before := call(full, "GET", path, "", 200)
+	a.request(a.owner, "PUT", appRoot+reader.org+"/members/"+known+"/work-profile",
+		`{"employeeId":"00037","department":"Finance","jobTitle":"Analyst","employeeHireDate":"2025-01-02T01:30:00Z","revision":0}`, 200)
+	if !reflect.DeepEqual(before, call(full, "GET", path, "", 200)) {
+		t.Fatal("local work profile changed SCIM output")
+	}
 	call(a.tokens[a.owner.ID], "GET", path, "", 401)
 	call("invalid", "GET", "/ServiceProviderConfig", "", 401)
 	config := call(lookup, "GET", "/ServiceProviderConfig", "", 200)
