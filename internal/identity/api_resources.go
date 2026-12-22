@@ -15,6 +15,7 @@ const CurrentOrganizationPath = "/api/me/organization"
 const UserInfoPath = "/oauth/userinfo"
 
 type APIScope struct {
+	ID          string `json:"id,omitempty"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Mode        string `json:"mode,omitempty"`
@@ -60,8 +61,9 @@ func (in *APIScopeInputs) UnmarshalJSON(raw []byte) error {
 	}
 	scopes := make([]APIScope, len(entries))
 	for i, entry := range entries {
-		var mode *string
+		var mode, id *string
 		if err := decodeAccessFields(entry, map[string]any{
+			"id":   &id,
 			"name": &scopes[i].Name, "description": &scopes[i].Description,
 			"mode": &mode,
 		}); err != nil || mode != nil && *mode == "" {
@@ -69,6 +71,12 @@ func (in *APIScopeInputs) UnmarshalJSON(raw []byte) error {
 		}
 		if mode != nil {
 			scopes[i].Mode = *mode
+		}
+		if id != nil {
+			if !ParseKey[APIScope](*id).Valid() {
+				return ErrInvalid
+			}
+			scopes[i].ID = *id
 		}
 	}
 	*in = scopes
@@ -183,7 +191,8 @@ func (service *ManagementService) APIResource(ctx context.Context, principal Pri
 }
 
 func (service *ManagementService) CreateAPIResource(ctx context.Context, principal Principal, owner, issuer string, input APIResourceInput) (APIResource, error) {
-	if !validAPIResourceURI(issuer, input.ResourceURI) || !validAPIResourceDetails(input.DisplayName, input.Scopes) {
+	if !validAPIResourceURI(issuer, input.ResourceURI) || !validAPIResourceDetails(input.DisplayName, input.Scopes) ||
+		slices.ContainsFunc(input.Scopes, func(s APIScope) bool { return s.ID != "" }) {
 		return APIResource{}, ErrInvalid
 	}
 	id, err := newResourceKey[APIResource]()
@@ -198,14 +207,14 @@ func (service *ManagementService) CreateAPIResource(ctx context.Context, princip
 		if err := authorizeAll(ctx, tx, principal, apiResourceCollection.require(actionCreate, owner)); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `INSERT INTO oauth_api_resources(id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision)
- SELECT $1,$2,$3,$4,$5::jsonb,true,1 WHERE NOT EXISTS (SELECT 1 FROM oauth_evidence_audiences WHERE uri=$3)`,
-			id, keyOf[Organization](owner), input.ResourceURI, input.DisplayName, resource.Scopes)
+		err := tx.QueryRow(ctx, `INSERT INTO oauth_api_resources(id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision)
+ SELECT $1,$2,$3,$4,$5::jsonb,true,1 WHERE NOT EXISTS (SELECT 1 FROM oauth_evidence_audiences WHERE uri=$3) RETURNING scopes`,
+			id, keyOf[Organization](owner), input.ResourceURI, input.DisplayName, resource.Scopes).Scan(&resource.Scopes)
+		if err == pgx.ErrNoRows {
+			return ErrConflict
+		}
 		if err != nil {
 			return storageError(err)
-		}
-		if tag.RowsAffected() != 1 {
-			return ErrConflict
 		}
 		return managementEvent(ctx, tx, principal, owner, "", "oauth.resource.create", resource, nil)
 	})
@@ -253,11 +262,19 @@ func (service *ManagementService) UpdateAPIResource(ctx context.Context, princip
 				slices.ContainsFunc(change.Scopes, func(s APIScope) bool { return s.Mode == "" }) {
 				return ErrConflict
 			}
+			// A supplied ID asserts continuity. Only the server assigns IDs.
+			for _, scope := range change.Scopes {
+				if scope.ID != "" && !slices.ContainsFunc(previous.Scopes, func(old APIScope) bool {
+					return old.Name == scope.Name && old.ID == scope.ID
+				}) {
+					return ErrConflict
+				}
+			}
 			resource.DisplayName, resource.Scopes = change.DisplayName, explicitModes(change.Scopes)
 		}
 		resource.Revision++
-		if _, err := tx.Exec(ctx, `UPDATE oauth_api_resources SET display_name=$2,scopes=$3,enabled=$4,revision=$5,
- access_revision=CASE WHEN enabled<>$4 THEN $5 ELSE access_revision END WHERE id=$1`, keyOf[APIResource](id), resource.DisplayName, resource.Scopes, resource.Enabled, resource.Revision); err != nil {
+		if err := tx.QueryRow(ctx, `UPDATE oauth_api_resources SET display_name=$2,scopes=$3,enabled=$4,revision=$5,
+ access_revision=CASE WHEN enabled<>$4 THEN $5 ELSE access_revision END WHERE id=$1 RETURNING scopes`, keyOf[APIResource](id), resource.DisplayName, resource.Scopes, resource.Enabled, resource.Revision).Scan(&resource.Scopes); err != nil {
 			return storageError(err)
 		}
 		impact := resourceImpact(previous, resource)

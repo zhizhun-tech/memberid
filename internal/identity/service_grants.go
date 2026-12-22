@@ -54,7 +54,8 @@ func readServiceGrant(ctx context.Context, db queryer, org, id, resource string)
  UNION ALL SELECT i.organization_id,c.display_name,i.service_enabled,false,i.service_revision
  FROM management_application_identities i JOIN oidc_clients c ON c.client_id=i.client_id WHERE i.id=$2 AND i.organization_id=$1
  ), decisions AS (
- SELECT authority,coalesce(array_agg(permission ORDER BY permission) FILTER(WHERE approved),'{}') AS approved,
+ SELECT authority,coalesce(array_agg(permission ORDER BY permission) FILTER(WHERE approved
+ AND scope_id=(api_scope_ids(resource_id,ARRAY[permission]))[1]),'{}') AS approved,
  jsonb_agg(revision ORDER BY permission) AS revisions FROM service_grants WHERE resource_id=$3 AND recipient_id=$2
  AND (authority IN ('resource','client') OR organization_id=$1) GROUP BY authority
  )
@@ -239,9 +240,9 @@ func saveServiceGrant(ctx context.Context, tx pgx.Tx, r ServiceGrantReview, d Se
 	if len(added) == 0 {
 		return nil
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO service_grants(resource_id,recipient_id,recipient_kind,authority,organization_id,permission,approved)
- SELECT $1,$2,$3,$4,$5,p,true FROM unnest($6::text[]) p
+	_, err := tx.Exec(ctx, `INSERT INTO service_grants(resource_id,recipient_id,recipient_kind,authority,organization_id,permission,approved,scope_id)
+ SELECT $1,$2,$3,$4,$5,p,true,(api_scope_ids($1,ARRAY[p]))[1] FROM unnest($6::text[]) p
  ON CONFLICT(resource_id,recipient_id,authority,organization_id,permission)
- DO UPDATE SET approved=true,revision=gen_random_uuid()`, api, id, r.RecipientKind, d.Authority, org, added)
+ DO UPDATE SET approved=true,scope_id=excluded.scope_id,revision=gen_random_uuid()`, api, id, r.RecipientKind, d.Authority, org, added)
 	return err
 }

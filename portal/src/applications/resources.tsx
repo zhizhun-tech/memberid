@@ -151,11 +151,15 @@ function ResourceForm({ item, save }: { item?: Resource; save: (value: Registrat
       onSubmit={(e) => {
         e.preventDefault()
         const form = new FormData(e.currentTarget)
-        const scopes = rows.map(({ key, mode }) => ({
-          name: String(form.get("scope-" + key)).trim(),
-          description: String(form.get("description-" + key)).trim(),
-          mode: mode ?? "delegated",
-        }))
+        const scopes = rows.map(({ key, mode }) => {
+          const name = String(form.get("scope-" + key)).trim()
+          return {
+            id: item?.scopes.find((scope) => scope.name === name)?.id,
+            name,
+            description: String(form.get("description-" + key)).trim(),
+            mode: mode ?? "delegated",
+          }
+        })
         if (
           new Set(scopes.map((s) => s.name)).size !== scopes.length ||
           scopes.some((s) => !s.description)
@@ -307,11 +311,14 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
       {feedback}
       {panel === "info" &&
         item.scopes.map((s) => (
-          <Identifier
-            key={s.name}
-            name={s.description + " · " + modes[s.mode ?? "delegated"]}
-            id={id + "/" + s.name}
-          />
+          <div key={s.id}>
+            <Identifier
+              name={s.description + " · " + modes[s.mode ?? "delegated"]}
+              id={id + "/" + s.name}
+            />
+            <Typography.Text type="secondary">权限 ID </Typography.Text>
+            <Typography.Text copyable code>{s.id}</Typography.Text>
+          </div>
         ))}
       {panel === "edit" && (
         <ResourceForm

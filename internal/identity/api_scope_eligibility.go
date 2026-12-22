@@ -11,13 +11,13 @@ import (
 func EligibleAPIScopes(ctx context.Context, db queryer, org, client, resource, member string, names []string, revision int64) ([]string, error) {
 	var eligible []string
 	err := db.QueryRow(ctx, `SELECT ARRAY(
- SELECT name FROM unnest($5::text[]) name
- WHERE NOT EXISTS (SELECT FROM oauth_api_scope_losses WHERE organization_id=$1 AND client_id=$2
-     AND resource_id=$3 AND scope=name AND member_id=$4 AND revision>$6)
+ SELECT i.name FROM oauth_api_scope_identities i WHERE i.resource_id=$3 AND NOT i.retired AND i.name=ANY($5::text[])
+ AND NOT EXISTS (SELECT FROM oauth_api_scope_losses WHERE organization_id=$1 AND client_id=$2
+     AND resource_id=$3 AND scope_id=i.id AND member_id=$4 AND revision>$6)
  AND (NOT EXISTS (SELECT FROM oauth_api_scope_policies WHERE organization_id=$1 AND client_id=$2
-     AND resource_id=$3 AND scope=name AND selected)
-   OR EXISTS (SELECT FROM oauth_api_scope_paths WHERE organization_id=$1 AND client_id=$2
-     AND resource_id=$3 AND scope=name AND member_id=$4)))`,
+     AND resource_id=$3 AND scope=i.name AND selected)
+   OR EXISTS (SELECT FROM oauth_api_scope_paths JOIN oauth_api_scope_policies USING (organization_id,client_id,resource_id,scope)
+     WHERE organization_id=$1 AND client_id=$2 AND resource_id=$3 AND scope_id=i.id AND member_id=$4)))`,
 		ParseKey[Organization](org), ParseKey[OIDCApplication](client), ParseKey[APIResource](resource), ParseKey[Member](member), names, revision).Scan(&eligible)
 	return eligible, err
 }

@@ -36,8 +36,14 @@ func TestAPIResourceOwnership(t *testing.T) {
 		t.Fatal("duplicate audience", err)
 	}
 	second, err := service.CreateAPIResource(ctx, b, other.ID, apiTestIssuer, apiTestInput(input.ResourceURI+"/"))
-	if err != nil || first.ScopeToken("read") == second.ScopeToken("read") || evidenceScope.MatchString(first.ScopeToken("read")) {
+	if err != nil || first.ScopeToken("read") == second.ScopeToken("read") || evidenceScope.MatchString(first.ScopeToken("read")) ||
+		first.Scopes[0].ID == second.Scopes[0].ID {
 		t.Fatal(second, err)
+	}
+	if _, err := service.CreateAPIResource(ctx, a, owner.ID, apiTestIssuer, APIResourceInput{
+		DisplayName: "Third", ResourceURI: input.ResourceURI + "/another", Scopes: second.Scopes,
+	}); !errors.Is(err, ErrInvalid) {
+		t.Fatal("accepted caller-assigned permission IDs", err)
 	}
 	items, err := service.APIResources(ctx, b, other.ID)
 	if err != nil || len(items) != 1 || items[0].ID != second.ID {

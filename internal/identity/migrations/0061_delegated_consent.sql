@@ -8,24 +8,100 @@ CREATE TABLE oauth_api_scope_identities (
 );
 CREATE UNIQUE INDEX oauth_api_scope_active ON oauth_api_scope_identities(resource_id,name) WHERE NOT retired;
 
-INSERT INTO oauth_api_scope_identities(resource_id,name)
--- Older schemas constrained the array but not each element. Preserve
--- unnamed entries in place without inventing a permission or approval.
-SELECT r.id,s->>'name' FROM oauth_api_resources r CROSS JOIN LATERAL jsonb_array_elements(r.scopes) s
-WHERE jsonb_typeof(s->'name')='string' AND s->>'name'<>'';
+-- Keep the registration snapshot and its registry in the same statement.
+-- Ignore caller IDs. Older schemas allowed unnamed entries, which have
+-- no corresponding permission and must survive the upgrade unchanged.
+CREATE FUNCTION assign_api_scope_ids() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    SELECT jsonb_agg(CASE WHEN jsonb_typeof(s->'name')='string' AND s->>'name'<>''
+        THEN s || jsonb_build_object('id',coalesce(i.id,gen_random_uuid())) ELSE s END ORDER BY pos)
+    INTO NEW.scopes
+    FROM jsonb_array_elements(NEW.scopes) WITH ORDINALITY AS entry(s,pos)
+    LEFT JOIN oauth_api_scope_identities i ON i.resource_id=NEW.id AND i.name=s->>'name' AND NOT i.retired;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER assign_api_scope_ids BEFORE INSERT OR UPDATE OF scopes ON oauth_api_resources
+    FOR EACH ROW EXECUTE FUNCTION assign_api_scope_ids();
 
 CREATE FUNCTION track_api_scope_identity() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     UPDATE oauth_api_scope_identities d SET retired=true
     WHERE resource_id=NEW.id AND NOT retired
       AND NOT EXISTS (SELECT FROM jsonb_array_elements(NEW.scopes) s WHERE s->>'name'=d.name);
-    INSERT INTO oauth_api_scope_identities(resource_id,name)
-    SELECT NEW.id,s->>'name' FROM jsonb_array_elements(NEW.scopes) s
+    INSERT INTO oauth_api_scope_identities(id,resource_id,name)
+    SELECT (s->>'id')::uuid,NEW.id,s->>'name' FROM jsonb_array_elements(NEW.scopes) s
+    WHERE jsonb_typeof(s->'name')='string' AND s->>'name'<>''
     ON CONFLICT (resource_id,name) WHERE NOT retired DO NOTHING;
     RETURN NEW;
 END $$;
 CREATE TRIGGER record_api_scope_identity AFTER INSERT OR UPDATE OF scopes ON oauth_api_resources
     FOR EACH ROW EXECUTE FUNCTION track_api_scope_identity();
+
+UPDATE oauth_api_resources SET scopes=scopes;
+
+-- Resolve names only at the write boundary. A reader must use the IDs
+-- saved with that decision, never rebind it to a new definition by name.
+CREATE FUNCTION api_scope_ids(api uuid, names text[]) RETURNS uuid[] LANGUAGE sql STABLE AS $$
+    SELECT ARRAY(SELECT i.id FROM unnest(names) WITH ORDINALITY AS input(local_name,pos)
+        JOIN oauth_api_scope_identities i ON i.resource_id=api AND i.name=local_name AND NOT i.retired
+        ORDER BY pos)
+$$;
+
+ALTER TABLE oauth_api_decisions ADD COLUMN scope_ids uuid[];
+UPDATE oauth_api_decisions SET scope_ids=api_scope_ids(resource_id,scopes);
+ALTER TABLE oauth_api_decisions ALTER COLUMN scope_ids SET NOT NULL;
+CREATE FUNCTION bind_api_decision() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.scope_ids := api_scope_ids(NEW.resource_id,NEW.scopes);
+    RETURN NEW;
+END $$;
+CREATE TRIGGER bind_api_decision BEFORE INSERT OR UPDATE OF scopes ON oauth_api_decisions
+    FOR EACH ROW EXECUTE FUNCTION bind_api_decision();
+
+ALTER TABLE oauth_api_delegations ADD COLUMN source_scope_id uuid REFERENCES oauth_api_scope_identities,
+    ADD COLUMN target_scope_ids uuid[];
+UPDATE oauth_api_delegations SET source_scope_id=(api_scope_ids(source_id,ARRAY[source_scope]))[1],
+    target_scope_ids=api_scope_ids(target_id,target_scopes) WHERE NOT withdrawn;
+CREATE FUNCTION bind_api_delegation() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.source_scope_id := (api_scope_ids(NEW.source_id,ARRAY[NEW.source_scope]))[1];
+    NEW.target_scope_ids := api_scope_ids(NEW.target_id,NEW.target_scopes);
+    RETURN NEW;
+END $$;
+CREATE TRIGGER bind_api_delegation BEFORE INSERT ON oauth_api_delegations
+    FOR EACH ROW EXECUTE FUNCTION bind_api_delegation();
+
+ALTER TABLE service_grants ADD COLUMN scope_id uuid REFERENCES oauth_api_scope_identities;
+UPDATE service_grants SET scope_id=(api_scope_ids(resource_id,ARRAY[permission]))[1] WHERE approved;
+
+-- Direct, group and recovery choices refer to a single policy by their
+-- existing composite foreign key. Retain the selected flag even if the
+-- last group has already been removed.
+ALTER TABLE oauth_api_scope_policies ADD COLUMN scope_id uuid REFERENCES oauth_api_scope_identities;
+UPDATE oauth_api_scope_policies SET scope_id=(api_scope_ids(resource_id,ARRAY[scope]))[1];
+ALTER TABLE oauth_api_scope_losses ADD COLUMN scope_id uuid REFERENCES oauth_api_scope_identities;
+UPDATE oauth_api_scope_losses SET scope_id=(api_scope_ids(resource_id,ARRAY[scope]))[1];
+CREATE FUNCTION bind_api_selection() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.scope_id := (api_scope_ids(NEW.resource_id,ARRAY[NEW.scope]))[1];
+    RETURN NEW;
+END $$;
+CREATE TRIGGER bind_api_selection BEFORE INSERT OR UPDATE OF selected ON oauth_api_scope_policies
+    FOR EACH ROW EXECUTE FUNCTION bind_api_selection();
+CREATE TRIGGER bind_api_loss BEFORE INSERT OR UPDATE OF revision ON oauth_api_scope_losses
+    FOR EACH ROW EXECUTE FUNCTION bind_api_selection();
+
+-- The original approval revisions and scope versions remain in force.
+-- Historical credentials which have no active definition get no binding.
+CREATE FUNCTION bind_existing_api_access(payload jsonb) RETURNS jsonb LANGUAGE sql STABLE AS $$
+    SELECT jsonb_set(payload,'{apiAccess}',coalesce(jsonb_object_agg(a.key,a.value ||
+        jsonb_build_object('scopeIds',coalesce((
+            SELECT jsonb_object_agg(i.name,i.id) FROM oauth_api_scope_identities i
+            WHERE i.resource_id::text=a.key AND NOT i.retired
+              AND payload->'scopes' ? (a.key||'/'||i.name)
+        ),'{}'::jsonb))),'{}'::jsonb))
+    FROM jsonb_each(payload->'apiAccess') a
+$$;
 
 -- Decisions survive sign-out and grant retirement. Preserve intervals of
 -- coverage so a later approval cannot revive an earlier credential.
@@ -69,7 +145,7 @@ CREATE TABLE oauth_organization_consents (
 INSERT INTO oauth_organization_consents
 SELECT d.organization_id,d.client_id,d.resource_id,i.id,r.resource_uri,d.resource_id::text||'/'||i.name,false,0,NULL
 FROM oauth_api_decisions d JOIN oauth_api_resources r ON r.id=d.resource_id
-JOIN oauth_api_scope_identities i ON i.resource_id=r.id AND i.name=ANY(d.scopes) AND NOT i.retired
+JOIN oauth_api_scope_identities i ON i.resource_id=r.id AND i.id=ANY(d.scope_ids) AND NOT i.retired
 WHERE d.authority='consumer' AND d.preauthorized;
 
 CREATE FUNCTION track_organization_consent() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -78,14 +154,13 @@ BEGIN
     UPDATE oauth_organization_consents SET withdrawn_order=boundary
     WHERE organization_id=NEW.organization_id AND client_id=NEW.client_id AND resource_id=NEW.resource_id
       AND withdrawn_order IS NULL AND (NOT NEW.preauthorized OR offline<>NEW.offline_consent
-          OR scope_id NOT IN (SELECT id FROM oauth_api_scope_identities
-              WHERE resource_id=NEW.resource_id AND name=ANY(NEW.scopes) AND NOT retired));
+          OR scope_id<>ALL(NEW.scope_ids));
     IF NEW.preauthorized THEN
         INSERT INTO oauth_organization_consents
         SELECT NEW.organization_id,NEW.client_id,NEW.resource_id,i.id,r.resource_uri,
                NEW.resource_id::text||'/'||i.name,NEW.offline_consent,boundary,NULL
         FROM oauth_api_resources r JOIN oauth_api_scope_identities i
-          ON i.resource_id=r.id AND i.name=ANY(NEW.scopes) AND NOT i.retired
+          ON i.resource_id=r.id AND i.id=ANY(NEW.scope_ids) AND NOT i.retired
         WHERE r.id=NEW.resource_id AND NOT EXISTS (
             SELECT FROM oauth_organization_consents c WHERE c.organization_id=NEW.organization_id
             AND c.client_id=NEW.client_id AND c.resource_id=NEW.resource_id
@@ -129,6 +204,19 @@ UPDATE oidc_refresh_tokens t SET expires_at=least(g.expires_at,g.absolute_expire
     FROM oidc_grants g WHERE t.grant_id=g.id;
 ALTER TABLE oidc_refresh_tokens ALTER COLUMN expires_at SET NOT NULL;
 CREATE INDEX oidc_refresh_expiry ON oidc_refresh_tokens(expires_at);
+
+-- Only surviving authorizations need new bindings. Preserve the original
+-- evidence for earlier logout terms and consumed or expired credentials.
+UPDATE authentication_requests SET data=bind_existing_api_access(data)
+    WHERE protocol='oidc' AND jsonb_typeof(data->'apiAccess')='object'
+      AND consumed_at IS NULL AND expires_at>statement_timestamp();
+UPDATE oidc_grants SET data=bind_existing_api_access(data)
+    WHERE jsonb_typeof(data->'apiAccess')='object' AND revoked_at IS NULL
+      AND least(expires_at,absolute_expires_at)>statement_timestamp();
+UPDATE oidc_access_tokens t SET data=bind_existing_api_access(t.data)
+    FROM oidc_grants g WHERE t.grant_id=g.id AND jsonb_typeof(t.data->'apiAccess')='object'
+      AND g.revoked_at IS NULL AND least(t.expires_at,g.expires_at,g.absolute_expires_at)>statement_timestamp();
+DROP FUNCTION bind_existing_api_access(jsonb);
 
 ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
 UPDATE memberid_schema SET version = 61;

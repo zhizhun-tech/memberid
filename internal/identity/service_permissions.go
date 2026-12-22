@@ -38,15 +38,15 @@ func ReadServiceAuthorization(ctx context.Context, db queryer, path ServicePath,
 	}
 	var lifecycle int64
 	var granted map[string][]string
-	err = db.QueryRow(ctx, `SELECT o.lifecycle_revision,coalesce((SELECT jsonb_object_agg(g.permission,
+	err = db.QueryRow(ctx, `SELECT o.lifecycle_revision,coalesce((SELECT jsonb_object_agg(g.scope_id,
  jsonb_build_array(g.revision,c.revision,u.revision,s.revision)) FROM service_grants g
- JOIN service_grants c ON c.resource_id=g.resource_id AND c.recipient_id=g.recipient_id AND c.permission=g.permission
+ JOIN service_grants c ON c.resource_id=g.resource_id AND c.recipient_id=g.recipient_id AND c.scope_id=g.scope_id
  AND c.authority='client' AND c.approved
  AND c.organization_id=coalesce((SELECT owner_organization_id FROM oidc_clients WHERE client_id=$2),
  (SELECT organization_id FROM service_accounts WHERE client_id=$2))
- JOIN service_grants u ON u.resource_id=g.resource_id AND u.recipient_id=g.recipient_id AND u.permission=g.permission
+ JOIN service_grants u ON u.resource_id=g.resource_id AND u.recipient_id=g.recipient_id AND u.scope_id=g.scope_id
  AND u.authority='consumer' AND u.organization_id=$4 AND u.approved
- JOIN service_grants s ON s.resource_id=g.resource_id AND s.recipient_id=$3 AND s.permission=g.permission
+ JOIN service_grants s ON s.resource_id=g.resource_id AND s.recipient_id=$3 AND s.scope_id=g.scope_id
  AND s.authority='subject' AND s.organization_id=$4 AND s.approved
  WHERE g.resource_id=$1 AND g.recipient_id=$2 AND g.authority='resource' AND g.approved
  AND g.organization_id=o.id),'{}') FROM organizations o WHERE o.id=$5 AND o.status='enabled'`,
@@ -57,10 +57,10 @@ func ReadServiceAuthorization(ctx context.Context, db queryer, path ServicePath,
 	revisions := make(map[string][]string)
 	for _, scope := range scopes {
 		i := slices.IndexFunc(r.Scopes, func(p APIScope) bool { return p.AllowsApplication() && r.ScopeToken(p.Name) == scope })
-		if i < 0 || len(granted[r.Scopes[i].Name]) != 4 || revisions[scope] != nil {
+		if i < 0 || len(granted[r.Scopes[i].ID]) != 4 || revisions[scope] != nil {
 			return a, ErrIneligible
 		}
-		revisions[scope] = granted[r.Scopes[i].Name]
+		revisions[scope] = granted[r.Scopes[i].ID]
 	}
 	return ServiceAuthorization{subject, r, revisions, reviewKey("service authorization", subject.Version, r.ID, lifecycle, revisions)}, nil
 }
@@ -75,7 +75,7 @@ func serviceAccessImpact(ctx context.Context, db queryer, org, client, subject s
  coalesce(jsonb_agg(jsonb_build_array(g.revision,u.revision,o.lifecycle_revision,r.revision) ORDER BY r.id,g.permission)::text,'')
  FROM service_grants g JOIN oauth_api_resources r ON r.id=g.resource_id
  JOIN organizations o ON o.id=r.owner_organization_id
- LEFT JOIN service_grants u ON u.resource_id=g.resource_id AND u.recipient_id=$2 AND u.permission=g.permission
+ LEFT JOIN service_grants u ON u.resource_id=g.resource_id AND u.recipient_id=$2 AND u.scope_id=g.scope_id
  AND u.authority='consumer' AND u.organization_id=g.organization_id
  WHERE g.authority='subject' AND g.organization_id=$1 AND g.recipient_id=$3`,
 		ParseKey[Organization](org), ParseRuntimeUUID(client), ParseRuntimeUUID(subject)).Scan(&permissions, &history)

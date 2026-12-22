@@ -4427,8 +4427,21 @@
       "APIScope": {
         "type": "object",
         "additionalProperties": false,
+        "required": ["id", "name", "description"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "name": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$"},
+          "description": {"type": "string"},
+          "mode": {"type": "string", "enum": ["delegated", "application", "both"]}
+        }
+      },
+      "APIScopeInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Omit id for a new permission. On replacement an existing id must identify the current definition of that name on this resource.",
         "required": ["name", "description"],
         "properties": {
+          "id": {"$ref": "#/components/schemas/ResourceID"},
           "name": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$"},
           "description": {"type": "string"},
           "mode": {"type": "string", "enum": ["delegated", "application", "both"], "description": "Defaults to delegated. Include all modes when replacing scopes on an API with application access."}
@@ -4461,7 +4474,7 @@
         "properties": {
           "displayName": {"type": "string"},
           "resourceUri": {"type": "string"},
-          "scopes": {"type": "array", "items": {"$ref": "#/components/schemas/APIScope"}, "minItems": 1, "maxItems": 64}
+          "scopes": {"type": "array", "items": {"$ref": "#/components/schemas/APIScopeInput"}, "minItems": 1, "maxItems": 64}
         }
       },
       "APIResourceChange": {
@@ -4471,7 +4484,7 @@
         "properties": {
           "expectedRevision": {"type": "integer", "format": "int64", "minimum": 1},
           "displayName": {"type": "string"},
-          "scopes": {"type": "array", "items": {"$ref": "#/components/schemas/APIScope"}, "minItems": 1, "maxItems": 64},
+          "scopes": {"type": "array", "items": {"$ref": "#/components/schemas/APIScopeInput"}, "minItems": 1, "maxItems": 64},
           "enabled": {"type": "boolean"}
         }
       },

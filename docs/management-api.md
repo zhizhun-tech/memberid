@@ -523,6 +523,23 @@ The Admin Portal asks before removing names or disabling the API. The service re
 
 Disabling the API also invalidates all its verifiers. Re-enabling requires fresh approvals, verifier issuance and delegation setup. A different audience requires entirely new approval. Offline verification alone cannot observe withdrawal before token expiry. Business roles, record ownership and access decisions remain with the API.
 
+### Permission identity
+
+Each entry in the returned `scopes` array has a permanent UUIDv4 `id`.
+Omit it on creation and when adding a permission. To edit an existing
+permission, send the complete list with the current `expectedRevision`.
+Keep its local name and include its returned `id` to check the definition
+you edited. An ID from another API, another name or an earlier generation
+returns 409. Clients that omit IDs retain current definitions by name.
+Reordering, editing descriptions and changing modes preserve IDs. A mode
+change still removes access that no longer applies.
+
+Removing a name permanently retires the ID. Recreating it allocates a new
+ID and requires fresh approvals. Choose a new name for a new meaning since
+an offline verifier still sees the names in previously signed tokens.
+Use the qualified name in OAuth requests. A permission ID cannot request
+a scope or prove access. The portal displays it separately as **权限 ID**.
+
 ### Permission modes
 
 Select **访问方式** for each permission in the API editor and review the result before saving.

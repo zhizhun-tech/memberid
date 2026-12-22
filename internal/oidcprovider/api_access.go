@@ -17,13 +17,14 @@ type originalScopesKey struct{}
 // Keep the approved revisions with the interaction, grant and access token.
 // A generic login pins its consumer decision when the organization is chosen.
 type apiBinding struct {
-	Client          string `json:"client"`
-	Consumer        string `json:"consumer,omitempty"`
-	OrganizationID  string `json:"organizationId,omitempty"`
-	URI             string `json:"uri"`
-	ClientVersion   int64  `json:"clientVersion,omitempty"`
-	ConsumerVersion int64  `json:"consumerVersion,omitempty"`
-	ConsentRequired bool   `json:"consentRequired,omitempty"`
+	ScopeIDs        map[string]string `json:"scopeIds"`
+	Client          string            `json:"client"`
+	Consumer        string            `json:"consumer,omitempty"`
+	OrganizationID  string            `json:"organizationId,omitempty"`
+	URI             string            `json:"uri"`
+	ClientVersion   int64             `json:"clientVersion,omitempty"`
+	ConsumerVersion int64             `json:"consumerVersion,omitempty"`
+	ConsentRequired bool              `json:"consentRequired,omitempty"`
 }
 
 func apiScope(scope string) (string, bool) {
@@ -95,13 +96,19 @@ func (s *storage) bindAPI(ctx context.Context, c client, scopes, targets []strin
 				return nil, oidc.ErrInvalidScope()
 			}
 		}
-		access[id] = bindingFor(approved, org)
+		access[id] = bindingFor(approved, org, names)
 	}
 	return access, nil
 }
 
-func bindingFor(approved identity.ApprovedAPI, org string) apiBinding {
-	return apiBinding{Client: approved.ClientRevision, Consumer: approved.ConsumerRevision, OrganizationID: org, URI: approved.Resource.ResourceURI, ClientVersion: approved.ClientVersion,
+func bindingFor(approved identity.ApprovedAPI, org string, requested []string) apiBinding {
+	ids := make(map[string]string, len(requested))
+	for _, scope := range approved.Resource.Scopes {
+		if slices.Contains(requested, approved.Resource.ScopeToken(scope.Name)) {
+			ids[scope.Name] = scope.ID
+		}
+	}
+	return apiBinding{ScopeIDs: ids, Client: approved.ClientRevision, Consumer: approved.ConsumerRevision, OrganizationID: org, URI: approved.Resource.ResourceURI, ClientVersion: approved.ClientVersion,
 		ConsumerVersion: approved.ConsumerVersion, ConsentRequired: org != "" && !approved.Preauthorized}
 }
 
@@ -134,7 +141,9 @@ func (g *grant) approvedAPI(ctx context.Context, db databaseReader, org, id stri
 		if g.Delegated || !qualified || prefix != id {
 			continue
 		}
-		if !hasAPIScope(api.Resource, scope) || binding.ClientVersion < api.ClientScopes[name] || binding.Consumer != "" && binding.ConsumerVersion < api.ConsumerScopes[name] {
+		if !slices.ContainsFunc(api.Resource.Scopes, func(s identity.APIScope) bool {
+			return s.Name == name && s.ID != "" && s.ID == binding.ScopeIDs[name]
+		}) || binding.ClientVersion < api.ClientScopes[name] || binding.Consumer != "" && binding.ConsumerVersion < api.ConsumerScopes[name] {
 			return identity.ApprovedAPI{}, identity.ErrIneligible
 		}
 	}

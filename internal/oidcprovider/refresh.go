@@ -225,7 +225,7 @@ func (r *refreshRequest) applicationGrant(ctx context.Context, tx pgx.Tx, c clie
 	g := r.grant
 	uri := approved.Resource.ResourceURI
 	g.ExplicitResources = true
-	g.APIAccess = map[string]apiBinding{id: bindingFor(approved, r.OrganizationID)}
+	g.APIAccess = map[string]apiBinding{id: bindingFor(approved, r.OrganizationID, scopes)}
 	g.Audience = []string{uri}
 	g.Scopes = scopes
 	g.Consent = &consentLimit{Offline: true, Recipients: map[string]string{}}
@@ -235,7 +235,7 @@ func (r *refreshRequest) applicationGrant(ctx context.Context, tx pgx.Tx, c clie
 		}
 		g.Consent.Recipients[s] = uri
 	}
-	if err := g.bindConsentScopes(ctx, tx); err != nil {
+	if err := g.bindConsentScopes(); err != nil {
 		return grant{}, err
 	}
 	if err := tx.QueryRow(ctx, "SELECT nextval('authentication_order')").Scan(&g.Consent.Since); err != nil {

@@ -43,6 +43,7 @@ type APIAccessReview struct {
 }
 
 type storedDecision struct {
+	ScopeIDs        []string         `json:"scope_ids"`
 	Revision        string           `json:"revision"`
 	Reviewed        string           `json:"reviewed"`
 	Scopes          []string         `json:"scopes"`
@@ -128,6 +129,17 @@ func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourc
 	// All three approvals on this path concern a Member, including when
 	// the consumer allows skipping the individual consent screen.
 	p.Available = slices.DeleteFunc(p.Available, func(s APIScope) bool { return !s.AllowsMember() })
+	for _, d := range []*storedDecision{&p.resource, &p.client, &p.consumer} {
+		// During a frozen upgrade the source tables still have names only.
+		// In the live schema a missing or retired ID cannot grant a scope.
+		if d.ScopeIDs != nil {
+			d.Scopes = slices.DeleteFunc(d.Scopes, func(name string) bool {
+				return !slices.ContainsFunc(p.Available, func(s APIScope) bool {
+					return s.Name == name && slices.Contains(d.ScopeIDs, s.ID)
+				})
+			})
+		}
+	}
 	if format == source52 {
 		p.recognizeV1Decisions()
 	}
