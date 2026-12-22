@@ -54,7 +54,7 @@ introspection do not decide whether an application business action is allowed.
 ## Member eligibility for registered API scopes
 
 **Policy for 0.12.0 ([#541](https://github.com/zhizhun-tech/memberid/issues/541)).**
-Existing [three-party approvals](management-api.md#api-access-decisions)
+Existing [delegated approvals](management-api.md#api-access-decisions)
 retain their reach on upgrade. The API requires a selection for every newly
 approved permission. The Admin Portal starts new selections at all eligible
 Members and presents them for review together. Retained restrictions stay
@@ -62,8 +62,9 @@ in force. An empty restricted list admits nobody.
 
 The using organization can narrow each approved `{resourceId}/{localName}`
 for one client through [Member selection](management-api.md#member-selection-for-api-scopes).
-First require a valid sign-in, application admission and approval by the
-resource owner, client owner and using organization. Then filter the requested
+First require a valid sign-in, application admission, eligibility under
+the API's [default or per-client policy](management-api.md#client-eligibility-for-delegated-requests),
+client configuration and consuming organization approval. Then filter the requested
 permissions by the selected Member's eligibility and applicable consent.
 An API still decides which records the Member can act on. This policy discloses
 no group IDs and grants no directory access or management role.
@@ -112,7 +113,7 @@ a later informed offline approval for that same application, organization and
 Member. A recorded loss of Member eligibility still applies. Selecting a subset or switching resources narrows only that access
 token. Preserve other continuously eligible permissions in the same grant,
 independent grants and separately authorized UserInfo access. A loss of
-application admission or withdrawal of a required three-party decision still
+application admission or loss of required delegated approval still
 follows the existing rules for the whole affected grant.
 
 Serialize the eligibility change with issuance so a withdrawal that commits

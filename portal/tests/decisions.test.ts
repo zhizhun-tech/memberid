@@ -69,6 +69,21 @@ test("bulk list changes preserve other scopes and submit only changed selections
   assert.deepEqual(body[2].selections, [{ scope: "read", mode: "selected", memberIds: [], groupIds: [] }])
   assert.deepEqual(edited.selections?.[1], rules[2].selections?.[1])
 })
+
+test("inheriting a request policy requires no owner decision and does not imply consent", () => {
+  const initial: Models["APIDecision"][] = [
+    { authority: "resource", useDefaults: true, scopes: ["read"] },
+    { authority: "client", scopes: [] },
+    { authority: "consumer", scopes: [] },
+  ]
+  const declared = editScopes(initial, initial, 1, ["read"])
+  const submitted = changes(initial, declared)
+  assert.deepEqual(submitted.map((d) => d.authority), ["client", "consumer"])
+  assert.deepEqual(submitted[1].scopes, [])
+  const restricted = [{ ...initial[0], useDefaults: false, scopes: [] }, ...initial.slice(1)]
+  assert.deepEqual(changes(initial, restricted)[0].scopes, [])
+  assert.equal(changes(restricted, initial)[0].useDefaults, true)
+})
 test("selection review distinguishes withdrawal, empty selection and an unchanged full list", () => {
   const before = rules[2].selections
   const after: Models["APIScopeSelection"][] = [

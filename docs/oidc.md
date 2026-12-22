@@ -383,6 +383,13 @@ a separate resource indicator. A client can also specify the target using
 The scope prefix and `resource` may differ when both currently identify
 the same API. Use matching names in new configurations.
 
+By default an application can request a newly published delegated
+permission without a separate API owner decision. An explicit
+[client restriction](management-api.md#client-eligibility-for-delegated-requests)
+can deny it even after consent. Existing APIs retain their earlier
+restrictions. An open permission still requires an eligible application,
+organization and Member, with applicable consent.
+
 After [approval](management-api.md#api-access-decisions), an interactive
 Member client can include these decoded fields with its normal Authorization
 Code and PKCE parameters. Omit `offline_access` for access without renewal.

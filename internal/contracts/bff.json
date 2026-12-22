@@ -3877,6 +3877,7 @@
           "id": {"$ref": "#/components/schemas/ResourceID"},
           "name": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$"},
           "description": {"type": "string"},
+          "clientPolicy": {"type": "string", "enum": ["open", "restricted"], "description": "Default client eligibility for delegated requests. Legacy definitions without this field require explicit offers."},
           "consentBy": {"type": "string", "enum": ["member", "administrator"], "description": "Applies to delegated use. A missing value allows Member consent subject to organization policy."},
           "mode": {"type": "string", "enum": ["delegated", "application", "both"]}
         }
@@ -3890,6 +3891,7 @@
           "id": {"$ref": "#/components/schemas/ResourceID"},
           "name": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$"},
           "description": {"type": "string"},
+          "clientPolicy": {"type": "string", "enum": ["open", "restricted"], "description": "Omit for application-only scopes. Defaults to open for a new delegated permission. Omission preserves an existing policy."},
           "consentBy": {"type": "string", "enum": ["member", "administrator"], "description": "Omit for application-only scopes. Defaults to member for new permissions and preserves an existing requirement on replacement."},
           "mode": {"type": "string", "enum": ["delegated", "application", "both"], "description": "Defaults to delegated. Include all modes when replacing scopes on an API with application access."}
         }
@@ -3986,6 +3988,7 @@
         "additionalProperties": false,
         "required": ["organizationId", "clientId", "clientName", "clientOwnerId", "clientOwnerName", "resourceId", "displayName", "resourceOwnerId", "resourceOwnerName", "resourceUri", "available", "decisions", "review"],
         "properties": {
+          "clientRestricted": {"type":"boolean","description":"An explicit list overrides the default request policy for this client."},
           "offlineEligible": {"type": "boolean"},
           "organizationId": {"$ref": "#/components/schemas/ResourceID"},
           "clientId": {"$ref": "#/components/schemas/ResourceID"},
@@ -4011,6 +4014,7 @@
         "additionalProperties": false,
         "required": ["authority", "scopes"],
         "properties": {
+          "useDefaults": {"type":"boolean","description":"Resource authority only. Submit the currently open scopes and true to follow defaults. An explicit list overrides the defaults for this client, including an empty list."},
           "authority": {
             "type": "string",
             "enum": ["resource", "client", "consumer"],

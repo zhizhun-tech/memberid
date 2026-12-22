@@ -136,10 +136,13 @@ const modes: Record<Mode, string> = {
 }
 const modeOptions = Object.entries(modes).map(([value, label]) => ({ value, label }))
 const consentOptions = Object.entries(consentLabels).map(([value, label]) => ({ value, label }))
+const policyLabels = { open: "默认允许申请", restricted: "仅指定应用可申请" }
+const policyOptions = Object.entries(policyLabels).map(([value, label]) => ({ value, label }))
 
 function scopeLabel(s: Permission) {
   const mode = modes[s.mode ?? "delegated"]
-  return s.mode === "application" ? mode : mode + " · " + consentLabels[s.consentBy ?? "member"]
+  return s.mode === "application" ? mode :
+    [mode, consentLabels[s.consentBy ?? "member"], policyLabels[s.clientPolicy ?? "restricted"]].join(" · ")
 }
 
 function Summary({ resource: r }: { resource: Registration }) {
@@ -165,8 +168,9 @@ function ResourceForm({
   save: (value: Registration) => void
 }) {
   const [rows, set] = useState<(Permission & { key: string })[]>(() =>
-    (item?.scopes ?? [{ name: "", description: "" }]).map((s) => ({
+    (item?.scopes ?? [{ name: "", description: "" }]).map((s: Permission) => ({
       ...s,
+      clientPolicy: s.clientPolicy ?? (s.id && s.mode !== "application" ? "restricted" : "open"),
       key: crypto.randomUUID(),
     }))
   )
@@ -177,7 +181,7 @@ function ResourceForm({
       onSubmit={(e) => {
         e.preventDefault()
         const form = new FormData(e.currentTarget)
-        const scopes = rows.map(({ key, mode, consentBy }) => {
+        const scopes = rows.map(({ key, mode, consentBy, clientPolicy }) => {
           const name = String(form.get("scope-" + key)).trim()
           return {
             id: item?.scopes.find((scope) => scope.name === name)?.id,
@@ -185,6 +189,7 @@ function ResourceForm({
             description: String(form.get("description-" + key)).trim(),
             mode: mode ?? "delegated",
             consentBy: mode === "application" ? undefined : consentBy ?? "member",
+            clientPolicy: mode === "application" ? undefined : clientPolicy ?? "open",
           }
         })
         if (
@@ -254,6 +259,19 @@ function ResourceForm({
                 }
               />
             </label>
+            {r.mode !== "application" && (
+              <label>
+                委托权限申请
+                <Select<NonNullable<Permission["clientPolicy"]>>
+                  aria-label={"委托权限申请 " + (i + 1)}
+                  options={policyOptions}
+                  value={r.clientPolicy ?? "open"}
+                  onChange={(clientPolicy) =>
+                    set(rows.map((row) => (row.key === r.key ? { ...row, clientPolicy } : row)))
+                  }
+                />
+              </label>
+            )}
             {r.mode !== "application" && (
               <label>
                 委托权限同意人
@@ -480,10 +498,17 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
             const tightened = body.scopes.filter((s) =>
               s.consentBy === "administrator" && item.scopes.some((old) =>
                 old.id === s.id && old.mode !== "application" && old.consentBy !== "administrator"))
+            const restricted = body.scopes.filter((s) =>
+              s.clientPolicy === "restricted" && item.scopes.some((old) =>
+                old.id === s.id && old.clientPolicy === "open"))
             review(
               "更新 API",
               <>
                 <Summary resource={body} />
+                {restricted.length > 0 && (
+                  <Alert type="warning" title={"使用默认规则的应用将失去以下权限的申请资格和已有授权 · " +
+                    restricted.map((s) => s.name).join("、")} />
+                )}
                 {tightened.length > 0 && (
                   <Alert type="warning" title={"以下权限的个人同意将失效，已有组织同意保留 · " +
                     tightened.map((s) => s.name).join("、")} />

@@ -79,7 +79,11 @@ func testAPIReview(t *testing.T, original bool) {
 	v := get(resourceAdmin, owner, nil)
 	put(clientAdmin, v, ErrForbidden, offer)
 	put(resourceAdmin, v, ErrForbidden, offer, selectRead)
-	get(clientAdmin, publisher, ErrNotFound)
+	if original {
+		get(clientAdmin, publisher, ErrNotFound)
+	} else if v := get(clientAdmin, publisher, nil); len(v.Available) != 2 || v.ClientRestricted {
+		t.Fatal("new permissions were not requestable by default")
+	}
 	put(resourceAdmin, v, nil, offer)
 	v = get(clientAdmin, publisher, nil)
 	if len(v.Available) != 1 || v.Available[0].Name != "read" || len(v.Decisions) != 2 {

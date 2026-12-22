@@ -10,7 +10,7 @@ type Decision = Models["APIDecision"]
 type Review = Models["APIAccessReview"]
 type Rule = Models["APIScopeSelection"]
 const titles = {
-  resource: "API 所有方 · 提供给应用",
+  resource: "API 所有方 · 允许应用申请",
   client: "应用所有方 · 申请权限",
   consumer: "使用方 · 允许成员授权",
 }
@@ -82,6 +82,7 @@ function Pair({ item }: { item: Review }) {
       </div>
       <Identifier name="资源 URI" id={item.resourceUri} />
       <Identifier name="审批组织" id={item.organizationId} />
+      <Tag>{item.clientRestricted ? "本应用使用指定权限名单" : "本应用遵循 API 默认规则"}</Tag>
     </div>
   )
 }
@@ -156,6 +157,7 @@ function Editor(props: Scope & { current: Review; reload: () => void }) {
         {rows.map((d) => (
           <div key={d.authority}>
             <strong>{titles[d.authority]}</strong>
+            {d.authority === "resource" && <Tag>{d.useDefaults ? "遵循默认规则" : "仅允许申请所选权限"}</Tag>}
             <p>{d.scopes.join("、") || "不授权"}</p>
             {d.preauthorized && (
               <span className="app-danger">
@@ -187,10 +189,27 @@ function Editor(props: Scope & { current: Review; reload: () => void }) {
         return (
           <fieldset key={d.authority}>
             <legend>{titles[d.authority]}</legend>
+            {d.authority === "resource" && (
+              <Checkbox
+                checked={!!d.useDefaults}
+                disabled={editing}
+                onChange={(e) => {
+                  const useDefaults = e.target.checked
+                  const scopes = useDefaults
+                    ? available.filter((s) => s.clientPolicy === "open").map((s) => s.name).sort()
+                    : d.scopes
+                  const next = editScopes(current.decisions, rows, i, scopes)
+                  next[i] = { ...next[i], useDefaults }
+                  set(next)
+                }}
+              >
+                遵循 API 默认规则
+              </Checkbox>
+            )}
             {available.map((s) => (
               <div key={s.name}>
                 <Checkbox
-                  disabled={editing || (!!ceiling && !ceiling.includes(s.name))}
+                  disabled={editing || !!d.useDefaults || (!!ceiling && !ceiling.includes(s.name))}
                   checked={d.scopes.includes(s.name)}
                   onChange={(e) => {
                     setEditing(false)
@@ -270,7 +289,7 @@ function Editor(props: Scope & { current: Review; reload: () => void }) {
         </>
       )}
       <div className="app-actions">
-        <Button type="primary" disabled={!!incomplete || editing} onClick={save}>
+        <Button type="primary" disabled={!!incomplete || editing || !body.decisions.length} onClick={save}>
           核对授权
         </Button>
         <Button onClick={reload}>重新查询</Button>

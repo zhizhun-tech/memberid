@@ -146,6 +146,9 @@ func TestSchema60OrganizationConsent(t *testing.T) {
  VALUES(gen_random_uuid(),'Existing',true,false,8,'{"subjectKind":"member","redirect_uris":["https://client.example.test/cb"]}',system_organization_id(),system_organization_id()) RETURNING client_id)
  INSERT INTO oauth_api_decisions(resource_id,client_id,organization_id,authority,reviewed,scopes,preauthorized)
  SELECT api.id,app.client_id,api.owner_organization_id,'consumer','legacy','{read}',true FROM api CROSS JOIN app;
+ INSERT INTO oauth_api_decisions(resource_id,client_id,organization_id,authority,reviewed,scopes,preauthorized)
+ SELECT resource_id,client_id,organization_id,'resource','withdrawn','{}',false
+ FROM oauth_api_decisions WHERE reviewed='legacy';
  INSERT INTO oauth_api_scope_policies(organization_id,client_id,resource_id,scope,selected)
  SELECT organization_id,client_id,resource_id,'read',true FROM oauth_api_decisions WHERE reviewed='legacy';
  WITH team AS (INSERT INTO member_groups(id,organization_id,display_name)
@@ -245,15 +248,25 @@ func TestSchema60OrganizationConsent(t *testing.T) {
 		updated, err := m.UpdateAPIResource(ctx, admin, owner, legacy, apiTestIssuer, APIResourceChange{
 			ExpectedRevision: 6, DisplayName: "Renamed", Scopes: []APIScope{{Name: "read", Description: "Read"}},
 		})
-		if err != nil || updated.ResourceURI != "https://example.test/legacy" || updated.Scopes[0].ID != original || updated.Scopes[0].ConsentBy != "member" {
+		if err != nil || updated.ResourceURI != "https://example.test/legacy" || updated.Scopes[0].ID != original ||
+			updated.Scopes[0].ConsentBy != "member" || updated.Scopes[0].ClientPolicy != "restricted" {
 			t.Fatal("legacy registration did not survive a metadata edit", err)
 		}
 		updated.Scopes[0].ConsentBy = "administrator"
+		updated.Scopes[0].ClientPolicy = "open"
 		updated, err = m.UpdateAPIResource(ctx, admin, owner, legacy, apiTestIssuer, APIResourceChange{
 			ExpectedRevision: updated.Revision, DisplayName: updated.DisplayName, Scopes: updated.Scopes,
 		})
 		if err != nil || updated.Scopes[0].ConsentBy != "administrator" {
 			t.Fatal("could not tighten a migrated definition", err)
+		}
+		var client string
+		if err := db.QueryRow(ctx, "SELECT client_id FROM oauth_api_decisions WHERE reviewed='withdrawn' AND revision=binding_revision").Scan(ScanKey[OIDCApplication](&client)); err != nil {
+			t.Fatal("lost the original owner binding", err)
+		}
+		p, err := readAPIPolicy(ctx, db, owner, client, legacy)
+		if err != nil || p.usesDefaults() || len(p.offered()) != 0 || len(p.defaultOffers()) != 1 {
+			t.Fatal("opening the default reset an explicit withdrawal", err)
 		}
 		seedVerifiedDomain(t, s, owner, "verified.test")
 		const next = "https://verified.test/current"

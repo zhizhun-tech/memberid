@@ -68,7 +68,12 @@ CREATE FUNCTION api_scope_ids(api uuid, names text[]) RETURNS uuid[] LANGUAGE sq
         ORDER BY pos)
 $$;
 
-ALTER TABLE oauth_api_decisions ADD COLUMN scope_ids uuid[];
+ALTER TABLE oauth_api_decisions ADD COLUMN scope_ids uuid[],
+    ADD COLUMN use_defaults boolean NOT NULL DEFAULT false CHECK (NOT use_defaults OR authority='resource');
+-- Preserve the exact input to client review keys on upgraded resources.
+-- New client declarations need no owner decision. An optional restriction
+-- changes eligibility without changing the identity of that declaration.
+UPDATE oauth_api_decisions SET binding_revision=coalesce(binding_revision,revision) WHERE authority='resource';
 UPDATE oauth_api_decisions SET scope_ids=api_scope_ids(resource_id,scopes);
 ALTER TABLE oauth_api_decisions ALTER COLUMN scope_ids SET NOT NULL;
 CREATE FUNCTION bind_api_decision() RETURNS trigger LANGUAGE plpgsql AS $$

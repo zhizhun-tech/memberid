@@ -323,8 +323,13 @@ After a lost response check operation history first. See the equivalent
   and permanently removes access. [Review the impact](management-api.md#recovering-a-deleted-api)
   before confirming.
 - In **授权管理 → API 授权**, use the exact client and resource IDs exchanged by the
-  administrators. The API owner offers scopes. The client owner selects a
-  subset. Each scope newly selected by the consuming organization starts at
+  administrators. New delegated permissions allow requests by default.
+  The API owner can set **委托权限申请** for each permission. To override
+  these defaults for one application, clear **遵循 API 默认规则** and select
+  only the permissions it may request. An empty list denies all requests.
+  Select **遵循 API 默认规则** again to reset that application. The client
+  owner selects the requested permissions. Each scope newly selected by
+  the consuming organization starts at
   **所有符合条件的成员**. Keep the defaults or restrict individual scopes
   under **设置范围** and confirm together. Existing lists stay in place.
   An empty restricted list
