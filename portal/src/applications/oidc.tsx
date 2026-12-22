@@ -21,6 +21,10 @@ type Directory = Models["OIDCApplicationList"]
 type Registration = Models["OIDCRegistration"]
 type Panel = { mode: "add" } | { mode: "details" | "edit"; app: App }
 
+function registrationStatus(app: App) {
+  return app.retired ? "已退役" : app.enabled ? "已启用" : "已暂停"
+}
+
 function audience(app: App) {
   return app.system
     ? "系统应用"
@@ -125,12 +129,19 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
     const details = (
       <>
         <Identifier name={app.displayName} id={app.clientId} />
-        {app.enabled && <p className="app-danger">所有使用组织将失去该应用的访问权限。</p>}
+        {app.enabled ? (
+          <p className="app-danger">
+            所有组织将暂停登录和续期。成员授权会保留，已签发的令牌可能仍可离线使用。如需终止访问，请另行撤销授权。
+            {app.clientCredentials && "应用的服务访问和托管信任将被撤销。"}
+          </p>
+        ) : (
+          <p className="app-danger">重新启用后，仍然有效且符合当前权限要求的成员授权可继续使用。</p>
+        )}
       </>
     )
     if (global)
       review(
-        app.enabled ? "停用应用" : "启用应用",
+        app.enabled ? "暂停应用" : "重新启用应用",
         details,
         api.updateOIDCApplication(app.clientId, body),
         load,
@@ -139,7 +150,7 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
       )
     else
       review(
-        app.enabled ? "停用应用" : "启用应用",
+        app.enabled ? "暂停应用" : "重新启用应用",
         details,
         api.setOIDCStatus(organizationId, app.clientId, body),
         load,
@@ -230,7 +241,7 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
               render: (_, app) => (
                 <Badge
                   status={app.enabled ? "success" : "default"}
-                  text={app.enabled ? "已启用" : "已停用"}
+                  text={registrationStatus(app)}
                 />
               ),
             },
@@ -273,7 +284,7 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
                 id={panel.app.ownerOrganizationId}
               />
               <span>
-                {audience(panel.app)} · {panel.app.enabled ? "已启用" : "已停用"} · 修订{" "}
+                {audience(panel.app)} · {registrationStatus(panel.app)} · 修订{" "}
                 {panel.app.revision}
               </span>
               <code>Issuer　{data.issuer}</code>
@@ -301,10 +312,10 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
                 {panel.app.clientCredentials ? "允许客户端凭据" : "未启用客户端凭据"} ·{" "}
                 {panel.app.refresh ? "可申请离线访问" : "不可续期"}
               </span>
-              {!panel.app.system && panel.app.clientCredentials && (
+              {!panel.app.system && !panel.app.retired && panel.app.clientCredentials && (
                 <ServiceKeys workspace={workspace} organizationId={panel.app.ownerOrganizationId} id={panel.app.clientId} />
               )}
-              {!panel.app.system && (global || panel.app.subjectKind === "member") && (
+              {!panel.app.system && !panel.app.retired && (global || panel.app.subjectKind === "member") && (
                 <div className="app-actions">
                   <Button type="primary" onClick={() => setPanel({ ...panel, mode: "edit" })}>
                     编辑
@@ -323,7 +334,7 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
                     </Button>
                   )}
                   <Button danger={panel.app.enabled} onClick={() => toggle(panel.app)}>
-                    {panel.app.enabled ? "停用" : "启用"}
+                    {panel.app.enabled ? "暂停" : "重新启用"}
                   </Button>
                 </div>
               )}

@@ -643,7 +643,7 @@
         "tags": ["OIDC applications"],
         "operationId": "updateOIDCApplication",
         "summary": "Update a platform registration at the reviewed revision",
-        "description": "Requires platform authority. The unscoped create operation assigns the system organization. Send enabled alone with expectedRevision for a status change. Otherwise send the complete display name, redirect lists and refresh selection. Omission clears redirects and turns off refresh.",
+        "description": "Requires platform authority. The unscoped create operation assigns the system organization. Send enabled alone with expectedRevision to pause or resume the registration across organizations. A pause preserves Member grants and their original deadlines. Explicit revocation remains separate. Otherwise send the complete display name, redirect lists and refresh selection. Omission clears redirects and turns off refresh.",
         "parameters": [{"$ref": "#/components/parameters/RequestID"}, {"$ref": "#/components/parameters/AppClientID"}],
         "requestBody": {
           "required": true,
@@ -801,7 +801,8 @@
       "put": {
         "tags": ["OIDC applications"],
         "operationId": "setOIDCStatus",
-        "summary": "Enable or disable the owned registration",
+        "summary": "Pause or resume the owned registration",
+        "description": "Applies across organizations. A pause prevents sign-in, issuance and online use. It preserves Member grants without extending expiry. A repeated status at the current revision leaves the revision unchanged. Separate service access rules apply.",
         "parameters": [
           {"$ref": "#/components/parameters/RequestID"},
           {"$ref": "#/components/parameters/AppOrganizationID"},

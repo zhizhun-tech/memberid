@@ -27,6 +27,7 @@ const actions = {
 const historyLabels = {
   ...actions,
   "member.signIns.revoke": "撤销成员全部登录",
+  "oidc.application.status.update": "变更 OIDC 应用启用状态",
   "applicationIdentity.serviceAccess": "应用身份服务访问",
   "serviceAccount.create": "创建服务账号",
   "serviceAccount.update": "修改服务账号",
