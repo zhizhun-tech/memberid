@@ -11,6 +11,7 @@ import {
   uuid,
 } from "./tasks.tsx"
 import type { Models } from "./transport.ts"
+import { consentLabels } from "./decisions.ts"
 import * as api from "./api.ts"
 
 type Resource = Models["APIResource"]
@@ -134,6 +135,12 @@ const modes: Record<Mode, string> = {
   both: "成员委托和应用自主访问",
 }
 const modeOptions = Object.entries(modes).map(([value, label]) => ({ value, label }))
+const consentOptions = Object.entries(consentLabels).map(([value, label]) => ({ value, label }))
+
+function scopeLabel(s: Permission) {
+  const mode = modes[s.mode ?? "delegated"]
+  return s.mode === "application" ? mode : mode + " · " + consentLabels[s.consentBy ?? "member"]
+}
 
 function Summary({ resource: r }: { resource: Registration }) {
   return (
@@ -141,7 +148,7 @@ function Summary({ resource: r }: { resource: Registration }) {
       <Identifier name={r.displayName} id={r.resourceUri ?? "自动生成默认 URI"} />
       {r.scopes.map((scope) => (
         <span key={scope.name}>
-          {scope.name} · {scope.description} · {modes[scope.mode ?? "delegated"]}
+          {scope.name} · {scope.description} · {scopeLabel(scope)}
         </span>
       ))}
     </div>
@@ -170,13 +177,14 @@ function ResourceForm({
       onSubmit={(e) => {
         e.preventDefault()
         const form = new FormData(e.currentTarget)
-        const scopes = rows.map(({ key, mode }) => {
+        const scopes = rows.map(({ key, mode, consentBy }) => {
           const name = String(form.get("scope-" + key)).trim()
           return {
             id: item?.scopes.find((scope) => scope.name === name)?.id,
             name,
             description: String(form.get("description-" + key)).trim(),
             mode: mode ?? "delegated",
+            consentBy: mode === "application" ? undefined : consentBy ?? "member",
           }
         })
         if (
@@ -246,6 +254,19 @@ function ResourceForm({
                 }
               />
             </label>
+            {r.mode !== "application" && (
+              <label>
+                委托权限同意人
+                <Select<NonNullable<Permission["consentBy"]>>
+                  aria-label={"委托权限同意人 " + (i + 1)}
+                  options={consentOptions}
+                  value={r.consentBy ?? "member"}
+                  onChange={(consentBy) =>
+                    set(rows.map((row) => (row.key === r.key ? { ...row, consentBy } : row)))
+                  }
+                />
+              </label>
+            )}
             <div>
               <Button
                 disabled={rows.length === 1}
@@ -440,7 +461,7 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
       {panel === "info" &&
         item.scopes.map((s) => (
           <div key={s.id}>
-            <strong>{s.description} · {modes[s.mode ?? "delegated"]}</strong>
+            <strong>{s.description} · {scopeLabel(s)}</strong>
             {[item.defaultUri, ...item.customUris].map((uri) => (
               <div key={uri}><Typography.Text copyable code>{uri + "/" + s.name}</Typography.Text></div>
             ))}
@@ -456,10 +477,17 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
               const next = body.scopes.find((n) => n.name === s.name)
               return !next || (next.mode !== "both" && next.mode !== (s.mode ?? "delegated"))
             })
+            const tightened = body.scopes.filter((s) =>
+              s.consentBy === "administrator" && item.scopes.some((old) =>
+                old.id === s.id && old.mode !== "application" && old.consentBy !== "administrator"))
             review(
               "更新 API",
               <>
                 <Summary resource={body} />
+                {tightened.length > 0 && (
+                  <Alert type="warning" title={"以下权限的个人同意将失效，已有组织同意保留 · " +
+                    tightened.map((s) => s.name).join("、")} />
+                )}
                 {removed.length > 0 && (
                   <Alert
                     type="warning"

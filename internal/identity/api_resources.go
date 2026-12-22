@@ -20,6 +20,7 @@ type APIScope struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Mode        string `json:"mode,omitempty"`
+	ConsentBy   string `json:"consentBy,omitempty"`
 }
 
 // Scopes read during a legacy upgrade have no mode.
@@ -31,11 +32,20 @@ func (s APIScope) AllowsApplication() bool {
 	return s.Mode == "application" || s.Mode == "both"
 }
 
-func explicitModes(scopes []APIScope) []APIScope {
+func explicitModes(scopes, previous []APIScope) []APIScope {
 	out := slices.Clone(scopes)
 	for i := range out {
 		if out[i].Mode == "" {
 			out[i].Mode = "delegated"
+		}
+		if out[i].AllowsMember() && out[i].ConsentBy == "" {
+			// A full replacement from an older client cannot relax a rule.
+			out[i].ConsentBy = "member"
+			for _, old := range previous {
+				if old.Name == out[i].Name && old.ConsentBy == "administrator" {
+					out[i].ConsentBy = old.ConsentBy
+				}
+			}
 		}
 	}
 	return out
@@ -78,13 +88,16 @@ func (in *APIScopeInputs) UnmarshalJSON(raw []byte) error {
 	}
 	scopes := make([]APIScope, len(entries))
 	for i, entry := range entries {
-		var mode, id *string
+		var mode, id, consent *string
 		if err := decodeAccessFields(entry, map[string]any{
 			"id":   &id,
 			"name": &scopes[i].Name, "description": &scopes[i].Description,
-			"mode": &mode,
-		}); err != nil || mode != nil && *mode == "" {
+			"mode": &mode, "consentBy": &consent,
+		}); err != nil || mode != nil && *mode == "" || consent != nil && *consent == "" {
 			return ErrInvalid
+		}
+		if consent != nil {
+			scopes[i].ConsentBy = *consent
 		}
 		if mode != nil {
 			scopes[i].Mode = *mode
@@ -149,6 +162,9 @@ func validAPIResourceDetails(displayName string, scopes []APIScope) bool {
 	seen := make(map[string]bool, len(scopes))
 	for _, scope := range scopes {
 		if !scope.AllowsMember() && !scope.AllowsApplication() {
+			return false
+		}
+		if scope.ConsentBy != "" && (!scope.AllowsMember() || scope.ConsentBy != "member" && scope.ConsentBy != "administrator") {
 			return false
 		}
 		switch scope.Name {
@@ -233,7 +249,7 @@ func (service *ManagementService) CreateAPIResource(ctx context.Context, princip
 	if err != nil {
 		return APIResource{}, err
 	}
-	resource := APIResource{ID: id.String(), OwnerOrganizationID: owner, DisplayName: input.DisplayName, Scopes: explicitModes(input.Scopes), Enabled: true, Revision: 1}
+	resource := APIResource{ID: id.String(), OwnerOrganizationID: owner, DisplayName: input.DisplayName, Scopes: explicitModes(input.Scopes, nil), Enabled: true, Revision: 1}
 	if input.ResourceURI != nil {
 		resource.ResourceURI = *input.ResourceURI
 	}
@@ -325,7 +341,7 @@ func (service *ManagementService) UpdateAPIResource(ctx context.Context, princip
 					return ErrConflict
 				}
 			}
-			resource.DisplayName, resource.Scopes = change.DisplayName, explicitModes(change.Scopes)
+			resource.DisplayName, resource.Scopes = change.DisplayName, explicitModes(change.Scopes, previous.Scopes)
 		}
 		resource.Revision++
 		// Suspension changes availability only. Keep the existing access
@@ -335,6 +351,11 @@ func (service *ManagementService) UpdateAPIResource(ctx context.Context, princip
 			return storageError(err)
 		}
 		impact := resourceImpact(previous, resource)
+		if len(impact.AdministratorRequired) > 0 {
+			if err := resource.endPersonalConsent(ctx, tx, impact.AdministratorRequired); err != nil {
+				return err
+			}
+		}
 		if len(impact.RemovedApplicationScopes) > 0 {
 			if _, err := tx.Exec(ctx, `UPDATE service_grants SET approved=false,revision=gen_random_uuid()
  WHERE resource_id=$1 AND approved AND permission=ANY($2)`, keyOf[APIResource](id), impact.RemovedApplicationScopes); err != nil {
@@ -411,6 +432,8 @@ type apiResourceEvent struct {
 	RemovedScopes            []string `json:"removedScopes,omitempty"`
 	RemovedMemberScopes      []string `json:"removedMemberScopes,omitempty"`
 	RemovedApplicationScopes []string `json:"removedApplicationScopes,omitempty"`
+	AdministratorRequired    []string `json:"administratorRequired,omitempty"`
+	MemberConsentAllowed     []string `json:"memberConsentAllowed,omitempty"`
 	AccessImpact             string   `json:"accessImpact"`
 }
 
@@ -435,6 +458,15 @@ func resourceImpact(before, after APIResource) apiResourceEvent {
 			if s.AllowsApplication() && (i < 0 || !after.Scopes[i].AllowsApplication()) {
 				e.RemovedApplicationScopes = append(e.RemovedApplicationScopes, s.Name)
 			}
+			if i >= 0 && after.Scopes[i].AllowsMember() {
+				switch {
+				case s.ConsentBy != "administrator" && after.Scopes[i].ConsentBy == "administrator":
+					e.AdministratorRequired = append(e.AdministratorRequired, s.Name)
+					e.AccessImpact = "personalConsentEnded"
+				case s.ConsentBy == "administrator" && after.Scopes[i].ConsentBy != "administrator":
+					e.MemberConsentAllowed = append(e.MemberConsentAllowed, s.Name)
+				}
+			}
 		}
 		if len(e.RemovedMemberScopes)+len(e.RemovedApplicationScopes) > 0 {
 			e.AccessImpact = "scopesRemoved"
@@ -449,6 +481,32 @@ func resourceImpact(before, after APIResource) apiResourceEvent {
 		}
 	}
 	return e
+}
+
+// Issuance takes a shared resource lock. End only personal intervals for
+// the affected definitions. Overlapping organization coverage continues.
+func (r APIResource) endPersonalConsent(ctx context.Context, tx pgx.Tx, names []string) error {
+	if _, err := tx.Exec(ctx, `UPDATE oauth_personal_consents c SET withdrawn_order=nextval('authentication_order')
+ FROM oauth_api_scope_identities i WHERE i.id=c.scope_id AND i.resource_id=$1 AND NOT i.retired
+ AND i.name=ANY($2) AND c.withdrawn_order IS NULL`, keyOf[APIResource](r.ID), names); err != nil {
+		return err
+	}
+	// Surviving pre-61 online codes and grants have no consent intervals.
+	// Invalidate those without organization coverage at this transition.
+	const uncovered = ` AND NOT data ? 'consent' AND data->>'memberId' IS NOT NULL AND EXISTS (
+ SELECT FROM unnest($2::text[]) name WHERE data->'scopes' ? ($1::uuid::text||'/'||name)
+ AND NOT EXISTS (SELECT FROM oauth_organization_consents c WHERE c.resource_id=$1
+   AND c.organization_id::text=data->>'organizationId' AND c.client_id::text=data->>'clientId'
+   AND c.scope_id::text=data->'apiAccess'->($1::uuid::text)->'scopeIds'->>name AND c.withdrawn_order IS NULL))`
+	for _, update := range []string{
+		"UPDATE oidc_grants SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL",
+		"UPDATE authentication_requests SET consumed_at=clock_timestamp(),revision=revision+1 WHERE consumed_at IS NULL AND data->>'complete'='true'",
+	} {
+		if _, err := tx.Exec(ctx, update+uncovered, keyOf[APIResource](r.ID), names); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // A resource edit holds the resource lock, an approval edit the client

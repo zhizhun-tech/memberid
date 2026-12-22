@@ -298,6 +298,10 @@ After a lost response check operation history first. See the equivalent
 ### API authorization
 
 - In **API 资源**, register the API with named scopes and descriptions.
+  For delegated access, select **委托权限同意人**. Choosing **仅管理员可同意**
+  ends personal approvals for this permission. In the consuming organization,
+  approve on behalf of eligible Members and review whether offline access
+  is included. See [who can consent](management-api.md#who-can-consent).
   Leave the custom URI blank for the generated default. For an HTTPS
   identifier, use **验证组织域名** to verify the API owner's domain in a
   separate tab, then return to the registration form. Open an enabled API

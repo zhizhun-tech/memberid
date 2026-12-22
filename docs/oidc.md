@@ -363,6 +363,19 @@ API permission is eligible, authorization returns `access_denied`, even when
 UserInfo was also requested. The same rules apply to `prompt=none`. Silent
 authorization still requires a valid sign-in and the applicable consent.
 
+An [administrator-only permission](management-api.md#who-can-consent)
+requires approval on behalf of eligible Members in the selected organization.
+If an otherwise eligible request lacks that approval, both interactive and
+silent authorization can return `consent_required`. Ask the organization's
+administrator to approve the permission, including continued access if the
+client requests `offline_access`, or start again with fewer scopes. Forcing
+the consent prompt cannot replace this decision. Code redemption and
+implicit renewal retain only continuously covered permissions. A separate
+[explicit request](#request-a-later-approved-api-permission) can use a
+later approval for offline access. Online validation rejects a token if
+any permission it carries loses coverage. Offline validation can continue
+until expiry.
+
 Send the published `{resourceUri}/{localName}` as a scope. For example,
 `scope=openid https://api.example.test/orders/read` selects Orders without
 a separate resource indicator. A client can also specify the target using

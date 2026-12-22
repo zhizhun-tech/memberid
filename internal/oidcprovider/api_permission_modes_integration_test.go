@@ -19,7 +19,8 @@ func TestAPIPermissionModeManagement(t *testing.T) {
 		t.Helper()
 		return a.manage("POST", base, `{"displayName":"Catalog","resourceUri":"https://catalog.example.test","scopes":[{"name":"read","description":"Read totals"},{"name":"write","description":"Publish",`+fields+`}]}`, status)
 	}
-	for _, fields := range []string{`"mode":null`, `"mode":""`, `"mode":"other"`, `"Mode":"both"`, `"mode":"both","mode":"delegated"`} {
+	for _, fields := range []string{`"mode":null`, `"mode":""`, `"mode":"other"`, `"Mode":"both"`, `"mode":"both","mode":"delegated"`,
+		`"consentBy":null`, `"consentBy":""`, `"consentBy":"member","consentBy":"administrator"`, `"mode":"application","consentBy":"member"`} {
 		create(fields, 400)
 	}
 	r := create(`"mode":"application"`, 200)
@@ -65,6 +66,9 @@ func TestAPIPermissionModes(t *testing.T) {
 		t.Helper()
 		s := r.Scopes[1]
 		s.Mode = mode
+		if mode == "application" {
+			s.ConsentBy = ""
+		}
 		r = a.editAPI(r, r.DisplayName, r.Scopes[0], s)
 	}
 	edit("both")

@@ -3877,6 +3877,7 @@
           "id": {"$ref": "#/components/schemas/ResourceID"},
           "name": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$"},
           "description": {"type": "string"},
+          "consentBy": {"type": "string", "enum": ["member", "administrator"], "description": "Applies to delegated use. A missing value allows Member consent subject to organization policy."},
           "mode": {"type": "string", "enum": ["delegated", "application", "both"]}
         }
       },
@@ -3889,6 +3890,7 @@
           "id": {"$ref": "#/components/schemas/ResourceID"},
           "name": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$"},
           "description": {"type": "string"},
+          "consentBy": {"type": "string", "enum": ["member", "administrator"], "description": "Omit for application-only scopes. Defaults to member for new permissions and preserves an existing requirement on replacement."},
           "mode": {"type": "string", "enum": ["delegated", "application", "both"], "description": "Defaults to delegated. Include all modes when replacing scopes on an API with application access."}
         }
       },

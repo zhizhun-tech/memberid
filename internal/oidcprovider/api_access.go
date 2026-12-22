@@ -19,6 +19,7 @@ type originalScopesKey struct{}
 type apiBinding struct {
 	activeURIs      []string          // Populated only under the issuance lock.
 	suspended       bool              // Recomputed under the same lock, never persisted.
+	adminConsent    map[string]bool   // Administrator-only scope names and current organization coverage.
 	ScopeIDs        map[string]string `json:"scopeIds"`
 	Client          string            `json:"client"`
 	Consumer        string            `json:"consumer,omitempty"`
@@ -222,6 +223,20 @@ func (g *grant) checkAPIs(ctx context.Context, db databaseReader, projecting boo
 		if err != nil {
 			return grantEligibilityError(err)
 		}
+		if g.Consent == nil {
+			// A new decision is limited by the live definition. Existing grants
+			// use the continuous intervals checked by consentScopes instead.
+			b.adminConsent = nil
+			for _, scope := range api.Resource.Scopes {
+				if scope.ConsentBy == "administrator" {
+					if b.adminConsent == nil {
+						b.adminConsent = make(map[string]bool)
+					}
+					b.adminConsent[scope.Name] = api.Preauthorized && (api.OfflineConsent || !slices.Contains(g.Scopes, "offline_access"))
+				}
+			}
+			g.APIAccess[id] = b
+		}
 		// An AT can retain the original multi-resource approval map. Only
 		// its selected recipient must be available. During code or refresh
 		// exchange the selection still follows, under the resource lock.
@@ -253,7 +268,11 @@ func (g *grant) apiConsent(ctx context.Context, db databaseReader, org string) (
 		for _, scope := range api.Resource.Scopes {
 			token := api.Resource.ScopeToken(scope.Name)
 			if slices.Contains(g.Scopes, token) {
-				descriptions = append(descriptions, g.scopeName(token)+" — "+scope.Description)
+				who := "Member or administrator consent, subject to organization policy"
+				if scope.ConsentBy == "administrator" {
+					who = "administrator consent required"
+				}
+				descriptions = append(descriptions, g.scopeName(token)+" — "+scope.Description+" ("+who+")")
 			}
 		}
 	}

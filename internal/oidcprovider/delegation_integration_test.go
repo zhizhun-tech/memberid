@@ -334,7 +334,7 @@ func testDelegationCombinedAuthority(t *testing.T, applicationOnly bool) {
 	original := target.Scopes
 	if applicationOnly {
 		write := original[1]
-		write.Mode = "application"
+		write.Mode, write.ConsentBy = "application", ""
 		target = a.editAPI(target, "Revised", original[0], write)
 		a.status(exchange(), 401)
 	} else {

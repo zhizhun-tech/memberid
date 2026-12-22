@@ -211,6 +211,10 @@ func (service *Service) finish(w http.ResponseWriter, r *http.Request, request *
 		return err
 	}
 	if _, err := service.limitAPIRequest(r.Context(), request, request.OrganizationID, request.MemberID); err != nil {
+		if errors.Is(err, errAdminConsent) {
+			service.loginError(w, r, request, "consent_required")
+			return nil
+		}
 		if errors.Is(err, oidc.ErrAccessDenied()) {
 			service.loginError(w, r, request, "access_denied")
 			return nil

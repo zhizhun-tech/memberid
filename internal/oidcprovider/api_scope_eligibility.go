@@ -12,6 +12,8 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 )
 
+var errAdminConsent = errors.New("administrator consent required")
+
 // Filter only Member eligibility. The caller must validate the complete
 // resource and approval bindings before projecting a smaller permission set.
 func (g grant) continuousScopes(ctx context.Context, db databaseReader) (grantScopes, error) {
@@ -117,6 +119,12 @@ func (service *Service) limitAPIRequest(ctx context.Context, r *authorizationReq
 	if !slices.ContainsFunc(scopes, isAPIScope) {
 		return false, oidc.ErrAccessDenied()
 	}
+	for _, scope := range scopes {
+		id, name, _ := strings.Cut(scope, "/")
+		if approved, required := view.APIAccess[id].adminConsent[name]; required && !approved {
+			return false, errAdminConsent
+		}
+	}
 	if len(scopes) == len(r.Scopes) {
 		return false, nil
 	}
@@ -136,6 +144,10 @@ func (service *Service) limitAPIRequest(ctx context.Context, r *authorizationReq
 
 func (service *Service) prepareAPIConsent(w http.ResponseWriter, r *http.Request, request *authorizationRequest, member identity.Member, policy *loginPolicy) bool {
 	changed, err := service.limitAPIRequest(r.Context(), request, member.OrganizationID, member.ID)
+	if errors.Is(err, errAdminConsent) {
+		service.loginError(w, r, request, "consent_required")
+		return false
+	}
 	if errors.Is(err, oidc.ErrAccessDenied()) {
 		service.loginError(w, r, request, "access_denied")
 		return false
