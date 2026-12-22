@@ -79,6 +79,25 @@ export function createAPIVerifier(
   )
 }
 
+export function getAPIConsentPolicy(organizationId: string) {
+  return read((signal, header) =>
+    client.GET("/bff/v1/organizations/{organizationId}/api-consent-policy", {
+      signal,
+      params: { header, path: { organizationId } },
+    })
+  )
+}
+
+export function setAPIConsentPolicy(organizationId: string, body: Models["APIConsentPolicyChange"]) {
+  return write((signal, header) =>
+    client.PUT("/bff/v1/organizations/{organizationId}/api-consent-policy", {
+      signal,
+      body,
+      params: { header, path: { organizationId } },
+    })
+  )
+}
+
 export function listApplicationPermissions(organizationId: string, clientId: string, after?: string) {
   return read((signal, header) =>
     client.GET("/bff/v1/organizations/{organizationId}/api-access/{clientId}", {

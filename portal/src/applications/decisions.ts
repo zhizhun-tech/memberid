@@ -5,6 +5,18 @@ export const consentLabels = {
   administrator: "仅管理员可同意",
 }
 
+export const policyLabels = {
+  administrators: "仅管理员可同意",
+  members: "允许成员自行同意 API 开放给成员的权限",
+  existingSelections: "沿用原规则，管理员先选择权限",
+}
+
+export function consentRequirement(scope: Models["APIScope"], review: Pick<Models["APIAccessReview"], "consentPolicy" | "withdrawnScopes">) {
+  if (review.withdrawnScopes?.includes(scope.name)) return "本组织已撤销"
+  if (review.consentPolicy === "administrators") return policyLabels.administrators
+  return consentLabels[scope.consentBy ?? "member"]
+}
+
 type Decision = Models["APIDecision"]
 type Selection = Models["APIScopeSelection"]
 

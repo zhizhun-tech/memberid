@@ -68,7 +68,18 @@ CREATE FUNCTION api_scope_ids(api uuid, names text[]) RETURNS uuid[] LANGUAGE sq
         ORDER BY pos)
 $$;
 
+-- Upgraded organizations retain their existing selection gate until the
+-- administrator chooses a policy. New organizations start with admin consent.
+SET CONSTRAINTS organizations_id_resource_kind_fkey IMMEDIATE;
+SET CONSTRAINTS organizations_id_resource_kind_fkey DEFERRED;
+ALTER TABLE organizations
+    ADD COLUMN api_consent_policy text NOT NULL DEFAULT 'existingSelections'
+        CHECK (api_consent_policy IN ('existingSelections','administrators','members')),
+    ADD COLUMN api_consent_revision bigint NOT NULL DEFAULT 1 CHECK (api_consent_revision>0);
+ALTER TABLE organizations ALTER COLUMN api_consent_policy SET DEFAULT 'administrators';
+
 ALTER TABLE oauth_api_decisions ADD COLUMN scope_ids uuid[],
+    ADD COLUMN withdrawn_scope_ids uuid[] NOT NULL DEFAULT '{}',
     ADD COLUMN use_defaults boolean NOT NULL DEFAULT false CHECK (NOT use_defaults OR authority='resource');
 -- Preserve the exact input to client review keys on upgraded resources.
 -- New client declarations need no owner decision. An optional restriction
@@ -76,9 +87,19 @@ ALTER TABLE oauth_api_decisions ADD COLUMN scope_ids uuid[],
 UPDATE oauth_api_decisions SET binding_revision=coalesce(binding_revision,revision) WHERE authority='resource';
 UPDATE oauth_api_decisions SET scope_ids=api_scope_ids(resource_id,scopes);
 ALTER TABLE oauth_api_decisions ALTER COLUMN scope_ids SET NOT NULL;
+-- An older empty consumer decision is an explicit withdrawal. Preserve
+-- the boundary for the definitions that exist at upgrade.
+UPDATE oauth_api_decisions d SET withdrawn_scope_ids=ARRAY(
+    SELECT id FROM oauth_api_scope_identities i WHERE i.resource_id=d.resource_id AND NOT i.retired)
+WHERE authority='consumer' AND cardinality(scope_ids)=0;
 CREATE FUNCTION bind_api_decision() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     NEW.scope_ids := api_scope_ids(NEW.resource_id,NEW.scopes);
+    IF NEW.authority='consumer' AND TG_OP='UPDATE' THEN
+        NEW.withdrawn_scope_ids := ARRAY(
+            SELECT DISTINCT id FROM unnest(OLD.withdrawn_scope_ids || OLD.scope_ids) id
+            WHERE id <> ALL(NEW.scope_ids) ORDER BY id);
+    END IF;
     RETURN NEW;
 END $$;
 CREATE TRIGGER bind_api_decision BEFORE INSERT OR UPDATE OF scopes ON oauth_api_decisions

@@ -50,6 +50,19 @@ func (s *operations) registerAPIResourceRoutes(prefix, issuer string) {
 		}
 		Respond(w, project(out), err)
 	})
+	policy := prefix + "/organizations/{organizationId}/api-consent-policy"
+	s.routes.HandleFunc("GET "+policy, func(w http.ResponseWriter, r *http.Request) {
+		result, err := s.management.APIConsentPolicy(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), nil)
+		Respond(w, result, err)
+	})
+	s.routes.HandleFunc("PUT "+policy, func(w http.ResponseWriter, r *http.Request) {
+		var input identity.APIConsentPolicyChange
+		if !management.DecodeRequest(w, r, &input) {
+			return
+		}
+		result, err := s.management.APIConsentPolicy(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), &input)
+		Respond(w, result, err)
+	})
 	permissions := prefix + "/organizations/{organizationId}/api-access/{clientId}"
 	s.routes.HandleFunc("GET "+permissions, management.WithQuery(func(w http.ResponseWriter, r *http.Request) {
 		page, err := s.management.ApplicationPermissions(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.URL.Query().Get("after"))

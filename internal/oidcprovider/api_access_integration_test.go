@@ -23,8 +23,17 @@ type accessFixture struct {
 }
 
 func newAccessFixture(t *testing.T) *accessFixture {
+	return accessPolicyFixture(t, true)
+}
+
+func accessPolicyFixture(t *testing.T, upgraded bool) *accessFixture {
 	f := newConfiguredFixture(t, true)
 	f.shareExampleApplication(true)
+	if upgraded {
+		// Existing scenarios exercise the upgrade gate: each organization
+		// selects permissions before a Member may consent.
+		eventSQL(t, f, "UPDATE organizations SET api_consent_policy='existingSelections'")
+	}
 	ctx, op := t.Context(), identity.OperatorPrincipal()
 	system := f.store.SystemOrganizationID()
 	root, err := f.store.CreateMember(ctx, op, system, "Administrator")

@@ -104,6 +104,14 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 
 ## Support matrix
 
+Schema 61 preserves the previous selection requirement for upgraded
+organizations. Verify `existingSelections` through the
+[organization consent policy](management-api.md#organization-consent-policy).
+Explicit empty consumer withdrawals stay blocked for existing definitions.
+New organizations provisionally start with `administrators`. Review
+outstanding permissions and Member lists before selecting either policy.
+Record this choice and later withdrawals for reconciliation after recovery.
+
 Schema 61 retains existing per-client API owner lists, including empty
 withdrawals, and their original client review bindings. Existing permissions
 remain restricted, even for applications with no previous owner decision.

@@ -322,6 +322,11 @@ After a lost response check operation history first. See the equivalent
   that state before the deadline. **永久删除** releases the custom URIs
   and permanently removes access. [Review the impact](management-api.md#recovering-a-deleted-api)
   before confirming.
+- In **授权管理 → API 授权**, use **本组织的委托权限同意策略** to choose
+  who can give new consent. New organizations start with administrators
+  only. After upgrade, review existing selections before choosing a
+  policy. Already granted consent continues until independently withdrawn.
+  The consumer review shows administrator requirements and withdrawals.
 - From an interactive OIDC application's details, open **应用 API 权限**.
   An enrolled organization can also enter the application ID alone in
   **授权管理 → API 授权**. Compare **应用声明** with **本组织批准**.

@@ -900,6 +900,37 @@ For a compromised credential send `revokeCredential` with its exact `credentialI
 
 ## API access decisions
 
+### Organization consent policy
+
+GET `/api/v1/organizations/{organizationId}/api-consent-policy` to read
+`policy` and `revision`. A signed-in administrator of that organization or
+a platform administrator acting in it can PUT the reviewed setting.
+
+```json
+{"expectedRevision":1,"policy":"members"}
+```
+
+| Policy | New delegated consent for registered APIs |
+| --- | --- |
+| `administrators` | Only an administrator can give missing consent on behalf of eligible Members. This is the provisional default for new organizations and may change. |
+| `members` | An eligible Member can approve a permission for themselves if the API allows it. No administrator selection is necessary for that permission. Administrators may still consent on behalf of eligible Members. |
+| `existingSelections` | Upgrade state only. The organization first selects permissions. An eligible Member can then consent where permitted. Choose either policy above to leave this state permanently. |
+
+A policy change records `oauth.consent.policy.update` with the previous
+setting and actor. A stale revision returns 409. Reload an open access
+review after a change. On each consumer review, compare `consentPolicy`,
+the permission's `consentBy`, `withdrawnScopes` and Member restrictions.
+An explicit withdrawal bars personal approval. Review and restore the
+permission separately. An empty selected Member list admits nobody.
+
+The setting changes who may supply new consent. Existing personal and
+organization decisions retain their coverage, including any offline
+limits. Tightening policy leaves valid credentials usable. Relaxing it
+does not supply consent, restore withdrawals or enable an unenrolled
+application. API owners can still require administrators for specific
+permissions. Identity scopes, service access and application enrollment
+use their existing rules.
+
 ### Application declarations
 
 GET `/api/v1/organizations/{organizationId}/api-access/{clientId}` for

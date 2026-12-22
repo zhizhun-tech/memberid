@@ -232,6 +232,10 @@ func TestSchema60OrganizationConsent(t *testing.T) {
 		defer s.Close()
 		m := NewManagementService(s, nil, nil, 0)
 		admin, owner := OperatorPrincipal(), s.SystemOrganizationID()
+		var legacyPolicy bool
+		if err := db.QueryRow(ctx, "SELECT bool_and(api_consent_policy='existingSelections' AND api_consent_revision=1) FROM organizations").Scan(&legacyPolicy); err != nil || !legacyPolicy {
+			t.Fatal("upgrade changed the existing organization approval boundary", err)
+		}
 		var unselected bool
 		if err := db.QueryRow(ctx, `SELECT c.publisher_domain_id IS NULL AND p.name IS NULL
  FROM oauth_api_decisions d JOIN oidc_clients c USING (client_id)

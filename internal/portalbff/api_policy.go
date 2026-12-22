@@ -7,6 +7,20 @@ import (
 )
 
 func (s *Service) registerAPIPolicy(routes routeMux) {
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/api-consent-policy", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.GetAPIConsentPolicyWithResponse(ctx, p.org, &api.GetAPIConsentPolicyParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("PUT /bff/v1/organizations/{organizationId}/api-consent-policy", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.SetAPIConsentPolicyJSONRequestBody) (any, error) {
+		result, err := s.sdk.SetAPIConsentPolicyWithResponse(ctx, p.org, &api.SetAPIConsentPolicyParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
 	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/oidc-applications/{applicationId}/publisher-domain", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
 		result, err := s.sdk.GetOIDCPublisherDomainWithResponse(ctx, p.org, p.PathValue("applicationId"), &api.GetOIDCPublisherDomainParams{XRequestID: p.id})
 		if err != nil {
