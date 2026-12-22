@@ -163,6 +163,9 @@ func TestSchema60OrganizationConsent(t *testing.T) {
  INSERT INTO oauth_api_delegations(id,organization_id,client_id,source_id,source_scope,target_id,target_scopes,reviewed)
  SELECT gen_random_uuid(),organization_id,client_id,resource_id,'read',target.id,'{read}','legacy'
  FROM oauth_api_decisions CROSS JOIN target WHERE reviewed='legacy';
+ INSERT INTO oauth_api_decisions(resource_id,client_id,organization_id,authority,reviewed,scopes,preauthorized)
+ SELECT target_id,client_id,organization_id,a,'retained','{read}',false
+ FROM oauth_api_delegations CROSS JOIN unnest(ARRAY['client','resource']) a WHERE reviewed='legacy';
  WITH subject AS (INSERT INTO members(id,organization_id,display_name)
  VALUES(gen_random_uuid(),system_organization_id(),'Existing Member') RETURNING id)
  INSERT INTO authentication_requests(id,client_id,data,expires_at,code_hash)
@@ -208,6 +211,14 @@ func TestSchema60OrganizationConsent(t *testing.T) {
 		}
 	}
 	check(1)
+	var bindings bool
+	if err := db.QueryRow(ctx, `SELECT count(DISTINCT authority)=2 AND bool_and(
+ d.binding_revision=d.revision AND d.scope_ids=ARRAY[(r.scopes->0->>'id')::uuid]
+ AND d.scope_ids[1]<>$1 AND d.scopes='{read}' AND NOT d.use_defaults)
+ FROM oauth_api_decisions d JOIN oauth_api_resources r ON r.id=d.resource_id
+ WHERE d.reviewed='retained' AND r.display_name='Target'`, ParseKey[APIScope](original)).Scan(&bindings); err != nil || !bindings {
+		t.Fatal("API offer or application declaration lost its distinct scope", err)
+	}
 	var unchanged bool
 	if err := db.QueryRow(ctx, `SELECT redirect_revisions='{}' AND revision=8 AND login_revision=1 AND recipient_revision=1
  AND registration->'redirect_uris'= '["https://client.example.test/cb"]'::jsonb

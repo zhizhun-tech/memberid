@@ -100,13 +100,34 @@ func TestOrganizationDomains(t *testing.T) {
 		org, other = other, org
 		d, second = second, d
 	}
+	input := apiTestInput("https://orders.example.test/v1")
+	firstAPI, err := m.CreateAPIResource(ctx, platform, org.ID, apiTestIssuer, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	detach := func(owner string, api APIResource) {
+		t.Helper()
+		if _, err := m.UpdateAPIResource(ctx, platform, owner, api.ID, apiTestIssuer,
+			APIResourceChange{ExpectedRevision: api.Revision, CustomURIs: []string{}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	detach(org.ID, firstAPI)
 	change(org.ID, d, "remove", "removed")
 	change(other.ID, second, "verify", "expired")
 	change(other.ID, second, "discard", "removed")
 	second = start(other.ID, d.Name)
 	change(other.ID, second, "verify", "missing")
+	if _, err := m.CreateAPIResource(ctx, platform, other.ID, apiTestIssuer, input); !errors.Is(err, ErrVerifiedDomainRequired) {
+		t.Fatal("old TXT proof authorized a new owner", err)
+	}
 	answers = []string{second.TXTValue}
 	change(other.ID, second, "verify", "verified")
+	secondAPI, err := m.CreateAPIResource(ctx, platform, other.ID, apiTestIssuer, input)
+	if err != nil || secondAPI.ID == firstAPI.ID || secondAPI.Scopes[0].ID == firstAPI.Scopes[0].ID {
+		t.Fatal("expected an independent registration after verification", err)
+	}
+	detach(other.ID, secondAPI)
 	change(other.ID, second, "remove", "removed")
 	renewed := start(org.ID, d.Name)
 	if renewed.ID == d.ID || renewed.TXTValue == d.TXTValue {

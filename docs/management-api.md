@@ -594,6 +594,9 @@ an earlier selection. Changes are audited independently of access policy.
 
 ## OAuth API resources
 
+Follow the [two-API walkthrough](api-resource-integration.md) to check
+registration, consent and a change of owner with a new registration.
+
 In **应用接入 → API 资源**, select the owning organization and register the API. Open its name to inspect its ID, URI and copyable permission names, edit its details or change its status. The same operations are available on the management listener. Use the management access token described above or an authorized application identity. Organization administrators can act only for their own organization. Platform administrators select the organization explicitly. The Admin Portal uses its normal session and CSRF checks.
 
 The collection is `/api/v1/organizations/{organizationId}/api-resources`. All successful operations return HTTP 200.

@@ -95,6 +95,30 @@ func TestRegisteredAPIJWT(t *testing.T) {
 	if _, err := verifyAPIJWT(sign(claims, "application/at+jwt", jose.RS256), issuer, keys, r, now); err != nil {
 		t.Fatal(err)
 	}
+	// Reproduce the pre-cutover wire profile under the same signing key.
+	// A gateway still checking the HTTPS audience can see valid claims
+	// until expiry, even if the new validator already rejects that token.
+	legacy := maps.Clone(claims)
+	legacy["aud"] = []string{r.ResourceURI}
+	legacy["scope"] = read
+	previousToken := sign(legacy, "at+jwt", jose.RS256)
+	reject(previousToken, now)
+	parsed, err := jwt.ParseSigned(previousToken, []jose.SignatureAlgorithm{jose.RS256})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prior jwt.Claims
+	if err := parsed.Claims(keys, &prior); err != nil {
+		t.Fatal(err)
+	}
+	expected := jwt.Expected{Issuer: issuer, AnyAudience: jwt.Audience{r.ResourceURI}, Time: now}
+	if err := prior.ValidateWithLeeway(expected, 0); err != nil {
+		t.Fatal("invalid transition fixture", err)
+	}
+	expected.Time = prior.Expiry.Time().Add(time.Second)
+	if prior.ValidateWithLeeway(expected, 0) == nil {
+		t.Fatal("legacy audience check accepted an expired token")
+	}
 	reject(sign(claims, "JWT", jose.RS256), now)
 	reject(sign(claims, "at+jwt", jose.RS512), now)
 	for _, audience := range []string{r.ResourceURI, "api://" + r.ID, exampleClientID, owner, r.Scopes[0].ID, newID()} {
