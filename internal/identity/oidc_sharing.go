@@ -54,7 +54,7 @@ func withdrawExternalOrganizations(ctx context.Context, tx pgx.Tx, clientID, own
  WHERE client_id=$1 AND organization_id<>$2 AND (`+applicationIdentityHasGrant+" OR directory_revision>0)", keyOf[OIDCApplication](clientID), keyOf[Organization](ownerID)); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "DELETE FROM oidc_application_enablements WHERE client_id=$1", keyOf[OIDCApplication](clientID)); err != nil {
+	if _, err := tx.Exec(ctx, "DELETE FROM oidc_application_enablements WHERE client_id=$1 AND organization_id<>$2", keyOf[OIDCApplication](clientID), keyOf[Organization](ownerID)); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND organization_id <> $2 AND revoked_at IS NULL", ParseKey[OIDCApplication](clientID), ParseKey[Organization](ownerID))

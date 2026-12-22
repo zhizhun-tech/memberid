@@ -309,7 +309,11 @@ func (store *Store) createOIDCClientTx(ctx context.Context, tx pgx.Tx, principal
 			return OIDCApplication{}, err
 		}
 	}
-	if err := managementEvent(ctx, tx, principal, registration.OwnerOrganizationID, "", "oidc.application.create", application, nil); err != nil {
+	created := struct {
+		OIDCApplication
+		OwnerEnrolled bool `json:"ownerEnrolled,omitempty"`
+	}{application, !registration.System && registration.Client.SubjectKind == "member"}
+	if err := managementEvent(ctx, tx, principal, registration.OwnerOrganizationID, "", "oidc.application.create", created, nil); err != nil {
 		return OIDCApplication{}, err
 	}
 	return application, nil
@@ -602,6 +606,9 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 			}
 		}
 		if registration.Retired {
+			if _, err := tx.Exec(ctx, "DELETE FROM oidc_application_enablements WHERE client_id=$1", keyOf[OIDCApplication](id)); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, "UPDATE resource_ids SET retired=true WHERE id=$1 AND kind='oidcApplication'", keyOf[OIDCApplication](id)); err != nil {
 				return err
 			}

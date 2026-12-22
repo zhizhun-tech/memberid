@@ -102,28 +102,22 @@ func (service *ManagementService) SetOIDCSignInPolicy(ctx context.Context, princ
 		if before == policy {
 			return nil
 		}
-		var allowed bool
+		var override *bool
 		if owner == org {
 			if policy == "allow" {
 				return ErrInvalid
 			}
-			allowed = policy != "block"
-			if _, err := tx.Exec(ctx, `UPDATE oidc_clients SET owner_blocked=NOT $2::boolean,
-				owner_activation_id=CASE WHEN NOT $2::boolean THEN gen_random_uuid() ELSE owner_activation_id END WHERE client_id=$1`, keyOf[OIDCApplication](clientID), allowed); err != nil {
-				return err
-			}
-		} else {
-			var override *bool
-			if policy != "inherit" {
-				value := policy == "allow"
-				override = &value
-			}
-			if err := tx.QueryRow(ctx, `UPDATE oidc_application_enablements e SET allow_sign_in=$3,
-				activation_id=CASE WHEN $4 AND NOT coalesce($3,o.oidc_external_allowed) THEN gen_random_uuid() ELSE e.activation_id END
-				FROM organizations o WHERE e.organization_id=o.id AND o.id=$1 AND e.client_id=$2
-				RETURNING coalesce(e.allow_sign_in,o.oidc_external_allowed)`, keyOf[Organization](org), keyOf[OIDCApplication](clientID), override, wasAllowed).Scan(&allowed); err != nil {
-				return err
-			}
+			// The external enrollment default does not apply to the owner.
+			override = new(policy != "block")
+		} else if policy != "inherit" {
+			override = new(policy == "allow")
+		}
+		var allowed bool
+		if err := tx.QueryRow(ctx, `UPDATE oidc_application_enablements e SET allow_sign_in=$3,
+			activation_id=CASE WHEN $4 AND NOT coalesce($3,o.oidc_external_allowed) THEN gen_random_uuid() ELSE e.activation_id END
+			FROM organizations o WHERE e.organization_id=o.id AND o.id=$1 AND e.client_id=$2
+			RETURNING coalesce(e.allow_sign_in,o.oidc_external_allowed)`, keyOf[Organization](org), keyOf[OIDCApplication](clientID), override, wasAllowed).Scan(&allowed); err != nil {
+			return err
 		}
 		if wasAllowed && !allowed {
 			if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND organization_id=$2 AND revoked_at IS NULL", ParseKey[OIDCApplication](clientID), ParseKey[Organization](org)); err != nil {

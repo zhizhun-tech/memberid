@@ -89,11 +89,15 @@ func TestIndependentApplicationRegistrations(t *testing.T) {
 	m.request("PATCH", path+"/"+a, `{"expectedRevision":1,"retire":true}`, 409)
 	m.request("PATCH", path+"/"+a, `{"expectedRevision":2,"enabled":true,"retire":true}`, 400)
 	m.request("PATCH", path+"/"+a, `{"expectedRevision":2,"enabled":false}`, 200)
+	uses := "/api/v1/organizations/" + owner + "/oidc-application-uses/"
+	m.request("GET", uses+a, "", 200)
 	retired := m.request("PATCH", path+"/"+a, `{"expectedRevision":3,"retire":true}`, 200)["application"].(map[string]any)
 	if retired["enabled"] != false || retired["retired"] != true || retired["clientId"] != a {
 		t.Fatal(retired)
 	}
 	m.request("PATCH", path+"/"+a, `{"expectedRevision":4,"enabled":true}`, 409)
+	m.request("GET", uses+a, "", 404)
+	m.request("GET", uses+b, "", 200)
 	m.request("POST", path+"/"+a+"/rotate-secret", `{"expectedRevision":4}`, 409)
 	if r, err := f.store.OIDCClient(ctx, b); err != nil || !r.Enabled || r.Revision != 1 || r.Retired {
 		t.Fatal("unrelated registration changed", err)

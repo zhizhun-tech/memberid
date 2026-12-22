@@ -29,6 +29,11 @@ func TestDirectoryUpgradeFrom58(t *testing.T) {
 		}
 	}
 	exec("UPDATE organizations SET status='disabled' WHERE id=$1", disabled.ID)
+	exec("UPDATE oidc_clients SET owner_blocked=true,owner_activation_id=gen_random_uuid() WHERE client_id=$1", client)
+	var activation string
+	if err := legacy.pool.QueryRow(ctx, "SELECT owner_activation_id FROM oidc_clients WHERE client_id=$1", client).Scan(&activation); err != nil {
+		t.Fatal(err)
+	}
 	exec(`INSERT INTO oidc_application_enablements(organization_id,client_id,allow_sign_in)
   VALUES($1,$4,false),($2,$4,NULL),($3,$4,true)`, consumer.ID, disabled.ID, revoked.ID, client)
 	exec(`INSERT INTO application_withdrawals(organization_id,application_id,resource_kind)
@@ -94,6 +99,13 @@ func TestDirectoryUpgradeFrom58(t *testing.T) {
 	}
 	defer store.Close()
 	assertFreshSchema(t, store)
+	var preserved bool
+	if err := store.pool.QueryRow(ctx, `SELECT e.owner_identity_id=$3 AND NOT p.allowed AND p.policy='block'
+ AND p.activation_id=$4 AND NOT EXISTS (SELECT FROM oidc_organization_application_policies WHERE organization_id=$5 AND client_id=$1)
+ FROM oidc_application_enablements e JOIN oidc_organization_application_policies p USING (client_id,organization_id)
+ WHERE e.client_id=$1 AND e.organization_id=$2`, client, owner.ID, own.id, activation, pending.ID).Scan(&preserved); err != nil || !preserved {
+		t.Fatal("owner identity, login block, activation or external withdrawal changed", err)
+	}
 	if _, err := SCIMTokenAccess(ctx, store.pool, valid.id, valid.token, client); !errors.Is(err, ErrInvalidSCIMToken) {
 		t.Fatal("management token gained SCIM access during upgrade", err)
 	}

@@ -271,6 +271,21 @@ Schema 37 preserves existing enrollment receipts with a null key and enforces un
 
 Each applied migration records its source and target versions and SQL checksum together with the recovery-set receipt. Registration import, all applied migrations, and the ledger commit in the same transaction. Fresh schema 61 installations have an empty ledger.
 
+### Owner enrollment
+
+Schema 61 moves the ordinary OIDC owner's existing sign-in choice and
+activation to its local enrollment. A null historical activation remains
+null until a block changes the generation. The upgrade reuses the owner's
+Application Identity, including any assignments, and allocates an unassigned
+subject only where missing. It leaves management-only external identities
+and protected system clients out of enrollment. Retain the original audit
+events and the upgrade receipt as evidence of how the relationship began.
+
+Compare blocked and allowed owners, subject IDs, active approvals and
+SCIM enrollment counts before and after upgrade. Check that the owner's
+directory grants still work while sign-in is blocked. Restore a matching
+backup and executable together for recovery.
+
 ### Local SAML attribute selections
 
 Schema 61 creates the owner's local SAML enrollment for each active

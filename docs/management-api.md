@@ -1918,6 +1918,22 @@ registration or confer control. Inspect the owning organization's collection
 and address exactly one client by ID. The controller chooses the supported
 interactive and Client Credentials flows for each registration independently.
 
+Registration creates the owner's local enrollment in the same transaction.
+The `oidc.application.create` audit event includes `ownerEnrolled: true`
+for ordinary Member clients. The owner's `oidc-application-uses` entry keeps
+the state `included`. Use the local sign-in and admission controls to block
+access. Changing the external default or withdrawing publication preserves
+owner use. The owner cannot withdraw through the external enrollment route.
+
+The owner's Application Identity has a stable subject separate from its
+sign-in activation. It starts without an assignment, directory rights,
+service access, trust, API permissions, consent or offline access.
+Credential rotation and sign-in policy changes preserve the subject.
+External administrators enroll their organizations explicitly. First
+login, consent and management assignments cannot enroll an organization.
+Protected system registrations keep their own rules. For SAML, see
+[owner and consumer disclosure](#local-saml-disclosure).
+
 For permanent retirement, a recently authenticated Member administrator
 sends `PATCH` with `{"expectedRevision":3,"retire":true}` to the existing
 registration URL. Omit all other changes. The response reports
