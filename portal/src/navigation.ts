@@ -23,6 +23,7 @@ export const pages = {
   delegations: ["API 委托", "/applications", "delegations"],
   history: ["审计日志", "/history"],
   settings: ["基本信息", "/organizations"],
+  domains: ["域名验证", "/organizations", "domains"],
   admins: ["管理员", "/administrators"],
   policy: ["登录策略", "/organizations", "policy"],
   account: ["个人账户", "/account"],
@@ -53,6 +54,7 @@ const organizationPages: Page[] = [
   "delegations",
   "history",
   "settings",
+  "domains",
   "admins",
   "policy",
 ]

@@ -199,6 +199,11 @@ func TestSchema60OrganizationConsent(t *testing.T) {
 		}
 	}
 	check(1)
+	var emptyDomains bool
+	if err := db.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM organization_domains)
+ AND NOT EXISTS(SELECT FROM oauth_api_domain_bindings)`).Scan(&emptyDomains); err != nil || !emptyDomains {
+		t.Fatal("upgrade inferred ownership from an HTTPS identifier", err)
+	}
 	var retained bool
 	if err := db.QueryRow(ctx, `SELECT EXISTS (
  SELECT FROM oauth_api_decisions d JOIN oauth_api_resources r ON r.id=d.resource_id

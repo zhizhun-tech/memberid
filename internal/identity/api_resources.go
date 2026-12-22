@@ -238,6 +238,11 @@ func (service *ManagementService) CreateAPIResource(ctx context.Context, princip
 		if err != nil {
 			return storageError(err)
 		}
+		if input.ResourceURI != nil && currentFormat != source52 {
+			if err := bindAPIDomain(ctx, tx, owner, id, resource.ResourceURI); err != nil {
+				return err
+			}
+		}
 		return managementEvent(ctx, tx, principal, owner, "", "oauth.resource.create", resource, nil)
 	})
 	if err != nil {

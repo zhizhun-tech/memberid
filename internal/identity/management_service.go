@@ -9,6 +9,7 @@ import (
 // its current management role and the operation target.
 // It does not embed Store or expose raw queries, provider credentials or SQL.
 type ManagementService struct {
+	lookupTXT                    func(context.Context, string) ([]string, error)
 	store                        *Store
 	grantScopes                  GrantScopeEvaluator
 	dingTalk                     *DingTalkApplications

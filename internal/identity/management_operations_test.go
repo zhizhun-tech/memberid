@@ -51,6 +51,8 @@ func TestManagementOperationMatrix(t *testing.T) {
 			{organizationSlugResource, []string{targetOrganization}, base + "/loginSlug", []string{"create", "update"}, []string{"create"}, nil},
 			{membersResource, []string{targetOrganization}, base + "/members", []string{"create", "list"}, []string{"create", "list"}, nil},
 			{groupsResource, []string{targetOrganization}, base + "/groups", []string{"create", "list"}, []string{"create", "list"}, nil},
+			{organizationDomains, []string{targetOrganization}, base + "/domains", []string{"create", "list"}, []string{"create", "list"}, nil},
+			{organizationDomain, []string{targetOrganization, bindingID}, base + "/domains/" + bindingID, []string{"update", "delete"}, []string{"update", "delete"}, nil},
 			{serviceAccountsResource, []string{targetOrganization}, base + "/serviceAccounts", []string{"create", "list"}, []string{"create", "list"}, nil},
 			{serviceAccountResource, []string{targetOrganization, accountID}, base + "/serviceAccounts/" + accountID, []string{"get", "update", "status.update", "credential.rotate"}, []string{"get", "update", "status.update", "credential.rotate"}, nil},
 			{serviceEnrollmentResource, []string{targetOrganization, accountID}, base + "/serviceEnrollments/" + accountID, []string{"get", "update"}, []string{"get", "update"}, nil},

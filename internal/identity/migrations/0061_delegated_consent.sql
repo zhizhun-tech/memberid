@@ -218,6 +218,30 @@ UPDATE oidc_access_tokens t SET data=bind_existing_api_access(t.data)
       AND g.revoked_at IS NULL AND least(t.expires_at,g.expires_at,g.absolute_expires_at)>statement_timestamp();
 DROP FUNCTION bind_existing_api_access(jsonb);
 
+-- A challenge is scoped to one organization and one generation. Keep
+-- retired IDs reserved without reserving the DNS name or retaining TXT.
+CREATE TABLE organization_domains (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid() CHECK (uuid_extract_version(id)=4),
+    organization_id uuid NOT NULL REFERENCES organizations(id),
+    name text COLLATE "C" NOT NULL,
+    challenge text,
+    expires_at timestamptz NOT NULL DEFAULT statement_timestamp()+interval '24 hours',
+    verified_at timestamptz,
+    retired_at timestamptz,
+    CHECK ((challenge IS NOT NULL) = (verified_at IS NULL AND retired_at IS NULL))
+);
+CREATE UNIQUE INDEX organization_domain_claim ON organization_domains(organization_id,name)
+    WHERE retired_at IS NULL;
+CREATE UNIQUE INDEX organization_verified_domain ON organization_domains(name)
+    WHERE verified_at IS NOT NULL AND retired_at IS NULL;
+-- Legacy URIs are not proof of domain ownership.
+CREATE TABLE oauth_api_domain_bindings (
+    uri text COLLATE "C" PRIMARY KEY,
+    resource_id uuid NOT NULL REFERENCES oauth_api_resources(id),
+    domain_id uuid NOT NULL REFERENCES organization_domains(id)
+);
+CREATE INDEX oauth_api_domain_references ON oauth_api_domain_bindings(domain_id);
+
 ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
 UPDATE memberid_schema SET version = 61;
 ALTER TABLE memberid_schema ADD CONSTRAINT memberid_schema_version_check CHECK (version = 61);

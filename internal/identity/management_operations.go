@@ -26,6 +26,8 @@ const (
 	organizationsResource                    managementResource = "organizations"
 	organizationResource                     managementResource = organizationsResource + "/{organizationId}"
 	organizationSlugResource                 managementResource = organizationResource + "/loginSlug"
+	organizationDomains                      managementResource = organizationResource + "/domains"
+	organizationDomain                       managementResource = organizationDomains + "/{id}"
 	groupsResource                           managementResource = organizationResource + "/groups"
 	serviceAccountsResource                  managementResource = organizationResource + "/serviceAccounts"
 	serviceAccountResource                   managementResource = serviceAccountsResource + "/{serviceAccountId}"
@@ -81,6 +83,8 @@ var managementOperations = map[managementResource][]string{
 	organizationsResource:                    {actionCreate, actionList},
 	organizationResource:                     {actionGet, actionUpdate, actionStatusUpdate},
 	organizationSlugResource:                 {actionCreate, actionUpdate},
+	organizationDomains:                      {actionList, actionCreate},
+	organizationDomain:                       {actionUpdate, actionDelete},
 	groupsResource:                           {actionList, actionCreate},
 	serviceAccountsResource:                  {actionList, actionCreate},
 	serviceAccountResource:                   {actionGet, actionUpdate, actionStatusUpdate, "credential.rotate"},

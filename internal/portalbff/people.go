@@ -35,7 +35,7 @@ func peopleParams(r *http.Request, names []string) (peopleRequest, bool) {
 	p := peopleRequest{Request: r, org: r.PathValue("organizationId"), member: r.PathValue("memberId")}
 	for _, key := range []string{
 		"organizationId", "groupId", "memberId", "factorId", "grantId", "serviceAccountId",
-		"clientId", "id", "applicationId", "serviceProviderId", "resourceId", "delegationId",
+		"clientId", "id", "applicationId", "serviceProviderId", "resourceId", "delegationId", "domainId",
 	} {
 		if value := r.PathValue(key); value != "" && !validID(value) {
 			return p, false

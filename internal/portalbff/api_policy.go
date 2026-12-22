@@ -7,6 +7,27 @@ import (
 )
 
 func (s *Service) registerAPIPolicy(routes routeMux) {
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/domains", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.ListOrganizationDomainsWithResponse(ctx, p.org, &api.ListOrganizationDomainsParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("POST /bff/v1/organizations/{organizationId}/domains", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.StartDomain) (any, error) {
+		result, err := s.sdk.StartOrganizationDomainWithResponse(ctx, p.org, &api.StartOrganizationDomainParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("POST /bff/v1/organizations/{organizationId}/domains/{domainId}", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.DomainOperation) (any, error) {
+		result, err := s.sdk.ChangeOrganizationDomainWithResponse(ctx, p.org, p.PathValue("domainId"), &api.ChangeOrganizationDomainParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
 	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/api-resources", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
 		result, err := s.sdk.ListAPIResourcesWithResponse(ctx, p.org, &api.ListAPIResourcesParams{XRequestID: p.id})
 		if err != nil {

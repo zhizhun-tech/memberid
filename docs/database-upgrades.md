@@ -104,6 +104,11 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 
 ## Support matrix
 
+Schema 61 adds organization domain verification and API URI bindings.
+Reapply [runtime grants](../scripts/runtime-grants.sql) before starting
+the management service. Verify that upgraded organizations initially
+list no domains. Existing registrations do not prove DNS control.
+
 The pending schema 61 upgrade resolves each registered API permission
 within its own resource. Owner, client and consumer decisions, eligibility
 policies, application grants and both ends of delegations retain those
@@ -597,6 +602,11 @@ Recovery returns to the backup point. It does not preserve writes made after the
    This preserves identities, bindings, administrator assignments, registrations and NameID values. It deletes recovered browser/console sessions and phone challenges, and marks authentication requests consumed while retaining their replay reservations until normal expiry. Session deletion cascades to grants, access/refresh token records and account-link requests. Require fresh login. Reconcile administrator assignments, factor status, application publication, consumer withdrawals, disclosure policies and other revocations that occurred after the backup before reopening traffic. Record any slugs published after the backup with their original organization IDs. Restore those reservations before accepting new assignments. Sources before schema 30 cannot store slugs. Sources before schema 36 cannot store `callback`, `dingtalk` or `feishu`. Retain the original name-to-ID mappings until those names can be restored on a compatible schema. Offline JWT validation and existing SP application sessions remain subject to downstream expiry/revocation policy; clearing MemberID state alone cannot invalidate them.
 
    For schema 61 the script withdraws remembered personal approvals and clears consumer waivers. A restored copy cannot prove continuity through a later withdrawal. Obtain new decisions before relying on them. For schema 60 and later the script also revokes unexpired service and service-delegated tokens and cancels pending installation requests. A snapshot can predate a withdrawal or a successful activation. Keep issuance history and assertion replay reservations. Reconcile accounts, keys, bindings, approvals, delegations and activation receipts against changes since backup. Allow outstanding client assertions to expire before reopening traffic if the backup may lack replay records (up to 120 seconds after stopping the original issuer with synchronized clocks). Have clients obtain fresh access tokens and administrators prepare new invitations as needed. Check [service recovery](service-identity-acceptance.md) online. Offline consumers can still accept already signed tokens until expiry.
+
+   From schema 61 the script also retires pending DNS challenges. Ask
+   administrators to request fresh values. Reconcile retained verified
+   domains and URI bindings against releases and ownership changes since
+   backup before allowing new registrations.
 5. Start the old executable in isolation, verify metadata and complete a fresh OIDC/SAML login with the same subject/NameID. Verify that recovered Refresh Tokens are rejected. Reopen traffic only after validation and authorization-state reconciliation. Leave post-backup data in the preserved upgraded database for explicit investigation/reconciliation.
 
 ## Session and grant contract
