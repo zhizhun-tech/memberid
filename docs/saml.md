@@ -142,6 +142,39 @@ Configure a Username template for each participating organization and
 release managed email where required for provisioning. Keep the stable
 pairwise NameID as the account identifier even if a login name changes.
 
+## Additional attributes
+
+The publisher can define an additional output such as `staff_no`. The
+same short-name and URI format rules apply. Each using organization
+chooses the source and transformation independently. The owner's own
+enrollment uses those same controls. An output without a local mapping
+emits nothing. See [the management contract](management-api.md#additional-saml-mappings).
+
+MemberID reads the current values while signing. Work profile fields
+and custom text fields require an explicit local mapping. A derived
+attribute respects the release of every input, including a managed email
+used only for its prefix. Missing inputs omit the whole result. Turning
+off a source retains the rule but prevents release. Constant values are
+configuration for the receiving SP and must contain no secrets.
+
+The interactive prompt identifies additional Member data sources under
+the current organization. Adding or changing a rule requires a fresh
+request for that organization. Removing a rule takes effect on pending
+requests. A label or wire name edit keeps the source and the pending
+sign-in. No rule alters the NameID, login eligibility, existing application
+sessions, OIDC claims or SCIM views.
+
+### Ownership review
+
+The shared naming and local field ownership choices are provisional.
+In the signed two-organization test, one enrollment used a custom field
+for `staff_no` and another used the built-in employee ID. A second SP
+joined the same custom field with the job title. The administrator
+could change either local mapping independently. Removing the field
+removed only the dependent mappings and preserved identifiers and
+unrelated output. These cases required no workaround. Retain the split
+for now and revisit it with integration experience.
+
 ## Member admission
 
 Each organization using an SP controls its own [Member admission policy](management-api.md#oidc-and-saml-member-admission). Existing and newly enrolled uses allow all otherwise eligible Members by default. A restricted list accepts a direct selection or membership in any selected group. An empty list blocks everyone. Registration, enrollment, employment, username and authentication requirements still apply. Disabling an SP preserves its rules. Withdrawal or removal of publisher approval clears only the affected enrollment’s rule.

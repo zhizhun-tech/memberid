@@ -22,6 +22,14 @@ import {
   validTemplate,
 } from "./saml-values.ts"
 import * as api from "./saml.ts"
+import {
+  SharedOutputs,
+  LocalMappings,
+  MappingSummary,
+  useMappingFields,
+  completeMappings,
+  type OutputRow,
+} from "./saml-mappings.tsx"
 
 type Provider = Models["SAMLProvider"]
 type Registration = Models["SAMLCreate"]
@@ -290,6 +298,13 @@ function RegistrationForm({
   const organizations = eligibleRules(current, organizationId, mode, ids)
   const warning = enrollmentChange(current, mode, ids)
   const [attributes, setAttributes] = useState<Field[]>([...fields])
+  const [extra, setExtra] = useState<OutputRow[]>(() =>
+    Object.entries(current?.additionalOutputs ?? {}).map(([key, name]) => ({
+      key,
+      name,
+      existing: true,
+    }))
+  )
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
@@ -322,7 +337,21 @@ function RegistrationForm({
       names.add(name)
       if (name !== defaults[key]) outputNames[key] = name
     }
+    const additionalOutputs: Record<string, string> = {}
+    for (const row of extra) {
+      const key = row.key.trim(),
+        name = row.name.trim()
+      if (!/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(key) || Object.hasOwn(additionalOutputs, key))
+        return setError("属性标识须唯一，以字母开头，仅限字母、数字和下划线")
+      if (!name || names.has(name)) return setError("请填写互不重复的输出名称")
+      additionalOutputs[key] = name
+      names.add(name)
+    }
+    const removed = Object.keys(current?.additionalOutputs ?? {}).filter(
+      (key) => !Object.hasOwn(additionalOutputs, key)
+    )
     const body: Registration = {
+      additionalOutputs,
       outputNames,
       entityId: current?.entityId ?? value("entityId"),
       displayName: value("displayName"),
@@ -356,6 +385,17 @@ function RegistrationForm({
         {outputs.map((key) => (
           <span key={key}>{labels[key]} → <code>{outputNames[key] ?? defaults[key]}</code></span>
         ))}
+        {Object.entries(additionalOutputs).map(([key, name]) => (
+          <span key={"extra-" + key}>
+            {key} → <code>{name}</code>
+          </span>
+        ))}
+        {removed.length > 0 && (
+          <Alert
+            type="warning"
+            title={"将移除以下属性和所有组织对应的映射 · " + removed.join("、")}
+          />
+        )}
         <span>用户名 · {required ? "必需" : "可选"}</span>
         {Object.entries(usernameTemplates).map(([id, rule]) => (
           <code key={id}>
@@ -438,6 +478,7 @@ function RegistrationForm({
           </label>
         ))}
       </fieldset>
+      <SharedOutputs rows={extra} change={setExtra} />
       <fieldset>
         <legend>身份标识和用户名</legend>
         <span>NameID · {current?.nameIdFormat ?? "persistent"}</span>
@@ -476,15 +517,31 @@ function LocalDisclosure({
 }: Scope & { app: Use; reload: () => void }) {
   const current = app.disclosure
   const [value, change] = useState<Field[]>(current?.attributes ?? [...fields])
+  const names = app.additionalOutputs ?? {}
+  const [mappings, setMappings] = useState<Models["SAMLMapping"][]>(current?.mappings ?? [])
+  const { custom, status } = useMappingFields({ workspace, organizationId }, names)
   const { review, feedback } = useReview(workspace)
   const title = current ? "保存属性设置" : "接入应用"
   const id = app.applicationId
   return (
     <div className="app-fields">
       <AttributeSelection value={value} change={change} />
+      {Object.keys(names).length > 0 && (
+        <>
+          {status}
+          <LocalMappings
+            names={names}
+            attributes={value}
+            rules={mappings}
+            change={setMappings}
+            custom={custom}
+          />
+        </>
+      )}
       <div>
         <Button
           type="primary"
+          disabled={!completeMappings(mappings)}
           onClick={() =>
             review(
               title,
@@ -494,10 +551,17 @@ function LocalDisclosure({
                 <Identifier name={app.ownerName} id={app.ownerOrganizationId} />
                 {current && <span>原属性 · {attributeSummary(current.attributes)}</span>}
                 <span>本组织提供的属性 · {attributeSummary(value)}</span>
+                <MappingSummary rules={mappings} names={names} labels={custom} />
+                {current?.mappings
+                  ?.filter((old) => !mappings.some((m) => m.output === old.output))
+                  .map((m) => (
+                    <span key={m.output}>停止提供 · {names[m.output]}</span>
+                  ))}
               </div>,
               api.setSAMLEnrollment(organizationId, id, {
                 enabled: true,
                 attributes: value,
+                mappings,
                 expectedRevision: current?.revision,
               }),
               api.getSAMLUse(organizationId, id),

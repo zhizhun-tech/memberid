@@ -39,6 +39,7 @@ type SAMLServiceProvider struct {
 	UsernameOrganizations   []SAMLUsernameOrganization `json:"usernameOrganizations,omitempty"`
 	Attributes              []string                   `json:"attributes"`
 	OutputNames             map[string]string          `json:"outputNames,omitempty"`
+	AdditionalOutputs       map[string]string          `json:"additionalOutputs,omitempty"`
 	Revision                int64                      `json:"revision"`
 	Retired                 bool                       `json:"retired"`
 }
@@ -201,7 +202,13 @@ func (store *Store) putSAMLServiceProvider(ctx context.Context, principal Princi
 	if err := sp.validateEnrollment(); err != nil {
 		return SAMLServiceProvider{}, err
 	}
-	if err := sp.Validate(loopback); err != nil || sp.Revision < 0 {
+	// A partial replacement can reuse a default name that the publisher
+	// previously moved. Check such outputs against the locked registration.
+	input := sp
+	if sp.Revision > 0 && sp.OutputNames == nil {
+		input.AdditionalOutputs = nil
+	}
+	if err := input.Validate(loopback); err != nil || sp.Revision < 0 {
 		return SAMLServiceProvider{}, ErrInvalid
 	}
 	if sp.NameIDFormat == "" {
@@ -291,6 +298,13 @@ func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Pri
 			sp.OutputNames = maps.Clone(sp.OutputNames)
 			maps.DeleteFunc(sp.OutputNames, func(k, name string) bool { return name == samlDefaultNames[k] })
 		}
+		if sp.AdditionalOutputs == nil {
+			sp.AdditionalOutputs = current.AdditionalOutputs
+		}
+		// Check the effective combination, including names omitted on edit.
+		if !sp.validOutputNames() {
+			return ErrInvalid
+		}
 		sp.Attributes = slices.Clone(sp.Attributes)
 		slices.Sort(sp.Attributes)
 		if revision == 0 {
@@ -311,7 +325,7 @@ func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Pri
 			approved := slices.Clone(sp.ApprovedOrganizationIDs)
 			slices.Sort(approved)
 			if sp.DisplayName == current.DisplayName && sp.EnrollmentMode == current.EnrollmentMode && maps.Equal(sp.OutputNames, current.OutputNames) &&
-				slices.Equal(approved, current.ApprovedOrganizationIDs) && maps.Equal(sp.UsernameTemplates, current.UsernameTemplates) {
+				maps.Equal(sp.AdditionalOutputs, current.AdditionalOutputs) && slices.Equal(approved, current.ApprovedOrganizationIDs) && maps.Equal(sp.UsernameTemplates, current.UsernameTemplates) {
 				result = current
 				return nil
 			}
@@ -337,6 +351,11 @@ func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Pri
 		}
 		if err := sp.replaceApprovals(ctx, tx, key); err != nil {
 			return storageError(err)
+		}
+		if !maps.Equal(sp.AdditionalOutputs, current.AdditionalOutputs) {
+			if err := sp.removeObsoleteMappings(ctx, tx, current); err != nil {
+				return err
+			}
 		}
 		if revision == 0 {
 			if _, err := tx.Exec(ctx, `INSERT INTO saml_application_enablements(service_provider_id,organization_id,attributes)

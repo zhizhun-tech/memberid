@@ -14,6 +14,7 @@ import (
 	"html/template"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -319,6 +320,7 @@ func (provider *Provider) Parse(r *http.Request, sp identity.SAMLServiceProvider
 
 type Authentication struct {
 	NameID, SessionID, DisplayName, Email, OrganizationID, Username string
+	Additional                                                      map[string]string
 	AuthenticatedAt, ExpiresAt                                      time.Time
 }
 
@@ -365,6 +367,13 @@ func (provider *Provider) Response(r *http.Request, txn *Transaction, sp identit
 		}
 		req.Assertion = &saml.Assertion{ID: "_" + rand.Text(), Version: "2.0", IssueInstant: now, Issuer: saml.Issuer{Value: idp.MetadataURL.String()}, Subject: &saml.Subject{NameID: &saml.NameID{Format: string(format), NameQualifier: idp.MetadataURL.String(), SPNameQualifier: sp.EntityID, Value: auth.NameID}, SubjectConfirmations: []saml.SubjectConfirmation{{Method: "urn:oasis:names:tc:SAML:2.0:cm:bearer", SubjectConfirmationData: &saml.SubjectConfirmationData{InResponseTo: txn.RequestID, Recipient: sp.ACSURL, NotOnOrAfter: expires}}}}, Conditions: &saml.Conditions{NotBefore: now.Add(-ClockSkew), NotOnOrAfter: expires, AudienceRestrictions: []saml.AudienceRestriction{{Audience: saml.Audience{Value: sp.EntityID}}}}, AuthnStatements: []saml.AuthnStatement{{AuthnInstant: auth.AuthenticatedAt, SessionIndex: auth.SessionID, SessionNotOnOrAfter: &auth.ExpiresAt, AuthnContext: saml.AuthnContext{AuthnContextClassRef: &saml.AuthnContextClassRef{Value: ContextUnspecified}}}}}
 		attributes := []saml.Attribute{}
+		add := func(name, value string) {
+			format := "basic"
+			if strings.Contains(name, ":") {
+				format = "uri"
+			}
+			attributes = append(attributes, saml.Attribute{Name: name, NameFormat: "urn:oasis:names:tc:SAML:2.0:attrname-format:" + format, Values: []saml.AttributeValue{{Type: "xs:string", Value: value}}})
+		}
 		for _, claim := range []struct {
 			name, value string
 			enabled     bool
@@ -375,12 +384,12 @@ func (provider *Provider) Response(r *http.Request, txn *Transaction, sp identit
 			{"Username", auth.Username, releaseUsername},
 		} {
 			if claim.enabled && claim.value != "" {
-				name := sp.AttributeName(claim.name)
-				format := "basic"
-				if strings.Contains(name, ":") {
-					format = "uri"
-				}
-				attributes = append(attributes, saml.Attribute{Name: name, NameFormat: "urn:oasis:names:tc:SAML:2.0:attrname-format:" + format, Values: []saml.AttributeValue{{Type: "xs:string", Value: claim.value}}})
+				add(sp.AttributeName(claim.name), claim.value)
+			}
+		}
+		for _, key := range slices.Sorted(maps.Keys(auth.Additional)) {
+			if name := sp.AdditionalOutputs[key]; name != "" && auth.Additional[key] != "" {
+				add(name, auth.Additional[key])
 			}
 		}
 		if len(attributes) > 0 {

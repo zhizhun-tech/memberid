@@ -106,6 +106,9 @@ GRANT SELECT (provider_id), DELETE ON system_dingtalk_admissions, dingtalk_event
 GRANT SELECT, INSERT, UPDATE ON member_work_profiles TO :"management_role";
 GRANT SELECT, INSERT, UPDATE (field_key, label, revision) ON member_fields TO :"management_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON member_field_values TO :"management_role";
+GRANT SELECT, INSERT, DELETE ON saml_attribute_mappings TO :"management_role";
+GRANT SELECT ON saml_attribute_mappings, member_work_profiles, member_field_values TO :"identity_role";
+GRANT SELECT (id, organization_id, label, field_key) ON member_fields TO :"identity_role";
 GRANT INSERT, UPDATE ON organizations, organization_login_slugs, member_emails, member_admissions,
     authentication_providers, dingtalk_applications, feishu_applications, member_groups,
     management_application_identities, oidc_clients, saml_service_providers,

@@ -25,7 +25,7 @@ func TestPortalFederation(t *testing.T) {
 		other := direct("POST", base, `{"entityId":"urn:example:retire","acsUrl":"https://other.example.test/acs","displayName":"Other","allowUnsignedRequests":true,"enabled":true,"enrollmentMode":"open"}`, 201)
 		retire := base + "/" + other["id"].(string) + "/retire"
 		call("POST", retire, `{"revision":1}`, 200)
-		id := call("POST", base, `{"outputNames":{"Email":"User.Email"},`+fields+"}", 200)["id"].(string)
+		id := call("POST", base, `{"additionalOutputs":{"staff":"staff_no"},"outputNames":{"Email":"User.Email"},`+fields+"}", 200)["id"].(string)
 		path := base + "/" + id
 		call("GET", base+"?limit=1", "", 200)
 		call("GET", base+"?limit=101", "", 400)
@@ -47,9 +47,22 @@ func TestPortalFederation(t *testing.T) {
 		if len(local["attributes"].([]any)) != 0 {
 			t.Fatal("BFF expanded the disclosure")
 		}
-		change := fmt.Sprintf(`{"enabled":true,"attributes":["DisplayName"],"expectedRevision":%.0f}`, local["revision"])
+		field := call("POST", consumer+"/member-fields", `{"key":"staff_code","label":"Badge"}`, 200)
+		change := fmt.Sprintf(`{"enabled":true,"attributes":["DisplayName"],"mappings":[{"output":"staff","source":%q,"operation":"upper"}],"expectedRevision":%.0f}`, field["id"], local["revision"])
 		call("PUT", enrolled+"/enablement", change, 200)
 		call("PUT", enrolled+"/enablement", change, 409)
+		updated := call("GET", uses+"/"+id, "", 200)
+		if updated["additionalOutputs"].(map[string]any)["staff"] != "staff_no" || updated["disclosure"].(map[string]any)["mappings"].([]any)[0].(map[string]any)["source"] != field["id"] {
+			t.Fatal("BFF lost output or source")
+		}
+		impact := call("GET", consumer+"/member-fields", "", 200)["items"].([]any)[0].(map[string]any)
+		if impact["mappings"].([]any)[0].(map[string]any)["applicationId"] != id {
+			t.Fatal("missing impact")
+		}
+		call("POST", consumer+"/member-fields/delete", fmt.Sprintf(`{"id":%q,"review":%q}`, field["id"], impact["review"]), 200)
+		if call("GET", uses+"/"+id, "", 200)["disclosure"].(map[string]any)["mappings"] != nil {
+			t.Fatal("retained mapping")
+		}
 		call("GET", uses, "", 200)
 		portalPolicies(t, call, enrolled, f.otherMember.ID)
 		name := uses + "/" + id + "/name-ids/" + f.otherMember.ID

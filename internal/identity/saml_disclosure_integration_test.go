@@ -42,6 +42,8 @@ func TestSchema60SAMLDisclosure(t *testing.T) {
 	}
 	var preserved bool
 	if err := s.pool.QueryRow(ctx, `SELECT count(*)=4 AND count(DISTINCT e.activation_id)=4
+ AND NOT EXISTS(SELECT FROM saml_attribute_mappings)
+ AND bool_and(NOT(s.data ? 'additionalOutputs'))
  AND bool_and(e.attributes=CASE WHEN s.entity_id='urn:example:shared' THEN ARRAY['DisplayName','OrganizationID'] ELSE ARRAY[]::text[] END)
  AND bool_and(NOT(s.data ? 'attributes')) AND (SELECT count(*) FROM admission_uses WHERE protocol='saml')=4
  FROM saml_application_enablements e JOIN saml_service_providers s ON s.id=e.service_provider_id`).Scan(&preserved); err != nil || !preserved {

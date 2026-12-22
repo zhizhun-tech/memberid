@@ -21,6 +21,7 @@ type SAMLServiceProviderInput struct {
 	UsernameTemplates       SAMLUsernameTemplates `json:"usernameTemplates"`
 	Attributes              []string              `json:"attributes"`
 	OutputNames             map[string]string     `json:"outputNames,omitzero"`
+	AdditionalOutputs       map[string]string     `json:"additionalOutputs,omitzero"`
 	Revision                int64                 `json:"revision"`
 }
 
@@ -31,7 +32,7 @@ func (input SAMLServiceProviderInput) Registration(organizationID string) SAMLSe
 		AllowUnsignedRequests: input.AllowUnsignedRequests, SigningCertificates: input.SigningCertificates,
 		EnrollmentMode: input.EnrollmentMode, ApprovedOrganizationIDs: input.ApprovedOrganizationIDs,
 		AllowMissingUsername: input.AllowMissingUsername, UsernameTemplates: input.UsernameTemplates, OutputNames: input.OutputNames,
-		Published: input.Published, Preauthorized: input.Preauthorized, Attributes: input.Attributes, Revision: input.Revision,
+		AdditionalOutputs: input.AdditionalOutputs, Published: input.Published, Preauthorized: input.Preauthorized, Attributes: input.Attributes, Revision: input.Revision,
 	}
 }
 

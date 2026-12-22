@@ -55,5 +55,11 @@ func (sp SAMLServiceProvider) validOutputNames() bool {
 		}
 		seen[name] = true
 	}
+	for key, name := range sp.AdditionalOutputs {
+		if !memberFieldKey.MatchString(key) || !validSAMLOutputName(name) || seen[name] {
+			return false
+		}
+		seen[name] = true
+	}
 	return true
 }
