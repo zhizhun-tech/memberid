@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/zhizhun-tech/memberid/internal/identity"
@@ -45,6 +46,7 @@ func (s *Service) serviceTokenControl(w http.ResponseWriter, r *http.Request, cl
 	}
 	digest := sha256.Sum256([]byte(raw))
 	var api identity.APIResource
+	var issued []string
 	err := pgx.BeginFunc(ctx, s.store.Database(), func(tx pgx.Tx) error {
 		if err := client.proof().LockServiceUse(ctx, tx, client.id); err != nil {
 			return serviceStateError(err, oidc.ErrInvalidClient())
@@ -55,8 +57,12 @@ func (s *Service) serviceTokenControl(w http.ResponseWriter, r *http.Request, cl
  WHERE token_digest=$1 AND client_id=$2 AND revoked_at IS NULL`, digest[:], id)
 			return err
 		}
-		err := tx.QueryRow(ctx, `SELECT r.id,r.resource_uri,r.enabled,r.scopes FROM service_tokens t JOIN oauth_api_resources r ON r.id=t.resource_id
- WHERE t.token_digest=$1 AND t.client_id=$2`, digest[:], id).Scan(identity.ScanKey[identity.APIResource](&api.ID), &api.ResourceURI, &api.Enabled, &api.Scopes)
+		// Before URI-qualified responses, the stored permissions were the issued names.
+		err := tx.QueryRow(ctx, `SELECT r.id,r.resource_uri,r.enabled,r.scopes,
+ coalesce(t.decisions->'issuedScopes',to_jsonb(t.permissions))
+ FROM service_tokens t JOIN oauth_api_resources r ON r.id=t.resource_id
+ WHERE t.token_digest=$1 AND t.client_id=$2`, digest[:], id).Scan(
+			identity.ScanKey[identity.APIResource](&api.ID), &api.ResourceURI, &api.Enabled, &api.Scopes, &issued)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -77,7 +83,9 @@ func (s *Service) serviceTokenControl(w http.ResponseWriter, r *http.Request, cl
 	if api.ID != "" {
 		claims, _, err := s.activeAPIClaims(ctx, raw, api)
 		if err == nil {
-			oidchttp.MarshalJSON(w, apiIntrospection(claims, false, 0))
+			info := apiIntrospection(claims, false, 0)
+			info["scope"] = strings.Join(issued, " ")
+			oidchttp.MarshalJSON(w, info)
 			return
 		}
 		if errors.Is(err, oidc.ErrServerError()) {

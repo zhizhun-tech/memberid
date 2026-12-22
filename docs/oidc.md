@@ -634,6 +634,17 @@ A wrong credential class cannot fall back to a different authentication method. 
 
 For a current decision, send an [RFC 7662](https://www.rfc-editor.org/rfc/rfc7662.html#section-2) request to the discovered `introspection_endpoint` over authenticated TLS. Use HTTP Basic with a [credential ID and secret](management-api.md#resource-verifiers) and a form body containing `token`. The optional `token_type_hint` grants no authority. Keep headers, bodies and raw tokens out of logs, traces and diagnostics. Do not send credentials in the URL or from a browser.
 
+The authenticated credential determines which scope names the caller receives. Both examples below use the same active Orders token.
+
+| Caller | `aud` | `scope` |
+| --- | --- | --- |
+| Verifier covering Orders and the token's organization | `["<orders-uuid>"]` | `read write` |
+| Client that obtained the token | `["<orders-uuid>"]` | `https://api.example.test/orders/read https://api.example.test/orders/write` |
+
+Verifiers can use the same local permission checks as for a signed JWT. Clients see the complete names from the token response, including the original prefix of each permission. Renewing with another prefix, reassigning a URI or approving more permissions cannot change an earlier token's names or audience. The same rules apply to service and delegated access tokens. A form parameter cannot select a different view. [RFC 7662 §2.2](https://www.rfc-editor.org/rfc/rfc7662.html#section-2.2) allows disclosure to vary by caller. MemberID chooses these formats.
+
+When upgrading a client that uses service credentials or token exchange, compare introspected scopes with the names in the token response. Earlier versions returned local names to these clients. For tokens issued before URI-qualified responses, the original names use the resource UUID prefix. Verifier integrations need no change.
+
 During [staged rotation](management-api.md#rotating-introspection-credentials) each replica sends one matching ID and secret pair. Both pairs inherit edits to the same verifier immediately. The old pair stops authenticating at the deadline or earlier retirement. Keep the stable management ID out of Basic authentication.
 
 A valid verifier receives `{"active":false}` for any unknown, expired, revoked or unrelated token, including an ID Token, Refresh Token, UserInfo token or a token for another API or an organization outside the verifier's scope. MemberID derives the organization from the verified token and checks current coverage and grant bindings on every request. Bad verifier credentials return HTTP 401. By default, a positive response for an ordinary API token includes only `active`, `iss`, `sub`, `org_id`, `client_id`, `aud` (a single-element array), `scope` (space separated) and `exp` (Unix seconds). Check all bindings and required scopes for the operation. Apply local business authorization to the Member.

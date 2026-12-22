@@ -94,7 +94,9 @@ func TestServiceDelegationOffline(t *testing.T) {
 	if _, err := verifyAPIJWT(delegated, f.server.URL, f.service.configuration.JWKS(), f.target, f.service.now()); err == nil {
 		t.Fatal("accepted as ordinary Member")
 	}
-	f.host.inspect(delegated, true)
+	if info := f.host.inspect(delegated, true); info["scope"] != f.target.ResourceURI+"/read" || info["aud"].([]any)[0] != f.target.ID {
+		t.Fatal("delegated client introspection disagrees with issuance")
+	}
 	f.host.post("revoke", url.Values{"token": {delegated}}, 200)
 	f.host.inspect(delegated, false)
 	// Simulate browser expiry without ending this offline grant.
