@@ -236,7 +236,7 @@ export function Grants(props: ProfileProps) {
               </small>
             </div>
             <Button onClick={() => select(grantId === g.id ? "" : g.id)}>
-              {grantId === g.id ? "收起" : "查看 API 权限"}
+              {grantId === g.id ? "收起" : "查看本次授权的原始 API 权限"}
             </Button>
           </div>
           {g.id === grantId && <GrantScopes {...props} grantId={grantId} />}
@@ -261,14 +261,14 @@ function GrantScopes({
   )
   if (!data) return status
   if (data.status !== "checked") return <p>{states[data.status]}</p>
-  if (!data.resources.length) return <Empty description="没有 API 授权" />
+  if (!data.resources.length) return <Empty description="本次授权最初未包含 API 权限" />
   return data.resources.map((r) => (
     <div key={r.resourceId}>
       <strong>
         {r.displayName} · {r.resourceId}
       </strong>
       <p>原始授权　{r.original?.join("、") || "无"}</p>
-      <p>当前可用　{r.usable?.join("、") || "无"}</p>
+      <p>原始权限中当前可用的 API 权限　{r.usable?.join("、") || "无"}</p>
       <p>需重新授权　{r.requiresNewAuthorization?.join("、") || "无"}</p>
       <p>不再符合条件　{r.ineligible?.join("、") || "无"}</p>
     </div>
