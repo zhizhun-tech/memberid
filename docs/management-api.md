@@ -511,7 +511,23 @@ The collection is `/api/v1/organizations/{organizationId}/api-resources`. All su
 
 An API has a display name of 1–128 characters and 1–64 permissions with nonblank descriptions of up to 256 characters. Use distinct local names matching `[a-z][a-z0-9._-]{0,63}`. The names `openid`, `profile`, `email`, `address`, `phone`, `offline_access`, `organization.read`, `memberid` and every `memberid.` name are reserved. See [qualified scope names](oidc.md#registered-api-identifiers).
 
-MemberID accepts a restricted [RFC 8707 resource identifier](https://www.rfc-editor.org/rfc/rfc8707.html#section-2). Use an absolute ASCII HTTPS URI starting with `https://`, at most 2048 bytes, with a host and no user information, wildcard, query or fragment. The issuer, UserInfo, current-organization and management audiences are reserved. Comparison is exact, including case, escapes and trailing slashes. MemberID never fetches the URI or verifies control of a domain. Review the owner and destination independently.
+Omit `resourceUri` to register without a domain. Empty strings and null
+are invalid. Every registration, including an existing HTTPS registration,
+has a permanent, server-assigned `defaultUri` of `api://{resourceId}`.
+Creation, list, detail and update responses also include `customUris`
+(an empty array or the registered HTTPS URI). The original `resourceUri`
+field retains the HTTPS recipient when present and otherwise returns
+the default. The default derives from the resource ID and requires no
+registration rewrite. Only MemberID can allocate names under `api://`.
+
+In the Admin Portal, leave **自定义 HTTPS URI** blank to use only the
+default. Copy the full scope from the permission details, for example
+`api://7160a273-0f93-456d-988f-000000000005/read`. The ID in this name
+belongs to the API Resource. Configure the trusted network endpoint
+separately. Never send a bearer token to a location inferred from an
+identifier. See [RFC 8707 section 3](https://www.rfc-editor.org/rfc/rfc8707.html#section-3).
+
+For a custom identifier use an absolute ASCII HTTPS URI starting with `https://`, at most 2048 bytes, with a host and no user information, wildcard, query or fragment. The issuer, UserInfo, current-organization and management audiences are reserved. Comparison is exact, including case, escapes and trailing slashes. MemberID never fetches the URI or verifies control of a domain. Review the owner and destination independently.
 
 The owner, ID and URI are permanent. To change the audience, disable the old registration and register another one. There is no delete or transfer operation. Even disabled registrations keep their URI. Evidence audiences and API URIs exclude one another in both directions. Existing evidence clients can continue sharing an evidence audience. Upgrade reserves known evidence URIs from registrations and management history.
 
@@ -543,8 +559,8 @@ a scope or prove access. The portal displays it separately as **权限 ID**.
 ### Permission modes
 
 Select **访问方式** for each permission in the API editor and review the result before saving.
-The OAuth scope always includes the resource ID. For example, request
-`a60288d8-65cc-4bc4-a5d1-92ebf5f5c0b9/read` for `read` on that API.
+For direct Member access, request a permission using the default or
+custom URI, for example `api://a60288d8-65cc-4bc4-a5d1-92ebf5f5c0b9/read`.
 Another API's `read` is independent. A mode never appears in the scope string.
 
 | `mode` | Member authorization, renewal and delegation | Application-only grant |

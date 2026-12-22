@@ -56,8 +56,8 @@ export function Resources(props: Scope) {
             },
             {
               key: "uri",
-              title: "资源 URI",
-              render: (_, r) => <Typography.Text copyable>{r.resourceUri}</Typography.Text>,
+              title: "默认 URI",
+              render: (_, r) => <Typography.Text copyable>{r.defaultUri}</Typography.Text>,
             },
             {
               key: "status",
@@ -127,7 +127,7 @@ const modeOptions = Object.entries(modes).map(([value, label]) => ({ value, labe
 function Summary({ resource: r }: { resource: Registration }) {
   return (
     <div className="app-preview">
-      <Identifier name={r.displayName} id={r.resourceUri} />
+      <Identifier name={r.displayName} id={r.resourceUri ?? "自动生成默认 URI"} />
       {r.scopes.map((scope) => (
         <span key={scope.name}>
           {scope.name} · {scope.description} · {modes[scope.mode ?? "delegated"]}
@@ -168,7 +168,7 @@ function ResourceForm({ item, save }: { item?: Resource; save: (value: Registrat
         fail("")
         save({
           displayName: String(form.get("displayName")).trim(),
-          resourceUri: item?.resourceUri ?? String(form.get("resourceUri")).trim(),
+          resourceUri: item?.defaultUri ?? (String(form.get("resourceUri")).trim() || undefined),
           scopes,
         })
       }}
@@ -177,17 +177,12 @@ function ResourceForm({ item, save }: { item?: Resource; save: (value: Registrat
         API 名称
         <Input name="displayName" maxLength={128} required defaultValue={item?.displayName} />
       </label>
-      <label>
-        资源 URI
-        <Input
-          type="url"
-          required
-          name="resourceUri"
-          maxLength={2048}
-          readOnly={!!item}
-          defaultValue={item?.resourceUri}
-        />
-      </label>
+      {!item && (
+        <label>
+          自定义 HTTPS URI（可选）
+          <Input type="url" name="resourceUri" maxLength={2048} />
+        </label>
+      )}
       <fieldset>
         <legend>权限</legend>
         <Alert
@@ -271,7 +266,10 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
     <>
       <div className="app-fields">
         <Identifier name={item.displayName} id={id} />
-        <code>{item.resourceUri}</code>
+        <div>默认 URI <Typography.Text copyable code>{item.defaultUri}</Typography.Text></div>
+        {item.customUris.map((uri) => (
+          <div key={uri}>自定义 URI <Typography.Text copyable code>{uri}</Typography.Text></div>
+        ))}
         <div className="app-actions">
           <Tag>修订 {expectedRevision}</Tag>
           <Button
@@ -312,10 +310,10 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
       {panel === "info" &&
         item.scopes.map((s) => (
           <div key={s.id}>
-            <Identifier
-              name={s.description + " · " + modes[s.mode ?? "delegated"]}
-              id={id + "/" + s.name}
-            />
+            <strong>{s.description} · {modes[s.mode ?? "delegated"]}</strong>
+            {[item.defaultUri, ...item.customUris].map((uri) => (
+              <div key={uri}><Typography.Text copyable code>{uri + "/" + s.name}</Typography.Text></div>
+            ))}
             <Typography.Text type="secondary">权限 ID </Typography.Text>
             <Typography.Text copyable code>{s.id}</Typography.Text>
           </div>

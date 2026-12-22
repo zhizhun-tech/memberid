@@ -14,7 +14,7 @@ import (
 const apiTestIssuer = "https://issuer.example.test"
 
 func apiTestInput(uri string) APIResourceInput {
-	return APIResourceInput{ResourceURI: uri, DisplayName: "Reports", Scopes: []APIScope{{Name: "read", Description: "Read reports"}, {Name: "publish", Description: "Publish reports"}}}
+	return APIResourceInput{ResourceURI: &uri, DisplayName: "Reports", Scopes: []APIScope{{Name: "read", Description: "Read reports"}, {Name: "publish", Description: "Publish reports"}}}
 }
 
 func TestAPIResourceOwnership(t *testing.T) {
@@ -35,18 +35,19 @@ func TestAPIResourceOwnership(t *testing.T) {
 	if _, err := service.CreateAPIResource(ctx, b, other.ID, apiTestIssuer, input); !errors.Is(err, ErrConflict) {
 		t.Fatal("duplicate audience", err)
 	}
-	second, err := service.CreateAPIResource(ctx, b, other.ID, apiTestIssuer, apiTestInput(input.ResourceURI+"/"))
+	second, err := service.CreateAPIResource(ctx, b, other.ID, apiTestIssuer, apiTestInput(first.ResourceURI+"/"))
 	if err != nil || first.ScopeToken("read") == second.ScopeToken("read") || evidenceScope.MatchString(first.ScopeToken("read")) ||
 		first.Scopes[0].ID == second.Scopes[0].ID {
 		t.Fatal(second, err)
 	}
 	if _, err := service.CreateAPIResource(ctx, a, owner.ID, apiTestIssuer, APIResourceInput{
-		DisplayName: "Third", ResourceURI: input.ResourceURI + "/another", Scopes: second.Scopes,
+		DisplayName: "Third", Scopes: second.Scopes,
 	}); !errors.Is(err, ErrInvalid) {
 		t.Fatal("accepted caller-assigned permission IDs", err)
 	}
 	items, err := service.APIResources(ctx, b, other.ID)
-	if err != nil || len(items) != 1 || items[0].ID != second.ID {
+	if err != nil || len(items) != 1 || items[0].ID != second.ID ||
+		items[0].DefaultURI != "api://"+second.ID || len(items[0].CustomURIs) != 1 || items[0].CustomURIs[0] != second.ResourceURI {
 		t.Fatal(items, err)
 	}
 	if _, err := service.APIResources(ctx, b, owner.ID); !errors.Is(err, ErrForbidden) {
@@ -62,7 +63,7 @@ func TestAPIResourceOwnership(t *testing.T) {
 		}
 	}
 	updated, err := service.UpdateAPIResource(ctx, a, owner.ID, first.ID, change)
-	if err != nil || updated.Revision != 2 || len(updated.Scopes) != 1 || updated.ResourceURI != input.ResourceURI {
+	if err != nil || updated.Revision != 2 || len(updated.Scopes) != 1 || updated.ResourceURI != first.ResourceURI {
 		t.Fatal(updated, err)
 	}
 	if _, err := service.UpdateAPIResource(ctx, a, owner.ID, first.ID, change); !errors.Is(err, ErrConflict) {
@@ -394,7 +395,7 @@ func TestAPIResourceEvidenceSeparation(t *testing.T) {
 	if _, err := service.CreateAPIResource(ctx, p, owner, apiTestIssuer, input); err != nil {
 		t.Fatal(err)
 	}
-	client := OIDCApplication{DisplayName: "Reader", RedirectURIs: []string{"https://client.example.test/cb"}, EvidenceAudience: input.ResourceURI, EvidenceScope: "read"}
+	client := OIDCApplication{DisplayName: "Reader", RedirectURIs: []string{"https://client.example.test/cb"}, EvidenceAudience: *input.ResourceURI, EvidenceScope: "read"}
 	create := func() (OIDCApplication, error) {
 		return service.CreateOIDCApplication(ctx, p, "", client, strings.Repeat("a", 64), OIDCURLPolicy{})
 	}
@@ -406,7 +407,7 @@ func TestAPIResourceEvidenceSeparation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	change := OIDCApplicationChange{ExpectedRevision: app.Revision, DisplayName: app.DisplayName, RedirectURIs: app.RedirectURIs, EvidenceScope: &client.EvidenceScope, EvidenceAudience: &input.ResourceURI}
+	change := OIDCApplicationChange{ExpectedRevision: app.Revision, DisplayName: app.DisplayName, RedirectURIs: app.RedirectURIs, EvidenceScope: &client.EvidenceScope, EvidenceAudience: input.ResourceURI}
 	if _, err := service.UpdateOIDCApplication(ctx, p, "", app.ClientID, change, OIDCURLPolicy{}); !errors.Is(err, ErrConflict) {
 		t.Fatal("edit reused API", err)
 	}

@@ -295,6 +295,12 @@ affected tokens. Re-enabling a client or organization cannot restore them.
 
 ## Registered API identifiers
 
+Every API has a permanent `api://{resourceId}` identifier even when its
+owner also registers an HTTPS URI. Copy the qualified scope from the
+API Resource, including the final local name. Use the resource UUID in
+the default URI and keep the separate permission UUID out of OAuth.
+Configure the API endpoint independently of either identifier.
+
 MemberID validates the entire request against the registered resources and
 approvals before applying [Member eligibility for registered API
 scopes](authorization-boundaries.md#member-eligibility-for-registered-api-scopes).

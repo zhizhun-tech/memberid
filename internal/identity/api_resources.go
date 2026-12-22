@@ -44,10 +44,24 @@ type APIResource struct {
 	ID                  string     `json:"id"`
 	OwnerOrganizationID string     `json:"ownerOrganizationId"`
 	ResourceURI         string     `json:"resourceUri"`
+	DefaultURI          string     `json:"defaultUri"`
+	CustomURIs          []string   `json:"customUris"`
 	DisplayName         string     `json:"displayName"`
 	Scopes              []APIScope `json:"scopes"`
 	Enabled             bool       `json:"enabled"`
 	Revision            int64      `json:"revision"`
+}
+
+// The default is derived for all registrations, including existing HTTPS
+// resources. Keep their original recipient for previously issued grants.
+func (r *APIResource) setURIs() {
+	r.DefaultURI = "api://" + r.ID
+	r.CustomURIs = []string{}
+	if r.ResourceURI == "" {
+		r.ResourceURI = r.DefaultURI
+	} else if r.ResourceURI != r.DefaultURI {
+		r.CustomURIs = append(r.CustomURIs, r.ResourceURI)
+	}
 }
 
 // APIScopeInputs applies the same strict field rules as nested access
@@ -84,7 +98,7 @@ func (in *APIScopeInputs) UnmarshalJSON(raw []byte) error {
 }
 
 type APIResourceInput struct {
-	ResourceURI string         `json:"resourceUri"`
+	ResourceURI *string        `json:"resourceUri,omitempty"`
 	DisplayName string         `json:"displayName"`
 	Scopes      APIScopeInputs `json:"scopes"`
 }
@@ -152,7 +166,8 @@ func reserveEvidenceAudience(ctx context.Context, tx pgx.Tx, uri string) error {
 		return nil
 	}
 	var taken bool
-	if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM oauth_api_resources WHERE resource_uri=$1)", uri).Scan(&taken); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM oauth_api_resources
+ WHERE resource_uri=$1 OR 'api://'||id::text=$1)`, uri).Scan(&taken); err != nil {
 		return err
 	}
 	if taken {
@@ -167,6 +182,9 @@ const apiResourceColumns = "id,owner_organization_id,resource_uri,display_name,s
 func scanAPIResource(row pgx.Row) (APIResource, error) {
 	var r APIResource
 	err := row.Scan(ScanKey[APIResource](&r.ID), ScanKey[Organization](&r.OwnerOrganizationID), &r.ResourceURI, &r.DisplayName, &r.Scopes, &r.Enabled, &r.Revision)
+	if err == nil {
+		r.setURIs()
+	}
 	return r, storageError(err)
 }
 
@@ -191,7 +209,7 @@ func (service *ManagementService) APIResource(ctx context.Context, principal Pri
 }
 
 func (service *ManagementService) CreateAPIResource(ctx context.Context, principal Principal, owner, issuer string, input APIResourceInput) (APIResource, error) {
-	if !validAPIResourceURI(issuer, input.ResourceURI) || !validAPIResourceDetails(input.DisplayName, input.Scopes) ||
+	if issuer == "" || input.ResourceURI != nil && !validAPIResourceURI(issuer, *input.ResourceURI) || !validAPIResourceDetails(input.DisplayName, input.Scopes) ||
 		slices.ContainsFunc(input.Scopes, func(s APIScope) bool { return s.ID != "" }) {
 		return APIResource{}, ErrInvalid
 	}
@@ -199,7 +217,11 @@ func (service *ManagementService) CreateAPIResource(ctx context.Context, princip
 	if err != nil {
 		return APIResource{}, err
 	}
-	resource := APIResource{ID: id.String(), OwnerOrganizationID: owner, ResourceURI: input.ResourceURI, DisplayName: input.DisplayName, Scopes: explicitModes(input.Scopes), Enabled: true, Revision: 1}
+	resource := APIResource{ID: id.String(), OwnerOrganizationID: owner, DisplayName: input.DisplayName, Scopes: explicitModes(input.Scopes), Enabled: true, Revision: 1}
+	if input.ResourceURI != nil {
+		resource.ResourceURI = *input.ResourceURI
+	}
+	resource.setURIs()
 	err = pgx.BeginFunc(ctx, service.store.pool, func(tx pgx.Tx) error {
 		if err := managementLock(ctx, tx); err != nil {
 			return err
@@ -208,8 +230,8 @@ func (service *ManagementService) CreateAPIResource(ctx context.Context, princip
 			return err
 		}
 		err := tx.QueryRow(ctx, `INSERT INTO oauth_api_resources(id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision)
- SELECT $1,$2,$3,$4,$5::jsonb,true,1 WHERE NOT EXISTS (SELECT 1 FROM oauth_evidence_audiences WHERE uri=$3) RETURNING scopes`,
-			id, keyOf[Organization](owner), input.ResourceURI, input.DisplayName, resource.Scopes).Scan(&resource.Scopes)
+ SELECT $1,$2,$3,$4,$5::jsonb,true,1 WHERE NOT EXISTS (SELECT 1 FROM oauth_evidence_audiences WHERE uri IN ($3,$6)) RETURNING scopes`,
+			id, keyOf[Organization](owner), resource.ResourceURI, input.DisplayName, resource.Scopes, resource.DefaultURI).Scan(&resource.Scopes)
 		if err == pgx.ErrNoRows {
 			return ErrConflict
 		}

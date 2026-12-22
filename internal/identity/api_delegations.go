@@ -75,6 +75,7 @@ func (d *APIDelegation) resolveForFormat(ctx context.Context, db queryer, format
 		return err
 	}
 	d.Source = source.Resource
+	d.Source.setURIs()
 	d.Source.Scopes = slices.DeleteFunc(d.Source.Scopes, func(s APIScope) bool { return s.Name != d.SourceScope })
 	if len(d.Source.Scopes) != 1 {
 		return ErrIneligible
@@ -90,6 +91,7 @@ func (d *APIDelegation) resolveForFormat(ctx context.Context, db queryer, format
 	if err != nil {
 		return storageError(err)
 	}
+	d.Target.setURIs()
 	d.Target.Scopes = slices.DeleteFunc(d.Target.Scopes, func(s APIScope) bool { return !s.AllowsMember() || !slices.Contains(d.TargetScopes, s.Name) })
 	if len(d.Target.Scopes) != len(d.TargetScopes) {
 		return ErrInvalid
