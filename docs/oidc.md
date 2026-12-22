@@ -345,6 +345,9 @@ affected tokens. Re-enabling a client or organization cannot restore them.
 
 ## Registered API identifiers
 
+The [integration walkthrough](api-resource-integration.md) compares token
+responses, signed claims and introspection for two APIs exposing `read`.
+
 Every API has a permanent `api://{resourceId}` identifier even when its
 owner also registers one or more HTTPS URIs. Copy the qualified scope from the
 API Resource, including the final local name. Use the resource UUID in

@@ -45,6 +45,10 @@ Share a value only when it names the same entity for the same lifetime.
 
 Issue a fresh random UUIDv4 for each verifier credential and keep the verifier policy and API resource IDs stable across rotations. Keep transient protocol handles and state revisions outside the permanent resource registry. Never grant access on the strength of a reserved ID.
 
+An API's HTTPS names can change independently of its owner and permission
+identities. See [changing names and owners](api-resource-integration.md#change-a-name-or-change-the-owner)
+for the difference between renaming an API and moving clients to a new one.
+
 Reserve each permanent UUID for one resource and kind across the installation. Enforce uniqueness and kind-correct references in the database. Retain retired IDs, including reservations without a live registration. Never recycle an ID or reassign an issuer's subject to another identity.
 
 When supplied, the client on an authentication or account link request must reference an OIDC registration. An Admin Portal account switch must reference a Member. Grants retain their OIDC client reference through its permanent reservation even after registration removal. Issuance still requires a valid registration and current authorization.
