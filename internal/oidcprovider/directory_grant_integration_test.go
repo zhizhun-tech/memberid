@@ -26,6 +26,11 @@ func TestDirectoryGrantReview(t *testing.T) {
 	item := list + "/" + client
 	use := consumer + "/oidc-applications/" + client
 	initial := a.request(a.owner, "GET", own, "", 200)
+	domain := a.publisherDomain(a.owner.OrganizationID, "directory.example.test")
+	a.request(a.owner, "PUT", owner+"/oidc-applications/"+client+"/publisher-domain", setPublisher("", domain), 200)
+	if view := a.request(a.owner, "GET", own, "", 200); view["publisherDomain"] != "directory.example.test" {
+		t.Fatal(view)
+	}
 	if initial["revision"] != float64(0) || initial["configured"].(map[string]any)["enrollmentRead"] != false || initial["reason"] != "notGranted" {
 		t.Fatal(initial)
 	}
@@ -45,6 +50,9 @@ func TestDirectoryGrantReview(t *testing.T) {
 
 	a.request(a.consumer, "PUT", use+"/enablement", `{"enabled":true}`, 200)
 	review := a.request(a.consumer, "GET", item, "", 200)
+	if review["publisherDomain"] != "directory.example.test" {
+		t.Fatal("publisher missing at external enrollment", review)
+	}
 	write := func(activation any, selection int) string {
 		return fmt.Sprintf(`{"expectedRevision":0,"expectedActivationId":%q,"memberAccess":"lookup","groupDirectoryRead":true,"expectedGroupSelectionRevision":%d}`, activation, selection)
 	}

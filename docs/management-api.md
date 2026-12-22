@@ -515,7 +515,8 @@ An organization may have any number of verified domains, including none.
 Use the same item endpoint with `{"operation":"discard"}` for pending
 requests or `{"operation":"remove"}` for verified domains. Success returns
 `removed`. An `inUse` result preserves ownership and lists blocking
-`references`, including bound URIs of disabled APIs. Clear dependencies
+`references`, including bound URIs of disabled APIs and publisher selections
+identified by protocol and application ID. Clear dependencies
 before a planned move. Release expires outstanding requests for that name.
 The recipient must start a fresh challenge. No grants move with a domain.
 DNS changes alone never revoke or transfer verification.
@@ -526,6 +527,31 @@ covers `api.example.test` but not `notexample.test`. If another organization
 verifies `east.example.test`, it controls that subtree for new bindings.
 Verification cannot displace an existing binding to another organization.
 Existing bindings stay attached to the domain originally selected.
+
+### Application publisher domains
+
+The owning organization can display one of its verified domains on an
+application. Each registration starts without a selection. Configure it
+through either owner endpoint, using the registration's application ID.
+
+- `/api/v1/organizations/{organizationId}/oidc-applications/{applicationId}/publisher-domain`
+- `/api/v1/organizations/{organizationId}/saml-service-providers/{applicationId}/publisher-domain`
+
+GET returns `{"domainId":"","name":""}` when unset. For PUT, use the
+current `domainId` as `expectedDomainId`. For example, send
+`{"operation":"set","domainId":"<verified-domain-id>","expectedDomainId":""}`
+for a first selection. Send `{"operation":"clear","expectedDomainId":"<current-domain-id>"}`
+to stop displaying it. The response is the new selection. A stale selection
+returns 409. An unavailable registration or domain in this owner returns
+404. An enrolled organization cannot change its publisher's selection.
+
+Enrollment, directory grant and API access reviews include the selected
+name in `publisherDomain` when available. API access review separately
+reports `resourceDomain` for the domain that verified the displayed API
+URI. Generated identifiers have no such domain. Neither field conveys
+permission. A publisher selection blocks normal domain removal until
+cleared or replaced. Another owner verifying the same name cannot restore
+an earlier selection. Changes are audited independently of access policy.
 
 ## OAuth API resources
 

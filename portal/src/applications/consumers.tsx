@@ -9,7 +9,7 @@ import { DirectoryButton } from "./directory.tsx"
 import * as api from "./uses.ts"
 
 type Use = Models["OIDCUse"]
-type Item = Pick<Use, "ownerOrganizationId" | "ownerName" | "enabled" | "displayName" | "use">
+type Item = Pick<Use, "ownerOrganizationId" | "ownerName" | "publisherDomain" | "enabled" | "displayName" | "use">
 type Props<T extends Item> = Scope & {
   list: Query<{ items: T[] }>
   get: (id: string) => Query<T>
@@ -95,6 +95,7 @@ export function Consumers<T extends Item>(props: Props<T>) {
               ),
             },
             { key: "owner", title: "发布组织", dataIndex: "ownerName" },
+            { key: "publisher", title: "已验证的发布者域名", dataIndex: "publisherDomain" },
             {
               key: "id",
               title: "应用 ID",
@@ -145,6 +146,7 @@ function Consumer<T extends Item>({
     <>
       <Identifier name={app.displayName} id={id} />
       <Identifier name={"发布组织 · " + app.ownerName} id={app.ownerOrganizationId} />
+      {app.publisherDomain && <span>已验证的发布者域名 · {app.publisherDomain}</span>}
       <Identifier name="接入组织" id={organizationId} />
     </>
   )

@@ -28,6 +28,7 @@ type DirectoryGrant struct {
 	DisplayName            string                     `json:"displayName"`
 	OwnerOrganizationID    string                     `json:"ownerOrganizationId"`
 	OwnerName              string                     `json:"ownerName"`
+	PublisherDomain        string                     `json:"publisherDomain,omitempty"`
 	Revision               int64                      `json:"revision"`
 	Status                 string                     `json:"status"`
 	Reason                 string                     `json:"reason,omitempty"`
@@ -89,7 +90,8 @@ const directoryReviewQuery = `WITH settings AS (
   WHEN configured AND org_enabled AND enabled AND usable THEN 'active'
   ELSE 'inactive' END AS status FROM settings
 )
-SELECT org,organization_name,client_id,display_name,owner_id,owner_name,revision,
+SELECT org,organization_name,client_id,display_name,owner_id,owner_name,
+ coalesce((SELECT name FROM application_publishers WHERE application_id=a.client_id),''),revision,
  published,enabled,org_enabled,ready,policy,allowed,activation,selection_revision,
  identity_id,lookup,enumerate,groups,enrollments,usable,source_version,snapshot,status,
  (SELECT count(*) FROM oidc_visible_groups g WHERE g.organization_id=a.org AND g.client_id=a.client_id)
@@ -115,7 +117,7 @@ func scanDirectoryRecord(row pgx.Row) (directoryRecord, error) {
 	var snapshot DirectoryPreflightPair
 	i := &d.identity
 	err := row.Scan(ScanKey[Organization](&d.OrganizationID), &d.OrganizationName, ScanKey[OIDCApplication](&d.ClientID), &d.DisplayName,
-		ScanKey[Organization](&d.OwnerOrganizationID), &d.OwnerName, &d.Revision, &d.Published, &d.ClientEnabled, &d.OrganizationEnabled,
+		ScanKey[Organization](&d.OwnerOrganizationID), &d.OwnerName, &d.PublisherDomain, &d.Revision, &d.Published, &d.ClientEnabled, &d.OrganizationEnabled,
 		&d.CredentialReady, &d.SignInPolicy, &d.PolicyAllowsSignIn, &d.ActivationID, &d.GroupSelectionRevision,
 		&i.ID, &i.memberLookup, &i.MemberDirectoryRead, &i.GroupDirectoryRead, &i.EnrollmentRead, &d.usable, &source, &snapshot, &d.Status, &d.SelectedGroupCount)
 	if err != nil {

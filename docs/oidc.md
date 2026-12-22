@@ -95,6 +95,12 @@ During online verification, the token record must be unambiguous. Its client, Me
 
 ## Remembered consent
 
+The consent page can show a [publisher domain](management-api.md#application-publisher-domains)
+selected by the application's owner. Verification demonstrates control of
+that DNS name. It does not certify the application or its operator's legal
+identity. The name is display information only. Changing it neither grants
+access nor withdraws existing consent. Tokens carry no publisher domain.
+
 MemberID checks the selected organization and Member, registered client, recipient and each permission. Sign-in admission, enabled status, group selection, resource policy and organization eligibility still apply. An approved set covers the same or narrower request on another device after authentication. Declining an expansion preserves earlier decisions. Use `prompt=consent` for explicit review or `prompt=none` for a silent attempt. Missing consent in an otherwise eligible silent attempt returns `consent_required`.
 
 An informed decision for an eligible confidential client includes continued use while the Member is away, even if the request asks for online access only. This prior authorization supplies the conditions for reuse under [OpenID Connect Core §11](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess). An offline grant still requires `offline_access`. Old online approvals, public clients and ordinary registration alone cannot supply this authority. For registered APIs the [consuming organization](management-api.md#api-access-decisions) may independently approve continued use for eligible Members. A delegated actor and target require approval of their specific mapping.

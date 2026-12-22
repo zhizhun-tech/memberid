@@ -188,7 +188,8 @@ func (s *ManagementService) ChangeDomain(ctx context.Context, p Principal, org, 
 				return ErrConflict
 			}
 			if err := tx.QueryRow(ctx, `SELECT ARRAY(SELECT uri FROM oauth_api_domain_bindings
- WHERE domain_id=$1 ORDER BY uri)`, key).Scan(&result.References); err != nil {
+ WHERE domain_id=$1 UNION ALL SELECT protocol||' '||application_id::text FROM application_publishers
+ WHERE domain_id=$1 ORDER BY 1)`, key).Scan(&result.References); err != nil {
 				return err
 			}
 			if len(result.References) > 0 {

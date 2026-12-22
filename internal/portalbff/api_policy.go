@@ -7,6 +7,34 @@ import (
 )
 
 func (s *Service) registerAPIPolicy(routes routeMux) {
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/oidc-applications/{applicationId}/publisher-domain", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.GetOIDCPublisherDomainWithResponse(ctx, p.org, p.PathValue("applicationId"), &api.GetOIDCPublisherDomainParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("PUT /bff/v1/organizations/{organizationId}/oidc-applications/{applicationId}/publisher-domain", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.PublisherDomainChange) (any, error) {
+		result, err := s.sdk.SetOIDCPublisherDomainWithResponse(ctx, p.org, p.PathValue("applicationId"), &api.SetOIDCPublisherDomainParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/saml-service-providers/{applicationId}/publisher-domain", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.GetSAMLPublisherDomainWithResponse(ctx, p.org, p.PathValue("applicationId"), &api.GetSAMLPublisherDomainParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("PUT /bff/v1/organizations/{organizationId}/saml-service-providers/{applicationId}/publisher-domain", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.PublisherDomainChange) (any, error) {
+		result, err := s.sdk.SetSAMLPublisherDomainWithResponse(ctx, p.org, p.PathValue("applicationId"), &api.SetSAMLPublisherDomainParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
 	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/domains", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
 		result, err := s.sdk.ListOrganizationDomainsWithResponse(ctx, p.org, &api.ListOrganizationDomainsParams{XRequestID: p.id})
 		if err != nil {

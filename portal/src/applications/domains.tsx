@@ -1,4 +1,5 @@
-import { Alert, Button, Flex, Input, Table, Tag, Typography } from "antd"
+import { Alert, Button, Flex, Input, Select, Table, Tag, Typography } from "antd"
+import { linkTo } from "../navigation.ts"
 import { useState } from "react"
 import { type Scope, useQuery, useReview } from "./tasks.tsx"
 import { client, type Models, read, write } from "./transport.ts"
@@ -16,6 +17,79 @@ const messages: Record<Result["outcome"], string> = {
   expired: "验证记录已过期。请放弃本次验证并重新添加域名。",
   conflict: "域名与现有验证或绑定冲突，请联系管理员。",
   inUse: "未移除域名。请先解除以下绑定。",
+}
+
+export function PublisherDomain({
+  workspace, organizationId, applicationId, protocol,
+}: Scope & { applicationId: string; protocol: "oidc" | "saml" }) {
+  const endpoint = protocol === "oidc"
+    ? "/bff/v1/organizations/{organizationId}/oidc-applications/{applicationId}/publisher-domain"
+    : "/bff/v1/organizations/{organizationId}/saml-service-providers/{applicationId}/publisher-domain"
+  const path = { organizationId, applicationId }
+  const load = read((signal, header) => client.GET(endpoint, { signal, params: { header, path } }))
+  const { data, status, reload } = useQuery(workspace, applicationId, load)
+  const { review, feedback } = useReview(workspace)
+  const [editing, edit] = useState(false)
+  function save(domain?: Domain) {
+    if (!data) return
+    const body: Models["PublisherDomainChange"] = {
+      expectedDomainId: data.domainId,
+      operation: domain ? "set" : "clear",
+      domainId: domain?.id,
+    }
+    review(
+      domain ? "设置发布者域名" : "清除发布者域名",
+      <>{applicationId} · {data.name || "未设置"} → {domain?.name || "未设置"}</>,
+      write((signal, header) => client.PUT(endpoint, { signal, params: { header, path }, body })),
+      load,
+      (fresh) => fresh.domainId === data.domainId,
+      () => { edit(false); reload() },
+      reload
+    )
+  }
+  return (
+    <Flex vertical gap="small">
+      {status}
+      {feedback}
+      {data && (
+        <Flex align="center" gap="small" wrap>
+          <span>发布者域名 · {data.name || "未设置"}</span>
+          <Button size="small" onClick={() => edit(!editing)}>{editing ? "取消" : "设置"}</Button>
+          {data.name && <Button size="small" onClick={() => save()}>清除</Button>}
+        </Flex>
+      )}
+      {editing && data && (
+        <DomainPicker workspace={workspace} organizationId={organizationId} current={data.domainId} save={save} />
+      )}
+    </Flex>
+  )
+}
+
+function DomainPicker({ workspace, organizationId, current, save }: Scope & {
+  current: string; save: (domain: Domain) => void
+}) {
+  const load = read((signal, header) =>
+    client.GET(collection, { signal, params: { header, path: { organizationId } } })
+  )
+  const { data, status, reload } = useQuery(workspace, organizationId, load)
+  const [id, select] = useState<string>()
+  const options = data?.items.filter((d) => d.verified) ?? []
+  const selected = options.find((d) => d.id === id)
+  return (
+    <Flex gap="small" wrap align="center">
+      {status}
+      <Select
+        aria-label="发布者域名"
+        placeholder="选择已验证的域名"
+        options={options.map((d) => ({ label: d.name, value: d.id }))}
+        value={selected?.id}
+        onChange={select}
+      />
+      <Button disabled={!selected || selected.id === current} onClick={() => selected && save(selected)}>保存</Button>
+      <Button onClick={reload}>刷新</Button>
+      <Typography.Link href={linkTo("domains", organizationId)} target="_blank" rel="noopener">验证组织域名</Typography.Link>
+    </Flex>
+  )
 }
 
 export function Domains({ workspace, organizationId }: Scope) {

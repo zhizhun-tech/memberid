@@ -213,6 +213,12 @@ func TestSchema60OrganizationConsent(t *testing.T) {
 		defer s.Close()
 		m := NewManagementService(s, nil, nil, 0)
 		admin, owner := OperatorPrincipal(), s.SystemOrganizationID()
+		var unselected bool
+		if err := db.QueryRow(ctx, `SELECT c.publisher_domain_id IS NULL AND p.name IS NULL
+ FROM oauth_api_decisions d JOIN oidc_clients c USING (client_id)
+ JOIN application_publishers p ON p.application_id=c.client_id WHERE d.reviewed='legacy'`).Scan(&unselected); err != nil || !unselected {
+			t.Fatal("upgrade assigned a publisher domain", err)
+		}
 		if _, err := m.CreateAPIResource(ctx, admin, owner, apiTestIssuer, apiTestInput("https://example.test/new")); !errors.Is(err, ErrVerifiedDomainRequired) {
 			t.Fatal("an existing URI authorized the host", err)
 		}

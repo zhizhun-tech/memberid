@@ -242,6 +242,22 @@ CREATE TABLE oauth_api_domain_bindings (
 );
 CREATE INDEX oauth_api_domain_references ON oauth_api_domain_bindings(domain_id);
 
+ALTER TABLE oidc_clients ADD COLUMN publisher_domain_id uuid REFERENCES organization_domains(id);
+ALTER TABLE saml_service_providers ADD COLUMN publisher_domain_id uuid REFERENCES organization_domains(id);
+-- The identity role can read only the selected public name for an application.
+CREATE VIEW application_publishers AS
+SELECT a.application_id, a.protocol, a.organization_id, a.display_name, d.id AS domain_id, d.name
+FROM (
+    SELECT c.client_id AS application_id, 'OIDC' AS protocol, c.owner_organization_id AS organization_id,
+           c.display_name, c.publisher_domain_id
+    FROM oidc_clients c JOIN resource_ids r ON r.id=c.client_id
+    WHERE NOT r.retired AND NOT c.system
+    UNION ALL
+    SELECT id, 'SAML', organization_id, coalesce(data->>'displayName',''), publisher_domain_id
+    FROM saml_service_providers WHERE retired_at IS NULL
+) a LEFT JOIN organization_domains d ON d.id=a.publisher_domain_id AND d.organization_id=a.organization_id
+    AND d.verified_at IS NOT NULL AND d.retired_at IS NULL;
+
 ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
 UPDATE memberid_schema SET version = 61;
 ALTER TABLE memberid_schema ADD CONSTRAINT memberid_schema_version_check CHECK (version = 61);

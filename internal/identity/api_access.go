@@ -30,6 +30,8 @@ type APIAccessReview struct {
 	ClientName        string            `json:"clientName"`
 	ClientOwnerID     string            `json:"clientOwnerId"`
 	ClientOwnerName   string            `json:"clientOwnerName"`
+	PublisherDomain   string            `json:"publisherDomain,omitempty"`
+	ResourceDomain    string            `json:"resourceDomain,omitempty"`
 	ResourceID        string            `json:"resourceId"`
 	DisplayName       string            `json:"displayName"`
 	ResourceOwnerID   string            `json:"resourceOwnerId"`
@@ -249,7 +251,15 @@ func (service *ManagementService) APIAccess(ctx context.Context, principal Princ
 			return err
 		}
 		view, err = policy.reviewSelections(ctx, tx)
-		return err
+		if err != nil || currentFormat == source52 {
+			return err
+		}
+		// Display these names separately from the evidence that grants access.
+		return tx.QueryRow(ctx, `SELECT
+ coalesce((SELECT name FROM application_publishers WHERE application_id=$1),''),
+ coalesce((SELECT d.name FROM oauth_api_domain_bindings b JOIN organization_domains d ON d.id=b.domain_id
+ WHERE b.resource_id=$2 AND b.uri=$3 AND d.organization_id=$4 AND d.verified_at IS NOT NULL AND d.retired_at IS NULL),'')`,
+			policy.applicationID, policy.apiID, view.ResourceURI, ParseKey[Organization](view.ResourceOwnerID)).Scan(&view.PublisherDomain, &view.ResourceDomain)
 	})
 	return view, err
 }

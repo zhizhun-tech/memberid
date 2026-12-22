@@ -61,6 +61,11 @@ func TestApplicationManagementAuthorization(t *testing.T) {
 	}
 	a.request(consumer, "GET", access(consumer), "", 404)
 	offer := propose(sourceOwner, `{"authority":"resource","scopes":["read"]}`)
+	domain := a.publisherDomain(publisher.OrganizationID, "publisher.example.test")
+	a.request(publisher, "PUT", appRoot+publisher.OrganizationID+app+"/publisher-domain", setPublisher("", domain), 200)
+	if review := a.request(sourceOwner, "GET", access(sourceOwner), "", 200); review["publisherDomain"] != "publisher.example.test" || review["resourceDomain"] != "reports.example.test" {
+		t.Fatal("client and API domains", review)
+	}
 	a.request(sourceOwner, "PUT", access(sourceOwner), offer, 200)
 	a.request(sourceOwner, "PUT", access(sourceOwner), offer, 409)
 	pick := propose(publisher, `{"authority":"client","scopes":["read"]}`)

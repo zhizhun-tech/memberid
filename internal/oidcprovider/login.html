@@ -92,6 +92,7 @@ summary { margin-top: 1.25rem; color: var(--primary); cursor: pointer; font-weig
 <div>
 <h1>MemberID</h1>
 <p>Sign in to <strong>{{.ApplicationName}}</strong>.</p>
+{{if .PublisherDomain}}<small>Verified publisher domain: <bdi>{{.PublisherDomain}}</bdi></small>{{end}}
 </div>
 </header>
 {{if and (not .OrganizationRequired) .ProviderOrganizationName}}<small class="organization-name">{{.ProviderOrganizationName}}</small>{{end}}

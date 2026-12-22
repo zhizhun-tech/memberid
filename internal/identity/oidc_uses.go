@@ -12,6 +12,7 @@ type OIDCApplicationUse struct {
 	DisplayName         string  `json:"displayName"`
 	OwnerOrganizationID string  `json:"ownerOrganizationId"`
 	OwnerName           string  `json:"ownerName"`
+	PublisherDomain     string  `json:"publisherDomain,omitempty"`
 	Enabled             bool    `json:"enabled"`
 	Use                 string  `json:"use"`
 	Policy              *string `json:"policy,omitempty"`
@@ -27,7 +28,8 @@ func (service *ManagementService) OIDCApplicationUses(ctx context.Context, princ
 		return nil, err
 	}
 	rows, err := service.store.pool.Query(ctx, `WITH uses AS (
-		SELECT c.client_id, c.display_name, o.id, o.`+currentFormat.organizationNameColumn()+` AS owner_name, c.enabled,
+		SELECT c.client_id, c.display_name, o.id, o.`+currentFormat.organizationNameColumn()+` AS owner_name,
+			coalesce((SELECT name FROM application_publishers WHERE application_id=c.client_id),''),c.enabled,
 			CASE WHEN e.client_id IS NOT NULL THEN 'enabled'
 				WHEN c.owner_organization_id=$1 OR c.system THEN 'included'
 				WHEN c.published AND $2::uuid IS NOT NULL AND EXISTS (
@@ -46,7 +48,7 @@ func (service *ManagementService) OIDCApplicationUses(ctx context.Context, princ
 	}
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (OIDCApplicationUse, error) {
 		var v OIDCApplicationUse
-		err := row.Scan(ScanKey[OIDCApplication](&v.ClientID), &v.DisplayName, ScanKey[Organization](&v.OwnerOrganizationID), &v.OwnerName, &v.Enabled, &v.Use, &v.Policy, &v.SignInAllowed, &v.MemberAdmission)
+		err := row.Scan(ScanKey[OIDCApplication](&v.ClientID), &v.DisplayName, ScanKey[Organization](&v.OwnerOrganizationID), &v.OwnerName, &v.PublisherDomain, &v.Enabled, &v.Use, &v.Policy, &v.SignInAllowed, &v.MemberAdmission)
 		return v, err
 	})
 	if err == nil && clientID != "" && len(items) == 0 {

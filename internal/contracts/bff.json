@@ -758,6 +758,49 @@
         }
       }
     },
+    "/bff/v1/organizations/{organizationId}/saml-service-providers/{applicationId}/publisher-domain": {
+      "get": {
+        "tags": ["SAML applications"],
+        "operationId": "getSAMLPublisherDomain",
+        "summary": "Read the application's publisher domain",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "applicationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the application's publisher domain",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublisherDomain"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["SAML applications"],
+        "operationId": "setSAMLPublisherDomain",
+        "summary": "Select or clear the application's publisher domain",
+        "description": "Only the owner can select a verified domain. Send the previous domain ID or an empty string for no selection.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "applicationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublisherDomainChange"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Select or clear the application's publisher domain",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublisherDomain"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/bff/v1/organizations/{organizationId}/saml-service-providers/{applicationId}/authentication-policy": {
       "get": {
         "tags": ["SAML applications"],
@@ -996,6 +1039,49 @@
           "200": {
             "description": "Set a sign-in override for one use",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCSignInChoice"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/oidc-applications/{applicationId}/publisher-domain": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "getOIDCPublisherDomain",
+        "summary": "Read the application's publisher domain",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "applicationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the application's publisher domain",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublisherDomain"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["OIDC applications"],
+        "operationId": "setOIDCPublisherDomain",
+        "summary": "Select or clear the application's publisher domain",
+        "description": "Only the owner can select a verified domain. Send the previous domain ID or an empty string for no selection.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "applicationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublisherDomainChange"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Select or clear the application's publisher domain",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublisherDomain"}}}
           },
           "default": {"$ref": "#/components/responses/Error"}
         }
@@ -3491,6 +3577,7 @@
           "displayName": {"type": "string"},
           "ownerOrganizationId": {"$ref": "#/components/schemas/ResourceID"},
           "ownerName": {"type": "string"},
+          "publisherDomain": {"type": "string"},
           "revision": {"type": "integer", "format": "int64", "minimum": 0},
           "status": {"type": "string", "enum": ["active", "inactive", "pendingReview"]},
           "reason": {"type": "string"},
@@ -3553,6 +3640,25 @@
         "additionalProperties": false,
         "required": ["items"],
         "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/APIResource"}}}
+      },
+      "PublisherDomain": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["domainId", "name"],
+        "properties": {
+          "domainId": {"type": "string", "description": "Empty when no verified domain is selected."},
+          "name": {"type": "string"}
+        }
+      },
+      "PublisherDomainChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["operation", "expectedDomainId"],
+        "properties": {
+          "operation": {"type": "string", "enum": ["set", "clear"]},
+          "expectedDomainId": {"type": "string"},
+          "domainId": {"type": "string", "description": "The owner's verified domain ID for set. Omit for clear."}
+        }
       },
       "OrganizationDomain": {
         "type": "object",
@@ -3730,6 +3836,8 @@
           "clientName": {"type": "string"},
           "clientOwnerId": {"$ref": "#/components/schemas/ResourceID"},
           "clientOwnerName": {"type": "string"},
+          "publisherDomain": {"type": "string"},
+          "resourceDomain": {"type": "string"},
           "resourceId": {"$ref": "#/components/schemas/ResourceID"},
           "displayName": {"type": "string"},
           "resourceOwnerId": {"$ref": "#/components/schemas/ResourceID"},
@@ -4022,6 +4130,7 @@
           "displayName": {"type": "string"},
           "ownerOrganizationId": {"$ref": "#/components/schemas/ResourceID"},
           "ownerName": {"type": "string"},
+          "publisherDomain": {"type": "string"},
           "enabled": {"type": "boolean"},
           "use": {"type": "string", "enum": ["enabled", "included", "withdrawn", "available"]},
           "memberAdmission": {"type": "string"}
@@ -4059,6 +4168,7 @@
           "displayName": {"type": "string"},
           "ownerOrganizationId": {"$ref": "#/components/schemas/ResourceID"},
           "ownerName": {"type": "string"},
+          "publisherDomain": {"type": "string"},
           "enabled": {"type": "boolean"},
           "use": {"type": "string", "enum": ["enabled", "included", "withdrawn", "available"]},
           "memberAdmission": {"type": "string"},

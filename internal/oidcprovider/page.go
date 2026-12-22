@@ -78,6 +78,7 @@ type pageData struct {
 	Footer                                                         []config.FooterItem
 	Request                                                        *authorizationRequest
 	ApplicationName, Scopes, Message, Nonce                        string
+	PublisherDomain                                                string
 	Action, SelectedMemberID                                       string
 	Members                                                        []memberChoice
 	VerificationLabel, AccountLabel                                string
@@ -140,6 +141,14 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 		PhoneEnabled: service.phone != nil, ProviderEnabled: client.registration.SubjectKind == "member" && (service.dingtalk != nil || service.feishu != nil),
 		OrganizationRestricted: client.registration.OrganizationID != "", ProviderOrganizationID: client.registration.OrganizationID,
 		FactorClient: client.registration.SubjectKind == "factor", ConsentRequired: required,
+	}
+	if request.ClientID != "" && (required || len(request.APIAccess) > 0 || request.ExplicitResources) {
+		if err := service.store.Database().QueryRow(r.Context(),
+			"SELECT coalesce((SELECT name FROM application_publishers WHERE application_id=$1),'')",
+			identity.ParseRuntimeUUID(request.ClientID)).Scan(&data.PublisherDomain); err != nil {
+			http.Error(w, "Approval unavailable", http.StatusServiceUnavailable)
+			return
+		}
 	}
 	if request.ClientID == "" && data.OrganizationRequired {
 		sessions, err := service.browserSignIns(r)
