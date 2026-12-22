@@ -896,7 +896,7 @@ An empty scope array withdraws that decision. An omitted role receives no new ap
 
 Extending an offer keeps existing selections and consumer approvals. Offering `publish` alongside `read` allows the client owner to select `publish`. Each enrolled organization must then approve it independently. Existing codes, access tokens, delegations and implicit renewal keep their original limits. After informed offline approval, a valid earlier Refresh Token for the same application, organization and Member may [explicitly request the newly approved permission](oidc.md#request-a-later-approved-api-permission), including from another device. The Admin Portal retains unaffected selections and clears the waiver when the consumer adds a permission. To waive individual confirmation on the expanded set, explicitly check it again.
 
-Narrowing or withdrawing removes the affected downstream permissions. Re-adding them requires each affected participant to approve again. A combined grant or pending request that includes a lost permission ends as a unit, even if its most recent token was narrower. Restart with the retained subset. Replace affected delegations and obtain fresh consent. Other consumers and independent permissions keep their approvals. Re-enrollment requires a fresh consumer decision. A change to the client redirect set or owner lifecycle requires review from the start. A temporary application or API pause preserves Member approvals. This rule for API access does not change ordinary OIDC or SAML enrollment.
+Narrowing or withdrawing removes the affected downstream permissions. Re-adding them requires each affected participant to approve again. A combined grant or pending request that includes a lost permission ends as a unit, even if its most recent token was narrower. Restart with the retained subset. Replace affected delegations and obtain fresh consent. Other consumers and independent permissions keep their approvals. Re-enrollment requires a fresh consumer decision. A change to the owner lifecycle requires review from the start. Changing login callbacks alone preserves API approvals. A temporary application or API pause preserves Member approvals. This rule for API access does not change ordinary OIDC or SAML enrollment.
 
 Removing organization consent leaves independently approved personal permissions intact. A Member can withdraw personal consent in **My sign-ins**. A permission loses coverage when its last applicable source ends. A later approval cannot revive an issued token or a revoked grant. It may cover a new explicit exchange on a still-valid grant. Offline validators can still accept issued tokens until expiry. See [remembered consent](oidc.md#remembered-consent).
 
@@ -1704,7 +1704,20 @@ While paused, the issuer rejects sign-in, code redemption, renewal and online us
 
 For an emergency, [revoke the affected grants](operations.md#inspect-and-revoke-oidc-grants) explicitly, replace exposed secrets and end independent sessions at the application. An offline verifier can accept an issued JWT until expiry. A pause or secret replacement alone leaves otherwise valid Member grants available on resumption.
 
-Changing the set of login redirects requires fresh API review because those approvals cover the registration's destinations together. Reversing the change cannot restore prior authority. Restart pending sign-ins after a destination, consent, evidence or renewal policy change. Existing grant limits, explicit withdrawals and organization-specific enrollment checks continue to apply.
+The publisher controls login redirect URIs for every enrolled organization.
+New destinations take effect immediately under the existing registration
+rules. A verified domain is not required for login redirects. A change to
+destinations alone preserves enrollment, API approvals, consent, sessions
+and eligible grants. Earlier releases required fresh API review. An upgrade
+cannot restore an approval or grant already lost under those rules.
+
+The service checks `expectedRevision` before comparing settings. Saving
+equivalent settings, including a reordered list of callbacks, returns the
+current revision without another event. History records the old and new
+lists on a real edit. Keep credentials and personal information out of
+registered URIs. See [provisional in-flight behavior](oidc.md#changing-login-callbacks)
+for pending logins and codes. Independent changes to consent, evidence or
+renewal policy can still require a new sign-in.
 
 Use `/api/v1/organizations/{organizationId}/oidc-applications/{clientId}` with a named management access token. On the owner path, `GET /audience` returns `clientId`, `ownerOrganizationId`, `audience` and `revision`. `PUT /audience` accepts `{"audience":"enrollable","expectedRevision":1}`; `ownerOnly` withdraws all external enrollments and grants. `PUT /status` accepts `enabled` and `expectedRevision` to change global registration status. A stale revision returns 409. On the consumer organization path, `PUT /enablement` accepts `{"enabled":true}` to enroll or `{"enabled":false}` to withdraw. The Admin Portal applies the same operations using its organization administrator session and CSRF checks.
 

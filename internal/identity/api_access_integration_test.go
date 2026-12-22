@@ -146,9 +146,9 @@ func testAPIReview(t *testing.T, original bool) {
 		t.Fatal(err)
 	}
 	put(resourceAdmin, current, ErrConflict, offer)
-	get(consumerAdmin, org, ErrNotFound)
-	if _, err := ReadApprovedAPI(ctx, s.pool, org, client.ClientID, r.ID); !errors.Is(err, ErrIneligible) {
-		t.Fatal("approval survived a recipient change", err)
+	get(consumerAdmin, org, nil)
+	if _, err := ReadApprovedAPI(ctx, s.pool, org, client.ClientID, r.ID); err != nil {
+		t.Fatal("redirect edit withdrew approval", err)
 	}
 }
 

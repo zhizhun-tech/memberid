@@ -280,7 +280,10 @@ SELECT r.id,r.resource_uri FROM oauth_api_resources r
 WHERE r.resource_uri LIKE 'https://%'
 AND NOT EXISTS (SELECT FROM oauth_api_domain_bindings b WHERE b.uri=r.resource_uri);
 
-ALTER TABLE oidc_clients ADD COLUMN publisher_domain_id uuid REFERENCES organization_domains(id);
+-- Existing login requests carry login_revision. Only destinations added
+-- after upgrade need a later lower bound for pending requests and codes.
+ALTER TABLE oidc_clients ADD COLUMN redirect_revisions jsonb NOT NULL DEFAULT '{}',
+    ADD COLUMN publisher_domain_id uuid REFERENCES organization_domains(id);
 ALTER TABLE saml_service_providers ADD COLUMN publisher_domain_id uuid REFERENCES organization_domains(id);
 -- The identity role can read only the selected public name for an application.
 CREATE VIEW application_publishers AS
@@ -292,7 +295,8 @@ FROM (
     FROM oidc_clients c JOIN resource_ids r ON r.id=c.client_id
     WHERE NOT r.retired AND NOT c.system
     UNION ALL
-    SELECT id, 'SAML', organization_id, coalesce(data->>'displayName',''), publisher_domain_id
+    SELECT id AS application_id, 'SAML'::text AS protocol, organization_id,
+           coalesce(data->>'displayName','') AS display_name, publisher_domain_id
     FROM saml_service_providers WHERE retired_at IS NULL
 ) a LEFT JOIN organization_domains d ON d.id=a.publisher_domain_id AND d.organization_id=a.organization_id
     AND d.verified_at IS NOT NULL AND d.retired_at IS NULL;

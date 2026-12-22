@@ -104,6 +104,15 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 
 ## Support matrix
 
+Schema 61 starts each OIDC registration with an empty `redirect_revisions`
+map. Existing login and API recipient revisions retain their stored values,
+including invalidations recorded before upgrade. A newly added callback
+uses the current edit revision as its starting point. Entries disappear
+when the callback is removed. No historical configuration is required.
+Verify that after upgrade a continuously registered address still works
+and that a removed address cannot receive pending responses. After a restore
+reconcile subsequent callback changes before reopening login.
+
 Schema 61 preserves the enabled or disabled state of existing APIs. No
 registration enters the [recycle bin](management-api.md#recovering-a-deleted-api)
 on upgrade. Check both states on the upgraded installation. When recovering

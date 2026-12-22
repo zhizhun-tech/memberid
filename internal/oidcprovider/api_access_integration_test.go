@@ -379,7 +379,7 @@ func TestCompatibleClientEdits(t *testing.T) {
 		}
 	}
 	a.status(a.exchange(exampleClientID, code, verifier), 400)
-	a.invalidRefresh(exampleClientID, jsonObject(t, renewed)["refresh_token"].(string))
+	a.status(a.refresh(exampleClientID, jsonObject(t, renewed)["refresh_token"].(string), ""), 200)
 }
 
 func TestAPIApprovalConsentAndDisable(t *testing.T) {

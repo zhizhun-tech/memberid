@@ -77,6 +77,10 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
         {body.redirectUris?.map((uri, i) => (
           <code key={i}>{uri}</code>
         ))}
+        {item && (item.redirectUris?.some((uri) => !body.redirectUris?.includes(uri)) ||
+          body.redirectUris?.some((uri) => !item.redirectUris?.includes(uri))) && (
+          <strong>登录回调地址变更将对所有接入组织生效。已移除地址上的未完成登录和授权码将失效。</strong>
+        )}
         {body.preauthorized && <strong className="app-danger">登录将跳过在线访问确认</strong>}
         {body.clientCredentials && <strong>允许无用户登录的客户端凭据模式</strong>}
         {item?.refresh && !body.refresh && (
