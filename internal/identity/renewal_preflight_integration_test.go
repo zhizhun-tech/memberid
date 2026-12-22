@@ -160,7 +160,16 @@ func TestSchema60OrganizationConsent(t *testing.T) {
  INSERT INTO authentication_requests(id,client_id,data,expires_at,code_hash)
  SELECT gen_random_uuid(),client_id,jsonb_build_object('apiAccess',jsonb_build_object(resource_id::text,'{}'::jsonb),
  'scopes',jsonb_build_array(resource_id::text||'/read')),now()+interval '1 hour',gen_random_uuid()::text
- FROM oauth_api_decisions WHERE reviewed='legacy'`} {
+ FROM oauth_api_decisions WHERE reviewed='legacy';
+ WITH session AS (
+ INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at)
+ VALUES(gen_random_uuid(),gen_random_uuid()::text,'{}',now()+interval '1 hour',now()+interval '2 hours') RETURNING id
+ ), issued AS (
+ INSERT INTO oidc_grants(id,client_id,session_id,data,expires_at,absolute_expires_at)
+ SELECT gen_random_uuid(),a.client_id,session.id,a.data,a.expires_at,now()+interval '2 hours'
+ FROM authentication_requests a CROSS JOIN session WHERE a.data ? 'apiAccess' RETURNING id,data,expires_at)
+ INSERT INTO oidc_access_tokens(id,grant_id,data,expires_at)
+ SELECT gen_random_uuid(),id,data,expires_at FROM issued`} {
 		if _, err := db.Exec(ctx, sql); err != nil {
 			t.Fatal(err)
 		}
@@ -199,6 +208,9 @@ func TestSchema60OrganizationConsent(t *testing.T) {
  JOIN oauth_api_delegations e ON e.source_id=r.id AND e.client_id=d.client_id
  JOIN oauth_api_resources target ON target.id=e.target_id
  JOIN authentication_requests a ON a.client_id=d.client_id
+ JOIN oidc_grants issued ON issued.client_id=a.client_id AND issued.revoked_at IS NULL
+ JOIN oidc_access_tokens t ON t.grant_id=issued.id AND t.expires_at=a.expires_at
+ AND t.data=issued.data AND issued.data=a.data
  WHERE d.scope_ids=ARRAY[$1::uuid] AND s.scope_id=$1 AND p.selected AND p.scope_id=$1
  AND r.scopes->0->>'id'=$1::uuid::text AND e.source_scope_id=$1
  AND e.target_scope_ids=ARRAY[(target.scopes->0->>'id')::uuid] AND e.target_scope_ids[1]<>$1

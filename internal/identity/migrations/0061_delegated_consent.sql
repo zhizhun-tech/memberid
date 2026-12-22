@@ -102,13 +102,6 @@ CREATE FUNCTION bind_existing_api_access(payload jsonb) RETURNS jsonb LANGUAGE s
         ),'{}'::jsonb))),'{}'::jsonb))
     FROM jsonb_each(payload->'apiAccess') a
 $$;
-UPDATE authentication_requests SET data=bind_existing_api_access(data)
-    WHERE protocol='oidc' AND jsonb_typeof(data->'apiAccess')='object' AND consumed_at IS NULL;
-UPDATE oidc_grants SET data=bind_existing_api_access(data)
-    WHERE jsonb_typeof(data->'apiAccess')='object' AND revoked_at IS NULL;
-UPDATE oidc_access_tokens SET data=bind_existing_api_access(data)
-    WHERE jsonb_typeof(data->'apiAccess')='object';
-DROP FUNCTION bind_existing_api_access(jsonb);
 
 -- Decisions survive sign-out and grant retirement. Preserve intervals of
 -- coverage so a later approval cannot revive an earlier credential.
@@ -211,6 +204,19 @@ UPDATE oidc_refresh_tokens t SET expires_at=least(g.expires_at,g.absolute_expire
     FROM oidc_grants g WHERE t.grant_id=g.id;
 ALTER TABLE oidc_refresh_tokens ALTER COLUMN expires_at SET NOT NULL;
 CREATE INDEX oidc_refresh_expiry ON oidc_refresh_tokens(expires_at);
+
+-- Only surviving authorizations need new bindings. Preserve the original
+-- evidence for earlier logout terms and consumed or expired credentials.
+UPDATE authentication_requests SET data=bind_existing_api_access(data)
+    WHERE protocol='oidc' AND jsonb_typeof(data->'apiAccess')='object'
+      AND consumed_at IS NULL AND expires_at>statement_timestamp();
+UPDATE oidc_grants SET data=bind_existing_api_access(data)
+    WHERE jsonb_typeof(data->'apiAccess')='object' AND revoked_at IS NULL
+      AND least(expires_at,absolute_expires_at)>statement_timestamp();
+UPDATE oidc_access_tokens t SET data=bind_existing_api_access(t.data)
+    FROM oidc_grants g WHERE t.grant_id=g.id AND jsonb_typeof(t.data->'apiAccess')='object'
+      AND g.revoked_at IS NULL AND least(t.expires_at,g.expires_at,g.absolute_expires_at)>statement_timestamp();
+DROP FUNCTION bind_existing_api_access(jsonb);
 
 ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
 UPDATE memberid_schema SET version = 61;
