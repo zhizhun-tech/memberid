@@ -116,8 +116,21 @@ func newAccessFixture(t *testing.T) *accessFixture {
 	return a
 }
 
+func (f *fixture) seedAPIDomain(owner, host string) {
+	f.t.Helper()
+	if _, err := f.store.Database().Exec(f.t.Context(), `INSERT INTO organization_domains(organization_id,name,verified_at)
+ VALUES($1,$2,now()) ON CONFLICT DO NOTHING`, identity.ParseKey[identity.Organization](owner), host); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
 func (a *accessFixture) register(owner, uri string) identity.APIResource {
 	a.t.Helper()
+	u, err := url.Parse(uri)
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	a.seedAPIDomain(owner, u.Hostname())
 	resource, err := identity.NewManagementService(a.store, nil, nil, 0).CreateAPIResource(a.t.Context(), identity.OperatorPrincipal(), owner, a.server.URL, identity.APIResourceInput{
 		DisplayName: "Reports", ResourceURI: &uri, Scopes: []identity.APIScope{{Name: "read", Description: "Read totals"}, {Name: "write", Description: "Update reports"}},
 	})

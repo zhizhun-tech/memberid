@@ -57,6 +57,7 @@ func TestPortalServiceAdministration(t *testing.T) {
 			call("PATCH", item, fmt.Sprintf(`{"expectedRevision":1,"status":"retired","expectedImpact":%q}`, r["review"]), want)
 		}
 		retire(before, 409)
+		f.seedAPIDomain(org, "catalog.example.test")
 		resource := call("POST", base+"api-resources", `{"resourceUri":"https://catalog.example.test","displayName":"Catalog","scopes":[{"name":"read","description":"Read catalog","mode":"application"}]}`, 200)["id"].(string)
 		for _, role := range []string{"resource", "client", "consumer", "subject"} {
 			id := client

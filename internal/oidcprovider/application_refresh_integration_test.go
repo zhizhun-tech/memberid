@@ -144,7 +144,9 @@ func TestApplicationRefreshDefinitions(t *testing.T) {
 	a.apiRefresh(rt, read, "", 200)
 	next := "https://api.example.test/renamed"
 	// Rename the binding in the fixture, preserving both definition IDs.
-	if _, err := a.store.Database().Exec(t.Context(), "UPDATE oauth_api_resources SET resource_uri=$2 WHERE id=$1", identity.ParseKey[identity.APIResource](api.ID), next); err != nil {
+	if _, err := a.store.Database().Exec(t.Context(), `WITH renamed AS (
+ UPDATE oauth_api_resources SET resource_uri=$2 WHERE id=$1 RETURNING id
+ ) UPDATE oauth_api_domain_bindings SET uri=$2 WHERE resource_id IN (SELECT id FROM renamed)`, identity.ParseKey[identity.APIResource](api.ID), next); err != nil {
 		t.Fatal(err)
 	}
 	a.apiRefresh(rt, read, "", 400)

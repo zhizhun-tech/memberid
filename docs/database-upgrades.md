@@ -105,6 +105,7 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 ## Support matrix
 
 Schema 61 adds organization domain verification and API URI bindings.
+Before rollout, [inventory existing HTTPS identifiers](#inventory-existing-https-identifiers).
 Reapply [runtime grants](../scripts/runtime-grants.sql) before starting
 the management service. Verify that upgraded organizations initially
 list no domains. Existing registrations do not prove DNS control. The
@@ -228,6 +229,29 @@ Schema 36 widens the login slug constraint. Before switching binaries, register 
 Schema 37 preserves existing enrollment receipts with a null key and enforces uniqueness for new enrollment keys. Follow the [caller cutover procedure](management-api.md#cut-over-callers-with-pending-enrollments) before reopening provisioning.
 
 Each applied migration records its source and target versions and SQL checksum together with the recovery-set receipt. Registration import, all applied migrations, and the ledger commit in the same transaction. Fresh schema 61 installations have an empty ledger.
+
+### Inventory existing HTTPS identifiers
+
+Before upgrading an installation with registered APIs, list the resources
+of each owning organization through the [management API](management-api.md#oauth-api-resources).
+Include disabled registrations. Record the owner, resource ID, exact URI
+and clients using it in the operator's private inventory. Group HTTPS
+hosts by normalized DNS name to identify claims by different owners.
+Keep the original URI strings for exact comparison.
+
+After upgrading, compare IDs, URIs and existing approvals with the
+inventory. A historical HTTPS identifier stays reserved and usable under
+its existing access rules. Editing the display name or permission
+descriptions does not require domain verification. The upgrade creates
+no domain claims or bindings for historical URIs. A historical identifier
+alone cannot authorize a new registration under the same host.
+
+Ask the responsible organizations to [verify their domains](management-api.md#organization-domains)
+before registering new HTTPS names. Resolve conflicting claims with the
+operators and check trusted network destinations independently. Keep the
+existing identifiers in place during review. A new API can use its
+generated default while verification is pending. Do not assign a domain
+or move grants based on the inventory.
 
 ### Member groups in schema 54
 

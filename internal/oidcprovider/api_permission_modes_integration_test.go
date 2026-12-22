@@ -13,6 +13,7 @@ import (
 func TestAPIPermissionModeManagement(t *testing.T) {
 	a := newAccessFixture(t)
 	owner := a.member.OrganizationID
+	a.seedAPIDomain(owner, "catalog.example.test")
 	base := "/api/v1/organizations/" + owner + "/api-resources"
 	create := func(fields string, status int) map[string]any {
 		t.Helper()

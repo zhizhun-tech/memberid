@@ -181,6 +181,8 @@ func (w *v1Writer) failure(err error) {
 		problem(w, http.StatusConflict, "username_taken")
 	case errors.Is(err, identity.ErrMemberEmailTaken):
 		problem(w, http.StatusConflict, "email_taken")
+	case errors.Is(err, identity.ErrVerifiedDomainRequired):
+		problem(w, http.StatusConflict, "verified_domain_required")
 	case errors.Is(err, identity.ErrConflict):
 		problem(w, http.StatusConflict, "conflict")
 	case errors.Is(err, identity.ErrProviderUnavailable):

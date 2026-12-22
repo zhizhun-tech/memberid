@@ -17,6 +17,13 @@ func apiTestInput(uri string) APIResourceInput {
 	return APIResourceInput{ResourceURI: &uri, DisplayName: "Reports", Scopes: []APIScope{{Name: "read", Description: "Read reports"}, {Name: "publish", Description: "Publish reports"}}}
 }
 
+func seedVerifiedDomain(t *testing.T, s *Store, owner, name string) {
+	t.Helper()
+	if _, err := s.pool.Exec(t.Context(), "INSERT INTO organization_domains(organization_id,name,verified_at) VALUES($1,$2,now())", keyOf[Organization](owner), name); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAPIResourceOwnership(t *testing.T) {
 	ctx, s := t.Context(), testStore(t)
 	service := NewManagementService(s, nil, nil, 0)
@@ -27,6 +34,8 @@ func TestAPIResourceOwnership(t *testing.T) {
 		return administratorActor(t, s, m, f).Principal()
 	}
 	a, b := admin(owner.ID, 71), admin(other.ID, 72)
+	seedVerifiedDomain(t, s, owner.ID, "example.test")
+	seedVerifiedDomain(t, s, other.ID, "other.test")
 	input := apiTestInput("https://api.example.test/reports")
 	first, err := service.CreateAPIResource(ctx, a, owner.ID, apiTestIssuer, input)
 	if err != nil || !ValidID(first.ID, APIResourceKind) || first.OwnerOrganizationID != owner.ID || !first.Enabled || first.Revision != 1 {
@@ -35,7 +44,10 @@ func TestAPIResourceOwnership(t *testing.T) {
 	if _, err := service.CreateAPIResource(ctx, b, other.ID, apiTestIssuer, input); !errors.Is(err, ErrConflict) {
 		t.Fatal("duplicate audience", err)
 	}
-	second, err := service.CreateAPIResource(ctx, b, other.ID, apiTestIssuer, apiTestInput(first.ResourceURI+"/"))
+	if _, err := service.CreateAPIResource(ctx, b, other.ID, apiTestIssuer, apiTestInput(first.ResourceURI+"/")); !errors.Is(err, ErrVerifiedDomainRequired) {
+		t.Fatal("foreign host", err)
+	}
+	second, err := service.CreateAPIResource(ctx, b, other.ID, apiTestIssuer, apiTestInput("https://api.other.test/reports/"))
 	if err != nil || first.ScopeToken("read") == second.ScopeToken("read") || evidenceScope.MatchString(first.ScopeToken("read")) ||
 		first.Scopes[0].ID == second.Scopes[0].ID {
 		t.Fatal(second, err)
@@ -93,6 +105,7 @@ func TestAPIVerifierAuthority(t *testing.T) {
 		return administratorActor(t, s, member, factor).Principal()
 	}
 	a, b := admin(owner.ID, 76), admin(other.ID, 77)
+	seedVerifiedDomain(t, s, owner.ID, "example.test")
 	input := apiTestInput("https://verify.example.test")
 	r, err := service.CreateAPIResource(ctx, a, owner.ID, apiTestIssuer, input)
 	if err != nil {
@@ -213,6 +226,7 @@ func TestAPIVerifierRotationDeadlineAndConflicts(t *testing.T) {
 	owner, _ := organizationAndMember(t, s)
 	member, factor := administratorMember(t, s, owner.ID, 78)
 	admin := administratorActor(t, s, member, factor).Principal()
+	seedVerifiedDomain(t, s, owner.ID, "example.test")
 	api, err := service.CreateAPIResource(ctx, admin, owner.ID, apiTestIssuer, apiTestInput("https://rotation.example.test"))
 	if err != nil {
 		t.Fatal(err)
@@ -391,6 +405,7 @@ func TestAPIResourceEvidenceSeparation(t *testing.T) {
 	ctx, s := t.Context(), testStore(t)
 	service, p := NewManagementService(s, nil, nil, 0), OperatorPrincipal()
 	owner := s.SystemOrganizationID()
+	seedVerifiedDomain(t, s, owner, "example.test")
 	input := apiTestInput("https://api.example.test")
 	if _, err := service.CreateAPIResource(ctx, p, owner, apiTestIssuer, input); err != nil {
 		t.Fatal(err)

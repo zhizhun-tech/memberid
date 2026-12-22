@@ -281,6 +281,7 @@ func TestLibraryServicePaths(t *testing.T) {
 func TestLibraryServiceDelegation(t *testing.T) {
 	a := newAccessFixture(t)
 	org := a.member.OrganizationID
+	a.seedAPIDomain(org, "example.test")
 	base := appRoot + org
 	register := func(uri string) identity.APIResource {
 		body := fmt.Sprintf(`{"displayName":"Catalog","resourceUri":%q,"scopes":[{"name":"read","description":"Read totals","mode":"both"}]}`, uri)

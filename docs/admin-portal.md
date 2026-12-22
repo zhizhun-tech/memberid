@@ -277,8 +277,11 @@ After a lost response check operation history first. See the equivalent
 
 ### API authorization
 
-- In **API 资源**, register an HTTPS resource URI with named scopes and
-  descriptions. Check the revision before saving changes. Disabling an API
+- In **API 资源**, register the API with named scopes and descriptions.
+  Leave the custom URI blank for the generated default. For an HTTPS
+  identifier, use **验证组织域名** to verify the API owner's domain in a
+  separate tab, then return to the registration form.
+  Check the revision before saving changes. Disabling an API
   ends dependent access. Use **令牌查询凭据** to set each verifier's deployment
   name and organizations. Review broad coverage carefully. Save the ID and
   secret once. For rolling deployments, inspect both generations, recent

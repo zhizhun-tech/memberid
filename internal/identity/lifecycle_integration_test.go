@@ -203,6 +203,7 @@ func TestLifecycleAPIScopeSelections(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := client.ClientID
+	seedVerifiedDomain(t, s, org, "example.test")
 	api, err := service.CreateAPIResource(ctx, p, org, apiTestIssuer, apiTestInput("https://reports.example.test"))
 	if err != nil {
 		t.Fatal(err)

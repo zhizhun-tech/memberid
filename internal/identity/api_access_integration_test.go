@@ -28,6 +28,9 @@ func testAPIReview(t *testing.T, original bool) {
 		return org.ID, administratorActor(t, s, m, f).Principal()
 	}
 	owner, resourceAdmin := admin(73)
+	if !original {
+		seedVerifiedDomain(t, s, owner, "example.test")
+	}
 	publisher, clientAdmin := admin(74)
 	org, consumerAdmin := admin(75)
 	r, err := service.CreateAPIResource(ctx, resourceAdmin, owner, apiTestIssuer, apiTestInput("https://reports.example.test"))

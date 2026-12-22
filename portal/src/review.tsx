@@ -110,6 +110,11 @@ export function SensitiveReview({ workspace, title, children, check, submit, clo
         setPhase("review")
         return
       }
+      if (error.code === "verified_domain_required") {
+        setMessage("请先为 API 所属组织验证域名，或清空自定义 URI 使用默认 URI")
+        setPhase("error")
+        return
+      }
       setMessage(
         error.status === 400 || error.status === 422
           ? "输入有误，请检查后重新操作"

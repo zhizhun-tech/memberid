@@ -32,9 +32,19 @@ const txtLabel = "_memberid."
 
 var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
+var ErrVerifiedDomainRequired = errors.New("the owner needs a verified domain covering this host")
+
 func domainName(raw string) (string, error) {
+	name, err := dnsHost(raw)
+	if err != nil || len(name)+len(txtLabel) > 253 {
+		return "", ErrInvalid
+	}
+	return name, nil
+}
+
+func dnsHost(raw string) (string, error) {
 	name := strings.TrimSuffix(raw, ".")
-	if len(name)+len(txtLabel) > 253 || !strings.Contains(name, ".") || strings.ContainsFunc(name, func(r rune) bool { return r > 127 }) {
+	if len(name) > 253 || !strings.Contains(name, ".") || strings.ContainsFunc(name, func(r rune) bool { return r > 127 }) {
 		return "", ErrInvalid
 	}
 	name = strings.ToLower(name)
@@ -253,10 +263,13 @@ func verifyDomain(ctx context.Context, tx pgx.Tx, org OrganizationID, id resourc
 // Choose the most specific verified suffix across all organizations
 // before checking its owner. A parent cannot override a delegated child.
 func verifiedDomainForHost(ctx context.Context, db queryer, org, host string) (*resourceKey[OrganizationDomain], error) {
-	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	host, err := dnsHost(host)
+	if err != nil {
+		return nil, nil
+	}
 	var id resourceKey[OrganizationDomain]
 	var owner OrganizationID
-	err := db.QueryRow(ctx, `SELECT id,organization_id FROM organization_domains
+	err = db.QueryRow(ctx, `SELECT id,organization_id FROM organization_domains
  WHERE verified_at IS NOT NULL AND retired_at IS NULL AND (name=$1 OR $1 LIKE '%.'||name)
  ORDER BY length(name) DESC LIMIT 1`, host).Scan(&id, &owner)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -277,9 +290,12 @@ func bindAPIDomain(ctx context.Context, tx pgx.Tx, org string, resource APIResou
 		return ErrInvalid
 	}
 	domain, err := verifiedDomainForHost(ctx, tx, org, u.Hostname())
-	if err != nil || domain == nil {
+	if err != nil {
 		return err
 	}
+	if domain == nil {
+		return ErrVerifiedDomainRequired
+	}
 	_, err = tx.Exec(ctx, "INSERT INTO oauth_api_domain_bindings(uri,resource_id,domain_id) VALUES($1,$2,$3)", uri, resource, domain)
-	return err
+	return storageError(err)
 }

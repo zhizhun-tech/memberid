@@ -17,6 +17,14 @@ func TestApplicationManagementAuthorization(t *testing.T) {
 	a.request(consumer, "GET", resources, "", 403)
 	a.request(sourceOwner, "POST", resources, `{"displayName":"Reports","resourceUri":"https://reports.example.test","scopes":[{"name":"write","name":"read","description":"Read totals"}]}`, 400)
 	a.request(sourceOwner, "POST", resources, `{"displayName":"Reports","resourceUri":"https://reports.example.test","scopes":[{"Name":"read","description":"Read totals"}]}`, 400)
+	a.seedAPIDomain(a.platform.OrganizationID, "example.test")
+	for _, caller := range []identity.Member{sourceOwner, a.platform} {
+		if got := a.request(caller, "POST", resources, "{"+fields+"}", 409); got["code"] != "verified_domain_required" {
+			t.Fatal("expected proof by the API owner", got)
+		}
+	}
+	a.seedAPIDomain(sourceOwner.OrganizationID, "reports.example.test")
+	a.seedAPIDomain(publisher.OrganizationID, "details.example.test")
 	source := a.request(sourceOwner, "POST", resources, "{"+fields+"}", 200)["id"].(string)
 	sourcePath := resources + "/" + source
 	a.request(sourceOwner, "GET", resources, "", 200)
