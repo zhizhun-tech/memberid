@@ -98,6 +98,11 @@ func TestServiceDelegationOffline(t *testing.T) {
 		t.Fatal("delegated client introspection disagrees with issuance")
 	}
 	original := f.target.ResourceURI
+	f.target = f.enableAPI(f.target, false)
+	f.host.inspect(delegated, false)
+	f.host.exchangeService(f.policy, raw, f.target, 400)
+	f.target = f.enableAPI(f.target, true)
+	f.host.inspect(delegated, true)
 	f.target = f.setURIs(f.target, []string{original + "/v2"}, 200)
 	next := f.host.exchangeService(f.policy, raw, f.target, 200)
 	if f.host.inspect(delegated, true)["scope"] != original+"/read" || f.host.inspect(next, true)["scope"] != f.target.ResourceURI+"/read" {

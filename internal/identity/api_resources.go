@@ -325,18 +325,20 @@ func (service *ManagementService) UpdateAPIResource(ctx context.Context, princip
 			resource.DisplayName, resource.Scopes = change.DisplayName, explicitModes(change.Scopes)
 		}
 		resource.Revision++
-		if err := tx.QueryRow(ctx, `UPDATE oauth_api_resources SET display_name=$2,scopes=$3,enabled=$4,revision=$5,
- access_revision=CASE WHEN enabled<>$4 THEN $5 ELSE access_revision END WHERE id=$1 RETURNING scopes`, keyOf[APIResource](id), resource.DisplayName, resource.Scopes, resource.Enabled, resource.Revision).Scan(&resource.Scopes); err != nil {
+		// Suspension changes availability only. Keep the existing access
+		// generation, including any irreversible losses on older installations.
+		if err := tx.QueryRow(ctx, `UPDATE oauth_api_resources SET display_name=$2,scopes=$3,enabled=$4,revision=$5
+ WHERE id=$1 RETURNING scopes`, keyOf[APIResource](id), resource.DisplayName, resource.Scopes, resource.Enabled, resource.Revision).Scan(&resource.Scopes); err != nil {
 			return storageError(err)
 		}
 		impact := resourceImpact(previous, resource)
-		if previous.Enabled && !resource.Enabled || len(impact.RemovedApplicationScopes) > 0 {
+		if len(impact.RemovedApplicationScopes) > 0 {
 			if _, err := tx.Exec(ctx, `UPDATE service_grants SET approved=false,revision=gen_random_uuid()
- WHERE resource_id=$1 AND approved AND ($2 OR permission=ANY($3))`, keyOf[APIResource](id), !resource.Enabled, impact.RemovedApplicationScopes); err != nil {
+ WHERE resource_id=$1 AND approved AND permission=ANY($2)`, keyOf[APIResource](id), impact.RemovedApplicationScopes); err != nil {
 				return err
 			}
 		}
-		loss := apiAccessLoss{resource: keyOf[APIResource](id), removed: impact.RemovedMemberScopes, disabled: previous.Enabled && !resource.Enabled}
+		loss := apiAccessLoss{resource: keyOf[APIResource](id), removed: impact.RemovedMemberScopes}
 		if err := loss.apply(ctx, tx); err != nil {
 			return err
 		}
@@ -438,9 +440,9 @@ func resourceImpact(before, after APIResource) apiResourceEvent {
 	if before.Enabled != after.Enabled {
 		e.ChangedFields = append(e.ChangedFields, "enabled")
 		if !after.Enabled {
-			e.AccessImpact = "disabled"
+			e.AccessImpact = "suspended"
 		} else {
-			e.AccessImpact = "freshApprovalRequired"
+			e.AccessImpact = "resumed"
 		}
 	}
 	return e
@@ -450,16 +452,16 @@ func resourceImpact(before, after APIResource) apiResourceEvent {
 // lock. Issuance takes both. A nil client means the definition itself
 // changed. Only definition changes affect mappings targeting this API.
 type apiAccessLoss struct {
-	resource             APIResourceID
-	client               *ApplicationID
-	consumer             *OrganizationID
-	authority            string
-	removed              []string
-	disabled, waiverLost bool
+	resource   APIResourceID
+	client     *ApplicationID
+	consumer   *OrganizationID
+	authority  string
+	removed    []string
+	waiverLost bool
 }
 
 func (loss apiAccessLoss) apply(ctx context.Context, tx pgx.Tx) error {
-	if len(loss.removed) == 0 && !loss.disabled && !loss.waiverLost {
+	if len(loss.removed) == 0 && !loss.waiverLost {
 		return nil
 	}
 	tokens := make([]string, len(loss.removed))
@@ -483,17 +485,17 @@ func (loss apiAccessLoss) apply(ctx context.Context, tx pgx.Tx) error {
 	// token. New grants track continuous permission coverage separately.
 	_, err := tx.Exec(ctx, `WITH retired AS (
   UPDATE oauth_api_delegations SET withdrawn=true,secret_sha256=NULL,revision=revision+1
-  WHERE NOT withdrawn AND ($5::uuid IS NULL OR client_id=$5) AND ($6::uuid IS NULL OR organization_id=$6)
-   AND ((source_id=$1 AND ($2 OR source_scope=ANY($3::text[])))
-    OR ($5 IS NULL AND target_id=$1 AND ($2 OR target_scopes && $3::text[]))) RETURNING id
+  WHERE NOT withdrawn AND ($4::uuid IS NULL OR client_id=$4) AND ($5::uuid IS NULL OR organization_id=$5)
+   AND ((source_id=$1 AND source_scope=ANY($2::text[]))
+    OR ($4 IS NULL AND target_id=$1 AND target_scopes && $2::text[])) RETURNING id
  )
  UPDATE oidc_grants SET revoked_at=now() WHERE revoked_at IS NULL
- AND ($5 IS NULL OR client_id=$5) AND ($6 IS NULL OR organization_id=$6) AND (
+ AND ($4 IS NULL OR client_id=$4) AND ($5 IS NULL OR organization_id=$5) AND (
   delegation_id IN (SELECT id FROM retired) OR
   (id IN (SELECT grant_id FROM oidc_grant_api_resources WHERE resource_id=$1)
-    AND ($2 OR data->'scopes' ?| $4::text[] OR
-      ($7 AND NOT data ? 'consent' AND delegation_id IS NULL AND NOT data->'scopes' ? 'offline_access'
-       AND NOT coalesce((data->'apiAccess'->$8::text->>'consentRequired')::boolean,false)))))`,
-		loss.resource, loss.disabled, loss.removed, tokens, loss.client, loss.consumer, loss.waiverLost, r.ID)
+    AND (data->'scopes' ?| $3::text[] OR
+      ($6 AND NOT data ? 'consent' AND delegation_id IS NULL AND NOT data->'scopes' ? 'offline_access'
+       AND NOT coalesce((data->'apiAccess'->$7::text->>'consentRequired')::boolean,false)))))`,
+		loss.resource, loss.removed, tokens, loss.client, loss.consumer, loss.waiverLost, r.ID)
 	return err
 }

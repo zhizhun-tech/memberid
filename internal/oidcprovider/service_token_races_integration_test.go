@@ -70,7 +70,12 @@ func TestServiceTokenRaces(t *testing.T) {
 		<-issued
 		return token
 	}
-	previous := race(func() { grant() }, 400)
+	api := appRoot + a.third.OrganizationID + "/api-resources/" + id
+	previous := race(func() { a.request(a.third, "PATCH", api, `{"expectedRevision":1,"enabled":false}`, 200) }, 400)
+	c.inspect(previous, false)
+	a.request(a.third, "PATCH", api, `{"expectedRevision":2,"enabled":true}`, 200)
+	c.inspect(previous, true)
+	previous = race(func() { grant() }, 400)
 	grant("read")
 	c.inspect(previous, false)
 	previous = race(func() { a.trust(a.consumer, client, worker, false) }, 400)

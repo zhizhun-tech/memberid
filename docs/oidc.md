@@ -538,6 +538,16 @@ eligible grants can still be used subject to the [upgrade rules](database-upgrad
 On recovery, isolate the restored deployment and reconcile the original
 reservations and validators before permitting old issuance or URI reuse.
 
+### Temporary API suspension
+
+MemberID stops issuing access tokens for a [suspended API](management-api.md#suspending-an-api).
+Online introspection returns `active: false` for its tokens. An otherwise
+valid verifier credential can still authenticate. Offline checks cannot
+observe the pause. A client with a grant for multiple resources can select
+another authorized API explicitly. A failed exchange during suspension
+does not extend the lifetime of the code, refresh token or grant. After
+resumption, only unused and still eligible credentials can be exchanged.
+
 ### Service token verification contract
 
 The [reference verifier](../internal/oidcprovider/api_profile.go) and

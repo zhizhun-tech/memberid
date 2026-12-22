@@ -140,7 +140,7 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		if err := s.lockMemberOrganization(ctx, tx, &request.grant); err != nil {
 			return err
 		}
-		if err := s.eligible(ctx, tx, &request.grant); err != nil {
+		if err := s.checkEligibility(ctx, tx, &request.grant, true); err != nil {
 			return err
 		}
 		issuer := s.service.configuration.Issuer

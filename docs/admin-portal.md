@@ -292,8 +292,10 @@ After a lost response check operation history first. See the equivalent
   **替换** releases the previous name immediately. **移除** releases
   only the selected name. Review the affected permissions and remaining
   URIs before saving. See [changing custom identifiers](management-api.md#changing-custom-https-identifiers).
-  Check the revision before saving changes. Disabling an API
-  ends dependent access. Use **令牌查询凭据** to set each verifier's deployment
+  Check the revision before saving changes. **停用** pauses issuance and
+  online validation. **启用** lets valid permissions work again without new
+  approvals. For a permanent withdrawal revoke the affected permissions
+  or credentials separately. Use **令牌查询凭据** to set each verifier's deployment
   name and organizations. Review broad coverage carefully. Save the ID and
   secret once. For rolling deployments, inspect both generations, recent
   usage and the deadline before finishing or cancelling a staged rotation.

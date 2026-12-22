@@ -248,6 +248,10 @@ func (g grant) selectAPI(targets, scopes []string, userinfo string) (grant, erro
 func (g grant) currentRecipients(ctx context.Context, db databaseReader) (grant, error) {
 	g.APIAccess = maps.Clone(g.APIAccess)
 	for id, b := range g.APIAccess {
+		if b.suspended {
+			delete(g.APIAccess, id)
+			continue
+		}
 		uris, err := registeredURIs(ctx, db, id)
 		if err != nil {
 			return grant{}, err

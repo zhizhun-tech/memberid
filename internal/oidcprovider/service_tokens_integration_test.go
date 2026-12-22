@@ -200,7 +200,10 @@ func TestAutonomousServiceTokens(t *testing.T) {
 	hosted.inspect(y, true)
 	a.restartWithSigningKeyRollover()
 	hosted.inspect(y, true)
+	resourcePath := appRoot + a.third.OrganizationID + "/api-resources/" + id
+	a.request(a.third, "PATCH", resourcePath, `{"expectedRevision":3,"enabled":false}`, 200)
 	a.decideService(a.consumer, worker, id, "subject")
+	a.request(a.third, "PATCH", resourcePath, `{"expectedRevision":4,"enabled":true}`, 200)
 	hosted.inspect(y, false)
 	a.decideService(a.consumer, worker, id, "subject", "read")
 	hosted.inspect(y, false)

@@ -451,11 +451,8 @@ func TestAPIApprovalConsentAndDisable(t *testing.T) {
 	renewed := a.refresh(exampleClientID, secret, "")
 	a.status(renewed, 200)
 	secret = jsonObject(t, renewed)["refresh_token"].(string)
-	disabled := false
-	_, err := identity.NewManagementService(a.store, nil, nil, 0).UpdateAPIResource(t.Context(), identity.OperatorPrincipal(), org, r.ID, a.server.URL, identity.APIResourceChange{ExpectedRevision: r.Revision, Enabled: &disabled})
-	if err != nil {
-		t.Fatal(err)
-	}
-	a.requireAPIGrantRevoked(issuedTokens["access_token"].(string))
+	r = a.enableAPI(r, false)
 	a.invalidRefresh(exampleClientID, secret)
+	a.enableAPI(r, true)
+	a.status(a.refresh(exampleClientID, secret, ""), 200)
 }

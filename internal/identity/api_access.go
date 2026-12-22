@@ -76,6 +76,7 @@ type apiPolicy struct {
 	resourceLifecycle, clientLifecycle, consumerLifecycle int64
 	activation                                            string
 	enrolled                                              bool
+	resourceEnabled                                       bool
 	resource, client, consumer                            storedDecision
 }
 
@@ -111,7 +112,7 @@ func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourc
 	err := db.QueryRow(ctx, `SELECT c.registration,r.display_name,r.resource_uri,r.scopes,r.revision,`+resourceAccessColumn(format)+`,ro.id,ro.`+format.organizationNameColumn()+`,ro.lifecycle_revision,
   c.display_name,c.revision,`+recipient+`,co.id,co.`+format.organizationNameColumn()+`,co.lifecycle_revision,
   coalesce(o.lifecycle_revision,0),coalesce(e.allowed,false) AND o.status='enabled',coalesce(e.activation_id::text,''),
-  coalesce(to_jsonb(rd),'{}'),coalesce(to_jsonb(cd),'{}'),coalesce(to_jsonb(ud),'{}')
+  coalesce(to_jsonb(rd),'{}'),coalesce(to_jsonb(cd),'{}'),coalesce(to_jsonb(ud),'{}'),r.enabled
  FROM oauth_api_resources r JOIN organizations ro ON ro.id=r.owner_organization_id
  JOIN oidc_clients c ON c.client_id=$2 JOIN organizations co ON co.id=c.owner_organization_id
  LEFT JOIN organizations o ON o.id=$1
@@ -119,13 +120,16 @@ func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourc
  LEFT JOIN oauth_api_decisions rd ON rd.resource_id=r.id AND rd.client_id=c.client_id AND rd.organization_id=ro.id AND rd.authority='resource'
  LEFT JOIN oauth_api_decisions cd ON cd.resource_id=r.id AND cd.client_id=c.client_id AND cd.organization_id=co.id AND cd.authority='client'
  LEFT JOIN oauth_api_decisions ud ON ud.resource_id=r.id AND ud.client_id=c.client_id AND ud.organization_id=o.id AND ud.authority='consumer'
- WHERE r.id=$3 AND r.enabled AND c.enabled AND NOT c.system AND c.registration->>'subjectKind'='member'
+ WHERE r.id=$3 AND c.enabled AND NOT c.system AND c.registration->>'subjectKind'='member'
  AND c.registration->'redirect_uris'->>0 IS NOT NULL AND ro.status='enabled' AND co.status='enabled'`, p.consumerID, p.applicationID, p.apiID).Scan(
 		&registration, &p.DisplayName, &p.ResourceURI, &p.Available, &p.resourceEdit, &p.resourceRevision, keyScanner[Organization]{dest: &p.ResourceOwnerID, format: format}, &p.ResourceOwnerName, &p.resourceLifecycle,
 		&p.ClientName, &p.clientEdit, &p.clientRevision, keyScanner[Organization]{dest: &p.ClientOwnerID, format: format}, &p.ClientOwnerName, &p.clientLifecycle,
-		&p.consumerLifecycle, &p.enrolled, &p.activation, &p.resource, &p.client, &p.consumer)
+		&p.consumerLifecycle, &p.enrolled, &p.activation, &p.resource, &p.client, &p.consumer, &p.resourceEnabled)
 	if err != nil {
 		return apiPolicy{}, storageError(err)
+	}
+	if format == source52 && !p.resourceEnabled {
+		return apiPolicy{}, ErrNotFound
 	}
 	p.OfflineEligible = format != source52 && registration.CanRenew() && registration.Refresh
 	// All three approvals on this path concern a Member, including when
@@ -419,6 +423,16 @@ type ApprovedAPI struct {
 }
 
 func ReadApprovedAPI(ctx context.Context, db queryer, org, clientID, resourceID string) (ApprovedAPI, error) {
+	api, err := ReadStoredAPIApproval(ctx, db, org, clientID, resourceID)
+	if err == nil && !api.Resource.Enabled {
+		return ApprovedAPI{}, ErrIneligible
+	}
+	return api, err
+}
+
+// ReadStoredAPIApproval validates the stored decision independently of a temporary
+// suspension. Issuance must also require Resource.Enabled for the selected API.
+func ReadStoredAPIApproval(ctx context.Context, db queryer, org, clientID, resourceID string) (ApprovedAPI, error) {
 	return approvedAPI(ctx, db, org, clientID, resourceID, currentFormat)
 }
 func approvedAPI(ctx context.Context, db queryer, org, clientID, resourceID string, format idFormat) (ApprovedAPI, error) {
@@ -434,7 +448,7 @@ func (p *apiPolicy) approved() (ApprovedAPI, error) {
 	if len(p.resource.current(p.resourceKey())) == 0 || len(names) == 0 {
 		return ApprovedAPI{}, ErrIneligible
 	}
-	out := ApprovedAPI{ClientRevision: p.client.binding(), ClientVersion: p.client.Version, ClientScopes: p.client.ScopeVersions, Resource: APIResource{ID: p.ResourceID, DisplayName: p.DisplayName, OwnerOrganizationID: p.ResourceOwnerID, ResourceURI: p.ResourceURI, Revision: p.resourceEdit, Enabled: true}}
+	out := ApprovedAPI{ClientRevision: p.client.binding(), ClientVersion: p.client.Version, ClientScopes: p.client.ScopeVersions, Resource: APIResource{ID: p.ResourceID, DisplayName: p.DisplayName, OwnerOrganizationID: p.ResourceOwnerID, ResourceURI: p.ResourceURI, Revision: p.resourceEdit, Enabled: p.resourceEnabled}}
 	if p.consumerID != nil {
 		names = p.consumer.current(p.consumerKey())
 		if !p.enrolled || len(names) == 0 {

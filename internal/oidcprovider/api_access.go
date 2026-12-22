@@ -18,6 +18,7 @@ type originalScopesKey struct{}
 // A generic login pins its consumer decision when the organization is chosen.
 type apiBinding struct {
 	activeURIs      []string          // Populated only under the issuance lock.
+	suspended       bool              // Recomputed under the same lock, never persisted.
 	ScopeIDs        map[string]string `json:"scopeIds"`
 	Client          string            `json:"client"`
 	Consumer        string            `json:"consumer,omitempty"`
@@ -137,11 +138,19 @@ func hasAPIScope(r identity.APIResource, token string) bool {
 }
 
 func (g *grant) approvedAPI(ctx context.Context, db databaseReader, org, id string) (identity.ApprovedAPI, error) {
+	api, err := g.checkAPIBinding(ctx, db, org, id)
+	if err == nil && !api.Resource.Enabled {
+		return identity.ApprovedAPI{}, identity.ErrIneligible
+	}
+	return api, err
+}
+
+func (g *grant) checkAPIBinding(ctx context.Context, db databaseReader, org, id string) (identity.ApprovedAPI, error) {
 	binding := g.APIAccess[id]
 	if binding.OrganizationID != "" && binding.OrganizationID != org {
 		return identity.ApprovedAPI{}, identity.ErrIneligible
 	}
-	api, err := identity.ReadApprovedAPI(ctx, db, org, g.ClientID, id)
+	api, err := identity.ReadStoredAPIApproval(ctx, db, org, g.ClientID, id)
 	if err != nil {
 		return identity.ApprovedAPI{}, err
 	}
@@ -199,7 +208,7 @@ func (g *grant) lockAPIs(ctx context.Context, tx pgx.Tx, extra ...identity.APIRe
 	return err
 }
 
-func (g *grant) checkAPIs(ctx context.Context, db databaseReader) error {
+func (g *grant) checkAPIs(ctx context.Context, db databaseReader, projecting bool) error {
 	if g.Delegation != nil {
 		if err := g.checkDelegation(ctx, db, g.OrganizationID); err != nil {
 			return grantEligibilityError(err)
@@ -209,8 +218,18 @@ func (g *grant) checkAPIs(ctx context.Context, db databaseReader) error {
 		if b.Consumer == "" || g.OrganizationID == "" || b.OrganizationID != g.OrganizationID {
 			return oidc.ErrInvalidGrant()
 		}
-		if _, err := g.approvedAPI(ctx, db, g.OrganizationID, id); err != nil {
+		api, err := g.checkAPIBinding(ctx, db, g.OrganizationID, id)
+		if err != nil {
 			return grantEligibilityError(err)
+		}
+		// An AT can retain the original multi-resource approval map. Only
+		// its selected recipient must be available. During code or refresh
+		// exchange the selection still follows, under the resource lock.
+		if projecting {
+			b.suspended = !api.Resource.Enabled
+			g.APIAccess[id] = b
+		} else if !api.Resource.Enabled && slices.ContainsFunc(g.Scopes, func(s string) bool { return strings.HasPrefix(s, id+"/") }) {
+			return oidc.ErrInvalidGrant()
 		}
 	}
 	return nil
