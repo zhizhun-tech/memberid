@@ -86,6 +86,20 @@ func TestApplicationRefreshAcrossDevices(t *testing.T) {
 	result := a.apiRefresh(rt, invoice, "api://"+invoices.ID, 200)
 	fromLogin := a.apiRefresh(identityRT, invoice, "", 200)
 	a.assertAPIResponse(fromLogin, invoices, invoice, "read")
+	// Both credentials can now obtain Invoices. Grant inspection reports
+	// only the scopes present when each credential was originally issued.
+	original := func(secret string) []any {
+		t.Helper()
+		_, id := a.grantTarget(secret)
+		view := a.manage("GET", appRoot+org+"/members/"+a.member.ID+"/grants/"+id+"/api-scopes", "", 200)
+		if view["status"] != "checked" {
+			t.Fatal("could not inspect grant", view)
+		}
+		return view["resources"].([]any)
+	}
+	if rows := original(rt); len(rows) != 1 || rows[0].(map[string]any)["resourceId"] != orders.ID || len(original(identityRT)) != 0 {
+		t.Fatal("later consent changed the original grant view")
+	}
 	fallback := a.apiRefresh(fromLogin["refresh_token"].(string), "", "", 200)
 	if strings.Contains(fallback["scope"].(string), "invoices") {
 		t.Fatal("projection expanded identity grant")

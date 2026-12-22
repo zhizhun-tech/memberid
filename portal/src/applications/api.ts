@@ -98,6 +98,34 @@ export function setAPIConsentPolicy(organizationId: string, body: Models["APICon
   )
 }
 
+export function listApplicationConsents(
+  organizationId: string,
+  clientId: string,
+  source: Models["ApplicationConsents"]["source"],
+  after?: string
+) {
+  return read((signal, header) =>
+    client.GET("/bff/v1/organizations/{organizationId}/api-consents/{clientId}", {
+      signal,
+      params: { header, path: { organizationId, clientId }, query: { source, after } },
+    })
+  )
+}
+
+export function withdrawApplicationConsent(
+  organizationId: string,
+  clientId: string,
+  body: Models["ConsentWithdrawal"]
+) {
+  return write((signal, header) =>
+    client.POST("/bff/v1/organizations/{organizationId}/api-consents/{clientId}/withdraw", {
+      signal,
+      body,
+      params: { header, path: { organizationId, clientId } },
+    })
+  )
+}
+
 export function listApplicationPermissions(organizationId: string, clientId: string, after?: string) {
   return read((signal, header) =>
     client.GET("/bff/v1/organizations/{organizationId}/api-access/{clientId}", {

@@ -63,6 +63,21 @@ func (s *operations) registerAPIResourceRoutes(prefix, issuer string) {
 		result, err := s.management.APIConsentPolicy(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), &input)
 		Respond(w, result, err)
 	})
+	consents := prefix + "/organizations/{organizationId}/api-consents/{clientId}"
+	s.routes.HandleFunc("GET "+consents, management.WithQuery(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		result, err := s.management.ApplicationConsents(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"), q.Get("source"), q.Get("after"))
+		w.Header().Set("Cache-Control", "no-store")
+		Respond(w, result, err)
+	}, "source", "after"))
+	s.routes.HandleFunc("POST "+consents+"/withdraw", func(w http.ResponseWriter, r *http.Request) {
+		var input identity.ConsentWithdrawal
+		if !management.DecodeRequest(w, r, &input) {
+			return
+		}
+		err := s.management.WithdrawApplicationConsent(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"), input)
+		Respond(w, map[string]bool{"saved": true}, err)
+	})
 	permissions := prefix + "/organizations/{organizationId}/api-access/{clientId}"
 	s.routes.HandleFunc("GET "+permissions, management.WithQuery(func(w http.ResponseWriter, r *http.Request) {
 		page, err := s.management.ApplicationPermissions(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"), r.URL.Query().Get("after"))

@@ -133,6 +133,20 @@ func (s *Service) registerAPIPolicy(routes routeMux) {
 		}
 		return peopleResult(result.JSON200)
 	}))
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/api-consents/{clientId}", s.peopleRead([]string{"source", "after"}, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.ListApplicationConsentsWithResponse(ctx, p.org, p.PathValue("clientId"), &api.ListApplicationConsentsParams{XRequestID: p.id, Source: api.ListApplicationConsentsParamsSource(p.q.Get("source")), After: p.value("after")})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("POST /bff/v1/organizations/{organizationId}/api-consents/{clientId}/withdraw", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.WithdrawApplicationConsentJSONRequestBody) (any, error) {
+		result, err := s.sdk.WithdrawApplicationConsentWithResponse(ctx, p.org, p.PathValue("clientId"), &api.WithdrawApplicationConsentParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
 	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/api-access/{clientId}", s.peopleRead([]string{"after"}, func(ctx context.Context, p peopleRequest) (any, error) {
 		result, err := s.sdk.ListApplicationPermissionsWithResponse(ctx, p.org, p.PathValue("clientId"), &api.ListApplicationPermissionsParams{XRequestID: p.id, After: p.value("after")})
 		if err != nil {

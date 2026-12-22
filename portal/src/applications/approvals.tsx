@@ -1,10 +1,11 @@
-import { Alert, Button, Checkbox, Flex, Input, Radio, Table, Tag } from "antd"
+import { Alert, Button, Checkbox, Flex, Input, Radio, Table, Tabs, Tag } from "antd"
 import { useState } from "react"
 import { type Scope, Identifier, useQuery, useReview, uuid } from "./tasks.tsx"
 import type { Models } from "./transport.ts"
 import { ChooseMember, Selection, type Entry, Groups } from "./selection.tsx"
 import { changes, consentLabels, consentRequirement, editScopes, updateLists, selectionChanges, policyLabels } from "./decisions.ts"
 import * as api from "./api.ts"
+import { ConsentList } from "./consents.tsx"
 
 type Decision = Models["APIDecision"]
 type Review = Models["APIAccessReview"]
@@ -100,7 +101,13 @@ export function ApplicationPermissions(props: Scope & { clientId: string }) {
         <Inspect {...props} resourceId={resourceId} close={() => inspect("")} />
       </>
     )
-  return <PermissionList {...props} inspect={inspect} />
+  return (
+    <Tabs destroyOnHidden items={[
+      { key: "configuration", label: "声明与批准", children: <PermissionList {...props} inspect={inspect} /> },
+      { key: "organization", label: "组织同意", children: <ConsentList {...props} source="organization" /> },
+      { key: "personal", label: "个人同意", children: <ConsentList {...props} source="personal" /> },
+    ]} />
+  )
 }
 
 function PermissionList({ workspace, organizationId, clientId, inspect }: Scope & {

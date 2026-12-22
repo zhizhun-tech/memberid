@@ -332,6 +332,17 @@ After a lost response check operation history first. See the equivalent
   Choose **查看与编辑** or enter the API resource ID to review another API.
   Change **静态权限声明** to update the application configuration. To revoke
   existing approval, change the consuming organization's decision separately.
+- For the same application, use **组织同意** and **个人同意** to see
+  [current approvals](management-api.md#review-an-applications-delegated-consent)
+  in the selected organization. On a personal row choose **撤销个人同意**.
+  Check the Member, permission and remaining organization coverage before
+  confirming. Online-only coverage cannot authorize offline renewal.
+  Check operation history after a lost response. An offline verifier can
+  accept an already issued token until expiry.
+- In a Member's Grant details, **查看本次授权的原始 API 权限** limits the
+  result to the original grant. Permissions approved later for the same
+  application appear in the consent views even if this grant began with
+  no API permissions.
 - New delegated permissions allow requests by default.
   The API owner can set **委托权限申请** for each permission. To override
   these defaults for one application, clear **遵循 API 默认规则** and select

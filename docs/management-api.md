@@ -900,6 +900,37 @@ For a compromised credential send `revokeCredential` with its exact `credentialI
 
 ## API access decisions
 
+### Review an application's delegated consent
+
+Use GET `/api/v1/organizations/{organizationId}/api-consents/{clientId}`
+with `source=organization` or `source=personal`. The caller must be an
+administrator acting in the enrolled organization. A platform administrator
+chooses one organization per request. Owning the application or the API
+does not authorize access to another organization's approvals.
+
+The response identifies the organization and application by name and ID.
+Each item represents a current decision for one API and permission. It
+includes the permission name, resource and scope IDs, and whether consent
+covers offline use. A decision alone proves neither current eligibility
+nor token use. The organization view includes approvals made on behalf of
+eligible Members. The personal view identifies the Member and shows the
+independent `organizationCoverage` for the same scope. The values are
+`none`, `online` and `offline` (includes online). When present, pass
+`nextAfter` as `after` with the same source to read the next 20 approvals.
+
+To withdraw one personal approval, review the Member, API, permission and
+remaining coverage. POST to the same path with `/withdraw` appended.
+Send the selected row's `consentId` and its `review` as `expectedReview`.
+A successful response contains `{"saved":true}`. Reload on 409. A new
+approval or a change to independent coverage requires a fresh review.
+Management history records `oauth.consent.withdraw` with the administrator,
+target Member, organization, application, permission and outcome.
+
+Independent approvals remain valid. If only online consent remains, an
+earlier Refresh Token cannot use it to obtain this permission. Offline
+validators can still accept an issued access token until it expires.
+Withdrawal does not prevent a later decision under the current policy.
+
 ### Organization consent policy
 
 GET `/api/v1/organizations/{organizationId}/api-consent-policy` to read

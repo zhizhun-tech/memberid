@@ -102,6 +102,31 @@ func TestPortalAPIAccess(t *testing.T) {
 			t.Fatal("incorrect preview")
 		}
 		call("PUT", access, accept, 200)
+		consents := "/api-consents/" + id
+		personal := consents + "?source=personal"
+		eventSQL(t, f, fmt.Sprintf(`INSERT INTO oauth_personal_consents(organization_id,member_id,client_id,scope_id,recipient,permission,offline,approved_order)
+ SELECT '%s','%s','%s',i.id,r.resource_uri,r.id::text||'/read',false,nextval('authentication_order')
+ FROM oauth_api_resources r JOIN oauth_api_scope_identities i ON i.resource_id=r.id AND NOT i.retired
+ WHERE r.id='%s' AND i.name='read'`, f.otherMember.OrganizationID, f.otherMember.ID, id, source))
+		call("GET", owner+personal, "", 403)
+		direct("GET", consumer+personal, "", 403)
+		rows := call("GET", consumer+personal, "", 200)["items"].([]any)
+		if len(rows) != 1 || len(call("GET", consumer+consents+"?source=organization", "", 200)["items"].([]any)) != 0 {
+			t.Fatal("incorrect consent source")
+		}
+		approval := rows[0].(map[string]any)
+		if approval["memberId"] != f.otherMember.ID || approval["organizationCoverage"] != "none" {
+			t.Fatal("wrong personal consent")
+		}
+		body := fmt.Sprintf(`{"consentId":%q,"expectedReview":%q}`, approval["consentId"], approval["review"])
+		withdraw := consents + "/withdraw"
+		call("POST", owner+withdraw, body, 403)
+		direct("POST", consumer+withdraw, body, 403)
+		call("POST", consumer+withdraw, body, 200)
+		call("POST", consumer+withdraw, body, 409)
+		if len(call("GET", consumer+personal, "", 200)["items"].([]any)) != 0 {
+			t.Fatal("portal withdrawal was not applied")
+		}
 		if row := call("GET", consumer+permissions, "", 200)["items"].([]any)[0].(map[string]any); row["approved"].([]any)[0] != "read" {
 			t.Fatal("missing local approval")
 		}

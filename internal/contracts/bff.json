@@ -490,6 +490,98 @@
         }
       }
     },
+    "/bff/v1/organizations/{organizationId}/api-consents/{clientId}": {
+      "get": {
+        "tags": ["API resources and permissions"],
+        "operationId": "listApplicationConsents",
+        "summary": "Review organization or personal consent for an enrolled application",
+        "description": "List current approvals in this organization independently of declarations and eligibility. Use source=personal for Member approvals with a review and remaining organization coverage. Offline coverage includes online access. Follow nextAfter with after for the next 20 approvals.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organizationId",
+            "required": true,
+            "schema": {"$ref": "#/components/schemas/ResourceID"}
+          },
+          {
+            "in": "path",
+            "name": "clientId",
+            "required": true,
+            "schema": {"$ref": "#/components/schemas/ResourceID"}
+          },
+          {"$ref": "#/components/parameters/CSRF"},
+          {
+            "in": "query",
+            "name": "after",
+            "schema": {"$ref": "#/components/schemas/ResourceID"}
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": ["organization", "personal"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Review organization or personal consent for an enrolled application",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ApplicationConsents"}
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/api-consents/{clientId}/withdraw": {
+      "post": {
+        "tags": ["API resources and permissions"],
+        "operationId": "withdrawApplicationConsent",
+        "summary": "Withdraw the reviewed personal API approval",
+        "description": "Use the consentId and review from the personal view. Recheck the approval and independent organization coverage before submitting. Reload on conflict. Other permissions and independent approvals remain in place.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "organizationId",
+            "required": true,
+            "schema": {"$ref": "#/components/schemas/ResourceID"}
+          },
+          {
+            "in": "path",
+            "name": "clientId",
+            "required": true,
+            "schema": {"$ref": "#/components/schemas/ResourceID"}
+          },
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/ConsentWithdrawal"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Withdraw the reviewed personal API approval",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/APIAccessSaved"}
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/bff/v1/organizations/{organizationId}/api-access/{clientId}": {
       "get": {
         "tags": ["API resources and permissions"],
@@ -3961,6 +4053,55 @@
             "format": "int64",
             "minimum": 1
           }
+        }
+      },
+      "ApplicationConsent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["resourceId", "resourceName", "scopeId", "permission", "offline"],
+        "properties": {
+          "resourceId": {"$ref": "#/components/schemas/ResourceID"},
+          "resourceName": {"type": "string"},
+          "scopeId": {"$ref": "#/components/schemas/ResourceID"},
+          "permission": {"type": "string"},
+          "offline": {"type": "boolean"},
+          "consentId": {"$ref": "#/components/schemas/ResourceID"},
+          "memberId": {"$ref": "#/components/schemas/ResourceID"},
+          "memberName": {"type": "string"},
+          "organizationCoverage": {
+            "type": "string",
+            "enum": ["none", "online", "offline"]
+          },
+          "review": {"type": "string"}
+        }
+      },
+      "ApplicationConsents": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["organizationId", "organizationName", "clientId", "clientName", "source", "items"],
+        "properties": {
+          "organizationId": {"$ref": "#/components/schemas/ResourceID"},
+          "organizationName": {"type": "string"},
+          "clientId": {"$ref": "#/components/schemas/ResourceID"},
+          "clientName": {"type": "string"},
+          "source": {
+            "type": "string",
+            "enum": ["organization", "personal"]
+          },
+          "items": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/ApplicationConsent"}
+          },
+          "nextAfter": {"$ref": "#/components/schemas/ResourceID"}
+        }
+      },
+      "ConsentWithdrawal": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["consentId", "expectedReview"],
+        "properties": {
+          "consentId": {"$ref": "#/components/schemas/ResourceID"},
+          "expectedReview": {"type": "string"}
         }
       },
       "OrganizationDomain": {
