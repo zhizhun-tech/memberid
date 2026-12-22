@@ -3,6 +3,7 @@ import { Registrations } from "./oidc.tsx"
 import { LoginPolicy, OIDCUses } from "./consumers.tsx"
 import { Federation, SAMLUses } from "./federation.tsx"
 import { Resources } from "./resources.tsx"
+import { Domains } from "./domains.tsx"
 import { Approvals } from "./approvals.tsx"
 import { Delegations } from "./delegations.tsx"
 import { Authority } from "./authority.tsx"
@@ -37,6 +38,8 @@ export default function Applications({ page, ...scope }: Options) {
         return <Services {...scope} />
       case "resources":
         return <Resources {...scope} />
+      case "domains":
+        return <Domains key={scope.organizationId} {...scope} />
       case "policy":
         return <LoginPolicy {...scope} />
       case "uses":

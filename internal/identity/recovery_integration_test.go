@@ -225,6 +225,13 @@ func TestDatabaseUpgradeRecovery(t *testing.T) {
 			if _, err := source.Exec(ctx, recoveryData(version)); err != nil {
 				t.Fatal(err)
 			}
+			if version >= 61 {
+				if _, err := source.Exec(ctx, `INSERT INTO organization_domains(organization_id,name,challenge,verified_at)
+ VALUES(system_organization_id(),'verified.example.test',NULL,now()),
+       (system_organization_id(),'pending.example.test','pending',NULL)`); err != nil {
+					t.Fatal(err)
+				}
+			}
 			before := checkRecoveredState(t, source, false)
 			dump := recoveryTool(t, source, nil, "pg_dump", "--format=custom", "--no-owner", "--no-acl")
 			restored := recoveryConnection(t, testdb.Create(t))
@@ -241,6 +248,14 @@ func TestDatabaseUpgradeRecovery(t *testing.T) {
 			}
 			if checkRecoveredState(t, restored, true) != before {
 				t.Fatal("cleanup changed identity, history or retained request data")
+			}
+			if version >= 61 {
+				var valid bool
+				if err := restored.QueryRow(ctx, `SELECT count(*) FILTER(WHERE verified_at IS NOT NULL AND retired_at IS NULL)=1
+ AND count(*) FILTER(WHERE verified_at IS NULL AND retired_at IS NOT NULL AND challenge IS NULL)=1
+ FROM organization_domains`).Scan(&valid); err != nil || !valid {
+					t.Fatal("recovery must retain verified names and retire pending challenges", err)
+				}
 			}
 		})
 	}

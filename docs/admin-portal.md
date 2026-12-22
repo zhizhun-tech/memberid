@@ -49,6 +49,18 @@ name. Only platform administrators can set or reset a password. Save the
 one-time result before closing it. Never repeat a write after losing a
 response without checking the current record and operation history.
 
+### Domain verification
+
+Open **组织设置 → 域名验证** for the selected organization. Enter a domain
+such as `example.test`, choose **添加域名** and copy the TXT name and value
+into DNS. Choose **验证** once the record is visible. Retry after propagation
+or a temporary DNS error. For an expired request use **放弃验证** and add
+the name again to get a new value.
+
+**移除** lists blocking references if the domain is in use. Clear those
+bindings before releasing the name. A new owner must publish a fresh
+[DNS challenge](management-api.md#organization-domains) after release.
+
 ### Member access
 
 - **凭据绑定** lists active and revoked bindings. Check the specific binding

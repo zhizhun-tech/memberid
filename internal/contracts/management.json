@@ -127,6 +127,89 @@
         }
       }
     },
+    "/api/v1/organizations/{organizationId}/domains": {
+      "get": {
+        "tags": ["Organization domains"],
+        "operationId": "listOrganizationDomains",
+        "summary": "List this organization's domain claims and pending TXT challenges",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"}
+        ],
+        "responses": {
+          "200": {
+            "description": "List this organization's domain claims and pending TXT challenges",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationDomainList"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "post": {
+        "tags": ["Organization domains"],
+        "operationId": "startOrganizationDomain",
+        "summary": "Create a DNS TXT challenge",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StartDomain"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Create a DNS TXT challenge",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationDomain"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/domains/{domainId}": {
+      "post": {
+        "tags": ["Organization domains"],
+        "operationId": "changeOrganizationDomain",
+        "summary": "Verify or discard a challenge or remove an unused verified domain",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"in": "path", "name": "domainId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DomainOperation"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Verify or discard a challenge or remove an unused verified domain",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DomainResult"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/api/v1/organizations/{organizationId}/api-resources": {
       "get": {
         "tags": ["API resources and permissions"],
@@ -4445,6 +4528,46 @@
           "name": {"type": "string", "pattern": "^[a-z][a-z0-9._-]{0,63}$"},
           "description": {"type": "string"},
           "mode": {"type": "string", "enum": ["delegated", "application", "both"], "description": "Defaults to delegated. Include all modes when replacing scopes on an API with application access."}
+        }
+      },
+      "OrganizationDomain": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "verified"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "name": {"type": "string"},
+          "verified": {"type": "boolean"},
+          "txtName": {"type": "string"},
+          "txtValue": {"type": "string"},
+          "expiresAt": {"type": "string", "format": "date-time"}
+        }
+      },
+      "OrganizationDomainList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/OrganizationDomain"}}}
+      },
+      "StartDomain": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {"name": {"type": "string"}}
+      },
+      "DomainOperation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["operation"],
+        "properties": {"operation": {"type": "string", "enum": ["verify", "discard", "remove"]}}
+      },
+      "DomainResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["outcome"],
+        "properties": {
+          "outcome": {"type": "string", "enum": ["verified", "missing", "expired", "unavailable", "conflict", "removed", "inUse"]},
+          "references": {"type": "array", "items": {"type": "string"}}
         }
       },
       "APIResource": {

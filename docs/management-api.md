@@ -483,6 +483,49 @@ reason, previous settings and decision are recorded atomically with a change.
 After a conflict (409) or authentication challenge, read and review again.
 After an uncertain outcome reconcile the current state before resubmitting.
 
+## Organization domains
+
+Platform administrators and administrators of the selected organization
+can manage its domains. A domain has no effect on sign-in or membership.
+An organization may have any number of verified domains, including none.
+
+1. POST `{"name":"Example.Test."}` to
+   `/api/v1/organizations/{organizationId}/domains`. Use ASCII DNS labels
+   (A-labels for internationalized names). Case and a final dot do not
+   distinguish domains. Omit schemes, ports, IP addresses and wildcards.
+2. Publish the exact returned `txtValue` as a DNS TXT record at `txtName`
+   (here `_memberid.example.test`). The challenge lasts 24 hours. GET the
+   collection to list `items`, including pending instructions and
+   `expiresAt`. Starting the same name twice in one organization returns 409.
+   A pending proof does not reserve a name against other organizations.
+3. POST `{"operation":"verify"}` to
+   `/api/v1/organizations/{organizationId}/domains/{domainId}` using the
+   returned `id`. The management service uses its DNS resolver. Check
+   `outcome` even on HTTP 200.
+
+| Outcome | Next step |
+| --- | --- |
+| `verified` | Verification is complete. You can remove this TXT value. |
+| `missing` | Correct the record or wait for propagation and retry. |
+| `unavailable` | Retry after the resolver recovers. |
+| `expired` | Discard this request, start again and publish the new value. |
+| `conflict` | Resolve the existing ownership or binding before retrying. |
+
+Use the same item endpoint with `{"operation":"discard"}` for pending
+requests or `{"operation":"remove"}` for verified domains. Success returns
+`removed`. An `inUse` result preserves ownership and lists blocking
+`references`, including bound URIs of disabled APIs. Clear dependencies
+before a planned move. Release expires outstanding requests for that name.
+The recipient must start a fresh challenge. No grants move with a domain.
+DNS changes alone never revoke or transfer verification.
+
+Only one organization can verify a given name. The most specific verified
+name wins for a host, matching whole labels. For example, `example.test`
+covers `api.example.test` but not `notexample.test`. If another organization
+verifies `east.example.test`, it controls that subtree for new bindings.
+Verification cannot displace an existing binding to another organization.
+Existing bindings stay attached to the domain originally selected.
+
 ## OAuth API resources
 
 In **应用接入 → API 资源**, select the owning organization and register the API. Open its name to inspect its ID, URI and copyable permission names, edit its details or change its status. The same operations are available on the management listener. Use the management access token described above or an authorized application identity. Organization administrators can act only for their own organization. Platform administrators select the organization explicitly. The Admin Portal uses its normal session and CSRF checks.
@@ -527,7 +570,7 @@ belongs to the API Resource. Configure the trusted network endpoint
 separately. Never send a bearer token to a location inferred from an
 identifier. See [RFC 8707 section 3](https://www.rfc-editor.org/rfc/rfc8707.html#section-3).
 
-For a custom identifier use an absolute ASCII HTTPS URI starting with `https://`, at most 2048 bytes, with a host and no user information, wildcard, query or fragment. The issuer, UserInfo, current-organization and management audiences are reserved. Comparison is exact, including case, escapes and trailing slashes. MemberID never fetches the URI or verifies control of a domain. Review the owner and destination independently.
+For a custom identifier use an absolute ASCII HTTPS URI starting with `https://`, at most 2048 bytes, with a host and no user information, wildcard, query or fragment. The issuer, UserInfo, current-organization and management audiences are reserved. Comparison is exact, including case, escapes and trailing slashes. MemberID never fetches the URI. New registrations bind to a matching [verified domain](#organization-domains) of the owner when available. Registration still accepts unverified hosts. Review the owner and destination independently.
 
 The owner, ID and URI are permanent. To change the audience, disable the old registration and register another one. There is no delete or transfer operation. Even disabled registrations keep their URI. Evidence audiences and API URIs exclude one another in both directions. Existing evidence clients can continue sharing an evidence audience. Upgrade reserves known evidence URIs from registrations and management history.
 

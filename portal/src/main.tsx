@@ -168,7 +168,7 @@ const organizationMenu: Entry[] = [
   { name: "API 资源", icon: <ApiOutlined />, children: ["resources"] },
   { name: "授权管理", icon: <KeyOutlined />, children: ["directory", "approvals", "delegations"] },
   { name: "审计日志", icon: <AuditOutlined />, children: ["history"] },
-  { name: "组织设置", icon: <SettingOutlined />, children: ["settings", "admins", "policy"] },
+  { name: "组织设置", icon: <SettingOutlined />, children: ["settings", "domains", "admins", "policy"] },
 ]
 
 function AccountDetails({

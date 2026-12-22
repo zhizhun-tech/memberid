@@ -207,6 +207,71 @@
         }
       }
     },
+    "/bff/v1/organizations/{organizationId}/domains": {
+      "get": {
+        "tags": ["Organization domains"],
+        "operationId": "listOrganizationDomains",
+        "summary": "List this organization's domain claims and pending TXT challenges",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "List this organization's domain claims and pending TXT challenges",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationDomainList"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "post": {
+        "tags": ["Organization domains"],
+        "operationId": "startOrganizationDomain",
+        "summary": "Create a DNS TXT challenge",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StartDomain"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Create a DNS TXT challenge",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationDomain"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/domains/{domainId}": {
+      "post": {
+        "tags": ["Organization domains"],
+        "operationId": "changeOrganizationDomain",
+        "summary": "Verify or discard a challenge or remove an unused verified domain",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "domainId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DomainOperation"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Verify or discard a challenge or remove an unused verified domain",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DomainResult"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/bff/v1/organizations/{organizationId}/api-resources": {
       "get": {
         "tags": ["API resources and permissions"],
@@ -3488,6 +3553,46 @@
         "additionalProperties": false,
         "required": ["items"],
         "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/APIResource"}}}
+      },
+      "OrganizationDomain": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "verified"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "name": {"type": "string"},
+          "verified": {"type": "boolean"},
+          "txtName": {"type": "string"},
+          "txtValue": {"type": "string"},
+          "expiresAt": {"type": "string", "format": "date-time"}
+        }
+      },
+      "OrganizationDomainList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/OrganizationDomain"}}}
+      },
+      "StartDomain": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {"name": {"type": "string"}}
+      },
+      "DomainOperation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["operation"],
+        "properties": {"operation": {"type": "string", "enum": ["verify", "discard", "remove"]}}
+      },
+      "DomainResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["outcome"],
+        "properties": {
+          "outcome": {"type": "string", "enum": ["verified", "missing", "expired", "unavailable", "conflict", "removed", "inUse"]},
+          "references": {"type": "array", "items": {"type": "string"}}
+        }
       },
       "APIResource": {
         "type": "object",

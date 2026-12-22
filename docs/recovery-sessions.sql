@@ -22,6 +22,8 @@ DO $$ BEGIN
         DELETE FROM management_application_tokens;
     END IF;
     IF (SELECT version FROM memberid_schema) >= 61 THEN
+        UPDATE organization_domains SET retired_at=clock_timestamp(),challenge=NULL
+          WHERE verified_at IS NULL AND retired_at IS NULL;
         UPDATE oauth_personal_consents SET withdrawn_order=nextval('authentication_order') WHERE withdrawn_order IS NULL;
         UPDATE oauth_api_decisions SET preauthorized=false,offline_consent=false WHERE authority='consumer' AND preauthorized;
     END IF;
