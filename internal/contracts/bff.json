@@ -3287,6 +3287,58 @@
         }
       }
     },
+    "/bff/v1/organizations/{organizationId}/members/{memberId}/work-profile": {
+      "put": {
+        "operationId": "putMemberWorkProfile",
+        "summary": "Replace the Member work profile at its expected revision",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/PeopleMember"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/MemberWorkProfile"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Replace the Member work profile at its expected revision",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/MemberWorkProfile"}
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "get": {
+        "operationId": "getMemberWorkProfile",
+        "summary": "Read the Member work profile",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/PeopleMember"},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the Member work profile",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/MemberWorkProfile"}
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/bff/v1/organizations/{organizationId}/members/{memberId}/email": {
       "put": {
         "operationId": "putMemberEmail",
@@ -4102,6 +4154,34 @@
         "properties": {
           "consentId": {"$ref": "#/components/schemas/ResourceID"},
           "expectedReview": {"type": "string"}
+        }
+      },
+      "MemberWorkProfile": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["employeeId", "department", "jobTitle", "employeeHireDate", "revision"],
+        "properties": {
+          "employeeId": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "department": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "jobTitle": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "employeeHireDate": {
+            "type": "string",
+            "description": "RFC 3339 timestamp with offset, or an empty string to clear."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
         }
       },
       "OrganizationDomain": {

@@ -2639,6 +2639,74 @@
         }
       }
     },
+    "/api/v1/organizations/{organizationId}/members/{memberId}/work-profile": {
+      "put": {
+        "operationId": "putMemberWorkProfile",
+        "summary": "Replace the Member work profile at its expected revision",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/MemberId"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/MemberWorkProfile"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Replace the Member work profile at its expected revision",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/MemberWorkProfile"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "get": {
+        "operationId": "getMemberWorkProfile",
+        "summary": "Read the Member work profile",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/MemberId"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the Member work profile",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/MemberWorkProfile"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/api/v1/organizations/{organizationId}/members/{memberId}/email": {
       "put": {
         "operationId": "putMemberEmail",
@@ -5120,6 +5188,34 @@
         "properties": {
           "consentId": {"$ref": "#/components/schemas/ResourceID"},
           "expectedReview": {"type": "string"}
+        }
+      },
+      "MemberWorkProfile": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["employeeId", "department", "jobTitle", "employeeHireDate", "revision"],
+        "properties": {
+          "employeeId": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "department": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "jobTitle": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "employeeHireDate": {
+            "type": "string",
+            "description": "RFC 3339 timestamp with offset, or an empty string to clear."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
         }
       },
       "OrganizationDomain": {

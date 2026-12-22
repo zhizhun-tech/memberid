@@ -65,6 +65,7 @@ func TestManagementOperationMatrix(t *testing.T) {
 			{memberPasswordResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/password", []string{"create", "update"}, nil, nil},
 			{memberLifecycleResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/lifecycle", []string{"get", "update"}, []string{"get", "update"}, nil},
 			{memberEmailResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/email", []string{"get", "update"}, []string{"get", "update"}, nil},
+			{memberWorkProfileResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/work-profile", []string{"get", "update"}, []string{"get", "update"}, nil},
 			{memberConsentResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/consents", []string{"list", "delete"}, nil, []string{"list", "delete"}},
 			{memberSignInsResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/signIns", []string{"delete"}, []string{"delete"}, []string{"delete"}},
 			{memberGrantsResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/grants", []string{"list"}, []string{"list"}, nil},

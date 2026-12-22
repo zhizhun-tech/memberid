@@ -103,6 +103,7 @@ GRANT SELECT (authentication_factor_id), INSERT, UPDATE (salt, digest, iteration
     ON password_credentials TO :"management_role";
 GRANT SELECT (account_hash), DELETE ON password_attempt_windows TO :"management_role";
 GRANT SELECT (provider_id), DELETE ON system_dingtalk_admissions, dingtalk_events TO :"management_role";
+GRANT SELECT, INSERT, UPDATE ON member_work_profiles TO :"management_role";
 GRANT INSERT, UPDATE ON organizations, organization_login_slugs, member_emails, member_admissions,
     authentication_providers, dingtalk_applications, feishu_applications, member_groups,
     management_application_identities, oidc_clients, saml_service_providers,

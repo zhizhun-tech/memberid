@@ -271,6 +271,15 @@ Schema 37 preserves existing enrollment receipts with a null key and enforces un
 
 Each applied migration records its source and target versions and SQL checksum together with the recovery-set receipt. Registration import, all applied migrations, and the ledger commit in the same transaction. Fresh schema 61 installations have an empty ledger.
 
+### Member work profiles
+
+Schema 61 adds optional local work profiles. Reapply the runtime grants
+before restarting the services. Check that existing Members return revision
+zero and empty values, with unchanged identifiers and sign-in eligibility.
+The upgrade infers no profile values from directory connections. Recover
+with matching binaries, configuration and backup. A pre-upgrade backup
+does not contain subsequent profile edits.
+
 ### Owner enrollment
 
 Schema 61 moves the ordinary OIDC owner's existing sign-in choice and

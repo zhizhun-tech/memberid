@@ -54,6 +54,16 @@ func TestPortalPeople(t *testing.T) {
 		}
 		call("POST", path+"/password/reset", `{"ignored":false}`, 400)
 		call("PUT", path+"/email", `{"address":""}`, 400)
+		work := path + "/work-profile"
+		change := `{"employeeId":"00037","department":"Finance","jobTitle":"Analyst","employeeHireDate":"2025-01-02T09:30:00+08:00","revision":0}`
+		call("PUT", work, `{"revision":0}`, 400)
+		call("PUT", work, change, 200)
+		call("PUT", work, change, 409)
+		if got := call("GET", work, "", 200); got["employeeId"] != "00037" || got["employeeHireDate"] != "2025-01-02T01:30:00Z" {
+			t.Fatal("lost work profile value", got)
+		}
+		call("GET", list+"/"+f.otherMember.ID+"/work-profile", "", 404)
+		call("PUT", "organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/work-profile", change, 403)
 		call("PUT", path+"/email", `{"revision":0,"address":"member@example.test"}`, 200)
 		call("PUT", path+"/email", `{"revision":0,"address":""}`, 409)
 		if call("GET", path+"/email", "", 200)["address"] != "member@example.test" {
