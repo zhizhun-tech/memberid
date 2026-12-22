@@ -28,9 +28,8 @@ func (g *grant) checkDelegation(ctx context.Context, db databaseReader, org stri
 	if (d.ServiceActor == nil) != (g.Delegation.ServiceActor == nil) || d.ServiceActor != nil && (*d.ServiceActor != *g.Delegation.ServiceActor || d.ActorSubjectID != g.Delegation.ActorSubjectID || d.ActorKind != g.Delegation.ActorKind) {
 		return identity.ErrIneligible
 	}
-	if d.ClientID != g.ClientID || d.OrganizationID != org || d.Revision != g.Delegation.Revision ||
-		d.SourceID != g.Delegation.SourceID || d.TargetID != g.Delegation.TargetID || d.ClientID != g.Delegation.ClientID ||
-		g.APIAccess[d.SourceID].URI != d.Source.ResourceURI {
+	if _, bound := g.APIAccess[d.SourceID]; !bound || d.ClientID != g.ClientID || d.OrganizationID != org || d.Revision != g.Delegation.Revision ||
+		d.SourceID != g.Delegation.SourceID || d.TargetID != g.Delegation.TargetID || d.ClientID != g.Delegation.ClientID {
 		return identity.ErrIneligible
 	}
 	return nil
@@ -78,16 +77,8 @@ func (service *Service) exchangeWithActor(r *http.Request, policy, secret string
 		r.PostForm.Has("requested_token_type") && input.RequestedTokenType != oidc.AccessTokenType {
 		return nil, oidc.ErrInvalidRequest()
 	}
-	if !slices.Equal(r.PostForm["resource"], []string{d.Target.ResourceURI}) {
-		return nil, oidc.ErrInvalidTarget()
-	}
 	if len(input.Scopes) == 0 || len(input.Scopes) > len(d.TargetScopes) || strings.Join(input.Scopes, " ") != r.PostForm.Get("scope") {
 		return nil, oidc.ErrInvalidScope()
-	}
-	for i, s := range input.Scopes {
-		if !hasAPIScope(d.Target, s) || slices.Contains(input.Scopes[:i], s) {
-			return nil, oidc.ErrInvalidScope()
-		}
 	}
 	source, err := identity.ReadApprovedAPI(ctx, service.store.Database(), d.OrganizationID, d.ClientID, d.SourceID)
 	if err != nil {
@@ -129,6 +120,15 @@ func (service *Service) exchangeWithActor(r *http.Request, policy, secret string
 		if err := g.lockAPIs(ctx, tx); err != nil {
 			return err
 		}
+		selection, err := singleAPIRequest(ctx, tx, r.PostForm["resource"], input.Scopes)
+		if err != nil {
+			return err
+		}
+		for _, scope := range selection.Scopes {
+			if !hasAPIScope(d.Target, scope) {
+				return oidc.ErrInvalidScope()
+			}
+		}
 		var expiry time.Time
 		if err := tx.QueryRow(ctx, `SELECT least(absolute_expires_at,$2) FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL FOR SHARE`, identity.ParseRuntimeUUID(g.SessionID), claims.Expiration.AsTime()).Scan(&expiry); err != nil {
 			return oidc.ErrInvalidRequest()
@@ -152,7 +152,9 @@ func (service *Service) exchangeWithActor(r *http.Request, policy, secret string
 		if expiry.Unix() <= now.Unix() {
 			return oidc.ErrInvalidRequest()
 		}
-		g.Scopes, g.Audience, g.Delegated = grantScopes(input.Scopes), []string{d.Target.ResourceURI}, true
+		g.Scopes, g.APIPrefixes = selection.Scopes, selection.APIPrefixes
+		g.Audience, g.Delegated = []string{g.Delegation.Target.ResourceURI}, true
+		issued := g.responseScopes()
 		tokenID := newID()
 		signed, err := service.signAPIJWT(&g, tokenID, now, expiry)
 		if err != nil {
@@ -163,13 +165,13 @@ func (service *Service) exchangeWithActor(r *http.Request, policy, secret string
 		}
 		if actor != nil {
 			record := issuedServiceToken{request: *actor, tokenID: tokenID, raw: signed, actor: subject.ID, resource: d.TargetID, version: subject.Version,
-				member: g.MemberID, original: g.ClientID, source: d.SourceID, delegation: d.ID, scopes: input.Scopes,
-				decisions: map[string]any{"delegationRevision": d.Revision, "sourceApproval": g.APIAccess[d.SourceID]}, issued: now, expiry: expiry}
+				member: g.MemberID, original: g.ClientID, source: d.SourceID, delegation: d.ID, scopes: g.Scopes,
+				decisions: map[string]any{"delegationRevision": d.Revision, "sourceApproval": g.APIAccess[d.SourceID], "issuedScopes": issued}, issued: now, expiry: expiry}
 			if err := record.save(ctx, tx); err != nil {
 				return err
 			}
 		}
-		response = delegationResponse{oidc.AccessTokenResponse{AccessToken: signed, TokenType: oidc.BearerToken, ExpiresIn: uint64(expiry.Unix() - now.Unix()), Scope: input.Scopes}, oidc.AccessTokenType}
+		response = delegationResponse{oidc.AccessTokenResponse{AccessToken: signed, TokenType: oidc.BearerToken, ExpiresIn: uint64(expiry.Unix() - now.Unix()), Scope: issued}, oidc.AccessTokenType}
 		event = grantEvent(ctx, &g)
 		event.Type, event.EventID, event.Outcome = "oidc.token.exchange", tokenID, "succeeded"
 		event.Actor = authevent.Actor{Kind: "client", ID: d.SourceID}

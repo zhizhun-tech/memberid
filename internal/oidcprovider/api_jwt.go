@@ -68,6 +68,9 @@ func (service *Service) apiTokenProfile(next http.Handler) http.Handler {
 				if r, ok := rt.(*refreshRequest); ok && r.applicationRequest(scopes) {
 					r.requestedScopes = scopes
 					r.applicationAPI = true
+				} else if ok && r.ExplicitResources && len(r.APIAccess) != 0 && slices.ContainsFunc(scopes, qualifiedName) {
+					// The locked grant checks the subset after resolving URI names.
+					r.requestedScopes = scopes
 				} else {
 					err = op.ValidateRefreshTokenScopes(scopes, rt)
 				}

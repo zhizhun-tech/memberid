@@ -92,8 +92,8 @@ func TestMultiResourceAuthorization(t *testing.T) {
 			tokens := jsonObject(t, result)
 			raw := tokens["access_token"].(string)
 			claims := f.signedClaims(raw)
-			aud, local := expectedAPIClaims(target, expected)
-			if !slices.Equal(claims["aud"].([]any), []any{aud}) || claims["org_id"] != org || claims["sub"] != f.member.ID || claims["scope"] != local || tokens["scope"] != expected {
+			aud, local, clientScope := expectedAPIClaims(target, expected)
+			if !slices.Equal(claims["aud"].([]any), []any{aud}) || claims["org_id"] != org || claims["sub"] != f.member.ID || claims["scope"] != local || tokens["scope"] != clientScope {
 				t.Fatalf("unexpected subject, recipient or scope for %s (%v, %v)", target, claims["scope"], tokens["scope"])
 			}
 			for _, key := range []string{"groups", "name", "preferred_username", "phone_number", "authentication", "bindingId", "memberId", "amr", "auth_time"} {

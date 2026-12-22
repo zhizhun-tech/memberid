@@ -215,7 +215,7 @@ grant_type=client_credentials
 memberid_organization=<consuming organization ID>
 memberid_service=account
 resource=https://catalog.example.test
-scope=<catalog resource ID>/read
+scope=https://catalog.example.test/read
 ```
 
 | Acting subject | `memberid_service` | `memberid_binding` | Authenticated client |
@@ -224,8 +224,8 @@ scope=<catalog resource ID>/read
 | Hosted Service Account | `host` | Exact approved Trust Binding ID | Hosting Application |
 | Independent Service Account | `account` | Omit | Account's direct client |
 
-Choose one path explicitly. Use one exact resource URI and space-separated,
-fully qualified permissions from that API. The issuer rejects malformed
+Choose one path explicitly. Use space-separated, fully qualified permissions
+from one API. The optional `resource` must select the same API. The issuer rejects malformed
 selectors (`invalid_request`), a mismatched audience (`invalid_target`),
 unapproved paths or permissions (`invalid_scope`) and invalid credentials
 (`invalid_client`). No partial success or fallback is available. The response
@@ -309,18 +309,56 @@ API permission is eligible, authorization returns `access_denied`, even when
 UserInfo was also requested. The same rules apply to `prompt=none`. Silent
 authorization still requires a valid sign-in and the applicable consent.
 
-An [API registration](management-api.md#oauth-api-resources) defines a recipient and its vocabulary independently of OAuth clients. For direct Member access, request `{resourceUri}/{localName}` using the registered HTTPS URI or `api://{resourceId}`. For example, `scope=openid https://api.example.test/orders/read` identifies Orders without a separate resource indicator. An explicit `resource` and the permission prefix must resolve to the same API. The issuer compares exact strings without fetching those URIs. The existing `{resourceId}/{localName}` form with a resource indicator remains available. Use one naming form per request. The slash also excludes collisions with identity, management and authentication evidence scopes. A local name alone never selects a registered API.
+Send the published `{resourceUri}/{localName}` as a scope. For example,
+`scope=openid https://api.example.test/orders/read` selects Orders without
+a separate resource indicator. A client can also specify the target using
+[RFC 8707](https://www.rfc-editor.org/rfc/rfc8707.html#section-2).
+The scope prefix and `resource` may differ when both currently identify
+the same API. Use matching names in new configurations.
 
-The multi-resource convention pairs one exact `resource` parameter per destination with one space-separated `scope` parameter containing qualified names. Each prefix must identify one of the selected resources. A name from one API never grants the same local permission on another. Ordinary API permissions do not request login evidence or identity claims.
-
-After [approval by all three authorities](management-api.md#api-access-decisions), an interactive Member client can request one or more registered APIs with their approved scopes. Include `openid`. The examples below request offline access. For access without renewal omit `offline_access` and keep the same resource and permission parameters. Use the following decoded fields with the normal Authorization Code and PKCE parameters, replacing the placeholder with the actual resource ID.
+After [approval](management-api.md#api-access-decisions), an interactive
+Member client can include these decoded fields with its normal Authorization
+Code and PKCE parameters. Omit `offline_access` for access without renewal.
 
 ```text
 resource=https://api.example.test/reports
-scope=openid offline_access {resourceId}/read {resourceId}/publish
+scope=openid offline_access https://api.example.test/reports/read https://api.example.test/reports/publish
 ```
 
-Each URI and every qualified scope must match. Unknown or repeated targets, unmatched scopes and unapproved permissions fail. When a shared client omits `memberid_organization`, the provider checks the consumer decision when the Member selects an organization. Each authorization displays the client, recipients, identifiers to be shared and requested permissions with descriptions. [Remembered consent](#remembered-consent) applies to each permission.
+The same fields in a query or form body use standard form encoding.
+
+```text
+resource=https%3A%2F%2Fapi.example.test%2Freports&scope=openid+offline_access+https%3A%2F%2Fapi.example.test%2Freports%2Fread+https%3A%2F%2Fapi.example.test%2Freports%2Fpublish
+```
+
+Match the decoded permission up to its last slash exactly. For example,
+the URI `https://api.example.test/v%2F1/` gives the permission
+`https://api.example.test/v%2F1//read`. Encode its literal percent sign
+as `%25` in the form. Changing a slash, case or escape changes the
+identifier. MemberID never follows the URI.
+
+- Multiple APIs can share one authorization. Omit `resource` to infer
+  targets from qualified permissions or send one value per target. Include
+  UserInfo explicitly when combining it with APIs. Select one API per token
+  using a qualified subset or one `resource`. Unknown, repeated,
+  conflicting or ambiguous targets return `invalid_target`.
+- Use only approved permissions on the selected API. A bare name such
+  as `read` cannot select an API. Duplicate permissions, including two
+  spellings of the same permission, and permissions outside the allowed
+  set fail with `invalid_scope`. Scope UUIDs cannot replace names.
+- Existing clients can still request `{resourceId}/{localName}` with an
+  explicit target. Use one naming form per request. Update parsers to
+  expect URI-qualified response names even for these older requests.
+
+Every successful API token response includes the actual `scope` set.
+For each permission, MemberID retains its requested URI prefix, then
+prefers an explicit `resource` if no prefix was supplied. With neither,
+MemberID uses the original authorization's prefix if still bound, or
+the original resource's permanent URI. An explicit stale selector fails.
+Neither a URI nor its reassignment transfers an approval. Issued access
+tokens keep their original response names independently of later edits.
+
+When a shared client omits `memberid_organization`, the provider checks the consumer decision when the Member selects an organization. Each authorization displays the client, recipients, identifiers to be shared and requested permissions with descriptions. [Remembered consent](#remembered-consent) applies to each permission.
 
 Redeem the code once for the indicated API. Its access token carries the Member subject, `org_id` and only the authorized API scopes. The ID Token authenticates the Member to the client. A refresh request can select a subset of the API scopes without changing the original approval. A registered API token does not grant UserInfo access.
 
@@ -362,19 +400,19 @@ querying a directory.
 Use the exact `userinfo_endpoint` from discovery as a [resource indicator](https://www.rfc-editor.org/rfc/rfc8707.html#section-2.1) to select UserInfo. With explicit resources, `openid` still requests an ID Token. It does not implicitly add a UserInfo audience. Include the UserInfo resource to request `profile`, `phone`, `email` or [`groups`](#group-memberships-through-userinfo) under the [identity release rules](#login-and-independent-subjects). The normal identity consent policy also applies. The following decoded fields request UserInfo and two APIs in one authorization.
 
 ```text
-scope=openid profile offline_access {reportsId}/read {reportsId}/publish {archiveId}/read
+scope=openid profile offline_access https://api.example.test/reports/read https://api.example.test/reports/publish https://api.example.test/archive/read
 resource=https://auth.example.test/oauth/userinfo
 resource=https://api.example.test/reports
 resource=https://api.example.test/archive
 ```
 
-Send exactly one approved `resource` on each token request for this grant. Authenticate the client normally and make each request in sequence. The order of the audiences in the authorization request sets no priority.
+The following token requests use one approved `resource` each. Authenticate the client normally and make each request in sequence. The order of the audiences in the authorization request sets no priority.
 
 | Request | Resource | Result |
 | --- | --- | --- |
 | Redeem the code once with its redirect URI and verifier | `https://auth.example.test/oauth/userinfo` | ID Token, access token with `openid profile` and a refresh token if approved |
-| Exchange that refresh token with `scope={reportsId}/read` | `https://api.example.test/reports` | Read-only access token and a replacement refresh token |
-| Exchange the latest refresh token | `https://api.example.test/archive` | Access token with `{archiveId}/read` and another replacement refresh token |
+| Exchange that refresh token with `scope=https://api.example.test/reports/read` | `https://api.example.test/reports` | Read-only access token and a replacement refresh token |
+| Exchange the latest refresh token | `https://api.example.test/archive` | Access token with local permission `read` and another replacement refresh token |
 
 Any approved API may come first. Omit `scope` at the token endpoint for the selected resource's approved scopes, or provide a subset for that audience. Only UserInfo can return the requested profile. Only the selected audience receives a usable bearer token. No login evidence, management or current-organization API permissions are part of this combination.
 
@@ -637,7 +675,7 @@ When a Member uses an application to export a report, the reporting API may need
 | `grant_type` | `urn:ietf:params:oauth:grant-type:token-exchange` |
 | `subject_token` | The current signed Member access token for the reporting API, with the mapped input scope and original consent |
 | `subject_token_type` | `urn:ietf:params:oauth:token-type:access_token` |
-| `resource` | Exactly one target registration URI |
+| `resource` | One target registration URI. Optional when URI-qualified permissions select that target. |
 | `scope` | Nonempty space-separated subset of the approved target's qualified permissions |
 | `requested_token_type` | Optional, only `urn:ietf:params:oauth:token-type:access_token` |
 

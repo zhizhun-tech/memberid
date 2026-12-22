@@ -131,6 +131,25 @@ func TestAutonomousServiceTokens(t *testing.T) {
 	a.request(a.owner, "GET", appRoot+a.owner.OrganizationID+"/service-activity/"+local, "", 404)
 	a.installation(a.consumer, makeServiceKey(t), "Pending installation", "")
 	verifyRestoredTokens(t, a.fixture, api, first, second)
+	qualified := api.ResourceURI + "/read"
+	implicit := c.form(api.ResourceURI, qualified)
+	implicit.Del("resource")
+	for _, form := range []url.Values{implicit, c.form("api://"+api.ID, qualified), c.form(api.ResourceURI, read)} {
+		tokens := c.post("token", form, 200)
+		if tokens["scope"] != qualified {
+			t.Fatal("wrong client scope", tokens["scope"])
+		}
+		claims := c.signedClaims(tokens["access_token"].(string))
+		if claims["scope"] != "read" || claims["aud"].([]any)[0] != api.ID {
+			t.Fatal("wrong service projection")
+		}
+		var name string
+		if err := a.store.Database().QueryRow(t.Context(), "SELECT decisions->'issuedScopes'->>0 FROM service_tokens WHERE id=$1", claims["jti"]).Scan(&name); err != nil || name != qualified {
+			t.Fatal("missing service response name", err)
+		}
+	}
+	c.post("token", c.form(api.ResourceURI, "api://"+newID()+"/read"), 400)
+	c.post("token", c.form("api://"+newID(), qualified), 400)
 	if _, err := verifyAPIProfile(first, a.fixture.server.URL, a.service.configuration.JWKS(), api, a.service.now(), true); err != nil {
 		t.Fatal("unexpected offline revocation", err)
 	}

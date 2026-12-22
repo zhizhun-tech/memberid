@@ -26,11 +26,26 @@ func resolveAPI(ctx context.Context, db databaseReader, prefix string) (string, 
 		return id, nil
 	}
 	var id string
-	err := db.QueryRow(ctx, "SELECT id FROM oauth_api_resources WHERE resource_uri=$1 AND enabled", prefix).Scan(identity.ScanKey[identity.APIResource](&id))
+	err := db.QueryRow(ctx, `SELECT id FROM oauth_api_resources
+ WHERE enabled AND (resource_uri=$1 OR id=(SELECT resource_id FROM oauth_api_domain_bindings WHERE uri=$1))`,
+		prefix).Scan(identity.ScanKey[identity.APIResource](&id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", oidc.ErrInvalidTarget()
 	}
 	return id, err
+}
+
+// Read the live names by ID. An identifier stored in an old authorization
+// is evidence of the original request, never proof of a current binding.
+func registeredURIs(ctx context.Context, db databaseReader, id string) ([]string, error) {
+	var names []string
+	err := db.QueryRow(ctx, `SELECT ARRAY[resource_uri,'api://'||id::text] ||
+ ARRAY(SELECT uri FROM oauth_api_domain_bindings WHERE resource_id=r.id)
+ FROM oauth_api_resources r WHERE id=$1 AND enabled`, identity.ParseKey[identity.APIResource](id)).Scan(&names)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, oidc.ErrInvalidTarget()
+	}
+	return names, err
 }
 
 // Resolve each prefix once. Validate the spelling again against the approved
@@ -63,6 +78,47 @@ func resolveAPINames(ctx context.Context, db databaseReader, scopes []string) ([
 		prefixes[normalized[i]] = prefix
 	}
 	return normalized, prefixes, nil
+}
+
+// Service credentials and exchanges authorize exactly one API. Normalize
+// the request under the issuance lock and keep its spelling for the client.
+func singleAPIRequest(ctx context.Context, db databaseReader, targets, scopes []string) (grant, error) {
+	if len(targets) > 1 || len(targets) == 1 && targets[0] == "" {
+		return grant{}, oidc.ErrInvalidTarget()
+	}
+	if len(scopes) == 0 {
+		return grant{}, oidc.ErrInvalidScope()
+	}
+	keys, names, err := resolveAPINames(ctx, db, scopes)
+	if err != nil {
+		return grant{}, err
+	}
+	id, ok := apiScope(keys[0])
+	if !ok {
+		return grant{}, oidc.ErrInvalidScope()
+	}
+	for i, key := range keys {
+		if resource, ok := apiScope(key); !ok || resource != id || slices.Contains(keys[:i], key) {
+			return grant{}, oidc.ErrInvalidScope()
+		}
+	}
+	uris, err := registeredURIs(ctx, db, id)
+	if err != nil {
+		return grant{}, err
+	}
+	if len(targets) == 1 && !slices.Contains(uris, targets[0]) {
+		return grant{}, oidc.ErrInvalidTarget()
+	}
+	if len(names) == 0 {
+		if len(targets) == 0 {
+			return grant{}, oidc.ErrInvalidTarget()
+		}
+		names = make(map[string]string, len(keys))
+		for _, key := range keys {
+			names[key] = targets[0]
+		}
+	}
+	return grant{Scopes: keys, APIPrefixes: names}, nil
 }
 
 func (g grant) scopeName(token string) string {
@@ -108,9 +164,16 @@ func (g grant) selectAPI(targets, scopes []string, userinfo string) (grant, erro
 	}
 	var target, prefix string
 	if len(targets) == 1 {
-		target, prefix = targets[0], targets[0]
-		if id, ok := strings.CutPrefix(target, "api://"); ok {
-			target = g.APIAccess[id].URI
+		prefix = targets[0]
+		if prefix == userinfo {
+			target = userinfo
+		} else {
+			for _, b := range g.APIAccess {
+				if slices.Contains(b.activeURIs, prefix) {
+					target = b.URI
+					break
+				}
+			}
 			if target == "" {
 				return grant{}, oidc.ErrInvalidTarget()
 			}
@@ -125,7 +188,7 @@ func (g grant) selectAPI(targets, scopes []string, userinfo string) (grant, erro
 		pos := strings.LastIndexByte(s, '/')
 		found := false
 		for id, b := range g.APIAccess {
-			if s[:pos] != b.URI && s[:pos] != "api://"+id {
+			if !slices.Contains(b.activeURIs, s[:pos]) {
 				continue
 			}
 			if target != "" && target != b.URI {
@@ -163,14 +226,18 @@ func (g grant) selectAPI(targets, scopes []string, userinfo string) (grant, erro
 		if names[s] != "" {
 			continue
 		}
-		if prefix != "" && (g.APIPrefixes[s] != "" || strings.HasPrefix(prefix, "api://")) {
+		if prefix != "" {
 			names[s] = prefix
-		} else if original := g.APIPrefixes[s]; original != "" {
-			if original != target {
-				original = "api://" + id
-			}
-			names[s] = original
+			continue
 		}
+		original := g.APIPrefixes[s]
+		if original == "" {
+			original = g.APIAccess[id].URI
+		}
+		if !slices.Contains(g.APIAccess[id].activeURIs, original) {
+			original = "api://" + id
+		}
+		names[s] = original
 	}
 	projected.APIPrefixes = names
 	return projected, nil
@@ -179,24 +246,14 @@ func (g grant) selectAPI(targets, scopes []string, userinfo string) (grant, erro
 // Re-resolve by immutable identity, never by the old spelling. Only modify
 // this exchange's projection, leaving the RT and issued tokens untouched.
 func (g grant) currentRecipients(ctx context.Context, db databaseReader) (grant, error) {
-	if len(g.APIPrefixes) == 0 {
-		return g, nil
-	}
 	g.APIAccess = maps.Clone(g.APIAccess)
-	audience := slices.Clone(g.Audience)
 	for id, b := range g.APIAccess {
-		var uri string
-		if err := db.QueryRow(ctx, "SELECT resource_uri FROM oauth_api_resources WHERE id=$1", identity.ParseKey[identity.APIResource](id)).Scan(&uri); err != nil {
+		uris, err := registeredURIs(ctx, db, id)
+		if err != nil {
 			return grant{}, err
 		}
-		for i, old := range g.Audience {
-			if old == b.URI {
-				audience[i] = uri
-			}
-		}
-		b.URI = uri
+		b.activeURIs = uris
 		g.APIAccess[id] = b
 	}
-	g.Audience = audience
 	return g, nil
 }

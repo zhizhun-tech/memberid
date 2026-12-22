@@ -247,7 +247,7 @@ func (r *refreshRequest) applicationGrant(ctx context.Context, tx pgx.Tx, c clie
 		}
 		return grant{}, err
 	}
-	return g, nil
+	return g.currentRecipients(ctx, tx)
 }
 
 func (s *storage) GetRefreshTokenInfo(ctx context.Context, clientID, secret string) (string, string, error) {
