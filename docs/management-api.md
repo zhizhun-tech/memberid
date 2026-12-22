@@ -912,9 +912,8 @@ a platform administrator acting in it can PUT the reviewed setting.
 
 | Policy | New delegated consent for registered APIs |
 | --- | --- |
-| `administrators` | Only an administrator can give missing consent on behalf of eligible Members. This is the provisional default for new organizations and may change. |
+| `administrators` | Only an administrator can give missing consent on behalf of eligible Members. Upgrades start here immediately. This is also the provisional default for new organizations. |
 | `members` | An eligible Member can approve a permission for themselves if the API allows it. No administrator selection is necessary for that permission. Administrators may still consent on behalf of eligible Members. |
-| `existingSelections` | Upgrade state only. The organization first selects permissions. An eligible Member can then consent where permitted. Choose either policy above to leave this state permanently. |
 
 A policy change records `oauth.consent.policy.update` with the previous
 setting and actor. A stale revision returns 409. Reload an open access

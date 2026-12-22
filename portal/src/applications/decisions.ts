@@ -8,7 +8,6 @@ export const consentLabels = {
 export const policyLabels = {
   administrators: "仅管理员可同意",
   members: "允许成员自行同意 API 开放给成员的权限",
-  existingSelections: "沿用原规则，管理员先选择权限",
 }
 
 export function consentRequirement(scope: Models["APIScope"], review: Pick<Models["APIAccessReview"], "consentPolicy" | "withdrawnScopes">) {

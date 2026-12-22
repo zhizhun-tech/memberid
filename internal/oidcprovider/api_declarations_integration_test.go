@@ -51,7 +51,7 @@ func TestApplicationPermissions(t *testing.T) {
 		req, _ := a.scopeLogin(org, scope, "none", target)
 		requireAuthorizationError(t, req, kind)
 	}
-	deny(read, uri, "invalid_target")
+	deny(read, uri, "consent_required")
 	deny(other.ScopeToken("read"), other.ResourceURI, "invalid_target")
 	a.decide(org, r.ID, declare, 403)
 	a.decide(org, r.ID, `[{"authority":"consumer","scopes":["read"],"preauthorized":true}]`, 200)
@@ -62,7 +62,7 @@ func TestApplicationPermissions(t *testing.T) {
 	a.decide(owner, r.ID, `[{"authority":"consumer","scopes":["write"]}]`, 200)
 	list(owner, "read write", "write")
 	list(org, "read write", "read")
-	deny(write, uri, "invalid_scope")
+	deny(write, uri, "consent_required")
 	a.decide(owner, r.ID, clear, 200)
 	list(owner, "", "write")
 	list(org, "", "read")
@@ -83,7 +83,7 @@ func TestApplicationPermissions(t *testing.T) {
 	a.review(org, r.ID, 404)
 	a.decide(owner, r.ID, declare, 200)
 	list(org, "read write", "")
-	deny(read, uri, "invalid_target")
+	deny(read, uri, "invalid_scope")
 	if a.introspect(verifier, token, 200, false)["active"] != false {
 		t.Fatal("redeclaration reinstated withdrawn access")
 	}

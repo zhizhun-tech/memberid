@@ -121,7 +121,7 @@ func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourc
   c.display_name,c.revision,`+recipient+`,co.id,co.`+format.organizationNameColumn()+`,co.lifecycle_revision,
   coalesce(o.lifecycle_revision,0),coalesce(e.allowed,false) AND o.status='enabled',coalesce(e.activation_id::text,''),
   coalesce(to_jsonb(rd),'{}'),coalesce(to_jsonb(cd),'{}'),coalesce(to_jsonb(ud),'{}'),r.enabled,
-  coalesce(to_jsonb(o)->>'api_consent_policy','existingSelections'),coalesce((to_jsonb(o)->>'api_consent_revision')::bigint,0)
+  coalesce(to_jsonb(o)->>'api_consent_policy','administrators'),coalesce((to_jsonb(o)->>'api_consent_revision')::bigint,0)
  FROM oauth_api_resources r JOIN organizations ro ON ro.id=r.owner_organization_id
  JOIN oidc_clients c ON c.client_id=$2 JOIN organizations co ON co.id=c.owner_organization_id
  LEFT JOIN organizations o ON o.id=$1

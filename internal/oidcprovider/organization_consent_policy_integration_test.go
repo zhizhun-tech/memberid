@@ -107,7 +107,7 @@ func TestOrganizationAPIConsentPolicy(t *testing.T) {
 	deny(org, remove, "none", "invalid_scope")
 }
 
-func TestUpgradedAPIConsentPolicy(t *testing.T) {
+func TestExistingAPIConsentAfterTightening(t *testing.T) {
 	a := newAccessFixture(t)
 	org := a.member.OrganizationID
 	api := a.register(org, "https://old.example.test")
@@ -118,7 +118,7 @@ func TestUpgradedAPIConsentPolicy(t *testing.T) {
 	a.setConsentPolicy(org, "administrators")
 	a.selectToken(rotate, api.ResourceURI, "", read)
 	if a.introspect(check, before, 200, false)["active"] != true {
-		t.Fatal("lost approval after upgrade")
+		t.Fatal("lost approval after tightening")
 	}
 	a.setConsentPolicy(org, "members")
 	a.decide(org, api.ID, `[{"authority":"consumer","scopes":["write"]}]`, 200)

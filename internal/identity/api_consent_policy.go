@@ -69,7 +69,7 @@ func ReadDelegatedRequest(ctx context.Context, db queryer, org, client, resource
 	if err != nil {
 		return ApprovedAPI{}, err
 	}
-	if org == "" || p.policy == "existingSelections" {
+	if org == "" {
 		return p.approved()
 	}
 	if !p.enrolled || p.client.Reviewed != p.clientKey() {

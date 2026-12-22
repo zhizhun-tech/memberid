@@ -68,15 +68,14 @@ CREATE FUNCTION api_scope_ids(api uuid, names text[]) RETURNS uuid[] LANGUAGE sq
         ORDER BY pos)
 $$;
 
--- Upgraded organizations retain their existing selection gate until the
--- administrator chooses a policy. New organizations start with admin consent.
+-- New and upgraded organizations both require administrator consent for
+-- missing permissions. Existing consent retains its original coverage.
 SET CONSTRAINTS organizations_id_resource_kind_fkey IMMEDIATE;
 SET CONSTRAINTS organizations_id_resource_kind_fkey DEFERRED;
 ALTER TABLE organizations
-    ADD COLUMN api_consent_policy text NOT NULL DEFAULT 'existingSelections'
-        CHECK (api_consent_policy IN ('existingSelections','administrators','members')),
+    ADD COLUMN api_consent_policy text NOT NULL DEFAULT 'administrators'
+        CHECK (api_consent_policy IN ('administrators','members')),
     ADD COLUMN api_consent_revision bigint NOT NULL DEFAULT 1 CHECK (api_consent_revision>0);
-ALTER TABLE organizations ALTER COLUMN api_consent_policy SET DEFAULT 'administrators';
 
 ALTER TABLE oauth_api_decisions ADD COLUMN scope_ids uuid[],
     ADD COLUMN withdrawn_scope_ids uuid[] NOT NULL DEFAULT '{}',

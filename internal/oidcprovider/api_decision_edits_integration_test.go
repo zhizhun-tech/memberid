@@ -41,6 +41,20 @@ func TestAPIPermissionContinuity(t *testing.T) {
 			lost, v := a.apiCode(a.member, read+" "+write, r.ResourceURI)
 			pending, proof := a.apiCode(a.member, read, r.ResourceURI)
 			a.decide(org, r.ID, `[{"authority":"`+role+`","scopes":["read"]}]`, 200)
+			if role == "client" {
+				// Changing the static declaration leaves prior consent and
+				// the consumer's independently reviewed permissions in place.
+				if a.introspect(key, combined["access_token"].(string), 200, false)["active"] != true {
+					t.Fatal("removing a declaration recalled a token")
+				}
+				if _, _, _, err := a.service.storage.CreateAccessAndRefreshTokens(ctx, revoked, bad); err != nil {
+					t.Fatal("declaration edit interrupted renewal", err)
+				}
+				a.status(a.exchange(exampleClientID, lost, v), 200)
+				a.status(a.exchange(exampleClientID, pending, proof), 200)
+				a.status(a.refresh(exampleClientID, independent["refresh_token"].(string), ""), 200)
+				return
+			}
 			a.requireAPIGrantRevoked(combined["access_token"].(string))
 			if a.introspect(key, combined["access_token"].(string), 200, false)["active"] != false {
 				t.Fatal("combined grant survived")

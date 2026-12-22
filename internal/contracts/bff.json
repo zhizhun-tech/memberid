@@ -1128,7 +1128,7 @@
           },
           "default": {"$ref": "#/components/responses/Error"}
         },
-        "description": "Only new decisions are affected. Administrators can always consent for eligible Members. Existing selections remain the upgrade boundary until a policy is chosen."
+        "description": "Only new decisions are affected. Administrators can always consent for eligible Members. New and upgraded organizations require administrators for missing consent by default."
       },
       "put": {
         "tags": ["API resources and permissions"],
@@ -1164,7 +1164,7 @@
           },
           "default": {"$ref": "#/components/responses/Error"}
         },
-        "description": "Only new decisions are affected. Administrators can always consent for eligible Members. Existing selections remain the upgrade boundary until a policy is chosen."
+        "description": "Only new decisions are affected. Administrators can always consent for eligible Members. New and upgraded organizations require administrators for missing consent by default."
       }
     },
     "/bff/v1/organizations/{organizationId}/oidc-sign-in-policy": {
@@ -3938,7 +3938,7 @@
         "properties": {
           "policy": {
             "type": "string",
-            "enum": ["administrators", "members", "existingSelections"]
+            "enum": ["administrators", "members"]
           },
           "revision": {
             "type": "integer",
@@ -4161,7 +4161,7 @@
         "additionalProperties": false,
         "required": ["organizationId", "clientId", "clientName", "clientOwnerId", "clientOwnerName", "resourceId", "displayName", "resourceOwnerId", "resourceOwnerName", "resourceUri", "available", "decisions", "review"],
         "properties": {
-          "consentPolicy": {"type":"string","enum":["administrators","members","existingSelections"],"description":"Acting consumer only. The policy for new decisions leaves existing valid consent in place."},
+          "consentPolicy": {"type":"string","enum":["administrators","members"],"description":"Acting consumer only. The policy for new decisions leaves existing valid consent in place."},
           "withdrawnScopes": {"type":"array","items":{"type":"string"},"description":"Explicit consumer withdrawals among the permissions in this review. A Member cannot override them."},
           "clientRestricted": {"type":"boolean","description":"An explicit list overrides the default request policy for this client."},
           "offlineEligible": {"type": "boolean"},

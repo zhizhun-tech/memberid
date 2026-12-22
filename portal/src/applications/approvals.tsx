@@ -28,7 +28,6 @@ function ConsentPolicy({ workspace, organizationId }: Scope) {
         <Alert type="warning" title={policy === "members"
           ? "已接入的应用可直接向符合条件的成员申请权限，无需管理员逐项批准。已有同意继续有效。"
           : "仅限制今后的同意。已有成员同意继续有效，需要单独撤销。"} />
-        {data.policy === "existingSelections" && <span>保存后无法切回升级前的规则。</span>}
       </Flex>,
       api.setAPIConsentPolicy(organizationId, { policy, expectedRevision: data.revision }),
       api.getAPIConsentPolicy(organizationId),
@@ -41,14 +40,9 @@ function ConsentPolicy({ workspace, organizationId }: Scope) {
       <strong>本组织的委托权限同意策略</strong>
       {status}
       {data && (
-        <>
-          {data.policy === "existingSelections" && <Tag>{policyLabels.existingSelections}</Tag>}
-          <Radio.Group aria-label="委托权限同意策略" value={data.policy}
-            onChange={(e) => choose(e.target.value)}
-            options={["administrators", "members"].map((value) => ({
-              value, label: policyLabels[value as keyof typeof policyLabels],
-            }))} />
-        </>
+        <Radio.Group aria-label="委托权限同意策略" value={data.policy}
+          onChange={(e) => choose(e.target.value)}
+          options={Object.entries(policyLabels).map(([value, label]) => ({ value, label }))} />
       )}
       {feedback}
     </Flex>

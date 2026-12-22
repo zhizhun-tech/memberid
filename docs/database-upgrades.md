@@ -104,12 +104,14 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 
 ## Support matrix
 
-Schema 61 preserves the previous selection requirement for upgraded
-organizations. Verify `existingSelections` through the
+Schema 61 sets upgraded organizations to administrators only for new
+consent. Verify `administrators` through the
 [organization consent policy](management-api.md#organization-consent-policy).
 Explicit empty consumer withdrawals stay blocked for existing definitions.
-New organizations provisionally start with `administrators`. Review
-outstanding permissions and Member lists before selecting either policy.
+Existing valid consent continues. A previous selection requiring a
+personal decision cannot supply missing consent. An administrator must
+approve the permission or explicitly enable Member consent. Review
+outstanding permissions and Member lists before enabling it.
 Record this choice and later withdrawals for reconciliation after recovery.
 
 Schema 61 retains existing per-client API owner lists, including empty
