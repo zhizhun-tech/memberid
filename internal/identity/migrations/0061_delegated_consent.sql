@@ -403,6 +403,29 @@ CREATE OR REPLACE VIEW admission_uses AS
     FROM saml_service_providers s JOIN saml_application_enablements e ON e.service_provider_id=s.id
     WHERE s.retired_at IS NULL AND (s.organization_id=e.organization_id OR s.data @> '{"published":true}');
 
+-- Retain a field's opaque identity after deletion. Its key is reusable.
+CREATE TABLE member_fields (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid() CHECK (uuid_extract_version(id)=4),
+    organization_id uuid NOT NULL REFERENCES organizations(id),
+    field_key text COLLATE "C",
+    label text,
+    revision bigint NOT NULL DEFAULT 1,
+    UNIQUE (organization_id,field_key),
+    UNIQUE (id,organization_id),
+    CHECK ((field_key IS NULL) = (label IS NULL))
+);
+CREATE TABLE member_field_values (
+    field_id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    member_id uuid NOT NULL,
+    value text NOT NULL,
+    revision bigint NOT NULL,
+    PRIMARY KEY (field_id,member_id),
+    FOREIGN KEY (field_id,organization_id) REFERENCES member_fields(id,organization_id),
+    FOREIGN KEY (member_id,organization_id) REFERENCES members(id,organization_id) ON DELETE CASCADE
+);
+CREATE INDEX member_fields_by_member ON member_field_values(member_id);
+
 CREATE TABLE member_work_profiles (
     member_id uuid PRIMARY KEY,
     organization_id uuid NOT NULL,

@@ -27,6 +27,7 @@ import {
 import { lazy, Suspense, useState } from "react"
 import { AssignmentReview } from "./administrator.tsx"
 import { WorkProfile } from "./work-profile.tsx"
+import { MemberFields, CustomValues } from "./member-fields.tsx"
 import {
   client,
   RecordName,
@@ -164,6 +165,7 @@ export default function Members({
         </Space>
         {!global && (
           <Space wrap>
+            {!admins && <MemberFields workspace={workspace} organizationId={organizationId} />}
             {!admins && ordinary && (
               <Button icon={<ContactsOutlined />} onClick={() => showImport(true)}>
                 从通讯录添加
@@ -809,6 +811,12 @@ function Profile({
             </div>
           </Form>
           <WorkProfile workspace={workspace} {...path} displayName={record.displayName} />
+          <CustomValues
+            key={path.memberId}
+            workspace={workspace}
+            {...path}
+            displayName={record.displayName}
+          />
           <Button
             type="link"
             onClick={() => {

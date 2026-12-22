@@ -43,6 +43,9 @@ const (
 	memberLifecycleResource                  managementResource = memberResource + "/lifecycle"
 	memberEmailResource                      managementResource = memberResource + "/email"
 	memberWorkProfileResource                managementResource = memberResource + "/work-profile"
+	memberFieldsCollection                   managementResource = organizationResource + "/member-fields"
+	memberFieldResource                      managementResource = memberFieldsCollection + "/{id}"
+	memberValuesResource                     managementResource = memberResource + "/custom-fields"
 	memberConsentResource                    managementResource = memberResource + "/consents"
 	memberSignInsResource                    managementResource = memberResource + "/signIns"
 	memberGrantsResource                     managementResource = memberResource + "/grants"
@@ -101,6 +104,9 @@ var managementOperations = map[managementResource][]string{
 	memberLifecycleResource:                  {actionGet, actionUpdate},
 	memberEmailResource:                      {actionGet, actionUpdate},
 	memberWorkProfileResource:                {actionGet, actionUpdate},
+	memberFieldsCollection:                   {actionList, actionCreate},
+	memberFieldResource:                      {actionUpdate, actionDelete},
+	memberValuesResource:                     {actionGet, actionUpdate},
 	memberGrantsResource:                     {actionList},
 	memberConsentResource:                    {actionList, actionDelete},
 	memberSignInsResource:                    {actionDelete},

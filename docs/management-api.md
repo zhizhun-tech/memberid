@@ -229,6 +229,39 @@ Provider failures use the [standard error response](#request-correlation-and-fai
 When present, `operation` names the failed step and `requestReference`
 identifies the provider diagnostic in local logs.
 
+### Organization Member fields
+
+The initial ownership model is provisional. An organization administrator
+defines local text fields once and can reuse them across applications.
+An application registration carries no authority to administer another
+organization's fields. An unconfigured field is absent from SAML, OIDC
+and SCIM. No directory source populates these values.
+
+Use the following paths under `/api/v1/organizations/{organizationId}`.
+Read arrays in the response's `items` property.
+
+| Method and path | Request and result |
+| --- | --- |
+| GET `/member-fields` | Read each definition's permanent UUID `id`, technical `key`, display `label`, `revision`, populated `valueCount` and deletion `review`. |
+| POST `/member-fields` | Send `{"key":"staff_code","label":"Staff code"}` to create a text field. |
+| PUT `/member-fields` | Send `id`, `revision` and a replacement `label`. The ID, key and values stay intact. |
+| GET `/members/{memberId}/custom-fields` | Read `fieldId`, `key`, `label`, `value` and the value's own `revision` for each active definition. |
+| PUT `/members/{memberId}/custom-fields` | Send one `fieldId`, its last value `revision` and a string `value`. An empty string clears the value. |
+| POST `/member-fields/delete` | After reviewing permanent loss, send `id` and `review` from the current definition. Success returns the removed ID. |
+
+Keys are case-sensitive within the organization. Begin with an ASCII
+letter and use up to 64 ASCII letters, digits or underscores. Labels
+accept 1–128 characters and values up to 1024, without surrounding
+whitespace or control characters. New values start empty at revision
+zero. Equivalent saves preserve revisions and add no change event.
+Read again after a 409 conflict. Audit events identify the field and
+revision without recording private values.
+
+Deletion permanently clears all the organization's Member values for the
+field. Only its UUID reservation and historical audit evidence remain.
+Reusing a key always creates an empty field with a new UUID. This deletion
+rule is settled even if the ownership model changes.
+
 ### Member work profile
 
 Use GET and PUT on

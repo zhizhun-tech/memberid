@@ -152,6 +152,9 @@ func TestSCIMUsers(t *testing.T) {
 	call := reader.request
 	path := "/Users/" + known
 	before := call(full, "GET", path, "", 200)
+	field := a.request(a.owner, "POST", appRoot+reader.org+"/member-fields", `{"key":"staff_code","label":"Local code"}`, 200)
+	a.request(a.owner, "PUT", appRoot+reader.org+"/members/"+known+"/custom-fields",
+		`{"fieldId":"`+field["id"].(string)+`","value":"local-only","revision":0}`, 200)
 	a.request(a.owner, "PUT", appRoot+reader.org+"/members/"+known+"/work-profile",
 		`{"employeeId":"00037","department":"Finance","jobTitle":"Analyst","employeeHireDate":"2025-01-02T01:30:00Z","revision":0}`, 200)
 	if !reflect.DeepEqual(before, call(full, "GET", path, "", 200)) {
