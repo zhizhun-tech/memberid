@@ -156,9 +156,16 @@ func TestConstrainedDelegation(t *testing.T) {
 			t.Fatal("actor admitted outside token exchange", path, r.status)
 		}
 	}
+	for _, targets := range [][]string{nil, {"api://" + target.ID}} {
+		qualified := target.ResourceURI + "/read"
+		result := exchange(key, raw, url.Values{"scope": {qualified}, "resource": targets}, 200, "")
+		if result["scope"] != qualified {
+			t.Fatal("incorrect exchange prefix")
+		}
+	}
 	recorder := enableAuthenticationEvents(t, a.fixture)
 	result := exchange(key, raw, url.Values{"requested_token_type": {string(oidc.AccessTokenType)}}, 200, "")
-	if result["issued_token_type"] != string(oidc.AccessTokenType) || result["scope"] != to || result["refresh_token"] != nil || result["id_token"] != nil || result["expires_in"].(float64) > 120 {
+	if result["issued_token_type"] != string(oidc.AccessTokenType) || result["scope"] != target.ResourceURI+"/read" || result["refresh_token"] != nil || result["id_token"] != nil || result["expires_in"].(float64) > 120 {
 		t.Fatal("unexpected delegated response")
 	}
 	delegated := result["access_token"].(string)
@@ -247,6 +254,13 @@ func TestConstrainedDelegation(t *testing.T) {
 	if got := jsonObject(t, renew(target.ResourceURI, from))["error"]; got != "invalid_target" {
 		t.Fatal("unexpected response to ungranted downstream target", got)
 	}
+	a.status(renew(target.ResourceURI, target.ResourceURI+"/read"), 400)
+	qualified := source.ResourceURI + "/read"
+	updated := renew("api://"+source.ID, qualified)
+	a.status(updated, 200)
+	if jsonObject(t, updated)["scope"] != qualified {
+		t.Fatal("refresh changed the requested source prefix")
+	}
 	narrowed := jsonObject(t, renew(source.ResourceURI, source.ScopeToken("write")))
 	exchange(key, narrowed["access_token"].(string), nil, 400, "invalid_request")
 	fresh = narrowed
@@ -290,7 +304,7 @@ func testDelegationCombinedAuthority(t *testing.T, applicationOnly bool) {
 		return a.call(browserClient(), "POST", "/oauth/token", url.Values{"grant_type": {string(oidc.GrantTypeTokenExchange)}, "subject_token": {result["access_token"].(string)}, "subject_token_type": {string(oidc.AccessTokenType)}, "resource": {target.ResourceURI}, "scope": {target.ScopeToken("read")}}, map[string]string{"Authorization": actorKey})
 	}
 	narrowed := jsonObject(t, exchange())
-	if narrowed["scope"] != target.ScopeToken("read") {
+	if narrowed["scope"] != target.ResourceURI+"/read" {
 		t.Fatal("added unrequested permission")
 	}
 	start, _ := a.authorization(exampleClientID, "openid "+scope, url.Values{"memberid_organization": {org}, "resource": {source.ResourceURI}, "memberid_delegation": {id}, "prompt": {"none"}})

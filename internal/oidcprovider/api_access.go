@@ -17,6 +17,7 @@ type originalScopesKey struct{}
 // Keep the approved revisions with the interaction, grant and access token.
 // A generic login pins its consumer decision when the organization is chosen.
 type apiBinding struct {
+	activeURIs      []string          // Populated only under the issuance lock.
 	ScopeIDs        map[string]string `json:"scopeIds"`
 	Client          string            `json:"client"`
 	Consumer        string            `json:"consumer,omitempty"`
@@ -82,21 +83,32 @@ func (s *storage) bindAPI(ctx context.Context, c client, scopes, targets []strin
 		if err != nil {
 			return nil, oidc.ErrServerError()
 		}
-		uri := approved.Resource.ResourceURI
-		if !remaining[uri] && !remaining["api://"+id] {
+		uris, err := registeredURIs(ctx, s.service.store.Database(), id)
+		if err != nil {
+			return nil, err
+		}
+		var selected string
+		for _, uri := range uris {
+			if remaining[uri] {
+				selected = uri
+				delete(remaining, uri)
+				break
+			}
+		}
+		if selected == "" {
 			return nil, oidc.ErrInvalidTarget()
 		}
-		delete(remaining, uri)
-		delete(remaining, "api://"+id)
 		for _, name := range names {
-			if p := prefixes[name]; p != "" && p != uri && p != "api://"+id {
+			if p := prefixes[name]; p != "" && !slices.Contains(uris, p) {
 				return nil, oidc.ErrInvalidTarget()
 			}
 			if !hasAPIScope(approved.Resource, name) {
 				return nil, oidc.ErrInvalidScope()
 			}
 		}
-		access[id] = bindingFor(approved, org, names)
+		b := bindingFor(approved, org, names)
+		b.URI = selected
+		access[id] = b
 	}
 	return access, nil
 }
@@ -133,7 +145,7 @@ func (g *grant) approvedAPI(ctx context.Context, db databaseReader, org, id stri
 	if err != nil {
 		return identity.ApprovedAPI{}, err
 	}
-	if binding.URI != api.Resource.ResourceURI && len(g.APIPrefixes) == 0 || binding.Client != api.ClientRevision || binding.Consumer != "" && binding.Consumer != api.ConsumerRevision {
+	if binding.Client != api.ClientRevision || binding.Consumer != "" && binding.Consumer != api.ConsumerRevision {
 		return identity.ApprovedAPI{}, identity.ErrIneligible
 	}
 	for _, scope := range g.Scopes {

@@ -107,7 +107,10 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 Schema 61 adds organization domain verification and API URI bindings.
 Reapply [runtime grants](../scripts/runtime-grants.sql) before starting
 the management service. Verify that upgraded organizations initially
-list no domains. Existing registrations do not prove DNS control.
+list no domains. Existing registrations do not prove DNS control. The
+identity role needs read access to URI bindings for [permission
+resolution](oidc.md#registered-api-identifiers). Only the management
+role needs access to DNS challenges.
 
 The pending schema 61 upgrade resolves each registered API permission
 within its own resource. Owner, client and consumer decisions, eligibility

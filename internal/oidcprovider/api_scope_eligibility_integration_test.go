@@ -47,12 +47,12 @@ func (f *accessFixture) expectSelectionError(form url.Values, target, subset, wa
 	}
 }
 
-func expectedAPIClaims(target, scopes string) (string, string) {
+func expectedAPIClaims(target, scopes string) (string, string, string) {
 	id, _, api := strings.Cut(scopes, "/")
 	if !api {
-		return target, scopes
+		return target, scopes, scopes
 	}
-	return id, strings.ReplaceAll(scopes, id+"/", "")
+	return id, strings.ReplaceAll(scopes, id+"/", ""), strings.ReplaceAll(scopes, id+"/", target+"/")
 }
 
 func (f *accessFixture) selectToken(form url.Values, target, subset, want string) (string, url.Values) {
@@ -62,8 +62,8 @@ func (f *accessFixture) selectToken(form url.Values, target, subset, want string
 	tokens := jsonObject(f.t, r)
 	raw := tokens["access_token"].(string)
 	claims := f.signedClaims(raw)
-	aud, local := expectedAPIClaims(target, want)
-	if tokens["scope"] != want || claims["scope"] != local || !slices.Equal(claims["aud"].([]any), []any{aud}) || claims["groups"] != nil {
+	aud, local, full := expectedAPIClaims(target, want)
+	if tokens["scope"] != full || claims["scope"] != local || !slices.Equal(claims["aud"].([]any), []any{aud}) || claims["groups"] != nil {
 		f.t.Fatalf("unexpected scope or recipient: %v / %v / %v", tokens["scope"], claims["scope"], claims["aud"])
 	}
 	secret, _ := tokens["refresh_token"].(string)
@@ -197,10 +197,10 @@ func TestAPIScopeConcurrentRotation(t *testing.T) {
 	result := jsonObject(t, response)
 	// Either the issuer held the shared lock first, or withdrawal won.
 	scope := result["scope"]
-	if scope != read && scope != read+" "+write {
+	if scope != target+"/read" && scope != target+"/read "+target+"/write" {
 		t.Fatal("unexpected concurrent scope", scope)
 	}
-	if f.introspect(key, result["access_token"].(string), 200, false)["active"] != (scope == read) {
+	if f.introspect(key, result["access_token"].(string), 200, false)["active"] != (scope == target+"/read") {
 		t.Fatal("concurrently issued token bypassed withdrawal")
 	}
 	next := apiRefreshForm(result["refresh_token"].(string))
@@ -211,7 +211,7 @@ func TestAPIScopeConcurrentRotation(t *testing.T) {
 		response := <-results
 		f.status(response, 200)
 		issued := jsonObject(t, response)
-		if issued["scope"] != read {
+		if issued["scope"] != target+"/read" {
 			t.Fatal("concurrent replacement recovered write")
 		}
 		f.selectToken(apiRefreshForm(issued["refresh_token"].(string)), target, "", read)

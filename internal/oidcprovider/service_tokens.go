@@ -85,25 +85,20 @@ func (s *Service) issueServiceToken(ctx context.Context, req serviceRequest, for
 			return nil, oidc.ErrInvalidRequest()
 		}
 	}
-	if len(form["resource"]) != 1 || form.Get("resource") == "" {
-		return nil, oidc.ErrInvalidTarget()
-	}
-	scopes := strings.Split(form.Get("scope"), " ")
-	resource, ok := apiScope(scopes[0])
-	if !ok {
-		return nil, oidc.ErrInvalidScope()
-	}
 	var response oidc.AccessTokenResponse
 	err := pgx.BeginFunc(ctx, s.store.Database(), func(tx pgx.Tx) error {
 		if err := req.client.proof().LockServiceUse(ctx, tx, req.client.id); err != nil {
 			return serviceStateError(err, oidc.ErrInvalidClient())
 		}
+		selection, err := singleAPIRequest(ctx, tx, form["resource"], strings.Split(form.Get("scope"), " "))
+		if err != nil {
+			return err
+		}
+		scopes := selection.Scopes
+		resource, _ := apiScope(scopes[0])
 		a, err := identity.ReadServiceAuthorization(ctx, tx, req.path, resource, scopes)
 		if err != nil {
 			return serviceStateError(err, oidc.ErrInvalidScope())
-		}
-		if form.Get("resource") != a.Resource.ResourceURI {
-			return oidc.ErrInvalidTarget()
 		}
 		now := s.now().Truncate(time.Second)
 		expiry := now.Add(accessLifetime)
@@ -120,12 +115,13 @@ func (s *Service) issueServiceToken(ctx context.Context, req serviceRequest, for
 		if err != nil {
 			return err
 		}
+		issued := selection.responseScopes()
 		record := issuedServiceToken{request: req, tokenID: id, raw: signed, actor: a.Subject.ID, resource: resource, scopes: scopes,
-			version: a.Version, decisions: a.Revisions, issued: now, expiry: expiry}
+			version: a.Version, decisions: map[string]any{"permissions": a.Revisions, "issuedScopes": issued}, issued: now, expiry: expiry}
 		if err = record.save(ctx, tx); err != nil {
 			return err
 		}
-		response = oidc.AccessTokenResponse{AccessToken: signed, TokenType: oidc.BearerToken, ExpiresIn: uint64(accessLifetime / time.Second), Scope: scopes}
+		response = oidc.AccessTokenResponse{AccessToken: signed, TokenType: oidc.BearerToken, ExpiresIn: uint64(accessLifetime / time.Second), Scope: issued}
 		return nil
 	})
 	return &response, err

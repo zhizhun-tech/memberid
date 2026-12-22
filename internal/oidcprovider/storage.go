@@ -89,11 +89,6 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 		}
 		input.Scopes = scopes
 		audiences = slices.Clone(audiences)
-		for i, uri := range audiences {
-			if id, ok := strings.CutPrefix(uri, "api://"); ok {
-				audiences[i] = access[id].URI
-			}
-		}
 	}
 	if err != nil {
 		return nil, err
