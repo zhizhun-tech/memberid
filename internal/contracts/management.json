@@ -2166,7 +2166,7 @@
       "put": {
         "tags": ["SAML applications"],
         "operationId": "setSAMLEnrollment",
-        "summary": "Enroll or withdraw the consuming organization",
+        "summary": "Enroll, set local SAML disclosure or withdraw",
         "parameters": [
           {"$ref": "#/components/parameters/RequestID"},
           {"$ref": "#/components/parameters/AppOrganizationID"},
@@ -2174,7 +2174,7 @@
         ],
         "requestBody": {
           "required": true,
-          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApplicationEnablement"}}}
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SAMLUseChange"}}}
         },
         "responses": {
           "200": {
@@ -5932,6 +5932,16 @@
         "required": ["revision"],
         "properties": {"revision": {"type": "integer", "format": "int64", "minimum": 1}}
       },
+      "SAMLUseChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["enabled"],
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "attributes": {"type": "array", "items": {"type": "string", "enum": ["DisplayName", "Email", "OrganizationID"]}},
+          "expectedRevision": {"type": "integer", "format": "int64", "minimum": 1}
+        }
+      },
       "SAMLUse": {
         "type": "object",
         "additionalProperties": false,
@@ -5944,6 +5954,15 @@
           "publisherDomain": {"type": "string"},
           "enabled": {"type": "boolean"},
           "use": {"type": "string", "enum": ["enabled", "included", "withdrawn", "available"]},
+          "disclosure": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["attributes", "revision"],
+            "properties": {
+              "attributes": {"type": "array", "items": {"type": "string", "enum": ["DisplayName", "Email", "OrganizationID"]}},
+              "revision": {"type": "integer", "format": "int64", "minimum": 1}
+            }
+          },
           "memberAdmission": {"type": "string"}
         }
       },

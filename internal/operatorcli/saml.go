@@ -6,7 +6,9 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"math"
 	"os"
+	"strings"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
@@ -14,7 +16,7 @@ import (
 
 func manageSAML(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) < 2 {
-		return errors.New("usage: memberid-operator saml sp <apply|list|inspect|disable|retire|enable-use|withdraw-use> or saml signing <inspect|export-certificate|activate> or saml nameid <inspect|allocate|provision>")
+		return errors.New("usage: memberid-operator saml sp <apply|list|inspect|disable|retire|enable-use|inspect-use|configure-use|withdraw-use> or saml signing <inspect|export-certificate|activate> or saml nameid <inspect|allocate|provision>")
 	}
 	if args[0] == "signing" {
 		return manageSAMLSigning(args[1:], stdout, stderr)
@@ -27,13 +29,26 @@ func manageSAML(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	directory := flags.String("directory", "", "protected installation directory")
 	id, file, organizationID := "", "", ""
 	revision := int64(0)
+	var attributes []string
 	if args[0] == "sp" {
 		switch args[1] {
 		case "apply":
 			flags.StringVar(&file, "file", "", "registration JSON; revision zero creates")
-		case "enable-use", "withdraw-use":
+		case "enable-use", "withdraw-use", "inspect-use", "configure-use":
 			flags.StringVar(&id, "id", "", "registered service provider ID")
 			flags.StringVar(&organizationID, "organization", "", "consumer organization ID")
+			if args[1] == "configure-use" {
+				flags.Int64Var(&revision, "revision", 0, "expected local disclosure revision")
+			}
+			if args[1] == "configure-use" || args[1] == "enable-use" {
+				flags.Func("attributes", "comma-separated DisplayName,Email,OrganizationID or empty for none", func(value string) error {
+					attributes = []string{}
+					if value != "" {
+						attributes = strings.Split(value, ",")
+					}
+					return nil
+				})
+			}
 		case "inspect", "disable", "retire":
 			flags.StringVar(&id, "id", "", "registered service provider ID")
 			if args[1] != "inspect" {
@@ -81,9 +96,17 @@ func manageSAML(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		if err = config.ReadJSON(file, &sp); err == nil {
 			result, err = store.PutSAMLServiceProvider(ctx, identity.OperatorPrincipal(), sp, loaded.IssuerValidation.AllowLoopbackHTTP)
 		}
-	case "enable-use", "withdraw-use":
-		enabled := args[1] == "enable-use"
-		err = store.SetSAMLEnablement(ctx, identity.OperatorPrincipal(), organizationID, id, enabled)
+	case "inspect-use":
+		if !identity.ValidID(id, identity.ApplicationKind) || !identity.ValidID(organizationID, identity.OrganizationKind) {
+			return errors.New("a valid --id and --organization are required")
+		}
+		result, err = (identity.SAMLServiceProvider{ID: id}).SAMLDisclosureForUse(ctx, store.Database(), organizationID, math.MaxInt64)
+	case "enable-use", "withdraw-use", "configure-use":
+		if args[1] == "configure-use" && (revision < 1 || attributes == nil) {
+			return errors.New("--revision and --attributes are required")
+		}
+		enabled := args[1] != "withdraw-use"
+		err = store.ChangeSAMLUse(ctx, identity.OperatorPrincipal(), organizationID, id, identity.SAMLUseChange{Enabled: &enabled, Attributes: attributes, ExpectedRevision: revision})
 		result = map[string]bool{"enabled": enabled}
 	case "disable", "retire":
 		if id == "" || revision < 1 {

@@ -74,6 +74,36 @@ At the common SSO endpoint a shared SP asks for the login organization before in
 
 A SaaS issuing distinct entity IDs and trust configurations per customer uses separate registrations. A shared entity ID has one ACS and one trust policy across its workspaces.
 
+The owner can change the exact ACS for all organizations in one registration
+edit. The new destination takes effect immediately without a domain claim
+or another organization approval. Requests bound to the removed destination
+must restart. Neither destination receives those assertions. Sign-ins that
+already established an SP session remain under the SP's control. A display
+name correction preserves pending requests. Editing a Username template
+affects pending requests in the corresponding organization only.
+
+### Local disclosure
+
+The owner receives its local use at registration. In the Admin Portal choose
+**本组织向应用提供的属性** during registration or enrollment. Later, open the
+organization's SAML application under **应用接入** to change the selection.
+Display name, managed email and organization ID start selected on new uses.
+An empty selection suppresses all three. Username mapping and pairwise
+NameID remain separate. Existing uses keep their previous selection on
+upgrade. See the [management contract](management-api.md#local-saml-disclosure).
+
+Operators can inspect or replace the selection while HTTP services are
+stopped. Use the local revision returned by the first command.
+
+```sh
+memberid-operator saml sp inspect-use --directory "$INSTALLATION" --id "$SP_ID" --organization "$ORG_ID"
+memberid-operator saml sp configure-use --directory "$INSTALLATION" --id "$SP_ID" --organization "$ORG_ID" --revision "$REVISION" --attributes DisplayName,OrganizationID
+```
+
+Use `--attributes=` to opt out of all optional fields. The same flag on
+`enable-use` sets the initial selection for a new external organization.
+An omitted flag preserves an existing selection.
+
 ## Member admission
 
 Each organization using an SP controls its own [Member admission policy](management-api.md#oidc-and-saml-member-admission). Existing and newly enrolled uses allow all otherwise eligible Members by default. A restricted list accepts a direct selection or membership in any selected group. An empty list blocks everyone. Registration, enrollment, employment, username and authentication requirements still apply. Disabling an SP preserves its rules. Withdrawal or removal of publisher approval clears only the affected enrollment’s rule.
@@ -134,7 +164,7 @@ A SaaS with one IdP setting continues to use the common metadata and SSO URL. A 
 
 The assertion omits [MemberID management roles](roles.md). A service provider cannot tell from the assertion whether the Member is a platform or organization administrator.
 
-Add `OrganizationID` to the SP's `attributes` list to release the authenticated Member's stable organization ID. The signed assertion contains one attribute with Name `OrganizationID`, NameFormat `urn:oasis:names:tc:SAML:2.0:attrname-format:basic`, and one `xs:string` value. The default is omission. Renaming the organization preserves the value. An SP can map this ID to its own workspace after verifying the assertion and use the pairwise NameID to identify the Member.
+The local `OrganizationID` choice releases the authenticated Member's stable organization ID. The signed assertion contains one attribute with Name `OrganizationID`, NameFormat `urn:oasis:names:tc:SAML:2.0:attrname-format:basic`, and one `xs:string` value. New uses include it by default. Renaming the organization preserves the value. An SP can map this ID to its own workspace after verifying the assertion and use the pairwise NameID to identify the Member.
 
 The query is limited to 32 KiB, inflated XML to 256 KiB, nesting to 32 levels, XML elements to 2,048, request IDs to 256 bytes, and RelayState to 80 decoded bytes. A nonempty request ID is required. RelayState is returned as opaque text, never used as a redirect target. DTDs, directives, duplicate parameters/elements, ambiguous XML, unsupported extensions, and unsupported algorithms are rejected. No external XML resources are resolved.
 
@@ -144,7 +174,7 @@ The same reservation covers successful responses and signed protocol errors. Mem
 
 Consent is required unless the operator preauthorizes the SP. `IsPassive` succeeds only with a usable shared session, exactly one eligible Member among the organizations admitted by the registration, and preauthorization; otherwise it returns `NoPassive` without an interactive page. `ForceAuthn=true` returns `RequestUnsupported`, because upstream provider login cannot currently prove fresh credentials. Requested authentication context returns `NoAuthnContext`. Unsupported NameID policy, including a first-time mapping with `AllowCreate=false`, returns `InvalidNameIDPolicy`. Unknown SPs, unsafe destinations, invalid signatures, malformed/expired requests, and replay are local HTTP errors. Trusted supported error delivery is a signed SAML status response without an assertion.
 
-Immediately before issuance, a database transaction rechecks the session, request revision, SP login revision, organization activation, Member, factor, binding, and provider eligibility. Changes to sign-in settings invalidate the continuation. Approval changes affect only organizations that lose eligibility. External directory checks occur before the final transaction and their revision-bound observations are revalidated inside it. After acquiring the locks, issuance samples the current time again and rejects an expired interaction, idle session, or absolute session. Time spent waiting on a provider or database lock cannot extend those deadlines. No response is emitted before commit. Logout/revocation prevents future issuance but does not revoke an already issued assertion or end a downstream SP session. SAML Single Logout is not implemented.
+Immediately before issuance, a database transaction rechecks the session, request revision, SP login revision, organization activation, Member, factor, binding, and provider eligibility. Changes to the destination or signing trust invalidate the continuation. A local opt-out takes effect at issuance. Adding information requires a fresh request in the affected organization. Approval changes affect only organizations that lose eligibility. External directory checks occur before the final transaction and their revision-bound observations are revalidated inside it. After acquiring the locks, issuance samples the current time again and rejects an expired interaction, idle session, or absolute session. Time spent waiting on a provider or database lock cannot extend those deadlines. No response is emitted before commit. Logout/revocation prevents future issuance but does not revoke an already issued assertion or end a downstream SP session. SAML Single Logout is not implemented.
 
 The assertion's `Conditions.NotBefore` permits one minute of clock skew; its `NotOnOrAfter` and bearer `SubjectConfirmationData.NotOnOrAfter` share the same two-minute/session cap. The response `Destination` and confirmation `Recipient` are the registered ACS, both `InResponseTo` values identify the reserved request, and the audience is the registered SP entity ID. Consumers must validate these constraints and maintain their own request/assertion replay protection. Atomic IdP transaction consumption does not stop someone reposting an already emitted assertion at the SP.
 

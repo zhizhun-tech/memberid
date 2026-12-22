@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -62,10 +63,8 @@ func (sp SAMLServiceProvider) Validate(loopback bool) error {
 	if !sp.UsernameTemplates.valid() {
 		return ErrInvalid
 	}
-	for index, attribute := range sp.Attributes {
-		if !slices.Contains([]string{"DisplayName", "Email", "OrganizationID"}, attribute) || slices.Contains(sp.Attributes[:index], attribute) {
-			return ErrInvalid
-		}
+	if !validSAMLAttributes(sp.Attributes) {
+		return ErrInvalid
 	}
 	for _, encoded := range sp.SigningCertificates {
 		if len(encoded) > 32<<10 {
@@ -93,9 +92,11 @@ func validSAMLServiceProviderID(id string) bool {
 
 // Only the management query supplies the current username organization list.
 const selectSAMLProvider = "SELECT data,NULL::record[]" + samlProviderColumns
-const samlProviderColumns = `,s.id,s.organization_id,s.entity_id,revision,retired_at IS NOT NULL,login_revision,
+const samlSharedColumns = `,s.id,s.organization_id,s.entity_id,revision,retired_at IS NOT NULL,login_revision,
  ARRAY(SELECT a.organization_id FROM saml_organization_approvals a WHERE a.service_provider_id=s.id ORDER BY a.organization_id),
- ARRAY(SELECT ROW(t.organization_id,t.template) FROM saml_username_templates t WHERE t.service_provider_id=s.id)
+ ARRAY(SELECT ROW(t.organization_id,t.template) FROM saml_username_templates t WHERE t.service_provider_id=s.id)`
+const samlProviderColumns = samlSharedColumns + `,
+ (SELECT e.attributes FROM saml_application_enablements e WHERE e.service_provider_id=s.id AND e.organization_id=s.organization_id)
  FROM saml_service_providers s`
 
 func readSAMLProvider(row pgx.Row) (SAMLServiceProvider, error) {
@@ -114,7 +115,7 @@ func readSAMLProvider(row pgx.Row) (SAMLServiceProvider, error) {
 	}
 	var id, owner, entity string
 	if err := row.Scan(&data, &organizations, ScanKey[SAMLServiceProvider](&id), ScanKey[Organization](&owner), &entity,
-		&revision, &retired, &sp.LoginRevision, &approvals, &templates); err != nil {
+		&revision, &retired, &sp.LoginRevision, &approvals, &templates, &sp.Attributes); err != nil {
 		return sp, storageError(err)
 	}
 	if err := json.Unmarshal(data, &sp); err != nil {
@@ -283,9 +284,30 @@ func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Pri
 		if err := sp.prepareUsernameTemplates(ctx, tx, current); err != nil {
 			return err
 		}
+		sp.Attributes = slices.Clone(sp.Attributes)
+		slices.Sort(sp.Attributes)
+		if revision == 0 {
+			if sp.Attributes == nil {
+				sp.Attributes = defaultSAMLAttributes()
+			}
+		} else {
+			// A registration editor cannot overwrite a local disclosure,
+			// even when it submits a snapshot from an older client.
+			if sp.Attributes != nil && !slices.Equal(sp.Attributes, current.Attributes) {
+				return ErrConflict
+			}
+			sp.Attributes = current.Attributes
+		}
 		sp.LoginRevision = sp.Revision
 		if current.Revision > 0 && sp.sameLoginPolicy(current) {
 			sp.LoginRevision = current.LoginRevision
+			approved := slices.Clone(sp.ApprovedOrganizationIDs)
+			slices.Sort(approved)
+			if sp.DisplayName == current.DisplayName && sp.EnrollmentMode == current.EnrollmentMode &&
+				slices.Equal(approved, current.ApprovedOrganizationIDs) && maps.Equal(sp.UsernameTemplates, current.UsernameTemplates) {
+				result = current
+				return nil
+			}
 		}
 		// The association table is the only stored copy of the active list.
 		registration := sp
@@ -301,13 +323,37 @@ func (store *Store) mutateSAMLServiceProvider(ctx context.Context, principal Pri
 			retired = &now
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO saml_service_providers(id,entity_id,organization_id,revision,data,retired_at,login_revision)
- VALUES($1,$2,$3,$4,$5::jsonb-'id'-'organizationId'-'entityId',$6,$7)
+ VALUES($1,$2,$3,$4,$5::jsonb-'id'-'organizationId'-'entityId'-'attributes',$6,$7)
  ON CONFLICT(id) DO UPDATE SET revision=EXCLUDED.revision,data=EXCLUDED.data,retired_at=EXCLUDED.retired_at,login_revision=EXCLUDED.login_revision`, key, sp.EntityID, keyOf[Organization](sp.OrganizationID), sp.Revision, data, retired, sp.LoginRevision)
 		if err != nil {
 			return storageError(err)
 		}
 		if err := sp.replaceApprovals(ctx, tx, key); err != nil {
 			return storageError(err)
+		}
+		if revision == 0 {
+			if _, err := tx.Exec(ctx, `INSERT INTO saml_application_enablements(service_provider_id,organization_id,attributes)
+				VALUES($1,$2,$3)`, key, keyOf[Organization](organizationID), sp.Attributes); err != nil {
+				return err
+			}
+		}
+		if !maps.Equal(current.UsernameTemplates, sp.UsernameTemplates) {
+			changed := []string{}
+			for org, template := range current.UsernameTemplates {
+				if sp.UsernameTemplates[org] != template {
+					changed = append(changed, org)
+				}
+			}
+			for org := range sp.UsernameTemplates {
+				if current.UsernameTemplates[org] == "" {
+					changed = append(changed, org)
+				}
+			}
+			if _, err := tx.Exec(ctx, `UPDATE saml_application_enablements
+				SET disclosure_floor=nextval('authentication_order')
+				WHERE service_provider_id=$1 AND organization_id=ANY($2::uuid[])`, key, ParseKeys[Organization](changed)); err != nil {
+				return err
+			}
 		}
 		// Only an existing registration can lose an enrollment.
 		if current.Revision > 0 {

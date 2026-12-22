@@ -188,7 +188,7 @@ func checkWithdrawalCheckpoint(t *testing.T, dsn, client, sp string) {
 	if err != nil || registration.Client.ID != client || registration.Client.OrganizationID != owner || !registration.Published {
 		t.Fatal("lost OIDC registration identity or scope", err)
 	}
-	provider, err := store.SAMLServiceProviderByEntityID(ctx, "urn:example:sp")
+	provider, err := readSAMLProvider(store.pool.QueryRow(ctx, selectCheckpointSAML+" WHERE entity_id=$1", "urn:example:sp"))
 	if err != nil || provider.ID != sp || provider.OrganizationID != owner || provider.EntityID != "urn:example:sp" {
 		t.Fatal("lost SAML registration identity", err)
 	}

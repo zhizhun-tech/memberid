@@ -26,6 +26,26 @@ import * as api from "./saml.ts"
 type Provider = Models["SAMLProvider"]
 type Registration = Models["SAMLCreate"]
 type Use = Models["SAMLUse"]
+const fields = ["DisplayName", "Email", "OrganizationID"] as const
+type Field = (typeof fields)[number]
+const labels = { DisplayName: "显示名称", Email: "管理邮箱", OrganizationID: "组织 ID" }
+
+function AttributeSelection({ value, change }: { value: Field[]; change: (v: Field[]) => void }) {
+  return (
+    <fieldset>
+      <legend>本组织向应用提供的属性</legend>
+      <Checkbox.Group<Field>
+        value={value}
+        options={fields.map((key) => ({ value: key, label: labels[key] }))}
+        onChange={change}
+      />
+    </fieldset>
+  )
+}
+
+function attributeSummary(value: Field[]) {
+  return value.map((field) => labels[field]).join("、") || "无"
+}
 const modes = { ownerOnly: "仅本组织", selected: "指定组织", open: "所有组织" }
 const certStatus = {
   valid: "有效",
@@ -267,7 +287,7 @@ function RegistrationForm({
   const ids = mode === "selected" ? lines(approval) : []
   const organizations = eligibleRules(current, organizationId, mode, ids)
   const warning = enrollmentChange(current, mode, ids)
-  const attributes = ["DisplayName", "Email", "OrganizationID"] as const
+  const [attributes, setAttributes] = useState<Field[]>([...fields])
   function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const form = new FormData(e.currentTarget)
@@ -303,7 +323,7 @@ function RegistrationForm({
       signingCertificates,
       enrollmentMode: mode,
       approvedOrganizationIds: ids,
-      attributes: attributes.filter((key) => form.has(key)),
+      ...(current ? {} : { attributes }),
       allowMissingUsername: !required,
       usernameTemplates,
     }
@@ -321,7 +341,7 @@ function RegistrationForm({
           <code key={id}>{id}</code>
         ))}
         <span>签名证书 · {signingCertificates.length} 个</span>
-        <span>属性 · {body.attributes?.join("、") || "无"}</span>
+        {!current && <span>本组织提供的属性 · {attributeSummary(attributes)}</span>}
         <span>用户名 · {required ? "必需" : "可选"}</span>
         {Object.entries(usernameTemplates).map(([id, rule]) => (
           <code key={id}>
@@ -389,16 +409,10 @@ function RegistrationForm({
         )}
         {warning && <Alert type="warning" title={warning} />}
       </fieldset>
+      {!current && <AttributeSelection value={attributes} change={setAttributes} />}
       <fieldset>
-        <legend>属性及用户名</legend>
+        <legend>身份标识和用户名</legend>
         <span>NameID · {current?.nameIdFormat ?? "persistent"}</span>
-        <div className="app-actions">
-          {attributes.map((key) => (
-            <Checkbox key={key} name={key} defaultChecked={current?.attributes?.includes(key)}>
-              {key}
-            </Checkbox>
-          ))}
-        </div>
         <Checkbox checked={required} onChange={(e) => requireName(e.target.checked)}>
           登录时必须提供有效用户名
         </Checkbox>
@@ -426,6 +440,52 @@ function RegistrationForm({
   )
 }
 
+function LocalDisclosure({
+  app,
+  reload,
+  workspace,
+  organizationId,
+}: Scope & { app: Use; reload: () => void }) {
+  const current = app.disclosure
+  const [value, change] = useState<Field[]>(current?.attributes ?? [...fields])
+  const { review, feedback } = useReview(workspace)
+  const title = current ? "保存属性设置" : "接入应用"
+  const id = app.applicationId
+  return (
+    <div className="app-fields">
+      <AttributeSelection value={value} change={change} />
+      <div>
+        <Button
+          type="primary"
+          onClick={() =>
+            review(
+              title,
+              <div className="app-preview">
+                <Identifier name={app.displayName} id={id} />
+                <Identifier name="接入组织" id={organizationId} />
+                <Identifier name={app.ownerName} id={app.ownerOrganizationId} />
+                {current && <span>原属性 · {attributeSummary(current.attributes)}</span>}
+                <span>本组织提供的属性 · {attributeSummary(value)}</span>
+              </div>,
+              api.setSAMLEnrollment(organizationId, id, {
+                enabled: true,
+                attributes: value,
+                expectedRevision: current?.revision,
+              }),
+              api.getSAMLUse(organizationId, id),
+              (fresh) => JSON.stringify(fresh) === JSON.stringify(app),
+              reload
+            )
+          }
+        >
+          {title}
+        </Button>
+      </div>
+      {feedback}
+    </div>
+  )
+}
+
 export function SAMLUses(props: Scope) {
   const { organizationId: org } = props
   return (
@@ -436,6 +496,7 @@ export function SAMLUses(props: Scope) {
       get={(id) => api.getSAMLUse(org, id)}
       identify={(app) => app.applicationId}
       change={(id, enabled) => api.setSAMLEnrollment(org, id, { enabled })}
+      enrollment={(app, reload) => <LocalDisclosure {...props} app={app} reload={reload} />}
       warning={(app) =>
         app.use === "enabled"
           ? "成员将无法发起新登录，用户名映射会被删除。应用内已有会话由应用管理。"
@@ -443,6 +504,9 @@ export function SAMLUses(props: Scope) {
       }
       controls={(app, refresh) => (
         <>
+          {app.disclosure && (
+            <LocalDisclosure key={app.disclosure.revision} {...props} app={app} reload={refresh} />
+          )}
           <Policies
             {...props}
             id={app.applicationId}

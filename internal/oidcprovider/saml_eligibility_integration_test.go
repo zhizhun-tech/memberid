@@ -170,6 +170,7 @@ func TestSAMLSharedIdentityAndAuthenticationTime(t *testing.T) {
 func testSAMLSharedIdentityAndAuthenticationTime(t *testing.T, legacy bool) {
 	s := newSAMLIdentityFixture(t)
 	s.sp.Attributes = []string{"Email"}
+	setSAMLAttributes(t, s.fixture, s.sp, s.sp.OrganizationID, s.sp.Attributes)
 	if legacy {
 		s.sp.NameIDFormat = "unspecified"
 	}

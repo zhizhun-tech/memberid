@@ -3,6 +3,7 @@ package managementapi
 import (
 	"net/http"
 
+	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zhizhun-tech/memberid/internal/management"
 )
 
@@ -31,5 +32,12 @@ func (s *operations) samlUses(prefix string) {
 	})
 	s.routes.HandleFunc("GET "+uses, readUses)
 	s.routes.HandleFunc("GET "+uses+"/{serviceProviderId}", readUses)
-	s.routes.HandleFunc("PUT "+prefix+"/organizations/{organizationId}/saml-service-providers/{serviceProviderId}/enablement", s.sharingHandler("serviceProviderId", s.management.SetSAMLEnablement))
+	s.routes.HandleFunc("PUT "+prefix+"/organizations/{organizationId}/saml-service-providers/{serviceProviderId}/enablement", func(w http.ResponseWriter, r *http.Request) {
+		var change identity.SAMLUseChange
+		if !management.DecodeRequest(w, r, &change) {
+			return
+		}
+		err := s.management.ChangeSAMLUse(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("serviceProviderId"), change)
+		Respond(w, map[string]any{"enabled": change.Enabled}, err)
+	})
 }

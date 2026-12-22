@@ -69,7 +69,7 @@ func command(version string) *cobra.Command {
 	signing := group("signing", "Inspect and activate signing material")
 	nameID := group("nameid", "Manage persistent identifiers")
 	saml.AddCommand(sp, signing, nameID)
-	operations(sp, subcommands(manageSAML), "apply list inspect disable retire enable-use withdraw-use")
+	operations(sp, subcommands(manageSAML), "apply list inspect disable retire enable-use inspect-use configure-use withdraw-use")
 	operations(signing, subcommands(manageSAML), "inspect export-certificate activate")
 	operations(nameID, subcommands(manageSAML), "inspect allocate provision")
 	operations(ids, func(_ context.Context, args []string, out, _ io.Writer) error {

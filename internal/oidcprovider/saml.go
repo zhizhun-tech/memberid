@@ -45,7 +45,11 @@ func (service *Service) samlSSO(w http.ResponseWriter, r *http.Request, provider
 		http.Error(w, "Invalid SAML request", 400)
 		return
 	}
-	if err := service.store.Database().QueryRow(r.Context(), "SELECT nextval('authentication_order')").Scan(&txn.AdmissionOrder); err != nil {
+	// Order the request after any pending local disclosure or template
+	// edit before it can present the organization-specific consent page.
+	if err := service.store.Database().QueryRow(r.Context(), `SELECT nextval('authentication_order')
+		FROM (SELECT id FROM saml_service_providers WHERE id=$1 FOR SHARE) locked`,
+		identity.ParseKey[identity.SAMLServiceProvider](sp.ID)).Scan(&txn.AdmissionOrder); err != nil {
 		http.Error(w, "SAML unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -154,6 +158,11 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 			if err := sp.CheckActivation(r.Context(), tx, request.OrganizationID, request.EnablementID); err != nil {
 				return err
 			}
+			disclosure, err := sp.SAMLDisclosureForUse(r.Context(), tx, request.OrganizationID, request.SAML.AdmissionOrder)
+			if err != nil {
+				return err
+			}
+			sp.Attributes = disclosure.Attributes
 			if request.Verification == nil || request.Verification.Factor.ID != request.FactorID {
 				return identity.ErrIneligible
 			}

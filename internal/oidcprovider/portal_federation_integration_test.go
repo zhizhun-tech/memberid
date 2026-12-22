@@ -38,7 +38,14 @@ func TestPortalFederation(t *testing.T) {
 		enrolled := consumer + "/saml-service-providers/" + id
 		uses := consumer + "/saml-application-uses"
 		call("GET", uses+"/"+id, "", 200)
-		call("PUT", enrolled+"/enablement", `{"enabled":true}`, 200)
+		call("PUT", enrolled+"/enablement", `{"enabled":true,"attributes":[]}`, 200)
+		local := call("GET", uses+"/"+id, "", 200)["disclosure"].(map[string]any)
+		if len(local["attributes"].([]any)) != 0 {
+			t.Fatal("BFF expanded the disclosure")
+		}
+		change := fmt.Sprintf(`{"enabled":true,"attributes":["DisplayName"],"expectedRevision":%.0f}`, local["revision"])
+		call("PUT", enrolled+"/enablement", change, 200)
+		call("PUT", enrolled+"/enablement", change, 409)
 		call("GET", uses, "", 200)
 		portalPolicies(t, call, enrolled, f.otherMember.ID)
 		name := uses + "/" + id + "/name-ids/" + f.otherMember.ID

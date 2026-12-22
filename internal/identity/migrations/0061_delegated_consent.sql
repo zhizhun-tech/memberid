@@ -326,6 +326,30 @@ FROM (
 ) a LEFT JOIN organization_domains d ON d.id=a.publisher_domain_id AND d.organization_id=a.organization_id
     AND d.verified_at IS NOT NULL AND d.retired_at IS NULL;
 
+-- Preserve the effective disclosure of every existing use, including the
+-- owner's uninterrupted enrollment. New enrollments get their own choices.
+ALTER TABLE saml_application_enablements
+    ADD COLUMN attributes text[] NOT NULL DEFAULT ARRAY['DisplayName','Email','OrganizationID'],
+    ADD COLUMN disclosure_revision bigint NOT NULL DEFAULT nextval('authentication_order'),
+    ADD COLUMN disclosure_floor bigint NOT NULL DEFAULT 0;
+INSERT INTO saml_application_enablements(service_provider_id,organization_id,enrollment_order)
+SELECT id,organization_id,0 FROM saml_service_providers WHERE retired_at IS NULL;
+UPDATE saml_application_enablements e SET attributes=ARRAY(
+    SELECT jsonb_array_elements_text(nullif(s.data->'attributes','null')) ORDER BY 1
+) FROM saml_service_providers s WHERE s.id=e.service_provider_id;
+UPDATE saml_service_providers SET data=data-'attributes' WHERE data ? 'attributes';
+
+CREATE OR REPLACE VIEW admission_uses AS
+    SELECT c.client_id,p.organization_id,p.activation_id,c.display_name,'oidc'::text AS protocol,c.enabled,p.allowed
+    FROM oidc_organization_application_policies p JOIN oidc_clients c USING(client_id)
+    WHERE NOT c.system AND c.registration->>'subjectKind'='member' AND c.registration->'redirect_uris'->>0 IS NOT NULL
+    UNION ALL
+    SELECT s.id,e.organization_id,CASE WHEN s.organization_id<>e.organization_id THEN e.activation_id END,
+           coalesce(nullif(s.data->>'displayName',''),s.id::text),
+           'saml',(s.data->>'enabled')::boolean,true
+    FROM saml_service_providers s JOIN saml_application_enablements e ON e.service_provider_id=s.id
+    WHERE s.retired_at IS NULL AND (s.organization_id=e.organization_id OR s.data @> '{"published":true}');
+
 ALTER TABLE memberid_schema DROP CONSTRAINT memberid_schema_version_check;
 UPDATE memberid_schema SET version = 61;
 ALTER TABLE memberid_schema ADD CONSTRAINT memberid_schema_version_check CHECK (version = 61);

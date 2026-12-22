@@ -187,8 +187,19 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 		group := &data.SignIns[index]
 		group.Methods = append(group.Methods, methodChoice{option.key, method, account, verified.AuthenticatedAt.UTC().Format("2006-01-02 15:04:05 UTC")})
 	}
-	if client.usernameTemplates[loginOrganizationID(request, client)] != "" {
-		data.Scopes += ", Username"
+	if org := loginOrganizationID(request, client); request.SAML != nil && org != "" {
+		sp := identity.SAMLServiceProvider{ID: request.SAML.ServiceProviderID}
+		disclosure, err := sp.SAMLDisclosureForUse(r.Context(), service.store.Database(), org, request.SAML.AdmissionOrder)
+		if err != nil {
+			writeLoginOrganizationError(w, err)
+			return
+		}
+		for _, attribute := range disclosure.Attributes {
+			data.Scopes += ", " + attribute
+		}
+		if client.usernameTemplates[org] != "" {
+			data.Scopes += ", Username"
+		}
 	}
 	if request.SAML == nil && len(choices) == 1 {
 		data.SelectedMemberID = choices[0].ID

@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func TestIDExportIsolation(t *testing.T) {
@@ -34,8 +36,20 @@ func TestIDExportIsolation(t *testing.T) {
  VALUES(uuidv7(),$1,$2,true,1) RETURNING id`, keyOf[Organization](org.ID), keyOf[OIDCApplication](app)).Scan(ScanKey[ApplicationIdentity](&machine)); err != nil {
 		t.Fatal(err)
 	}
-	sp := nameIDProvider(t, s, org.ID, "export", "persistent")
-	nameID, err := allocateNameID(t, s, sp, member.ID)
+	sp := checkpointSAMLProvider(t, s, org.ID, "https://export.example.test")
+	allocate := func() (string, error) {
+		var value string
+		err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			locked, err := readSAMLProvider(tx.QueryRow(ctx, selectCheckpointSAML+" WHERE id=$1 FOR SHARE", keyOf[SAMLServiceProvider](sp.ID)))
+			if err != nil {
+				return err
+			}
+			value, err = SAMLNameID(ctx, tx, locked, org.ID, member.ID, true)
+			return err
+		})
+		return value, err
+	}
+	nameID, err := allocate()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +109,7 @@ func TestIDExportIsolation(t *testing.T) {
 		t.Fatal("machine and member mixed")
 	}
 	saml := check(IDExportRequest{Issuer: apiTestIssuer, ClientID: sp.ID}, true)
-	again, err := allocateNameID(t, s, sp, member.ID)
+	again, err := allocate()
 	if err != nil || again != nameID || saml.Configuration.ServiceProvider.From != sp.ID || saml.Configuration.Client != nil || len(saml.Accounts) != 0 {
 		t.Fatal("SAML account changed")
 	}

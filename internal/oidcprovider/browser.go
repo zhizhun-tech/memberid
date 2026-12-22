@@ -50,7 +50,7 @@ func (service *Service) loginPolicy(ctx context.Context, request *authorizationR
 				return loginPolicy{}, err
 			}
 		}
-		return loginPolicy{usernameTemplates: sp.UsernameTemplates, activation: activation, displayName: sp.DisplayName, registration: browserauth.Policy{ID: sp.ID, OrganizationID: sp.LoginOrganizationID(), SubjectKind: "member", Preauthorized: sp.Preauthorized, ReturnURI: sp.ACSURL, IdentityInformation: strings.Join(append([]string{"persistent identifier"}, sp.Attributes...), ", ")}}, nil
+		return loginPolicy{usernameTemplates: sp.UsernameTemplates, activation: activation, displayName: sp.DisplayName, registration: browserauth.Policy{ID: sp.ID, OrganizationID: sp.LoginOrganizationID(), SubjectKind: "member", Preauthorized: sp.Preauthorized, ReturnURI: sp.ACSURL, IdentityInformation: "persistent identifier"}}, nil
 	}
 	registered, err := service.storage.client(ctx, request.ClientID)
 	if err != nil {

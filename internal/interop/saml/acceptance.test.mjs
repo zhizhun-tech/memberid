@@ -451,7 +451,7 @@ test(
       JSON.stringify({
         ...(upgradeBaseline
           ? { id: "app_00jsckx0jw4bb31md670kvqht68" }
-          : { usernameTemplates: { [organization.id]: "{username}" } }),
+          : { usernameTemplates: { [organization.id]: "{username}" }, attributes: [] }),
         organizationId: organization.id,
         entityId: `${spOrigin}/metadata`,
         acsUrl: acs,
@@ -657,19 +657,16 @@ test(
           ),
         );
         assert.equal(before.organizationId, undefined);
-        registration.attributes = upgradeBaseline
-          ? ["Email"]
-          : ["Email", "OrganizationID"];
-        writeFileSync(spFile, JSON.stringify(registration));
-        cli(
-          "saml",
-          "sp",
-          "apply",
-          "--directory",
-          installation,
-          "--file",
-          spFile,
-        );
+        if (upgradeBaseline) {
+          registration.attributes = ["Email"];
+          writeFileSync(spFile, JSON.stringify(registration));
+          cli("saml", "sp", "apply", "--directory", installation, "--file", spFile);
+        } else {
+          const args = ["--directory", installation, "--id", initialSP.id, "--organization", organization.id];
+          const use = JSON.parse(cli("saml", "sp", "inspect-use", ...args));
+          cli("saml", "sp", "configure-use", ...args, "--revision", String(use.revision),
+            "--attributes", "Email,OrganizationID");
+        }
         const released = await session();
         assert.equal(released.email, "managed@example.test");
         if (!upgradeBaseline) {
@@ -1650,7 +1647,7 @@ test(
         }
         const b = organizationLogin("Subscriber B", "subscriber-b"),
           c = organizationLogin("Subscriber C");
-        configure({ enrollmentMode: "open", attributes: ["OrganizationID"] });
+        configure({ enrollmentMode: "open" });
         b.use(true);
         c.use(true);
         assert.throws(() => b.nameID("inspect"));

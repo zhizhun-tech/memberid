@@ -89,7 +89,7 @@ export function getSAMLUse(organizationId: string, serviceProviderId: string) {
 export function setSAMLEnrollment(
   organizationId: string,
   serviceProviderId: string,
-  body: Models["ApplicationEnablement"]
+  body: Models["SAMLUseChange"]
 ) {
   return write((signal, header) =>
     client.PUT(
