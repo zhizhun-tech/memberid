@@ -79,7 +79,7 @@ func (s *ManagementService) PublisherDomain(ctx context.Context, p Principal, sa
 		key := OptionalKey[OrganizationDomain](change.DomainID)
 		if key != nil {
 			if err := tx.QueryRow(ctx, `SELECT name FROM organization_domains WHERE id=$1 AND organization_id=$2
- AND verified_at IS NOT NULL AND retired_at IS NULL`, key, owner).Scan(&result.Name); err != nil {
+ AND verified_at IS NOT NULL AND NOT suspended AND retired_at IS NULL`, key, owner).Scan(&result.Name); err != nil {
 				return storageError(err)
 			}
 		}

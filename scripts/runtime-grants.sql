@@ -94,9 +94,9 @@ GRANT SELECT, INSERT, UPDATE (display_name, status, revision, lifecycle_revision
 GRANT INSERT ON administrators, member_group_memberships, admission_members,
     oauth_api_scope_members, admission_losses, oauth_api_scope_losses TO :"management_role";
 GRANT SELECT, INSERT ON organization_enrollments, member_updates, oauth_evidence_audiences TO :"management_role";
-GRANT SELECT, INSERT, UPDATE (challenge, expires_at, verified_at, retired_at) ON organization_domains TO :"management_role";
+GRANT SELECT, INSERT, UPDATE (challenge, expires_at, verified_at, retired_at, suspended, review_revision, review_challenge, review_outcome) ON organization_domains TO :"management_role";
 GRANT SELECT, INSERT, DELETE ON oauth_api_domain_bindings TO :"management_role";
-GRANT SELECT ON oauth_api_domain_bindings TO :"identity_role";
+GRANT SELECT ON oauth_api_domain_bindings, oauth_api_active_uris TO :"identity_role";
 GRANT SELECT ON application_publishers TO :"management_role";
 GRANT SELECT (application_id, name) ON application_publishers TO :"identity_role";
 GRANT SELECT (authentication_factor_id), INSERT, UPDATE (salt, digest, iterations)

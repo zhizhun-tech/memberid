@@ -528,6 +528,44 @@ verifies `east.example.test`, it controls that subtree for new bindings.
 Verification cannot displace an existing binding to another organization.
 Existing bindings stay attached to the domain originally selected.
 
+### Reviewing a disputed domain
+
+Only a platform administrator can adjudicate a dispute. A claimant uses the
+ordinary verification flow. A matching claim for an occupied domain returns
+`conflict` without identifying the owner or its applications. A conflict,
+missing TXT record or resolver failure never changes an existing binding.
+There is no periodic recheck.
+
+GET `/api/v1/organizations/{organizationId}/domains/{domainId}/review`
+for the verified owner. Review `references` (API IDs, revisions and URIs,
+or application protocols and IDs), `evidence`, `suspended` and the domain
+`name`. POST to the same endpoint with the returned opaque `review`,
+an `operation` below and a nonempty `reason` of up to 512 characters.
+Do not include TXT values or private evidence in the reason. A changed
+review or affected registration returns 409. Read the current details
+before deciding again. A successful operation returns the updated review.
+
+| Operation | Effect |
+| --- | --- |
+| `challenge` | Ask the verified owner for fresh proof. Its domain list shows the new TXT record and 24-hour deadline. This replaces any outstanding review challenge. |
+| `check` | Check that record. Evidence changes from `pending` to `verified`, `missing`, `unavailable` or `expired`. Review the evidence independently before acting. |
+| `suspend` | Reserve the names, stop accepting the affected custom URI selectors and hide the verified publisher name. The owner cannot remove a suspended domain or add bindings using it. Other verified names and the API's permanent default remain usable. |
+| `dismiss` | Clear the review challenge and suspension. Remaining eligible bindings work again. Withdrawn selections stay withdrawn. |
+| `release` | Confirm loss of control. Return `released: true` and the affected references. Remove those URI bindings even on disabled and deleted APIs, clear affected publisher selections and release the domain atomically. |
+
+History records the actor, reason, references, evidence outcome and result
+under `domain.review.` followed by the operation. Independent subdomain
+bindings, API ownership, identifiers, grants and verifiers do not move.
+An affected primary URI falls back to the permanent default. Restoration
+cannot recreate lost bindings.
+
+The former owner should give clients the default URI or a remaining
+verified name and review application endpoints. The claimant must discard
+any old claim, request a fresh verification after release, and register
+eligible names and publisher selections separately. Both sides must
+confirm the actual network destination before sending bearer tokens.
+Changing an identifier does not redirect traffic or revoke signed tokens.
+
 ### Application publisher domains
 
 The owning organization can display one of its verified domains on an

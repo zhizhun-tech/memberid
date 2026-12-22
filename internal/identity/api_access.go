@@ -262,7 +262,7 @@ func (service *ManagementService) APIAccess(ctx context.Context, principal Princ
 		return tx.QueryRow(ctx, `SELECT
  coalesce((SELECT name FROM application_publishers WHERE application_id=$1),''),
  coalesce((SELECT d.name FROM oauth_api_domain_bindings b JOIN organization_domains d ON d.id=b.domain_id
- WHERE b.resource_id=$2 AND b.uri=$3 AND d.organization_id=$4 AND d.verified_at IS NOT NULL AND d.retired_at IS NULL),'')`,
+ WHERE b.resource_id=$2 AND b.uri=$3 AND d.organization_id=$4 AND d.verified_at IS NOT NULL AND NOT d.suspended AND d.retired_at IS NULL),'')`,
 			policy.applicationID, policy.apiID, view.ResourceURI, ParseKey[Organization](view.ResourceOwnerID)).Scan(&view.PublisherDomain, &view.ResourceDomain)
 	})
 	return view, err

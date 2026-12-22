@@ -18,6 +18,7 @@ type OrganizationDomain struct {
 	ID        string     `json:"id"`
 	Name      string     `json:"name"`
 	Verified  bool       `json:"verified"`
+	Suspended bool       `json:"suspended"`
 	TXTName   string     `json:"txtName,omitempty"`
 	TXTValue  string     `json:"txtValue,omitempty"`
 	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
@@ -59,13 +60,13 @@ func dnsHost(raw string) (string, error) {
 	return name, nil
 }
 
-const domainColumns = `id,name,verified_at IS NOT NULL,coalesce(challenge,''),
- CASE WHEN verified_at IS NULL THEN expires_at END`
+const domainColumns = `id,name,verified_at IS NOT NULL,suspended,coalesce(challenge,review_challenge,''),
+ CASE WHEN verified_at IS NULL OR review_challenge IS NOT NULL THEN expires_at END`
 
 func scanDomain(row pgx.Row) (OrganizationDomain, error) {
 	var d OrganizationDomain
-	err := row.Scan(ScanKey[OrganizationDomain](&d.ID), &d.Name, &d.Verified, &d.TXTValue, &d.ExpiresAt)
-	if !d.Verified {
+	err := row.Scan(ScanKey[OrganizationDomain](&d.ID), &d.Name, &d.Verified, &d.Suspended, &d.TXTValue, &d.ExpiresAt)
+	if d.TXTValue != "" {
 		d.TXTName = txtLabel + d.Name
 	}
 	return d, storageError(err)
@@ -184,7 +185,7 @@ func (s *ManagementService) ChangeDomain(ctx context.Context, p Principal, org, 
 				}
 			}
 		} else {
-			if d.Verified != (operation == "remove") {
+			if d.Suspended || d.Verified != (operation == "remove") {
 				return ErrConflict
 			}
 			if err := tx.QueryRow(ctx, `SELECT ARRAY(SELECT uri FROM oauth_api_domain_bindings
@@ -196,15 +197,7 @@ func (s *ManagementService) ChangeDomain(ctx context.Context, p Principal, org, 
 				result.Outcome = "inUse"
 				return nil
 			}
-			// A move requires proof issued after release. Pending claims
-			// from before the release cannot take over the name.
-			if d.Verified {
-				if _, err := tx.Exec(ctx, `UPDATE organization_domains SET expires_at=clock_timestamp()
- WHERE name=$1 AND verified_at IS NULL AND retired_at IS NULL AND expires_at>clock_timestamp()`, d.Name); err != nil {
-					return err
-				}
-			}
-			if _, err := tx.Exec(ctx, "UPDATE organization_domains SET retired_at=now(),challenge=NULL WHERE id=$1", key); err != nil {
+			if err := retireDomain(ctx, tx, d); err != nil {
 				return err
 			}
 			result.Outcome = "removed"
@@ -214,6 +207,18 @@ func (s *ManagementService) ChangeDomain(ctx context.Context, p Principal, org, 
 		}, nil)
 	})
 	return result, storageError(err)
+}
+
+// A move requires fresh proof issued after release, including a reviewed loss.
+func retireDomain(ctx context.Context, tx pgx.Tx, d OrganizationDomain) error {
+	if d.Verified {
+		if _, err := tx.Exec(ctx, `UPDATE organization_domains SET expires_at=clock_timestamp()
+ WHERE name=$1 AND verified_at IS NULL AND retired_at IS NULL AND expires_at>clock_timestamp()`, d.Name); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, "UPDATE organization_domains SET retired_at=now(),challenge=NULL,review_challenge=NULL WHERE id=$1", ParseKey[OrganizationDomain](d.ID))
+	return err
 }
 
 func verifyDomain(ctx context.Context, tx pgx.Tx, org OrganizationID, id resourceKey[OrganizationDomain], name string) (string, error) {
@@ -270,16 +275,17 @@ func verifiedDomainForHost(ctx context.Context, db queryer, org, host string) (*
 	}
 	var id resourceKey[OrganizationDomain]
 	var owner OrganizationID
-	err = db.QueryRow(ctx, `SELECT id,organization_id FROM organization_domains
+	var suspended bool
+	err = db.QueryRow(ctx, `SELECT id,organization_id,suspended FROM organization_domains
  WHERE verified_at IS NOT NULL AND retired_at IS NULL AND (name=$1 OR $1 LIKE '%.'||name)
- ORDER BY length(name) DESC LIMIT 1`, host).Scan(&id, &owner)
+ ORDER BY length(name) DESC LIMIT 1`, host).Scan(&id, &owner, &suspended)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	if owner.String() != org {
+	if suspended || owner.String() != org {
 		return nil, nil
 	}
 	return &id, nil

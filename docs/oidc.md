@@ -553,6 +553,12 @@ Permanent deletion ends dependent grants. Do not accept the audience of a
 retired registration when another API takes its HTTPS name. Follow the
 [URI audience cutover](#moving-from-uri-audiences) before releasing names.
 
+During a [domain dispute](management-api.md#reviewing-a-disputed-domain)
+an administrator can pause individual HTTPS names. Explicit requests
+using those names fail. Choose the API's permanent default or another
+active name and verify the actual network destination independently.
+The API UUID, issued token audiences and consent remain unchanged.
+
 ### Service token verification contract
 
 The [reference verifier](../internal/oidcprovider/api_profile.go) and
