@@ -771,6 +771,12 @@ The authentication service polls committed work every second with up to four con
 
 Monitor `Back-channel logout delivery failed` warnings by client ID, reason, HTTP status, attempt and retry decision. Queue and acknowledgement failures have separate warnings. MemberID stores association and retry metadata and signs each request in memory. It does not persist signed Logout Tokens or log recipient bodies. Exclude request bodies from RP and proxy logs. After final failure, check reachability, certificate trust, clock alignment and RP key refresh. Reconcile local session state at the RP and require sign-in again if necessary. Delivery is best effort. Already issued access tokens can still be accepted by offline APIs until expiry.
 
+### When an application is paused
+
+An application-wide pause blocks new sign-ins, code redemption, renewal and online acceptance. A disabled client can receive HTTP 401 with `invalid_client` during refresh. That error can have other causes. Stop automatic attempts and check registration status and credentials with the administrator. The issuer retains both earlier and replacement Refresh Tokens without extending their deadlines. After confirmed resumption, a backend that still holds a valid credential may use it on demand. If the library discarded the credential, or it expired or was revoked, start a new authorization. Do not retry business operations automatically.
+
+Local sessions and access tokens validated offline may continue during the pause. Re-enabling leaves explicit revocations, Member eligibility losses and consent withdrawals in force. A local organization sign-in block ends the affected organization's grants even after unblocking. See [operator guidance](operations.md#inspect-and-revoke-oidc-grants) for permanent revocation.
+
 ## Standard refresh
 
 [Register](operations.md#register-confidential-clients) a confidential Member web client with `refresh=true` to allow a request for offline use. The default is off. Follow [OpenID Connect Core sections 11 and 12](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess).

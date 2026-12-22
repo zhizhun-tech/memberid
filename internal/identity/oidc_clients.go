@@ -380,7 +380,7 @@ func (service *ManagementService) UpdateOIDCApplication(ctx context.Context, pri
 				registration.Published = false
 				registration.Retired = true
 			}
-			return !registration.Enabled, nil
+			return registration.Retired, nil
 		}
 		if !validText(change.DisplayName, 128) {
 			return false, ErrInvalid
@@ -521,6 +521,10 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 		if err != nil {
 			return err
 		}
+		if action == actionStatusUpdate && previous.Enabled == registration.Enabled {
+			result = previous
+			return nil
+		}
 		if previous.EvidenceAudience != registration.Client.EvidenceAudience {
 			if err := reserveEvidenceAudience(ctx, tx, registration.Client.EvidenceAudience); err != nil {
 				return err
@@ -534,6 +538,8 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 				return err
 			}
 		}
+		// Service access and application-only tokens have independent cutover
+		// rules. A pause preserves Member approvals and grants only.
 		if previous.Enabled && !registration.Enabled || previous.ClientCredentials && !registration.Client.ClientCredentials {
 			if err := withdrawServiceAccess(ctx, tx, id, ""); err != nil {
 				return err
@@ -544,10 +550,11 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 				return err
 			}
 		}
-		// An approval covers the registered recipient set. Replacing it or
-		// disabling the client ends that authority, even after a later reversal.
+		// Issuance checks enabled under the client lock. A pause changes
+		// neither the approved destinations nor the Member's authorization.
+		// Retirement remains final even when the application is already paused.
 		client := registration.Client
-		recipientChanged := previous.Enabled != registration.Enabled ||
+		recipientChanged := registration.Retired ||
 			!slices.Equal(slices.Sorted(slices.Values(previous.RedirectURIs)), slices.Sorted(slices.Values(client.RedirectURIs)))
 		loginChanged := recipientChanged ||
 			previous.Refresh != client.Refresh ||
@@ -584,6 +591,11 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 			}
 		}
 		result = registration.Application()
+		if action == actionStatusUpdate {
+			return managementEvent(ctx, tx, principal, registration.OwnerOrganizationID, "", "oidc.application."+action,
+				map[string]any{"clientId": id, "displayName": result.DisplayName, "enabled": result.Enabled, "revision": result.Revision},
+				map[string]any{"enabled": previous.Enabled, "revision": previous.Revision})
+		}
 		before, err := json.Marshal(previous)
 		if err != nil {
 			return err

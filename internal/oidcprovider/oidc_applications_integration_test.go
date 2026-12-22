@@ -233,7 +233,7 @@ func TestManageOIDCApplicationWithoutRestart(t *testing.T) {
 	f.status(f.userinfo(accessToken), 401)
 	f.status(f.refresh(managed, refreshToken, ""), 401)
 	server.request("PATCH", base+"/"+managed, `{"expectedRevision":3,"enabled":true}`, 200)
-	f.invalidRefresh(managed, refreshToken)
+	f.status(f.refresh(managed, refreshToken, ""), 200)
 
 	events, err := json.Marshal(server.request("GET", "/api/v1/events", "", 200))
 	if err != nil || !strings.Contains(string(events), "oidc.application.credential.rotate") ||
