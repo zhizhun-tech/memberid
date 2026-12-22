@@ -190,9 +190,18 @@ func TestCoincidentServiceGrantRoles(t *testing.T) {
 	a.decideService(a.third, client, api, "consumer", "read")
 	item := appRoot + a.third.OrganizationID + "/api-resources/" + api
 	a.request(a.third, "PATCH", item, `{"expectedRevision":1,"enabled":false}`, 200)
+	if err := current(); err != identity.ErrNotFound {
+		t.Fatal("suspended API was available", err)
+	}
 	a.request(a.third, "PATCH", item, `{"expectedRevision":2,"enabled":true}`, 200)
+	if err := current(); err != nil {
+		t.Fatal("lost approvals after suspension", err)
+	}
+	a.request(a.third, "PATCH", item, `{"expectedRevision":3,"enabled":false}`, 200)
+	a.decideService(a.third, client, api, "consumer")
+	a.request(a.third, "PATCH", item, `{"expectedRevision":4,"enabled":true}`, 200)
 	if current() != identity.ErrIneligible {
-		t.Fatal("restored access after resource disablement")
+		t.Fatal("restored a withdrawn consumer approval")
 	}
 }
 
