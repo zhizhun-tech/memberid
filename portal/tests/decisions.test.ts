@@ -1,7 +1,15 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { editScopes, updateLists, changes, selectionChanges } from "../src/applications/decisions.ts"
+import { editScopes, updateLists, changes, selectionChanges, consentRequirement } from "../src/applications/decisions.ts"
 import type { Models } from "../src/applications/transport.ts"
+
+test("organization policy cannot relax administrator consent or an explicit withdrawal", () => {
+  const read = { id: "c2d81705-68ed-443d-99d8-fd786e99a9c8", name: "read", description: "Read", consentBy: "member" as const }
+  assert.equal(consentRequirement(read, { consentPolicy: "administrators" }), "仅管理员可同意")
+  assert.equal(consentRequirement(read, { consentPolicy: "members" }), "成员或管理员可同意")
+  assert.equal(consentRequirement({ ...read, consentBy: "administrator" }, { consentPolicy: "members" }), "仅管理员可同意")
+  assert.equal(consentRequirement(read, { consentPolicy: "members", withdrawnScopes: ["read"] }), "本组织已撤销")
+})
 
 const rules: Models["APIDecision"][] = [
   { authority: "resource", scopes: ["read", "write"] },

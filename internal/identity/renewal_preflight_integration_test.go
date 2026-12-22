@@ -232,6 +232,10 @@ func TestSchema60OrganizationConsent(t *testing.T) {
 		defer s.Close()
 		m := NewManagementService(s, nil, nil, 0)
 		admin, owner := OperatorPrincipal(), s.SystemOrganizationID()
+		var administratorsOnly bool
+		if err := db.QueryRow(ctx, "SELECT bool_and(api_consent_policy='administrators' AND api_consent_revision=1) FROM organizations").Scan(&administratorsOnly); err != nil || !administratorsOnly {
+			t.Fatal("upgrade did not require administrators for new consent", err)
+		}
 		var unselected bool
 		if err := db.QueryRow(ctx, `SELECT c.publisher_domain_id IS NULL AND p.name IS NULL
  FROM oauth_api_decisions d JOIN oidc_clients c USING (client_id)

@@ -1187,6 +1187,76 @@
         }
       }
     },
+    "/api/v1/organizations/{organizationId}/api-consent-policy": {
+      "get": {
+        "tags": ["API resources and permissions"],
+        "operationId": "getAPIConsentPolicy",
+        "summary": "Read the organization's consent policy for delegated API permissions",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the organization's consent policy for delegated API permissions",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/APIConsentPolicy"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        },
+        "description": "Only new decisions are affected. Administrators can always consent for eligible Members. New and upgraded organizations require administrators for missing consent by default."
+      },
+      "put": {
+        "tags": ["API resources and permissions"],
+        "operationId": "setAPIConsentPolicy",
+        "summary": "Set the organization's consent policy for delegated API permissions",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/APIConsentPolicyChange"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Set the organization's consent policy for delegated API permissions",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/APIConsentPolicy"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        },
+        "description": "Only new decisions are affected. Administrators can always consent for eligible Members. New and upgraded organizations require administrators for missing consent by default."
+      }
+    },
     "/api/v1/organizations/{organizationId}/oidc-sign-in-policy": {
       "get": {
         "tags": ["OIDC applications"],
@@ -4883,6 +4953,38 @@
           }
         }
       },
+      "APIConsentPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["policy", "revision"],
+        "properties": {
+          "policy": {
+            "type": "string",
+            "enum": ["administrators", "members"]
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
+      "APIConsentPolicyChange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["policy", "expectedRevision"],
+        "properties": {
+          "policy": {
+            "type": "string",
+            "enum": ["administrators", "members"]
+          },
+          "expectedRevision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      },
       "OrganizationDomain": {
         "type": "object",
         "additionalProperties": false,
@@ -5088,6 +5190,8 @@
         "additionalProperties": false,
         "required": ["organizationId", "clientId", "clientName", "clientOwnerId", "clientOwnerName", "resourceId", "displayName", "resourceOwnerId", "resourceOwnerName", "resourceUri", "available", "decisions", "review"],
         "properties": {
+          "consentPolicy": {"type":"string","enum":["administrators","members"],"description":"Acting consumer only. The policy for new decisions leaves existing valid consent in place."},
+          "withdrawnScopes": {"type":"array","items":{"type":"string"},"description":"Explicit consumer withdrawals among the permissions in this review. A Member cannot override them."},
           "clientRestricted": {"type":"boolean","description":"An explicit list overrides the default request policy for this client."},
           "offlineEligible": {"type": "boolean"},
           "organizationId": {"$ref": "#/components/schemas/ResourceID"},

@@ -363,6 +363,14 @@ API permission is eligible, authorization returns `access_denied`, even when
 UserInfo was also requested. The same rules apply to `prompt=none`. Silent
 authorization still requires a valid sign-in and the applicable consent.
 
+The [consuming organization's policy](management-api.md#organization-consent-policy)
+controls who may approve new delegated permissions. With Member consent
+enabled, an eligible Member can authorize a declared permission without
+waiting for an administrator to select it first. Switching to administrators
+only preserves existing valid consent. A silent request can reuse that
+consent. Neither silent authorization nor refresh can create consent.
+An explicit withdrawal or Member restriction still applies.
+
 An [administrator-only permission](management-api.md#who-can-consent)
 requires approval on behalf of eligible Members in the selected organization.
 If an otherwise eligible request lacks that approval, both interactive and

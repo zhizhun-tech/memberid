@@ -31,7 +31,8 @@ func TestAPIClientPolicy(t *testing.T) {
 			requireAuthorizationError(t, start, kind)
 		}
 	}
-	denied(read, "invalid_target")
+	initial, _ := a.scopeLogin(org, read, "none", r.ResourceURI)
+	requireAuthorizationError(t, initial, "consent_required")
 	a.decide(org, r.ID, approve, 200)
 	var count int
 	if err := a.store.Database().QueryRow(t.Context(), "SELECT count(*) FROM oauth_api_decisions WHERE resource_id=$1 AND authority='resource'", identity.ParseKey[identity.APIResource](r.ID)).Scan(&count); err != nil || count != 0 {

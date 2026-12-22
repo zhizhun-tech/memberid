@@ -517,9 +517,13 @@ func resourceImpact(before, after APIResource) apiResourceEvent {
 // client just to implement a default.
 func (r APIResource) restrictDefaultClients(ctx context.Context, tx pgx.Tx, names []string) error {
 	id := keyOf[APIResource](r.ID)
-	rows, err := tx.Query(ctx, `SELECT DISTINCT a.client_id FROM oauth_api_decisions a
- WHERE a.resource_id=$1 AND a.authority IN ('client','consumer') AND a.scopes && $2::text[]
- AND NOT EXISTS (SELECT FROM oauth_api_decisions d WHERE d.resource_id=a.resource_id
+	rows, err := tx.Query(ctx, `SELECT a.client_id FROM (
+ SELECT client_id FROM oauth_api_decisions
+ WHERE resource_id=$1 AND authority IN ('client','consumer') AND scopes && $2::text[]
+ UNION
+ SELECT c.client_id FROM oauth_personal_consents c JOIN oauth_api_scope_identities i ON i.id=c.scope_id
+ WHERE i.resource_id=$1 AND NOT i.retired AND i.name=ANY($2) AND c.withdrawn_order IS NULL
+ ) a WHERE NOT EXISTS (SELECT FROM oauth_api_decisions d WHERE d.resource_id=$1
    AND d.client_id=a.client_id AND d.authority='resource' AND NOT d.use_defaults)`, id, names)
 	if err != nil {
 		return err
@@ -585,14 +589,28 @@ func (loss apiAccessLoss) apply(ctx context.Context, tx pgx.Tx) error {
 	for i, name := range loss.removed {
 		tokens[i] = r.ScopeToken(name)
 	}
-	if len(loss.removed) > 0 && loss.consumer == nil {
-		if loss.authority == "resource" && loss.client != nil {
-			if _, err := tx.Exec(ctx, `UPDATE oauth_personal_consents c SET withdrawn_order=nextval('authentication_order')
+	if len(loss.removed) > 0 {
+		// Removing eligibility or the delegated mode ends personal coverage.
+		// Removing only the organization's waiver preserves it.
+		if _, err := tx.Exec(ctx, `UPDATE oauth_personal_consents c SET withdrawn_order=nextval('authentication_order')
  FROM oauth_api_scope_identities i WHERE i.id=c.scope_id AND i.resource_id=$1 AND NOT i.retired
- AND c.client_id=$2 AND i.name=ANY($3) AND c.withdrawn_order IS NULL`, loss.resource, *loss.client, loss.removed); err != nil {
-				return err
-			}
+ AND ($2::uuid IS NULL OR c.client_id=$2) AND ($3::uuid IS NULL OR c.organization_id=$3)
+ AND i.name=ANY($4) AND c.withdrawn_order IS NULL`,
+			loss.resource, loss.client, loss.consumer, loss.removed); err != nil {
+			return err
 		}
+		// Code redemption can project a smaller consent set. A code issued
+		// under a withdrawn permission must instead stay unusable if the
+		// permission is later reintroduced. Issuance takes the same locks.
+		if _, err := tx.Exec(ctx, `UPDATE authentication_requests
+ SET consumed_at=clock_timestamp(),revision=revision+1
+ WHERE consumed_at IS NULL AND data->>'complete'='true' AND data->'scopes' ?| $1::text[]
+ AND ($2::uuid IS NULL OR data->>'clientId'=$2::text)
+ AND ($3::uuid IS NULL OR data->>'organizationId'=$3::text)`, tokens, loss.client, loss.consumer); err != nil {
+			return err
+		}
+	}
+	if len(loss.removed) > 0 && loss.consumer == nil {
 		// Never update a reviewed digest while reducing a downstream subset.
 		if _, err := tx.Exec(ctx, `UPDATE oauth_api_decisions SET
    scopes=ARRAY(SELECT name FROM unnest(scopes) name WHERE name<>ALL($2::text[])),

@@ -23,8 +23,17 @@ type accessFixture struct {
 }
 
 func newAccessFixture(t *testing.T) *accessFixture {
+	return accessPolicyFixture(t, true)
+}
+
+func accessPolicyFixture(t *testing.T, allowMembers bool) *accessFixture {
 	f := newConfiguredFixture(t, true)
 	f.shareExampleApplication(true)
+	if allowMembers {
+		// These scenarios exercise personal consent. Organizations must
+		// explicitly opt in after both fresh installation and upgrade.
+		eventSQL(t, f, "UPDATE organizations SET api_consent_policy='members',api_consent_revision=2")
+	}
 	ctx, op := t.Context(), identity.OperatorPrincipal()
 	system := f.store.SystemOrganizationID()
 	root, err := f.store.CreateMember(ctx, op, system, "Administrator")
@@ -224,7 +233,12 @@ func TestAPIApprovalsAcrossOrganizations(t *testing.T) {
 	a.decide(owner.ID, r.ID, `[{"authority":"resource","scopes":["read"]}]`, 200)
 	a.decide(first, r.ID, `[{"authority":"client","scopes":["read","write"]}]`, 400)
 	a.decide(first, r.ID, `[{"authority":"client","scopes":["read"]},{"authority":"consumer","scopes":["read"]}]`, 200)
-	deny(second, read, "invalid_target")
+	unapproved := func(org, scope string) {
+		t.Helper()
+		result, _ := a.scopeLogin(org, scope, "none", r.ResourceURI)
+		requireAuthorizationError(t, result, "consent_required")
+	}
+	unapproved(second, read)
 	deny(first, write, "invalid_scope")
 	a.decide(second, r.ID, `[{"authority":"consumer","scopes":["read"]}]`, 200)
 	// Expansion must not discard read or silently approve write.
@@ -232,13 +246,15 @@ func TestAPIApprovalsAcrossOrganizations(t *testing.T) {
 	stale := a.review(first, r.ID, 200)
 	a.decide(owner.ID, r.ID, `[{"authority":"resource","scopes":["read","write"]}]`, 200)
 	a.manage("PUT", "/api/v1/organizations/"+first+"/api-access/"+exampleClientID+"/"+r.ID, `{"expectedReview":"`+stale+`","decisions":[{"authority":"client","scopes":["read"]}]}`, 409)
-	deny(first, write, "invalid_scope")
+	unapproved(first, write)
 	a.review(second, r.ID, 200)
 	a.decide(first, r.ID, `[{"authority":"client","scopes":["read","write"]}]`, 200)
-	deny(first, write, "invalid_scope")
-	deny(second, write, "invalid_scope")
+	unapproved(first, write)
+	unapproved(second, write)
 	a.decide(first, r.ID, `[{"authority":"consumer","scopes":["read","write"]}]`, 200)
 	a.status(a.exchange(exampleClientID, pending, proof), 200)
+	// Explicit withdrawal blocks write even in Member consent mode.
+	a.decide(second, r.ID, `[{"authority":"consumer","scopes":["read","write"]}]`, 200)
 	a.decide(second, r.ID, `[{"authority":"consumer","scopes":["read"],"preauthorized":true}]`, 200)
 	deny(second, write, "invalid_scope")
 	deny(second, read+" unknown", "invalid_scope")

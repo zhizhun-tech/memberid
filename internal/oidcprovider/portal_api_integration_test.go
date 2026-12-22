@@ -17,6 +17,12 @@ func TestPortalAPIAccess(t *testing.T) {
 		_, direct := customerAdministration(t, f)
 		owner := "organizations/" + f.member.OrganizationID
 		consumer := "organizations/" + f.otherMember.OrganizationID
+		const policy = "/api-consent-policy"
+		change := `{"policy":"members","expectedRevision":1}`
+		if call("GET", owner+policy, "", 200)["policy"] != "administrators" || call("PUT", owner+policy, change, 200)["policy"] != "members" {
+			t.Fatal("incorrect portal consent policy")
+		}
+		call("PUT", owner+policy, change, 409)
 		resources := owner + "/api-resources"
 		const scopes = `"scopes":[{"name":"read","description":"Read totals"}]`
 		if got := call("POST", resources, `{"displayName":"Reports","resourceUri":"https://reports.example.test",`+scopes+"}", 409); got["code"] != "verified_domain_required" {
@@ -77,6 +83,11 @@ func TestPortalAPIAccess(t *testing.T) {
 		}
 		direct("PUT", owner+route, offer, 409)
 		csrf = consumingPortal(t, f, portal, csrf)
+		call("GET", owner+policy, "", 403)
+		call("PUT", owner+policy, change, 403)
+		if call("GET", consumer+policy, "", 200)["policy"] != "administrators" {
+			t.Fatal("changed another organization's policy")
+		}
 		call("GET", owner+permissions, "", 403)
 		call("GET", consumer+permissions, "", 404)
 		call("GET", resources, "", 403)

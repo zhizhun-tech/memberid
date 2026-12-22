@@ -1,9 +1,9 @@
-import { Alert, Button, Checkbox, Flex, Input, Table, Tag } from "antd"
+import { Alert, Button, Checkbox, Flex, Input, Radio, Table, Tag } from "antd"
 import { useState } from "react"
 import { type Scope, Identifier, useQuery, useReview, uuid } from "./tasks.tsx"
 import type { Models } from "./transport.ts"
 import { ChooseMember, Selection, type Entry, Groups } from "./selection.tsx"
-import { changes, consentLabels, editScopes, updateLists, selectionChanges } from "./decisions.ts"
+import { changes, consentLabels, consentRequirement, editScopes, updateLists, selectionChanges, policyLabels } from "./decisions.ts"
 import * as api from "./api.ts"
 
 type Decision = Models["APIDecision"]
@@ -13,6 +13,40 @@ const titles = {
   resource: "API 所有方 · 允许应用申请",
   client: "应用所有方 · 静态权限声明",
   consumer: "使用方 · 允许成员授权",
+}
+
+function ConsentPolicy({ workspace, organizationId }: Scope) {
+  const { data, status, reload } = useQuery(workspace, organizationId, api.getAPIConsentPolicy(organizationId))
+  const { review, feedback } = useReview(workspace)
+  function choose(policy: Models["APIConsentPolicyChange"]["policy"]) {
+    if (!data || policy === data.policy) return
+    review(
+      "修改本组织的委托权限同意策略",
+      <Flex vertical gap="small">
+        <Identifier name="组织" id={organizationId} />
+        <span>{policyLabels[data.policy]} → {policyLabels[policy]}</span>
+        <Alert type="warning" title={policy === "members"
+          ? "已接入的应用可直接向符合条件的成员申请权限，无需管理员逐项批准。已有同意继续有效。"
+          : "仅限制今后的同意。已有成员同意继续有效，需要单独撤销。"} />
+      </Flex>,
+      api.setAPIConsentPolicy(organizationId, { policy, expectedRevision: data.revision }),
+      api.getAPIConsentPolicy(organizationId),
+      (fresh) => fresh.revision === data.revision,
+      reload
+    )
+  }
+  return (
+    <Flex vertical gap="small">
+      <strong>本组织的委托权限同意策略</strong>
+      {status}
+      {data && (
+        <Radio.Group aria-label="委托权限同意策略" value={data.policy}
+          onChange={(e) => choose(e.target.value)}
+          options={Object.entries(policyLabels).map(([value, label]) => ({ value, label }))} />
+      )}
+      {feedback}
+    </Flex>
+  )
 }
 
 export function Approvals(props: Scope) {
@@ -38,6 +72,7 @@ export function Approvals(props: Scope) {
         if (uuid.test(client) && (!resource || uuid.test(resource))) check({ clientId: client, resourceId: resource })
       }}
     >
+      <ConsentPolicy {...props} />
       <h2>查询应用与 API 的授权</h2>
       <label>
         应用 ID
@@ -147,6 +182,7 @@ function Pair({ item }: { item: Review }) {
       </div>
       <Identifier name="资源 URI" id={item.resourceUri} />
       <Identifier name="审批组织" id={item.organizationId} />
+      {item.consentPolicy && <Tag>{policyLabels[item.consentPolicy]}</Tag>}
       <Tag>{item.clientRestricted ? "本应用使用指定权限名单" : "本应用遵循 API 默认规则"}</Tag>
     </div>
   )
@@ -291,7 +327,8 @@ function Editor(props: Scope & { current: Review; reload: () => void; close: () 
                     )
                   }}
                 >
-                  {s.name} · {s.description} · {consentLabels[s.consentBy ?? "member"]}
+                  {s.name} · {s.description} · {d.authority === "consumer"
+                    ? consentRequirement(s, current) : consentLabels[s.consentBy ?? "member"]}
                   {d.authority === "consumer" && !declared.includes(s.name) && <Tag>未声明</Tag>}
                 </Checkbox>
               </div>
@@ -316,7 +353,7 @@ function Editor(props: Scope & { current: Review; reload: () => void; close: () 
               <p>原批准仅限在线访问。要批准持续访问，请取消后重新勾选并确认。</p>
             )}
             {d.authority === "consumer" && !d.preauthorized &&
-              available.some((s) => d.scopes.includes(s.name) && s.consentBy === "administrator") && (
+              available.some((s) => d.scopes.includes(s.name) && (s.consentBy === "administrator" || current.consentPolicy === "administrators")) && (
                 <Alert type="warning" title="仅管理员可同意的权限需要代表本组织批准后才能使用" />
               )}
           </fieldset>

@@ -25,6 +25,8 @@ type APIAccessChange struct {
 }
 
 type APIAccessReview struct {
+	ConsentPolicy     string            `json:"consentPolicy,omitempty"`
+	WithdrawnScopes   []string          `json:"withdrawnScopes,omitempty"`
 	ClientRestricted  bool              `json:"clientRestricted,omitempty"`
 	OfflineEligible   bool              `json:"offlineEligible,omitempty"`
 	OrganizationID    string            `json:"organizationId"`
@@ -47,6 +49,7 @@ type APIAccessReview struct {
 }
 
 type storedDecision struct {
+	WithdrawnIDs    []string         `json:"withdrawn_scope_ids"`
 	UseDefaults     bool             `json:"use_defaults"`
 	ScopeIDs        []string         `json:"scope_ids"`
 	Revision        string           `json:"revision"`
@@ -71,6 +74,8 @@ func (d storedDecision) binding() string {
 
 type apiPolicy struct {
 	APIAccessReview
+	policy                                                string
+	policyRevision                                        int64
 	apiID                                                 APIResourceID
 	applicationID                                         ApplicationID
 	consumerID                                            *OrganizationID
@@ -115,7 +120,8 @@ func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourc
 	err := db.QueryRow(ctx, `SELECT c.registration,r.display_name,r.resource_uri,r.scopes,r.revision,`+resourceAccessColumn(format)+`,ro.id,ro.`+format.organizationNameColumn()+`,ro.lifecycle_revision,
   c.display_name,c.revision,`+recipient+`,co.id,co.`+format.organizationNameColumn()+`,co.lifecycle_revision,
   coalesce(o.lifecycle_revision,0),coalesce(e.allowed,false) AND o.status='enabled',coalesce(e.activation_id::text,''),
-  coalesce(to_jsonb(rd),'{}'),coalesce(to_jsonb(cd),'{}'),coalesce(to_jsonb(ud),'{}'),r.enabled
+  coalesce(to_jsonb(rd),'{}'),coalesce(to_jsonb(cd),'{}'),coalesce(to_jsonb(ud),'{}'),r.enabled,
+  coalesce(to_jsonb(o)->>'api_consent_policy','administrators'),coalesce((to_jsonb(o)->>'api_consent_revision')::bigint,0)
  FROM oauth_api_resources r JOIN organizations ro ON ro.id=r.owner_organization_id
  JOIN oidc_clients c ON c.client_id=$2 JOIN organizations co ON co.id=c.owner_organization_id
  LEFT JOIN organizations o ON o.id=$1
@@ -127,7 +133,7 @@ func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourc
  AND c.registration->'redirect_uris'->>0 IS NOT NULL AND ro.status='enabled' AND co.status='enabled'`, p.consumerID, p.applicationID, p.apiID).Scan(
 		&registration, &p.DisplayName, &p.ResourceURI, &p.Available, &p.resourceEdit, &p.resourceRevision, keyScanner[Organization]{dest: &p.ResourceOwnerID, format: format}, &p.ResourceOwnerName, &p.resourceLifecycle,
 		&p.ClientName, &p.clientEdit, &p.clientRevision, keyScanner[Organization]{dest: &p.ClientOwnerID, format: format}, &p.ClientOwnerName, &p.clientLifecycle,
-		&p.consumerLifecycle, &p.enrolled, &p.activation, &p.resource, &p.client, &p.consumer, &p.resourceEnabled)
+		&p.consumerLifecycle, &p.enrolled, &p.activation, &p.resource, &p.client, &p.consumer, &p.resourceEnabled, &p.policy, &p.policyRevision)
 	if err != nil {
 		return apiPolicy{}, storageError(err)
 	}
@@ -260,6 +266,10 @@ func (p *apiPolicy) review() (APIAccessReview, error) {
 	}
 	current := p.consumer.current(p.consumerKey())
 	if p.enrolled && (len(selected) > 0 || len(current) > 0 || org == p.ClientOwnerID && len(view.Decisions) > 0) {
+		view.ConsentPolicy = p.policy
+		if p.policyRevision > 1 {
+			view.Review = reviewKey("consent-policy", view.Review, p.policyRevision)
+		}
 		view.Selected = selected
 		// An enrolled administrator can still see and withdraw an approval
 		// after the application stops declaring that permission.
@@ -273,6 +283,13 @@ func (p *apiPolicy) review() (APIAccessReview, error) {
 	}
 	if org != p.ResourceOwnerID {
 		view.Available = slices.DeleteFunc(slices.Clone(view.Available), func(scope APIScope) bool { return !slices.Contains(allowed, scope.Name) })
+	}
+	if view.ConsentPolicy != "" {
+		for _, scope := range view.Available {
+			if slices.Contains(p.consumer.WithdrawnIDs, scope.ID) {
+				view.WithdrawnScopes = append(view.WithdrawnScopes, scope.Name)
+			}
+		}
 	}
 	return view, nil
 }
@@ -469,6 +486,8 @@ func (p *apiPolicy) saveDecision(ctx context.Context, tx pgx.Tx, dest *storedDec
 
 // ApprovedAPI is the subset needed for consent and token eligibility.
 type ApprovedAPI struct {
+	ReuseOnly                                      []string
+	Policy                                         string
 	Resource                                       APIResource
 	ClientRevision                                 string
 	ConsumerRevision                               string
@@ -495,7 +514,9 @@ func approvedAPI(ctx context.Context, db queryer, org, clientID, resourceID stri
 	if err != nil {
 		return ApprovedAPI{}, err
 	}
-	return p.approved()
+	approved, err := p.approved()
+	approved.Policy = p.policy
+	return approved, err
 }
 
 func (p *apiPolicy) approved() (ApprovedAPI, error) {

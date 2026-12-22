@@ -17,6 +17,7 @@ type originalScopesKey struct{}
 // Keep the approved revisions with the interaction, grant and access token.
 // A generic login pins its consumer decision when the organization is chosen.
 type apiBinding struct {
+	PolicyBound     bool              `json:"policyBound,omitempty"`
 	activeURIs      []string          // Populated only under the issuance lock.
 	suspended       bool              // Recomputed under the same lock, never persisted.
 	adminConsent    map[string]bool   // Administrator-only scope names and current organization coverage.
@@ -78,8 +79,8 @@ func (s *storage) bindAPI(ctx context.Context, c client, scopes, targets []strin
 	}
 	access := make(map[string]apiBinding, len(permissions))
 	for id, names := range permissions {
-		approved, err := identity.ReadApprovedAPI(ctx, s.service.store.Database(), org, c.GetID(), id)
-		if errors.Is(err, identity.ErrNotFound) || errors.Is(err, identity.ErrIneligible) {
+		approved, err := identity.ReadDelegatedRequest(ctx, s.service.store.Database(), org, c.GetID(), id)
+		if errors.Is(err, identity.ErrNotFound) || errors.Is(err, identity.ErrIneligible) || err == nil && !approved.Resource.Enabled {
 			return nil, oidc.ErrInvalidTarget()
 		}
 		if err != nil {
@@ -122,7 +123,7 @@ func bindingFor(approved identity.ApprovedAPI, org string, requested []string) a
 			ids[scope.Name] = scope.ID
 		}
 	}
-	return apiBinding{ScopeIDs: ids, Client: approved.ClientRevision, Consumer: approved.ConsumerRevision, OrganizationID: org, URI: approved.Resource.ResourceURI, ClientVersion: approved.ClientVersion,
+	return apiBinding{PolicyBound: approved.Policy != "", ScopeIDs: ids, Client: approved.ClientRevision, Consumer: approved.ConsumerRevision, OrganizationID: org, URI: approved.Resource.ResourceURI, ClientVersion: approved.ClientVersion,
 		ConsumerVersion: approved.ConsumerVersion, ConsentRequired: org != "" && !approved.Preauthorized}
 }
 
@@ -151,7 +152,11 @@ func (g *grant) checkAPIBinding(ctx context.Context, db databaseReader, org, id 
 	if binding.OrganizationID != "" && binding.OrganizationID != org {
 		return identity.ApprovedAPI{}, identity.ErrIneligible
 	}
-	api, err := identity.ReadStoredAPIApproval(ctx, db, org, g.ClientID, id)
+	read := identity.ReadStoredAPIApproval
+	if binding.PolicyBound || binding.Consumer == "" {
+		read = identity.ReadDelegatedRequest
+	}
+	api, err := read(ctx, db, org, g.ClientID, id)
 	if err != nil {
 		return identity.ApprovedAPI{}, err
 	}
@@ -179,6 +184,7 @@ func (g *grant) selectAPIConsumer(ctx context.Context, db databaseReader, org st
 			return err
 		}
 		if b.Consumer == "" {
+			b.PolicyBound = api.Policy != ""
 			b.Consumer, b.OrganizationID = api.ConsumerRevision, org
 			b.ConsumerVersion, b.ConsentRequired = api.ConsumerVersion, !api.Preauthorized
 		}
@@ -227,12 +233,26 @@ func (g *grant) checkAPIs(ctx context.Context, db databaseReader, projecting boo
 			// A new decision is limited by the live definition. Existing grants
 			// use the continuous intervals checked by consentScopes instead.
 			b.adminConsent = nil
+			check := *g
+			check.Consent = &consentLimit{Recipients: map[string]string{}, Offline: slices.Contains(g.Scopes, "offline_access")}
 			for _, scope := range api.Resource.Scopes {
-				if scope.ConsentBy == "administrator" {
-					if b.adminConsent == nil {
-						b.adminConsent = make(map[string]bool)
+				if scope.ConsentBy == "administrator" || api.Policy == "administrators" || slices.Contains(api.ReuseOnly, scope.Name) {
+					if _, requested := b.ScopeIDs[scope.Name]; requested {
+						check.Consent.Recipients[api.Resource.ScopeToken(scope.Name)] = b.URI
 					}
-					b.adminConsent[scope.Name] = api.Preauthorized && (api.OfflineConsent || !slices.Contains(g.Scopes, "offline_access"))
+				}
+			}
+			if len(check.Consent.Recipients) > 0 {
+				// Tightening organization policy preserves valid prior
+				// consent. Tightening a definition ends personal coverage.
+				current, err := check.covered(ctx, db)
+				if err != nil {
+					return err
+				}
+				b.adminConsent = map[string]bool{}
+				for token := range check.Consent.Recipients {
+					_, name, _ := strings.Cut(token, "/")
+					b.adminConsent[name] = current[token]
 				}
 			}
 			g.APIAccess[id] = b
@@ -269,7 +289,7 @@ func (g *grant) apiConsent(ctx context.Context, db databaseReader, org string) (
 			token := api.Resource.ScopeToken(scope.Name)
 			if slices.Contains(g.Scopes, token) {
 				who := "Member or administrator consent, subject to organization policy"
-				if scope.ConsentBy == "administrator" {
+				if scope.ConsentBy == "administrator" || api.Policy == "administrators" {
 					who = "administrator consent required"
 				}
 				descriptions = append(descriptions, g.scopeName(token)+" — "+scope.Description+" ("+who+")")

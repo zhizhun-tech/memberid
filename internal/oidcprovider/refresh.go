@@ -215,8 +215,8 @@ func (r *refreshRequest) applicationGrant(ctx context.Context, tx pgx.Tx, c clie
 		return grant{}, err
 	}
 	id, _ := apiScope(scopes[0])
-	approved, err := identity.ReadApprovedAPI(ctx, tx, r.OrganizationID, r.ClientID, id)
-	if errors.Is(err, identity.ErrNotFound) || errors.Is(err, identity.ErrIneligible) {
+	approved, err := identity.ReadDelegatedRequest(ctx, tx, r.OrganizationID, r.ClientID, id)
+	if errors.Is(err, identity.ErrNotFound) || errors.Is(err, identity.ErrIneligible) || err == nil && !approved.Resource.Enabled {
 		return grant{}, oidc.ErrInvalidScope()
 	}
 	if err != nil {
