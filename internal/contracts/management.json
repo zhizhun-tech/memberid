@@ -179,6 +179,88 @@
         }
       }
     },
+    "/api/v1/organizations/{organizationId}/domains/{domainId}/review": {
+      "get": {
+        "tags": ["Organization domains"],
+        "operationId": "getDomainReview",
+        "summary": "Review verified domain references as a platform administrator",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {
+            "in": "path",
+            "name": "domainId",
+            "required": true,
+            "schema": {"$ref": "#/components/schemas/ResourceID"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Review verified domain references as a platform administrator",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/DomainReview"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "post": {
+        "tags": ["Organization domains"],
+        "operationId": "decideDomainReview",
+        "summary": "Request evidence, check it, suspend, dismiss or release a verified domain as a platform administrator",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {
+            "in": "path",
+            "name": "domainId",
+            "required": true,
+            "schema": {"$ref": "#/components/schemas/ResourceID"}
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/DomainDecision"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Request evidence, check it, suspend, dismiss or release a verified domain as a platform administrator",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/DomainReview"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/api/v1/organizations/{organizationId}/domains/{domainId}": {
       "post": {
         "tags": ["Organization domains"],
@@ -4689,14 +4771,48 @@
           "domainId": {"type": "string", "description": "The owner's verified domain ID for set. Omit for clear."}
         }
       },
+      "DomainReview": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "review", "suspended", "released", "evidence", "references"],
+        "properties": {
+          "name": {"type": "string"},
+          "review": {"type": "string"},
+          "suspended": {"type": "boolean"},
+          "released": {"type": "boolean"},
+          "evidence": {"type": "string"},
+          "references": {
+            "type": "array",
+            "items": {"type": "string"}
+          }
+        }
+      },
+      "DomainDecision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["operation", "review", "reason"],
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": ["challenge", "check", "suspend", "dismiss", "release"]
+          },
+          "review": {"type": "string"},
+          "reason": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1
+          }
+        }
+      },
       "OrganizationDomain": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "name", "verified"],
+        "required": ["id", "name", "verified", "suspended"],
         "properties": {
           "id": {"$ref": "#/components/schemas/ResourceID"},
           "name": {"type": "string"},
           "verified": {"type": "boolean"},
+          "suspended": {"type": "boolean"},
           "txtName": {"type": "string"},
           "txtValue": {"type": "string"},
           "expiresAt": {"type": "string", "format": "date-time"}

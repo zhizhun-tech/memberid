@@ -61,6 +61,13 @@ the name again to get a new value.
 bindings before releasing the name. A new owner must publish a fresh
 [DNS challenge](management-api.md#organization-domains) after release.
 
+Platform administrators can open **争议复核** on the verified owner's row,
+review the affected bindings and enter a reason. **要求重新提供 DNS 证明**
+shows a fresh TXT record to that organization. Use **核对 TXT 记录** to
+check the result. **暂停使用** reserves the names while the dispute is
+open. End the review to keep the domain or confirm loss to release it.
+See [recovery for both organizations](management-api.md#reviewing-a-disputed-domain).
+
 In OIDC or SAML application details, open **发布者域名 → 设置** to
 choose a verified domain of the publishing organization. Choose **清除**
 to remove the selection. Publication also works without a domain. During

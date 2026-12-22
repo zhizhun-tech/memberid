@@ -101,6 +101,15 @@ func TestAutonomousServiceTokens(t *testing.T) {
 	a.decideService(a.consumer, local, id, "subject", "read", "publish")
 	first := c.issue(api.ResourceURI, read)
 	second := other.issue(api.ResourceURI, read)
+	domains := appRoot + a.third.OrganizationID + "/domains"
+	list := a.request(a.third, "GET", domains, "", 200)["items"].([]any)
+	reviewPath := domains + "/" + list[0].(map[string]any)["id"].(string) + "/review"
+	current := a.request(a.platform, "GET", reviewPath, "", 200)
+	paused := a.request(a.platform, "POST", reviewPath, domainDecision(current, "suspend"), 200)
+	c.post("token", c.form(api.ResourceURI, read), 400)
+	c.post("token", c.form(api.DefaultURI, api.ResourceURI+"/read"), 400)
+	c.inspect(first, true)
+	a.request(a.platform, "POST", reviewPath, domainDecision(paused, "dismiss"), 200)
 	if c.inspect(first, true)["sub"] != local || other.inspect(second, true)["sub"] != foreign || local == foreign {
 		t.Fatal("cross-organization subject")
 	}

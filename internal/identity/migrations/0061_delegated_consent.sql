@@ -248,6 +248,11 @@ CREATE TABLE organization_domains (
     challenge text,
     expires_at timestamptz NOT NULL DEFAULT statement_timestamp()+interval '24 hours',
     verified_at timestamptz,
+    suspended boolean NOT NULL DEFAULT false,
+    review_revision bigint NOT NULL DEFAULT 0,
+    review_challenge text,
+    review_outcome text,
+    CHECK (NOT suspended OR verified_at IS NOT NULL),
     retired_at timestamptz,
     CHECK ((challenge IS NOT NULL) = (verified_at IS NULL AND retired_at IS NULL))
 );
@@ -264,11 +269,23 @@ CREATE TABLE oauth_api_domain_bindings (
 CREATE INDEX oauth_api_domain_references ON oauth_api_domain_bindings(domain_id);
 CREATE INDEX oauth_api_resource_uris ON oauth_api_domain_bindings(resource_id);
 
+-- A reserved name may be suspended. Include an unbound legacy primary only
+-- when it has no binding at all, never as a bypass of a suspended binding.
+CREATE VIEW oauth_api_active_uris AS
+SELECT b.resource_id,b.uri FROM oauth_api_domain_bindings b
+JOIN organization_domains d ON d.id=b.domain_id
+WHERE NOT d.suspended AND d.retired_at IS NULL AND d.verified_at IS NOT NULL
+UNION ALL
+SELECT r.id,r.resource_uri FROM oauth_api_resources r
+WHERE r.resource_uri LIKE 'https://%'
+AND NOT EXISTS (SELECT FROM oauth_api_domain_bindings b WHERE b.uri=r.resource_uri);
+
 ALTER TABLE oidc_clients ADD COLUMN publisher_domain_id uuid REFERENCES organization_domains(id);
 ALTER TABLE saml_service_providers ADD COLUMN publisher_domain_id uuid REFERENCES organization_domains(id);
 -- The identity role can read only the selected public name for an application.
 CREATE VIEW application_publishers AS
-SELECT a.application_id, a.protocol, a.organization_id, a.display_name, d.id AS domain_id, d.name
+SELECT a.application_id, a.protocol, a.organization_id, a.display_name, d.id AS domain_id,
+       CASE WHEN NOT d.suspended THEN d.name END AS name
 FROM (
     SELECT c.client_id AS application_id, 'OIDC' AS protocol, c.owner_organization_id AS organization_id,
            c.display_name, c.publisher_domain_id

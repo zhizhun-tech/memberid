@@ -26,6 +26,10 @@ func setPublisher(before, next string) string {
 	return fmt.Sprintf(`{"operation":"set","expectedDomainId":%q,"domainId":%q}`, before, next)
 }
 
+func domainDecision(view map[string]any, action string) string {
+	return fmt.Sprintf(`{"operation":%q,"review":%q,"reason":"Reviewed ownership evidence"}`, action, view["review"])
+}
+
 func TestApplicationPublisherDomains(t *testing.T) {
 	a := newApplicationAPI(t)
 	org, other := a.owner.OrganizationID, a.consumer.OrganizationID
@@ -94,11 +98,20 @@ func TestApplicationPublisherDomains(t *testing.T) {
 	check(nil)
 	consent("")
 	a.request(a.owner, "PUT", path, setPublisher("", second), 200)
-	// Model confirmed loss independently of the dispute workflow. A new
-	// registration with the same spelling must never revive the selection.
-	if _, err := a.store.Database().Exec(t.Context(), "UPDATE organization_domains SET retired_at=now() WHERE id=$1", identity.ParseKey[identity.OrganizationDomain](second)); err != nil {
-		t.Fatal(err)
+	endpoint := owner + "/domains/" + second + "/review"
+	a.request(a.owner, "GET", endpoint, "", 403)
+	before := a.request(a.platform, "GET", endpoint, "", 200)
+	if len(before["references"].([]any)) != 1 {
+		t.Fatal(before)
 	}
+	a.request(a.owner, "POST", endpoint, domainDecision(before, "release"), 403)
+	paused := a.request(a.platform, "POST", endpoint, domainDecision(before, "suspend"), 200)
+	check(nil)
+	consent("")
+	a.request(a.platform, "POST", endpoint, domainDecision(before, "release"), 409)
+	kept := a.request(a.platform, "POST", endpoint, domainDecision(paused, "dismiss"), 200)
+	check("second.example.test")
+	a.request(a.platform, "POST", endpoint, domainDecision(kept, "release"), 200)
 	a.publisherDomain(other, "second.example.test")
 	check(nil)
 	consent("")
@@ -112,10 +125,27 @@ func TestPortalPublisherDomain(t *testing.T) {
 		org := f.member.OrganizationID
 		path := "organizations/" + org + "/oidc-applications/" + exampleClientID + "/publisher-domain"
 		id := f.publisherDomain(org, "portal.example.test")
+		portalAction(t, f, portal, "GET", "organizations/"+org+"/domains/"+id+"/review", csrf, "", 403)
 		portalAction(t, f, portal, "PUT", path, csrf, setPublisher("", id), 200)
 		got := portalAction(t, f, portal, "GET", path, csrf, "", 200)
 		if got["domainId"] != id || got["name"] != "portal.example.test" {
 			t.Fatal(got)
 		}
+	})
+}
+
+func TestPortalDomainReview(t *testing.T) {
+	runPortalAs(t, true, new(testDingTalk), new(testFeishu), func(f *fixture, portal *httptest.Server, csrf string) {
+		org := f.member.OrganizationID
+		id := f.publisherDomain(org, "review.example.test")
+		path := "organizations/" + org + "/domains/" + id + "/review"
+		current := portalAction(t, f, portal, "GET", path, csrf, "", 200)
+		for _, operation := range []string{"challenge", "suspend", "dismiss", "release"} {
+			current = portalAction(t, f, portal, "POST", path, csrf, domainDecision(current, operation), 200)
+			if current["txtValue"] != nil || current["released"] != (operation == "release") || current["suspended"] != (operation == "suspend") {
+				t.Fatal(current)
+			}
+		}
+		portalAction(t, f, portal, "GET", path, csrf, "", 404)
 	})
 }

@@ -259,6 +259,12 @@ func TestApplicationManagementSAML(t *testing.T) {
 		t.Fatal(view)
 	}
 	a.request(a.consumer, "PUT", item+"/publisher-domain", setPublisher("", domain), 404)
+	review := owner + "/domains/" + domain + "/review"
+	current := a.request(a.platform, "GET", review, "", 200)
+	a.request(a.platform, "POST", review, domainDecision(current, "release"), 200)
+	if view := a.request(a.owner, "GET", path+"/publisher-domain", "", 200); view["domainId"] != "" || view["name"] != "" {
+		t.Fatal("retained publisher", view)
+	}
 	a.request(a.consumer, "PUT", item+"/enablement", `{"enabled":true}`, 200)
 	a.request(a.consumer, "GET", uses, "", 200)
 	a.request(a.consumer, "GET", uses+"/"+id, "", 200)

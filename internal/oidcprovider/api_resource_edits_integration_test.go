@@ -55,7 +55,8 @@ func TestAPIResourceSuspension(t *testing.T) {
 		a.decide(org, r.ID, bothAPIScopes, 200)
 	}
 	first, second := orders.ResourceURI+"/read", other.ResourceURI+"/read"
-	alias := orders.ResourceURI + "/v2"
+	domain := a.publisherDomain(org, "other.test")
+	alias := "https://other.test/v2"
 	orders = a.setURIs(orders, []string{orders.ResourceURI, alias}, 200)
 	single := apiCodeForm(a.apiCode(a.member, first))
 	combined := apiCodeForm(a.apiCode(a.member, first+" "+second))
@@ -77,12 +78,9 @@ func TestAPIResourceSuspension(t *testing.T) {
 	}
 	rt := pair["refresh_token"].(string)
 	a.apiRefresh(rt, "", orders.ResourceURI, 400)
-	// Model an administrator detaching a disputed domain while suspended.
-	if _, err := a.store.Database().Exec(t.Context(), `WITH detached AS (
- DELETE FROM oauth_api_domain_bindings WHERE uri=$1 RETURNING resource_id)
- UPDATE oauth_api_resources SET revision=revision+1 WHERE id IN (SELECT resource_id FROM detached)`, alias); err != nil {
-		t.Fatal(err)
-	}
+	path := appRoot + org + "/domains/" + domain + "/review"
+	review := a.manage("GET", path, "", 200)
+	a.manage("POST", path, domainDecision(review, "release"), 200)
 	orders.Revision++
 	orders.CustomURIs = []string{orders.ResourceURI}
 	active := a.apiRefresh(rt, "", other.ResourceURI, 200)
@@ -101,6 +99,58 @@ func TestAPIResourceSuspension(t *testing.T) {
 	a.invalidRefresh(exampleClientID, back["refresh_token"].(string))
 	start, _ := a.authorization(exampleClientID, "openid "+first, url.Values{"memberid_organization": {org}})
 	requireAuthorizationError(t, start, "invalid_target")
+}
+
+func TestDomainReviewAPI(t *testing.T) {
+	a := newAccessFixture(t)
+	org := a.member.OrganizationID
+	domain := a.publisherDomain(org, "orders.test")
+	endpoint := appRoot + org + "/domains/" + domain + "/review"
+	r := a.register(org, "https://orders.test/api")
+	a.decide(org, r.ID, bothAPIScopes, 200)
+	extra := "https://keep.test/orders"
+	a.seedAPIDomain(org, "keep.test")
+	alias := "https://orders.test/v2"
+	r = a.setURIs(r, []string{r.ResourceURI, extra, alias}, 200)
+	view := a.manage("GET", endpoint, "", 200)
+	if len(view["references"].([]any)) != 2 {
+		t.Fatal(view)
+	}
+	code, proof := a.apiCode(a.member, r.ResourceURI+"/read")
+	result := a.exchange(exampleClientID, code, proof)
+	a.status(result, 200)
+	rt := jsonObject(t, result)["refresh_token"].(string)
+	paused := a.manage("POST", endpoint, domainDecision(view, "suspend"), 200)
+	for _, name := range []string{r.ResourceURI, alias} {
+		a.apiRefresh(rt, "", name, 400)
+		start, _ := a.authorization(exampleClientID, "openid "+name+"/read", url.Values{"memberid_organization": {org}})
+		requireAuthorizationError(t, start, "invalid_target")
+	}
+	next := a.apiRefresh(rt, "", "", 200)
+	a.assertAPIResponse(next, r, r.DefaultURI+"/read", "read")
+	next = a.apiRefresh(next["refresh_token"].(string), "", extra, 200)
+	a.assertAPIResponse(next, r, extra+"/read", "read")
+	kept := a.manage("POST", endpoint, domainDecision(paused, "dismiss"), 200)
+	next = a.apiRefresh(next["refresh_token"].(string), "", alias, 200)
+	a.assertAPIResponse(next, r, alias+"/read", "read")
+	path := appRoot + org + "/api-resources/" + r.ID
+	a.manage("POST", path+"/lifecycle", fmt.Sprintf(`{"operation":"delete","expectedRevision":%d}`, r.Revision), 200)
+	a.manage("POST", endpoint, domainDecision(kept, "release"), 409)
+	view = a.manage("GET", endpoint, "", 200)
+	a.manage("POST", endpoint, domainDecision(view, "release"), 200)
+	restore := func(rev int64, status int) {
+		a.manage("POST", path+"/lifecycle", fmt.Sprintf(`{"operation":"restore","expectedRevision":%d}`, rev), status)
+	}
+	restore(r.Revision+1, 409)
+	restore(r.Revision+2, 200)
+	got := a.manage("GET", path, "", 200)
+	if names := got["customUris"].([]any); len(names) != 1 || names[0] != extra || got["resourceUri"] != r.DefaultURI {
+		t.Fatal(got)
+	}
+	rt = next["refresh_token"].(string)
+	a.apiRefresh(rt, "", r.ResourceURI, 400)
+	a.apiRefresh(rt, "", alias, 400)
+	a.assertAPIResponse(a.apiRefresh(rt, "", extra, 200), r, extra+"/read", "read")
 }
 
 func TestAPIResourceRecycleBin(t *testing.T) {

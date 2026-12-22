@@ -1,4 +1,4 @@
-import { Alert, Button, Flex, Input, Select, Table, Tag, Typography } from "antd"
+import { Alert, Button, Drawer, Flex, Input, Select, Table, Tag, Typography } from "antd"
 import { linkTo } from "../navigation.ts"
 import { useState } from "react"
 import { type Scope, useQuery, useReview } from "./tasks.tsx"
@@ -53,9 +53,9 @@ export function PublisherDomain({
       {feedback}
       {data && (
         <Flex align="center" gap="small" wrap>
-          <span>发布者域名 · {data.name || "未设置"}</span>
+          <span>发布者域名 · {data.name || (data.domainId ? "已暂停展示" : "未设置")}</span>
           <Button size="small" onClick={() => edit(!editing)}>{editing ? "取消" : "设置"}</Button>
-          {data.name && <Button size="small" onClick={() => save()}>清除</Button>}
+          {data.domainId && <Button size="small" onClick={() => save()}>清除</Button>}
         </Flex>
       )}
       {editing && data && (
@@ -73,7 +73,7 @@ function DomainPicker({ workspace, organizationId, current, save }: Scope & {
   )
   const { data, status, reload } = useQuery(workspace, organizationId, load)
   const [id, select] = useState<string>()
-  const options = data?.items.filter((d) => d.verified) ?? []
+  const options = data?.items.filter((d) => d.verified && !d.suspended) ?? []
   const selected = options.find((d) => d.id === id)
   return (
     <Flex gap="small" wrap align="center">
@@ -93,6 +93,7 @@ function DomainPicker({ workspace, organizationId, current, save }: Scope & {
 }
 
 export function Domains({ workspace, organizationId }: Scope) {
+  const [dispute, setDispute] = useState<string>()
   const [name, setName] = useState("")
   const [result, setResult] = useState<{ name: string; value: Result }>()
   const load = read((signal, header) =>
@@ -182,12 +183,14 @@ export function Domains({ workspace, organizationId }: Scope) {
             { title: "域名", dataIndex: "name" },
             {
               title: "验证状态",
-              render: (_, d) => d.verified ? <Tag color="success">已验证</Tag> : <Tag>待验证</Tag>,
+              render: (_, d) => d.suspended ? <Tag color="warning">已暂停</Tag> :
+                d.verified ? <Tag color="success">已验证</Tag> : <Tag>待验证</Tag>,
             },
             {
               title: "DNS TXT 记录",
-              render: (_, d) => d.verified ? "—" : (
+              render: (_, d) => !d.txtValue ? "—" : (
                 <Flex vertical gap="small">
+                  {d.verified && <Tag>复核记录</Tag>}
                   <div>名称 <Typography.Text copyable code>{d.txtName}</Typography.Text></div>
                   <div>值 <Typography.Text copyable code>{d.txtValue}</Typography.Text></div>
                   {d.expiresAt && <span>有效期至 {new Date(d.expiresAt).toLocaleString()}</span>}
@@ -197,7 +200,10 @@ export function Domains({ workspace, organizationId }: Scope) {
             {
               title: "操作",
               render: (_, d) => d.verified ? (
-                <Button danger onClick={() => change(d, "remove")}>移除</Button>
+                <Flex gap="small">
+                  {workspace.session.actor.platform && <Button onClick={() => setDispute(d.id)}>争议复核</Button>}
+                  {!d.suspended && <Button danger onClick={() => change(d, "remove")}>移除</Button>}
+                </Flex>
               ) : (
                 <Flex gap="small">
                   <Button onClick={() => change(d, "verify")}>验证</Button>
@@ -208,6 +214,84 @@ export function Domains({ workspace, organizationId }: Scope) {
           ]}
         />
       )}
+      {dispute && <DomainReview workspace={workspace} organizationId={organizationId}
+        domainId={dispute} close={() => setDispute(undefined)} changed={reload} />}
     </Flex>
+  )
+}
+
+const reviewPath = `${collection}/{domainId}/review` as const
+const actions = {
+  challenge: "要求重新提供 DNS 证明",
+  check: "核对 TXT 记录",
+  suspend: "暂停使用",
+  dismiss: "结束复核并保留域名",
+  release: "确认失去控制权并释放域名",
+}
+const outcomes: Record<string, string> = {
+  pending: "等待核对", verified: "记录匹配", missing: "未找到匹配记录",
+  unavailable: "DNS 查询暂时不可用", expired: "记录已过期",
+}
+
+function DomainReview({ workspace, organizationId, domainId, close, changed }: Scope & {
+  domainId: string
+  close: () => void
+  changed: () => void
+}) {
+  const path = { organizationId, domainId }
+  const load = read((signal, header) => client.GET(reviewPath, { signal, params: { header, path } }))
+  const { data, status, reload } = useQuery(workspace, domainId, load)
+  const { review, feedback } = useReview(workspace)
+  const [reason, setReason] = useState("")
+  const references = data?.references.map((ref) => <Typography.Text key={ref}>{ref}</Typography.Text>)
+  function decide(operation: keyof typeof actions) {
+    if (!data) return
+    review(
+      actions[operation],
+      <Flex vertical gap="small">
+        <strong>{data.name}</strong>
+        {operation === "release" && <Alert showIcon type="error"
+          title="永久解绑以下 URI 并清除发布者域名。其他组织须重新验证，应用和授权仍归原组织。"/>}
+        {operation === "suspend" && <Alert showIcon type="warning"
+          title="暂停使用相关 URI 和展示发布者域名，保留绑定。"/>}
+        {references}
+        <div>{reason}</div>
+      </Flex>,
+      write((signal, header) => client.POST(reviewPath, {
+        signal, params: { header, path }, body: { operation, review: data.review, reason },
+      })),
+      load,
+      (fresh) => fresh.review === data.review,
+      (result) => {
+        changed()
+        if (result.released || operation === "dismiss") close()
+        else reload()
+      },
+      reload
+    )
+  }
+  return (
+    <Drawer open title="域名争议复核" onClose={close}>
+      {status}
+      {data && (
+        <Flex vertical gap="middle">
+          <div>{data.name} · {data.suspended ? "已暂停" : "使用中"}</div>
+          <div>DNS 证明 · {outcomes[data.evidence] || "未要求复核"}</div>
+          <strong>受影响的绑定（{data.references.length}）</strong>
+          {references}
+          <Input.TextArea aria-label="处理依据" placeholder="处理依据（请勿填写验证值）"
+            value={reason} maxLength={512} onChange={(e) => setReason(e.target.value)} />
+          <Flex wrap gap="small">
+            {(Object.keys(actions) as (keyof typeof actions)[]).map((action) => (
+              <Button key={action} danger={action === "release"}
+                disabled={!reason.trim() || (action === "check" && !data.evidence) ||
+                  (action === "suspend" && data.suspended)}
+                onClick={() => decide(action)}>{actions[action]}</Button>
+            ))}
+          </Flex>
+          {feedback}
+        </Flex>
+      )}
+    </Drawer>
   )
 }

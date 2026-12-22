@@ -117,13 +117,14 @@ Before rollout, [inventory existing HTTPS identifiers](#inventory-existing-https
 Reapply [runtime grants](../scripts/runtime-grants.sql) before starting
 the management service. Verify that upgraded organizations initially
 list no domains. Existing registrations do not prove DNS control. The
-identity role needs read access to URI bindings for [permission
+identity role reads usable names through `oauth_api_active_uris` for [permission
 resolution](oidc.md#registered-api-identifiers). Only the management
 role needs access to DNS challenges. Existing OIDC and SAML registrations
 start without a publisher domain. The identity role reads only application
 IDs and public domain names from the `application_publishers` view. After
 restoring a backup, check publisher selections against changes to domain
-ownership before resuming sign-in.
+ownership before resuming sign-in. Reconcile any subsequent domain
+suspensions and confirmed releases against the restored URI bindings.
 
 The pending schema 61 upgrade resolves each registered API permission
 within its own resource. Owner, client and consumer decisions, eligibility

@@ -19,6 +19,11 @@ Only platform administrators manage the installation's `privateLogoutDestination
 
 [API resource registration](management-api.md#oauth-api-resources) uses `list` and `create` on `O/apiResources` and `get`, `update`, `status.update`, `delete`, `restore` and `purge` on `O/apiResources/{resourceId}`. Organization administrators are limited to their own organization. Both read and write paths match the stored owner. The [verifier collection](management-api.md#resource-verifiers) uses `list` and `update` on `O/apiResources/{resourceId}/verifiers` and requires a Member administrator. The management service serializes changes with evidence registrations and records the resource ID, URI, revision and permissions in the same transaction.
 
+Organization domains use `list` and `create` on `O/domains`, with `update`
+and `delete` on `O/domains/{domainId}` for verification and ordinary
+removal. Only a platform administrator has `review` on the item for
+[domain dispute review](management-api.md#reviewing-a-disputed-domain).
+
 ## Signed-in callers
 
 The operation tables apply to both the Admin Portal session and direct clients using the [management listener with a management access token](management-api.md#signed-in-member-access). An Admin Portal read or write checkpoint below is the same resource service check for a direct caller. Login, logout, identity selection, session and account-link navigation use the browser session only. The BFF sends the current Member's token to the management listener for each management operation.

@@ -27,7 +27,7 @@ func resolveAPI(ctx context.Context, db databaseReader, prefix string) (string, 
 	}
 	var id string
 	err := db.QueryRow(ctx, `SELECT id FROM oauth_api_resources
- WHERE enabled AND (resource_uri=$1 OR id=(SELECT resource_id FROM oauth_api_domain_bindings WHERE uri=$1))`,
+ WHERE enabled AND id=(SELECT resource_id FROM oauth_api_active_uris WHERE uri=$1)`,
 		prefix).Scan(identity.ScanKey[identity.APIResource](&id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", oidc.ErrInvalidTarget()
@@ -39,8 +39,8 @@ func resolveAPI(ctx context.Context, db databaseReader, prefix string) (string, 
 // is evidence of the original request, never proof of a current binding.
 func registeredURIs(ctx context.Context, db databaseReader, id string) ([]string, error) {
 	var names []string
-	err := db.QueryRow(ctx, `SELECT ARRAY[resource_uri,'api://'||id::text] ||
- ARRAY(SELECT uri FROM oauth_api_domain_bindings WHERE resource_id=r.id)
+	err := db.QueryRow(ctx, `SELECT ARRAY['api://'||id::text] ||
+ ARRAY(SELECT uri FROM oauth_api_active_uris WHERE resource_id=r.id)
  FROM oauth_api_resources r WHERE id=$1 AND enabled`, identity.ParseKey[identity.APIResource](id)).Scan(&names)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, oidc.ErrInvalidTarget()

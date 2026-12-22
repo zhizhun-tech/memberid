@@ -35,6 +35,20 @@ func (s *Service) registerAPIPolicy(routes routeMux) {
 		}
 		return peopleResult(result.JSON200)
 	}))
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/domains/{domainId}/review", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.GetDomainReviewWithResponse(ctx, p.org, p.PathValue("domainId"), &api.GetDomainReviewParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("POST /bff/v1/organizations/{organizationId}/domains/{domainId}/review", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.DomainDecision) (any, error) {
+		result, err := s.sdk.DecideDomainReviewWithResponse(ctx, p.org, p.PathValue("domainId"), &api.DecideDomainReviewParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
 	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/domains", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
 		result, err := s.sdk.ListOrganizationDomainsWithResponse(ctx, p.org, &api.ListOrganizationDomainsParams{XRequestID: p.id})
 		if err != nil {

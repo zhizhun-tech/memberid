@@ -84,7 +84,7 @@ var managementOperations = map[managementResource][]string{
 	organizationResource:                     {actionGet, actionUpdate, actionStatusUpdate},
 	organizationSlugResource:                 {actionCreate, actionUpdate},
 	organizationDomains:                      {actionList, actionCreate},
-	organizationDomain:                       {actionUpdate, actionDelete},
+	organizationDomain:                       {actionUpdate, actionDelete, "review"},
 	groupsResource:                           {actionList, actionCreate},
 	serviceAccountsResource:                  {actionList, actionCreate},
 	serviceAccountResource:                   {actionGet, actionUpdate, actionStatusUpdate, "credential.rotate"},
