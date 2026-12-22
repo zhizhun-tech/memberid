@@ -3,10 +3,27 @@ package managementapi
 import (
 	"net/http"
 
+	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zhizhun-tech/memberid/internal/management"
 )
 
 func (s *operations) registerDomainRoutes() {
+	for _, kind := range []string{"oidc-applications", "saml-service-providers"} {
+		path := "/api/v1/organizations/{organizationId}/" + kind + "/{applicationId}/publisher-domain"
+		handle := func(w http.ResponseWriter, r *http.Request) {
+			var change *identity.PublisherDomainChange
+			if r.Method == http.MethodPut {
+				change = new(identity.PublisherDomainChange)
+				if !management.DecodeRequest(w, r, change) {
+					return
+				}
+			}
+			domain, err := s.management.PublisherDomain(r.Context(), management.RequestPrincipal(r), kind == "saml-service-providers", r.PathValue("organizationId"), r.PathValue("applicationId"), change)
+			Respond(w, domain, err)
+		}
+		s.routes.HandleFunc("GET "+path, handle)
+		s.routes.HandleFunc("PUT "+path, handle)
+	}
 	const collection = "/api/v1/organizations/{organizationId}/domains"
 	s.routes.HandleFunc("GET "+collection, func(w http.ResponseWriter, r *http.Request) {
 		domains, err := s.management.Domains(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"))

@@ -13,6 +13,7 @@ import {
 } from "./tasks.tsx"
 import { ChooseMember, type Entry } from "./selection.tsx"
 import { Consumers } from "./consumers.tsx"
+import { PublisherDomain } from "./domains.tsx"
 import { Policies } from "./policies.tsx"
 import {
   eligibleRules,
@@ -193,6 +194,9 @@ function ServiceProvider({
     <>
       <div className="app-fields">
         <Identifier name={item.displayName || item.entityId} id={id} />
+        {!item.retired && (
+          <PublisherDomain key={id} workspace={workspace} organizationId={organizationId} applicationId={id} protocol="saml" />
+        )}
         {!item.retired && item.enrollmentMode !== "ownerOnly" && (
           <EnrollmentAddress protocol="saml" id={id} />
         )}

@@ -253,6 +253,12 @@ func TestApplicationManagementSAML(t *testing.T) {
 	a.request(a.owner, "PUT", path, put, 409)
 	item := consumer + "/saml-service-providers/" + id
 	uses := consumer + "/saml-application-uses"
+	domain := a.publisherDomain(a.owner.OrganizationID, "saml.example.test")
+	a.request(a.owner, "PUT", path+"/publisher-domain", setPublisher("", domain), 200)
+	if view := a.request(a.consumer, "GET", uses+"/"+id, "", 200); view["publisherDomain"] != "saml.example.test" {
+		t.Fatal(view)
+	}
+	a.request(a.consumer, "PUT", item+"/publisher-domain", setPublisher("", domain), 404)
 	a.request(a.consumer, "PUT", item+"/enablement", `{"enabled":true}`, 200)
 	a.request(a.consumer, "GET", uses, "", 200)
 	a.request(a.consumer, "GET", uses+"/"+id, "", 200)

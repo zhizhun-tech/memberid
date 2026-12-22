@@ -73,10 +73,12 @@ function Pair({ item }: { item: Review }) {
       <div className="app-grid">
         <Identifier name={item.clientName} id={item.clientId} />
         <Identifier name={"应用所有方 · " + item.clientOwnerName} id={item.clientOwnerId} />
+        {item.publisherDomain && <span>已验证的发布者域名 · {item.publisherDomain}</span>}
       </div>
       <div className="app-grid">
         <Identifier name={item.displayName} id={item.resourceId} />
         <Identifier name={"API 所有方 · " + item.resourceOwnerName} id={item.resourceOwnerId} />
+        {item.resourceDomain && <span>API 所有方已验证的域名 · {item.resourceDomain}</span>}
       </div>
       <Identifier name="资源 URI" id={item.resourceUri} />
       <Identifier name="审批组织" id={item.organizationId} />

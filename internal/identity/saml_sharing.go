@@ -196,6 +196,7 @@ type SAMLApplicationUse struct {
 	DisplayName         string `json:"displayName"`
 	OwnerOrganizationID string `json:"ownerOrganizationId"`
 	OwnerName           string `json:"ownerName"`
+	PublisherDomain     string `json:"publisherDomain,omitempty"`
 	Enabled             bool   `json:"enabled"`
 	Use                 string `json:"use"`
 	MemberAdmission     string `json:"memberAdmission,omitempty"`
@@ -208,7 +209,8 @@ func (service *ManagementService) SAMLApplicationUses(ctx context.Context, princ
 	if err := service.store.authorizeManagementRead(ctx, principal, samlServiceProvidersResource.require(actionList, organizationID)); err != nil {
 		return nil, err
 	}
-	rows, err := service.store.pool.Query(ctx, `SELECT s.id,COALESCE(s.data->>'displayName',''),o.id,o.`+currentFormat.organizationNameColumn()+`,(s.data->>'enabled')::boolean,
+	rows, err := service.store.pool.Query(ctx, `SELECT s.id,COALESCE(s.data->>'displayName',''),o.id,o.`+currentFormat.organizationNameColumn()+`,
+		coalesce((SELECT name FROM application_publishers WHERE application_id=s.id),''),(s.data->>'enabled')::boolean,
 		CASE WHEN s.organization_id=$1 THEN 'included' WHEN e.activation_id IS NOT NULL THEN 'enabled'
 		     WHEN EXISTS (SELECT 1 FROM application_withdrawals w
                           WHERE w.organization_id=$1 AND w.application_id=s.id) THEN 'withdrawn' ELSE 'available' END,
@@ -226,7 +228,7 @@ func (service *ManagementService) SAMLApplicationUses(ctx context.Context, princ
 	}
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (SAMLApplicationUse, error) {
 		var v SAMLApplicationUse
-		err := row.Scan(ScanKey[SAMLServiceProvider](&v.ApplicationID), &v.DisplayName, ScanKey[Organization](&v.OwnerOrganizationID), &v.OwnerName, &v.Enabled, &v.Use, &v.MemberAdmission)
+		err := row.Scan(ScanKey[SAMLServiceProvider](&v.ApplicationID), &v.DisplayName, ScanKey[Organization](&v.OwnerOrganizationID), &v.OwnerName, &v.PublisherDomain, &v.Enabled, &v.Use, &v.MemberAdmission)
 		v.DisplayName = cmp.Or(v.DisplayName, v.ApplicationID)
 		return v, err
 	})

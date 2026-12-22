@@ -111,7 +111,11 @@ the management service. Verify that upgraded organizations initially
 list no domains. Existing registrations do not prove DNS control. The
 identity role needs read access to URI bindings for [permission
 resolution](oidc.md#registered-api-identifiers). Only the management
-role needs access to DNS challenges.
+role needs access to DNS challenges. Existing OIDC and SAML registrations
+start without a publisher domain. The identity role reads only application
+IDs and public domain names from the `application_publishers` view. After
+restoring a backup, check publisher selections against changes to domain
+ownership before resuming sign-in.
 
 The pending schema 61 upgrade resolves each registered API permission
 within its own resource. Owner, client and consumer decisions, eligibility

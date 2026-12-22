@@ -61,6 +61,13 @@ the name again to get a new value.
 bindings before releasing the name. A new owner must publish a fresh
 [DNS challenge](management-api.md#organization-domains) after release.
 
+In OIDC or SAML application details, open **发布者域名 → 设置** to
+choose a verified domain of the publishing organization. Choose **清除**
+to remove the selection. Publication also works without a domain. During
+enrollment compare the organization name and ID with the publisher domain.
+During API approval check the API owner's domain separately from that of
+the application publisher.
+
 ### Member access
 
 - **凭据绑定** lists active and revoked bindings. Check the specific binding

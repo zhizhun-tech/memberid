@@ -57,6 +57,7 @@ function Parties({ view }: { view: Grant }) {
     <div className="app-grid">
       <Identifier name={"应用 · " + view.displayName} id={view.clientId} />
       <Identifier name={"所属组织 · " + view.ownerName} id={view.ownerOrganizationId} />
+      {view.publisherDomain && <span>已验证的发布者域名 · {view.publisherDomain}</span>}
       <Identifier name={"授权组织 · " + view.organizationName} id={view.organizationId} />
     </div>
   )
@@ -143,6 +144,7 @@ export function DirectoryGrants({ workspace, organizationId }: Scope) {
                   render: (_, row) => <Identifier name={row.displayName} id={row.clientId} />,
                 },
                 { key: "owner", title: "所属组织", dataIndex: "ownerName" },
+                { key: "publisher", title: "已验证的发布者域名", dataIndex: "publisherDomain" },
                 {
                   key: "saved",
                   title: "已配置",
