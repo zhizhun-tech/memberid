@@ -186,6 +186,8 @@ func TestServiceTokenContract(t *testing.T) {
 		previous := fixture(op)
 		previous["aud"], previous["scope"] = []string{r.ResourceURI}, r.ScopeToken("read")
 		reject(previous, "at+jwt")
+		previous["scope"] = "read"
+		reject(previous, "at+jwt")
 	}
 	for _, name := range []string{"service", "original_client_id", "act", "tokenUse", "client_id", "sub", "org_id", "iss"} {
 		missing := fixture(worker)

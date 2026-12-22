@@ -26,6 +26,12 @@ func TestPortalAPIAccess(t *testing.T) {
 		source := call("POST", resources, `{"displayName":"Reports","resourceUri":"https://reports.example.test",`+scopes+"}", 200)["id"].(string)
 		target := call("POST", resources, `{"displayName":"Details","resourceUri":"https://details.example.test",`+scopes+"}", 200)["id"].(string)
 		path := resources + "/" + source
+		details := resources + "/" + target
+		call("PATCH", details, `{"expectedRevision":1,"customUris":["https://details.example.test","https://details.example.test/new"]}`, 200)
+		if got := call("PATCH", details, `{"expectedRevision":2,"customUris":[]}`, 200); got["resourceUri"] != "api://"+target || len(got["customUris"].([]any)) != 0 {
+			t.Fatal("portal did not clear the custom URIs", got)
+		}
+		call("PATCH", details, `{"expectedRevision":3,"customUris":["https://details.example.test","https://details.example.test/v2"]}`, 200)
 		call("GET", resources, "", 200)
 		call("GET", path, "", 200)
 		call("PATCH", path, `{"expectedRevision":1,"displayName":"Updated",`+scopes+"}", 200)
@@ -67,6 +73,9 @@ func TestPortalAPIAccess(t *testing.T) {
 		call("POST", preview, accept, 409)
 		proposal := fmt.Sprintf(`{"clientId":%q,"sourceId":%q,"sourceScope":"read","targetId":%q,"targetScopes":["read"]}`, id, source, target)
 		proposed := call("POST", consumer+"/api-delegations", proposal, 200)
+		if got := proposed["target"].(map[string]any)["customUris"].([]any); len(got) != 2 || got[1] != "https://details.example.test/v2" {
+			t.Fatal("incomplete delegation target", got)
+		}
 		delegation := "/api-delegations/" + proposed["id"].(string)
 		call("GET", consumer+delegation, "", 200)
 		if call("PUT", consumer+delegation, `{"operation":"approve","expectedRevision":1}`, 200)["secret"] != nil {

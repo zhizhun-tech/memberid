@@ -116,7 +116,7 @@ func (s *operations) registerAPIResourceRoutes(prefix, issuer string) {
 		if !management.DecodeRequest(w, r, &input) {
 			return
 		}
-		resource, err := s.management.UpdateAPIResource(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("resourceId"), input)
+		resource, err := s.management.UpdateAPIResource(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("resourceId"), issuer, input)
 		Respond(w, resource, err)
 	})
 }

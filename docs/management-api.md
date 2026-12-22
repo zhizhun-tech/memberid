@@ -566,6 +566,7 @@ The collection is `/api/v1/organizations/{organizationId}/api-resources`. All su
 | GET collection`/{resourceId}` | Returns the same representation. |
 | PATCH collection`/{resourceId}` | Send `expectedRevision` and replace both `displayName` and the entire `scopes` list. Omitted scopes are removed. |
 | PATCH collection`/{resourceId}` | For status alone, send `{"expectedRevision":1,"enabled":false}` or use `true` to enable. |
+| PATCH collection`/{resourceId}` | For [custom identifiers](#changing-custom-https-identifiers), send `expectedRevision` and the complete `customUris` array. |
 
 ```json
 {
@@ -584,10 +585,11 @@ An API has a display name of 1–128 characters and 1–64 permissions with nonb
 Omit `resourceUri` to register without a domain. Empty strings and null
 are invalid. Every registration, including an existing HTTPS registration,
 has a permanent, server-assigned `defaultUri` of `api://{resourceId}`.
-Creation, list, detail and update responses also include `customUris`
-(an empty array or the registered HTTPS URI). The original `resourceUri`
-field retains the HTTPS recipient when present and otherwise returns
-the default. The default derives from the resource ID and requires no
+Creation, list, detail and update responses also include `customUris`,
+the complete set of HTTPS identifiers, possibly empty. The `resourceUri`
+field keeps the current HTTPS name while registered, otherwise selects
+the first submitted HTTPS name or falls back to the default. The default
+derives from the resource ID and requires no
 registration rewrite. Only MemberID can allocate names under `api://`.
 
 Give the API operator the registration's `id` and trusted issuer. This UUID
@@ -608,7 +610,48 @@ The API owner must have a [verified domain](#organization-domains) covering the 
 
 The registration and domain reference commit together. Removal of a referenced domain reports `inUse`, including for disabled registrations. A verified domain grants no right to an already reserved URI. Review [existing registrations during upgrade](database-upgrades.md#inventory-existing-https-identifiers) separately.
 
-The owner, ID and URI are permanent. To change the audience, disable the old registration and register another one. There is no delete or transfer operation. Even disabled registrations keep their URI. Evidence audiences and API URIs exclude one another in both directions. Existing evidence clients can continue sharing an evidence audience. Upgrade reserves known evidence URIs from registrations and management history.
+The owner, ID and default URI are permanent. A disabled API retains all
+its URI reservations. Evidence audiences and API URIs exclude one another
+in both directions. Existing evidence clients can continue sharing an
+evidence audience. Upgrade reserves known evidence URIs from registrations
+and management history.
+
+#### Changing custom HTTPS identifiers
+
+Read the current registration. PATCH the same item with
+`expectedRevision` and the complete `customUris` array alone. Do not
+include the default. Use `[]` to remove every custom name. The API must
+be enabled. MemberID checks the owner's verified domains for each new
+name. A conflict or invalid name rolls back the entire edit. The audit
+record includes the previous and current names. The Resource UUID, Scope
+UUIDs, approvals, consent, grants and verifier bindings stay unchanged.
+
+For example, migrate Orders from `https://api.example.test/orders` to
+`https://orders.example.test/v2` in two edits. First complete the
+[UUID audience transition](oidc.md#moving-from-uri-audiences).
+
+1. Use **添加自定义 URI** or send the following PATCH body.
+
+   ```json
+   {"expectedRevision":3,"customUris":["https://api.example.test/orders","https://orders.example.test/v2"]}
+   ```
+
+2. Switch clients to `https://orders.example.test/v2/read` and update
+   any explicit `resource` parameter. Check both names and the default
+   against the same UUID audience and local `read` permission.
+3. Use **移除** on the old name or send the next PATCH after checking
+   that revision 4 is still current.
+
+   ```json
+   {"expectedRevision":4,"customUris":["https://orders.example.test/v2"]}
+   ```
+
+Use **替换** for a single edit without overlap. Every omitted name is
+released immediately on commit, with no automatic alias or cooldown.
+New requests naming an unbound URI fail with `invalid_target`. If another
+API registers that name, clients need authorization for that API. Old
+codes, tokens and grants cannot move to it. Use the original API's
+permanent name to continue accessing it.
 
 Each successful mutation records an audit event. PATCH returns the resulting resource with an incremented revision. Invalid definitions return 400, an unauthorized organization returns 403, a resource absent from the authorized owner returns 404, and a stale revision or reserved registration returns 409. Inspect current state before retrying.
 

@@ -105,6 +105,7 @@ type APIResourceInput struct {
 
 type APIResourceChange struct {
 	ExpectedRevision int64          `json:"expectedRevision"`
+	CustomURIs       []string       `json:"customUris,omitempty"`
 	DisplayName      string         `json:"displayName"`
 	Scopes           APIScopeInputs `json:"scopes"`
 	Enabled          *bool          `json:"enabled"`
@@ -166,8 +167,11 @@ func reserveEvidenceAudience(ctx context.Context, tx pgx.Tx, uri string) error {
 		return nil
 	}
 	var taken bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM oauth_api_resources
- WHERE resource_uri=$1 OR 'api://'||id::text=$1)`, uri).Scan(&taken); err != nil {
+	check := `SELECT EXISTS(SELECT 1 FROM oauth_api_resources WHERE resource_uri=$1 OR 'api://'||id::text=$1)`
+	if currentFormat != source52 {
+		check += " OR EXISTS(SELECT FROM oauth_api_domain_bindings WHERE uri=$1)"
+	}
+	if err := tx.QueryRow(ctx, check, uri).Scan(&taken); err != nil {
 		return err
 	}
 	if taken {
@@ -177,13 +181,22 @@ func reserveEvidenceAudience(ctx context.Context, tx pgx.Tx, uri string) error {
 	return err
 }
 
-const apiResourceColumns = "id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision"
+func apiResourceColumns() string {
+	const columns = "id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision,"
+	if currentFormat == source52 {
+		return columns + "ARRAY[]::text[]"
+	}
+	return columns + `ARRAY(SELECT uri FROM oauth_api_domain_bindings b
+ WHERE b.resource_id=oauth_api_resources.id AND uri<>oauth_api_resources.resource_uri ORDER BY uri)`
+}
 
 func scanAPIResource(row pgx.Row) (APIResource, error) {
 	var r APIResource
-	err := row.Scan(ScanKey[APIResource](&r.ID), ScanKey[Organization](&r.OwnerOrganizationID), &r.ResourceURI, &r.DisplayName, &r.Scopes, &r.Enabled, &r.Revision)
+	var additional []string
+	err := row.Scan(ScanKey[APIResource](&r.ID), ScanKey[Organization](&r.OwnerOrganizationID), &r.ResourceURI, &r.DisplayName, &r.Scopes, &r.Enabled, &r.Revision, &additional)
 	if err == nil {
 		r.setURIs()
+		r.CustomURIs = append(r.CustomURIs, additional...)
 	}
 	return r, storageError(err)
 }
@@ -193,7 +206,7 @@ func (service *ManagementService) APIResources(ctx context.Context, principal Pr
 	if err := store.authorizeManagementRead(ctx, principal, apiResourceCollection.require(actionList, owner)); err != nil {
 		return nil, err
 	}
-	rows, err := store.pool.Query(ctx, "SELECT "+apiResourceColumns+" FROM oauth_api_resources WHERE owner_organization_id=$1 ORDER BY id", keyOf[Organization](owner))
+	rows, err := store.pool.Query(ctx, "SELECT "+apiResourceColumns()+" FROM oauth_api_resources WHERE owner_organization_id=$1 ORDER BY id", keyOf[Organization](owner))
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +218,7 @@ func (service *ManagementService) APIResource(ctx context.Context, principal Pri
 	if err := store.authorizeManagementRead(ctx, principal, apiResource.require(actionGet, owner, id)); err != nil {
 		return APIResource{}, err
 	}
-	return scanAPIResource(store.pool.QueryRow(ctx, "SELECT "+apiResourceColumns+" FROM oauth_api_resources WHERE owner_organization_id=$1 AND id=$2", keyOf[Organization](owner), keyOf[APIResource](id)))
+	return scanAPIResource(store.pool.QueryRow(ctx, "SELECT "+apiResourceColumns()+" FROM oauth_api_resources WHERE owner_organization_id=$1 AND id=$2", keyOf[Organization](owner), keyOf[APIResource](id)))
 }
 
 func (service *ManagementService) CreateAPIResource(ctx context.Context, principal Principal, owner, issuer string, input APIResourceInput) (APIResource, error) {
@@ -251,12 +264,16 @@ func (service *ManagementService) CreateAPIResource(ctx context.Context, princip
 	return resource, nil
 }
 
-func (service *ManagementService) UpdateAPIResource(ctx context.Context, principal Principal, owner, id string, change APIResourceChange) (APIResource, error) {
+func (service *ManagementService) UpdateAPIResource(ctx context.Context, principal Principal, owner, id, issuer string, change APIResourceChange) (APIResource, error) {
 	action := actionUpdate
 	if change.ExpectedRevision < 1 {
 		return APIResource{}, ErrInvalid
 	}
-	if change.Enabled != nil {
+	if change.CustomURIs != nil {
+		if change.Enabled != nil || change.DisplayName != "" || change.Scopes != nil || issuer == "" {
+			return APIResource{}, ErrInvalid
+		}
+	} else if change.Enabled != nil {
 		if change.DisplayName != "" || change.Scopes != nil {
 			return APIResource{}, ErrInvalid
 		}
@@ -272,7 +289,7 @@ func (service *ManagementService) UpdateAPIResource(ctx context.Context, princip
 		if err := authorizeAll(ctx, tx, principal, apiResource.require(action, owner, id)); err != nil {
 			return err
 		}
-		resource, err := scanAPIResource(tx.QueryRow(ctx, "SELECT "+apiResourceColumns+" FROM oauth_api_resources WHERE owner_organization_id=$1 AND id=$2 FOR UPDATE", keyOf[Organization](owner), keyOf[APIResource](id)))
+		resource, err := scanAPIResource(tx.QueryRow(ctx, "SELECT "+apiResourceColumns()+" FROM oauth_api_resources WHERE owner_organization_id=$1 AND id=$2 FOR UPDATE", keyOf[Organization](owner), keyOf[APIResource](id)))
 		if err != nil {
 			return err
 		}
@@ -280,6 +297,14 @@ func (service *ManagementService) UpdateAPIResource(ctx context.Context, princip
 			return ErrConflict
 		}
 		previous := resource
+		if change.CustomURIs != nil {
+			if err := resource.replaceURIs(ctx, tx, issuer, change.CustomURIs); err != nil {
+				return err
+			}
+			result = resource
+			return managementEvent(ctx, tx, principal, owner, "", "oauth.resource.update", resourceImpact(previous, resource),
+				map[string]any{"revision": previous.Revision, "customUris": previous.CustomURIs})
+		}
 		if change.Enabled != nil {
 			resource.Enabled = *change.Enabled
 		} else {
@@ -324,6 +349,57 @@ func (service *ManagementService) UpdateAPIResource(ctx context.Context, princip
 	return result, nil
 }
 
+// The caller holds managementLock and the resource row. Keep the current
+// representative URI while it is still registered. An unchanged legacy URI
+// remains reserved without manufacturing a domain binding for it.
+func (r *APIResource) replaceURIs(ctx context.Context, tx pgx.Tx, issuer string, names []string) error {
+	if !r.Enabled {
+		return ErrConflict
+	}
+	id := keyOf[APIResource](r.ID)
+	seen := make(map[string]bool, len(names))
+	for _, uri := range names {
+		if seen[uri] {
+			return ErrInvalid
+		}
+		seen[uri] = true
+		if slices.Contains(r.CustomURIs, uri) {
+			continue
+		}
+		if !validAPIResourceURI(issuer, uri) {
+			return ErrInvalid
+		}
+		var reserved bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM oauth_api_resources WHERE resource_uri=$1)
+ OR EXISTS(SELECT FROM oauth_evidence_audiences WHERE uri=$1)`, uri).Scan(&reserved); err != nil {
+			return err
+		}
+		if reserved {
+			return ErrConflict
+		}
+		if err := bindAPIDomain(ctx, tx, r.OwnerOrganizationID, id, uri); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM oauth_api_domain_bindings WHERE resource_id=$1 AND NOT (uri=ANY($2::text[]))", id, names); err != nil {
+		return err
+	}
+	primary := r.ResourceURI
+	if !seen[primary] {
+		primary = r.DefaultURI
+		if len(names) != 0 {
+			primary = names[0]
+		}
+	}
+	updated, err := scanAPIResource(tx.QueryRow(ctx, `UPDATE oauth_api_resources SET resource_uri=$2,revision=revision+1
+ WHERE id=$1 RETURNING `+apiResourceColumns(), id, primary))
+	if err != nil {
+		return err
+	}
+	*r = updated
+	return nil
+}
+
 type apiResourceEvent struct {
 	APIResource
 	ChangedFields            []string `json:"changedFields"`
@@ -335,6 +411,9 @@ type apiResourceEvent struct {
 
 func resourceImpact(before, after APIResource) apiResourceEvent {
 	e := apiResourceEvent{APIResource: after, ChangedFields: []string{}, AccessImpact: "preserved"}
+	if !slices.Equal(before.CustomURIs, after.CustomURIs) {
+		e.ChangedFields = append(e.ChangedFields, "customUris")
+	}
 	if before.DisplayName != after.DisplayName {
 		e.ChangedFields = append(e.ChangedFields, "displayName")
 	}

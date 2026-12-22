@@ -273,17 +273,54 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
   const load = api.getAPIResource(org, id)
   const { data: item, status, reload } = useQuery(workspace, id, load)
   const { review, feedback } = useReview(workspace)
-  const [panel, set] = useState<"info" | "edit" | "credentials">("info")
+  const [panel, set] = useState<"info" | "edit" | "credentials" | "uri">("info")
+  const [original, replace] = useState("")
+  const [draft, change] = useState("")
   if (!item) return status
   const same = (fresh: Resource) => fresh.revision === item.revision
   const expectedRevision = item.revision
+  function editURI(uri: string) {
+    replace(uri)
+    change(uri)
+    set("uri")
+  }
+  const saveURI = (oldURI: string, newURI: string) => {
+    const customUris = item.customUris.filter((uri) => uri !== oldURI)
+    if (newURI) customUris.push(newURI)
+    review(
+      !oldURI ? "添加自定义 URI" : newURI ? "替换自定义 URI" : "移除自定义 URI",
+      <>
+        <Identifier name={item.displayName} id={id} />
+        {oldURI && (
+          <Alert type="warning" title="以下权限名称将停止接受新请求"
+            description={item.scopes.map((s) => <div key={s.id}>{oldURI}/{s.name}</div>)} />
+        )}
+        {newURI && (
+          <>
+            <strong>新增权限名称</strong>
+            {item.scopes.map((s) => <div key={s.id}>{newURI}/{s.name}</div>)}
+          </>
+        )}
+        <strong>保存后可用的 URI</strong>
+        {[item.defaultUri, ...customUris].map((uri) => <div key={uri}>{uri}</div>)}
+      </>,
+      api.updateAPIResource(org, id, { expectedRevision, customUris }),
+      load,
+      same,
+      done
+    )
+  }
   return (
     <>
       <div className="app-fields">
         <Identifier name={item.displayName} id={id} />
         <div>默认 URI <Typography.Text copyable code>{item.defaultUri}</Typography.Text></div>
         {item.customUris.map((uri) => (
-          <div key={uri}>自定义 URI <Typography.Text copyable code>{uri}</Typography.Text></div>
+          <div key={uri} className="app-actions">
+            自定义 URI <Typography.Text copyable code>{uri}</Typography.Text>
+            <Button disabled={!item.enabled} onClick={() => editURI(uri)}>替换</Button>
+            <Button disabled={!item.enabled} danger onClick={() => saveURI(uri, "")}>移除</Button>
+          </div>
         ))}
         <div className="app-actions">
           <Tag>修订 {expectedRevision}</Tag>
@@ -296,6 +333,7 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
             重新查询
           </Button>
           <Button onClick={() => set("edit")}>编辑</Button>
+          <Button disabled={!item.enabled} onClick={() => editURI("")}>添加自定义 URI</Button>
           <Button onClick={() => set("credentials")}>令牌查询凭据</Button>
           <Button
             danger={item.enabled}
@@ -322,6 +360,28 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
         </div>
       </div>
       {feedback}
+      {panel === "uri" && (
+        <form className="app-fields" onSubmit={(event) => {
+          event.preventDefault()
+          saveURI(original, draft)
+        }}>
+          {original && <div>替换 <Typography.Text code>{original}</Typography.Text></div>}
+          <label>
+            {original ? "新的 HTTPS URI" : "添加自定义 HTTPS URI"}
+            <Input required type="url" maxLength={2048} value={draft} onChange={(e) => change(e.target.value)} />
+          </label>
+          <div className="app-actions">
+            <Button type="primary" htmlType="submit"
+              disabled={!draft.startsWith("https://") || item.customUris.includes(draft)}>
+              {original ? "替换 URI" : "添加 URI"}
+            </Button>
+            <Button onClick={() => set("info")}>取消</Button>
+            <Typography.Link href={linkTo("domains", org)} target="_blank" rel="noopener">
+              验证组织域名
+            </Typography.Link>
+          </div>
+        </form>
+      )}
       {panel === "info" &&
         item.scopes.map((s) => (
           <div key={s.id}>

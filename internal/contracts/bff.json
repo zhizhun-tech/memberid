@@ -3754,6 +3754,7 @@
         "additionalProperties": false,
         "required": ["expectedRevision"],
         "properties": {
+          "customUris": {"type": "array", "description": "Complete set of custom HTTPS identifiers. Send alone with expectedRevision. An empty array keeps only the permanent default.", "uniqueItems": true, "items": {"type": "string"}},
           "expectedRevision": {"type": "integer", "format": "int64", "minimum": 1},
           "displayName": {"type": "string"},
           "scopes": {"type": "array", "items": {"$ref": "#/components/schemas/APIScopeInput"}, "minItems": 1, "maxItems": 64},

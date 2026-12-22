@@ -31,7 +31,7 @@ func ReadServiceAuthorization(ctx context.Context, db queryer, path ServicePath,
 	if err != nil {
 		return a, err
 	}
-	r, err := scanAPIResource(db.QueryRow(ctx, "SELECT "+apiResourceColumns+` FROM oauth_api_resources
+	r, err := scanAPIResource(db.QueryRow(ctx, "SELECT "+apiResourceColumns()+` FROM oauth_api_resources
  WHERE id=$1 AND enabled`, ParseKey[APIResource](resource)))
 	if err != nil {
 		return a, err

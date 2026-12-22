@@ -70,19 +70,19 @@ func TestAPIResourceOwnership(t *testing.T) {
 	}
 	change := APIResourceChange{ExpectedRevision: 1, DisplayName: "Updated", Scopes: input.Scopes[:1]}
 	for org, want := range map[string]error{owner.ID: ErrForbidden, other.ID: ErrNotFound} {
-		if _, err := service.UpdateAPIResource(ctx, b, org, first.ID, change); !errors.Is(err, want) {
+		if _, err := service.UpdateAPIResource(ctx, b, org, first.ID, apiTestIssuer, change); !errors.Is(err, want) {
 			t.Fatal("foreign update", org, err)
 		}
 	}
-	updated, err := service.UpdateAPIResource(ctx, a, owner.ID, first.ID, change)
+	updated, err := service.UpdateAPIResource(ctx, a, owner.ID, first.ID, apiTestIssuer, change)
 	if err != nil || updated.Revision != 2 || len(updated.Scopes) != 1 || updated.ResourceURI != first.ResourceURI {
 		t.Fatal(updated, err)
 	}
-	if _, err := service.UpdateAPIResource(ctx, a, owner.ID, first.ID, change); !errors.Is(err, ErrConflict) {
+	if _, err := service.UpdateAPIResource(ctx, a, owner.ID, first.ID, apiTestIssuer, change); !errors.Is(err, ErrConflict) {
 		t.Fatal("stale revision", err)
 	}
 	enabled := false
-	disabled, err := service.UpdateAPIResource(ctx, a, owner.ID, first.ID, APIResourceChange{ExpectedRevision: 2, Enabled: &enabled})
+	disabled, err := service.UpdateAPIResource(ctx, a, owner.ID, first.ID, apiTestIssuer, APIResourceChange{ExpectedRevision: 2, Enabled: &enabled})
 	if err != nil || disabled.Enabled || disabled.Revision != 3 {
 		t.Fatal(disabled, err)
 	}
@@ -200,7 +200,7 @@ func TestAPIVerifierAuthority(t *testing.T) {
 			t.Fatal("single-organization credential survived invalidation", err)
 		}
 	}
-	if _, err := service.UpdateAPIResource(ctx, a, owner.ID, r.ID, APIResourceChange{ExpectedRevision: 1, DisplayName: "Updated", Scopes: input.Scopes}); err != nil {
+	if _, err := service.UpdateAPIResource(ctx, a, owner.ID, r.ID, apiTestIssuer, APIResourceChange{ExpectedRevision: 1, DisplayName: "Updated", Scopes: input.Scopes}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.AuthenticateAPIVerifier(ctx, regional, hash); err != nil {
@@ -211,7 +211,7 @@ func TestAPIVerifierAuthority(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err = service.UpdateAPIResource(ctx, a, owner.ID, r.ID, APIResourceChange{ExpectedRevision: r.Revision, Enabled: &enabled}); err != nil {
+		if _, err = service.UpdateAPIResource(ctx, a, owner.ID, r.ID, apiTestIssuer, APIResourceChange{ExpectedRevision: r.Revision, Enabled: &enabled}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err = s.AuthenticateAPIVerifier(ctx, regional, hash); !errors.Is(err, ErrNotFound) {
@@ -401,13 +401,74 @@ func TestAPIVerifierUpgradeAndRecovery(t *testing.T) {
 	}
 }
 
+func TestAPIResourceConcurrentURIs(t *testing.T) {
+	ctx, s := t.Context(), testStore(t)
+	org, _ := organizationAndMember(t, s)
+	admin, factor := administratorMember(t, s, org.ID, 73)
+	m, p, owner := NewManagementService(s, nil, nil, 0), administratorActor(t, s, admin, factor).Principal(), org.ID
+	seedVerifiedDomain(t, s, owner, "example.test")
+	const alias = "https://api.example.test/shared"
+	results := make(chan error, 2)
+	var resources []APIResource
+	for _, path := range []string{"a", "b"} {
+		r, err := m.CreateAPIResource(ctx, p, owner, apiTestIssuer, apiTestInput("https://api.example.test/"+path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resources = append(resources, r)
+	}
+	change := func(r APIResource, names []string) error {
+		_, err := m.UpdateAPIResource(ctx, p, owner, r.ID, apiTestIssuer, APIResourceChange{ExpectedRevision: r.Revision, CustomURIs: names})
+		return err
+	}
+	for _, r := range resources {
+		go func() { results <- change(r, []string{r.ResourceURI, alias}) }()
+	}
+	a, b := <-results, <-results
+	if a != nil {
+		a, b = b, a
+	}
+	if a != nil || !errors.Is(b, ErrConflict) {
+		t.Fatal("competing claims", a, b)
+	}
+	var winner APIResource
+	for _, r := range resources {
+		got, err := m.APIResource(ctx, p, owner, r.ID)
+		if err != nil || got.ResourceURI != r.ResourceURI || len(got.CustomURIs) == 0 || got.CustomURIs[0] != r.ResourceURI {
+			t.Fatal("unexpected URI state", got, err)
+		}
+		if len(got.CustomURIs) == 2 && got.CustomURIs[1] == alias && got.Revision == 2 && winner.ID == "" {
+			winner = got
+		} else if len(got.CustomURIs) != 1 || got.Revision != 1 {
+			t.Fatal("failed claim changed the resource", got)
+		}
+	}
+	if winner.ID == "" {
+		t.Fatal("no winning URI binding")
+	}
+	enabled := false
+	off, err := m.UpdateAPIResource(ctx, p, owner, winner.ID, apiTestIssuer, APIResourceChange{ExpectedRevision: winner.Revision, Enabled: &enabled})
+	if err != nil || !errors.Is(change(off, []string{}), ErrConflict) {
+		t.Fatal("disabled registration released its identifiers", err)
+	}
+	if _, err := m.CreateAPIResource(ctx, p, owner, apiTestIssuer, apiTestInput(alias)); !errors.Is(err, ErrConflict) {
+		t.Fatal("disabled resource lost its reservation", err)
+	}
+}
+
 func TestAPIResourceEvidenceSeparation(t *testing.T) {
 	ctx, s := t.Context(), testStore(t)
 	service, p := NewManagementService(s, nil, nil, 0), OperatorPrincipal()
 	owner := s.SystemOrganizationID()
 	seedVerifiedDomain(t, s, owner, "example.test")
 	input := apiTestInput("https://api.example.test")
-	if _, err := service.CreateAPIResource(ctx, p, owner, apiTestIssuer, input); err != nil {
+	r, err := service.CreateAPIResource(ctx, p, owner, apiTestIssuer, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const alias = "https://api.example.test/alias"
+	r, err = service.UpdateAPIResource(ctx, p, owner, r.ID, apiTestIssuer, APIResourceChange{ExpectedRevision: r.Revision, CustomURIs: []string{r.ResourceURI, alias}})
+	if err != nil {
 		t.Fatal(err)
 	}
 	client := OIDCApplication{DisplayName: "Reader", RedirectURIs: []string{"https://client.example.test/cb"}, EvidenceAudience: *input.ResourceURI, EvidenceScope: "read"}
@@ -416,6 +477,10 @@ func TestAPIResourceEvidenceSeparation(t *testing.T) {
 	}
 	if _, err := create(); !errors.Is(err, ErrConflict) {
 		t.Fatal("evidence reused API", err)
+	}
+	client.EvidenceAudience = alias
+	if _, err := create(); !errors.Is(err, ErrConflict) {
+		t.Fatal("evidence reused a secondary URI", err)
 	}
 	client.EvidenceAudience = "https://evidence.example.test"
 	app, err := create()
@@ -433,6 +498,9 @@ func TestAPIResourceEvidenceSeparation(t *testing.T) {
 	}
 	if _, err := service.CreateAPIResource(ctx, p, owner, apiTestIssuer, apiTestInput(client.EvidenceAudience)); !errors.Is(err, ErrConflict) {
 		t.Fatal("reassigned old evidence audience", err)
+	}
+	if _, err := service.UpdateAPIResource(ctx, p, owner, r.ID, apiTestIssuer, APIResourceChange{ExpectedRevision: r.Revision, CustomURIs: []string{client.EvidenceAudience}}); !errors.Is(err, ErrConflict) {
+		t.Fatal("reassigned old evidence audience as an alias", err)
 	}
 }
 

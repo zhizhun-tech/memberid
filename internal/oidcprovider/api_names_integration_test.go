@@ -3,12 +3,37 @@
 package oidcprovider
 
 import (
+	"encoding/json"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
+
+func (a *accessFixture) setURIs(r identity.APIResource, uris []string, status int) identity.APIResource {
+	a.t.Helper()
+	body, err := json.Marshal(map[string]any{"expectedRevision": r.Revision, "customUris": uris})
+	if err != nil {
+		a.t.Fatal(err)
+	}
+	path := appRoot + r.OwnerOrganizationID + "/api-resources/" + r.ID
+	response := a.manage("PATCH", path, string(body), status)
+	if status != 200 {
+		response = a.manage("GET", path, "", 200)
+		uris = r.CustomURIs
+	} else {
+		r.Revision++
+	}
+	raw, err := json.Marshal(response)
+	var updated identity.APIResource
+	if err != nil || json.Unmarshal(raw, &updated) != nil || updated.ID != r.ID || r.DefaultURI != updated.DefaultURI ||
+		r.Revision != updated.Revision || !slices.Equal(updated.Scopes, r.Scopes) || !slices.Equal(updated.CustomURIs, uris) {
+		a.t.Fatal("unexpected URI edit result", response, err)
+	}
+	return updated
+}
 
 func TestQualifiedAPISelectors(t *testing.T) {
 	a := newAccessFixture(t)
@@ -20,13 +45,15 @@ func TestQualifiedAPISelectors(t *testing.T) {
 	}
 	first, second := orders.ResourceURI, "https://orders.example.test/v%2F1/"
 	permanent := "api://" + orders.ID
-	// Model an additional verified HTTPS binding without a live DNS lookup.
-	if _, err := a.store.Database().Exec(ctx, `WITH verified AS (
- INSERT INTO organization_domains(organization_id,name,verified_at) VALUES($1,'orders.example.test',now()) RETURNING id
- ) INSERT INTO oauth_api_domain_bindings(uri,resource_id,domain_id) SELECT $2,$3,id FROM verified`,
-		identity.ParseKey[identity.Organization](org), second, identity.ParseKey[identity.APIResource](orders.ID)); err != nil {
-		t.Fatal(err)
-	}
+	a.seedAPIDomain(org, "orders.example.test")
+	a.seedAPIDomain(a.otherMember.OrganizationID, "foreign.example.test")
+	a.setURIs(orders, []string{first, permanent}, 400)
+	a.setURIs(orders, []string{first, first}, 400)
+	a.setURIs(orders, []string{second, "https://foreign.example.test"}, 409)
+	a.setURIs(orders, []string{inventory.ResourceURI}, 409)
+	a.setURIs(orders, []string{a.server.URL}, 400)
+	orders = a.setURIs(orders, []string{first, second}, 200)
+	a.setURIs(inventory, []string{second}, 409)
 	for _, bad := range []string{first + "/", first + "-lookalike", strings.TrimSuffix(second, "/"),
 		strings.ReplaceAll(second, "%2F", "%2f"), strings.ReplaceAll(second, "%2F", "/"), "https://API.example.test/orders"} {
 		start, _ := a.authorization(exampleClientID, "openid "+bad+"/read", nil)
@@ -92,14 +119,24 @@ func TestQualifiedAPISelectors(t *testing.T) {
 	a.apiRefresh(rt, qualified, inventory.ResourceURI, 400)
 	a.apiRefresh(rt, first+"/read "+qualified, first, 400)
 
-	if _, err := a.store.Database().Exec(ctx, "DELETE FROM oauth_api_domain_bindings WHERE uri=$1", second); err != nil {
-		t.Fatal(err)
-	}
+	pending := apiCodeForm(a.apiCode(a.member, qualified, second))
+	orders = a.setURIs(orders, []string{first}, 200)
+	a.expectSelectionError(pending, second, qualified, "invalid_target")
 	a.apiRefresh(rt, qualified, "", 400)
 	a.apiRefresh(rt, "", second, 400)
 	a.assertAPIResponse(a.apiRefresh(rt, "", "", 200), orders, permanent+"/read "+first+"/write", "read write")
 	replacement := a.register(org, second)
 	a.decide(org, replacement.ID, bothAPIScopes, 200)
+	a.expectSelectionError(pending, second, qualified, "invalid_target")
+	result := a.scopeRequest(pending, permanent, permanent+"/read")
+	a.status(result, 200)
+	a.assertAPIResponse(jsonObject(t, result), orders, permanent+"/read", "read")
+	if got := a.introspect(a.verifierFor(replacement, org), raw, 200, false); got["active"] != false || len(got) != 1 {
+		t.Fatal("verifier authority followed a reassigned URI")
+	}
+	if _, err := verifyAPIJWT(raw, a.server.URL, a.service.configuration.JWKS(), replacement, a.service.now()); err == nil {
+		t.Fatal("new recipient accepted a token issued to the original API")
+	}
 	a.apiRefresh(rt, qualified, "", 400)
 	a.apiRefresh(rt, "", second, 400)
 	a.assertAPIResponse(a.apiRefresh(rt, "", "", 200), orders, permanent+"/read "+first+"/write", "read write")
