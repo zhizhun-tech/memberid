@@ -12,6 +12,16 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) error {
 	return Run(ctx, args, out, stderr, "dev")
 }
 
+func TestSAMLDisclosureCommands(t *testing.T) {
+	for _, name := range []string{"inspect-use", "configure-use"} {
+		var usage bytes.Buffer
+		err := run(t.Context(), []string{"saml", "sp", name, "--help"}, io.Discard, &usage)
+		if err != nil || !strings.Contains(usage.String(), "-organization") {
+			t.Errorf("missing saml sp %s command or organization selector: %v", name, err)
+		}
+	}
+}
+
 func TestInstallationCommands(t *testing.T) {
 	var out bytes.Buffer
 	if err := Run(t.Context(), []string{"version"}, &out, io.Discard, "test-version"); err != nil || out.String() != "MemberID test-version\n" {
