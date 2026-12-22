@@ -139,6 +139,7 @@ func (h *Handler) identityRoutes(prefix string) {
 	register("POST "+prefix+"/organizations/{organizationId}/member-eligibility", h.memberEligibility)
 	h.memberEmailRoutes(prefix)
 	h.memberWorkProfileRoutes(prefix)
+	h.memberFieldRoutes(prefix)
 	lifecycle := prefix + "/organizations/{organizationId}/members/{memberId}/lifecycle"
 	register("GET "+lifecycle, func(w http.ResponseWriter, r *http.Request) {
 		value, err := h.service.MemberLifecycle(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("memberId"))

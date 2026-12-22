@@ -3,6 +3,7 @@
 package oidcprovider
 
 import (
+	"fmt"
 	"net/http/httptest"
 	"testing"
 )
@@ -55,6 +56,25 @@ func TestPortalPeople(t *testing.T) {
 		call("POST", path+"/password/reset", `{"ignored":false}`, 400)
 		call("PUT", path+"/email", `{"address":""}`, 400)
 		work := path + "/work-profile"
+		fields := org + "/member-fields"
+		custom := path + "/custom-fields"
+		def := call("POST", fields, `{"key":"staff_code","label":"Staff"}`, 200)
+		field := def["id"].(string)
+		call("POST", "organizations/"+f.otherMember.OrganizationID+"/member-fields", `{"key":"staff_code","label":"Staff"}`, 403)
+		call("GET", "organizations/"+f.otherMember.OrganizationID+"/member-fields", "", 403)
+		input := fmt.Sprintf(`{"fieldId":%q,"value":"007","revision":0}`, field)
+		call("PUT", custom, input, 200)
+		call("PUT", custom, input, 409)
+		call("PUT", "organizations/"+f.otherMember.OrganizationID+"/members/"+f.otherMember.ID+"/custom-fields", input, 403)
+		call("PUT", fields, fmt.Sprintf(`{"id":%q,"label":"Badge","revision":1}`, field), 200)
+		if row := call("GET", custom, "", 200)["items"].([]any)[0].(map[string]any); row["label"] != "Badge" || row["value"] != "007" || row["fieldId"] != field {
+			t.Fatal(row)
+		}
+		ref := call("GET", fields, "", 200)["items"].([]any)[0].(map[string]any)
+		call("POST", fields+"/delete", fmt.Sprintf(`{"id":%q,"review":%q}`, field, ref["review"]), 200)
+		if len(call("GET", custom, "", 200)["items"].([]any)) != 0 {
+			t.Fatal("deleted field")
+		}
 		change := `{"employeeId":"00037","department":"Finance","jobTitle":"Analyst","employeeHireDate":"2025-01-02T09:30:00+08:00","revision":0}`
 		call("PUT", work, `{"revision":0}`, 400)
 		call("PUT", work, change, 200)

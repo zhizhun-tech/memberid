@@ -35,6 +35,8 @@ func TestMemberWorkProfile(t *testing.T) {
 	}
 	for i, v := range []identity.Member{m, n} {
 		path := profile(v)
+		local := a.manage("POST", appRoot+v.OrganizationID+"/member-fields", `{"key":"staff_code","label":"Local code"}`, 200)
+		a.manage("PUT", appRoot+v.OrganizationID+"/members/"+v.ID+"/custom-fields", fmt.Sprintf(`{"fieldId":%q,"value":"never-shared","revision":0}`, local["id"]), 200)
 		if p := a.manage("GET", path, "", 200); p["revision"] != float64(0) || p["employeeId"] != "" {
 			t.Fatal(p)
 		}
@@ -61,7 +63,7 @@ func TestMemberWorkProfile(t *testing.T) {
 		user := a.userinfo(tokens["access_token"].(string))
 		a.status(user, 200)
 		for _, claims := range []map[string]any{a.signedClaims(tokens["id_token"].(string)), jsonObject(t, user)} {
-			if claims["sub"] != v.ID || strings.Contains(fmt.Sprint(claims), "00037") || claims["department"] != nil || claims["employeeHireDate"] != nil || claims["jobTitle"] != nil {
+			if claims["sub"] != v.ID || strings.Contains(fmt.Sprint(claims), "00037") || strings.Contains(fmt.Sprint(claims), "never-shared") || claims["department"] != nil || claims["employeeHireDate"] != nil || claims["jobTitle"] != nil {
 				t.Fatal("unexpected work claims or subject")
 			}
 		}

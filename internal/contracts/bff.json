@@ -3287,6 +3287,168 @@
         }
       }
     },
+    "/bff/v1/organizations/{organizationId}/member-fields": {
+      "get": {
+        "operationId": "listMemberFields",
+        "summary": "List local field definitions and review deletion impact",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "List local field definitions and review deletion impact",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/MemberFieldList"}
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "post": {
+        "operationId": "createMemberField",
+        "summary": "Create a local text field",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/CreateFieldInput"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Create a local text field",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/MemberField"}
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "operationId": "renameMemberField",
+        "summary": "Edit a local field label",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/RenameFieldInput"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Edit a local field label",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/MemberField"}
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/member-fields/delete": {
+      "post": {
+        "operationId": "deleteMemberField",
+        "summary": "Permanently remove a reviewed field and all values",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/DeleteFieldInput"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Permanently remove a reviewed field and all values",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/FieldDeletion"}
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/members/{memberId}/custom-fields": {
+      "get": {
+        "operationId": "listMemberFieldValues",
+        "summary": "Read the Member's local field values",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/PeopleMember"},
+          {"$ref": "#/components/parameters/CSRF"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the Member's local field values",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/MemberFieldValueList"}
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "operationId": "putMemberFieldValue",
+        "summary": "Set or clear one local field at its expected revision",
+        "parameters": [
+          {"$ref": "#/components/parameters/OrganizationId"},
+          {"$ref": "#/components/parameters/PeopleMember"},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/FieldValueInput"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Set or clear one local field at its expected revision",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/MemberFieldValue"}
+              }
+            }
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/bff/v1/organizations/{organizationId}/members/{memberId}/work-profile": {
       "put": {
         "operationId": "putMemberWorkProfile",
@@ -4176,6 +4338,168 @@
           "employeeHireDate": {
             "type": "string",
             "description": "RFC 3339 timestamp with offset, or an empty string to clear."
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "MemberField": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "key", "label", "revision", "valueCount", "review"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "valueCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "review": {"type": "string"}
+        }
+      },
+      "MemberFieldList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/MemberField"}
+          }
+        }
+      },
+      "CreateFieldInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["key", "label"],
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        }
+      },
+      "RenameFieldInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "label", "revision"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "DeleteFieldInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "review"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "review": {"type": "string"}
+        }
+      },
+      "FieldDeletion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        }
+      },
+      "MemberFieldValue": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["fieldId", "key", "label", "value", "revision"],
+        "properties": {
+          "fieldId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,63}$"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 1024
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "MemberFieldValueList": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/MemberFieldValue"}
+          }
+        }
+      },
+      "FieldValueInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["fieldId", "value", "revision"],
+        "properties": {
+          "fieldId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 1024
           },
           "revision": {
             "type": "integer",

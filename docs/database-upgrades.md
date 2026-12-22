@@ -273,6 +273,13 @@ Each applied migration records its source and target versions and SQL checksum t
 
 ### Member work profiles
 
+Schema 61 initializes empty organization field definitions and Member
+values. Reapply the runtime grants. Check that the existing Member list
+and sign-in identities are unchanged and that custom fields start empty.
+Include the field tables in the ordinary full database backup. Recovery
+restores the state at backup time, including fields deleted after backup.
+Review intervening deletions before making a restored installation available.
+
 Schema 61 adds optional local work profiles. Reapply the runtime grants
 before restarting the services. Check that existing Members return revision
 zero and empty values, with unchanged identifiers and sign-in eligibility.

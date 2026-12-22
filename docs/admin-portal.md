@@ -16,6 +16,11 @@ administrators always work within their own organization.
 
 ## Organizations and Members
 
+In an organization's **成员 → 自定义字段**, define a technical key and
+display label. Edit labels in place. Review the number of affected Members
+before permanently deleting a field. In **编辑资料 → 自定义字段**, save
+or clear one Member value at a time. See [field identity and deletion](management-api.md#organization-member-fields).
+
 Open a Member and choose **编辑资料 → 工作资料** to maintain employee ID,
 department, job title and hire date. The time input uses the browser's
 local time. Clear a value and save the profile to remove it. Review the
