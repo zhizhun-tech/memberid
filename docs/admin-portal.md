@@ -330,6 +330,8 @@ After a lost response check operation history first. See the equivalent
   An enrolled organization can also enter the application ID alone in
   **授权管理 → API 授权**. Compare **应用声明** with **本组织批准**.
   Choose **查看与编辑** or enter the API resource ID to review another API.
+  An enrolled organization can review an offered permission marked
+  **未声明** and approve it without changing the application's configuration.
   Change **静态权限声明** to update the application configuration. To revoke
   existing approval, change the consuming organization's decision separately.
 - For the same application, use **组织同意** and **个人同意** to see

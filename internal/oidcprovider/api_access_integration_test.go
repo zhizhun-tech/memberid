@@ -225,9 +225,10 @@ func TestAPIApprovalsAcrossOrganizations(t *testing.T) {
 		result, _ := a.authorization(exampleClientID, "openid "+scope, url.Values{"resource": {r.ResourceURI}, "memberid_organization": {org}})
 		requireAuthorizationError(t, result, kind)
 	}
-	deny(first, read, "invalid_target")
+	result, _ := a.scopeLogin(first, read, "none", r.ResourceURI)
+	requireAuthorizationError(t, result, "consent_required")
 	a.review(first, r.ID, 200) // The application owner can request the open permissions.
-	a.review(second, r.ID, 404)
+	a.review(second, r.ID, 200)
 	a.decide(owner.ID, r.ID, `[{"authority":"client","scopes":["read"]}]`, 403)
 	a.decide(owner.ID, r.ID, `[{"authority":"resource","scopes":["read"],"preauthorized":true}]`, 400)
 	a.decide(owner.ID, r.ID, `[{"authority":"resource","scopes":["read"]}]`, 200)

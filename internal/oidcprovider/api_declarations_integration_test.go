@@ -52,7 +52,7 @@ func TestApplicationPermissions(t *testing.T) {
 		requireAuthorizationError(t, req, kind)
 	}
 	deny(read, uri, "consent_required")
-	deny(other.ScopeToken("read"), other.ResourceURI, "invalid_target")
+	deny(other.ScopeToken("read"), other.ResourceURI, "consent_required")
 	a.decide(org, r.ID, declare, 403)
 	a.decide(org, r.ID, `[{"authority":"consumer","scopes":["read"],"preauthorized":true}]`, 200)
 	token, refresh := a.selectToken(apiCodeForm(a.apiCode(a.otherMember, read, uri)), uri, "", read)
@@ -76,11 +76,11 @@ func TestApplicationPermissions(t *testing.T) {
 	}
 	a.selectToken(refresh, uri, "", read)
 	a.decide(owner, r.ID, clear, 200)
-	// Withdrawing the last local approval also removes the API from this
-	// organization's view until the application declares it again.
+	// Withdrawing the last approval keeps dynamic review available
+	// without restoring the grant.
 	path := appRoot + org + "/api-access/" + exampleClientID + "/" + r.ID
 	a.manage("PUT", path, `{"expectedReview":"`+a.review(org, r.ID, 200)+`","decisions":[{"authority":"consumer","scopes":[]}]}`, 200)
-	a.review(org, r.ID, 404)
+	a.review(org, r.ID, 200)
 	a.decide(owner, r.ID, declare, 200)
 	list(org, "read write", "")
 	deny(read, uri, "invalid_scope")

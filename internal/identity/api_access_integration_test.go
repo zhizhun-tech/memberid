@@ -69,7 +69,11 @@ func testAPIReview(t *testing.T, original bool) {
 	}
 	get(consumerAdmin, owner, ErrForbidden)
 	get(OperatorPrincipal(), owner, ErrForbidden)
-	get(consumerAdmin, org, ErrNotFound)
+	if original {
+		get(consumerAdmin, org, ErrNotFound)
+	} else if review := get(consumerAdmin, org, nil); len(review.Available) != 2 || len(review.Selected) != 0 || len(review.Decisions) != 1 || review.Decisions[0].Authority != "consumer" {
+		t.Fatal("expected undeclared open permissions for consumer review only")
+	}
 	offer := APIDecision{Authority: "resource", Scopes: []string{"read"}}
 	selectRead := APIDecision{Authority: "client", Scopes: []string{"read"}}
 	accept := APIDecision{Authority: "consumer", Scopes: []string{"read"}}

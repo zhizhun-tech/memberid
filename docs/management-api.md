@@ -998,11 +998,24 @@ Use **应用接入 → API 资源 → API 授权** in the acting organization. E
 | --- | --- | --- |
 | API owner | Optional `resource` override for one client | Current delegated permissions of this API |
 | Client owner | `client` selects which permissions to request | Open permissions or the explicit client list |
-| Organization using the client | `consumer` accepts this recipient and data for its Members | Current declarations for advance approval, retained approvals and active sign-in enrollment |
+| Organization using the client | `consumer` accepts this recipient and data for its Members | Open permissions or the explicit client list, with active sign-in enrollment |
+
+For [dynamic requests](oidc.md#request-a-delegated-permission-at-first-use)
+use the exact application and resource IDs even when the API is absent from
+the declaration list. Review the permission in `available` and its consent
+requirement. A consumer decision is independent of the static list. The
+application owner need not edit it first. An authorization request by
+itself never changes these settings.
+
+**Upgrade guidance.** A missing declaration no longer rejects the request.
+Use the API's client policy for restrictions and the organization's policy
+for consent. Clients must handle `consent_required` for eligible silent
+requests. Schema 61 retains existing approval bindings and client restrictions.
+Adding a first declaration leaves an existing dynamic approval in place.
 
 Roles can coincide. Save changed decisions in the order shown, in one transaction if desired. Only the consumer can approve delegated access for eligible Members. The review exposes `offlineEligible` for confidential clients that support offline renewal. Send `preauthorized: true` for an organization decision and include `offlineConsent: true` only after approving continued access while Members are away. This flag requires both preauthorization and offline eligibility. An omitted or false value approves online use only. The portal discloses the client, API, covered permissions and continued use before confirmation. Expanding the selection clears this approval. Sign-in enrollment and the client's general sign-in preferences never supply API approvals. There is no automatic conversion of existing enrollments or grants.
 
-GET `/api/v1/organizations/{organizationId}/api-access/{clientId}/{resourceId}` returns the client and API names, IDs, owners, exact `resourceUri`, descriptions in `available`, applicable `decisions` and an opaque `review` value. A consumer sees the declared permissions and any retained local approvals. The client owner sees the eligible permissions. Neither receives a list of consumers or another consumer's choices. There is no cross-organization search. A suspended API remains available for review and withdrawal. A disabled client or a pair with no applicable role returns 404. Review the [data shared with the client and API](oidc.md#registered-api-identifiers) before approval.
+GET `/api/v1/organizations/{organizationId}/api-access/{clientId}/{resourceId}` returns the client and API names, IDs, owners, exact `resourceUri`, descriptions in `available`, applicable `decisions` and an opaque `review` value. An enrolled consumer sees the delegated permissions offered to this client, including undeclared permissions, and its own decisions. The client owner sees the eligible permissions. Neither receives a list of consumers or another consumer's choices. There is no cross-organization search. A suspended API remains available for review and withdrawal. A disabled client or a pair with no applicable role returns 404. Review the [data shared with the client and API](oidc.md#registered-api-identifiers) before approval.
 
 Treat `review` as opaque. When a service update changes the review format, reload the decision before saving. An outdated `expectedReview` returns 409. New approvals and delegation proposals bind to canonical resource UUIDs and the relevant revisions. A change in how an ID is displayed does not require a new approval. Existing untagged digests are checked against their original encoding without changing approval revisions. Missing or mismatched digests confer no access.
 
@@ -1025,7 +1038,7 @@ PUT the same path with the latest review and one or more complete decisions. For
 
 An empty scope array clears that role's list. For the client this only removes declarations. An omitted role receives no new approval. Invalid scope sets return 400, an unauthorized role returns 403 and a stale review returns 409. Fetch and review again after a conflict. Success returns `{"saved":true}`. Each changed decision records its actor, organization, role, recipient, client, previous and current permissions, preauthorization and revision. Operation history distinguishes approval, narrowing and withdrawal.
 
-Extending an offer keeps existing selections and consumer approvals. Offering `publish` alongside `read` allows the client owner to select `publish`. Each enrolled organization must then approve it independently. Existing codes, access tokens, delegations and implicit renewal keep their original limits. After informed offline approval, a valid earlier Refresh Token for the same application, organization and Member may [explicitly request the newly approved permission](oidc.md#request-a-later-approved-api-permission), including from another device. The Admin Portal retains unaffected selections and clears the waiver when the consumer adds a permission. To waive individual confirmation on the expanded set, explicitly check it again.
+Extending an offer keeps existing selections and consumer approvals. Offering `publish` alongside `read` lets the application request `publish` immediately. New access requires the applicable consent and eligibility in each organization. Existing codes, access tokens, delegations and implicit renewal keep their original limits. After informed offline approval, a valid earlier Refresh Token for the same application, organization and Member may [explicitly request the newly approved permission](oidc.md#request-a-later-approved-api-permission), including from another device. The Admin Portal retains unaffected selections and clears the waiver when the consumer adds a permission. To waive individual confirmation on the expanded set, explicitly check it again.
 
 Restricting client eligibility or withdrawing consumer approval removes the affected downstream permissions. Re-adding them requires each affected participant to approve again. A combined grant or pending request that includes a lost permission ends as a unit, even if its most recent token was narrower. Restart with the retained subset. Replace affected delegations and obtain fresh consent. Other consumers and independent permissions keep their approvals. Re-enrollment requires a fresh consumer decision. A change to the owner lifecycle requires review from the start. Changing login callbacks alone preserves API approvals. A temporary application or API pause preserves Member approvals. This rule for API access does not change ordinary OIDC or SAML enrollment.
 
