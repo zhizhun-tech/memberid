@@ -1762,6 +1762,34 @@ The service assigns registration IDs. Entity IDs are absolute URIs. Both remain 
 
 Malformed policy returns 400, foreign-organization item lookup returns 404, and duplicate entity IDs, stale revisions, or changes to a retired registration return 409. Every successful write increments the management revision. Changes to sign-in settings invalidate pending requests globally. Enrollment-only changes preserve requests for organizations that remain eligible and continuously enrolled. Retirement does not delete mappings or terminate an SP's existing application session. Inspect the latest registration after a conflict or uncertain response; do not retry writes automatically. Audit records identify the acting Member or application, preserve public before/after policy, and commit with the change.
 
+### Local SAML disclosure
+
+Each active use has an independent selection. Only administrators acting
+for the using organization can change it. Approval to share an SP gives
+the publisher no authority over a consumer's choices.
+
+- `POST /api/v1/organizations/{organizationId}/saml-service-providers` accepts
+  `attributes` for the owner's initial use. Registration reads show that
+  selection. Omit it on subsequent registration PUTs. A differing snapshot
+  returns 409. An equivalent save at the current revision leaves the revision
+  and audit history unchanged.
+- For an external enrollment, PUT `{"enabled":true,"attributes":["DisplayName","OrganizationID"]}`
+  to `/api/v1/organizations/{organizationId}/saml-service-providers/{serviceProviderId}/enablement`.
+  Omission on creation or first enrollment enables all three fields.
+  An explicit `[]` enables none. Repeating an enrollment never resets an
+  existing choice.
+- GET `/api/v1/organizations/{organizationId}/saml-application-uses/{serviceProviderId}`.
+  For an enrolled organization the response includes `disclosure.attributes`
+  and `disclosure.revision`. To edit, PUT the complete selection to the
+  enablement endpoint with `enabled: true` and that local revision as
+  `expectedRevision`. An obsolete revision returns 409. External withdrawal
+  continues to use `{"enabled":false}`.
+
+The [owner's shared ACS](saml.md#sharing-a-registration) and Username
+templates are live settings. Changing them preserves local selections.
+For a schema 61 upgrade, replace shared attribute edits with these local
+writes. Existing uses start with their exact former disclosure.
+
 ## Retrying Member updates
 
 Use the immutable update resource when an integration must recover from an uncertain response. Generate and durably save a fresh UUID `updateId` and the complete intended request before sending `PUT /api/v1/organizations/{organizationId}/members/{memberId}/updates/{updateId}`. The body has the same allowed fields as Member PATCH: at least one of `displayName` and `manualBlocked`. The ID is installation-wide; reuse it only for the same organization, Member, and field values. UUID casing and JSON object field order do not change operation identity.

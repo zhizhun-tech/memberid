@@ -249,7 +249,10 @@ func TestApplicationManagementSAML(t *testing.T) {
 	a.request(a.owner, "GET", path, "", 200)
 	a.request(a.third, "GET", path, "", 403)
 	put := fmt.Sprintf(`{"id":%q,"revision":1,%s}`, id, details)
-	a.request(a.owner, "PUT", path, put, 200)
+	if unchanged := a.request(a.owner, "PUT", path, put, 200); unchanged["revision"] != float64(1) {
+		t.Fatal("no-op advanced the registration")
+	}
+	a.request(a.owner, "PUT", path, strings.Replace(put, "Partner", "Corrected", 1), 200)
 	a.request(a.owner, "PUT", path, put, 409)
 	item := consumer + "/saml-service-providers/" + id
 	uses := consumer + "/saml-application-uses"
@@ -267,7 +270,12 @@ func TestApplicationManagementSAML(t *testing.T) {
 	}
 	a.request(a.consumer, "PUT", item+"/enablement", `{"enabled":true}`, 200)
 	a.request(a.consumer, "GET", uses, "", 200)
-	a.request(a.consumer, "GET", uses+"/"+id, "", 200)
+	use := a.request(a.consumer, "GET", uses+"/"+id, "", 200)
+	local := use["disclosure"].(map[string]any)
+	disable := fmt.Sprintf(`{"enabled":true,"attributes":[],"expectedRevision":%.0f}`, local["revision"])
+	a.request(a.owner, "PUT", item+"/enablement", disable, 403)
+	a.request(a.consumer, "PUT", item+"/enablement", disable, 200)
+	a.request(a.consumer, "PUT", item+"/enablement", disable, 409)
 	name := uses + "/" + id + "/name-ids/" + a.consumer.ID
 	if a.request(a.consumer, "GET", name, "", 200)["value"] != "" {
 		t.Fatal("inspection allocated a NameID")

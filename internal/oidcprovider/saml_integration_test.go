@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/xml"
 	"html"
+	"math"
 	"math/big"
 	"net/url"
 	"regexp"
@@ -28,6 +29,18 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/samlprovider"
 )
 
+func setSAMLAttributes(t *testing.T, f *fixture, sp identity.SAMLServiceProvider, org string, attrs []string) {
+	t.Helper()
+	d, err := sp.SAMLDisclosureForUse(t.Context(), f.store.Database(), org, math.MaxInt64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	enabled := true
+	if err := f.store.ChangeSAMLUse(t.Context(), identity.OperatorPrincipal(), org, sp.ID, identity.SAMLUseChange{Enabled: &enabled, Attributes: attrs, ExpectedRevision: d.Revision}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSAMLOrganizationAttributeAfterRename(t *testing.T) {
 	f := newFixture(t)
 	sp := enableSAML(t, f)
@@ -36,12 +49,7 @@ func TestSAMLOrganizationAttributeAfterRename(t *testing.T) {
 		return verifySAMLResponse(t, f, sp, f.submit(page.body, "continue", url.Values{"member": {f.member.ID}, "consent": {"yes"}}))
 	}
 	first := complete(f.verifyPhone(samlPage(t, f, sp)))
-	sp.Attributes = append(sp.Attributes, "OrganizationID")
-	var err error
-	sp, err = f.store.PutSAMLServiceProvider(t.Context(), identity.OperatorPrincipal(), sp, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	setSAMLAttributes(t, f, sp, sp.OrganizationID, append(sp.Attributes, "OrganizationID"))
 	check := func() {
 		t.Helper()
 		response := complete(samlPage(t, f, sp))

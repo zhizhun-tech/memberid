@@ -53,11 +53,7 @@ func TestSAMLManagedEmailReleaseAndCurrentValue(t *testing.T) {
 	}
 	first := complete(page, "")
 	sp.Attributes = []string{"DisplayName", "Email"}
-	var err error
-	sp, err = f.store.PutSAMLServiceProvider(t.Context(), identity.OperatorPrincipal(), sp, false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	setSAMLAttributes(t, f, sp, sp.OrganizationID, sp.Attributes)
 	page = samlPage(t, f, sp)
 	setEmail("changed@example.test", 1)
 	second := complete(page, "changed@example.test")
@@ -74,7 +70,7 @@ func TestSAMLManagedEmailReleaseAndCurrentValue(t *testing.T) {
 	}
 	other := sp
 	other.ID, other.EntityID, other.OrganizationID, other.Revision = "", "https://other.example.test/metadata", f.otherMember.OrganizationID, 0
-	other, err = f.store.PutSAMLServiceProvider(t.Context(), identity.OperatorPrincipal(), other, false)
+	other, err := f.store.PutSAMLServiceProvider(t.Context(), identity.OperatorPrincipal(), other, false)
 	if err != nil {
 		t.Fatal(err)
 	}

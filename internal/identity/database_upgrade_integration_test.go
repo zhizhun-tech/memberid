@@ -891,6 +891,10 @@ func TestSchema45UpgradePreservesDingTalkSource(t *testing.T) {
 	}
 }
 
+// The intermediate schema 52 checkpoint still carries shared attributes
+// in the registration JSON. Its enrollment table has no local disclosure.
+const selectCheckpointSAML = "SELECT data,NULL::record[]" + samlSharedColumns + ",NULL::text[] FROM saml_service_providers s WHERE id=$1"
+
 func TestSchema50UpgradeRequiresSAMLUsername(t *testing.T) {
 	useSourceFormat(t)
 	ctx, dsn := t.Context(), baselineDatabase(t)
@@ -940,7 +944,7 @@ func TestSchema50UpgradeRequiresSAMLUsername(t *testing.T) {
 	}
 	defer store.Close()
 	for id, rule := range map[string]string{"app_00jsckx0jw4bb31md670kvqht60": "team-{username}", "app_00jsckx0jw4bb31md670kvqht61": ""} {
-		sp, err := store.SAMLServiceProvider(ctx, id)
+		sp, err := readSAMLProvider(store.pool.QueryRow(ctx, selectCheckpointSAML, ParseKey[SAMLServiceProvider](id)))
 		if err != nil || sp.AllowMissingUsername || !sp.Enabled || !sp.Preauthorized || sp.LoginRevision != 5 || sp.Revision != 7 || sp.UsernameTemplates[store.SystemOrganizationID()] != rule {
 			t.Fatal("unexpected upgraded username policy or registration", sp, err)
 		}
@@ -1005,7 +1009,7 @@ func TestSchema48UpgradePreservesSAMLSharing(t *testing.T) {
 	}
 	defer store.Close()
 	for id, mode := range map[string]string{"app_00jsckx0jw4bb31md670kvqht62": SAMLOwnerOnly, "app_00jsckx0jw4bb31md670kvqht63": SAMLOpen} {
-		sp, err := store.SAMLServiceProvider(ctx, id)
+		sp, err := readSAMLProvider(store.pool.QueryRow(ctx, selectCheckpointSAML, ParseKey[SAMLServiceProvider](id)))
 		if err != nil || sp.EnrollmentMode != mode || sp.LoginRevision != 7 || sp.Revision != 7 || len(sp.UsernameTemplates) != 0 || len(sp.ApprovedOrganizationIDs) != 0 {
 			t.Fatal(sp, err)
 		}

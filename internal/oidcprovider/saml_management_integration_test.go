@@ -91,7 +91,7 @@ func TestSAMLAPIManagementAndInFlightInvalidation(t *testing.T) {
 	server.request("GET", path, "", 200)
 	server.request("GET", foreign, "", 403)
 	server.request("GET", foreign+"/"+sp.ID, "", 403)
-	input := identity.SAMLServiceProviderInput{AllowMissingUsername: true, ID: sp.ID, EntityID: sp.EntityID, ACSURL: sp.ACSURL, Enabled: true, AllowUnsignedRequests: true, SigningCertificates: []string{}, ApprovedOrganizationIDs: []string{}, UsernameTemplates: identity.SAMLUsernameTemplates{}, Attributes: []string{}, Revision: sp.Revision}
+	input := identity.SAMLServiceProviderInput{AllowMissingUsername: true, ID: sp.ID, EntityID: sp.EntityID, ACSURL: sp.ACSURL, Enabled: true, AllowUnsignedRequests: true, SigningCertificates: []string{}, ApprovedOrganizationIDs: []string{}, UsernameTemplates: identity.SAMLUsernameTemplates{}, Attributes: sp.Attributes, Revision: sp.Revision}
 	body := func() string {
 		value, err := json.Marshal(input)
 		if err != nil {

@@ -271,6 +271,19 @@ Schema 37 preserves existing enrollment receipts with a null key and enforces un
 
 Each applied migration records its source and target versions and SQL checksum together with the recovery-set receipt. Registration import, all applied migrations, and the ledger commit in the same transaction. Fresh schema 61 installations have an empty ledger.
 
+### Local SAML attribute selections
+
+Schema 61 creates the owner's local SAML enrollment for each active
+registration. It copies the effective shared selection into every existing
+use, including an empty selection when the old list was absent. Compare
+the owner and external uses with the pre-upgrade registration, including
+an SP that omitted email. Check NameIDs, Member admission and the signed
+attributes after an unrelated edit. Switch writers to the
+[local disclosure operations](management-api.md#local-saml-disclosure).
+On recovery use the matching service and backup. Before resuming issuance,
+reconcile subsequent opt-outs. A restored shared policy cannot represent
+different local choices.
+
 ### Inventory existing HTTPS identifiers
 
 Before upgrading an installation with registered APIs, list the resources

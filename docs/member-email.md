@@ -42,9 +42,9 @@ memberid-operator member email set --organization ORG_ID --member MEMBER_ID --ad
 
 ## SAML release and account association
 
-Add `Email` to an SP's `attributes` list or select **向应用发送受管邮箱（Email）** in its configuration. Default registrations release no email. `Email` and `DisplayName` are independent entries; unknown or duplicate entries are rejected. The assertion uses name `Email`, NameFormat `urn:oasis:names:tc:SAML:2.0:attrname-format:basic`, and one `xs:string` value. No mailbox-verification attribute is emitted.
+Use the [local disclosure settings](saml.md#local-disclosure) to select `Email` for the using organization. New uses include it by default. Existing opt-outs survive upgrade. `Email` and `DisplayName` are independent entries; unknown or duplicate entries are rejected. The assertion uses name `Email`, NameFormat `urn:oasis:names:tc:SAML:2.0:attrname-format:basic`, and one `xs:string` value. No mailbox-verification attribute is emitted.
 
-Missing or cleared email is omitted even when permitted. Authentication can still succeed; an SP requiring email must enforce that provisioning requirement itself. The final issuance transaction reads the current address under the Member lock, serializing against updates, including first assignment. SP policy changes invalidate unfinished requests through the existing revision binding.
+Missing or cleared email is omitted even when permitted. Authentication can still succeed; an SP requiring email must enforce that provisioning requirement itself. The final issuance transaction reads the current address under the Member lock, serializing against updates, including first assignment. Opting out takes effect at issuance. Expanding the selection requires a new request for that organization.
 
 Use persistent NameID for recurring account identification. Automatic email association is appropriate only when the SP operator has independently established that the trusted directory authority controls the relevant existing accounts, the address belongs to the intended account, and reassignment is coordinated. This feature alone proves none of those downstream ownership facts. Otherwise, use authenticated account linking or an authorized explicit mapping. An administrator-provided email is not proof of control of an existing account.
 

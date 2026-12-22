@@ -17,6 +17,7 @@ type Props<T extends Item> = Scope & {
   identify: (app: T) => string
   protocol: string
   controls: (app: T, reload: () => void) => ReactNode
+  enrollment?: (app: T, reload: () => void) => ReactNode
   warning: (app: T) => string
 }
 
@@ -134,6 +135,7 @@ function Consumer<T extends Item>({
   organizationId,
   change,
   controls,
+  enrollment,
   warning,
 }: Props<T> & { id: string }) {
   const load = get(id)
@@ -157,7 +159,7 @@ function Consumer<T extends Item>({
         <div className="app-actions">
           <Tag>{state(app)}</Tag>
           <Button onClick={reload}>重新查询</Button>
-          {(leave || (app.enabled && app.use !== "included")) && (
+          {(leave || (!enrollment && app.enabled && app.use !== "included")) && (
             <Button
               type={leave ? "default" : "primary"}
               danger={leave}
@@ -181,6 +183,7 @@ function Consumer<T extends Item>({
         </div>
       </div>
       {feedback}
+      {app.enabled && !leave && app.use !== "included" && enrollment?.(app, reload)}
       {(app.use === "enabled" || app.use === "included") && controls(app, reload)}
     </>
   )

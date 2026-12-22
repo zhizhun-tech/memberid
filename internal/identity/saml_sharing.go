@@ -43,26 +43,14 @@ func (sp SAMLServiceProvider) validateEnrollment() error {
 	return nil
 }
 
-// Enrollment changes are checked against the selected organization and its
-// activation. Other registration changes invalidate pending requests globally.
+// Only shared sign-in requirements affect every pending request.
 func (sp SAMLServiceProvider) sameLoginPolicy(other SAMLServiceProvider) bool {
-	for id, template := range other.UsernameTemplates {
-		if (id == sp.OrganizationID || sp.allowsConsumer(id)) && sp.UsernameTemplates[id] != template {
-			return false
-		}
-	}
-	for id, template := range sp.UsernameTemplates {
-		if other.UsernameTemplates[id] != template {
-			return false
-		}
-	}
 	return sp.Enabled == other.Enabled && sp.Retired == other.Retired &&
-		sp.DisplayName == other.DisplayName && sp.ACSURL == other.ACSURL &&
+		sp.ACSURL == other.ACSURL &&
 		sp.NameIDFormat == other.NameIDFormat && sp.Preauthorized == other.Preauthorized &&
 		sp.AllowMissingUsername == other.AllowMissingUsername &&
 		sp.AllowUnsignedRequests == other.AllowUnsignedRequests &&
-		slices.Equal(sp.SigningCertificates, other.SigningCertificates) &&
-		slices.Equal(sp.Attributes, other.Attributes)
+		slices.Equal(sp.SigningCertificates, other.SigningCertificates)
 }
 
 func (sp SAMLServiceProvider) allowsConsumer(id string) bool {
@@ -85,8 +73,9 @@ func (sp SAMLServiceProvider) replaceApprovals(ctx context.Context, tx pgx.Tx, k
 	}
 	if sp.EnrollmentMode != SAMLOpen {
 		_, err := tx.Exec(ctx, `DELETE FROM saml_application_enablements e WHERE service_provider_id=$1
+			AND (organization_id<>$2 OR $3)
 			AND NOT EXISTS (SELECT 1 FROM saml_organization_approvals a
-				WHERE a.service_provider_id=e.service_provider_id AND a.organization_id=e.organization_id)`, key)
+				WHERE a.service_provider_id=e.service_provider_id AND a.organization_id=e.organization_id)`, key, keyOf[Organization](sp.OrganizationID), sp.Retired)
 		return err
 	}
 	return nil
@@ -123,15 +112,24 @@ func (sp SAMLServiceProvider) CheckActivation(ctx context.Context, db queryer, o
 	return err
 }
 
-func (service *ManagementService) SetSAMLEnablement(ctx context.Context, principal Principal, organizationID, id string, enabled bool) error {
-	return service.store.SetSAMLEnablement(ctx, principal, organizationID, id, enabled)
+func (service *ManagementService) ChangeSAMLUse(ctx context.Context, principal Principal, organizationID, id string, change SAMLUseChange) error {
+	return service.store.ChangeSAMLUse(ctx, principal, organizationID, id, change)
+}
+
+func (store *Store) SetSAMLEnablement(ctx context.Context, principal Principal, organizationID, id string, enabled bool) error {
+	return store.ChangeSAMLUse(ctx, principal, organizationID, id, SAMLUseChange{Enabled: &enabled})
 }
 
 // Both the consumer transition and final assertion issuance lock the registration.
-func (store *Store) SetSAMLEnablement(ctx context.Context, principal Principal, organizationID, id string, enabled bool) error {
-	if !ValidID(organizationID, OrganizationKind) || !validSAMLServiceProviderID(id) {
+func (store *Store) ChangeSAMLUse(ctx context.Context, principal Principal, organizationID, id string, change SAMLUseChange) error {
+	if !ValidID(organizationID, OrganizationKind) || !validSAMLServiceProviderID(id) ||
+		change.Enabled == nil || !validSAMLAttributes(change.Attributes) || change.ExpectedRevision < 0 ||
+		(change.Attributes != nil && !*change.Enabled) || (change.ExpectedRevision != 0 && change.Attributes == nil) {
 		return ErrInvalid
 	}
+	enabled := *change.Enabled
+	change.Attributes = slices.Clone(change.Attributes)
+	slices.Sort(change.Attributes)
 	return pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
 		if err := managementLock(ctx, tx); err != nil {
 			return err
@@ -143,17 +141,38 @@ func (store *Store) SetSAMLEnablement(ctx context.Context, principal Principal, 
 		if err != nil {
 			return err
 		}
-		if sp.Retired || sp.OrganizationID == organizationID || !sp.allowsConsumer(organizationID) {
+		if sp.Retired || sp.OrganizationID != organizationID && !sp.allowsConsumer(organizationID) {
+			return ErrNotFound
+		}
+		if change.ExpectedRevision > 0 {
+			return sp.updateDisclosure(ctx, tx, principal, organizationID, change)
+		}
+		if sp.OrganizationID == organizationID {
 			return ErrNotFound
 		}
 		query := "DELETE FROM saml_application_enablements WHERE service_provider_id=$1 AND organization_id=$2"
+		args := []any{keyOf[SAMLServiceProvider](id), keyOf[Organization](organizationID)}
+		explicit := change.Attributes != nil
 		if enabled {
 			if !sp.Enabled {
 				return ErrConflict
 			}
-			query = "INSERT INTO saml_application_enablements(service_provider_id,organization_id) VALUES($1,$2) ON CONFLICT DO NOTHING"
+			query = "INSERT INTO saml_application_enablements(service_provider_id,organization_id,attributes) VALUES($1,$2,$3) ON CONFLICT DO NOTHING"
+			if change.Attributes == nil {
+				change.Attributes = defaultSAMLAttributes()
+			}
+			args = append(args, change.Attributes)
 		}
-		tag, err := tx.Exec(ctx, query, ParseKey[SAMLServiceProvider](id), ParseKey[Organization](organizationID))
+		tag, err := tx.Exec(ctx, query, args...)
+		if err == nil && explicit && tag.RowsAffected() == 0 {
+			var same bool
+			if err := tx.QueryRow(ctx, "SELECT attributes=$3 FROM saml_application_enablements WHERE service_provider_id=$1 AND organization_id=$2", args...).Scan(&same); err != nil {
+				return storageError(err)
+			}
+			if !same {
+				return ErrConflict
+			}
+		}
 		if err != nil || tag.RowsAffected() == 0 {
 			return storageError(err)
 		}
@@ -186,20 +205,21 @@ func (store *Store) SetSAMLEnablement(ctx context.Context, principal Principal, 
 			}
 		}
 		return managementEvent(ctx, tx, principal, organizationID, "", "saml.serviceProvider.enablement.update", map[string]any{
-			"id": id, "displayName": sp.DisplayName, "ownerOrganizationId": sp.OrganizationID, "enabled": enabled,
+			"id": id, "displayName": sp.DisplayName, "ownerOrganizationId": sp.OrganizationID, "enabled": enabled, "attributes": change.Attributes,
 		}, map[string]any{"enabled": !enabled})
 	})
 }
 
 type SAMLApplicationUse struct {
-	ApplicationID       string `json:"applicationId"`
-	DisplayName         string `json:"displayName"`
-	OwnerOrganizationID string `json:"ownerOrganizationId"`
-	OwnerName           string `json:"ownerName"`
-	PublisherDomain     string `json:"publisherDomain,omitempty"`
-	Enabled             bool   `json:"enabled"`
-	Use                 string `json:"use"`
-	MemberAdmission     string `json:"memberAdmission,omitempty"`
+	ApplicationID       string          `json:"applicationId"`
+	DisplayName         string          `json:"displayName"`
+	OwnerOrganizationID string          `json:"ownerOrganizationId"`
+	OwnerName           string          `json:"ownerName"`
+	PublisherDomain     string          `json:"publisherDomain,omitempty"`
+	Enabled             bool            `json:"enabled"`
+	Use                 string          `json:"use"`
+	MemberAdmission     string          `json:"memberAdmission,omitempty"`
+	Disclosure          *SAMLDisclosure `json:"disclosure,omitempty"`
 }
 
 func (service *ManagementService) SAMLApplicationUses(ctx context.Context, principal Principal, organizationID, id string) ([]SAMLApplicationUse, error) {
@@ -214,7 +234,8 @@ func (service *ManagementService) SAMLApplicationUses(ctx context.Context, princ
 		CASE WHEN s.organization_id=$1 THEN 'included' WHEN e.activation_id IS NOT NULL THEN 'enabled'
 		     WHEN EXISTS (SELECT 1 FROM application_withdrawals w
                           WHERE w.organization_id=$1 AND w.application_id=s.id) THEN 'withdrawn' ELSE 'available' END,
- CASE WHEN s.organization_id<>$1 AND e.activation_id IS NULL THEN '' WHEN a.selected THEN 'selected' ELSE 'all' END
+ CASE WHEN s.organization_id<>$1 AND e.activation_id IS NULL THEN '' WHEN a.selected THEN 'selected' ELSE 'all' END,
+ CASE WHEN e.activation_id IS NOT NULL THEN jsonb_build_object('attributes',e.attributes,'revision',e.disclosure_revision) END
 		FROM saml_service_providers s JOIN organizations o ON o.id=s.organization_id
 		LEFT JOIN saml_application_enablements e ON e.service_provider_id=s.id AND e.organization_id=$1
 		LEFT JOIN member_admissions a ON a.client_id=s.id AND a.organization_id=$1
@@ -228,7 +249,7 @@ func (service *ManagementService) SAMLApplicationUses(ctx context.Context, princ
 	}
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (SAMLApplicationUse, error) {
 		var v SAMLApplicationUse
-		err := row.Scan(ScanKey[SAMLServiceProvider](&v.ApplicationID), &v.DisplayName, ScanKey[Organization](&v.OwnerOrganizationID), &v.OwnerName, &v.PublisherDomain, &v.Enabled, &v.Use, &v.MemberAdmission)
+		err := row.Scan(ScanKey[SAMLServiceProvider](&v.ApplicationID), &v.DisplayName, ScanKey[Organization](&v.OwnerOrganizationID), &v.OwnerName, &v.PublisherDomain, &v.Enabled, &v.Use, &v.MemberAdmission, &v.Disclosure)
 		v.DisplayName = cmp.Or(v.DisplayName, v.ApplicationID)
 		return v, err
 	})
