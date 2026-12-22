@@ -950,12 +950,24 @@ including on a waiver-only edit. Keep sending the complete `scopes` array.
 The `resource` and `client` decisions never accept `selections`. The client
 registration's `--preauthorized` flag is independent of these decisions.
 
-In **API 授权**, check the consumer permissions under review. Choose
-**全部符合条件的成员** or **指定成员或成员组** for each permission. For a bulk
-edit, check the names in **各权限的成员范围** and choose **指定名单**. Search by
-name or ID and use **加入勾选名单**. Check **成员范围变更预览** before saving.
-**允许全体** clears the selected lists for the checked scopes. Open each API
-separately, even when two APIs both define `read`.
+In **API 授权**, each newly checked consumer permission starts at
+**所有符合条件的成员**. The Portal sends an explicit `all` selection for
+each new permission left at this setting. The API still rejects a missing
+new selection. Retained scopes keep their saved lists, including when
+unchecked and checked again before saving. A withdrawn approval requires
+a new decision. Its old tokens cannot regain access on reapproval.
+
+For example, select `read`, `create` and `approve` together. Keep the
+first two defaults. Use **设置范围** for `approve`, select the finance
+group and a substitute Member and choose **使用此名单**. Review all three
+in **成员范围变更** and confirm once. For bulk edits, check the names in
+**各权限的成员范围** and choose **批量设置**. **允许全体** explicitly clears
+restrictions for the selected permissions. Open each API separately,
+even when two APIs both define `read`.
+
+The default only describes which Members are eligible. It cannot grant
+consent, waive confirmation, authorize offline access, enroll an application
+or override admission. The receiving API enforces its own business rules.
 
 The consumer's GET decision includes every approved scope's selection.
 `selectionNames` maps referenced IDs to current display names. Use permanent
@@ -991,7 +1003,7 @@ for each grant. Restoring a path cannot revive an earlier grant's lost permissio
 | Change | Required behavior |
 | --- | --- |
 | Upgrade (D5) | Preserve existing valid approvals for all otherwise eligible Members. Keep existing restrictions, consent requirements and withdrawals in force. |
-| Offer a new scope (D5) | Start unapproved. At first consumer approval require an explicit choice of all eligible Members or selected Members and groups for each new scope. An omitted choice cannot grant access. |
+| Offer a new scope (D5) | Start unapproved. The Portal preselects all eligible Members when the administrator checks the scope for approval. The API requires the displayed choice for every new scope. |
 | Edit selections | A direct selection or membership in any selected group qualifies. An empty restricted set admits nobody. Keep unchanged scopes intact. |
 | Rename or delete a group | Use permanent IDs. Preview the affected scopes and last matching paths before deletion. Remove deleted references without opening a restricted set. A namesake inherits nothing. |
 | Withdraw approval or end enrollment (D6) | Retain history for audit. Previous selections can serve as a starting point for review only. Revalidate enrollment, approvals and every selected Member and group and require explicit confirmation before applying the selection again. Old grants stay revoked. |

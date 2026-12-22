@@ -56,13 +56,13 @@ function Inspect(props: Scope & { clientId: string; resourceId: string }) {
   const { clientId, resourceId, workspace, organizationId } = props
   const { data, status, reload } = useQuery(
     workspace,
-    clientId + resourceId,
+    organizationId + clientId + resourceId,
     api.getAPIAccess(organizationId, clientId, resourceId)
   )
   return (
     <>
       {status}
-      {data && <Editor {...props} current={data} reload={reload} />}
+      {data && <Editor key={data.review} {...props} current={data} reload={reload} />}
     </>
   )
 }
@@ -167,6 +167,7 @@ function Editor(props: Scope & { current: Review; reload: () => void }) {
           </div>
         ))}
         {comparison}
+        {consumer?.selections?.filter((s) => !differences.some((d) => d.scope === s.scope)).map(summary)}
         <span className="app-danger">
           缩减范围将终止依赖已移除权限的授权和委托。恢复权限不会恢复原授权。
         </span>
@@ -195,6 +196,7 @@ function Editor(props: Scope & { current: Review; reload: () => void }) {
                     setEditing(false)
                     set(
                       editScopes(
+                        current.decisions,
                         rows,
                         i,
                         e.target.checked
@@ -255,7 +257,7 @@ function Editor(props: Scope & { current: Review; reload: () => void }) {
           {editing ? (
             <Alert type="info" title="请先应用或取消名单编辑" />
           ) : incomplete ? (
-            <Alert type="warning" title="请为每项新权限选择成员范围" />
+            <Alert type="warning" title="成员范围不完整，请重新查询并核对" />
           ) : (
             <>
               {comparison}

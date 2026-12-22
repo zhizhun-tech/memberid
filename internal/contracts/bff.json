@@ -4019,7 +4019,7 @@
           "scopes": {"type": "array", "items": {"type": "string"}},
           "preauthorized": {"type": "boolean"},
           "offlineConsent": {"type": "boolean", "description": "Consumer approval covers continued delegated access while eligible Members are away. Requires preauthorization and offline eligibility."},
-          "selections": {"type": "array", "items": {"$ref": "#/components/schemas/APIScopeSelection"}}
+          "selections": {"type": "array", "items": {"$ref": "#/components/schemas/APIScopeSelection"}, "description": "Consumer only. Send one explicit selection per newly approved scope. Forms can preselect all eligible Members for new approvals. Omit a retained selection to preserve it. An empty selected list admits nobody."}
         }
       },
       "APIScopeSelection": {

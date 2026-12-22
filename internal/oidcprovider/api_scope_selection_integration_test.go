@@ -119,6 +119,40 @@ func TestAPIScopeSelectionAndIssuance(t *testing.T) {
 	control := apiCodeForm(f.complete(page, f.otherMember.ID), proof)
 	f.expectSelectionError(control, a, "", "invalid_target")
 	f.selectToken(control, b, "", catalog)
+
+	// A second application starts with all eligible Members for the same
+	// permission. The first application's empty list is private and intact.
+	f.clientID = secondClientID
+	f.decide(org, first.ID, `[{"authority":"resource","scopes":["read"]}]`, 200)
+	approve := func() {
+		t.Helper()
+		body := fmt.Sprintf(`{"expectedReview":%q,"decisions":[{"authority":"client","scopes":["read"]},{"authority":"consumer","scopes":["read"],"selections":[%s]}]}`, f.review(other, first.ID, 200), all)
+		f.manage("PUT", appRoot+other+"/api-access/"+secondClientID+"/"+first.ID, body, 200)
+	}
+	approve()
+	issueSecond := func() string {
+		t.Helper()
+		start, verifier := f.authorization(secondClientID, "openid "+read, url.Values{"resource": {a}, "prompt": {"consent"}})
+		page := f.call(f.browser, "GET", start.header.Get("Location"), nil, nil)
+		f.status(page, 200)
+		result := f.exchange(secondClientID, f.complete(page, f.otherMember.ID), verifier)
+		f.status(result, 200)
+		return jsonObject(t, result)["access_token"].(string)
+	}
+	check := f.verifierFor(first, other)
+	token := issueSecond()
+	if f.introspect(check, token, 200, false)["active"] != true {
+		t.Fatal("second client inherited a restriction")
+	}
+	f.decide(other, first.ID, `[{"authority":"consumer","scopes":[]}]`, 200)
+	approve()
+	if f.introspect(check, token, 200, false)["active"] != false || f.introspect(check, issueSecond(), 200, false)["active"] != true {
+		t.Fatal("reapproval must only allow new access")
+	}
+	f.clientID = exampleClientID
+	if p := preview(f.otherMember, first.ID, change(other, first.ID, "", "")); p.After[0].Eligible || p.After[1].Eligible {
+		t.Fatal("a second client broadened an existing restriction")
+	}
 }
 
 func TestAPIScopeSelectionCorrection(t *testing.T) {
