@@ -1,4 +1,4 @@
-import { Alert, Button, Checkbox, Input, Modal, Select, Table, Tag, Typography } from "antd"
+import { Alert, Button, Checkbox, Input, Modal, Select, Table, Tabs, Tag, Typography } from "antd"
 import { useState } from "react"
 import { linkTo } from "../navigation.ts"
 import {
@@ -21,6 +21,7 @@ type Credentials = { id: string; secret: string }
 export function Resources(props: Scope) {
   const { organizationId: org, workspace } = props
   const [target, select] = useState<string>()
+  const [recycle, setRecycle] = useState(false)
   const load = api.listAPIResources(org)
   const { data, status, reload } = useQuery(workspace, org, load)
   const { review, feedback } = useReview(workspace)
@@ -41,14 +42,22 @@ export function Resources(props: Scope) {
       </div>
       {status}
       {feedback}
+      <Tabs
+        activeKey={recycle ? "recycle" : "registered"}
+        onChange={(key) => setRecycle(key === "recycle")}
+        items={[
+          { key: "registered", label: "已注册" },
+          { key: "recycle", label: "回收站" },
+        ]}
+      />
       {data && (
         <Table<Resource>
           size="middle"
           pagination={{ hideOnSinglePage: true }}
           scroll={{ x: 630 }}
           rowKey="id"
-          dataSource={data.items}
-          locale={{ emptyText: "尚未注册 API" }}
+          dataSource={data.items.filter((r) => Boolean(r.recoverUntil) === recycle)}
+          locale={{ emptyText: recycle ? "回收站为空" : "尚未注册 API" }}
           columns={[
             {
               key: "name",
@@ -62,8 +71,8 @@ export function Resources(props: Scope) {
             },
             {
               key: "status",
-              title: "状态",
-              render: (_, r) => (
+              title: recycle ? "恢复截止时间" : "状态",
+              render: (_, r) => r.recoverUntil ? new Date(r.recoverUntil).toLocaleString() : (
                 <Tag color={r.enabled ? "success" : undefined}>
                   {r.enabled ? "已启用" : "已停用"}
                 </Tag>
@@ -279,6 +288,51 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
   if (!item) return status
   const same = (fresh: Resource) => fresh.revision === item.revision
   const expectedRevision = item.revision
+  const lifecycle = (operation: Models["APIResourceOperation"]["operation"]) => {
+    const action = {
+      delete: "移入回收站",
+      restore: "恢复 API",
+      purge: "永久删除 API",
+    }[operation]
+    const impact = {
+      delete: "立即停止签发和在线验证，保留授权和 URI 30 天。到期后永久删除。离线验证的令牌仍可能有效至过期。",
+      restore: item.restoreEnabled
+        ? "恢复为已启用。仍有效的授权可以继续使用。"
+        : "恢复后保持停用。",
+      purge: "此操作无法撤销。永久撤销关联授权、委托和查询凭据，释放自定义 URI。已签发的 JWT 在过期前仍可能通过离线验证。",
+    }[operation]
+    review(
+      action,
+      <>
+        <Identifier name={item.displayName} id={item.id} />
+        <Alert type={operation === "purge" ? "error" : "warning"} title={impact} />
+        {item.customUris.map((uri) => <div key={uri}>{uri}</div>)}
+      </>,
+      api.changeAPIResourceLifecycle(org, id, { operation, expectedRevision }),
+      load,
+      same,
+      done
+    )
+  }
+  if (item.recoverUntil) {
+    return (
+      <>
+        <div className="app-fields">
+          <Identifier name={item.displayName} id={id} />
+          <div>恢复截止时间 · {new Date(item.recoverUntil).toLocaleString()}</div>
+          <div>删除前状态 · {item.restoreEnabled ? "已启用" : "已停用"}</div>
+          {[item.defaultUri, ...item.customUris].map((uri) => <div key={uri}>{uri}</div>)}
+          <div className="app-actions">
+            <Button type="primary" onClick={() => lifecycle("restore")}>恢复 API</Button>
+            <Button danger onClick={() => lifecycle("purge")}>永久删除</Button>
+            <Button onClick={reload}>刷新</Button>
+          </div>
+        </div>
+        {feedback}
+        <Verifiers {...props} resource={item} />
+      </>
+    )
+  }
   function editURI(uri: string) {
     replace(uri)
     change(uri)
@@ -357,6 +411,7 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
           >
             {item.enabled ? "停用" : "启用"}
           </Button>
+          <Button danger onClick={() => lifecycle("delete")}>移入回收站</Button>
         </div>
       </div>
       {feedback}

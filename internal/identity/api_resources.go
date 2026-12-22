@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -49,6 +50,8 @@ type APIResource struct {
 	DisplayName         string     `json:"displayName"`
 	Scopes              []APIScope `json:"scopes"`
 	Enabled             bool       `json:"enabled"`
+	RecoverUntil        *time.Time `json:"recoverUntil,omitempty"`
+	RestoreEnabled      *bool      `json:"restoreEnabled,omitempty"`
 	Revision            int64      `json:"revision"`
 }
 
@@ -184,16 +187,16 @@ func reserveEvidenceAudience(ctx context.Context, tx pgx.Tx, uri string) error {
 func apiResourceColumns() string {
 	const columns = "id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision,"
 	if currentFormat == source52 {
-		return columns + "ARRAY[]::text[]"
+		return columns + "NULL::timestamptz,NULL::boolean,ARRAY[]::text[]"
 	}
-	return columns + `ARRAY(SELECT uri FROM oauth_api_domain_bindings b
+	return columns + `recover_until,restore_enabled,ARRAY(SELECT uri FROM oauth_api_domain_bindings b
  WHERE b.resource_id=oauth_api_resources.id AND uri<>oauth_api_resources.resource_uri ORDER BY uri)`
 }
 
 func scanAPIResource(row pgx.Row) (APIResource, error) {
 	var r APIResource
 	var additional []string
-	err := row.Scan(ScanKey[APIResource](&r.ID), ScanKey[Organization](&r.OwnerOrganizationID), &r.ResourceURI, &r.DisplayName, &r.Scopes, &r.Enabled, &r.Revision, &additional)
+	err := row.Scan(ScanKey[APIResource](&r.ID), ScanKey[Organization](&r.OwnerOrganizationID), &r.ResourceURI, &r.DisplayName, &r.Scopes, &r.Enabled, &r.Revision, &r.RecoverUntil, &r.RestoreEnabled, &additional)
 	if err == nil {
 		r.setURIs()
 		r.CustomURIs = append(r.CustomURIs, additional...)
@@ -206,7 +209,7 @@ func (service *ManagementService) APIResources(ctx context.Context, principal Pr
 	if err := store.authorizeManagementRead(ctx, principal, apiResourceCollection.require(actionList, owner)); err != nil {
 		return nil, err
 	}
-	rows, err := store.pool.Query(ctx, "SELECT "+apiResourceColumns()+" FROM oauth_api_resources WHERE owner_organization_id=$1 ORDER BY id", keyOf[Organization](owner))
+	rows, err := store.pool.Query(ctx, "SELECT "+apiResourceColumns()+" FROM oauth_api_resources WHERE owner_organization_id=$1 AND purged_at IS NULL ORDER BY id", keyOf[Organization](owner))
 	if err != nil {
 		return nil, err
 	}
@@ -218,7 +221,7 @@ func (service *ManagementService) APIResource(ctx context.Context, principal Pri
 	if err := store.authorizeManagementRead(ctx, principal, apiResource.require(actionGet, owner, id)); err != nil {
 		return APIResource{}, err
 	}
-	return scanAPIResource(store.pool.QueryRow(ctx, "SELECT "+apiResourceColumns()+" FROM oauth_api_resources WHERE owner_organization_id=$1 AND id=$2", keyOf[Organization](owner), keyOf[APIResource](id)))
+	return scanAPIResource(store.pool.QueryRow(ctx, "SELECT "+apiResourceColumns()+" FROM oauth_api_resources WHERE owner_organization_id=$1 AND id=$2 AND purged_at IS NULL", keyOf[Organization](owner), keyOf[APIResource](id)))
 }
 
 func (service *ManagementService) CreateAPIResource(ctx context.Context, principal Principal, owner, issuer string, input APIResourceInput) (APIResource, error) {
@@ -289,11 +292,11 @@ func (service *ManagementService) UpdateAPIResource(ctx context.Context, princip
 		if err := authorizeAll(ctx, tx, principal, apiResource.require(action, owner, id)); err != nil {
 			return err
 		}
-		resource, err := scanAPIResource(tx.QueryRow(ctx, "SELECT "+apiResourceColumns()+" FROM oauth_api_resources WHERE owner_organization_id=$1 AND id=$2 FOR UPDATE", keyOf[Organization](owner), keyOf[APIResource](id)))
+		resource, err := lockAPIResource(ctx, tx, owner, id)
 		if err != nil {
 			return err
 		}
-		if resource.Revision != change.ExpectedRevision {
+		if resource.Revision != change.ExpectedRevision || resource.RecoverUntil != nil {
 			return ErrConflict
 		}
 		previous := resource

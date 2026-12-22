@@ -1,3 +1,23 @@
+-- Flush resource ID checks queued by earlier upgrade steps before ALTER.
+-- Leave registration deferred for subsequent inserts in this transaction.
+SET CONSTRAINTS oauth_api_resources_id_resource_kind_fkey IMMEDIATE;
+SET CONSTRAINTS oauth_api_resources_id_resource_kind_fkey DEFERRED;
+
+-- Keep a permanent ID reservation for references from historical grants.
+-- Only purged registrations may have an empty definition.
+ALTER TABLE oauth_api_resources
+    ADD COLUMN recover_until timestamptz,
+    ADD COLUMN restore_enabled boolean,
+    ADD COLUMN purged_at timestamptz,
+    DROP CONSTRAINT oauth_api_resources_scopes_check,
+    ADD CHECK ((recover_until IS NULL) = (restore_enabled IS NULL)),
+    ADD CHECK (NOT enabled OR recover_until IS NULL AND purged_at IS NULL),
+    ADD CHECK (jsonb_typeof(scopes)='array' AND (
+        (purged_at IS NULL AND jsonb_array_length(scopes) BETWEEN 1 AND 64)
+        OR (purged_at IS NOT NULL AND scopes='[]' AND recover_until IS NULL
+            AND resource_uri='api://'||id::text)));
+CREATE INDEX oauth_api_recovery_deadlines ON oauth_api_resources(recover_until) WHERE recover_until IS NOT NULL;
+
 -- Register each definition once. Removing and re-adding a name never
 -- reconnects it to the approvals or signed tokens of a retired definition.
 CREATE TABLE oauth_api_scope_identities (
@@ -13,6 +33,7 @@ CREATE UNIQUE INDEX oauth_api_scope_active ON oauth_api_scope_identities(resourc
 -- no corresponding permission and must survive the upgrade unchanged.
 CREATE FUNCTION assign_api_scope_ids() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+    IF NEW.scopes='[]' THEN RETURN NEW; END IF;
     SELECT jsonb_agg(CASE WHEN jsonb_typeof(s->'name')='string' AND s->>'name'<>''
         THEN s || jsonb_build_object('id',coalesce(i.id,gen_random_uuid())) ELSE s END ORDER BY pos)
     INTO NEW.scopes

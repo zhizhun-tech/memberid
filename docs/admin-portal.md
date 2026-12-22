@@ -300,6 +300,11 @@ After a lost response check operation history first. See the equivalent
   secret once. For rolling deployments, inspect both generations, recent
   usage and the deadline before finishing or cancelling a staged rotation.
   Revoking one credential leaves the other's deadline intact.
+- Use **移入回收站** to delete an API. Disabled APIs stay under **已注册**.
+  In **回收站**, check the deadline and prior state. **恢复 API** restores
+  that state before the deadline. **永久删除** releases the custom URIs
+  and permanently removes access. [Review the impact](management-api.md#recovering-a-deleted-api)
+  before confirming.
 - In **授权管理 → API 授权**, use the exact client and resource IDs exchanged by the
   administrators. The API owner offers scopes. The client owner selects a
   subset. The consuming organization makes a separate decision and chooses

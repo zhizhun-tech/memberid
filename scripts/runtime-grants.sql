@@ -39,6 +39,8 @@ GRANT SELECT ON oauth_api_scope_identities TO :"identity_role", :"management_rol
 GRANT INSERT, UPDATE (retired) ON oauth_api_scope_identities TO :"management_role";
 GRANT SELECT ON oauth_personal_consents, oauth_organization_consents TO :"identity_role", :"management_role";
 GRANT INSERT, UPDATE (withdrawn_order) ON oauth_personal_consents TO :"identity_role";
+GRANT UPDATE (withdrawn_order) ON oauth_personal_consents TO :"management_role";
+GRANT DELETE ON oauth_api_verifier_policies, oauth_api_decisions TO :"management_role";
 GRANT INSERT, UPDATE (withdrawn_order) ON oauth_organization_consents TO :"management_role";
 
 -- Only Identity creates authentication requests, sessions, grants and tokens.

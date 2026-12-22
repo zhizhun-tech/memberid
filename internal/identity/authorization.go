@@ -52,7 +52,7 @@ func managementPermissions(actor ManagementActor) []authorization.Permission {
 		permission(apiDelegations.pattern(organizationID), actionCreate, actionGet, actionUpdate),
 		permission(apiVerifiers.pattern(organizationID, "?"), actionList, actionUpdate),
 		permission(apiResourceCollection.pattern(organizationID), actionCreate, actionList),
-		permission(apiResource.pattern(organizationID, "?"), actionGet, actionUpdate, actionStatusUpdate),
+		permission(apiResource.pattern(organizationID, "?"), actionGet, actionUpdate, actionStatusUpdate, actionDelete, "restore", "purge"),
 		permission(organizationOIDCClientsResource.pattern(organizationID), actionList, actionCreate, actionSignInPolicyUpdate),
 		permission(organizationOIDCClientResource.pattern(organizationID, "?"), actionUpdate, actionStatusUpdate, actionDelete, "credential.rotate", "enablement.update", actionSignInPolicyUpdate),
 		permission(samlNameIDResource.pattern(organizationID, "?", "?"), actionGet, actionCreate),

@@ -137,6 +137,8 @@ func TestSchema60OrganizationConsent(t *testing.T) {
 	ctx, dsn := t.Context(), schema53Database(t)
 	db := recoveryConnection(t, dsn)
 	for _, sql := range []string{upgrade54, upgrade55, upgrade56, upgrade57, upgrade58, upgrade59, upgrade60, `
+ INSERT INTO oauth_api_resources(id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision)
+ VALUES(gen_random_uuid(),system_organization_id(),'https://example.test/paused','Paused','[{"name":"read","description":"Read"}]',false,3);
  WITH api AS (INSERT INTO oauth_api_resources(id,owner_organization_id,resource_uri,display_name,scopes,enabled,revision)
  VALUES(gen_random_uuid(),system_organization_id(),'https://example.test/legacy','Existing','[{"name":"read","description":"Read"}]',true,6)
  RETURNING id,owner_organization_id), app AS (
@@ -200,6 +202,11 @@ func TestSchema60OrganizationConsent(t *testing.T) {
 		}
 	}
 	check(1)
+	var preserved bool
+	if err := db.QueryRow(ctx, `SELECT count(*)=2 AND bool_and(recover_until IS NULL AND restore_enabled IS NULL AND purged_at IS NULL
+ AND enabled=(display_name='Existing')) FROM oauth_api_resources WHERE display_name IN ('Existing','Paused')`).Scan(&preserved); err != nil || !preserved {
+		t.Fatal("upgrade changed resource status", err)
+	}
 	var emptyDomains bool
 	if err := db.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM organization_domains)
  AND NOT EXISTS(SELECT FROM oauth_api_domain_bindings)`).Scan(&emptyDomains); err != nil || !emptyDomains {

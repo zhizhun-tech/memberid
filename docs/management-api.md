@@ -561,12 +561,13 @@ The collection is `/api/v1/organizations/{organizationId}/api-resources`. All su
 
 | Request | Contract |
 | --- | --- |
-| GET collection | Returns `{"items":[...]}` for this owner, including disabled resources. |
+| GET collection | Returns `{"items":[...]}` for this owner, including disabled resources and items in the recycle bin. |
 | POST collection | Send the JSON below. Returns the enabled registration with generated `id`, `ownerOrganizationId`, `enabled` and `revision` (initially 1) alongside the input fields. |
 | GET collection`/{resourceId}` | Returns the same representation. |
 | PATCH collection`/{resourceId}` | Send `expectedRevision` and replace both `displayName` and the entire `scopes` list. Omitted scopes are removed. |
 | PATCH collection`/{resourceId}` | For status alone, send `{"expectedRevision":1,"enabled":false}` or use `true` to enable. |
 | PATCH collection`/{resourceId}` | For [custom identifiers](#changing-custom-https-identifiers), send `expectedRevision` and the complete `customUris` array. |
+| POST collection`/{resourceId}/lifecycle` | Send `{"operation":"delete","expectedRevision":1}` or use `restore` or `purge` with the current revision. |
 
 ```json
 {
@@ -682,6 +683,36 @@ revoked grant, withdrawn permission, lost URI or consumed credential is
 restored. Earlier releases that invalidated approvals or verifiers on
 disablement still require replacement of those approvals or credentials.
 Business roles, record ownership and access decisions remain with the API.
+
+### Recovering a deleted API
+
+Use the lifecycle operation for the owning organization. Its receipt
+contains `id`, `operation`, the new `revision` and, on deletion, the
+absolute `recoverUntil` timestamp. A stale revision, an invalid state
+transition or an expired restore returns 409. A purged registration
+returns 404. The owner cannot change.
+
+- `delete` moves the registration to the recycle bin for 30 days (720 hours).
+  GET shows `enabled: false`, `recoverUntil` and the prior availability in
+  `restoreEnabled`. The [suspension rules](#suspending-an-api) apply.
+  Registration edits stop. Names remain reserved and block normal domain
+  removal. Decisions can still be withdrawn and credentials revoked.
+- `restore` works only before the deadline. It restores the previous enabled
+  or disabled state under the same resource and permission IDs. Only
+  remaining bindings and currently valid permissions can be used.
+- `purge` permanently removes a deleted registration. The management
+  service also [purges expired entries](operations.md#api-recycle-bin-cleanup).
+  Neither operation is reversible. Both retire dependent grants and
+  delegations, remove verifier credentials and release remaining HTTPS
+  names. A grant shared with this API must be obtained again. Separate
+  grants for other APIs are unaffected. Previously issued JWTs can still
+  pass offline validation until expiry.
+
+Reusing an HTTPS name requires a new eligible binding. No access follows
+the name. The resource and permission IDs and default URI remain retired.
+History records the actor, organization, time, resource, outcome and
+revision under `oauth.resource.delete`, `oauth.resource.restore`,
+`oauth.resource.purge` or `oauth.resource.expire`.
 
 ### Permission identity
 

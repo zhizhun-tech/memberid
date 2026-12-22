@@ -124,7 +124,7 @@ var managementOperations = map[managementResource][]string{
 	apiDelegations:                           {actionCreate, actionGet, actionUpdate},
 	apiVerifiers:                             {actionList, actionUpdate},
 	apiResourceCollection:                    {actionCreate, actionList},
-	apiResource:                              {actionGet, actionUpdate, actionStatusUpdate},
+	apiResource:                              {actionGet, actionUpdate, actionStatusUpdate, actionDelete, "restore", "purge"},
 	organizationOIDCClientsResource:          {actionList, actionCreate, actionSignInPolicyUpdate},
 	organizationOIDCClientResource:           {actionUpdate, actionStatusUpdate, actionDelete, "credential.rotate", "enablement.update", actionSignInPolicyUpdate},
 	logoutDestinations:                       {actionList, actionCreate, actionUpdate, actionDelete},

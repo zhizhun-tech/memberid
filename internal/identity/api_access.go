@@ -128,7 +128,7 @@ func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourc
 	if err != nil {
 		return apiPolicy{}, storageError(err)
 	}
-	if format == source52 && !p.resourceEnabled {
+	if !p.resourceEnabled && (format == source52 || len(p.Available) == 0) {
 		return apiPolicy{}, ErrNotFound
 	}
 	p.OfflineEligible = format != source52 && registration.CanRenew() && registration.Refresh
