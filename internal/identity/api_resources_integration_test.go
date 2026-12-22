@@ -214,8 +214,14 @@ func TestAPIVerifierAuthority(t *testing.T) {
 		if _, err = service.UpdateAPIResource(ctx, a, owner.ID, r.ID, apiTestIssuer, APIResourceChange{ExpectedRevision: r.Revision, Enabled: &enabled}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err = s.AuthenticateAPIVerifier(ctx, regional, hash); !errors.Is(err, ErrNotFound) {
-			t.Fatal("disabled verifier revived", err)
+		if api, err := s.AuthenticateAPIVerifier(ctx, regional, hash); err != nil || api.Enabled != enabled {
+			t.Fatal("suspension replaced the verifier", err)
+		}
+		if ok, err := s.VerifierCovers(ctx, regional, owner.ID); err != nil || ok != enabled {
+			t.Fatal("incorrect verifier availability", err)
+		}
+		if ok, err := s.VerifierCovers(ctx, regional, other.ID); err != nil || ok {
+			t.Fatal("an unrelated coverage loss was reversed", err)
 		}
 	}
 }
@@ -241,7 +247,7 @@ func TestAPIVerifierRotationDeadlineAndConflicts(t *testing.T) {
 		t.Fatal(err)
 	}
 	change := func(op string, rev int64) (APIVerifier, error) {
-		in := APIVerifierChange{ID: issued.ID, Operation: op, ExpectedRevision: rev, ExpectedResourceRevision: 1}
+		in := APIVerifierChange{ID: issued.ID, Operation: op, ExpectedRevision: rev, ExpectedResourceRevision: api.Revision}
 		var digest string
 		if op == "stage" {
 			in.OverlapMinutes = 1440
@@ -287,10 +293,19 @@ func TestAPIVerifierRotationDeadlineAndConflicts(t *testing.T) {
 	if _, err = s.AuthenticateAPIVerifier(ctx, old, hash); err != nil {
 		t.Fatal(err)
 	}
+	setEnabled := func(enabled bool) {
+		t.Helper()
+		api, err = service.UpdateAPIResource(ctx, admin, owner.ID, api.ID, apiTestIssuer, APIResourceChange{ExpectedRevision: api.Revision, Enabled: &enabled})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	setEnabled(false)
 	// Move the deadline to database time without sleeping or depending on the host clock.
 	if _, err = s.pool.Exec(ctx, "UPDATE oauth_api_verifiers SET retire_at=clock_timestamp() WHERE verifier_id=$1", old.id); err != nil {
 		t.Fatal(err)
 	}
+	setEnabled(true)
 	if ok, err := s.VerifierCovers(ctx, old, owner.ID); err != nil || ok {
 		t.Fatal("expired during validation", err)
 	}

@@ -59,7 +59,7 @@ func readServiceGrant(ctx context.Context, db queryer, org, id, resource string)
  jsonb_agg(revision ORDER BY permission) AS revisions FROM service_grants WHERE resource_id=$3 AND recipient_id=$2
  AND (authority IN ('resource','client') OR organization_id=$1) GROUP BY authority
  )
- SELECT k.kind,p.display_name,p.controller,p.active AND NOT k.retired,p.published,ctrl.status='enabled',
+ SELECT k.kind,p.display_name,p.controller,p.active AND NOT k.retired AND r.enabled,p.published,ctrl.status='enabled',
  jsonb_build_array(p.revision,ctrl.lifecycle_revision,r.revision)::text,
  r.display_name,r.resource_uri,r.owner_organization_id,r.scopes,o.lifecycle_revision,owner.lifecycle_revision,
  coalesce((SELECT jsonb_object_agg(authority,approved) FROM decisions),'{}'),
@@ -67,7 +67,7 @@ func readServiceGrant(ctx context.Context, db queryer, org, id, resource string)
  FROM recipient p JOIN resource_ids k ON k.id=$2 JOIN organizations ctrl ON ctrl.id=p.controller
  JOIN organizations o ON o.id=$1 JOIN oauth_api_resources r ON r.id=$3
  JOIN organizations owner ON owner.id=r.owner_organization_id
- WHERE o.status='enabled' AND r.enabled AND owner.status='enabled'`,
+ WHERE o.status='enabled' AND owner.status='enabled'`,
 		ParseKey[Organization](org), ParseRuntimeUUID(id), ParseKey[APIResource](resource)).Scan(
 		&r.RecipientKind, &r.DisplayName, ScanKey[Organization](&r.ControllerID), &active, &published, &controllerActive, &recipientVersion,
 		&r.ResourceName, &r.ResourceURI, ScanKey[Organization](&r.ResourceOwnerID), &scopes, &lifecycle, &apiLifecycle, &approved, &history)

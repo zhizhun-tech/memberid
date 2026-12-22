@@ -659,7 +659,29 @@ Registration creates no approvals or grants and changes no existing login or evi
 
 The Admin Portal asks before removing names or disabling the API. The service rechecks the edit against the locked revision and records `changedFields`, `accessImpact` and any `removedScopes`. Removing a name prunes that permission from every approval and retires delegations using it on either side. A rename removes the old permission and adds an unapproved one. Affected combined grants and pending requests stop as a unit. Restart authorization with the remaining permissions. Restoring a name requires fresh approvals. Replace affected delegations and obtain fresh consent.
 
-Disabling the API also invalidates all its verifiers. Re-enabling requires fresh approvals, verifier issuance and delegation setup. A different audience requires entirely new approval. Offline verification alone cannot observe withdrawal before token expiry. Business roles, record ownership and access decisions remain with the API.
+### Suspending an API
+
+PATCH the registration with `enabled: false` and the current
+`expectedRevision`. The API stays registered. The service records
+`accessImpact` as `suspended`. Code redemption, refresh, client credentials
+and token exchange cannot issue tokens for the suspended API. Its tokens
+are inactive at introspection. Other recipients remain available. A
+verifier using only the signed JWT can still accept it until expiry.
+
+Suspension preserves the owner, identifiers, offers, approvals, consent,
+delegations and verifier settings. Administrators can still withdraw
+decisions and revoke credentials. New approvals and changes to retained
+Member selections wait until the API resumes. Removal of a permission remains a
+permanent change. No expiration or rotation deadline pauses.
+
+PATCH with `enabled: true` and the latest revision to resume. The service
+records `resumed` and issues no tokens. Requests must still satisfy current
+eligibility, approval, consent and credential checks. A previously valid
+token can become active again if it is still covered and unexpired. No
+revoked grant, withdrawn permission, lost URI or consumed credential is
+restored. Earlier releases that invalidated approvals or verifiers on
+disablement still require replacement of those approvals or credentials.
+Business roles, record ownership and access decisions remain with the API.
 
 ### Permission identity
 
@@ -749,7 +771,7 @@ Use a descriptive deployment name. Names need not be unique.
 - Send 1–128 characters for the name and distinct enabled organization IDs. For broad coverage explicitly send `"allOrganizations":true` with an empty list.
 - For every existing verifier include its stable `id` and the latest resource and verifier revisions. Use `update` with the full name and scope to edit them without rotating. Use `issue` with no scope or name to replace the credential immediately, or `revoke` to retire the verifier permanently. A stale write returns 409. Reload and review before acting again.
 - Store the one-time `secret` with the returned `credentialId` for [introspection](oidc.md#resource-server-introspection). Only a digest is retained. After an uncertain response inspect the list before issuing another credential.
-- Resource or owner disablement invalidates all its verifiers. Create replacements after review. A disabled consumer invalidates its individual selection even after re-enablement. Remove invalid selections before saving and review any new selection separately. Other consumers retain their own access. All-organization coverage still requires fresh grants after invalidation.
+- API suspension preserves verifier credentials and their deadlines. Disabling the owner organization invalidates all its verifiers. Create replacements after review in that case. A disabled consumer invalidates its individual selection even after re-enablement. Remove invalid selections before saving and review any new selection separately. Other consumers retain their own access. All-organization coverage still requires fresh grants after invalidation.
 
 **Management API migration from 0.8.0.** Replace the singular `organizationId` in create requests with `organizationIds` and supply a name. Use GET to find the migrated record by its previous credential ID (formerly `verifierId`, now `credentialId`). Address later changes by `id`. Never select by organization alone. Existing Basic credentials and the introspection request are unchanged.
 
@@ -780,7 +802,7 @@ Use **应用接入 → API 资源 → API 授权** in the acting organization. E
 
 Roles can coincide. Review each role explicitly and save them in the order shown, in one transaction if desired. Only the consumer can approve delegated access for eligible Members. The review exposes `offlineEligible` for confidential clients that support offline renewal. Send `preauthorized: true` for an organization decision and include `offlineConsent: true` only after approving continued access while Members are away. This flag requires both preauthorization and offline eligibility. An omitted or false value approves online use only. The portal discloses the client, API, covered permissions and continued use before confirmation. Expanding the selection clears this approval. Sign-in enrollment and the client's general sign-in preferences never supply API approvals. There is no automatic conversion of existing enrollments or grants.
 
-GET `/api/v1/organizations/{organizationId}/api-access/{clientId}/{resourceId}` returns the client and API names, IDs, owners, exact `resourceUri`, descriptions in `available`, applicable `decisions` and an opaque `review` value. A consumer sees the selected permissions. The client owner sees the offer. Neither receives a list of consumers or another consumer's choices. There is no cross-organization search. A disabled registration or a pair with no applicable role returns 404. Review the [data shared with the client and API](oidc.md#registered-api-identifiers) before approval.
+GET `/api/v1/organizations/{organizationId}/api-access/{clientId}/{resourceId}` returns the client and API names, IDs, owners, exact `resourceUri`, descriptions in `available`, applicable `decisions` and an opaque `review` value. A consumer sees the selected permissions. The client owner sees the offer. Neither receives a list of consumers or another consumer's choices. There is no cross-organization search. A suspended API remains available for review and withdrawal. A disabled client or a pair with no applicable role returns 404. Review the [data shared with the client and API](oidc.md#registered-api-identifiers) before approval.
 
 Treat `review` as opaque. When a service update changes the review format, reload the decision before saving. An outdated `expectedReview` returns 409. New approvals and delegation proposals bind to canonical resource UUIDs and the relevant revisions. A change in how an ID is displayed does not require a new approval. Existing untagged digests are checked against their original encoding without changing approval revisions. Missing or mismatched digests confer no access.
 
@@ -805,7 +827,7 @@ An empty scope array withdraws that decision. An omitted role receives no new ap
 
 Extending an offer keeps existing selections and consumer approvals. Offering `publish` alongside `read` allows the client owner to select `publish`. Each enrolled organization must then approve it independently. Existing codes, access tokens, delegations and implicit renewal keep their original limits. After informed offline approval, a valid earlier Refresh Token for the same application, organization and Member may [explicitly request the newly approved permission](oidc.md#request-a-later-approved-api-permission), including from another device. The Admin Portal retains unaffected selections and clears the waiver when the consumer adds a permission. To waive individual confirmation on the expanded set, explicitly check it again.
 
-Narrowing or withdrawing removes the affected downstream permissions. Re-adding them requires each affected participant to approve again. A combined grant or pending request that includes a lost permission ends as a unit, even if its most recent token was narrower. Restart with the retained subset. Replace affected delegations and obtain fresh consent. Other consumers and independent permissions keep their approvals. Re-enrollment requires a fresh consumer decision. A change to the client redirect set, API disablement or owner lifecycle requires review from the start. A temporary application pause preserves Member approvals. This rule for API access does not change ordinary OIDC or SAML enrollment.
+Narrowing or withdrawing removes the affected downstream permissions. Re-adding them requires each affected participant to approve again. A combined grant or pending request that includes a lost permission ends as a unit, even if its most recent token was narrower. Restart with the retained subset. Replace affected delegations and obtain fresh consent. Other consumers and independent permissions keep their approvals. Re-enrollment requires a fresh consumer decision. A change to the client redirect set or owner lifecycle requires review from the start. A temporary application or API pause preserves Member approvals. This rule for API access does not change ordinary OIDC or SAML enrollment.
 
 Removing organization consent leaves independently approved personal permissions intact. A Member can withdraw personal consent in **My sign-ins**. A permission loses coverage when its last applicable source ends. A later approval cannot revive an issued token or a revoked grant. It may cover a new explicit exchange on a still-valid grant. Offline validators can still accept issued tokens until expiry. See [remembered consent](oidc.md#remembered-consent).
 
@@ -1052,7 +1074,8 @@ management history. Saving approvals alone cannot issue tokens. The
 | Withdraw one binding | Preserve the subject grant, direct client and other hosts. A new review can authorize use of the current grant again. |
 | Suspend a subject, client or organization | Pause the affected paths. Reactivation preserves independent approvals with fresh lifecycle checks. Disabling an Application also withdraws its client approvals and service decisions. |
 | Replace a retired direct client | Start with no client approvals. Its predecessor can never authenticate. Account grants and other hosts remain. |
-| Remove application mode or disable an API | Withdraw affected permissions across all four decisions. Restoring a mode or re-enabling the API requires fresh approvals. |
+| Remove application mode | Withdraw affected permissions across all four decisions. Restoring a mode requires fresh approvals. |
+| Disable an API | Pause issuance and online use. Keep current decisions until a separate withdrawal or loss of eligibility. |
 
 Each approved permission has independent revisions. Reapproval cannot
 restore an old authorization. Member consent, eligibility, sign-in enrollment,

@@ -320,6 +320,14 @@ The export is a snapshot of the selected installation on disk, not a check of wh
 
 ## Inspect and revoke OIDC grants
 
+For maintenance on one API, [suspend the API](management-api.md#suspending-an-api)
+and verify that new issuance and online checks stop. If offline JWTs
+must stop working immediately, also pause requests at the API. For a
+compromised credential, revoke it separately before resuming the API.
+Check the current URI bindings, verifier deadlines and audit history.
+Re-enabling preserves prior withdrawals, including those made by older
+installations. Never reconstruct grants from history.
+
 These commands use the operator's direct `MEMBERID_DATABASE_URL` access. They do not need an OIDC login or provider configuration:
 
 ```sh

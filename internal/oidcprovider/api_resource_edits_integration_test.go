@@ -3,8 +3,10 @@
 package oidcprovider
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,6 +28,96 @@ func (a *accessFixture) editAPI(r identity.APIResource, label string, scopes ...
 		a.t.Fatal("stale resource edit", err)
 	}
 	return next
+}
+
+func (a *accessFixture) enableAPI(r identity.APIResource, enabled bool) identity.APIResource {
+	a.t.Helper()
+	path := appRoot + r.OwnerOrganizationID + "/api-resources/" + r.ID
+	body := fmt.Sprintf(`{"enabled":%t,"expectedRevision":%d}`, enabled, r.Revision)
+	reply := a.manage("PATCH", path, body, 200)
+	a.manage("PATCH", path, body, 409)
+	var next identity.APIResource
+	data, err := json.Marshal(reply)
+	if err != nil || json.Unmarshal(data, &next) != nil || next.Enabled != enabled || next.Revision != r.Revision+1 ||
+		next.ID != r.ID || next.OwnerOrganizationID != r.OwnerOrganizationID || next.DefaultURI != r.DefaultURI ||
+		!slices.Equal(next.CustomURIs, r.CustomURIs) || !slices.Equal(next.Scopes, r.Scopes) {
+		a.t.Fatal("incorrect API suspension or restoration", reply)
+	}
+	return next
+}
+
+func TestAPIResourceSuspension(t *testing.T) {
+	a := newAccessFixture(t)
+	org := a.member.OrganizationID
+	orders := a.register(org, "https://api.example.test/orders")
+	other := a.register(org, "https://api.example.test/other")
+	for _, r := range []identity.APIResource{orders, other} {
+		a.decide(org, r.ID, bothAPIScopes, 200)
+	}
+	first, second := orders.ResourceURI+"/read", other.ResourceURI+"/read"
+	alias := orders.ResourceURI + "/v2"
+	orders = a.setURIs(orders, []string{orders.ResourceURI, alias}, 200)
+	single := apiCodeForm(a.apiCode(a.member, first))
+	combined := apiCodeForm(a.apiCode(a.member, first+" "+second))
+	issue := func(form url.Values, r identity.APIResource) map[string]any {
+		t.Helper()
+		result := a.scopeRequest(form, r.ResourceURI, "")
+		a.status(result, 200)
+		return jsonObject(t, result)
+	}
+	pair := issue(apiCodeForm(a.apiCode(a.member, first+" "+second)), other)
+	raw := a.assertAPIResponse(pair, other, second, "read")
+	verifier := a.verifierFor(other, org)
+	orders = a.enableAPI(orders, false)
+	a.status(a.scopeRequest(single, orders.ResourceURI, ""), 400)
+	a.status(a.scopeRequest(combined, orders.ResourceURI, ""), 400)
+	a.assertAPIResponse(issue(combined, other), other, second, "read")
+	if a.introspect(verifier, raw, 200, false)["active"] != true {
+		t.Fatal("suspension blocked an unrelated access token")
+	}
+	rt := pair["refresh_token"].(string)
+	a.apiRefresh(rt, "", orders.ResourceURI, 400)
+	// Model an administrator detaching a disputed domain while suspended.
+	if _, err := a.store.Database().Exec(t.Context(), `WITH detached AS (
+ DELETE FROM oauth_api_domain_bindings WHERE uri=$1 RETURNING resource_id)
+ UPDATE oauth_api_resources SET revision=revision+1 WHERE id IN (SELECT resource_id FROM detached)`, alias); err != nil {
+		t.Fatal(err)
+	}
+	orders.Revision++
+	orders.CustomURIs = []string{orders.ResourceURI}
+	active := a.apiRefresh(rt, "", other.ResourceURI, 200)
+	a.assertAPIResponse(active, other, second, "read")
+	orders = a.enableAPI(orders, true)
+	a.apiRefresh(active["refresh_token"].(string), "", alias, 400)
+	a.assertAPIResponse(issue(single, orders), orders, first, "read")
+	back := a.apiRefresh(active["refresh_token"].(string), "", orders.ResourceURI, 200)
+	a.assertAPIResponse(back, orders, first, "read")
+	a.status(a.scopeRequest(combined, other.ResourceURI, ""), 400)
+	orders = a.enableAPI(orders, false)
+	a.decide(org, orders.ID, `[{"authority":"consumer","scopes":[]}]`, 200)
+	a.decide(org, orders.ID, `[{"authority":"consumer","scopes":["read"]}]`, 409)
+	a.enableAPI(orders, true)
+	a.requireAPIGrantRevoked(back["access_token"].(string))
+	a.invalidRefresh(exampleClientID, back["refresh_token"].(string))
+	start, _ := a.authorization(exampleClientID, "openid "+first, url.Values{"memberid_organization": {org}})
+	requireAuthorizationError(t, start, "invalid_target")
+}
+
+func TestAPIResourcePriorDisablement(t *testing.T) {
+	a := newAccessFixture(t)
+	org := a.member.OrganizationID
+	r := a.approvedReadAPI()
+	key := a.verifierFor(r, org)
+	code, proof := a.apiCode(a.member, r.ScopeToken("read"), r.ResourceURI)
+	// Older releases advanced the access generation on disablement.
+	// Even records that are still present no longer confer authority.
+	if _, err := a.store.Database().Exec(t.Context(), "UPDATE oauth_api_resources SET enabled=false,revision=revision+1,access_revision=revision+1 WHERE id=$1", identity.ParseKey[identity.APIResource](r.ID)); err != nil {
+		t.Fatal(err)
+	}
+	r.Revision++
+	a.enableAPI(r, true)
+	a.status(a.exchange(exampleClientID, code, proof), 400)
+	a.introspect(key, "unknown", 401, false)
 }
 
 func TestAPIResourceEdits(t *testing.T) {

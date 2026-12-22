@@ -94,12 +94,15 @@ func (d *APIDelegation) resolveForFormat(ctx context.Context, db queryer, format
 	err = db.QueryRow(ctx, `SELECT c.owner_organization_id,c.display_name,o.id,o.lifecycle_revision,
   r.resource_uri,r.display_name,r.scopes,r.revision,`+resourceAccessColumn(format)+`,r.enabled,`+aliases+`
   FROM oauth_api_resources r JOIN organizations o ON o.id=r.owner_organization_id JOIN oidc_clients c ON c.client_id=$1
-  WHERE r.id=$2 AND r.enabled AND o.status='enabled'`, args...).Scan(
+  WHERE r.id=$2 AND o.status='enabled'`, args...).Scan(
 		keyScanner[Organization]{dest: &d.ClientOwnerID, format: format}, &d.ClientName, keyScanner[Organization]{dest: &d.Target.OwnerOrganizationID, format: format}, &lifecycle, &d.Target.ResourceURI, &d.Target.DisplayName, &d.Target.Scopes, &d.Target.Revision, &access, &d.Target.Enabled, &sourceURIs, &targetURIs)
 	if err != nil {
 		return storageError(err)
 	}
 	d.Target.setURIs()
+	if (!d.Source.Enabled || !d.Target.Enabled) && (format == source52 || d.ID == "") {
+		return ErrIneligible
+	}
 	d.Source.CustomURIs = append(d.Source.CustomURIs, sourceURIs...)
 	d.Target.CustomURIs = append(d.Target.CustomURIs, targetURIs...)
 	d.Target.Scopes = slices.DeleteFunc(d.Target.Scopes, func(s APIScope) bool { return !s.AllowsMember() || !slices.Contains(d.TargetScopes, s.Name) })
@@ -126,7 +129,7 @@ func (d *APIDelegation) resolveForFormat(ctx context.Context, db queryer, format
 		return ErrIneligible
 	}
 	d.reviewed = key
-	d.Active = !d.Withdrawn && (d.hash != "" || d.ServiceActor != nil) && !slices.ContainsFunc(d.parties(), func(id string) bool { return !slices.Contains(d.ApprovedBy, id) })
+	d.Active = d.Source.Enabled && d.Target.Enabled && !d.Withdrawn && (d.hash != "" || d.ServiceActor != nil) && !slices.ContainsFunc(d.parties(), func(id string) bool { return !slices.Contains(d.ApprovedBy, id) })
 	return nil
 }
 
@@ -262,6 +265,9 @@ func (service *ManagementService) DecideDelegation(ctx context.Context, p Princi
 			return err
 		}
 		if in.Operation == "approve" {
+			if !d.Source.Enabled || !d.Target.Enabled {
+				return ErrConflict
+			}
 			if slices.Contains(d.ApprovedBy, org) {
 				return ErrConflict
 			}

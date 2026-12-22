@@ -294,6 +294,10 @@ type databaseReader interface {
 }
 
 func (s *storage) eligible(ctx context.Context, database databaseReader, g *grant) error {
+	return s.checkEligibility(ctx, database, g, false)
+}
+
+func (s *storage) checkEligibility(ctx context.Context, database databaseReader, g *grant, projecting bool) error {
 	if g.FactorID == "" || !g.AbsoluteExpiry.IsZero() && !g.AbsoluteExpiry.After(s.service.now()) {
 		return oidc.ErrInvalidGrant()
 	}
@@ -316,7 +320,7 @@ func (s *storage) eligible(ctx context.Context, database databaseReader, g *gran
 		if !g.ExplicitResources || !registered.localPolicy {
 			return oidc.ErrInvalidGrant()
 		}
-		if err := g.checkAPIs(ctx, database); err != nil {
+		if err := g.checkAPIs(ctx, database, projecting); err != nil {
 			return err
 		}
 	} else if !registered.permitsAudiences(s.service.configuration.Issuer, g) {
@@ -495,7 +499,7 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 				return grantEligibilityError(err)
 			}
 		}
-		if err := s.eligible(ctx, tx, &request.grant); err != nil {
+		if err := s.checkEligibility(ctx, tx, &request.grant, true); err != nil {
 			return err
 		}
 		if uri := registered.registration.BackchannelLogoutURI; uri != "" {

@@ -473,7 +473,7 @@ func TestAPIVerifierIntrospection(t *testing.T) {
 		if ids[key] != "" {
 			selector = fmt.Sprintf(`"id":%q`, ids[key])
 		}
-		out := a.manage("POST", path, fmt.Sprintf(`{"operation":%q,%s,"expectedResourceRevision":1,"expectedRevision":%d}`, operation, selector, revision), status)
+		out := a.manage("POST", path, fmt.Sprintf(`{"operation":%q,%s,"expectedResourceRevision":%d,"expectedRevision":%d}`, operation, selector, resource.Revision, revision), status)
 		if status != 200 || operation == "revoke" {
 			if out["secret"] != nil || out["credentialId"] != nil || out["current"] == true {
 				t.Fatal("unexpected credential")
@@ -565,10 +565,7 @@ func TestAPIVerifierIntrospection(t *testing.T) {
 	}
 	rotated := change(r, org, "issue", 1, 200)
 	for _, enabled := range []bool{false, true} {
-		// Isolate resource availability from permanent credential retirement.
-		if _, err := a.store.Database().Exec(t.Context(), "UPDATE oauth_api_resources SET enabled=$2 WHERE id=$1", identity.ParseKey[identity.APIResource](r.ID), enabled); err != nil {
-			t.Fatal(err)
-		}
+		r = a.enableAPI(r, enabled)
 		inspect(first, raw, 401, false)
 		inspect(rotated, raw, 200, enabled)
 		inspect(client, raw, 200, enabled)
@@ -588,7 +585,9 @@ func TestAPIVerifierIntrospection(t *testing.T) {
 	inspect(rotated, otherOrg, 200, false)
 	a.decide(other, r.ID, `[{"authority":"consumer","scopes":[]}]`, 200)
 	inspect(foreign, otherOrg, 200, false)
+	r = a.enableAPI(r, false)
 	change(r, org, "revoke", 2, 200)
+	r = a.enableAPI(r, true)
 	inspect(rotated, raw, 401, false)
 	inspect(second, otherAPI, 200, true)
 	if _, err := a.store.Database().Exec(t.Context(), "UPDATE authentication_sessions SET revoked_at=now()"); err != nil {

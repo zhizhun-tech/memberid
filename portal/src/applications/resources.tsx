@@ -344,8 +344,8 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
                   <Identifier name={item.displayName} id={id} />
                   <p className="app-danger">
                     {item.enabled
-                      ? "关联授权、委托和查询凭据将失效。"
-                      : "重新启用不会恢复已撤销的授权和凭据。"}
+                      ? "暂停签发令牌和在线验证，保留授权、委托和查询凭据。已签发的 JWT 在过期前仍可能通过离线验证。"
+                      : "仍有效的授权和凭据可继续使用。已撤销或过期的权限和凭据不会恢复。"}
                   </p>
                 </>,
                 api.updateAPIResource(org, id, { expectedRevision, enabled: !item.enabled }),
@@ -466,15 +466,17 @@ function Verifiers(props: Scope & { resource: Resource }) {
               <Tag>
                 {v.revoked
                   ? "已撤销"
-                  : !v.current
-                    ? "配置失效"
-                    : v.overlapping
-                      ? v.credentialId
-                        ? "轮换中"
-                        : "仅旧凭据"
-                      : v.credentialId
-                        ? "有效"
-                        : "未签发"}
+                  : !resource.enabled
+                    ? "API 已停用"
+                    : !v.current
+                      ? "配置失效"
+                      : v.overlapping
+                        ? v.credentialId
+                          ? "轮换中"
+                          : "仅旧凭据"
+                        : v.credentialId
+                          ? "有效"
+                          : "未签发"}
               </Tag>
               <Button aria-label={"查看 " + v.displayName} onClick={() => select(v.id)}>
                 查看

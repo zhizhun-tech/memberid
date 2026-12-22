@@ -72,6 +72,10 @@ func (g grant) effectiveGrant(ctx context.Context, db databaseReader, issuer str
 	if err != nil {
 		return grant{}, err
 	}
+	scopes = slices.DeleteFunc(slices.Clone(scopes), func(s string) bool {
+		id, ok := apiScope(s)
+		return ok && g.APIAccess[id].suspended
+	})
 	if !slices.ContainsFunc(scopes, isAPIScope) && !slices.Contains(g.Audience, issuer+identity.UserInfoPath) {
 		return grant{}, oidc.ErrInvalidGrant()
 	}
@@ -89,7 +93,7 @@ func (service *Service) limitAPIRequest(ctx context.Context, r *authorizationReq
 	}
 	view := r.grant
 	view.OrganizationID, view.MemberID = org, member
-	if err := view.checkAPIs(ctx, service.store.Database()); err != nil {
+	if err := view.checkAPIs(ctx, service.store.Database(), false); err != nil {
 		return false, err
 	}
 	// A browser can start an authorization before selecting a Member and
