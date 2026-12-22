@@ -23,6 +23,17 @@ func TestPortalAPIAccess(t *testing.T) {
 			t.Fatal("missing verification guidance", got)
 		}
 		f.seedAPIDomain(f.member.OrganizationID, "example.test")
+		extra := call("POST", resources, `{"displayName":"Temporary",`+scopes+"}", 200)["id"].(string)
+		deleted := resources + "/" + extra
+		call("POST", deleted+"/lifecycle", `{"expectedRevision":1,"operation":"purge"}`, 409)
+		receipt := call("POST", deleted+"/lifecycle", `{"expectedRevision":1,"operation":"delete"}`, 200)
+		if row := call("GET", deleted, "", 200); row["recoverUntil"] == nil || row["recoverUntil"] != receipt["recoverUntil"] || row["restoreEnabled"] != true || row["enabled"] != false {
+			t.Fatal("missing recovery details", row)
+		}
+		call("POST", deleted+"/lifecycle", `{"expectedRevision":2,"operation":"restore"}`, 200)
+		call("POST", deleted+"/lifecycle", `{"expectedRevision":3,"operation":"delete"}`, 200)
+		call("POST", deleted+"/lifecycle", `{"expectedRevision":4,"operation":"purge"}`, 200)
+		call("GET", deleted, "", 404)
 		source := call("POST", resources, `{"displayName":"Reports","resourceUri":"https://reports.example.test",`+scopes+"}", 200)["id"].(string)
 		target := call("POST", resources, `{"displayName":"Details","resourceUri":"https://details.example.test",`+scopes+"}", 200)["id"].(string)
 		path := resources + "/" + source

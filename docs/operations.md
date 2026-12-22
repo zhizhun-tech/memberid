@@ -348,6 +348,19 @@ Revocation targets exactly one grant and serializes with refresh rotation on tha
 
 Missing grants fail explicitly. There is no bulk revoke, expiry-extension, restore, or credential-export command. Keep database access limited to trusted operators; knowing a grant identifier is not authorization to administer it.
 
+## API recycle bin cleanup
+
+The management service checks up to 100 [deleted APIs](management-api.md#recovering-a-deleted-api)
+on startup and every minute. The database clock determines the restore
+deadline even during downtime. Expired names remain reserved until cleanup
+commits. A successful cleanup records `oauth.resource.expire` with actor
+`memberid-management`. Multiple instances can run the same check.
+
+If the service logs `Could not purge expired API resources`, check database
+availability and [runtime grants](../scripts/runtime-grants.sql). Failed
+transactions retain their reservations and are retried automatically.
+Check history and the owning organization's recycle bin after recovery.
+
 ## Configure an optional DingTalk application
 
 Use `memberid-operator dingtalk configure`, `memberid-operator dingtalk inspect`, `memberid-operator dingtalk sync`, and `memberid-operator dingtalk reconcile` to manage an organization application with protected secret files and explicit configuration revisions. Configuration and metadata inspection are also available through the separate management API; explicit authorization synchronization and one-organization reconciliation are operator commands. The authentication process also runs periodic reconciliation across configured enabled organizations, coordinated through one additional PostgreSQL session per active leader. See [DingTalk authentication](dingtalk.md) for authorization checks, encryption, rotation, and the current login limitations.

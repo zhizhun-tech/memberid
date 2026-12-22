@@ -4,8 +4,10 @@ package managementserver
 import (
 	"context"
 	"encoding/base64"
+	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/contracts"
@@ -43,7 +45,27 @@ func open(ctx context.Context, loaded *config.Loaded) (http.Handler, func(), err
 		store.Close()
 		return nil, nil, err
 	}
-	return handler, store.Close, nil
+	cleanup, cancel := context.WithCancel(ctx)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			timeout, finish := context.WithTimeout(cleanup, 30*time.Second)
+			err := store.ExpireDeletedAPIResources(timeout)
+			finish()
+			if err != nil && cleanup.Err() == nil {
+				slog.Error("Could not purge expired API resources", "error", err)
+			}
+			select {
+			case <-cleanup.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	return handler, func() { cancel(); <-stopped; store.Close() }, nil
 }
 
 func handler(loaded *config.Loaded, store *identity.Store) (http.Handler, error) {

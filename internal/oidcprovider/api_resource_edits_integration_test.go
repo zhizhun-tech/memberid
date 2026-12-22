@@ -103,6 +103,63 @@ func TestAPIResourceSuspension(t *testing.T) {
 	requireAuthorizationError(t, start, "invalid_target")
 }
 
+func TestAPIResourceRecycleBin(t *testing.T) {
+	a := newAccessFixture(t)
+	org := a.member.OrganizationID
+	r := a.approvedReadAPI()
+	other := a.register(org, "https://other.example.test")
+	a.decide(org, other.ID, bothAPIScopes, 200)
+	first, second := r.ResourceURI+"/read", other.ResourceURI+"/read"
+	issue := func(name string) map[string]any {
+		t.Helper()
+		code, proof := a.apiCode(a.member, name)
+		result := a.exchange(exampleClientID, code, proof)
+		a.status(result, 200)
+		return jsonObject(t, result)
+	}
+	token, parallel := issue(first), issue(second)
+	verifier := a.verifierFor(r, org)
+	path := appRoot + org + "/api-resources/" + r.ID
+	change := func(op string) {
+		t.Helper()
+		a.manage("POST", path+"/lifecycle", fmt.Sprintf(`{"operation":%q,"expectedRevision":%d}`, op, r.Revision), 200)
+		r.Revision++
+	}
+	raw, rt := token["access_token"].(string), token["refresh_token"].(string)
+	change("delete")
+	if got := a.introspect(verifier, raw, 200, false); got["active"] != false {
+		t.Fatal("deleted API still active")
+	}
+	a.apiRefresh(rt, "", r.DefaultURI, 400)
+	change("restore")
+	if got := a.introspect(verifier, raw, 200, false); got["active"] != true {
+		t.Fatal("lost approval on recovery")
+	}
+	rt = a.apiRefresh(rt, "", r.DefaultURI, 200)["refresh_token"].(string)
+	change("delete")
+	a.decide(org, r.ID, `[{"authority":"consumer","scopes":[]}]`, 200)
+	change("restore")
+	a.invalidRefresh(exampleClientID, rt)
+	if got := a.introspect(verifier, raw, 200, false); got["active"] != false {
+		t.Fatal("recovered a withdrawn approval")
+	}
+	a.decide(org, r.ID, `[{"authority":"consumer","scopes":["read"]}]`, 200)
+	final := issue(first)
+	change("delete")
+	change("purge")
+	a.manage("GET", path, "", 404)
+	a.introspect(verifier, final["access_token"].(string), 401, false)
+	a.requireAPIGrantRevoked(final["access_token"].(string))
+	a.invalidRefresh(exampleClientID, final["refresh_token"].(string))
+	replacement := a.register(org, r.ResourceURI)
+	if replacement.ID == r.ID || replacement.Scopes[0].ID == r.Scopes[0].ID {
+		t.Fatal("reassigned a retired ID")
+	}
+	start, _ := a.authorization(exampleClientID, "openid "+first, url.Values{"memberid_organization": {org}})
+	requireAuthorizationError(t, start, "invalid_target")
+	a.assertAPIResponse(a.apiRefresh(parallel["refresh_token"].(string), "", other.DefaultURI, 200), other, other.DefaultURI+"/read", "read")
+}
+
 func TestAPIResourcePriorDisablement(t *testing.T) {
 	a := newAccessFixture(t)
 	org := a.member.OrganizationID

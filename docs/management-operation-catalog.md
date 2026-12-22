@@ -17,7 +17,7 @@ Only platform administrators manage the installation's `privateLogoutDestination
 
 [API delegations](management-api.md#api-delegations) use `create`, `get` and `update` on `O/apiDelegations`. A Member administrator proposes for the consumer or acts for a participating organization. The service derives all roles from stored registrations.
 
-[API resource registration](management-api.md#oauth-api-resources) uses `list` and `create` on `O/apiResources` and `get`, `update` and `status.update` on `O/apiResources/{resourceId}`. Organization administrators are limited to their own organization. Both read and write paths match the stored owner. The [verifier collection](management-api.md#resource-verifiers) uses `list` and `update` on `O/apiResources/{resourceId}/verifiers` and requires a Member administrator. The management service serializes changes with evidence registrations and records the resource ID, URI, revision and permissions in the same transaction.
+[API resource registration](management-api.md#oauth-api-resources) uses `list` and `create` on `O/apiResources` and `get`, `update`, `status.update`, `delete`, `restore` and `purge` on `O/apiResources/{resourceId}`. Organization administrators are limited to their own organization. Both read and write paths match the stored owner. The [verifier collection](management-api.md#resource-verifiers) uses `list` and `update` on `O/apiResources/{resourceId}/verifiers` and requires a Member administrator. The management service serializes changes with evidence registrations and records the resource ID, URI, revision and permissions in the same transaction.
 
 ## Signed-in callers
 

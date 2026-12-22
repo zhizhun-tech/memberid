@@ -111,6 +111,14 @@ func (s *operations) registerAPIResourceRoutes(prefix, issuer string) {
 		resource, err := s.management.CreateAPIResource(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), issuer, input)
 		Respond(w, resource, err)
 	})
+	s.routes.HandleFunc("POST "+item+"/lifecycle", func(w http.ResponseWriter, r *http.Request) {
+		var input identity.APIResourceOperation
+		if !management.DecodeRequest(w, r, &input) {
+			return
+		}
+		receipt, err := s.management.ChangeAPIResourceLifecycle(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("resourceId"), input)
+		Respond(w, receipt, err)
+	})
 	s.routes.HandleFunc("PATCH "+item, func(w http.ResponseWriter, r *http.Request) {
 		var input identity.APIResourceChange
 		if !management.DecodeRequest(w, r, &input) {

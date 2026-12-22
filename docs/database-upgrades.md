@@ -104,6 +104,14 @@ Direct upgrades from a provisional Alpha or development snapshot with a supersed
 
 ## Support matrix
 
+Schema 61 preserves the enabled or disabled state of existing APIs. No
+registration enters the [recycle bin](management-api.md#recovering-a-deleted-api)
+on upgrade. Check both states on the upgraded installation. When recovering
+a backup reconcile later deletions, restored registrations and released
+HTTPS names before reopening traffic. Keep access closed where ownership
+or continued authorization is uncertain. The original deadlines still
+apply when [cleanup resumes](operations.md#api-recycle-bin-cleanup).
+
 Schema 61 adds organization domain verification and API URI bindings.
 Before rollout, [inventory existing HTTPS identifiers](#inventory-existing-https-identifiers).
 Reapply [runtime grants](../scripts/runtime-grants.sql) before starting

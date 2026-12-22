@@ -39,7 +39,7 @@ func TestManagementOperationMatrix(t *testing.T) {
 			{apiDelegations, []string{targetOrganization}, base + "/apiDelegations", []string{"create", "get", "update"}, []string{"create", "get", "update"}, nil},
 			{apiVerifiers, []string{targetOrganization, resourceID}, base + "/apiResources/" + resourceID + "/verifiers", []string{"list", "update"}, []string{"list", "update"}, nil},
 			{apiResourceCollection, []string{targetOrganization}, base + "/apiResources", []string{"create", "list"}, []string{"create", "list"}, nil},
-			{apiResource, []string{targetOrganization, resourceID}, base + "/apiResources/" + resourceID, []string{"get", "update", "status.update"}, []string{"get", "update", "status.update"}, nil},
+			{apiResource, []string{targetOrganization, resourceID}, base + "/apiResources/" + resourceID, []string{"get", "update", "status.update", "delete", "restore", "purge"}, []string{"get", "update", "status.update", "delete", "restore", "purge"}, nil},
 			{organizationOIDCClientsResource, []string{targetOrganization}, base + "/oidcApplications", []string{"list", "create", "signInPolicy.update"}, []string{"list", "create", "signInPolicy.update"}, nil},
 			{organizationOIDCClientResource, []string{targetOrganization, applicationID}, base + "/oidcApplications/" + applicationID, []string{"update", "status.update", "delete", "credential.rotate", "enablement.update", "signInPolicy.update"}, []string{"update", "status.update", "delete", "credential.rotate", "enablement.update", "signInPolicy.update"}, nil},
 			{logoutDestinations, nil, "privateLogoutDestinations", []string{"list", "create", "update", "delete"}, nil, nil},
@@ -99,7 +99,7 @@ func TestManagementOperationMatrix(t *testing.T) {
 			if !slices.Equal(registered, expected) {
 				t.Errorf("%s: registered actions %v, want %v", test.resource, registered, expected)
 			}
-			for _, action := range []string{"create", "list", "get", "update", "delete", "status.update", "credential.rotate", "enablement.update", "signInPolicy.update", "read", "unknown", "*", "?"} {
+			for _, action := range []string{"create", "list", "get", "update", "delete", "restore", "purge", "status.update", "credential.rotate", "enablement.update", "signInPolicy.update", "read", "unknown", "*", "?"} {
 				required := authorization.Requirement{Target: test.target, Action: action}
 				supported := slices.Contains(test.supported, action)
 				built := test.resource.require(action, test.ids...)

@@ -42,6 +42,20 @@ export function updateAPIResource(
   )
 }
 
+export function changeAPIResourceLifecycle(
+  organizationId: string,
+  resourceId: string,
+  body: Models["APIResourceOperation"]
+) {
+  return write((signal, header) =>
+    client.POST("/bff/v1/organizations/{organizationId}/api-resources/{resourceId}/lifecycle", {
+      signal,
+      body,
+      params: { header, path: { organizationId, resourceId } },
+    })
+  )
+}
+
 export function listAPIVerifiers(organizationId: string, resourceId: string) {
   return read((signal, header) =>
     client.GET("/bff/v1/organizations/{organizationId}/api-resources/{resourceId}/verifiers", {

@@ -334,7 +334,7 @@
         "tags": ["API resources and permissions"],
         "operationId": "updateAPIResource",
         "summary": "Change an API registration at the reviewed revision",
-        "description": "Send either enabled alone or displayName and the complete scopes list alongside expectedRevision. The audience URI is permanent.",
+        "description": "Alongside expectedRevision send enabled alone, customUris alone, or displayName and the complete scopes list. Restore a deleted registration before editing.",
         "parameters": [
           {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
           {"in": "path", "name": "resourceId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
@@ -347,6 +347,29 @@
           "200": {
             "description": "Change an API registration at the reviewed revision",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIResource"}}}
+          },
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
+    "/bff/v1/organizations/{organizationId}/api-resources/{resourceId}/lifecycle": {
+      "post": {
+        "tags": ["API resources and permissions"],
+        "operationId": "changeAPIResourceLifecycle",
+        "summary": "Delete, restore or permanently purge an API registration",
+        "description": "Delete reserves the registration for 30 days. Restore keeps the remaining bindings and previous status. Purge permanently retires a deleted API.",
+        "parameters": [
+          {"in": "path", "name": "organizationId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"in": "path", "name": "resourceId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+          {"$ref": "#/components/parameters/CSRF"},
+          {"$ref": "#/components/parameters/Origin"},
+          {"$ref": "#/components/parameters/Confirmation"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIResourceOperation"}}}},
+        "responses": {
+          "200": {
+            "description": "Delete, restore or permanently purge an API registration",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/APIResourceReceipt"}}}
           },
           "default": {"$ref": "#/components/responses/Error"}
         }
@@ -3700,6 +3723,26 @@
           "references": {"type": "array", "items": {"type": "string"}}
         }
       },
+      "APIResourceOperation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["operation", "expectedRevision"],
+        "properties": {
+          "operation": {"type": "string", "enum": ["delete", "restore", "purge"]},
+          "expectedRevision": {"type": "integer", "format": "int64", "minimum": 1}
+        }
+      },
+      "APIResourceReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "operation", "revision"],
+        "properties": {
+          "id": {"$ref": "#/components/schemas/ResourceID"},
+          "operation": {"type": "string", "enum": ["delete", "restore", "purge"]},
+          "recoverUntil": {"type": "string", "format": "date-time"},
+          "revision": {"type": "integer", "format": "int64", "minimum": 1}
+        }
+      },
       "APIResource": {
         "type": "object",
         "additionalProperties": false,
@@ -3708,7 +3751,9 @@
           "id": {"$ref": "#/components/schemas/ResourceID"},
           "ownerOrganizationId": {"$ref": "#/components/schemas/ResourceID"},
           "displayName": {"type": "string"},
-          "resourceUri": {"type": "string", "description": "Original recipient, or the default URI for a registration without a custom URI."},
+          "resourceUri": {"type": "string", "description": "Current representative identifier. The default URI remains permanent."},
+          "recoverUntil": {"type": "string", "format": "date-time", "description": "Exclusive recovery deadline for a deleted API."},
+          "restoreEnabled": {"type": "boolean", "description": "Enabled state before deletion, present only in the recycle bin."},
           "defaultUri": {"type": "string", "description": "Permanent api:// identifier derived from the API Resource ID."},
           "customUris": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
           "scopes": {"type": "array", "items": {"$ref": "#/components/schemas/APIScope"}, "minItems": 1, "maxItems": 64},

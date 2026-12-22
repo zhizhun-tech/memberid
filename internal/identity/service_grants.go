@@ -67,7 +67,7 @@ func readServiceGrant(ctx context.Context, db queryer, org, id, resource string)
  FROM recipient p JOIN resource_ids k ON k.id=$2 JOIN organizations ctrl ON ctrl.id=p.controller
  JOIN organizations o ON o.id=$1 JOIN oauth_api_resources r ON r.id=$3
  JOIN organizations owner ON owner.id=r.owner_organization_id
- WHERE o.status='enabled' AND owner.status='enabled'`,
+ WHERE o.status='enabled' AND r.purged_at IS NULL AND owner.status='enabled'`,
 		ParseKey[Organization](org), ParseRuntimeUUID(id), ParseKey[APIResource](resource)).Scan(
 		&r.RecipientKind, &r.DisplayName, ScanKey[Organization](&r.ControllerID), &active, &published, &controllerActive, &recipientVersion,
 		&r.ResourceName, &r.ResourceURI, ScanKey[Organization](&r.ResourceOwnerID), &scopes, &lifecycle, &apiLifecycle, &approved, &history)

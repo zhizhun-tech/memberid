@@ -77,6 +77,13 @@ func (s *Service) registerAPIPolicy(routes routeMux) {
 		}
 		return peopleResult(result.JSON200)
 	}))
+	routes.HandleFunc("POST /bff/v1/organizations/{organizationId}/api-resources/{resourceId}/lifecycle", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.ChangeAPIResourceLifecycleJSONRequestBody) (any, error) {
+		result, err := s.sdk.ChangeAPIResourceLifecycleWithResponse(ctx, p.org, p.PathValue("resourceId"), &api.ChangeAPIResourceLifecycleParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
 	routes.HandleFunc("PATCH /bff/v1/organizations/{organizationId}/api-resources/{resourceId}", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.UpdateAPIResourceJSONRequestBody) (any, error) {
 		result, err := s.sdk.UpdateAPIResourceWithResponse(ctx, p.org, p.PathValue("resourceId"), &api.UpdateAPIResourceParams{XRequestID: p.id}, body)
 		if err != nil {

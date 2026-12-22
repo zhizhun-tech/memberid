@@ -548,6 +548,11 @@ another authorized API explicitly. A failed exchange during suspension
 does not extend the lifetime of the code, refresh token or grant. After
 resumption, only unused and still eligible credentials can be exchanged.
 
+The same restrictions apply while an [API is in the recycle bin](management-api.md#recovering-a-deleted-api).
+Permanent deletion ends dependent grants. Do not accept the audience of a
+retired registration when another API takes its HTTPS name. Follow the
+[URI audience cutover](#moving-from-uri-audiences) before releasing names.
+
 ### Service token verification contract
 
 The [reference verifier](../internal/oidcprovider/api_profile.go) and
