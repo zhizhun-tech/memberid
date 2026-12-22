@@ -1248,7 +1248,7 @@ func testClientRevisions(t *testing.T, source int) {
 			t.Fatal(err)
 		}
 	}
-	var delegation string
+	var delegation, delegationSnapshot string
 	if source >= 59 {
 		if _, err := db.Exec(ctx, upgrade59); err != nil {
 			t.Fatal(err)
@@ -1260,9 +1260,9 @@ func testClientRevisions(t *testing.T, source int) {
  RETURNING id,access_revision`, org).Scan(&target, &access); err != nil {
 			t.Fatal(err)
 		}
-		if err := db.QueryRow(ctx, `INSERT INTO oauth_api_delegations(id,organization_id,client_id,source_id,source_scope,target_id,target_scopes,reviewed,approved_by,secret_sha256)
- VALUES(gen_random_uuid(),$1,$2,$3,'read',$4,'{view}',$5,ARRAY[$1::uuid],repeat('0',64)) RETURNING id`,
-			org, id, api, target, reviewKey("delegation", acceptance, target, access, life)).Scan(&delegation); err != nil {
+		if err := db.QueryRow(ctx, `INSERT INTO oauth_api_delegations AS d(id,organization_id,client_id,source_id,source_scope,target_id,target_scopes,reviewed,approved_by,secret_sha256)
+ VALUES(gen_random_uuid(),$1,$2,$3,'read',$4,'{view}',$5,ARRAY[$1::uuid],repeat('0',64)) RETURNING id,to_jsonb(d)::text`,
+			org, id, api, target, reviewKey("delegation", acceptance, target, access, life)).Scan(&delegation, &delegationSnapshot); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1351,7 +1351,11 @@ func testClientRevisions(t *testing.T, source int) {
 		t.Fatal("source backup", err)
 	}
 	if delegation != "" {
-		if d, err := ActiveDelegation(ctx, restored, delegation); err != nil || d.Revision != 1 {
+		// Compare the entire original row before upgrade. The live resolver
+		// uses URI bindings introduced in 61 and runs after upgrade below.
+		var identical bool
+		if err := restored.QueryRow(ctx, `SELECT to_jsonb(d)=$2::jsonb AND revision=1 AND NOT withdrawn
+ FROM oauth_api_delegations d WHERE id=$1`, delegation, delegationSnapshot).Scan(&identical); err != nil || !identical {
 			t.Fatal("restored delegation changed", err)
 		}
 		script, err := os.ReadFile("../../docs/recovery-sessions.sql")
