@@ -135,6 +135,10 @@ func (s *Service) submit(w http.ResponseWriter, r *http.Request, body []byte, in
 		writeProblem(w, 401, "insufficient_user_authentication", bff.Problem{Verification: &verification})
 	case errors.Is(err, managementsdk.ErrConflict):
 		upstream, _ := errors.AsType[*managementsdk.HTTPError](err)
+		if upstream != nil && upstream.Problem != nil && upstream.Problem.Code == "verified_domain_required" {
+			problem(w, 409, "verified_domain_required")
+			return
+		}
 		if upstream != nil && upstream.Problem != nil && upstream.Problem.Code == "administrator_impact_required" && upstream.Problem.Impact != nil {
 			impact := bff.AdministratorImpact(*upstream.Problem.Impact)
 			writeProblem(w, 409, "administrator_impact_required", bff.Problem{Impact: &impact})

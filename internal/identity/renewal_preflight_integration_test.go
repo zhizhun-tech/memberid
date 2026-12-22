@@ -3,6 +3,7 @@
 package identity
 
 import (
+	"errors"
 	"os"
 	"testing"
 
@@ -204,6 +205,29 @@ func TestSchema60OrganizationConsent(t *testing.T) {
  AND NOT EXISTS(SELECT FROM oauth_api_domain_bindings)`).Scan(&emptyDomains); err != nil || !emptyDomains {
 		t.Fatal("upgrade inferred ownership from an HTTPS identifier", err)
 	}
+	t.Run("edit an existing registration", func(t *testing.T) {
+		s, err := Open(ctx, dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		m := NewManagementService(s, nil, nil, 0)
+		admin, owner := OperatorPrincipal(), s.SystemOrganizationID()
+		if _, err := m.CreateAPIResource(ctx, admin, owner, apiTestIssuer, apiTestInput("https://example.test/new")); !errors.Is(err, ErrVerifiedDomainRequired) {
+			t.Fatal("an existing URI authorized the host", err)
+		}
+		var legacy string
+		if err := db.QueryRow(ctx, "SELECT id FROM oauth_api_resources WHERE resource_uri='https://example.test/legacy'").Scan(ScanKey[APIResource](&legacy)); err != nil {
+			t.Fatal(err)
+		}
+		updated, err := m.UpdateAPIResource(ctx, admin, owner, legacy, APIResourceChange{
+			ExpectedRevision: 6, DisplayName: "Renamed", Scopes: []APIScope{{Name: "read", Description: "Read"}},
+		})
+		if err != nil || updated.ResourceURI != "https://example.test/legacy" || updated.Scopes[0].ID != original {
+			t.Fatal("legacy registration did not survive a metadata edit", err)
+		}
+	})
+	check(1)
 	var retained bool
 	if err := db.QueryRow(ctx, `SELECT EXISTS (
  SELECT FROM oauth_api_decisions d JOIN oauth_api_resources r ON r.id=d.resource_id

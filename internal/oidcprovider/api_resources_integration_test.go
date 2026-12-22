@@ -62,6 +62,8 @@ func TestManagementAPIResourceRegistration(t *testing.T) {
 	const body = `{"resourceUri":"https://reports.example.test/v1","displayName":"Reports","scopes":[{"name":"read","description":"Read reports"},{"name":"write","description":"Write reports"}]}`
 	server.call("POST", base, "invalid", body, 401)
 	server.request("POST", other, body, 403)
+	server.request("POST", base, body, 409)
+	f.seedAPIDomain(owner, "example.test")
 	resource := server.request("POST", base, body, 200)
 	id := resource["id"].(string)
 	if resource["ownerOrganizationId"] != owner || len(resource["scopes"].([]any)) != 2 ||

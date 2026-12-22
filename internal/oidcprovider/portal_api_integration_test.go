@@ -19,6 +19,10 @@ func TestPortalAPIAccess(t *testing.T) {
 		consumer := "organizations/" + f.otherMember.OrganizationID
 		resources := owner + "/api-resources"
 		const scopes = `"scopes":[{"name":"read","description":"Read totals"}]`
+		if got := call("POST", resources, `{"displayName":"Reports","resourceUri":"https://reports.example.test",`+scopes+"}", 409); got["code"] != "verified_domain_required" {
+			t.Fatal("missing verification guidance", got)
+		}
+		f.seedAPIDomain(f.member.OrganizationID, "example.test")
 		source := call("POST", resources, `{"displayName":"Reports","resourceUri":"https://reports.example.test",`+scopes+"}", 200)["id"].(string)
 		target := call("POST", resources, `{"displayName":"Details","resourceUri":"https://details.example.test",`+scopes+"}", 200)["id"].(string)
 		path := resources + "/" + source

@@ -17,6 +17,7 @@ func TestAPIScopeSelectionReview(t *testing.T) {
 	consumer, member := organizationAndMember(t, s)
 	publisher, admin := groupAdmin(t, s, owner.ID, 41), groupAdmin(t, s, consumer.ID, 42)
 	org := consumer.ID
+	seedVerifiedDomain(t, s, owner.ID, "example.test")
 	resource, err := svc.CreateAPIResource(ctx, publisher, owner.ID, apiTestIssuer, apiTestInput("https://reports.example.test"))
 	if err != nil {
 		t.Fatal(err)
@@ -204,6 +205,7 @@ func TestAPIScopeSelectionDeparture(t *testing.T) {
 	org := m.OrganizationID
 	svc := NewManagementService(s, apps, nil, time.Hour)
 	admin := groupAdmin(t, s, org, 46)
+	seedVerifiedDomain(t, s, org, "example.test")
 	api, err := svc.CreateAPIResource(ctx, admin, org, apiTestIssuer, apiTestInput("https://reports.example.test"))
 	if err != nil {
 		t.Fatal(err)
@@ -299,6 +301,7 @@ func TestAPIScopeCorrectionRechecksApprovals(t *testing.T) {
 	svc := NewManagementService(s, apps, nil, time.Hour)
 	owner, _ := organizationAndMember(t, s)
 	admin, publisher := groupAdmin(t, s, org, 43), groupAdmin(t, s, owner.ID, 44)
+	seedVerifiedDomain(t, s, owner.ID, "example.test")
 	api, err := svc.CreateAPIResource(ctx, publisher, owner.ID, apiTestIssuer, apiTestInput("https://reports.example.test"))
 	if err != nil {
 		t.Fatal(err)

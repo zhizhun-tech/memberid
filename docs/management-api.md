@@ -371,7 +371,8 @@ acting in that step. The [live contract](../internal/contracts/management.json)
 lists the request fields, response types and errors.
 
 1. As API owner, `POST O/api-resources`. For example, register a permission
-   with `{"displayName":"Reports","resourceUri":"https://reports.example.test","scopes":[{"name":"read","description":"Read totals"}]}`.
+   with `{"displayName":"Reports","scopes":[{"name":"read","description":"Read totals"}]}`.
+   To supply a custom HTTPS URI, first [verify the domain](#organization-domains).
    Use GET on the collection or item, then PATCH the item with
    `expectedRevision` and either `enabled` or the full name and scope list.
    Each scope takes `name`, `description` and an optional [permission mode](#permission-modes).
@@ -575,7 +576,11 @@ belongs to the API Resource. Configure the trusted network endpoint
 separately. Never send a bearer token to a location inferred from an
 identifier. See [RFC 8707 section 3](https://www.rfc-editor.org/rfc/rfc8707.html#section-3).
 
-For a custom identifier use an absolute ASCII HTTPS URI starting with `https://`, at most 2048 bytes, with a host and no user information, wildcard, query or fragment. The issuer, UserInfo, current-organization and management audiences are reserved. Comparison is exact, including case, escapes and trailing slashes. MemberID never fetches the URI. New registrations bind to a matching [verified domain](#organization-domains) of the owner when available. Registration still accepts unverified hosts. Review the owner and destination independently.
+For a custom identifier use an absolute ASCII HTTPS URI starting with `https://`, at most 2048 bytes, with a DNS host and no user information, wildcard, query or fragment. The issuer, UserInfo, current-organization, SCIM and management audiences are reserved. Comparison is exact, including case, escapes and trailing slashes. MemberID never fetches the URI.
+
+The API owner must have a [verified domain](#organization-domains) covering the host at registration. This applies even when a platform administrator submits the request. A pending claim, an IP address or a more specific domain verified by another organization cannot satisfy the check. HTTP 409 with code `verified_domain_required` means the owner lacks coverage. Select **验证组织域名** in the registration form, complete verification in the new tab and retry, or clear the URI to use the default. API clients can omit `resourceUri` for the same result.
+
+The registration and domain reference commit together. Removal of a referenced domain reports `inUse`, including for disabled registrations. A verified domain grants no right to an already reserved URI. Review [existing registrations during upgrade](database-upgrades.md#inventory-existing-https-identifiers) separately.
 
 The owner, ID and URI are permanent. To change the audience, disable the old registration and register another one. There is no delete or transfer operation. Even disabled registrations keep their URI. Evidence audiences and API URIs exclude one another in both directions. Existing evidence clients can continue sharing an evidence audience. Upgrade reserves known evidence URIs from registrations and management history.
 

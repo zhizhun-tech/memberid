@@ -3639,7 +3639,7 @@
         "required": ["displayName", "scopes"],
         "properties": {
           "displayName": {"type": "string"},
-          "resourceUri": {"type": "string", "description": "Optional custom HTTPS URI. Omit to use the generated default alone."},
+          "resourceUri": {"type": "string", "description": "Optional HTTPS URI under a domain verified by the owning organization. Omit for the generated default alone. HTTP 409 verified_domain_required indicates missing coverage."},
           "scopes": {"type": "array", "items": {"$ref": "#/components/schemas/APIScopeInput"}, "minItems": 1, "maxItems": 64}
         }
       },

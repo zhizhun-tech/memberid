@@ -1,5 +1,6 @@
 import { Alert, Button, Checkbox, Input, Modal, Select, Table, Tag, Typography } from "antd"
 import { useState } from "react"
+import { linkTo } from "../navigation.ts"
 import {
   type Scope,
   Identifier,
@@ -95,6 +96,7 @@ export function Resources(props: Scope) {
         >
           {target === "add" ? (
             <ResourceForm
+              organizationId={org}
               save={(body) =>
                 review(
                   "注册 API",
@@ -137,7 +139,15 @@ function Summary({ resource: r }: { resource: Registration }) {
   )
 }
 
-function ResourceForm({ item, save }: { item?: Resource; save: (value: Registration) => void }) {
+function ResourceForm({
+  item,
+  organizationId,
+  save,
+}: {
+  item?: Resource
+  organizationId?: string
+  save: (value: Registration) => void
+}) {
   const [rows, set] = useState<(Permission & { key: string })[]>(() =>
     (item?.scopes ?? [{ name: "", description: "" }]).map((s) => ({
       ...s,
@@ -178,10 +188,15 @@ function ResourceForm({ item, save }: { item?: Resource; save: (value: Registrat
         <Input name="displayName" maxLength={128} required defaultValue={item?.displayName} />
       </label>
       {!item && (
-        <label>
-          自定义 HTTPS URI（可选）
-          <Input type="url" name="resourceUri" maxLength={2048} />
-        </label>
+        <div>
+          <label>
+            自定义 HTTPS URI（可选）
+            <Input type="url" name="resourceUri" maxLength={2048} allowClear placeholder="留空使用默认 URI" />
+          </label>
+          <Typography.Link href={linkTo("domains", organizationId)} target="_blank" rel="noopener">
+            验证组织域名
+          </Typography.Link>
+        </div>
       )}
       <fieldset>
         <legend>权限</legend>

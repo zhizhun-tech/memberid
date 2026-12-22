@@ -14,6 +14,7 @@ import (
 
 func (a *applicationAPI) catalog() string {
 	a.t.Helper()
+	a.seedAPIDomain(a.third.OrganizationID, "catalog.example.test")
 	return a.request(a.third, "POST", appRoot+a.third.OrganizationID+"/api-resources", `{"resourceUri":"https://catalog.example.test","displayName":"Catalog","scopes":[{"name":"read","description":"Read catalog","mode":"both"},{"name":"publish","description":"Publish catalog","mode":"application"},{"name":"personal","description":"Own list","mode":"delegated"}]}`, 200)["id"].(string)
 }
 

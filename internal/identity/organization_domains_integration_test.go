@@ -36,6 +36,9 @@ func TestOrganizationDomains(t *testing.T) {
 		return result
 	}
 	d := start(org.ID, "Example.TEST.")
+	if _, err := m.CreateAPIResource(ctx, admin, org.ID, apiTestIssuer, apiTestInput("https://orders.example.test")); !errors.Is(err, ErrVerifiedDomainRequired) {
+		t.Fatal("pending domain allowed a registration", err)
+	}
 	if d.Name != "example.test" {
 		t.Fatal(d.Name)
 	}
@@ -128,6 +131,14 @@ func TestOrganizationDomains(t *testing.T) {
 	check(org.ID, "orders.team.example.test", "")
 	check(other.ID, "orders.team.example.test", child.ID)
 	check(org.ID, "other.example.test", renewed.ID)
+	for _, host := range []string{"notexample.test", "orders.team.example.test", "a..example.test", "127.0.0.1"} {
+		if _, err := m.CreateAPIResource(ctx, platform, org.ID, apiTestIssuer, apiTestInput("https://"+host)); !errors.Is(err, ErrVerifiedDomainRequired) {
+			t.Fatal("expected a verified host for this owner", host, err)
+		}
+	}
+	if _, err := m.CreateAPIResource(ctx, platform, other.ID, apiTestIssuer, apiTestInput("https://orders.team.example.test")); err != nil {
+		t.Fatal("delegated child could not register", err)
+	}
 	api, err := m.CreateAPIResource(ctx, platform, org.ID, apiTestIssuer, apiTestInput("https://orders.api.example.test/v1"))
 	if err != nil {
 		t.Fatal(err)
@@ -163,6 +174,42 @@ func TestOrganizationDomains(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("missing verification audit event")
+	}
+}
+
+func TestOrganizationDomainConcurrentRegistration(t *testing.T) {
+	s, ctx := testStore(t), t.Context()
+	m := NewManagementService(s, nil, nil, 0)
+	org, _ := organizationAndMember(t, s)
+	admin := groupAdmin(t, s, org.ID, 45)
+	seedVerifiedDomain(t, s, org.ID, "example.test")
+	domains, err := m.Domains(ctx, admin, org.ID)
+	if err != nil || len(domains) != 1 {
+		t.Fatal(err, domains)
+	}
+	uri := "https://Api.EXAMPLE.test:8443/reports"
+	done := make(chan error, 1)
+	go func() {
+		_, err := m.CreateAPIResource(ctx, admin, org.ID, apiTestIssuer, apiTestInput(uri))
+		done <- err
+	}()
+	result, removal := m.ChangeDomain(ctx, admin, org.ID, domains[0].ID, "remove")
+	registration := <-done
+	items, err := m.APIResources(ctx, admin, org.ID)
+	if removal != nil || err != nil {
+		t.Fatal(removal, err)
+	}
+	switch result.Outcome {
+	case "inUse":
+		if registration != nil || !slices.Equal(result.References, []string{uri}) || len(items) != 1 || items[0].ResourceURI != uri {
+			t.Fatal("missing reservation", registration, result, items)
+		}
+	case "removed":
+		if !errors.Is(registration, ErrVerifiedDomainRequired) || len(items) != 0 {
+			t.Fatal("registration survived domain removal", registration, items)
+		}
+	default:
+		t.Fatal(result)
 	}
 }
 
