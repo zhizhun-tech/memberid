@@ -8,6 +8,22 @@ issuer and a local HTTP web app, see [local HTTP login redirects](operations.md#
 
 If the callback sends the browser to another origin, follow the guide for a [separate web frontend](browser-authorization-redirects.md#from-an-api-callback-to-a-separate-web-frontend) or a [desktop loopback listener](browser-authorization-redirects.md#from-a-registered-https-callback-to-a-desktop-application).
 
+## Changing login callbacks
+
+The publisher controls the registered destinations for all organizations
+using this client. Add the new address first. Use it for new requests and
+redeem each code with its original `redirect_uri`. Remove the old address
+once outstanding sign-ins have completed. See [RFC 9700 §2.1](https://www.rfc-editor.org/rfc/rfc9700.html#section-2.1)
+for exact matching and the native loopback port exception.
+
+The following in-flight behavior is provisional and may change. A
+destination-only edit preserves existing sessions, API approvals, consent
+and eligible refresh tokens. Pending requests and unredeemed codes continue
+only for addresses that remain registered throughout. Removing an address
+ends its pending work, even if the publisher adds it again. Restart those
+sign-ins with a current address. MemberID never substitutes another callback.
+Existing proof, client authentication, single-use and expiry checks apply.
+
 ## Endpoints and capabilities
 
 Discover configuration at `ISSUER/.well-known/openid-configuration`.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"time"
 
@@ -21,6 +22,7 @@ type OIDCClientRegistration struct {
 	System              bool
 	Revision            int64
 	LoginRevision       int64
+	RedirectRevisions   map[string]int64 `json:"-"`
 	Retired             bool
 }
 
@@ -95,16 +97,16 @@ const oidcClientInsertColumns = "display_name,enabled,system,revision,registrati
 func oidcClientColumns() string {
 	const columns = oidcClientInsertColumns + ",published,client_id,login_organization_id,"
 	if currentFormat == source52 {
-		return columns + "revision,false"
+		return columns + "revision,false,'{}'::jsonb"
 	}
-	return columns + "login_revision,(SELECT retired FROM resource_ids WHERE id=oidc_clients.client_id AND kind='oidcApplication')"
+	return columns + "login_revision,(SELECT retired FROM resource_ids WHERE id=oidc_clients.client_id AND kind='oidcApplication'),redirect_revisions"
 }
 
 func scanOIDCClient(row pgx.Row) (OIDCClientRegistration, error) {
 	var registration OIDCClientRegistration
 	err := row.Scan(&registration.DisplayName, &registration.Enabled, &registration.System, &registration.Revision,
 		&registration.Client, ScanKey[Organization](&registration.OwnerOrganizationID), &registration.Published,
-		ScanKey[OIDCApplication](&registration.Client.ID), ScanOptionalKey[Organization](&registration.Client.OrganizationID), &registration.LoginRevision, &registration.Retired)
+		ScanKey[OIDCApplication](&registration.Client.ID), ScanOptionalKey[Organization](&registration.Client.OrganizationID), &registration.LoginRevision, &registration.Retired, &registration.RedirectRevisions)
 	return registration, storageError(err)
 }
 
@@ -466,6 +468,29 @@ func (store *Store) rotateClientSecret(ctx context.Context, principal Principal,
 	})
 }
 
+// Registration validates each list for duplicates. Ordering and absent
+// versus empty lists have no effect on the destinations a client can use.
+func comparableApplication(app OIDCApplication) OIDCApplication {
+	app.RedirectURIs = slices.Sorted(slices.Values(app.RedirectURIs))
+	app.PostLogoutRedirectURIs = slices.Sorted(slices.Values(app.PostLogoutRedirectURIs))
+	app.AccountReturnURIs = slices.Sorted(slices.Values(app.AccountReturnURIs))
+	return app
+}
+
+// Bound the map to current destinations. A re-added callback starts again
+// at the new edit revision even if the spelling is identical.
+func (r OIDCClientRegistration) redirectRevisions(previous []string) map[string]int64 {
+	current := make(map[string]int64)
+	for _, uri := range r.Client.RedirectURIs {
+		if !slices.Contains(previous, uri) {
+			current[uri] = r.Revision
+		} else if since := r.RedirectRevisions[uri]; since > 0 {
+			current[uri] = since
+		}
+	}
+	return current
+}
+
 func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, ownerID, id string, revision int64, action string, operatorMayChangeSystem bool, change func(*OIDCClientRegistration) (bool, error)) (OIDCApplication, error) {
 	if !validOIDCClientID(id) || revision < 1 && principal.kind != operatorPrincipal {
 		return OIDCApplication{}, ErrInvalid
@@ -521,7 +546,7 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 		if err != nil {
 			return err
 		}
-		if action == actionStatusUpdate && previous.Enabled == registration.Enabled {
+		if action != "credential.rotate" && reflect.DeepEqual(comparableApplication(previous), comparableApplication(registration.Application())) {
 			result = previous
 			return nil
 		}
@@ -550,13 +575,10 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 				return err
 			}
 		}
-		// Issuance checks enabled under the client lock. A pause changes
-		// neither the approved destinations nor the Member's authorization.
-		// Retirement remains final even when the application is already paused.
+		// Keep recipient_revision as the binding for historical API decisions.
+		// Neither redirect edits nor a temporary pause withdraw authorizations.
 		client := registration.Client
-		recipientChanged := registration.Retired ||
-			!slices.Equal(slices.Sorted(slices.Values(previous.RedirectURIs)), slices.Sorted(slices.Values(client.RedirectURIs)))
-		loginChanged := recipientChanged ||
+		loginChanged := registration.Retired ||
 			previous.Refresh != client.Refresh ||
 			previous.Preauthorized != client.Preauthorized || previous.EvidenceScope != client.EvidenceScope ||
 			previous.EvidenceAudience != client.EvidenceAudience
@@ -564,16 +586,10 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 		if _, err := tx.Exec(ctx, `UPDATE oidc_clients SET display_name=$2,enabled=$3,revision=$4,
  registration=$5::jsonb-'client_id'-'organizationId',published=$6,login_organization_id=$7,
  login_revision=CASE WHEN $8 THEN $4 ELSE login_revision END,
- recipient_revision=CASE WHEN $9 THEN $4 ELSE recipient_revision END WHERE client_id=$1`,
+ redirect_revisions=$9 WHERE client_id=$1`,
 			keyOf[OIDCApplication](id), registration.DisplayName, registration.Enabled, registration.Revision, registration.Client,
-			registration.Published, OptionalKey[Organization](client.OrganizationID), loginChanged, recipientChanged); err != nil {
+			registration.Published, OptionalKey[Organization](client.OrganizationID), loginChanged, registration.redirectRevisions(previous.RedirectURIs)); err != nil {
 			return storageError(err)
-		}
-		if recipientChanged {
-			if _, err := tx.Exec(ctx, `UPDATE oidc_grants g SET revoked_at=now() WHERE client_id=$1 AND revoked_at IS NULL
-            AND EXISTS (SELECT 1 FROM oidc_grant_api_resources WHERE grant_id=g.id)`, keyOf[OIDCApplication](id)); err != nil {
-				return err
-			}
 		}
 		var removedScopes []string
 		if previous.EvidenceScope != "" && (previous.EvidenceScope != registration.Client.EvidenceScope || previous.EvidenceAudience != registration.Client.EvidenceAudience) {

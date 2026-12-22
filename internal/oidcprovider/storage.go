@@ -103,7 +103,7 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 	if err != nil {
 		return nil, err
 	}
-	request := &authorizationRequest{ID: newID(), ClientRevision: registered.revision, grant: grant{InteractionID: newID(), ClientID: input.ClientID, ClientName: registered.displayName, Scopes: grantScopes(input.Scopes), Audience: audiences}, Input: *input, HintSubject: hintSubject, Interaction: browserauth.Interaction{BrowserHash: config.SecretHash(browser), CSRF: config.RandomSecret()}}
+	request := &authorizationRequest{ID: newID(), ClientRevision: registered.loginRevision(input.RedirectURI), grant: grant{InteractionID: newID(), ClientID: input.ClientID, ClientName: registered.displayName, Scopes: grantScopes(input.Scopes), Audience: audiences}, Input: *input, HintSubject: hintSubject, Interaction: browserauth.Interaction{BrowserHash: config.SecretHash(browser), CSRF: config.RandomSecret()}}
 	request.Input.IDTokenHint = "" // The OP already validated the hint and supplied its subject.
 	request.UserInfoGroups = slices.Contains(input.Scopes, "groups")
 	request.ExplicitResources = explicit

@@ -190,8 +190,8 @@ func TestManageOIDCApplicationWithoutRestart(t *testing.T) {
 	checkDirectory(ownerDirectory, owned.ClientID)
 	checkDirectory(foreignDirectory, "")
 	changed := server.request("PATCH", base+"/"+owned.ClientID,
-		fmt.Sprintf(`{"expectedRevision":1,"displayName":"Organization-owned application","redirectUris":[%q]}`, callback), 200)["application"].(map[string]any)
-	if changed["ownerOrganizationId"] != f.member.OrganizationID || changed["audience"] != "ownerOnly" {
+		fmt.Sprintf(`{"expectedRevision":1,"displayName":"Organization-owned application","redirectUris":[%q,"https://app.example.test/cb"]}`, callback), 200)["application"].(map[string]any)
+	if changed["ownerOrganizationId"] != f.member.OrganizationID || changed["audience"] != "ownerOnly" || changed["revision"] != float64(2) {
 		t.Fatal("editing the login scope changed the owner")
 	}
 	firstSecret := created["clientSecret"].(string)

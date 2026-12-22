@@ -241,9 +241,9 @@ export function OIDCUses(props: Scope) {
       warning={(app) =>
         app.use === "enabled"
           ? "成员将无法登录或续期。目录读取和依赖此接入的授权将被撤销，重新接入不会恢复原授权和成员范围。"
-          : allow
+          : "应用发布方可以更改登录回调地址，后续登录结果将发送到新地址，无需本组织重新审批。" + (allow
             ? "继承默认允许，所有符合条件的成员可以登录。"
-            : "继承默认阻止，成员暂时无法登录。"
+            : "继承默认阻止，成员暂时无法登录。")
       }
       controls={(app, refresh) =>
         app.policy ? (

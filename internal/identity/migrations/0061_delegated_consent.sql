@@ -280,7 +280,10 @@ SELECT r.id,r.resource_uri FROM oauth_api_resources r
 WHERE r.resource_uri LIKE 'https://%'
 AND NOT EXISTS (SELECT FROM oauth_api_domain_bindings b WHERE b.uri=r.resource_uri);
 
-ALTER TABLE oidc_clients ADD COLUMN publisher_domain_id uuid REFERENCES organization_domains(id);
+-- Existing login requests carry login_revision. Only destinations added
+-- after upgrade need a later lower bound for pending requests and codes.
+ALTER TABLE oidc_clients ADD COLUMN redirect_revisions jsonb NOT NULL DEFAULT '{}',
+    ADD COLUMN publisher_domain_id uuid REFERENCES organization_domains(id);
 ALTER TABLE saml_service_providers ADD COLUMN publisher_domain_id uuid REFERENCES organization_domains(id);
 -- The identity role can read only the selected public name for an application.
 CREATE VIEW application_publishers AS

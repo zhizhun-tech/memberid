@@ -29,10 +29,11 @@ const idTokenLifetime = time.Hour
 const memberAccessLifetime = time.Hour
 
 type client struct {
-	registration config.Client
-	localPolicy  bool
-	displayName  string
-	revision     int64
+	registration      config.Client
+	localPolicy       bool
+	displayName       string
+	revision          int64
+	redirectRevisions map[string]int64
 }
 
 func (c client) GetID() string                    { return c.registration.ID }
@@ -363,7 +364,7 @@ func (s *storage) registeredClient(registration identity.OIDCClientRegistration,
 	}
 	return client{
 		localPolicy: localPolicy, registration: registration.Client, displayName: registration.DisplayName,
-		revision: registration.LoginRevision,
+		revision: registration.LoginRevision, redirectRevisions: registration.RedirectRevisions,
 	}, nil
 }
 
@@ -423,6 +424,10 @@ func (c client) permitsRedirect(raw string) bool {
 	return slices.Contains(c.registration.RedirectURIs, raw)
 }
 
+func (c client) loginRevision(uri string) int64 {
+	return max(c.revision, c.redirectRevisions[uri])
+}
+
 func (request *authorizationRequest) permitsClient(registered client) bool {
 	if !request.UserInfoGroups && slices.Contains(request.Scopes, "groups") {
 		return false
@@ -431,7 +436,7 @@ func (request *authorizationRequest) permitsClient(registered client) bool {
 	if revision == 0 {
 		revision = 1 // Pre-upgrade pending requests were created from the imported policy.
 	}
-	return registered.revision == revision && registered.permitsRedirect(request.Input.RedirectURI)
+	return registered.loginRevision(request.Input.RedirectURI) == revision && registered.permitsRedirect(request.Input.RedirectURI)
 }
 
 func (s *storage) GetClientByClientID(ctx context.Context, id string) (op.Client, error) {

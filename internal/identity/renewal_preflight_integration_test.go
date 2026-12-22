@@ -202,6 +202,12 @@ func TestSchema60OrganizationConsent(t *testing.T) {
 		}
 	}
 	check(1)
+	var unchanged bool
+	if err := db.QueryRow(ctx, `SELECT redirect_revisions='{}' AND revision=8 AND login_revision=1 AND recipient_revision=1
+ AND registration->'redirect_uris'= '["https://client.example.test/cb"]'::jsonb
+ FROM oidc_clients WHERE display_name='Existing'`).Scan(&unchanged); err != nil || !unchanged {
+		t.Fatal("upgrade changed existing login or recipient bindings", err)
+	}
 	var preserved bool
 	if err := db.QueryRow(ctx, `SELECT count(*)=2 AND bool_and(recover_until IS NULL AND restore_enabled IS NULL AND purged_at IS NULL
  AND enabled=(display_name='Existing')) FROM oauth_api_resources WHERE display_name IN ('Existing','Paused')`).Scan(&preserved); err != nil || !preserved {

@@ -237,6 +237,12 @@ applications. A platform administrator first selects the consuming
 organization. Opening the link grants no access.
 Check both organizations and confirm the change explicitly.
 
+For OIDC the publisher controls where future login responses are sent.
+An edit under **登录回调地址** takes effect across enrolled organizations.
+Adding a destination does not require another enrollment or API approval.
+Review [in-flight login behavior](oidc.md#changing-login-callbacks) before
+removing an address.
+
 Use **应用管理 → 注册的应用 → SAML** to inspect issuer metadata, certificate status and paged
 service provider registrations. Verify the entity ID, ACS and public
 signing certificates. Never paste a private key. Review unsigned request
