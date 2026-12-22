@@ -206,8 +206,6 @@ function Editor(props: Scope & { current: Review; reload: () => void; close: () 
   const offer = rows.find((d) => d.authority === "resource")
   const request = rows.find((d) => d.authority === "client")
   const declared = request?.scopes ?? current.selected ?? []
-  const retained = current.decisions.find((d) => d.authority === "consumer")?.scopes ?? []
-  const selected = [...declared, ...retained].filter((s) => !offer || offer.scopes.includes(s))
   const consumer = rows.find((d) => d.authority === "consumer")
   const differences = selectionChanges(
     current.decisions.find((d) => d.authority === "consumer")?.selections,
@@ -293,8 +291,7 @@ function Editor(props: Scope & { current: Review; reload: () => void; close: () 
     <div className="app-fields">
       <Pair item={current} />
       {rows.map((d, i) => {
-        const ceiling =
-          d.authority === "resource" ? undefined : d.authority === "client" ? offer?.scopes : selected
+        const ceiling = d.authority === "resource" ? undefined : offer?.scopes
         return (
           <fieldset key={d.authority}>
             <legend>{titles[d.authority]}</legend>

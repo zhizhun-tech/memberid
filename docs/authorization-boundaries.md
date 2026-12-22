@@ -65,8 +65,9 @@ for one client through [Member selection](management-api.md#member-selection-for
 First require a valid sign-in, application admission, eligibility under
 the API's [default or per-client policy](management-api.md#client-eligibility-for-delegated-requests),
 and the consuming organization's [consent policy](management-api.md#organization-consent-policy).
-An application's static declaration
-keeps its permission list available for review. Then filter the requested
+An application's static declaration makes permissions visible for advance
+review. A [dynamic request](oidc.md#request-a-delegated-permission-at-first-use)
+can name any delegated permission the API offers this client. Filter requested
 permissions by the selected Member's eligibility and applicable consent.
 An API still decides which records the Member can act on. This policy discloses
 no group IDs and grants no directory access or management role.

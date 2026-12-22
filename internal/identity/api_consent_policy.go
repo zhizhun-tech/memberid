@@ -69,32 +69,24 @@ func ReadDelegatedRequest(ctx context.Context, db queryer, org, client, resource
 	if err != nil {
 		return ApprovedAPI{}, err
 	}
-	if org == "" {
-		return p.approved()
-	}
-	if !p.enrolled || p.client.Reviewed != p.clientKey() {
+	if org != "" && !p.enrolled {
 		return ApprovedAPI{}, ErrIneligible
 	}
-	if p.consumer.Revision != "" && p.consumer.Reviewed != p.consumerKey() {
+	if org != "" && p.consumer.Revision != "" && p.consumer.Reviewed != p.consumerKey() {
 		return ApprovedAPI{}, ErrIneligible
 	}
-	selected := p.client.current(p.clientKey())
-	approved := p.consumer.current(p.consumerKey())
 	offered := p.offered()
-	// The activation and lifecycles bind requests even without a consumer
-	// decision. Adding a local approval must not invalidate personal access.
-	out := ApprovedAPI{ClientRevision: p.client.binding(), ClientVersion: p.client.Version, ClientScopes: p.client.ScopeVersions,
-		ConsumerRevision: reviewKey("enrollment", p.resourceKey(), org, p.consumerLifecycle, p.activation),
-		ConsumerVersion:  p.consumer.Version, Policy: p.policy,
+	// A runtime request supplies the scope list. Bind the registration and
+	// API lifecycles even when neither party wrote an optional decision.
+	out := ApprovedAPI{ClientRevision: p.clientKey(), ClientVersion: p.client.Version, ClientScopes: p.client.ScopeVersions,
+		ConsumerVersion: p.consumer.Version, Policy: p.policy,
 		Resource: APIResource{ID: p.ResourceID, DisplayName: p.DisplayName, OwnerOrganizationID: p.ResourceOwnerID, ResourceURI: p.ResourceURI, Revision: p.resourceEdit, Enabled: p.resourceEnabled}}
+	if org != "" {
+		out.ConsumerRevision = reviewKey("enrollment", p.resourceKey(), org, p.consumerLifecycle, p.activation)
+	}
 	for _, s := range p.Available {
 		if !slices.Contains(offered, s.Name) || slices.Contains(p.consumer.WithdrawnIDs, s.ID) {
 			continue
-		}
-		// A personal approval can outlive the declaration that prompted
-		// it. Without a declaration or approval only reuse is possible.
-		if !slices.Contains(approved, s.Name) && !slices.Contains(selected, s.Name) {
-			out.ReuseOnly = append(out.ReuseOnly, s.Name)
 		}
 		out.Resource.Scopes = append(out.Resource.Scopes, s)
 	}

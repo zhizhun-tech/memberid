@@ -33,9 +33,11 @@ func TestAPIPermissionModeManagement(t *testing.T) {
 	// An old editor may omit the field or the whole entry.
 	a.manage("PATCH", path, `{"expectedRevision":1,"displayName":"Edited","scopes":[{"name":"read","description":"Read totals"}]}`, 409)
 	a.manage("PATCH", path, `{"expectedRevision":1,"displayName":"Edited","scopes":[{"name":"write","description":"Publish"}]}`, 409)
-	a.manage("PATCH", path, `{"expectedRevision":1,"displayName":"Edited","scopes":[{"name":"write","description":"Publish","mode":"both"}]}`, 200)
 	start, _ := a.authorization(exampleClientID, "openid "+id+"/write", url.Values{"resource": {r["resourceUri"].(string)}, "memberid_organization": {owner}})
-	requireAuthorizationError(t, start, "invalid_target")
+	requireAuthorizationError(t, start, "invalid_scope")
+	a.manage("PATCH", path, `{"expectedRevision":1,"displayName":"Edited","scopes":[{"name":"write","description":"Publish","mode":"both"}]}`, 200)
+	prompt, _ := a.scopeLogin(owner, id+"/write", "none", r["resourceUri"].(string))
+	requireAuthorizationError(t, prompt, "consent_required")
 }
 
 func TestAPIPermissionModes(t *testing.T) {

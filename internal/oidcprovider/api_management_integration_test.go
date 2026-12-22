@@ -59,7 +59,9 @@ func TestApplicationManagementAuthorization(t *testing.T) {
 		review := a.request(m, "GET", access(m), "", 200)
 		return fmt.Sprintf(`{"expectedReview":%q,"decisions":[%s]}`, review["review"], decision)
 	}
-	a.request(consumer, "GET", access(consumer), "", 404)
+	if review := a.request(consumer, "GET", access(consumer), "", 200); len(review["available"].([]any)) == 0 {
+		t.Fatal("missing dynamic review")
+	}
 	offer := propose(sourceOwner, `{"authority":"resource","scopes":["read"]}`)
 	domain := a.publisherDomain(publisher.OrganizationID, "publisher.example.test")
 	a.request(publisher, "PUT", appRoot+publisher.OrganizationID+app+"/publisher-domain", setPublisher("", domain), 200)

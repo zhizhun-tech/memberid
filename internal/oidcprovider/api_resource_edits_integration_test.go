@@ -205,8 +205,10 @@ func TestAPIResourceRecycleBin(t *testing.T) {
 	if replacement.ID == r.ID || replacement.Scopes[0].ID == r.Scopes[0].ID {
 		t.Fatal("reassigned a retired ID")
 	}
-	start, _ := a.authorization(exampleClientID, "openid "+first, url.Values{"memberid_organization": {org}})
-	requireAuthorizationError(t, start, "invalid_target")
+	// The replacement accepts dynamic requests but inherits no consent.
+	start, _ := a.scopeLogin(org, first, "none")
+	requireAuthorizationError(t, start, "consent_required")
+	a.apiRefresh(parallel["refresh_token"].(string), first, "", 400)
 	a.assertAPIResponse(a.apiRefresh(parallel["refresh_token"].(string), "", other.DefaultURI, 200), other, other.DefaultURI+"/read", "read")
 }
 

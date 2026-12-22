@@ -4,7 +4,6 @@ package oidcprovider
 
 import (
 	"fmt"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -85,11 +84,9 @@ func TestManagementAPIResourceRegistration(t *testing.T) {
 	server.request("PATCH", item, `{"expectedRevision":1,"resourceUri":"https://changed.example.test"}`, 400)
 	server.request("PATCH", item, `{"expectedRevision":1,"clientId":"example-web"}`, 400)
 	server.request("PATCH", item, `{"expectedRevision":1,"displayName":"Published","scopes":[{"name":"read","description":"Read public reports"}]}`, 200)
-	r, _ := f.authorization(exampleClientID, "openid "+id+"/read", url.Values{"resource": {resource["resourceUri"].(string)}})
-	redirect, err := url.Parse(r.header.Get("Location"))
-	if err != nil || (redirect.Query().Get("error") != "invalid_target" && redirect.Query().Get("error") != "invalid_scope") {
-		t.Fatalf("registration granted access: HTTP %d %v", r.status, redirect)
-	}
+	a := accessFixture{fixture: f}
+	r, _ := a.scopeLogin(owner, id+"/read", "none", resource["resourceUri"].(string))
+	requireAuthorizationError(t, r, "consent_required")
 	const disable = `{"expectedRevision":2,"enabled":false}`
 	server.request("PATCH", other+"/"+id, disable, 403)
 	server.request("PATCH", item, disable, 200)

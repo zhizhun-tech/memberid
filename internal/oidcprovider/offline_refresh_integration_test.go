@@ -138,8 +138,8 @@ func TestOfflineRefreshAPIApprovals(t *testing.T) {
 	request := func() (reply, string) {
 		return f.authorization(exampleClientID, "openid offline_access "+read, url.Values{"resource": {api.ResourceURI}, "memberid_organization": {org}})
 	}
-	denied, _ := request()
-	requireAuthorizationError(t, denied, "invalid_target")
+	denied, _ := f.scopeLogin(org, "offline_access "+read, "none", api.ResourceURI)
+	requireAuthorizationError(t, denied, "consent_required")
 	f.decide(org, api.ID, `[{"authority":"resource","scopes":["read"]},{"authority":"client","scopes":["read"]},{"authority":"consumer","scopes":["read"]}]`, 200)
 	key := f.verifierFor(api, org)
 	r, verifier := request()

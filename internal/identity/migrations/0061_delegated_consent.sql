@@ -80,10 +80,10 @@ ALTER TABLE organizations
 ALTER TABLE oauth_api_decisions ADD COLUMN scope_ids uuid[],
     ADD COLUMN withdrawn_scope_ids uuid[] NOT NULL DEFAULT '{}',
     ADD COLUMN use_defaults boolean NOT NULL DEFAULT false CHECK (NOT use_defaults OR authority='resource');
--- Preserve the exact input to client review keys on upgraded resources.
--- New client declarations need no owner decision. An optional restriction
--- changes eligibility without changing the identity of that declaration.
-UPDATE oauth_api_decisions SET binding_revision=coalesce(binding_revision,revision) WHERE authority='resource';
+-- Preserve earlier review keys. New decisions do not depend on creating
+-- a client restriction or a static declaration before consumer approval.
+UPDATE oauth_api_decisions SET binding_revision=coalesce(binding_revision,revision)
+WHERE authority IN ('resource','client');
 UPDATE oauth_api_decisions SET scope_ids=api_scope_ids(resource_id,scopes);
 ALTER TABLE oauth_api_decisions ALTER COLUMN scope_ids SET NOT NULL;
 -- An older empty consumer decision is an explicit withdrawal. Preserve

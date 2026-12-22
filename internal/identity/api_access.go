@@ -233,8 +233,18 @@ func (p *apiPolicy) offered() []string {
 	}
 	return p.resource.current(p.resourceKey())
 }
+
+// Only pre-61 consumers were bound to a mandatory declaration. The first
+// declaration after a dynamic request must not change its authorization.
+func (p *apiPolicy) declarationBinding() string {
+	if p.client.ScopeIDs == nil {
+		return p.client.binding()
+	}
+	return p.client.BindingRevision
+}
+
 func (p *apiPolicy) consumerKey() string {
-	return reviewKey("consumer", p.clientKey(), p.client.binding(), p.consumerID.canonicalUUID(), p.consumerLifecycle, p.activation)
+	return reviewKey("consumer", p.clientKey(), p.declarationBinding(), p.consumerID.canonicalUUID(), p.consumerLifecycle, p.activation)
 }
 func (d storedDecision) current(key string) []string {
 	if d.Reviewed != key {
@@ -265,16 +275,18 @@ func (p *apiPolicy) review() (APIAccessReview, error) {
 		}
 	}
 	current := p.consumer.current(p.consumerKey())
-	if p.enrolled && (len(selected) > 0 || len(current) > 0 || org == p.ClientOwnerID && len(view.Decisions) > 0) {
+	if p.enrolled && (len(selected) > 0 || len(current) > 0 || org == p.ClientOwnerID && len(view.Decisions) > 0 || currentFormat != source52 && len(offered) > 0) {
 		view.ConsentPolicy = p.policy
 		if p.policyRevision > 1 {
 			view.Review = reviewKey("consent-policy", view.Review, p.policyRevision)
 		}
 		view.Selected = selected
-		// An enrolled administrator can still see and withdraw an approval
-		// after the application stops declaring that permission.
+		// Review the API's offer even for an undeclared permission.
 		if org != p.ResourceOwnerID && org != p.ClientOwnerID {
-			allowed = append(slices.Clone(selected), current...)
+			allowed = offered
+			if currentFormat == source52 {
+				allowed = selected
+			}
 		}
 		view.Decisions = append(view.Decisions, APIDecision{Authority: "consumer", Scopes: current, Preauthorized: len(current) > 0 && p.consumer.Preauthorized, OfflineConsent: len(current) > 0 && p.consumer.Preauthorized && p.consumer.OfflineConsent && p.OfflineEligible})
 	}
@@ -471,7 +483,7 @@ func (p *apiPolicy) saveDecision(ctx context.Context, tx pgx.Tx, dest *storedDec
 				}
 			}
 		}
-		query += `,binding_revision=CASE WHEN d.authority='resource' THEN d.binding_revision WHEN $9 THEN coalesce(d.binding_revision,d.revision) END,
+		query += `,binding_revision=CASE WHEN d.authority IN ('resource','client') THEN d.binding_revision WHEN $9 THEN coalesce(d.binding_revision,d.revision) END,
  decision_version=d.decision_version+1,scope_versions=$10,
  consent_version=CASE WHEN d.preauthorized AND NOT excluded.preauthorized THEN d.decision_version+1 ELSE d.consent_version END`
 		args = append(args, continued, versions, next.UseDefaults)
@@ -486,7 +498,6 @@ func (p *apiPolicy) saveDecision(ctx context.Context, tx pgx.Tx, dest *storedDec
 
 // ApprovedAPI is the subset needed for consent and token eligibility.
 type ApprovedAPI struct {
-	ReuseOnly                                      []string
 	Policy                                         string
 	Resource                                       APIResource
 	ClientRevision                                 string
@@ -522,7 +533,7 @@ func approvedAPI(ctx context.Context, db queryer, org, clientID, resourceID stri
 func (p *apiPolicy) approved() (ApprovedAPI, error) {
 	names := p.client.current(p.clientKey())
 	offered := p.offered()
-	if len(offered) == 0 || p.client.Reviewed != p.clientKey() {
+	if len(offered) == 0 || (currentFormat == source52 || p.client.Revision != "") && p.client.Reviewed != p.clientKey() {
 		return ApprovedAPI{}, ErrIneligible
 	}
 	// A generic launch checks the API owner here and binds the actual

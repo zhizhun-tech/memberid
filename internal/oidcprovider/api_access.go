@@ -153,7 +153,7 @@ func (g *grant) checkAPIBinding(ctx context.Context, db databaseReader, org, id 
 		return identity.ApprovedAPI{}, identity.ErrIneligible
 	}
 	read := identity.ReadStoredAPIApproval
-	if binding.PolicyBound || binding.Consumer == "" {
+	if binding.PolicyBound {
 		read = identity.ReadDelegatedRequest
 	}
 	api, err := read(ctx, db, org, g.ClientID, id)
@@ -184,7 +184,6 @@ func (g *grant) selectAPIConsumer(ctx context.Context, db databaseReader, org st
 			return err
 		}
 		if b.Consumer == "" {
-			b.PolicyBound = api.Policy != ""
 			b.Consumer, b.OrganizationID = api.ConsumerRevision, org
 			b.ConsumerVersion, b.ConsentRequired = api.ConsumerVersion, !api.Preauthorized
 		}
@@ -236,7 +235,7 @@ func (g *grant) checkAPIs(ctx context.Context, db databaseReader, projecting boo
 			check := *g
 			check.Consent = &consentLimit{Recipients: map[string]string{}, Offline: slices.Contains(g.Scopes, "offline_access")}
 			for _, scope := range api.Resource.Scopes {
-				if scope.ConsentBy == "administrator" || api.Policy == "administrators" || slices.Contains(api.ReuseOnly, scope.Name) {
+				if scope.ConsentBy == "administrator" || api.Policy == "administrators" {
 					if _, requested := b.ScopeIDs[scope.Name]; requested {
 						check.Consent.Recipients[api.Resource.ScopeToken(scope.Name)] = b.URI
 					}

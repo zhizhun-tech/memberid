@@ -365,7 +365,7 @@ authorization still requires a valid sign-in and the applicable consent.
 
 The [consuming organization's policy](management-api.md#organization-consent-policy)
 controls who may approve new delegated permissions. With Member consent
-enabled, an eligible Member can authorize a declared permission without
+enabled, an eligible Member can authorize a permitted scope without
 waiting for an administrator to select it first. Switching to administrators
 only preserves existing valid consent. A silent request can reuse that
 consent. Neither silent authorization nor refresh can create consent.
@@ -404,6 +404,27 @@ Request the actual permissions by their qualified names in the authorization
 request. Removing a declaration does not revoke already approved access.
 Stop requesting unused permissions and arrange withdrawal with the
 consuming organization when access should end.
+
+### Request a delegated permission at first use
+
+The static list is optional for delegated API permissions. For example,
+request `openid https://api.example.test/invoices/read` at sign-in. When
+the Member chooses Export, start a new authorization request with
+`openid https://api.example.test/invoices/export`. The client may also
+include `https://api.example.test/invoices/read` if it needs both scopes
+on the new token. A normal request reuses current consent and records
+only missing decisions. Refusal leaves earlier read access unchanged.
+Use `prompt=consent` for explicit confirmation. Include `offline_access`
+when approval must cover offline use.
+
+The request leaves application settings and organization restrictions
+unchanged. An eligible signed-in Member gets `consent_required` on a
+silent request without sufficient approval. If an administrator must act,
+provide the application ID, resource ID and requested names for
+[review](management-api.md#reviewing-one-api) and start again after consent.
+An unknown or application-only permission is an invalid scope. A client
+with no permitted scopes for the API has an invalid target. An explicit
+withdrawal remains binding. A refresh request cannot supply missing consent.
 
 After [approval](management-api.md#api-access-decisions), an interactive
 Member client can include these decoded fields with its normal Authorization
