@@ -36,7 +36,11 @@ func TestEventReferenceUpgradeAndReassignment(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := eventClient(t, s, org.ID)
-	sp := nameIDProvider(t, s, org.ID, "event", "persistent")
+	sp := checkpointSAMLProvider(t, s, org.ID, "https://event.example.test")
+	if _, err := s.pool.Exec(ctx, `INSERT INTO management_events(actor,organization_id,action,changes)
+		VALUES ('operator',$1,'saml.serviceProvider.configure',jsonb_build_object('id',$2::text))`, org.ID, sp.ID); err != nil {
+		t.Fatal(err)
+	}
 	dsn := s.pool.Config().ConnString()
 	event := authevent.Event{EventID: "grant", Type: "oidc.grant.issue", Outcome: "succeeded", OrganizationID: org.ID, MemberID: member.ID, ClientID: client, OccurredAt: time.Now().UTC()}
 	insertQueryEvent(t, s, event)

@@ -103,7 +103,7 @@ func TestDatabaseUpgradeChecksApplicationInventoryBeforeCommit(t *testing.T) {
 	if err != nil || !client.System || client.Client.ID != plan[0].NewID {
 		t.Fatal("console registration lost", err)
 	}
-	sp, err := store.SAMLServiceProviderByEntityID(ctx, "urn:example:sp")
+	sp, err := readSAMLProvider(store.pool.QueryRow(ctx, selectCheckpointSAML+" WHERE entity_id=$1", "urn:example:sp"))
 	if err != nil || !sp.Retired || sp.ID != plan[1].NewID {
 		t.Fatal("retired SP reservation lost", err)
 	}
