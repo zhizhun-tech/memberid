@@ -375,7 +375,8 @@ lists the request fields, response types and errors.
    To supply a custom HTTPS URI, first [verify the domain](#organization-domains).
    Use GET on the collection or item, then PATCH the item with
    `expectedRevision` and either `enabled` or the full name and scope list.
-   Each scope takes `name`, `description` and an optional [permission mode](#permission-modes).
+   Each scope takes `name`, `description`, an optional [permission mode](#permission-modes)
+   and, for delegated use, [who can consent](#who-can-consent).
 2. As a Member administrator of that owner, `GET O/api-resources/{resourceId}/verifiers`
    and POST to the collection to manage an introspection deployment. Use
    `{"operation":"issue","displayName":"Reports service","expectedResourceRevision":1,"organizationIds":["11111111-1111-4111-8111-111111111111"]}`
@@ -778,9 +779,9 @@ Another API's `read` is independent. A mode never appears in the scope string.
 
 | `mode` | Member authorization, renewal and delegation | Application-only grant |
 | --- | --- | --- |
-| `delegated` | Eligible for Member approval | Unavailable |
+| `delegated` | Subject to delegated consent | Unavailable |
 | `application` | Unavailable, including exchange targets | Eligible for separate approval |
-| `both` | Eligible for Member approval | Eligible for separate approval |
+| `both` | Subject to delegated consent | Eligible for separate approval |
 
 Changing the definition grants nothing. Member sign-in, group selection, preauthorization
 and personal consent only affect Member access. Application-only approval and issuance
@@ -799,6 +800,44 @@ Removing Member access ends affected pending authorizations, grants, renewals
 and delegation routes across consuming organizations. Online checks reject the
 old access token. A local signature check can still succeed until expiry.
 Restoring the mode cannot restore prior decisions or interrupted requests.
+
+### Who can consent
+
+The API owner can set `consentBy` when creating a resource or replacing
+its scopes. The existing permission ID survives a change. For example,
+the following definition requires the consuming organization's consent
+for delegated access.
+
+```json
+{"name":"export","description":"Export reports","mode":"both","consentBy":"administrator"}
+```
+
+| Value | Delegated use |
+| --- | --- |
+| `member` | An eligible Member can approve for themselves where organization policy allows. An administrator may approve on behalf of eligible Members. |
+| `administrator` | Only an administrator of the consuming organization can provide the necessary consent. |
+
+Omit this field for `application` mode. It never affects application-only
+grants. A new delegated permission or a stored scope without the field
+uses `member`. An edit that omits the field keeps the existing delegated
+requirement for that name. To relax it, send `member` explicitly. Review
+the current value in `scopes` and in `available` on API access decisions.
+
+An administrator selects the permission in the consumer decision and
+sets `preauthorized` to true to approve it for eligible Members. Include
+`offlineConsent` only after reviewing continued access. Selection alone
+cannot satisfy an administrator-only requirement. Existing enrollment,
+approval and Member restrictions still apply. The API remains responsible
+for its own business authorization.
+
+Changing to administrator-only ends personal consent for that definition.
+The history event records the actor, affected names in `administratorRequired`
+or `memberConsentAllowed`, and the previous and current definitions.
+Independent organization consent and other permissions remain usable.
+Changing back permits new decisions without restoring withdrawn authority.
+Pre-upgrade online codes and grants without recorded consent intervals
+end as a unit if they relied on a tightened permission without organization
+coverage. Start a new authorization for the remaining permissions.
 
 ## API delegations
 

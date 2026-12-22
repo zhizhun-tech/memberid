@@ -419,7 +419,7 @@ type ApprovedAPI struct {
 	ConsumerRevision                               string
 	ClientVersion, ConsumerVersion, ConsentVersion int64
 	ClientScopes, ConsumerScopes                   map[string]int64
-	Preauthorized                                  bool
+	Preauthorized, OfflineConsent                  bool
 }
 
 func ReadApprovedAPI(ctx context.Context, db queryer, org, clientID, resourceID string) (ApprovedAPI, error) {
@@ -455,6 +455,7 @@ func (p *apiPolicy) approved() (ApprovedAPI, error) {
 			return ApprovedAPI{}, ErrIneligible
 		}
 		out.ConsumerRevision, out.Preauthorized = p.consumer.binding(), p.consumer.Preauthorized
+		out.OfflineConsent = p.consumer.OfflineConsent
 		out.ConsumerVersion, out.ConsumerScopes, out.ConsentVersion = p.consumer.Version, p.consumer.ScopeVersions, p.consumer.ConsentVersion
 	}
 	for _, scope := range p.Available {

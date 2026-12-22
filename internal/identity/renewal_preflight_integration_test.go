@@ -160,8 +160,11 @@ func TestSchema60OrganizationConsent(t *testing.T) {
  INSERT INTO oauth_api_delegations(id,organization_id,client_id,source_id,source_scope,target_id,target_scopes,reviewed)
  SELECT gen_random_uuid(),organization_id,client_id,resource_id,'read',target.id,'{read}','legacy'
  FROM oauth_api_decisions CROSS JOIN target WHERE reviewed='legacy';
+ WITH subject AS (INSERT INTO members(id,organization_id,display_name)
+ VALUES(gen_random_uuid(),system_organization_id(),'Existing Member') RETURNING id)
  INSERT INTO authentication_requests(id,client_id,data,expires_at,code_hash)
- SELECT gen_random_uuid(),client_id,jsonb_build_object('apiAccess',jsonb_build_object(resource_id::text,'{}'::jsonb),
+ SELECT gen_random_uuid(),client_id,jsonb_build_object('clientId',client_id,'organizationId',organization_id,
+ 'memberId',(SELECT id FROM subject),'complete',true,'apiAccess',jsonb_build_object(resource_id::text,'{}'::jsonb),
  'scopes',jsonb_build_array(resource_id::text||'/read')),now()+interval '1 hour',gen_random_uuid()::text
  FROM oauth_api_decisions WHERE reviewed='legacy';
  WITH session AS (
@@ -242,8 +245,15 @@ func TestSchema60OrganizationConsent(t *testing.T) {
 		updated, err := m.UpdateAPIResource(ctx, admin, owner, legacy, apiTestIssuer, APIResourceChange{
 			ExpectedRevision: 6, DisplayName: "Renamed", Scopes: []APIScope{{Name: "read", Description: "Read"}},
 		})
-		if err != nil || updated.ResourceURI != "https://example.test/legacy" || updated.Scopes[0].ID != original {
+		if err != nil || updated.ResourceURI != "https://example.test/legacy" || updated.Scopes[0].ID != original || updated.Scopes[0].ConsentBy != "member" {
 			t.Fatal("legacy registration did not survive a metadata edit", err)
+		}
+		updated.Scopes[0].ConsentBy = "administrator"
+		updated, err = m.UpdateAPIResource(ctx, admin, owner, legacy, apiTestIssuer, APIResourceChange{
+			ExpectedRevision: updated.Revision, DisplayName: updated.DisplayName, Scopes: updated.Scopes,
+		})
+		if err != nil || updated.Scopes[0].ConsentBy != "administrator" {
+			t.Fatal("could not tighten a migrated definition", err)
 		}
 		seedVerifiedDomain(t, s, owner, "verified.test")
 		const next = "https://verified.test/current"
@@ -274,7 +284,7 @@ func TestSchema60OrganizationConsent(t *testing.T) {
  WHERE d.scope_ids=ARRAY[$1::uuid] AND s.scope_id=$1 AND p.selected AND p.scope_id=$1
  AND r.scopes->0->>'id'=$1::uuid::text AND e.source_scope_id=$1
  AND e.target_scope_ids=ARRAY[(target.scopes->0->>'id')::uuid] AND e.target_scope_ids[1]<>$1
- AND a.data->'apiAccess'->(r.id::text)->'scopeIds'->>'read'=$1::uuid::text AND a.expires_at>now())`,
+ AND a.data->'apiAccess'->(r.id::text)->'scopeIds'->>'read'=$1::uuid::text AND a.expires_at>now() AND a.consumed_at IS NULL)`,
 		ParseKey[APIScope](original)).Scan(&retained); err != nil || !retained {
 		t.Fatal("upgrade lost a permission binding or matched across APIs", err)
 	}

@@ -160,6 +160,15 @@ func (s *storage) approveConsent(ctx context.Context, tx pgx.Tx, r *authorizatio
 	}
 	force := slices.Contains(r.prompts(), "consent")
 	for _, scope := range slices.Sorted(maps.Keys(r.Consent.Recipients)) {
+		id, name, _ := strings.Cut(scope, "/")
+		if approved, required := r.APIAccess[id].adminConsent[name]; required {
+			// Rechecked under the resource and client locks. Even an explicit
+			// prompt cannot create a personal grant for this permission.
+			if !approved || !current[scope] {
+				return oidc.ErrInvalidGrant()
+			}
+			continue
+		}
 		if !force && current[scope] {
 			continue
 		}

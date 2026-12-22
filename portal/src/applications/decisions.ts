@@ -1,5 +1,10 @@
 import type { Models } from "./transport.ts"
 
+export const consentLabels = {
+  member: "成员或管理员可同意",
+  administrator: "仅管理员可同意",
+}
+
 type Decision = Models["APIDecision"]
 type Selection = Models["APIScopeSelection"]
 

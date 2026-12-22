@@ -3,7 +3,7 @@ import { useState } from "react"
 import { type Scope, Identifier, useQuery, useReview, uuid } from "./tasks.tsx"
 import type { Models } from "./transport.ts"
 import { ChooseMember, Selection, type Entry, Groups } from "./selection.tsx"
-import { changes, editScopes, updateLists, selectionChanges } from "./decisions.ts"
+import { changes, consentLabels, editScopes, updateLists, selectionChanges } from "./decisions.ts"
 import * as api from "./api.ts"
 
 type Decision = Models["APIDecision"]
@@ -204,7 +204,7 @@ function Editor(props: Scope & { current: Review; reload: () => void }) {
                     )
                   }}
                 >
-                  {s.name} · {s.description}
+                  {s.name} · {s.description} · {consentLabels[s.consentBy ?? "member"]}
                 </Checkbox>
               </div>
             ))}
@@ -227,6 +227,10 @@ function Editor(props: Scope & { current: Review; reload: () => void }) {
             {d.preauthorized && current.offlineEligible && !d.offlineConsent && (
               <p>原批准仅限在线访问。要批准持续访问，请取消后重新勾选并确认。</p>
             )}
+            {d.authority === "consumer" && !d.preauthorized &&
+              available.some((s) => d.scopes.includes(s.name) && s.consentBy === "administrator") && (
+                <Alert type="warning" title="仅管理员可同意的权限需要代表本组织批准后才能使用" />
+              )}
           </fieldset>
         )
       })}
