@@ -40,6 +40,8 @@ func (f *fixture) acceptSAML(page reply, m identity.Member) reply {
 	return f.submit(page.body, "continue", url.Values{"member": {m.ID}, "consent": {"yes"}})
 }
 
+const emailURI = "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress"
+
 func checkSAMLFields(t *testing.T, response saml.Response, want map[string]string) string {
 	t.Helper()
 	if response.Assertion == nil {
@@ -48,7 +50,11 @@ func checkSAMLFields(t *testing.T, response saml.Response, want map[string]strin
 	got := map[string]string{}
 	for _, statement := range response.Assertion.AttributeStatements {
 		for _, attr := range statement.Attributes {
-			if _, dup := got[attr.Name]; dup || len(attr.Values) != 1 || attr.NameFormat != "urn:oasis:names:tc:SAML:2.0:attrname-format:basic" {
+			format := "urn:oasis:names:tc:SAML:2.0:attrname-format:basic"
+			if attr.Name == emailURI {
+				format = "urn:oasis:names:tc:SAML:2.0:attrname-format:uri"
+			}
+			if _, dup := got[attr.Name]; dup || len(attr.Values) != 1 || attr.NameFormat != format {
 				t.Fatal("ambiguous SAML attribute", attr.Name)
 			}
 			got[attr.Name] = attr.Values[0].Value
@@ -138,8 +144,8 @@ func TestSAMLSharedDisclosure(t *testing.T) {
 		t.Helper()
 		return checkSAMLFields(t, verifySAMLResponse(t, a.fixture, sp, a.acceptSAML(p, member)), fields)
 	}
-	home := map[string]string{"DisplayName": m.DisplayName, "Email": "home@example.test", "OrganizationID": org, "Username": "home-alex"}
-	away := map[string]string{"DisplayName": n.DisplayName, "OrganizationID": other, "Username": "other-alex"}
+	home := map[string]string{"name": m.DisplayName, "email": "home@example.test", "org_id": org, "username": "home-alex"}
+	away := map[string]string{"name": n.DisplayName, "org_id": other, "username": "other-alex"}
 	first, second := finish(page, m, home), finish(nPage, n, away)
 	if first == second {
 		t.Fatal("overlapping usernames linked Members")
@@ -176,17 +182,17 @@ func TestSAMLSharedDisclosure(t *testing.T) {
 	if finish(nPage, n, away) != second {
 		t.Fatal("another organization's edit interrupted login")
 	}
-	home["Username"] = "new-alex"
+	home["username"] = "new-alex"
 	if finish(a.samlConsentPage(sp, m), m, home) != first {
 		t.Fatal("mapping changed NameID")
 	}
 	nPage = a.samlConsentPage(sp, n)
 	change(other, rev, all, 200)
 	deny(a.acceptSAML(nPage, n))
-	away["Email"] = "other@example.test"
+	away["email"] = "other@example.test"
 	finish(a.samlConsentPage(sp, n), n, away)
 	change(other, disclosure(other, all), "[]", 200)
-	empty := map[string]string{"Username": "other-alex"}
+	empty := map[string]string{"username": "other-alex"}
 	finish(a.samlConsentPage(sp, n), n, empty)
 	change(org, ownerRevision, "[]", 200)
 	a.manage("PUT", path, fmt.Sprintf(`{"id":%q,"revision":%d,"entityId":%q,"acsUrl":%q,"enabled":true,"allowUnsignedRequests":true,"attributes":%s}`, id, sp.Revision, sp.EntityID, sp.ACSURL, all), 409)
@@ -214,11 +220,91 @@ func TestSAMLSharedDisclosure(t *testing.T) {
 		t.Fatal("passive identity changed")
 	}
 	setEmail(m, "", 1)
-	delete(home, "Email")
+	delete(home, "email")
 	passive(m, home)
 	pending := a.startSAMLUse(sp, other, true)
 	sp.UsernameTemplates[org] = "edited-{username}"
 	store()
 	checkSAMLFields(t, verifySAMLResponse(t, a.fixture, sp, doPassive(pending)), empty)
 	disclosure(third, "[]")
+}
+
+func TestSAMLOutputNames(t *testing.T) {
+	a := newAccessFixture(t)
+	separate := enableSAML(t, a.fixture)
+	m, n := a.member, a.otherMember
+	org, other := m.OrganizationID, n.OrganizationID
+	for _, member := range []identity.Member{m, n} {
+		if _, err := a.store.SetMemberPassword(t.Context(), identity.OperatorPrincipal(), member.OrganizationID, member.ID, "alex"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.store.PutMemberEmail(t.Context(), identity.OperatorPrincipal(), member.OrganizationID, member.ID, identity.MemberEmailInput{Address: "alex@example.test"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := appRoot + org + "/saml-service-providers"
+	const settings = `"entityId":"urn:example:names","acsUrl":"https://named.example.test/acs","enabled":true,"allowUnsignedRequests":true,"allowMissingUsername":true,"enrollmentMode":"open"`
+	created := a.manage("POST", base, `{`+settings+`,"outputNames":{"Email":"User.Email"}}`, 201)
+	id := created["id"].(string)
+	path := base + "/" + id
+	foreign := appRoot + other + "/saml-service-providers/" + id
+	a.manage("PUT", foreign+"/enablement", `{"enabled":true,"attributes":["DisplayName"]}`, 200)
+	a.manage("PUT", foreign+"/enablement", `{"enabled":true,"outputNames":{"Email":"leak"}}`, 400)
+	read := func() identity.SAMLServiceProvider {
+		t.Helper()
+		sp, err := a.store.SAMLServiceProvider(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sp
+	}
+	sp := read()
+	if a.manage("GET", path, "", 200)["outputNames"].(map[string]any)["Email"] != "User.Email" {
+		t.Fatal("missing override")
+	}
+	body := func(names string) string {
+		return fmt.Sprintf(`{%s,"id":%q,"revision":%d,"usernameTemplates":{%q:"home-{username}",%q:"away-{username}"}%s}`, settings, id, sp.Revision, org, other, names)
+	}
+	for _, invalid := range []string{`{"Email":"name"}`, `{"Email":"x","Username":"x"}`, `{"Email":""}`, `{"Email":"includes space"}`, `{"Email":"/relative"}`, `{"Email":"https://"}`, `{"NameID":"subject"}`} {
+		a.manage("PUT", path, body(`,"outputNames":`+invalid), 400)
+	}
+	stale := body("")
+	a.manage("PUT", foreign, stale, 404)
+	a.manage("PUT", path, stale, 200)
+	a.manage("PUT", path, stale, 409)
+	sp = read()
+	finish := func(p reply, member identity.Member, want map[string]string) string {
+		t.Helper()
+		return checkSAMLFields(t, verifySAMLResponse(t, a.fixture, sp, a.acceptSAML(p, member)), want)
+	}
+	home := map[string]string{"User.Email": "alex@example.test", "username": "home-alex", "name": m.DisplayName, "org_id": org}
+	away := map[string]string{"username": "away-alex", "name": n.DisplayName}
+	first := finish(a.samlConsentPage(sp, m), m, home)
+	second := finish(a.samlConsentPage(sp, n), n, away)
+	page, otherPage := a.samlConsentPage(sp, m), a.samlConsentPage(sp, n)
+	a.manage("PUT", path, body(`,"outputNames":{"Email":"`+emailURI+`","Username":"User.Login"}`), 200)
+	sp = read()
+	home[emailURI] = home["User.Email"]
+	delete(home, "User.Email")
+	for _, v := range []map[string]string{home, away} {
+		v["User.Login"] = v["username"]
+		delete(v, "username")
+	}
+	if finish(page, m, home) != first || finish(otherPage, n, away) != second {
+		t.Fatal("names changed identity")
+	}
+	response := verifySAMLResponse(t, a.fixture, separate, a.acceptSAML(a.samlConsentPage(separate, m), m))
+	if checkSAMLFields(t, response, map[string]string{"name": m.DisplayName}) == first {
+		t.Fatal("SP identity shared")
+	}
+	a.manage("PUT", path, body(`,"outputNames":{}`), 200)
+	sp = read()
+	revision := sp.Revision
+	a.manage("PUT", path, body(`,"outputNames":{"Email":"email"}`), 200)
+	if read().Revision != revision || len(sp.OutputNames) != 0 {
+		t.Fatal("default override changed effective registration")
+	}
+	if finish(a.samlConsentPage(sp, m), m, map[string]string{"email": "alex@example.test", "username": "home-alex", "name": m.DisplayName, "org_id": org}) != first {
+		t.Fatal("reset changed identity")
+	}
 }

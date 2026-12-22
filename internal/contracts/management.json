@@ -5856,6 +5856,7 @@
           "preauthorized": {"type": "boolean"},
           "allowMissingUsername": {"type": "boolean"},
           "usernameTemplates": {"type": "object", "additionalProperties": {"type": "string"}},
+          "outputNames": {"type": "object", "description": "Exact SAML short names or absolute URIs by DisplayName, Email, Username or OrganizationID. Omit to keep the current overrides. Send {} to reset.", "additionalProperties": {"type": "string"}},
           "attributes": {"type": "array", "items": {"type": "string", "enum": ["DisplayName", "Email", "OrganizationID"]}},
           "revision": {"type": "integer", "format": "int64", "minimum": 0, "maximum": 0}
         }
@@ -5878,6 +5879,7 @@
           "preauthorized": {"type": "boolean"},
           "allowMissingUsername": {"type": "boolean"},
           "usernameTemplates": {"type": "object", "additionalProperties": {"type": "string"}},
+          "outputNames": {"type": "object", "description": "Exact SAML short names or absolute URIs by DisplayName, Email, Username or OrganizationID. Omit to keep the current overrides. Send {} to reset.", "additionalProperties": {"type": "string"}},
           "attributes": {"type": "array", "items": {"type": "string", "enum": ["DisplayName", "Email", "OrganizationID"]}},
           "id": {"$ref": "#/components/schemas/ResourceID"},
           "revision": {"type": "integer", "format": "int64", "minimum": 1}
@@ -5901,6 +5903,7 @@
           "preauthorized": {"type": "boolean"},
           "allowMissingUsername": {"type": "boolean"},
           "usernameTemplates": {"type": "object", "additionalProperties": {"type": "string"}},
+          "outputNames": {"type": "object", "description": "Exact SAML short names or absolute URIs by DisplayName, Email, Username or OrganizationID. Omit to keep the current overrides. Send {} to reset.", "additionalProperties": {"type": "string"}},
           "attributes": {"type": "array", "items": {"type": "string", "enum": ["DisplayName", "Email", "OrganizationID"]}},
           "id": {"$ref": "#/components/schemas/ResourceID"},
           "organizationId": {"$ref": "#/components/schemas/ResourceID"},

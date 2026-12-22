@@ -1760,7 +1760,25 @@ An explicit mode takes precedence over `published`. Legacy requests without a mo
 
 The service assigns registration IDs. Entity IDs are absolute URIs. Both remain reserved after retirement. Organization and entity ID cannot change on an existing registration. The implemented profile fixes input to HTTP-Redirect, output to one exact HTTPS HTTP-POST ACS, and NameID to `persistent` (default) or explicit `unspecified`. The format is immutable once any mapping exists; a change then returns 409 `conflict`. PUT must preserve the inspected format: omission selects the persistent default. Use the dedicated [NameID operations](saml-nameid.md) to provision mappings separately from registration. The attribute allowlist supports independent `DisplayName`, `Email`, and `OrganizationID` entries; duplicates and unknown attributes are rejected. Email comes only from the administrator-managed record and is omitted when missing or cleared. At least one RSA signing certificate is required unless `allowUnsignedRequests` explicitly permits unsigned requests. Up to four PEM public certificates are accepted; private-key material is rejected. See the protocol guide for trust and signing constraints.
 
-Malformed policy returns 400, foreign-organization item lookup returns 404, and duplicate entity IDs, stale revisions, or changes to a retired registration return 409. Every successful write increments the management revision. Changes to sign-in settings invalidate pending requests globally. Enrollment-only changes preserve requests for organizations that remain eligible and continuously enrolled. Retirement does not delete mappings or terminate an SP's existing application session. Inspect the latest registration after a conflict or uncertain response; do not retry writes automatically. Audit records identify the acting Member or application, preserve public before/after policy, and commit with the change.
+Malformed policy returns 400, foreign-organization item lookup returns 404, and duplicate entity IDs, stale revisions, or changes to a retired registration return 409. An effective registration change increments the management revision. A change to the ACS or trust policy invalidates pending requests. Output spelling changes preserve them. Enrollment-only changes preserve requests for organizations that remain eligible and continuously enrolled. Retirement does not delete mappings or terminate an SP's existing application session. Inspect the latest registration after a conflict or uncertain response; do not retry writes automatically. Audit records identify the acting Member or application, preserve public before/after policy, and commit with the change.
+
+### SAML output names
+
+Set `outputNames` on registration POST or PUT. For example,
+`{"outputNames":{"Email":"User.Email","OrganizationID":"urn:example:organization"}}`
+sets two overrides. GET returns only overrides and may omit an empty map.
+On PUT, omit the property to preserve the map, supply a replacement map
+to change it, or send `{}` as its value to reset every field. The operator's
+registration JSON has the same semantics. Use the current revision.
+
+Keys are `DisplayName`, `Email`, `Username` and `OrganizationID`. Use a short
+name starting with a letter or underscore, followed by letters, numbers,
+combining marks, underscores, dots or hyphens, or an absolute URI.
+Names are case-sensitive and limited to 1024 characters. Duplicate
+effective names, including conflicts with defaults, and unknown sources
+return 400. See [defaults and migration examples](saml.md#attribute-names).
+Only registration writers can set these names. An enrollment selects
+fields by source and cannot rename them.
 
 ### Local SAML disclosure
 

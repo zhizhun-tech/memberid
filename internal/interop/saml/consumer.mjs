@@ -117,9 +117,9 @@ export function createConsumer({
         nameID: profile.nameID,
         nameIDFormat: profile.nameIDFormat,
         inResponseTo: profile.inResponseTo,
-        email: profile.Email,
-        username: profile.Username,
-        organizationId: profile.OrganizationID,
+        email: profile.email ?? profile.Email,
+        username: profile.username ?? profile.Username,
+        organizationId: profile.org_id ?? profile.OrganizationID,
       };
     },
   };

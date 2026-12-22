@@ -18,7 +18,7 @@ func assertSAMLEmail(t *testing.T, response saml.Response, expected string) {
 	count := 0
 	for _, statement := range response.Assertion.AttributeStatements {
 		for _, attribute := range statement.Attributes {
-			if attribute.Name == "Email" {
+			if attribute.Name == "email" {
 				count++
 				if attribute.NameFormat != "urn:oasis:names:tc:SAML:2.0:attrname-format:basic" || len(attribute.Values) != 1 || attribute.Values[0].Value != expected {
 					t.Fatal("incorrect managed email attribute")

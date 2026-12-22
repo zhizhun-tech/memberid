@@ -42,7 +42,7 @@ memberid-operator member email set --organization ORG_ID --member MEMBER_ID --ad
 
 ## SAML release and account association
 
-Use the [local disclosure settings](saml.md#local-disclosure) to select `Email` for the using organization. New uses include it by default. Existing opt-outs survive upgrade. `Email` and `DisplayName` are independent entries; unknown or duplicate entries are rejected. The assertion uses name `Email`, NameFormat `urn:oasis:names:tc:SAML:2.0:attrname-format:basic`, and one `xs:string` value. No mailbox-verification attribute is emitted.
+Use the [local disclosure settings](saml.md#local-disclosure) to select `Email` for the using organization. New uses include it by default. Existing opt-outs survive upgrade. `Email` and `DisplayName` are independent entries; unknown or duplicate entries are rejected. The [default output](saml.md#attribute-names) uses name `email`, NameFormat `urn:oasis:names:tc:SAML:2.0:attrname-format:basic`, and one `xs:string` value. No mailbox-verification attribute is emitted.
 
 Missing or cleared email is omitted even when permitted. Authentication can still succeed; an SP requiring email must enforce that provisioning requirement itself. The final issuance transaction reads the current address under the Member lock, serializing against updates, including first assignment. Opting out takes effect at issuance. Expanding the selection requires a new request for that organization.
 

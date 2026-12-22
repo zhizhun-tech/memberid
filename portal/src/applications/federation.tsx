@@ -28,7 +28,9 @@ type Registration = Models["SAMLCreate"]
 type Use = Models["SAMLUse"]
 const fields = ["DisplayName", "Email", "OrganizationID"] as const
 type Field = (typeof fields)[number]
-const labels = { DisplayName: "显示名称", Email: "管理邮箱", OrganizationID: "组织 ID" }
+const labels = { DisplayName: "显示名称", Email: "管理邮箱", OrganizationID: "组织 ID", Username: "用户名" }
+const outputs = [...fields, "Username"] as const
+const defaults = { DisplayName: "name", Email: "email", OrganizationID: "org_id", Username: "username" }
 
 function AttributeSelection({ value, change }: { value: Field[]; change: (v: Field[]) => void }) {
   return (
@@ -312,7 +314,16 @@ function RegistrationForm({
         )
       if (rule) usernameTemplates[org.organizationId] = rule
     }
+    const outputNames: Record<string, string> = {}
+    const names = new Set<string>()
+    for (const key of outputs) {
+      const name = value("output-" + key) || defaults[key]
+      if (names.has(name)) return setError("输出属性名称不能重复")
+      names.add(name)
+      if (name !== defaults[key]) outputNames[key] = name
+    }
     const body: Registration = {
+      outputNames,
       entityId: current?.entityId ?? value("entityId"),
       displayName: value("displayName"),
       acsUrl: value("acsUrl"),
@@ -342,6 +353,9 @@ function RegistrationForm({
         ))}
         <span>签名证书 · {signingCertificates.length} 个</span>
         {!current && <span>本组织提供的属性 · {attributeSummary(attributes)}</span>}
+        {outputs.map((key) => (
+          <span key={key}>{labels[key]} → <code>{outputNames[key] ?? defaults[key]}</code></span>
+        ))}
         <span>用户名 · {required ? "必需" : "可选"}</span>
         {Object.entries(usernameTemplates).map(([id, rule]) => (
           <code key={id}>
@@ -410,6 +424,20 @@ function RegistrationForm({
         {warning && <Alert type="warning" title={warning} />}
       </fieldset>
       {!current && <AttributeSelection value={attributes} change={setAttributes} />}
+      <fieldset>
+        <legend>所有接入组织共用的输出属性名称</legend>
+        {outputs.map((key) => (
+          <label key={key}>
+            {labels[key]}
+            <Input
+              allowClear
+              name={"output-" + key}
+              placeholder={defaults[key]}
+              defaultValue={current?.outputNames?.[key]}
+            />
+          </label>
+        ))}
+      </fieldset>
       <fieldset>
         <legend>身份标识和用户名</legend>
         <span>NameID · {current?.nameIdFormat ?? "persistent"}</span>

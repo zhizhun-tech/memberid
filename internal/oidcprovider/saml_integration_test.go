@@ -58,7 +58,7 @@ func TestSAMLOrganizationAttributeAfterRename(t *testing.T) {
 		}
 		for _, statement := range response.Assertion.AttributeStatements {
 			for _, attr := range statement.Attributes {
-				if attr.Name == "OrganizationID" && attr.NameFormat == "urn:oasis:names:tc:SAML:2.0:attrname-format:basic" && len(attr.Values) == 1 && attr.Values[0].Value == f.member.OrganizationID {
+				if attr.Name == "org_id" && attr.NameFormat == "urn:oasis:names:tc:SAML:2.0:attrname-format:basic" && len(attr.Values) == 1 && attr.Values[0].Value == f.member.OrganizationID {
 					return
 				}
 			}
@@ -151,7 +151,7 @@ func TestSAMLUsernameRequiredByDefault(t *testing.T) {
 	}
 	for _, statement := range restored.AttributeStatements {
 		for _, attribute := range statement.Attributes {
-			if attribute.Name == "Username" && len(attribute.Values) == 1 && attribute.Values[0].Value == strings.Repeat("x", 60)+"alex" {
+			if attribute.Name == "username" && len(attribute.Values) == 1 && attribute.Values[0].Value == strings.Repeat("x", 60)+"alex" {
 				return
 			}
 		}
@@ -205,7 +205,7 @@ func TestSAMLUsernameAfterPhoneSignIn(t *testing.T) {
 		found := false
 		for _, statement := range response.Assertion.AttributeStatements {
 			for _, attr := range statement.Attributes {
-				if attr.Name != "Username" {
+				if attr.Name != "username" {
 					continue
 				}
 				if found || expected == "" || len(attr.Values) != 1 || attr.Values[0].Value != expected {
