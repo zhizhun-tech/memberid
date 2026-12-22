@@ -89,7 +89,35 @@ The stable account key is `(iss, sub)`, where ordinary clients receive the indep
 
 Use a distinct issuer for a separate installation with a fresh database. Always store the issuer alongside the subject, including for the installation administrator. Follow the [schema 38 cutover](database-upgrades.md#system-organization-and-root-cutover) for pre-existing root accounts.
 
-Clients receive only requested supported identity information. `profile` supplies the Member display name and a stable Member-based `preferred_username` through UserInfo; `phone` supplies the verified phone number and verification flag for phone authentication; external-provider login does not assert upstream contact values as verified phone claims. The `email` scope is accepted for standard client compatibility, but neither `email` nor `email_verified` is issued. [Administrator-managed SAML email](member-email.md) does not change this contract or establish mailbox ownership; OIDC release requires a separate explicit policy. Applications that require email-based provisioning must use an explicit account-linking or provisioning process.
+### Identity information covered by consent
+
+The client requests [scopes](https://openid.net/specs/openid-connect-core-1_0.html#ScopeClaims).
+Consent or applicable preauthorization covers the information described
+below for that client and recipient. A claim also requires a supported
+flow and an available value. The same descriptions apply when requesting
+UserInfo alongside an API. Use the UserInfo access token for UserInfo.
+An API token cannot retrieve the profile.
+
+| Scope | MemberID disclosure |
+| --- | --- |
+| `openid` | Sign in with a stable Member ID as `sub` and the Member's organization ID as `org_id` in the ID Token. UserInfo identifies the same subject. A factor registration identifies the sign-in method instead and has no Member profile. |
+| `profile` | UserInfo can return the current Member display name as `name` and the stable Member ID as `preferred_username`. No avatar, birth date or additional directory fields are covered. |
+| `phone` | Only a phone sign-in supplies `phone_number` and `phone_number_verified=true`. Signing in by another method does not share a stored or upstream phone number. |
+| `email` | Accepted for compatibility. Neither `email` nor `email_verified` is issued. |
+| [`groups`](#group-memberships-through-userinfo) | UserInfo returns only IDs of current memberships visible to this application. |
+| `offline_access` | Requests renewal while the Member is away. It adds no identity fields. |
+
+Changing a display name or a verified number within this disclosure does
+not require another approval. Authentication and eligibility checks still
+apply. Request missing scopes through [incremental consent](#remembered-consent),
+including `email` even though no address is returned. Declining a new scope
+leaves earlier approvals intact.
+
+Expanding a disclosure requires new authority. Previous `email` approvals
+cannot authorize future email release. A stored value or a mapping such
+as [administrator-managed SAML email](member-email.md) cannot extend OIDC
+consent or establish mailbox ownership. Applications requiring email-based
+provisioning must use an explicit account-linking or provisioning process.
 
 After verification, interactive sign-in preselects the Member when exactly one identity is eligible. Interactive consent is required for permissions without [applicable approval](#remembered-consent). `prompt=consent` still requires confirmation. `prompt=login` and `max_age` require appropriate fresh authentication. `prompt=none` returns a standard interaction error when authentication, consent, or an unambiguous eligible Member is unavailable. An existing session does not silently select one of several organization identities.
 
