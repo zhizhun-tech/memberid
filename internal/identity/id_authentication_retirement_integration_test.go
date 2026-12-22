@@ -161,6 +161,14 @@ func TestIDAuthenticationRetirement(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(store.Close)
+	// The old fixture contains a bare string. Schema 60 attached a mode to
+	// it, but it never defined a named permission an application could use.
+	if err := store.pool.QueryRow(ctx, `SELECT EXISTS (
+     SELECT FROM oauth_api_resources r WHERE r.resource_uri='https://api.example.test'
+     AND r.scopes->0->>0='read'
+     AND NOT EXISTS (SELECT FROM oauth_api_scope_identities d WHERE d.resource_id=r.id))`).Scan(&valid); err != nil || !valid {
+		t.Fatal("upgrade discarded or authorized a legacy scope entry", err)
+	}
 	org := store.SystemOrganizationID()
 	var fresh Principal
 	err = store.VerifyPasswordAndApply(ctx, org, "fixture", password, func(tx pgx.Tx, a MemberAdmission) error {
