@@ -137,6 +137,9 @@ func TestApplicationRefreshDefinitions(t *testing.T) {
 	rt := a.approveAPI(base.ResourceURI + "/read")["refresh_token"].(string)
 	read := api.ResourceURI + "/read"
 	original := a.approveAPI(read)
+	verifier := a.verifierFor(api, org)
+	client := basicCredential(exampleClientID, a.secret)
+	raw := original["access_token"].(string)
 	originalRT := original["refresh_token"].(string)
 	a.apiRefresh(rt, read, "", 200)
 	next := "https://api.example.test/renamed"
@@ -161,6 +164,11 @@ func TestApplicationRefreshDefinitions(t *testing.T) {
 		return id
 	}
 	previous := definition()
+	for _, key := range []string{verifier, client} {
+		if got := a.introspect(key, raw, 200, false); got["active"] != true {
+			t.Fatal("URI reassignment invalidated original token")
+		}
+	}
 	scopes := api.Scopes
 	api = a.editAPI(api, api.DisplayName, scopes[1])
 	scopes[0].ID = ""
@@ -172,6 +180,11 @@ func TestApplicationRefreshDefinitions(t *testing.T) {
 	permanent := "api://" + api.ID + "/read"
 	a.apiRefresh(rt, permanent, "", 400)
 	a.approveAPI(permanent)
+	for _, key := range []string{verifier, client} {
+		if got := a.introspect(key, raw, 200, false); got["active"] != false || len(got) != 1 {
+			t.Fatal("new approval for a recreated permission revived original token")
+		}
+	}
 	a.assertAPIResponse(a.apiRefresh(rt, permanent, next, 200), api, permanent, "read")
 	a.apiRefresh(originalRT, permanent, "", 400)
 }

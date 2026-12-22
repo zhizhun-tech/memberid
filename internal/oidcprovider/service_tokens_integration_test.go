@@ -143,9 +143,8 @@ func TestAutonomousServiceTokens(t *testing.T) {
 		if claims["scope"] != "read" || claims["aud"].([]any)[0] != api.ID {
 			t.Fatal("wrong service projection")
 		}
-		var name string
-		if err := a.store.Database().QueryRow(t.Context(), "SELECT decisions->'issuedScopes'->>0 FROM service_tokens WHERE id=$1", claims["jti"]).Scan(&name); err != nil || name != qualified {
-			t.Fatal("missing service response name", err)
+		if info := c.inspect(tokens["access_token"].(string), true); info["scope"] != qualified || info["aud"].([]any)[0] != api.ID {
+			t.Fatal("service client introspection disagrees with issuance")
 		}
 	}
 	c.post("token", c.form(api.ResourceURI, "api://"+newID()+"/read"), 400)

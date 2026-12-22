@@ -48,11 +48,23 @@ func TestQualifiedAPISelectors(t *testing.T) {
 	a.status(reply, 200)
 	initial := jsonObject(t, reply)
 	raw := a.assertAPIResponse(initial, orders, qualified, "read")
+	client := basicCredential(exampleClientID, a.secret)
+	verifier := a.verifierFor(orders, org)
+	checkViews := func(token, name string) {
+		t.Helper()
+		for key, expected := range map[string]string{client: name, verifier: "read"} {
+			info := a.introspect(key, token, 200, false)
+			if info["active"] != true || info["scope"] != expected || info["aud"].([]any)[0] != orders.ID {
+				t.Fatal("wrong introspection scope or recipient", info)
+			}
+		}
+	}
+	checkViews(raw, qualified)
 	rt := initial["refresh_token"].(string)
 	seen := func(prefix string) {
 		t.Helper()
 		issued := a.apiRefresh(rt, prefix+"/read", second, 200)
-		a.assertAPIResponse(issued, orders, prefix+"/read", "read")
+		checkViews(a.assertAPIResponse(issued, orders, prefix+"/read", "read"), prefix+"/read")
 		grant, err := a.service.storage.accessGrant(ctx, a.signedClaims(issued["access_token"].(string))["jti"].(string), a.member.ID)
 		if err != nil || grant.APIAccess[orders.ID].ScopeIDs["read"] != orders.Scopes[0].ID {
 			t.Fatal("inconsistent approval identity", err)
@@ -91,8 +103,11 @@ func TestQualifiedAPISelectors(t *testing.T) {
 	a.apiRefresh(rt, qualified, "", 400)
 	a.apiRefresh(rt, "", second, 400)
 	a.assertAPIResponse(a.apiRefresh(rt, "", "", 200), orders, permanent+"/read "+first+"/write", "read write")
-	info := a.introspect(basicCredential(exampleClientID, a.secret), raw, 200, false)
-	if info["active"] != true || info["scope"] != qualified || info["aud"].([]any)[0] != orders.ID {
-		t.Fatal("changed the original token's names or recipient", info)
+	checkViews(raw, qualified)
+	a.decide(org, orders.ID, `[{"authority":"consumer","scopes":["write"]}]`, 200)
+	for _, key := range []string{client, verifier} {
+		if info := a.introspect(key, raw, 200, false); info["active"] != false || len(info) != 1 {
+			t.Fatal("disclosed withdrawn permissions")
+		}
 	}
 }

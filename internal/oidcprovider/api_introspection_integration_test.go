@@ -519,7 +519,10 @@ func TestAPIVerifierIntrospection(t *testing.T) {
 	grant := tokens(a.member, r)
 	raw := grant["access_token"].(string)
 	client := basicCredential(exampleClientID, a.secret)
-	inspect(client, raw, 200, true)
+	if got := inspect(client, raw, 200, true); got["scope"] != grant["scope"] || !slices.Equal(got["aud"].([]any), []any{r.ID}) {
+		t.Fatal("wrong client metadata")
+	}
+	inspect(basicCredential(secondClientID, a.secret), raw, 200, false)
 	mixed := a.call(browserClient(), "POST", "/oauth/introspect", url.Values{"token": {raw}, "client_id": {secondClientID}}, map[string]string{"Authorization": client})
 	a.status(mixed, 401)
 	info := inspect(first, raw, 200, true)
@@ -561,8 +564,15 @@ func TestAPIVerifierIntrospection(t *testing.T) {
 		}
 	}
 	rotated := change(r, org, "issue", 1, 200)
-	inspect(first, raw, 401, false)
-	inspect(rotated, raw, 200, true)
+	for _, enabled := range []bool{false, true} {
+		// Isolate resource availability from permanent credential retirement.
+		if _, err := a.store.Database().Exec(t.Context(), "UPDATE oauth_api_resources SET enabled=$2 WHERE id=$1", identity.ParseKey[identity.APIResource](r.ID), enabled); err != nil {
+			t.Fatal(err)
+		}
+		inspect(first, raw, 401, false)
+		inspect(rotated, raw, 200, enabled)
+		inspect(client, raw, 200, enabled)
+	}
 	now := a.service.now
 	a.service.now = func() time.Time { return now().Add(memberAccessLifetime) }
 	inspect(rotated, raw, 200, false)

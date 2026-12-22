@@ -44,8 +44,10 @@ const verifierFrom = ` FROM oauth_api_verifier_policies p
  JOIN oauth_api_resources r ON r.id=p.resource_id
  JOIN organizations o ON o.id=r.owner_organization_id `
 
-const currentVerifier = `NOT p.revoked AND r.enabled AND r.access_revision=p.resource_revision
+const validVerifier = `NOT p.revoked AND r.access_revision=p.resource_revision
  AND o.status='enabled' AND p.owner_lifecycle=o.lifecycle_revision`
+
+const currentVerifier = `r.enabled AND ` + validVerifier
 
 const currentConsumer = `c.status='enabled' AND c.lifecycle_revision=s.consumer_lifecycle`
 
@@ -284,8 +286,10 @@ func setVerifierScope(ctx context.Context, tx pgx.Tx, policy resourceKey[APIVeri
 	return nil
 }
 
+// A suspended API has no active tokens. Its unrevoked credentials can still
+// authenticate to receive that decision.
 const verifierAuthFrom = verifierFrom + ` JOIN oauth_api_verifiers v ON v.policy_id=p.id
- WHERE v.verifier_id=$1 AND (v.retire_at IS NULL OR v.retire_at>clock_timestamp()) AND ` + currentVerifier + ` AND (p.all_organizations OR EXISTS (
+ WHERE v.verifier_id=$1 AND (v.retire_at IS NULL OR v.retire_at>clock_timestamp()) AND ` + validVerifier + ` AND (p.all_organizations OR EXISTS (
  SELECT FROM oauth_api_verifier_organizations s JOIN organizations c ON c.id=s.organization_id
  WHERE s.policy_id=p.id AND ` + currentConsumer
 
@@ -321,6 +325,6 @@ func (store *Store) VerifierCovers(ctx context.Context, client OAuthClient, org 
 		return false, nil
 	}
 	var allowed bool
-	err := store.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1"+verifierAuthFrom+" AND c.id=$2)))", client.id, keyOf[Organization](org)).Scan(&allowed)
+	err := store.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1"+verifierAuthFrom+" AND c.id=$2)) AND r.enabled)", client.id, keyOf[Organization](org)).Scan(&allowed)
 	return allowed, err
 }
