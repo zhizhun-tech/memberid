@@ -119,6 +119,13 @@ func (s *Service) registerAPIPolicy(routes routeMux) {
 		}
 		return peopleResult(result.JSON200)
 	}))
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/api-access/{clientId}", s.peopleRead([]string{"after"}, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.ListApplicationPermissionsWithResponse(ctx, p.org, p.PathValue("clientId"), &api.ListApplicationPermissionsParams{XRequestID: p.id, After: p.value("after")})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
 	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/api-access/{clientId}/{resourceId}", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
 		result, err := s.sdk.GetAPIAccessWithResponse(ctx, p.org, p.PathValue("clientId"), p.PathValue("resourceId"), &api.GetAPIAccessParams{XRequestID: p.id})
 		if err != nil {

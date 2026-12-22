@@ -322,8 +322,13 @@ After a lost response check operation history first. See the equivalent
   that state before the deadline. **永久删除** releases the custom URIs
   and permanently removes access. [Review the impact](management-api.md#recovering-a-deleted-api)
   before confirming.
-- In **授权管理 → API 授权**, use the exact client and resource IDs exchanged by the
-  administrators. New delegated permissions allow requests by default.
+- From an interactive OIDC application's details, open **应用 API 权限**.
+  An enrolled organization can also enter the application ID alone in
+  **授权管理 → API 授权**. Compare **应用声明** with **本组织批准**.
+  Choose **查看与编辑** or enter the API resource ID to review another API.
+  Change **静态权限声明** to update the application configuration. To revoke
+  existing approval, change the consuming organization's decision separately.
+- New delegated permissions allow requests by default.
   The API owner can set **委托权限申请** for each permission. To override
   these defaults for one application, clear **遵循 API 默认规则** and select
   only the permissions it may request. An empty list denies all requests.

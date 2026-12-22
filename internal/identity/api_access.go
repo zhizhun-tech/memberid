@@ -258,9 +258,14 @@ func (p *apiPolicy) review() (APIAccessReview, error) {
 			allowed = offered
 		}
 	}
-	if p.enrolled && (len(selected) > 0 || org == p.ClientOwnerID && len(view.Decisions) > 0) {
+	current := p.consumer.current(p.consumerKey())
+	if p.enrolled && (len(selected) > 0 || len(current) > 0 || org == p.ClientOwnerID && len(view.Decisions) > 0) {
 		view.Selected = selected
-		current := p.consumer.current(p.consumerKey())
+		// An enrolled administrator can still see and withdraw an approval
+		// after the application stops declaring that permission.
+		if org != p.ResourceOwnerID && org != p.ClientOwnerID {
+			allowed = append(slices.Clone(selected), current...)
+		}
 		view.Decisions = append(view.Decisions, APIDecision{Authority: "consumer", Scopes: current, Preauthorized: len(current) > 0 && p.consumer.Preauthorized, OfflineConsent: len(current) > 0 && p.consumer.Preauthorized && p.consumer.OfflineConsent && p.OfflineEligible})
 	}
 	if len(view.Decisions) == 0 {
@@ -374,13 +379,11 @@ func (p *apiPolicy) decide(ctx context.Context, tx pgx.Tx, principal Principal, 
 			return err
 		}
 	}
-	if currentFormat != source52 && (len(removed) > 0 || waiverLost) {
+	if currentFormat != source52 && next.Authority != "client" && (len(removed) > 0 || waiverLost) {
 		loss := apiAccessLoss{resource: p.apiID, client: &p.applicationID, removed: removed, waiverLost: waiverLost, authority: next.Authority}
 		switch next.Authority {
 		case "resource":
 			p.client.prune(removed)
-			p.consumer.prune(removed)
-		case "client":
 			p.consumer.prune(removed)
 		case "consumer":
 			loss.consumer = p.consumerID
@@ -390,7 +393,9 @@ func (p *apiPolicy) decide(ctx context.Context, tx pgx.Tx, principal Principal, 
 		}
 	}
 	action := "oauth.access.approve"
-	if next.UseDefaults {
+	if next.Authority == "client" {
+		action = "oauth.access.declare"
+	} else if next.UseDefaults {
 		action = "oauth.access.defaults"
 	} else if len(next.Scopes) == 0 {
 		action = "oauth.access.withdraw"
@@ -432,7 +437,15 @@ func (p *apiPolicy) saveDecision(ctx context.Context, tx pgx.Tx, dest *storedDec
 	if currentFormat != source52 {
 		continued := dest.Reviewed == key && len(dest.Scopes) > 0 && len(next.Scopes) > 0
 		versions := map[string]int64{}
-		if continued {
+		if next.Authority == "client" {
+			// Static declarations do not grant or revoke access. Preserve
+			// the original binding and any pre-upgrade version floors even
+			// when the last declaration is removed.
+			continued = dest.Reviewed == key
+			if continued {
+				versions = dest.ScopeVersions
+			}
+		} else if continued {
 			for _, name := range next.Scopes {
 				if !slices.Contains(dest.Scopes, name) {
 					versions[name] = dest.Version + 1
@@ -488,8 +501,13 @@ func approvedAPI(ctx context.Context, db queryer, org, clientID, resourceID stri
 func (p *apiPolicy) approved() (ApprovedAPI, error) {
 	names := p.client.current(p.clientKey())
 	offered := p.offered()
-	if len(offered) == 0 || len(names) == 0 {
+	if len(offered) == 0 || p.client.Reviewed != p.clientKey() {
 		return ApprovedAPI{}, ErrIneligible
+	}
+	// A generic launch checks the API owner here and binds the actual
+	// approval when the Member selects an organization.
+	if currentFormat != source52 {
+		names = offered
 	}
 	out := ApprovedAPI{ClientRevision: p.client.binding(), ClientVersion: p.client.Version, ClientScopes: p.client.ScopeVersions, Resource: APIResource{ID: p.ResourceID, DisplayName: p.DisplayName, OwnerOrganizationID: p.ResourceOwnerID, ResourceURI: p.ResourceURI, Revision: p.resourceEdit, Enabled: p.resourceEnabled}}
 	if p.consumerID != nil {
@@ -502,9 +520,13 @@ func (p *apiPolicy) approved() (ApprovedAPI, error) {
 		out.ConsumerVersion, out.ConsumerScopes, out.ConsentVersion = p.consumer.Version, p.consumer.ScopeVersions, p.consumer.ConsentVersion
 	}
 	for _, scope := range p.Available {
-		if slices.Contains(names, scope.Name) && slices.Contains(p.client.Scopes, scope.Name) && slices.Contains(offered, scope.Name) {
+		if slices.Contains(names, scope.Name) && slices.Contains(offered, scope.Name) &&
+			(currentFormat != source52 || slices.Contains(p.client.Scopes, scope.Name)) {
 			out.Resource.Scopes = append(out.Resource.Scopes, scope)
 		}
+	}
+	if len(out.Resource.Scopes) == 0 {
+		return ApprovedAPI{}, ErrIneligible
 	}
 	return out, nil
 }

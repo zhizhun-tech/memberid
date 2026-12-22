@@ -79,6 +79,15 @@ export function createAPIVerifier(
   )
 }
 
+export function listApplicationPermissions(organizationId: string, clientId: string, after?: string) {
+  return read((signal, header) =>
+    client.GET("/bff/v1/organizations/{organizationId}/api-access/{clientId}", {
+      signal,
+      params: { header, path: { organizationId, clientId }, query: { after } },
+    })
+  )
+}
+
 export function getAPIAccess(organizationId: string, clientId: string, resourceId: string) {
   return read((signal, header) =>
     client.GET("/bff/v1/organizations/{organizationId}/api-access/{clientId}/{resourceId}", {

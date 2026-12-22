@@ -472,12 +472,49 @@
         }
       }
     },
+    "/api/v1/organizations/{organizationId}/api-access/{clientId}": {
+      "get": {
+        "tags": ["API resources and permissions"],
+        "operationId": "listApplicationPermissions",
+        "summary": "List declared API permissions and this organization's approvals for an application",
+        "description": "Available to the owner or an enrolled organization. Returns up to 20 APIs ordered by resource ID. Follow nextAfter with after. Open an API access review to edit a declaration or withdraw approval separately.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppClientID"},
+          {
+            "in": "query",
+            "name": "after",
+            "schema": {"$ref": "#/components/schemas/ResourceID"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List declared API permissions and this organization's approvals for an application",
+            "headers": {
+              "X-Request-ID": {"$ref": "#/components/headers/RequestID"}
+            },
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ApplicationPermissionPage"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/api/v1/organizations/{organizationId}/api-access/{clientId}/{resourceId}": {
       "get": {
         "tags": ["API resources and permissions"],
         "operationId": "getAPIAccess",
         "summary": "Review the decisions this Member can make",
-        "description": "The path organization determines the role in the review. Resource owners offer permissions, client owners select within the offer and consumers accept within the selection.",
+        "description": "The path organization determines the role in the review. API owners can restrict requests. Application owners declare permissions. Enrolled organizations approve independently and may retain earlier approvals.",
         "parameters": [
           {"$ref": "#/components/parameters/RequestID"},
           {"$ref": "#/components/parameters/AppOrganizationID"},
@@ -502,7 +539,7 @@
         "tags": ["API resources and permissions"],
         "operationId": "putAPIAccess",
         "summary": "Save decisions against the reviewed authority and selections",
-        "description": "Send decisions in review order. Only consumers can preauthorize and select Members or groups. For selected mode include both ID lists. Send an empty scopes list to withdraw. A conflict requires another review.",
+        "description": "Send decisions in review order. Only consumers can preauthorize and select Members or groups. For selected mode include both ID lists. An empty client list removes declarations without withdrawing approvals. An empty consumer list withdraws approval. A conflict requires another review.",
         "parameters": [
           {"$ref": "#/components/parameters/RequestID"},
           {"$ref": "#/components/parameters/AppOrganizationID"},
@@ -4805,6 +4842,44 @@
             "type": "string",
             "maxLength": 512,
             "minLength": 1
+          }
+        }
+      },
+      "ApplicationPermissionPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/ApplicationPermissionSet"}
+          },
+          "nextAfter": {"$ref": "#/components/schemas/ResourceID"}
+        }
+      },
+      "ApplicationPermissionSet": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["resourceId", "displayName", "resourceUri", "enabled", "clientRestricted", "declared", "approved", "preauthorized", "offlineConsent", "scopes"],
+        "properties": {
+          "resourceId": {"$ref": "#/components/schemas/ResourceID"},
+          "displayName": {"type": "string"},
+          "resourceUri": {"type": "string"},
+          "enabled": {"type": "boolean"},
+          "clientRestricted": {"type": "boolean"},
+          "declared": {
+            "type": "array",
+            "items": {"type": "string"}
+          },
+          "approved": {
+            "type": "array",
+            "items": {"type": "string"}
+          },
+          "preauthorized": {"type": "boolean"},
+          "offlineConsent": {"type": "boolean"},
+          "scopes": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/APIScope"}
           }
         }
       },

@@ -3,11 +3,13 @@ package management
 import "net/http"
 
 // ApplicationRoutes rejects undocumented selectors on application operations.
-// Only the service provider directory accepts a cursor and page size.
+// Paged lists validate their documented selectors in their own handlers.
 type ApplicationRoutes struct{ RouteMux }
 
 func (m ApplicationRoutes) HandleFunc(pattern string, handle func(http.ResponseWriter, *http.Request)) {
-	if pattern == "GET /api/v1/organizations/{organizationId}/saml-service-providers" {
+	switch pattern {
+	case "GET /api/v1/organizations/{organizationId}/saml-service-providers",
+		"GET /api/v1/organizations/{organizationId}/api-access/{clientId}":
 		m.RouteMux.HandleFunc(pattern, handle)
 		return
 	}

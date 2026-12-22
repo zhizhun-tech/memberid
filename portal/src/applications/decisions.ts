@@ -8,8 +8,8 @@ export const consentLabels = {
 type Decision = Models["APIDecision"]
 type Selection = Models["APIScopeSelection"]
 
-// Dropping an upstream scope also drops downstream approval. Restoring it
-// requires new decisions at every step, including an explicit waiver.
+// Only an API owner restriction narrows downstream decisions. Removing a
+// declaration leaves the consuming organization's choices alone.
 export function editScopes(
   initial: Decision[],
   decisions: Decision[],
@@ -17,7 +17,7 @@ export function editScopes(
   scopes: string[]
 ): Decision[] {
   return decisions.map((d, i) => {
-    if (i < index) return d
+    if (i < index || (i > index && decisions[index].authority === "client")) return d
     const kept = i === index ? scopes : d.scopes.filter((scope) => scopes.includes(scope))
     if (d.authority !== "consumer") return { ...d, scopes: kept }
     const expanded = kept.some((scope) => !d.scopes.includes(scope))
