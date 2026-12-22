@@ -9,12 +9,21 @@ import (
 )
 
 type MemberField struct {
-	ID         string `json:"id"`
-	Key        string `json:"key"`
-	Label      string `json:"label"`
-	Revision   int64  `json:"revision"`
-	ValueCount int64  `json:"valueCount"`
-	Review     string `json:"review"`
+	Mappings   []MemberFieldMapping `json:"mappings,omitempty"`
+	ID         string               `json:"id"`
+	Key        string               `json:"key"`
+	Label      string               `json:"label"`
+	Revision   int64                `json:"revision"`
+	ValueCount int64                `json:"valueCount"`
+	Review     string               `json:"review"`
+}
+
+type MemberFieldMapping struct {
+	ApplicationID string `json:"applicationId"`
+	DisplayName   string `json:"displayName"`
+	Output        string `json:"output"`
+	Name          string `json:"name"`
+	Operation     string `json:"operation"`
 }
 
 type MemberFieldValue struct {
@@ -28,13 +37,17 @@ type MemberFieldValue struct {
 var memberFieldKey = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]{0,63}$`)
 
 const memberFieldQuery = `SELECT f.id,f.field_key,f.label,f.revision,
- (SELECT count(*) FROM member_field_values v WHERE v.field_id=f.id AND v.value<>'')
+ (SELECT count(*) FROM member_field_values v WHERE v.field_id=f.id AND v.value<>''),
+ (SELECT jsonb_agg(jsonb_build_object('applicationId',s.id,'displayName',coalesce(nullif(s.data->>'displayName',''),s.entity_id),
+     'output',m.output,'name',s.data->'additionalOutputs'->>m.output,'operation',m.operation) ORDER BY s.id,m.output)
+  FROM saml_attribute_mappings m JOIN saml_service_providers s ON s.id=m.service_provider_id
+  WHERE m.organization_id=f.organization_id AND (m.field_id=f.id OR m.second_field_id=f.id))
  FROM member_fields f WHERE f.organization_id=$1 AND f.field_key IS NOT NULL`
 
 func scanMemberField(row pgx.Row) (MemberField, error) {
 	var f MemberField
-	err := row.Scan(ScanKey[MemberField](&f.ID), &f.Key, &f.Label, &f.Revision, &f.ValueCount)
-	f.Review = reviewKey("delete member field", f.ID, f.Revision, f.ValueCount)
+	err := row.Scan(ScanKey[MemberField](&f.ID), &f.Key, &f.Label, &f.Revision, &f.ValueCount, &f.Mappings)
+	f.Review = reviewKey("delete member field", f.ID, f.Revision, f.ValueCount, f.Mappings)
 	return f, storageError(err)
 }
 
@@ -105,13 +118,18 @@ func (s *ManagementService) changeMemberField(ctx context.Context, p Principal, 
 				if old.Review != in.Review {
 					return ErrConflict
 				}
+				if len(old.Mappings) > 0 {
+					if err := old.detachMappings(ctx, tx, owner); err != nil {
+						return err
+					}
+				}
 				if _, err := tx.Exec(ctx, "DELETE FROM member_field_values WHERE field_id=$1", id); err != nil {
 					return err
 				}
 				if _, err := tx.Exec(ctx, "UPDATE member_fields SET field_key=NULL,label=NULL,revision=revision+1 WHERE id=$1", id); err != nil {
 					return err
 				}
-				return managementEvent(ctx, tx, p, org, "", "memberField.delete", map[string]any{"id": old.ID, "key": old.Key, "label": old.Label, "deletedValues": old.ValueCount}, previous)
+				return managementEvent(ctx, tx, p, org, "", "memberField.delete", map[string]any{"id": old.ID, "key": old.Key, "label": old.Label, "deletedValues": old.ValueCount, "removedMappings": old.Mappings}, previous)
 			}
 			if old.Revision != in.Revision {
 				return ErrConflict

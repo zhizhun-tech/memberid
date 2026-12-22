@@ -5451,6 +5451,7 @@
             "format": "int64",
             "minimum": 0
           },
+          "mappings": {"type": "array", "items": {"$ref": "#/components/schemas/MemberFieldMapping"}},
           "valueCount": {
             "type": "integer",
             "format": "int64",
@@ -6324,6 +6325,7 @@
           "preauthorized": {"type": "boolean"},
           "allowMissingUsername": {"type": "boolean"},
           "usernameTemplates": {"type": "object", "additionalProperties": {"type": "string"}},
+          "additionalOutputs": {"type": "object", "description": "Additional output keys and wire names. Omit to keep the current set. Send {} to remove all additional outputs and their mappings.", "additionalProperties": {"type": "string"}},
           "outputNames": {"type": "object", "description": "Exact SAML short names or absolute URIs by DisplayName, Email, Username or OrganizationID. Omit to keep the current overrides. Send {} to reset.", "additionalProperties": {"type": "string"}},
           "attributes": {"type": "array", "items": {"type": "string", "enum": ["DisplayName", "Email", "OrganizationID"]}},
           "revision": {"type": "integer", "format": "int64", "minimum": 0, "maximum": 0}
@@ -6347,6 +6349,7 @@
           "preauthorized": {"type": "boolean"},
           "allowMissingUsername": {"type": "boolean"},
           "usernameTemplates": {"type": "object", "additionalProperties": {"type": "string"}},
+          "additionalOutputs": {"type": "object", "description": "Additional output keys and wire names. Omit to keep the current set. Send {} to remove all additional outputs and their mappings.", "additionalProperties": {"type": "string"}},
           "outputNames": {"type": "object", "description": "Exact SAML short names or absolute URIs by DisplayName, Email, Username or OrganizationID. Omit to keep the current overrides. Send {} to reset.", "additionalProperties": {"type": "string"}},
           "attributes": {"type": "array", "items": {"type": "string", "enum": ["DisplayName", "Email", "OrganizationID"]}},
           "id": {"$ref": "#/components/schemas/ResourceID"},
@@ -6371,6 +6374,7 @@
           "preauthorized": {"type": "boolean"},
           "allowMissingUsername": {"type": "boolean"},
           "usernameTemplates": {"type": "object", "additionalProperties": {"type": "string"}},
+          "additionalOutputs": {"type": "object", "description": "Additional output keys and wire names. Omit to keep the current set. Send {} to remove all additional outputs and their mappings.", "additionalProperties": {"type": "string"}},
           "outputNames": {"type": "object", "description": "Exact SAML short names or absolute URIs by DisplayName, Email, Username or OrganizationID. Omit to keep the current overrides. Send {} to reset.", "additionalProperties": {"type": "string"}},
           "attributes": {"type": "array", "items": {"type": "string", "enum": ["DisplayName", "Email", "OrganizationID"]}},
           "id": {"$ref": "#/components/schemas/ResourceID"},
@@ -6403,12 +6407,37 @@
         "required": ["revision"],
         "properties": {"revision": {"type": "integer", "format": "int64", "minimum": 1}}
       },
+      "SAMLMapping": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["output", "operation"],
+        "properties": {
+          "output": {"type": "string", "description": "A shared output key in additionalOutputs."},
+          "operation": {"type": "string", "enum": ["copy", "constant", "upper", "lower", "join", "emailPrefix"]},
+          "source": {"type": "string", "description": "Built-in source key or local field UUID."},
+          "second": {"type": "string", "description": "Second source for join."},
+          "argument": {"type": "string", "description": "Constant or separator."}
+        }
+      },
+      "MemberFieldMapping": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["applicationId", "displayName", "output", "name", "operation"],
+        "properties": {
+          "applicationId": {"type": "string"},
+          "displayName": {"type": "string"},
+          "output": {"type": "string"},
+          "name": {"type": "string"},
+          "operation": {"type": "string"}
+        }
+      },
       "SAMLUseChange": {
         "type": "object",
         "additionalProperties": false,
         "required": ["enabled"],
         "properties": {
           "enabled": {"type": "boolean"},
+          "mappings": {"type": "array", "items": {"$ref": "#/components/schemas/SAMLMapping"}},
           "attributes": {"type": "array", "items": {"type": "string", "enum": ["DisplayName", "Email", "OrganizationID"]}},
           "expectedRevision": {"type": "integer", "format": "int64", "minimum": 1}
         }
@@ -6425,11 +6454,13 @@
           "publisherDomain": {"type": "string"},
           "enabled": {"type": "boolean"},
           "use": {"type": "string", "enum": ["enabled", "included", "withdrawn", "available"]},
+          "additionalOutputs": {"type": "object", "description": "Additional output keys and wire names. Omit to keep the current set. Send {} to remove all additional outputs and their mappings.", "additionalProperties": {"type": "string"}},
           "disclosure": {
             "type": "object",
             "additionalProperties": false,
             "required": ["attributes", "revision"],
             "properties": {
+              "mappings": {"type": "array", "items": {"$ref": "#/components/schemas/SAMLMapping"}},
               "attributes": {"type": "array", "items": {"type": "string", "enum": ["DisplayName", "Email", "OrganizationID"]}},
               "revision": {"type": "integer", "format": "int64", "minimum": 1}
             }

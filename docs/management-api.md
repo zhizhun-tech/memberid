@@ -257,6 +257,13 @@ zero. Equivalent saves preserve revisions and add no change event.
 Read again after a 409 conflict. Audit events identify the field and
 revision without recording private values.
 
+For a referenced field, GET also returns `mappings` identifying each
+application, its display name, shared output key, signed name and operation.
+Review both join inputs and direct uses through this list. Returning from
+the preview without submitting leaves the field untouched. The same
+confirmed delete removes these local mappings and all values in one
+transaction. Changes to the displayed impact invalidate the review.
+
 Deletion permanently clears all the organization's Member values for the
 field. Only its UUID reservation and historical audit evidence remain.
 Reusing a key always creates an empty field with a new UUID. This deletion
@@ -1849,6 +1856,55 @@ effective names, including conflicts with defaults, and unknown sources
 return 400. See [defaults and migration examples](saml.md#attribute-names).
 Only registration writers can set these names. An enrollment selects
 fields by source and cannot rename them.
+
+### Additional SAML mappings
+
+On registration POST or PUT the publisher sets `additionalOutputs`.
+Use an immutable key per output and a changeable signed name, for example
+`{"additionalOutputs":{"staff":"staff_no","office":"urn:example:office"}}`.
+Keys follow the [custom field key syntax](#organization-member-fields).
+Names follow the same format and uniqueness rules as standard attributes.
+Omission retains the current map. Replacing the map removes all local
+mappings for removed keys. Sending `{}` removes all extra outputs.
+Reusing a removed key starts with no mappings.
+
+GET the [application use](#local-saml-disclosure) to read
+`additionalOutputs`, local `disclosure.mappings` when configured and
+`disclosure.revision`. Only the using organization can set its mappings.
+For example, PUT the following to the enablement endpoint, substituting
+the actual local revision and current selection.
+
+```json
+{
+  "enabled": true,
+  "expectedRevision": 42,
+  "attributes": ["DisplayName", "Email"],
+  "mappings": [
+    {"output":"staff","operation":"copy","source":"employeeId"},
+    {"output":"office","operation":"join","source":"department","second":"jobTitle","argument":" / "}
+  ]
+}
+```
+
+Supply at most one rule per output. Omission retains existing rules.
+Send `[]` to remove them all. An initial external enrollment can include
+rules without a revision. The operator's attribute selection command
+preserves mappings. Use the management API to edit local rules.
+
+| Operation | Inputs |
+| --- | --- |
+| `copy`, `upper`, `lower` | One `source`, unchanged or converted to upper or lower case |
+| `join` | `source`, `second` and an optional `argument` separator of up to 256 bytes |
+| `emailPrefix` | `source` must be `Email`. Uses the local part of the managed address. |
+| `constant` | A nonblank `argument` of up to 1024 characters, with no source |
+
+Use the four standard keys, `employeeId`, `department`, `jobTitle`,
+`employeeHireDate` (UTC), or an active local field's UUID for a source.
+Changing the field label preserves the rule. Any missing or withheld input
+suppresses the entire result. Username follows the publisher's existing
+template. The signed attribute uses the configured output name and its
+corresponding basic or URI format. Management events omit Member values
+and redact constants. See [ownership and pending requests](saml.md#additional-attributes).
 
 ### Local SAML disclosure
 

@@ -124,11 +124,12 @@ func (store *Store) SetSAMLEnablement(ctx context.Context, principal Principal, 
 func (store *Store) ChangeSAMLUse(ctx context.Context, principal Principal, organizationID, id string, change SAMLUseChange) error {
 	if !ValidID(organizationID, OrganizationKind) || !validSAMLServiceProviderID(id) ||
 		change.Enabled == nil || !validSAMLAttributes(change.Attributes) || change.ExpectedRevision < 0 ||
-		(change.Attributes != nil && !*change.Enabled) || (change.ExpectedRevision != 0 && change.Attributes == nil) {
+		((change.Attributes != nil || change.Mappings != nil) && !*change.Enabled) || (change.ExpectedRevision != 0 && change.Attributes == nil) {
 		return ErrInvalid
 	}
 	enabled := *change.Enabled
 	change.Attributes = slices.Clone(change.Attributes)
+	change.Mappings = slices.Clone(change.Mappings)
 	slices.Sort(change.Attributes)
 	return pgx.BeginFunc(ctx, store.pool, func(tx pgx.Tx) error {
 		if err := managementLock(ctx, tx); err != nil {
@@ -143,6 +144,9 @@ func (store *Store) ChangeSAMLUse(ctx context.Context, principal Principal, orga
 		}
 		if sp.Retired || sp.OrganizationID != organizationID && !sp.allowsConsumer(organizationID) {
 			return ErrNotFound
+		}
+		if err := sp.checkMappings(ctx, tx, organizationID, change.Mappings); err != nil {
+			return err
 		}
 		if change.ExpectedRevision > 0 {
 			return sp.updateDisclosure(ctx, tx, principal, organizationID, change)
@@ -171,6 +175,20 @@ func (store *Store) ChangeSAMLUse(ctx context.Context, principal Principal, orga
 			}
 			if !same {
 				return ErrConflict
+			}
+		}
+		if err == nil && change.Mappings != nil {
+			if tag.RowsAffected() == 0 {
+				var old []SAMLMapping
+				if err := tx.QueryRow(ctx, `SELECT `+localMappings+` FROM saml_application_enablements e
+				 WHERE service_provider_id=$1 AND organization_id=$2`, args[:2]...).Scan(&old); err != nil {
+					return err
+				}
+				if !slices.Equal(old, change.Mappings) {
+					return ErrConflict
+				}
+			} else if err := sp.replaceMappings(ctx, tx, organizationID, change.Mappings); err != nil {
+				return err
 			}
 		}
 		if err != nil || tag.RowsAffected() == 0 {
@@ -205,21 +223,22 @@ func (store *Store) ChangeSAMLUse(ctx context.Context, principal Principal, orga
 			}
 		}
 		return managementEvent(ctx, tx, principal, organizationID, "", "saml.serviceProvider.enablement.update", map[string]any{
-			"id": id, "displayName": sp.DisplayName, "ownerOrganizationId": sp.OrganizationID, "enabled": enabled, "attributes": change.Attributes,
+			"id": id, "displayName": sp.DisplayName, "ownerOrganizationId": sp.OrganizationID, "enabled": enabled, "attributes": change.Attributes, "mappings": auditedMappings(change.Mappings),
 		}, map[string]any{"enabled": !enabled})
 	})
 }
 
 type SAMLApplicationUse struct {
-	ApplicationID       string          `json:"applicationId"`
-	DisplayName         string          `json:"displayName"`
-	OwnerOrganizationID string          `json:"ownerOrganizationId"`
-	OwnerName           string          `json:"ownerName"`
-	PublisherDomain     string          `json:"publisherDomain,omitempty"`
-	Enabled             bool            `json:"enabled"`
-	Use                 string          `json:"use"`
-	MemberAdmission     string          `json:"memberAdmission,omitempty"`
-	Disclosure          *SAMLDisclosure `json:"disclosure,omitempty"`
+	AdditionalOutputs   map[string]string `json:"additionalOutputs,omitempty"`
+	ApplicationID       string            `json:"applicationId"`
+	DisplayName         string            `json:"displayName"`
+	OwnerOrganizationID string            `json:"ownerOrganizationId"`
+	OwnerName           string            `json:"ownerName"`
+	PublisherDomain     string            `json:"publisherDomain,omitempty"`
+	Enabled             bool              `json:"enabled"`
+	Use                 string            `json:"use"`
+	MemberAdmission     string            `json:"memberAdmission,omitempty"`
+	Disclosure          *SAMLDisclosure   `json:"disclosure,omitempty"`
 }
 
 func (service *ManagementService) SAMLApplicationUses(ctx context.Context, principal Principal, organizationID, id string) ([]SAMLApplicationUse, error) {
@@ -235,7 +254,8 @@ func (service *ManagementService) SAMLApplicationUses(ctx context.Context, princ
 		     WHEN EXISTS (SELECT 1 FROM application_withdrawals w
                           WHERE w.organization_id=$1 AND w.application_id=s.id) THEN 'withdrawn' ELSE 'available' END,
  CASE WHEN s.organization_id<>$1 AND e.activation_id IS NULL THEN '' WHEN a.selected THEN 'selected' ELSE 'all' END,
- CASE WHEN e.activation_id IS NOT NULL THEN jsonb_build_object('attributes',e.attributes,'revision',e.disclosure_revision) END
+ CASE WHEN e.activation_id IS NOT NULL THEN jsonb_build_object('attributes',e.attributes,'revision',e.disclosure_revision,'mappings',`+localMappings+`) END,
+ s.data->'additionalOutputs'
 		FROM saml_service_providers s JOIN organizations o ON o.id=s.organization_id
 		LEFT JOIN saml_application_enablements e ON e.service_provider_id=s.id AND e.organization_id=$1
 		LEFT JOIN member_admissions a ON a.client_id=s.id AND a.organization_id=$1
@@ -249,7 +269,7 @@ func (service *ManagementService) SAMLApplicationUses(ctx context.Context, princ
 	}
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (SAMLApplicationUse, error) {
 		var v SAMLApplicationUse
-		err := row.Scan(ScanKey[SAMLServiceProvider](&v.ApplicationID), &v.DisplayName, ScanKey[Organization](&v.OwnerOrganizationID), &v.OwnerName, &v.PublisherDomain, &v.Enabled, &v.Use, &v.MemberAdmission, &v.Disclosure)
+		err := row.Scan(ScanKey[SAMLServiceProvider](&v.ApplicationID), &v.DisplayName, ScanKey[Organization](&v.OwnerOrganizationID), &v.OwnerName, &v.PublisherDomain, &v.Enabled, &v.Use, &v.MemberAdmission, &v.Disclosure, &v.AdditionalOutputs)
 		v.DisplayName = cmp.Or(v.DisplayName, v.ApplicationID)
 		return v, err
 	})

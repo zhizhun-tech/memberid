@@ -426,6 +426,26 @@ CREATE TABLE member_field_values (
 );
 CREATE INDEX member_fields_by_member ON member_field_values(member_id);
 
+-- A source is either a built-in key or a reference to a local field.
+CREATE TABLE saml_attribute_mappings (
+    service_provider_id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    output text COLLATE "C" NOT NULL,
+    operation text NOT NULL,
+    source text NOT NULL,
+    field_id uuid,
+    second_source text NOT NULL,
+    second_field_id uuid,
+    argument text NOT NULL,
+    PRIMARY KEY (service_provider_id,organization_id,output),
+    FOREIGN KEY (service_provider_id,organization_id)
+        REFERENCES saml_application_enablements(service_provider_id,organization_id) ON DELETE CASCADE,
+    FOREIGN KEY (field_id,organization_id) REFERENCES member_fields(id,organization_id),
+    FOREIGN KEY (second_field_id,organization_id) REFERENCES member_fields(id,organization_id)
+);
+CREATE INDEX saml_mapping_fields ON saml_attribute_mappings(organization_id,field_id);
+CREATE INDEX saml_mapping_second_fields ON saml_attribute_mappings(organization_id,second_field_id);
+
 CREATE TABLE member_work_profiles (
     member_id uuid PRIMARY KEY,
     organization_id uuid NOT NULL,

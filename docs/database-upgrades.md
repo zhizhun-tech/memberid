@@ -273,6 +273,12 @@ Each applied migration records its source and target versions and SQL checksum t
 
 ### Member work profiles
 
+The new SAML mapping table also starts empty. Existing enrollments keep
+their selections. Reapply the runtime grants so identity can resolve
+mapped inputs when signing. Confirm that applications have no additional
+outputs until explicitly configured. Back up mappings together with
+registrations and local field definitions.
+
 Schema 61 initializes empty organization field definitions and Member
 values. Reapply the runtime grants. Check that the existing Member list
 and sign-in identities are unchanged and that custom fields start empty.

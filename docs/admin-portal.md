@@ -17,9 +17,16 @@ administrators always work within their own organization.
 ## Organizations and Members
 
 In an organization's **成员 → 自定义字段**, define a technical key and
-display label. Edit labels in place. Review the number of affected Members
-before permanently deleting a field. In **编辑资料 → 自定义字段**, save
+display label. Edit labels in place. Review the affected Member count,
+applications and mappings before permanent deletion. In **编辑资料 → 自定义字段**, save
 or clear one Member value at a time. See [field identity and deletion](management-api.md#organization-member-fields).
+
+On the shared SAML registration, use **额外输出属性** to set a key and
+an output name. Changing a name preserves local rules. Removing the key
+removes the corresponding mappings across organizations. On **应用接入**,
+open the SP and choose **本组织的额外属性映射** for the local sources,
+transformations and constants. Review [the resulting attributes](saml.md#additional-attributes)
+before saving.
 
 Open a Member and choose **编辑资料 → 工作资料** to maintain employee ID,
 department, job title and hire date. The time input uses the browser's

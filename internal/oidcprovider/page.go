@@ -200,6 +200,14 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 		if client.usernameTemplates[org] != "" {
 			data.Scopes += ", Username"
 		}
+		sources, err := disclosure.AdditionalSources(r.Context(), service.store.Database(), org, client.usernameTemplates[org] != "")
+		if err != nil {
+			writeLoginOrganizationError(w, err)
+			return
+		}
+		for _, source := range sources {
+			data.Scopes += ", " + source
+		}
 	}
 	if request.SAML == nil && len(choices) == 1 {
 		data.SelectedMemberID = choices[0].ID

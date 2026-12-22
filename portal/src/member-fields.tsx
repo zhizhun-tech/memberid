@@ -92,7 +92,26 @@ function FieldList({ workspace, organizationId }: Scope) {
           type="warning"
           showIcon
           title={field.label + "（" + field.key + "）"}
-          description={`将永久清除本组织 ${field.valueCount} 位成员的字段值。重新创建同名字段也无法恢复。`}
+          description={
+            <>
+              <p>
+                将永久清除本组织 {field.valueCount} 位成员的字段值。重新创建同名字段也无法恢复。
+              </p>
+              {field.mappings?.length ? (
+                <>
+                  <strong>同时移除以下应用映射</strong>
+                  <ul>
+                    {field.mappings.map((m) => (
+                      <li key={m.applicationId + m.output}>
+                        {m.displayName}（{m.applicationId}） · {m.output} → {m.name}（{m.operation}
+                        ）
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
+            </>
+          }
         />
       ),
       check: async (signal) =>

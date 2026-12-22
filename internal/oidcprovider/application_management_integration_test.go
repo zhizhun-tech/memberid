@@ -241,7 +241,7 @@ func TestApplicationManagementSAML(t *testing.T) {
 	owner, consumer := appRoot+a.owner.OrganizationID, appRoot+a.consumer.OrganizationID
 	a.request(a.owner, "GET", owner+"/saml-identity-provider", "", 200)
 	base := owner + "/saml-service-providers"
-	const details = `"entityId":"urn:example:saml","acsUrl":"https://rp.example.test/acs","displayName":"Partner","allowUnsignedRequests":true,"enabled":true,"enrollmentMode":"open"`
+	const details = `"entityId":"urn:example:saml","acsUrl":"https://rp.example.test/acs","displayName":"Partner","allowUnsignedRequests":true,"enabled":true,"enrollmentMode":"open","additionalOutputs":{"staff":"staff_no"}`
 	reg := a.request(a.owner, "POST", base, "{"+details+"}", 201)
 	id := reg["id"].(string)
 	path := base + "/" + id
@@ -272,9 +272,14 @@ func TestApplicationManagementSAML(t *testing.T) {
 	a.request(a.consumer, "GET", uses, "", 200)
 	use := a.request(a.consumer, "GET", uses+"/"+id, "", 200)
 	local := use["disclosure"].(map[string]any)
-	disable := fmt.Sprintf(`{"enabled":true,"attributes":[],"expectedRevision":%.0f}`, local["revision"])
+	disable := fmt.Sprintf(`{"enabled":true,"attributes":[],"mappings":[{"output":"staff","operation":"copy","source":"employeeId"}],"expectedRevision":%.0f}`, local["revision"])
+	a.request(a.consumer, "PUT", path, put, 403)
+	a.request(a.consumer, "PUT", item+"/enablement", `{"enabled":true,"additionalOutputs":{"staff":"change"}}`, 400)
 	a.request(a.owner, "PUT", item+"/enablement", disable, 403)
 	a.request(a.consumer, "PUT", item+"/enablement", disable, 200)
+	if a.request(a.owner, "GET", owner+"/saml-application-uses/"+id, "", 200)["disclosure"].(map[string]any)["mappings"] != nil {
+		t.Fatal("leaked local mappings to publisher")
+	}
 	a.request(a.consumer, "PUT", item+"/enablement", disable, 409)
 	name := uses + "/" + id + "/name-ids/" + a.consumer.ID
 	if a.request(a.consumer, "GET", name, "", 200)["value"] != "" {

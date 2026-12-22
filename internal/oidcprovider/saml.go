@@ -215,6 +215,12 @@ func (service *Service) finishSAML(w http.ResponseWriter, r *http.Request, reque
 					return err
 				}
 			}
+			if status == "" {
+				auth.Additional, err = disclosure.MappedAttributes(r.Context(), tx, auth.OrganizationID, request.MemberID, auth.DisplayName, auth.Email, auth.Username)
+				if err != nil {
+					return err
+				}
+			}
 		}
 		// External observations and row-lock waits must not freeze the validity
 		// window. Recheck locked state against the signing time, including errors.
