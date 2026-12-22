@@ -37,8 +37,8 @@ func TestServiceActorEvidence(t *testing.T) {
 			t.Fatal(err)
 		}
 		raw := a.signClaimsWithType(map[string]any{
-			"iss": config.Issuer, "aud": []string{target.ResourceURI}, "iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(time.Minute).Unix(), "jti": newID(),
-			"tokenUse": "delegated", "sub": a.consumer.ID, "org_id": org, "client_id": client, "scope": target.ScopeToken("read"),
+			"iss": config.Issuer, "aud": []string{target.ID}, "iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(time.Minute).Unix(), "jti": newID(),
+			"tokenUse": "delegated", "sub": a.consumer.ID, "org_id": org, "client_id": client, "scope": "read",
 			"service": apiServiceActor{Kind: subject.Kind, Subject: subject.ID, BindingID: binding},
 			"act":     map[string]string{"iss": config.Issuer, "sub": source}, "original_client_id": exampleClientID,
 		}, "at+jwt")

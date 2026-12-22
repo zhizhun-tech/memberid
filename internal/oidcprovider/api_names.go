@@ -81,16 +81,21 @@ func (g grant) responseScopes() []string {
 	return scopes
 }
 
-// A direct Member token selected with a URI-qualified permission uses the
-// permanent resource audience and local permission names at the API boundary.
+// Only project a single recipient's authorized permissions. The grant keeps
+// its resource-qualified keys independently of the signed API vocabulary.
+func localAPIScopes(scopes []string) string {
+	names := make([]string, len(scopes))
+	for i, s := range scopes {
+		_, names[i], _ = strings.Cut(s, "/")
+	}
+	return strings.Join(names, " ")
+}
+
 func (g grant) apiClaims() ([]string, string) {
-	if !g.Delegated && len(g.Scopes) > 0 && g.APIPrefixes[g.Scopes[0]] != "" {
-		id, _, _ := strings.Cut(g.Scopes[0], "/")
-		names := make([]string, len(g.Scopes))
-		for i, s := range g.Scopes {
-			_, names[i], _ = strings.Cut(s, "/")
+	if len(g.Scopes) > 0 {
+		if id, ok := apiScope(g.Scopes[0]); ok {
+			return []string{id}, localAPIScopes(g.Scopes)
 		}
-		return []string{id}, strings.Join(names, " ")
 	}
 	return g.Audience, strings.Join(g.Scopes, " ")
 }

@@ -109,9 +109,9 @@ func (s *Service) issueServiceToken(ctx context.Context, req serviceRequest, for
 		expiry := now.Add(accessLifetime)
 		id := newID()
 		c := apiAccessClaims{TokenClaims: oidc.TokenClaims{
-			Issuer: s.configuration.Issuer, Subject: a.Subject.ID, Audience: []string{a.Resource.ResourceURI}, ClientID: req.client.id,
+			Issuer: s.configuration.Issuer, Subject: a.Subject.ID, Audience: []string{a.Resource.ID}, ClientID: req.client.id,
 			JWTID: id, IssuedAt: oidc.FromTime(now), NotBefore: oidc.FromTime(now), Expiration: oidc.FromTime(expiry)},
-			TokenUse: "service", OrganizationID: req.path.OrganizationID, Scope: form.Get("scope"),
+			TokenUse: "service", OrganizationID: req.path.OrganizationID, Scope: localAPIScopes(scopes),
 			Service: &apiServiceActor{Kind: a.Subject.Kind, Subject: a.Subject.ID, BindingID: req.path.BindingID}}
 		if !c.validAPIActor(a.Resource, true) {
 			return oidc.ErrInvalidRequest()

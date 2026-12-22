@@ -26,7 +26,7 @@ administrators, expire a sign-in and interrupt verifier storage. The small
 HTTPS resource server loads discovery and public keys once. Its two routes
 have fixed authorization policies. `/offline` validates the signed token
 locally. `/online` also requires a matching active response from the issuer.
-Both require the configured organization, audience, qualified read permission
+Both require the configured organization, Resource UUID audience, local `read` permission
 and allowed caller. The API owns the list-level decision.
 
 ## Configure and withdraw access
@@ -57,7 +57,8 @@ and allowed caller. The API owns the list-level decision.
 
 The following checks passed locally using synthetic data on Windows with
 PostgreSQL 18.7. The test issuer uses loopback HTTP. Resource URIs under
-`.example.test` identify audiences and receive no network traffic.
+`.example.test` select the APIs and receive no network traffic. The signed
+audiences are the resource UUIDs.
 
 | Check | Observation |
 | --- | --- |

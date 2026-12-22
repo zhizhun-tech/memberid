@@ -353,7 +353,7 @@ limits subsequent issuance. [Introspection](#resource-server-introspection)
 rejects an entire token containing a lost permission and delegated tokens
 that depend on it. A token containing only retained permissions stays
 usable. An offline API can still accept an already signed token until
-its expiry. It checks the audience and qualified scopes and enforces its
+its expiry. It checks the audience and local scopes and enforces its
 own record-level rules without receiving group identifiers, polling or
 querying a directory.
 
@@ -422,35 +422,73 @@ Upgrade all serving instances before clients opt in. Before routing traffic back
 
 Access tokens issued for a [registered API](#registered-api-identifiers) use the [RFC 9068 profile](https://www.rfc-editor.org/rfc/rfc9068.html#section-2). Both code redemption and refresh issue a signed compact JWT with a protected `typ` of `at+jwt`, `alg` of `RS256` and the signing key's `kid`. The OAuth response still uses `token_type=Bearer`. ID Tokens, UserInfo, current-organization, management and evidence tokens retain their existing formats.
 
-For URI-qualified direct Member permissions, the sole audience is the API Resource UUID. The JWT `scope` contains local names such as `read write`. The client receives the full names in the OAuth response. The API verifier receives the JWT names and audience through introspection. Never apply the local names to a different audience.
+For every registered API, the sole audience is its API Resource UUID.
+This applies to Member access, service credentials and both types of
+delegation. The JWT `scope` contains space-separated local permission
+names such as `read write`. The API verifier receives the same audience
+and permissions through introspection. The client's token response keeps
+the qualified names. Permission UUIDs stay internal.
 
-This synthetic decoded payload shows the existing UUID-prefixed request format for one Member. It pairs a URI audience with full permission names.
+[RFC 8707 §2](https://www.rfc-editor.org/rfc/rfc8707.html#section-2)
+allows mapping the requested resource to an abstract identifier.
+[RFC 9068 §3](https://www.rfc-editor.org/rfc/rfc9068.html#section-3)
+recommends echoing the requested URI as the audience. MemberID uses one
+stable ID so that the API needs one audience check for all its identifiers.
+The verifier must learn that ID separately. Copy `id` from the owner's
+[API registration](management-api.md#oauth-api-resources) and provision it
+with the issuer. Clients must independently check the destination URL
+before sending a bearer token. [Entra v2](https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference)
+similarly identifies the recipient by the API application's client ID.
+MemberID registers APIs separately and uses the API Resource ID.
+
+This synthetic payload illustrates Member access to Reports. A client
+requesting `https://api.example.test/reports/read` and one requesting
+`api://7160a273-0f93-456d-988f-000000000005/read` reach the same API.
 
 ```json
 {
   "iss": "https://auth.example.test",
   "sub": "7160a273-0f93-456d-988f-000000000002",
   "org_id": "7160a273-0f93-456d-988f-000000000003",
-  "aud": ["https://api.example.test/reports"],
+  "aud": ["7160a273-0f93-456d-988f-000000000005"],
   "client_id": "7160a273-0f93-456d-988f-000000000004",
   "iat": 1800000000,
   "nbf": 1800000000,
   "exp": 1800003600,
   "jti": "00000000-0000-4000-8000-000000000001",
-  "scope": "7160a273-0f93-456d-988f-000000000005/read",
+  "scope": "read",
   "tokenUse": "access"
 }
 ```
 
 ### Resource server checks
 
-1. Configure the exact trusted HTTPS issuer, API URI, resource ID and accepted permissions. Fetch `/.well-known/openid-configuration` from that issuer and verify `issuer` exactly before trusting `jwks_uri`. An [authenticated offline key distribution](operations.md#export-public-verification-keys) also works. Ignore token-supplied key locations.
+1. Configure the exact trusted HTTPS issuer, API Resource ID and accepted permissions. Fetch `/.well-known/openid-configuration` from that issuer and verify `issuer` exactly before trusting `jwks_uri`. An [authenticated offline key distribution](operations.md#export-public-verification-keys) also works. Ignore token-supplied key locations.
 2. Use a maintained JOSE library with an RS256-only allowlist. Require a signed compact token with protected `typ` equal to `at+jwt` or `application/at+jwt`. Select one trusted RSA signing key by `kid` and verify the signature. On an unfamiliar key ID, refresh the trusted JWKS with rate limiting. Reject unknown or ambiguous keys. [Retain previous keys during rollover](operations.md#signing-key-material) until all tokens they signed have expired.
-3. Enforce [issuer and audience validation](https://www.rfc-editor.org/rfc/rfc9068.html#section-4). Require exactly one audience matching the configured Resource UUID for URI-qualified direct Member access or the configured API URI for the UUID-prefixed format. Require nonempty `client_id`, a stable Member `sub`, its `org_id` and a unique token identifier `jti`. Require `tokenUse=access` in addition to the protected type. Use `(iss, sub)` as the identity and verify that the organization and client may perform this operation.
+3. Enforce [issuer and audience validation](https://www.rfc-editor.org/rfc/rfc9068.html#section-4). Require exactly one audience matching the configured Resource UUID. Reject a URI, caller ID, organization ID or verifier ID in its place. For direct Member access require nonempty `client_id`, a stable Member `sub`, its `org_id`, a unique token identifier `jti` and `tokenUse=access`. Use `(iss, sub)` as the identity and verify that the organization and client may perform this operation.
 4. Require `iat` and `exp`. Reject future issuance, a future `nbf`, an expired token or a lifetime over 3,600 seconds for a direct Member token. Enforce the shorter service and delegation limits for their respective profiles. The provider also caps expiry at the original grant deadline. The reference verifier uses no clock tolerance. Synchronize clocks.
-5. Parse `scope` as space-separated exact permissions for this registration. After matching the audience, require the corresponding permission format, such as `read` for the Resource UUID or `7160a273-0f93-456d-988f-000000000005/read` for the URI. Reject mixed formats. Check business permissions separately. Profile, login evidence and management roles are absent.
+5. After matching the audience, parse `scope` as exact local names for this API. Require the operation's permissions. A `read` permission issued for another API has no standing here. Check business permissions separately. Profile, login evidence and management roles are absent.
 
 The [verification implementation](../internal/oidcprovider/api_jwt.go) and [rollover tests](../internal/oidcprovider/api_jwt_integration_test.go) demonstrate these checks. Offline validation can accept a revoked Member credential until expiry, up to one hour from issuance. Update resource servers that enforce the former 600-second ceiling before activating longer issuance. Keep accepting valid shorter tokens. The issuing client can use authenticated `POST /oauth/introspect` for current status. Never distribute its secret to other services.
+
+### Moving from URI audiences
+
+Inventory API gateways, offline verifiers and clients using introspection.
+Record each issuer and Resource UUID from the trusted registration. Check
+that a token for a second API with the same permission fails. Schedule a
+coordinated cutover for services still issuing or accepting URI audiences.
+
+Stop old issuance and let outstanding URI-audience JWTs expire under their
+original checks before switching online validation and token exchange.
+Allow for clock tolerance and the largest issued lifetime (up to one hour
+for direct Member access, ten minutes for service access and two minutes
+for delegation). Keep the original URI reservations throughout. Switch
+all validators to the UUID and local names before enabling new issuance.
+Do not mix issuers running different profiles. If cutover happens early,
+clients with URI-audience tokens must obtain fresh tokens. Existing
+eligible grants can still be used subject to the [upgrade rules](database-upgrades.md#preparing-the-oidc-renewal-cutover).
+On recovery, isolate the restored deployment and reconcile the original
+reservations and validators before permitting old issuance or URI reuse.
 
 ### Service token verification contract
 
@@ -503,7 +541,7 @@ single configured audience and bounded lifetime above. Use the signed mode
 to validate the complete combination in the table. Reject an unknown kind,
 conflicting fields, nested actors, missing provenance, duplicate scopes and
 unexpected fields. Require exact `org_id`, client, subject, service path and
-qualified permission against API policy. Verify each scope allows the
+local permission against API policy. Verify each scope allows the
 [requested mode](management-api.md#permission-modes). A shared client ID,
 a matching UUID or a matching scope alone is insufficient. Verify the
 Member's record access separately for both forms of exchange.

@@ -81,11 +81,11 @@ func (c *apiAccessClaims) validAPIActor(resource identity.APIResource, allowServ
 }
 
 func (c *apiAccessClaims) permits(resource identity.APIResource, scope string) bool {
-	if c.TokenUse != "service" {
-		return hasAPIScope(resource, scope)
-	}
 	return slices.ContainsFunc(resource.Scopes, func(s identity.APIScope) bool {
-		return s.AllowsApplication() && resource.ScopeToken(s.Name) == scope
+		if c.TokenUse == "service" {
+			return s.Name == scope && s.AllowsApplication()
+		}
+		return s.Name == scope && s.AllowsMember()
 	})
 }
 

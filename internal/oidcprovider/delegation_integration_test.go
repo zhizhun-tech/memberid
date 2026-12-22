@@ -163,7 +163,7 @@ func TestConstrainedDelegation(t *testing.T) {
 	}
 	delegated := result["access_token"].(string)
 	claims, err := verifyAPIJWT(delegated, a.server.URL, a.service.configuration.JWKS(), target, a.service.now())
-	if err != nil || claims.Subject != a.otherMember.ID || claims.OrganizationID != org || claims.Actor == nil || claims.Actor.Subject != source.ID || claims.ClientID != actor["actorClientId"] || claims.OriginalClientID != exampleClientID || claims.Scope != to {
+	if err != nil || claims.Subject != a.otherMember.ID || claims.OrganizationID != org || claims.Actor == nil || claims.Actor.Subject != source.ID || claims.ClientID != actor["actorClientId"] || claims.OriginalClientID != exampleClientID || claims.Scope != "read" {
 		t.Fatal("invalid actor or authority")
 	}
 	recorder.Close(3 * time.Second)
