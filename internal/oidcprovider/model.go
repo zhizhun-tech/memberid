@@ -104,7 +104,7 @@ func (c client) RestrictAdditionalAccessTokenScopes() func([]string) []string {
 func (c client) IsScopeAllowed(scope string) bool {
 	// Preserve qualified names through library filtering. The authorization
 	// request must still match an explicit recipient and live approvals.
-	if _, ok := apiScope(scope); ok {
+	if _, ok := apiScope(scope); ok || qualifiedName(scope) {
 		return c.localPolicy
 	}
 	if scope == identity.ManagementScope && c.registration.ManagementAccess {
@@ -188,6 +188,7 @@ type grant struct {
 
 	// Older grants derive their audiences from scopes and narrow permanently on refresh.
 	ExplicitResources bool                    `json:"explicitResources,omitempty"`
+	APIPrefixes       map[string]string       `json:"apiPrefixes,omitempty"`
 	APIAccess         map[string]apiBinding   `json:"apiAccess,omitempty"`
 	Delegation        *identity.APIDelegation `json:"delegation,omitempty"`
 	Delegated         bool                    `json:"delegated,omitempty"`

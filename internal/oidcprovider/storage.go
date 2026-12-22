@@ -66,8 +66,35 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 	}
 	issuer := s.service.configuration.Issuer
 	audiences := requestedResources(ctx)
+	scopes, prefixes, err := resolveAPINames(ctx, s.service.store.Database(), input.Scopes)
+	if err != nil {
+		return nil, err
+	}
+	if len(prefixes) > 0 && len(audiences) == 0 {
+		for _, token := range scopes {
+			if prefixes[token] == "" {
+				continue
+			}
+			id, _ := apiScope(token)
+			if !slices.Contains(audiences, "api://"+id) {
+				audiences = append(audiences, "api://"+id)
+			}
+		}
+	}
 	explicit := len(audiences) != 0
-	access, err := s.bindAPI(ctx, registered, input.Scopes, audiences)
+	access, err := s.bindAPI(ctx, registered, scopes, audiences, prefixes)
+	if err == nil && (len(access) > 0 || slices.Contains(audiences, issuer+identity.UserInfoPath)) {
+		if original, ok := ctx.Value(originalScopesKey{}).([]string); ok && !slices.Equal(original, input.Scopes) {
+			return nil, oidc.ErrInvalidScope()
+		}
+		input.Scopes = scopes
+		audiences = slices.Clone(audiences)
+		for i, uri := range audiences {
+			if id, ok := strings.CutPrefix(uri, "api://"); ok {
+				audiences[i] = access[id].URI
+			}
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -86,6 +113,7 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 	request.UserInfoGroups = slices.Contains(input.Scopes, "groups")
 	request.ExplicitResources = explicit
 	request.APIAccess = access
+	request.APIPrefixes = prefixes
 	if id, ok := ctx.Value(delegationKey{}).(string); ok {
 		d, err := identity.ActiveDelegation(ctx, s.service.store.Database(), id)
 		if err != nil || d.ClientID != input.ClientID || d.OrganizationID != access[d.SourceID].OrganizationID ||
@@ -192,6 +220,9 @@ func (s *storage) SaveAuthCode(ctx context.Context, id, code string) error {
 		}
 		if !request.permitsClient(registered) || !request.AbsoluteExpiry.IsZero() && !canIssue(s.service.now(), request.AbsoluteExpiry) {
 			return oidc.ErrInvalidGrant()
+		}
+		if err := request.lockAPIs(ctx, tx); err != nil {
+			return err
 		}
 		if err := s.service.renewBrowserSignIn(ctx, tx, &request, use); err != nil {
 			return grantEligibilityError(err)
@@ -758,8 +789,8 @@ func (s *storage) SetIntrospectionFromToken(ctx context.Context, info *oidc.Intr
 	info.Active = true
 	info.Subject = subject
 	info.ClientID = g.ClientID
-	info.Audience = g.Audience
-	info.Scope = g.GetScopes()
+	info.Audience, _ = g.apiClaims()
+	info.Scope = g.responseScopes()
 	return nil
 }
 

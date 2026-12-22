@@ -23,14 +23,17 @@ func (s *Store) PersonalConsents(ctx context.Context, p Principal, org string) (
 		return nil, err
 	}
 	rows, err := s.pool.Query(ctx, `WITH previous AS (
- SELECT DISTINCT ON (client_id,recipient,permission) * FROM oauth_personal_consents
- WHERE member_id=$1 AND organization_id=$2 ORDER BY client_id,recipient,permission,approved_order DESC)
+ SELECT DISTINCT ON (client_id,scope_id,permission,CASE WHEN scope_id IS NULL THEN recipient END) *
+ FROM oauth_personal_consents WHERE member_id=$1 AND organization_id=$2
+ ORDER BY client_id,scope_id,permission,CASE WHEN scope_id IS NULL THEN recipient END,approved_order DESC)
  SELECT CASE WHEN p.withdrawn_order IS NULL THEN p.id::text ELSE '' END,c.display_name,c.client_id,
- p.recipient,p.permission,p.offline,o.organization_id IS NOT NULL,coalesce(o.offline,false)
+ coalesce(r.resource_uri,p.recipient),p.permission,p.offline,o.organization_id IS NOT NULL,coalesce(o.offline,false)
  FROM previous p JOIN oidc_clients c ON c.client_id=p.client_id
+ LEFT JOIN oauth_api_scope_identities i ON i.id=p.scope_id
+ LEFT JOIN oauth_api_resources r ON r.id=i.resource_id
  LEFT JOIN oauth_organization_consents o ON o.client_id=p.client_id AND o.organization_id=p.organization_id
- AND o.permission=p.permission AND o.recipient=p.recipient AND o.withdrawn_order IS NULL
- WHERE p.withdrawn_order IS NULL OR o.organization_id IS NOT NULL
+ AND o.scope_id=p.scope_id AND o.withdrawn_order IS NULL
+ WHERE (p.scope_id IS NULL OR NOT i.retired) AND (p.withdrawn_order IS NULL OR o.organization_id IS NOT NULL)
  ORDER BY c.display_name,c.client_id,p.recipient,p.permission`, p.memberID, ParseKey[Organization](org))
 	if err != nil {
 		return nil, err

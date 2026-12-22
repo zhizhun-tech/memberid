@@ -76,7 +76,7 @@ func (g grant) effectiveGrant(ctx context.Context, db databaseReader, issuer str
 		return grant{}, oidc.ErrInvalidGrant()
 	}
 	g.Scopes = scopes
-	return g, nil
+	return g.currentRecipients(ctx, db)
 }
 
 func isAPIScope(scope string) bool { _, ok := apiScope(scope); return ok }

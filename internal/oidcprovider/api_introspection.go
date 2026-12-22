@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
@@ -121,8 +120,9 @@ func (service *Service) activeAPIClaims(ctx context.Context, raw string, resourc
 	if err != nil {
 		return nil, 0, err
 	}
+	audience, scope := g.apiClaims()
 	if g.OrganizationID != c.OrganizationID || g.AuthTime.Unix() <= 0 || g.AuthTime.Unix() > c.IssuedAt.AsTime().Unix() ||
-		!slices.Equal(g.Audience, c.Audience) || strings.Join(g.Scopes, " ") != c.Scope {
+		!slices.Equal(audience, c.Audience) || scope != c.Scope {
 		return nil, 0, errAPIJWT
 	}
 	if g.Delegated {
@@ -133,7 +133,7 @@ func (service *Service) activeAPIClaims(ctx context.Context, raw string, resourc
 		if d == nil || c.Actor == nil || d.SourceID != c.Actor.Subject || d.TargetID != resource.ID || d.ActorClientID() != c.ClientID || g.ClientID != c.OriginalClientID {
 			return nil, 0, errAPIJWT
 		}
-	} else if c.Actor != nil || g.ClientID != c.ClientID || g.APIAccess[resource.ID].URI != resource.ResourceURI {
+	} else if c.Actor != nil || g.ClientID != c.ClientID || g.APIAccess[resource.ID].URI == "" {
 		return nil, 0, errAPIJWT
 	}
 	return c, g.AuthTime.Unix(), nil

@@ -99,7 +99,7 @@ MemberID checks the selected organization and Member, registered client, recipie
 
 An informed decision for an eligible confidential client includes continued use while the Member is away, even if the request asks for online access only. This prior authorization supplies the conditions for reuse under [OpenID Connect Core §11](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess). An offline grant still requires `offline_access`. Old online approvals, public clients and ordinary registration alone cannot supply this authority. For registered APIs the [consuming organization](management-api.md#api-access-decisions) may independently approve continued use for eligible Members. A delegated actor and target require approval of their specific mapping.
 
-In **My sign-ins → Application permissions**, review or withdraw an individual approval after recent authentication. Ending a grant, revoking all sign-ins or signing out leaves approvals intact. Withdrawing one source retains permissions continuously covered by another applicable source. A gap prevents a later decision from restoring access to an existing code or grant. A token signed for a lost permission fails online validation, while offline verification may still accept it until expiry. Renewal can retain independently covered API scopes. Withdrawing a required identity permission or delegation ends dependent grants. The issuer records the Member, client, permission, recipient and withdrawal outcome.
+In **My sign-ins → Application permissions**, review or withdraw an individual approval after recent authentication. Ending a grant, revoking all sign-ins or signing out leaves approvals intact. Withdrawing one source retains permissions continuously covered by another applicable source. A gap permanently removes the permission from existing codes, issued access tokens and implicit renewal. A fresh approval can support a [new, explicit request](#request-a-later-approved-api-permission) using an otherwise valid Refresh Token. A token signed for a lost permission fails online validation, while offline verification may still accept it until expiry. Renewal can retain independently covered API scopes. Withdrawing a required identity permission or delegation ends dependent grants. The issuer records the Member, client, permission, recipient and withdrawal outcome.
 
 ## Group memberships through UserInfo
 
@@ -303,7 +303,7 @@ API permission is eligible, authorization returns `access_denied`, even when
 UserInfo was also requested. The same rules apply to `prompt=none`. Silent
 authorization still requires a valid sign-in and the applicable consent.
 
-An [API registration](management-api.md#oauth-api-resources) defines a recipient and its vocabulary independently of OAuth clients. The wire name of a permission is `{resourceId}/{localName}`. Two resources can each have a local `read` permission. Their full names differ because each starts with its own immutable ID. The slash also excludes collisions with identity, management and authentication evidence scopes. A local name alone never selects a registered API.
+An [API registration](management-api.md#oauth-api-resources) defines a recipient and its vocabulary independently of OAuth clients. For direct Member access, request `{resourceUri}/{localName}` using the registered HTTPS URI or `api://{resourceId}`. For example, `scope=openid https://api.example.test/orders/read` identifies Orders without a separate resource indicator. An explicit `resource` and the permission prefix must resolve to the same API. The issuer compares exact strings without fetching those URIs. The existing `{resourceId}/{localName}` form with a resource indicator remains available. Use one naming form per request. The slash also excludes collisions with identity, management and authentication evidence scopes. A local name alone never selects a registered API.
 
 The multi-resource convention pairs one exact `resource` parameter per destination with one space-separated `scope` parameter containing qualified names. Each prefix must identify one of the selected resources. A name from one API never grants the same local permission on another. Ordinary API permissions do not request login evidence or identity claims.
 
@@ -339,7 +339,7 @@ selecting the lost resource returns `invalid_target`. An explicit subset
 must contain only distinct, effective permissions for the chosen resource.
 After `invalid_target` or `invalid_scope`, retry a valid selection with
 the same unused code or a valid Refresh Token. A successful exchange
-preserves the original grant ceiling and any hard deadline. Earlier Refresh
+preserves the original default selection and any hard deadline. Earlier Refresh
 Tokens keep their own expiries.
 
 Issuance and withdrawal serialize on the client. A committed withdrawal
@@ -416,7 +416,9 @@ Upgrade all serving instances before clients opt in. Before routing traffic back
 
 Access tokens issued for a [registered API](#registered-api-identifiers) use the [RFC 9068 profile](https://www.rfc-editor.org/rfc/rfc9068.html#section-2). Both code redemption and refresh issue a signed compact JWT with a protected `typ` of `at+jwt`, `alg` of `RS256` and the signing key's `kid`. The OAuth response still uses `token_type=Bearer`. ID Tokens, UserInfo, current-organization, management and evidence tokens retain their existing formats.
 
-This synthetic decoded payload shows a client authorized to read reports for one Member.
+For URI-qualified direct Member permissions, the sole audience is the API Resource UUID. The JWT `scope` contains local names such as `read write`. The client receives the full names in the OAuth response. The API verifier receives the JWT names and audience through introspection. Never apply the local names to a different audience.
+
+This synthetic decoded payload shows the existing UUID-prefixed request format for one Member. It pairs a URI audience with full permission names.
 
 ```json
 {
@@ -438,9 +440,9 @@ This synthetic decoded payload shows a client authorized to read reports for one
 
 1. Configure the exact trusted HTTPS issuer, API URI, resource ID and accepted permissions. Fetch `/.well-known/openid-configuration` from that issuer and verify `issuer` exactly before trusting `jwks_uri`. An [authenticated offline key distribution](operations.md#export-public-verification-keys) also works. Ignore token-supplied key locations.
 2. Use a maintained JOSE library with an RS256-only allowlist. Require a signed compact token with protected `typ` equal to `at+jwt` or `application/at+jwt`. Select one trusted RSA signing key by `kid` and verify the signature. On an unfamiliar key ID, refresh the trusted JWKS with rate limiting. Reject unknown or ambiguous keys. [Retain previous keys during rollover](operations.md#signing-key-material) until all tokens they signed have expired.
-3. Enforce [issuer and audience validation](https://www.rfc-editor.org/rfc/rfc9068.html#section-4). Require exactly one audience matching the configured API URI. Require nonempty `client_id`, a stable Member `sub`, its `org_id` and a unique token identifier `jti`. Require `tokenUse=access` in addition to the protected type. Use `(iss, sub)` as the identity and verify that the organization and client may perform this operation.
+3. Enforce [issuer and audience validation](https://www.rfc-editor.org/rfc/rfc9068.html#section-4). Require exactly one audience matching the configured Resource UUID for URI-qualified direct Member access or the configured API URI for the UUID-prefixed format. Require nonempty `client_id`, a stable Member `sub`, its `org_id` and a unique token identifier `jti`. Require `tokenUse=access` in addition to the protected type. Use `(iss, sub)` as the identity and verify that the organization and client may perform this operation.
 4. Require `iat` and `exp`. Reject future issuance, a future `nbf`, an expired token or a lifetime over 3,600 seconds for a direct Member token. Enforce the shorter service and delegation limits for their respective profiles. The provider also caps expiry at the original grant deadline. The reference verifier uses no clock tolerance. Synchronize clocks.
-5. Parse `scope` as space-separated exact permissions for this registration. Require the operation's full permission, such as `7160a273-0f93-456d-988f-000000000005/read`. Do not infer access from the local name alone. Check business permissions separately. Profile, login evidence and management roles are absent.
+5. Parse `scope` as space-separated exact permissions for this registration. After matching the audience, require the corresponding permission format, such as `read` for the Resource UUID or `7160a273-0f93-456d-988f-000000000005/read` for the URI. Reject mixed formats. Check business permissions separately. Profile, login evidence and management roles are absent.
 
 The [verification implementation](../internal/oidcprovider/api_jwt.go) and [rollover tests](../internal/oidcprovider/api_jwt_integration_test.go) demonstrate these checks. Offline validation can accept a revoked Member credential until expiry, up to one hour from issuance. Update resource servers that enforce the former 600-second ceiling before activating longer issuance. Keep accepting valid shorter tokens. The issuing client can use authenticated `POST /oauth/introspect` for current status. Never distribute its secret to other services.
 
@@ -792,9 +794,32 @@ Keep the client secret and Refresh Token on the backend, outside browser storage
 
 Every earlier credential remains sensitive until its own expiry or revocation. A repeated exchange alone does not trigger a replay alarm or revoke the grant. Use `/oauth/revoke` with a valid credential to revoke the entire grant, including concurrent replacements. Authorization codes remain single-use. Public clients receive no Refresh Tokens.
 
-For grants created without resource indicators, a refresh may retain or narrow its scope and its replacement and descendants retain that restriction. For [explicit resource grants](#request-access-tokens-for-separate-apis), rotation preserves the full approval and each access token receives the selected API's scope. Both flows retain the original subject, authentication time, client binding and absolute deadline. MemberID rechecks current identity eligibility and registered client policy before issuing tokens. All credentials remain subject to the original scope ceiling, continuous consent and current permissions. Removing a permission and approving it again cannot restore it to a previous grant. Issuance and revocation serialize on the same grant across replicas.
+For grants created without resource indicators, a refresh may retain or narrow its scope and its replacement and descendants retain that restriction. For [explicit resource grants](#request-access-tokens-for-separate-apis), rotation preserves the full approval and each access token receives the selected API's scope. Both flows retain the original subject, authentication time, client binding and absolute deadline. MemberID rechecks current identity eligibility and registered client policy before issuing tokens. Omitting `scope` retains only continuously approved original permissions. A separate application-level decision can authorize an explicit API request as described below. Issuance and revocation serialize on the same grant across replicas.
 
-Refresh never extends browser SSO. Ordinary issuer logout leaves approved offline grants active. A participating RP should end the matching local sessions and revoke any grants used solely for those sessions when it verifies the Logout Token. On local logout, end the RP session, revoke its interactive grant at `/oauth/revoke` and discard the credentials. An approved offline grant can remain usable after browser expiry. A shortened response does not imply a new authentication.
+Refresh never extends browser SSO. It also leaves each earlier credential's expiry unchanged. Ordinary issuer logout leaves approved offline grants active. A participating RP should end the matching local sessions and revoke any grants used solely for those sessions when it verifies the Logout Token. On local logout, end the RP session, revoke its interactive grant at `/oauth/revoke` and discard the credentials. An approved offline grant can remain usable after browser expiry. A shortened response does not imply a new authentication.
+
+### Request a later approved API permission
+
+A Member approves an application within one organization. Suppose a backend received a Refresh Token for Orders. During a separate sign-in on another device the Member approves reading Invoices, including continued access while away. The authenticated backend can now send the following form to `POST /oauth/token` with that earlier credential.
+
+```text
+grant_type=refresh_token
+refresh_token=<valid credential>
+scope=https://api.example.test/invoices/read
+```
+
+This is a MemberID extension to the original-scope subset rule in [RFC 6749 §6](https://www.rfc-editor.org/rfc/rfc6749.html#section-6). Clients should not assume other issuers support it. MemberID binds each exchange to the application's effective delegated authorization for exactly one Member and organization. To enforce the consent and resource boundaries described in [RFC 9700 §4.14.2](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2), the issuer authenticates the confidential client, checks the presented credential and grant, verifies current resource, client and consumer decisions and Member eligibility, and requires informed offline coverage for every requested permission. Personal approval and eligible organization approval are independent sources. A refusal, online-only approval or loss of the last qualifying source cannot supply coverage.
+
+The new access token records the selected Resource and Scope UUIDs, consent boundary and issued names. The issuer retains approval and withdrawal intervals. A URI change preserves the underlying permission. Reassigning the URI or deleting and recreating a permission with the same name cannot transfer an approval. A fresh decision can cover the new definition. Issued access tokens, the original authentication time and the default selection of the replacement Refresh Token stay unchanged. Expired and revoked credentials stay invalid. A credential from another sign-in can benefit from a later decision, so revoke all affected sign-ins if a credential may have been exposed.
+
+| Token request | Result for URI-qualified permissions |
+| --- | --- |
+| Explicit permissions for one API | Return exactly those names with the supplied prefixes. An optional resource must identify that API. |
+| Only a resource | Select still-effective original permissions and use the supplied URI. |
+| Neither selector | Require a single original target. Retain the original prefix while it still identifies the API. Otherwise use `api://{resourceId}`. |
+| Stale, conflicting or ambiguous selector | Reject the request. Never repair an explicit selector. |
+
+New permissions require an explicit request. This extension does not expand authorization codes, UserInfo, reserved audiences, actor delegations or Client Credentials. The issuer still checks the original grant on each exchange. Revoking that grant ends its earlier and replacement credentials together. Other grants remain independent.
 
 An application can refresh automatically when foreground activity needs an almost-expired Access Token. Avoid refreshing from background polling. MemberID cannot determine whether an arbitrary RP's refresh originated from human foreground activity; that scheduling policy belongs to the client. On `invalid_grant`, discard local token state and start a new standard authorization flow instead of repeatedly retrying an expired or revoked token. Follow [OAuth security guidance on refresh protection](https://www.rfc-editor.org/rfc/rfc9700.html#name-refresh-token-protection).
 

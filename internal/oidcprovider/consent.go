@@ -11,12 +11,13 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 )
 
-// A grant freezes the approved ceiling. Consent can outlive that grant, but
-// never add a permission to it. Require uninterrupted coverage since issuance.
+// A snapshot bounds implicit renewal and each issued token. An explicit
+// application-level request takes a fresh snapshot after checking approval.
 type consentLimit struct {
 	Since      int64             `json:"since"`
 	Offline    bool              `json:"offline"`
 	Recipients map[string]string `json:"recipients"`
+	ScopeIDs   map[string]string `json:"scopeIds,omitempty"`
 }
 
 func (s *storage) requestedConsent(r *authorizationRequest, c client) *consentLimit {
@@ -63,24 +64,58 @@ func (s *storage) requestedConsent(r *authorizationRequest, c client) *consentLi
 	return cover
 }
 
+// Bind the reviewed names to the current definitions before recording a
+// decision. Names and recipient spellings remain available for display.
+func (g *grant) bindConsentScopes(ctx context.Context, db databaseReader) error {
+	c := g.Consent
+	var names []string
+	for scope := range c.Recipients {
+		if isAPIScope(scope) {
+			names = append(names, scope)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	err := db.QueryRow(ctx, `SELECT coalesce(jsonb_object_agg(token,d.id),'{}'::jsonb)
+ FROM unnest($1::text[]) token JOIN oauth_api_scope_identities d
+ ON d.resource_id=split_part(token,'/',1)::uuid AND d.name=split_part(token,'/',2) AND NOT d.retired`, names).Scan(&c.ScopeIDs)
+	if err != nil {
+		return err
+	}
+	if len(c.ScopeIDs) != len(names) {
+		return oidc.ErrInvalidScope()
+	}
+	return nil
+}
+
 // Eligibility, resource approval and scope selection are checked separately.
 // An organization decision never creates an individual approval.
 func (g *grant) covered(ctx context.Context, db databaseReader) (map[string]bool, error) {
 	c := g.Consent
+	if c.Since == 0 {
+		if err := g.bindConsentScopes(ctx, db); err != nil {
+			return nil, err
+		}
+	}
 	var names []string
 	err := db.QueryRow(ctx, `WITH evidence AS (
-  SELECT permission,recipient,approved_order,withdrawn_order FROM oauth_personal_consents
+  SELECT permission,recipient,scope_id,approved_order,withdrawn_order FROM oauth_personal_consents
     WHERE organization_id=$1 AND member_id=$2 AND client_id=$3 AND (NOT $4 OR offline)
   UNION ALL
-  SELECT permission,recipient,approved_order,withdrawn_order FROM oauth_organization_consents
+  SELECT permission,recipient,scope_id,approved_order,withdrawn_order FROM oauth_organization_consents
     WHERE organization_id=$1 AND client_id=$3 AND (NOT $4 OR offline)
  ), covered AS (
-   SELECT permission FROM evidence WHERE ($5::jsonb->>permission)=recipient
+   SELECT permission FROM evidence e WHERE
+     (scope_id IS NULL AND ($7::jsonb->>permission) IS NULL AND ($5::jsonb->>permission)=recipient)
+     OR (scope_id::text=($7::jsonb->>permission) AND EXISTS (
+       SELECT FROM oauth_api_scope_identities d WHERE d.id=e.scope_id AND NOT d.retired
+         AND d.resource_id::text||'/'||d.name=e.permission))
    GROUP BY permission
    HAVING CASE WHEN $6::bigint=0 THEN bool_or(withdrawn_order IS NULL)
      ELSE range_agg(int8range(approved_order,withdrawn_order)) @> int8range($6,NULL) END
  )
- SELECT ARRAY(SELECT permission FROM covered)`, identity.ParseKey[identity.Organization](g.OrganizationID), identity.ParseKey[identity.Member](g.MemberID), identity.ParseKey[identity.OIDCApplication](g.ClientID), c.Offline, c.Recipients, c.Since).Scan(&names)
+ SELECT ARRAY(SELECT permission FROM covered)`, identity.ParseKey[identity.Organization](g.OrganizationID), identity.ParseKey[identity.Member](g.MemberID), identity.ParseKey[identity.OIDCApplication](g.ClientID), c.Offline, c.Recipients, c.Since, c.ScopeIDs).Scan(&names)
 	if err != nil {
 		return nil, err
 	}
@@ -140,11 +175,12 @@ func (s *storage) approveConsent(ctx context.Context, tx pgx.Tx, r *authorizatio
 			return oidc.ErrInvalidGrant()
 		}
 		recipient := r.Consent.Recipients[scope]
+		definition := identity.OptionalKey[identity.APIScope](r.Consent.ScopeIDs[scope])
 		offline := c.registration.Refresh && c.registration.CanRenew()
 		var stale bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM oauth_personal_consents
-    WHERE organization_id=$1 AND member_id=$2 AND client_id=$3 AND recipient=$4 AND permission=$5 AND withdrawn_order>$6)`,
-			org, member, clientID, recipient, scope, r.RequestOrder).Scan(&stale); err != nil {
+    WHERE organization_id=$1 AND member_id=$2 AND client_id=$3 AND scope_id IS NOT DISTINCT FROM $7::uuid AND ($7 IS NOT NULL OR recipient=$4) AND permission=$5 AND withdrawn_order>$6)`,
+			org, member, clientID, recipient, scope, r.RequestOrder, definition).Scan(&stale); err != nil {
 			return err
 		}
 		if stale {
@@ -152,13 +188,13 @@ func (s *storage) approveConsent(ctx context.Context, tx pgx.Tx, r *authorizatio
 		}
 		if offline {
 			if _, err := tx.Exec(ctx, `UPDATE oauth_personal_consents SET withdrawn_order=$6
-     WHERE organization_id=$1 AND member_id=$2 AND client_id=$3 AND recipient=$4 AND permission=$5 AND NOT offline AND withdrawn_order IS NULL`,
-				org, member, clientID, recipient, scope, r.Consent.Since); err != nil {
+     WHERE organization_id=$1 AND member_id=$2 AND client_id=$3 AND scope_id IS NOT DISTINCT FROM $7::uuid AND ($7 IS NOT NULL OR recipient=$4) AND permission=$5 AND NOT offline AND withdrawn_order IS NULL`,
+				org, member, clientID, recipient, scope, r.Consent.Since, definition); err != nil {
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO oauth_personal_consents(organization_id,member_id,client_id,recipient,permission,approved_order,offline)
-    VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, org, member, clientID, recipient, scope, r.Consent.Since, offline); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO oauth_personal_consents(organization_id,member_id,client_id,recipient,permission,approved_order,offline,scope_id)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`, org, member, clientID, recipient, scope, r.Consent.Since, offline, definition); err != nil {
 			return err
 		}
 	}
@@ -166,7 +202,7 @@ func (s *storage) approveConsent(ctx context.Context, tx pgx.Tx, r *authorizatio
 }
 
 // Check every non-API permission and project the still-covered API subset.
-// A lost permission cannot return to this grant after later reapproval.
+// A later approval never retroactively changes this snapshot.
 func (g grant) consentScopes(ctx context.Context, db databaseReader, requested grantScopes) (grantScopes, error) {
 	if g.Consent == nil {
 		return requested, nil

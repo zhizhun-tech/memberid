@@ -122,6 +122,9 @@ func (service *Service) loginPolicy(ctx context.Context, request *authorizationR
 	} else {
 		consentScopes = append(consentScopes, "no access renewal")
 	}
+	if c.Refresh && c.CanRenew() && len(request.APIAccess) > 0 {
+		consentScopes = append(consentScopes, "this application can also request these direct API permissions using valid credentials from earlier sign-ins, including on another device")
+	}
 	return loginPolicy{
 		activation:   activation,
 		registration: browserauth.Policy{ID: c.ID, OrganizationID: c.OrganizationID, SubjectKind: c.SubjectKind, Preauthorized: c.Preauthorized, ReturnURI: request.Input.RedirectURI, IdentityInformation: strings.Join(consentScopes, ", ")},

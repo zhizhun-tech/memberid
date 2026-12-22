@@ -53,7 +53,26 @@ func (service *Service) apiTokenProfile(next http.Handler) http.Handler {
 				return
 			}
 			refresh = input.RefreshToken
-			request, client, err = op.ValidateRefreshTokenRequest(ctx, input, provider)
+			// Authenticate the client and validate ownership with the provider.
+			// Only explicit registered API permissions have an application-wide
+			// authorization check in place of its original-scope subset check.
+			if !slices.ContainsFunc(input.Scopes, func(s string) bool { return qualifiedName(s) || isAPIScope(s) }) {
+				request, client, err = op.ValidateRefreshTokenRequest(ctx, input, provider)
+				break
+			}
+			scopes := input.Scopes
+			input.Scopes = nil
+			var rt op.RefreshTokenRequest
+			rt, client, err = op.ValidateRefreshTokenRequest(ctx, input, provider)
+			if err == nil {
+				if r, ok := rt.(*refreshRequest); ok && r.applicationRequest(scopes) {
+					r.requestedScopes = scopes
+					r.applicationAPI = true
+				} else {
+					err = op.ValidateRefreshTokenScopes(scopes, rt)
+				}
+				request = rt
+			}
 		default:
 			next.ServeHTTP(w, r)
 			return
@@ -76,7 +95,6 @@ func (service *Service) tokenResponse(ctx context.Context, request op.IDTokenReq
 	if err != nil {
 		return nil, err
 	}
-	apiToken := len(g.APIAccess) > 0 && !slices.Equal(requestedResources(ctx), []string{service.configuration.Issuer + identity.UserInfoPath})
 	var id, rotated string
 	var expiry time.Time
 	if refresh != "" || slices.Contains(request.GetScopes(), oidc.ScopeOfflineAccess) {
@@ -104,7 +122,7 @@ func (service *Service) tokenResponse(ctx context.Context, request op.IDTokenReq
 	}
 	issuer := service.configuration.Issuer
 	var access string
-	if apiToken {
+	if len(g.APIAccess) > 0 && !slices.Equal(g.Audience, []string{issuer + identity.UserInfoPath}) {
 		access, err = service.signAPIJWT(g, id, now, expiry)
 	} else {
 		claims := oidc.NewAccessTokenClaims(issuer, g.GetSubject(), g.Audience, expiry, id, client.GetID(), 0)
@@ -148,7 +166,7 @@ func (service *Service) tokenResponse(ctx context.Context, request op.IDTokenReq
 	if !canIssue(sent, minimum(expiry, idExpiry)) {
 		return nil, oidc.ErrInvalidGrant()
 	}
-	return &oidc.AccessTokenResponse{AccessToken: access, IDToken: idToken, RefreshToken: rotated, TokenType: oidc.BearerToken, ExpiresIn: uint64(expiry.Unix() - sent.Unix()), Scope: oidc.SpaceDelimitedArray(g.Scopes)}, nil
+	return &oidc.AccessTokenResponse{AccessToken: access, IDToken: idToken, RefreshToken: rotated, TokenType: oidc.BearerToken, ExpiresIn: uint64(expiry.Unix() - sent.Unix()), Scope: oidc.SpaceDelimitedArray(g.responseScopes())}, nil
 }
 
 type apiAccessClaims struct {
@@ -180,9 +198,10 @@ func (service *Service) signAPIJWT(g *grant, id string, now, expiry time.Time) (
 		}
 	}
 	config := service.configuration
+	audience, scope := g.apiClaims()
 	claims := apiAccessClaims{
-		TokenClaims:    oidc.TokenClaims{Issuer: config.Issuer, Subject: g.MemberID, Audience: g.Audience, ClientID: g.ClientID, JWTID: id, IssuedAt: oidc.FromTime(now), NotBefore: oidc.FromTime(now), Expiration: oidc.FromTime(expiry)},
-		OrganizationID: g.OrganizationID, Scope: strings.Join(g.Scopes, " "), TokenUse: "access",
+		TokenClaims:    oidc.TokenClaims{Issuer: config.Issuer, Subject: g.MemberID, Audience: audience, ClientID: g.ClientID, JWTID: id, IssuedAt: oidc.FromTime(now), NotBefore: oidc.FromTime(now), Expiration: oidc.FromTime(expiry)},
+		OrganizationID: g.OrganizationID, Scope: scope, TokenUse: "access",
 	}
 	if g.Delegated {
 		claims.Actor = &oidc.ActorClaims{Issuer: config.Issuer, Subject: g.Delegation.SourceID}
@@ -236,9 +255,10 @@ func verifyAPIProfile(raw, issuer string, keys jose.JSONWebKeySet, resource iden
 	if c.TokenUse == "access" && c.Actor == nil && c.Service == nil {
 		lifetime = memberAccessLifetime
 	}
+	local := c.TokenUse == "access" && c.Actor == nil && identity.ValidID(resource.ID, identity.APIResourceKind) && slices.Equal(c.Audience, []string{resource.ID})
 	if issuer == "" || c.Issuer != issuer || !validTokenID(c.JWTID) || !validTokenID(c.ClientID) ||
 		!identity.ValidID(c.OrganizationID, identity.OrganizationKind) ||
-		!resource.Enabled || resource.ResourceURI == "" || !slices.Equal(c.Audience, []string{resource.ResourceURI}) ||
+		!resource.Enabled || resource.ResourceURI == "" || !local && !slices.Equal(c.Audience, []string{resource.ResourceURI}) ||
 		issued.Unix() <= 0 || issued.After(now) || c.NotBefore.AsTime().After(now) || !now.Before(expiry) || expiry.Sub(issued) > lifetime {
 		return nil, errAPIJWT
 	}
@@ -247,7 +267,11 @@ func verifyAPIProfile(raw, issuer string, keys jose.JSONWebKeySet, resource iden
 	}
 	scopes := strings.Split(c.Scope, " ")
 	for i, scope := range scopes {
-		if scope == "" || slices.Contains(scopes[:i], scope) || !c.permits(resource, scope) {
+		token := scope
+		if local {
+			token = resource.ScopeToken(scope)
+		}
+		if scope == "" || slices.Contains(scopes[:i], scope) || !c.permits(resource, token) {
 			return nil, errAPIJWT
 		}
 	}
