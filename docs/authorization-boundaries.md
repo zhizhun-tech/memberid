@@ -104,9 +104,10 @@ eligibility and any intervening loss. Rejoining before the next check still
 requires a new authorization for that permission. It may reuse a valid sign-in
 and proceed silently if the normal interaction and consent rules allow.
 
-Keep the original grant ceiling and the [Refresh Token scope across
-rotation](https://www.rfc-editor.org/rfc/rfc6749.html#section-6). Apply losses
-separately. Selecting a subset or switching resources narrows only that access
+Keep the original selection across rotation for implicit renewal. An
+[explicit API request](oidc.md#request-a-later-approved-api-permission) can use
+a later informed offline approval for that same application, organization and
+Member. A recorded loss of Member eligibility still applies. Selecting a subset or switching resources narrows only that access
 token. Preserve other continuously eligible permissions in the same grant,
 independent grants and separately authorized UserInfo access. A loss of
 application admission or withdrawal of a required three-party decision still

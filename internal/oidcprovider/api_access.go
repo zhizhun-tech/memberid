@@ -31,7 +31,7 @@ func apiScope(scope string) (string, bool) {
 	return id, ok && identity.ValidID(id, identity.APIResourceKind)
 }
 
-func (s *storage) bindAPI(ctx context.Context, c client, scopes, targets []string) (map[string]apiBinding, error) {
+func (s *storage) bindAPI(ctx context.Context, c client, scopes, targets []string, prefixes map[string]string) (map[string]apiBinding, error) {
 	userinfo := s.service.configuration.Issuer + identity.UserInfoPath
 	permissions := make(map[string][]string)
 	for _, scope := range scopes {
@@ -56,9 +56,6 @@ func (s *storage) bindAPI(ctx context.Context, c client, scopes, targets []strin
 	delete(remaining, userinfo)
 	if len(remaining) != len(permissions) {
 		return nil, oidc.ErrInvalidTarget()
-	}
-	if original, ok := ctx.Value(originalScopesKey{}).([]string); ok && !slices.Equal(original, scopes) {
-		return nil, oidc.ErrInvalidScope()
 	}
 	for i, scope := range scopes {
 		if slices.Contains(scopes[:i], scope) {
@@ -85,19 +82,27 @@ func (s *storage) bindAPI(ctx context.Context, c client, scopes, targets []strin
 			return nil, oidc.ErrServerError()
 		}
 		uri := approved.Resource.ResourceURI
-		if !remaining[uri] {
+		if !remaining[uri] && !remaining["api://"+id] {
 			return nil, oidc.ErrInvalidTarget()
 		}
 		delete(remaining, uri)
+		delete(remaining, "api://"+id)
 		for _, name := range names {
+			if p := prefixes[name]; p != "" && p != uri && p != "api://"+id {
+				return nil, oidc.ErrInvalidTarget()
+			}
 			if !hasAPIScope(approved.Resource, name) {
 				return nil, oidc.ErrInvalidScope()
 			}
 		}
-		access[id] = apiBinding{Client: approved.ClientRevision, Consumer: approved.ConsumerRevision, OrganizationID: org, URI: uri, ClientVersion: approved.ClientVersion,
-			ConsumerVersion: approved.ConsumerVersion, ConsentRequired: org != "" && !approved.Preauthorized}
+		access[id] = bindingFor(approved, org)
 	}
 	return access, nil
+}
+
+func bindingFor(approved identity.ApprovedAPI, org string) apiBinding {
+	return apiBinding{Client: approved.ClientRevision, Consumer: approved.ConsumerRevision, OrganizationID: org, URI: approved.Resource.ResourceURI, ClientVersion: approved.ClientVersion,
+		ConsumerVersion: approved.ConsumerVersion, ConsentRequired: org != "" && !approved.Preauthorized}
 }
 
 func userInfoScope(scope string) bool {
@@ -121,7 +126,7 @@ func (g *grant) approvedAPI(ctx context.Context, db databaseReader, org, id stri
 	if err != nil {
 		return identity.ApprovedAPI{}, err
 	}
-	if binding.URI != api.Resource.ResourceURI || binding.Client != api.ClientRevision || binding.Consumer != "" && binding.Consumer != api.ConsumerRevision {
+	if binding.URI != api.Resource.ResourceURI && len(g.APIPrefixes) == 0 || binding.Client != api.ClientRevision || binding.Consumer != "" && binding.Consumer != api.ConsumerRevision {
 		return identity.ApprovedAPI{}, identity.ErrIneligible
 	}
 	for _, scope := range g.Scopes {
@@ -161,11 +166,11 @@ func (g *grant) apiResourceIDs() []identity.APIResourceID {
 
 // Lock before the session and grant. Resource changes revoke grants under
 // the corresponding exclusive lock. Decision changes lock the client.
-func (g *grant) lockAPIs(ctx context.Context, tx pgx.Tx) error {
-	if len(g.APIAccess) == 0 {
+func (g *grant) lockAPIs(ctx context.Context, tx pgx.Tx, extra ...identity.APIResourceID) error {
+	if len(g.APIAccess) == 0 && len(extra) == 0 {
 		return nil
 	}
-	ids := g.apiResourceIDs()
+	ids := append(g.apiResourceIDs(), extra...)
 	if g.Delegation != nil {
 		ids = append(ids, identity.ParseKey[identity.APIResource](g.Delegation.TargetID))
 	}
@@ -208,7 +213,7 @@ func (g *grant) apiConsent(ctx context.Context, db databaseReader, org string) (
 		for _, scope := range api.Resource.Scopes {
 			token := api.Resource.ScopeToken(scope.Name)
 			if slices.Contains(g.Scopes, token) {
-				descriptions = append(descriptions, token+" — "+scope.Description)
+				descriptions = append(descriptions, g.scopeName(token)+" — "+scope.Description)
 			}
 		}
 	}

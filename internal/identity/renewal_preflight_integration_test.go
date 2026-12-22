@@ -155,7 +155,15 @@ func TestSchema60OrganizationConsent(t *testing.T) {
 	}
 	db = recoveryConnection(t, dsn)
 	defer closeUpgradeFixture(t, db)
+	var original string
 	check := func(want int) {
+		var current string
+		if err := db.QueryRow(ctx, `SELECT d.id FROM oauth_organization_consents c JOIN oauth_api_scope_identities d
+ ON d.resource_id=c.resource_id AND d.id=c.scope_id AND d.name='read' AND NOT d.retired
+ WHERE c.recipient='https://example.test/legacy'`).Scan(ScanKey[APIScope](&current)); err != nil || current == "" || original != "" && current != original {
+			t.Fatal("unstable migrated scope identity", err)
+		}
+		original = current
 		t.Helper()
 		var count, active, offline int
 		if err := db.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE withdrawn_order IS NULL),count(*) FILTER(WHERE offline)

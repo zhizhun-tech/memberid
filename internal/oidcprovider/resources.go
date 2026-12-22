@@ -83,6 +83,9 @@ func (c client) accessForResource(issuer string, g grant, targets, requestedScop
 		}
 		return g, nil
 	}
+	if len(g.APIAccess) > 0 {
+		return g.selectAPI(targets, requestedScopes, issuer+identity.UserInfoPath)
+	}
 	if len(targets) == 0 {
 		targets = g.Audience
 	}
@@ -90,7 +93,7 @@ func (c client) accessForResource(issuer string, g grant, targets, requestedScop
 		return grant{}, oidc.ErrInvalidTarget()
 	}
 	userinfo := issuer + identity.UserInfoPath
-	if len(g.APIAccess) > 0 || targets[0] == userinfo {
+	if targets[0] == userinfo {
 		return g.resourceToken(targets[0], userinfo, requestedScopes)
 	}
 	scope := c.resourceScope(issuer, targets[0])

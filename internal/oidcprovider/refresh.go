@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -18,6 +19,7 @@ type refreshRequest struct {
 	tokenID         string
 	secretHash      string
 	requestedScopes []string
+	applicationAPI  bool
 }
 
 func (r *refreshRequest) SetCurrentScopes(scopes []string) {
@@ -92,7 +94,20 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		if !registered.authenticatedRenewal(ctx, &request.grant) {
 			return oidc.ErrInvalidClient()
 		}
-		if err := request.lockAPIs(ctx, tx); err != nil {
+		var extra []identity.APIResourceID
+		var scopes []string
+		if request.applicationAPI {
+			scopes, _, err = resolveAPINames(ctx, tx, request.requestedScopes)
+			if err != nil {
+				return err
+			}
+			id, ok := apiScope(scopes[0])
+			if !ok {
+				return oidc.ErrInvalidScope()
+			}
+			extra = append(extra, identity.ParseKey[identity.APIResource](id))
+		}
+		if err := request.lockAPIs(ctx, tx, extra...); err != nil {
 			return err
 		}
 		var sessionID string
@@ -128,6 +143,20 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 		if err := s.eligible(ctx, tx, &request.grant); err != nil {
 			return err
 		}
+		issuer := s.service.configuration.Issuer
+		var effective grant
+		if request.applicationAPI {
+			effective, err = request.applicationGrant(ctx, tx, registered, scopes)
+		} else {
+			effective, err = request.effectiveGrant(ctx, tx, issuer)
+		}
+		if err != nil {
+			return err
+		}
+		accessGrant, err = registered.accessForResource(issuer, effective, requestedResources(ctx), request.requestedScopes)
+		if err != nil {
+			return err
+		}
 		// Recheck the presented credential after blocking work. Only a genuine
 		// hard limit carries over to the replacement.
 		now = s.service.now().Truncate(time.Microsecond)
@@ -141,14 +170,6 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 			horizon = deadline
 		}
 		if _, err := tx.Exec(ctx, "UPDATE oidc_grants SET expires_at=$2 WHERE id=$1", identity.ParseRuntimeUUID(grantID), request.cap(horizon)); err != nil {
-			return err
-		}
-		effective, err := request.effectiveGrant(ctx, tx, s.service.configuration.Issuer)
-		if err != nil {
-			return err
-		}
-		accessGrant, err = registered.accessForResource(s.service.configuration.Issuer, effective, requestedResources(ctx), request.requestedScopes)
-		if err != nil {
 			return err
 		}
 		refreshData, err := json.Marshal(&request.grant)
@@ -166,6 +187,67 @@ func (s *storage) rotateRefresh(ctx context.Context, request *refreshRequest, se
 	}
 	request.grant = accessGrant
 	return accessID, nextSecret, expiry, nil
+}
+
+func (r *refreshRequest) applicationRequest(scopes []string) bool {
+	if len(scopes) == 0 || r.Delegation != nil || r.Delegated || r.Consent == nil || !r.Consent.Offline {
+		return false
+	}
+	incremental := false
+	for _, scope := range scopes {
+		if !qualifiedName(scope) && !isAPIScope(scope) {
+			return false
+		}
+		incremental = incremental || !slices.Contains(r.Scopes, scope)
+	}
+	// An original UUID-qualified subset already has a pinned projection.
+	return incremental
+}
+
+// Project one explicit exchange. The RT still carries the original grant.
+// The saved AT records the exact current definitions and consent boundary,
+// so later approvals cannot restore an older token after a gap in coverage.
+func (r *refreshRequest) applicationGrant(ctx context.Context, tx pgx.Tx, c client, scopes []string) (grant, error) {
+	if !c.localPolicy || r.OrganizationID == "" || !r.applicationRequest(r.requestedScopes) {
+		return grant{}, oidc.ErrInvalidScope()
+	}
+	if _, err := r.consentScopes(ctx, tx, r.Scopes); err != nil {
+		return grant{}, err
+	}
+	id, _ := apiScope(scopes[0])
+	approved, err := identity.ReadApprovedAPI(ctx, tx, r.OrganizationID, r.ClientID, id)
+	if errors.Is(err, identity.ErrNotFound) || errors.Is(err, identity.ErrIneligible) {
+		return grant{}, oidc.ErrInvalidScope()
+	}
+	if err != nil {
+		return grant{}, err
+	}
+	g := r.grant
+	uri := approved.Resource.ResourceURI
+	g.ExplicitResources = true
+	g.APIAccess = map[string]apiBinding{id: bindingFor(approved, r.OrganizationID)}
+	g.Audience = []string{uri}
+	g.Scopes = scopes
+	g.Consent = &consentLimit{Offline: true, Recipients: map[string]string{}}
+	for i, s := range scopes {
+		if !hasAPIScope(approved.Resource, s) || slices.Contains(scopes[:i], s) {
+			return grant{}, oidc.ErrInvalidScope()
+		}
+		g.Consent.Recipients[s] = uri
+	}
+	if err := g.bindConsentScopes(ctx, tx); err != nil {
+		return grant{}, err
+	}
+	if err := tx.QueryRow(ctx, "SELECT nextval('authentication_order')").Scan(&g.Consent.Since); err != nil {
+		return grant{}, err
+	}
+	if err := g.checkIssuedScopes(ctx, tx); err != nil {
+		if errors.Is(err, oidc.ErrInvalidGrant()) {
+			return grant{}, oidc.ErrInvalidScope()
+		}
+		return grant{}, err
+	}
+	return g, nil
 }
 
 func (s *storage) GetRefreshTokenInfo(ctx context.Context, clientID, secret string) (string, string, error) {

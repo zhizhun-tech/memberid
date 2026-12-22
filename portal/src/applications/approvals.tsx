@@ -158,7 +158,7 @@ function Editor(props: Scope & { current: Review; reload: () => void }) {
             {d.preauthorized && (
               <span className="app-danger">
                 {d.offlineConsent
-                  ? "代表本组织符合条件的成员批准以上权限，包括成员离线时的持续访问。"
+                  ? "代表本组织符合条件的成员批准以上权限，包括离线访问。应用也可以使用成员此前在其他设备上登录时获得的有效凭据申请这些权限。"
                   : "代表本组织符合条件的成员批准以上权限，仅限在线访问。"}
               </span>
             )}
