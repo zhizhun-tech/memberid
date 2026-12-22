@@ -9,7 +9,10 @@ CREATE TABLE oauth_api_scope_identities (
 CREATE UNIQUE INDEX oauth_api_scope_active ON oauth_api_scope_identities(resource_id,name) WHERE NOT retired;
 
 INSERT INTO oauth_api_scope_identities(resource_id,name)
-SELECT r.id,s->>'name' FROM oauth_api_resources r CROSS JOIN LATERAL jsonb_array_elements(r.scopes) s;
+-- Older schemas constrained the array but not each element. Preserve
+-- unnamed entries in place without inventing a permission or approval.
+SELECT r.id,s->>'name' FROM oauth_api_resources r CROSS JOIN LATERAL jsonb_array_elements(r.scopes) s
+WHERE jsonb_typeof(s->'name')='string' AND s->>'name'<>'';
 
 CREATE FUNCTION track_api_scope_identity() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
