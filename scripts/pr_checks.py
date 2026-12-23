@@ -16,7 +16,7 @@ ISOLATION = {
 }
 OPT_IN = {"TestManagementQueryProfile", "TestFeishuTopLevelBrowser"}
 CLAIM_PATHS = {"internal/oidcprovider/" + name + ".go" for name in ("http", "model", "storage", "refresh")}
-UPGRADE = re.compile(r"Test(?:DatabaseUpgrade|Schema[0-9]+Upgrade|InitializationRefuses)")
+UPGRADE = re.compile(r"Test(?:DatabaseUpgrade|Schema[0-9]+|InitializationRefuses)")
 DATABASE_INPUTS = (
     "internal/identity/*database*", "internal/identity/migrations/*", "internal/identity/*.sql",
     "internal/identity/testdata/*.sql", "internal/recovery/*", "internal/operatorcli/database*",
@@ -63,6 +63,12 @@ def integration_tests(paths, previous, database_changed):
             add(directory, names)
     if CLAIM_PATHS.intersection(paths):
         add("internal/oidcprovider", ["TestMemberTokenOrganization"])
+    if "scripts/runtime-grants.sql" in paths:
+        # Use the deployed roles, including tests that require CREATEROLE.
+        add("internal/managementserver", ["TestIndependentServices"])
+        add("internal/identityserver", ["TestOIDCStartsWithoutPhoneCredentials"])
+        add("internal/identity", ["TestAPIResourceRecovery", "TestDirectoryCapabilityContinuity",
+                                  "TestDomainReviewEvidence", "TestServiceTrustParallelWithdrawal"])
     if database_changed:
         add("internal/operatorcli", ["TestDatabaseInitRecordsInstalledVersion"])
         add("internal/identity", [name for name in package_tests("internal/identity") if UPGRADE.match(name)])

@@ -9,6 +9,20 @@ from run_selected_tests import verify
 
 
 class PRChecks(unittest.TestCase):
+    def test_runtime_grants_alone_exercise_deployed_roles(self):
+        selected = json.loads(select(["scripts/runtime-grants.sql"])["integration"])
+        self.assertIn("TestIndependentServices", selected["internal/managementserver"])
+        self.assertIn("TestOIDCStartsWithoutPhoneCredentials", selected["internal/identityserver"])
+        self.assertIn("TestDirectoryCapabilityContinuity", selected["internal/identity"])
+
+    def test_migration_alone_includes_schema_specific_checks(self):
+        result = select(["internal/identity/migrations/0061_delegated_consent.sql"])
+        selected = json.loads(result["integration"])["internal/identity"]
+        for test in ("TestSchema60RenewalPreflight", "TestSchema60OrganizationConsent",
+                     "TestSchema60SAMLDisclosure", "TestSchema59ServiceAccountUpgrade",
+                     "TestDatabaseUpgradeRecovery"):
+            self.assertIn(test, selected)
+
     def test_portal_database_lifecycle(self):
         for path in ("internal/portalstore/0001_portal.sql", "internal/portalstore/sessions.go",
                      "internal/operatorcli/bff.go", "internal/recovery/backup.go",

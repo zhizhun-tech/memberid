@@ -120,6 +120,8 @@ Review every change to the full `go list -mod=readonly -m all` graph and the Lin
 
 ## PostgreSQL integration tests
 
+Changes to `scripts/runtime-grants.sql` select integration tests that run the independent services with their deployed PostgreSQL roles. Database migrations include all numbered `TestSchema` integration tests in `internal/identity`, including those named for the behavior they preserve.
+
 Run `sh scripts/test-integration.sh` with the pinned Go and Node.js toolchains, Git Bash or a POSIX shell, and a host installation of PostgreSQL 18 including the server and client utilities. Set `MEMBERID_PG_BINDIR` to its bin directory if `pg_config --bindir` selects another installation. The script builds the Admin Portal, initializes a private SCRAM-authenticated cluster on an ephemeral loopback port, runs the tests and stops and removes the cluster. Each test creates and drops only its own randomly named database.
 
 For a focused run, set `MEMBERID_TEST_PATTERN` to a Go test name expression. The full suite uses the race detector where supported. Windows with cgo disabled runs without it. Linux CI runs the race-enabled suite. To use a pre-provisioned test service, explicitly set `MEMBERID_TEST_DATABASE_URL` for a dedicated role with permission to create test databases, and place PostgreSQL 18 `pg_dump` and `pg_restore` on PATH. Keep credentials in protected local settings. Never point the tests at a user's working database.
