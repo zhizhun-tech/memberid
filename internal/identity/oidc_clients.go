@@ -606,7 +606,7 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 			}
 		}
 		if registration.Retired {
-			if _, err := tx.Exec(ctx, "DELETE FROM oidc_application_enablements WHERE client_id=$1", keyOf[OIDCApplication](id)); err != nil {
+			if _, err := removeEnrollments(ctx, tx, id, "", ""); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, "UPDATE resource_ids SET retired=true WHERE id=$1 AND kind='oidcApplication'", keyOf[OIDCApplication](id)); err != nil {

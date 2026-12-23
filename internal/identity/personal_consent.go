@@ -22,6 +22,10 @@ func (s *Store) PersonalConsents(ctx context.Context, p Principal, org string) (
 	if err := authorizeAll(ctx, s.pool, p, memberConsentResource.require(actionList, org, p.memberID.String())); err != nil {
 		return nil, err
 	}
+	reviews, err := currentConsentReviews(ctx, s.pool, org, "", p.memberID.String())
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.pool.Query(ctx, `WITH previous AS (
  SELECT DISTINCT ON (client_id,scope_id,permission,CASE WHEN scope_id IS NULL THEN recipient END) *
  FROM oauth_personal_consents WHERE member_id=$1 AND organization_id=$2
@@ -31,10 +35,12 @@ func (s *Store) PersonalConsents(ctx context.Context, p Principal, org string) (
  FROM previous p JOIN oidc_clients c ON c.client_id=p.client_id
  LEFT JOIN oauth_api_scope_identities i ON i.id=p.scope_id
  LEFT JOIN oauth_api_resources r ON r.id=i.resource_id
- LEFT JOIN oauth_organization_consents o ON o.client_id=p.client_id AND o.organization_id=p.organization_id
+ LEFT JOIN oauth_api_decisions d ON d.client_id=p.client_id AND d.organization_id=p.organization_id
+ AND d.resource_id=i.resource_id AND d.authority='consumer' AND d.reviewed=ANY($3)
+ LEFT JOIN oauth_organization_consents o ON o.client_id=d.client_id AND o.organization_id=d.organization_id
  AND o.scope_id=p.scope_id AND o.withdrawn_order IS NULL
  WHERE (p.scope_id IS NULL OR NOT i.retired) AND (p.withdrawn_order IS NULL OR o.organization_id IS NOT NULL)
- ORDER BY c.display_name,c.client_id,p.recipient,p.permission`, p.memberID, ParseKey[Organization](org))
+ ORDER BY c.display_name,c.client_id,p.recipient,p.permission`, p.memberID, ParseKey[Organization](org), reviews)
 	if err != nil {
 		return nil, err
 	}
