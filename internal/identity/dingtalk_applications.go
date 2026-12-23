@@ -58,6 +58,7 @@ type DingTalkApplications struct {
 	store   *Store
 	cipher  cipher.AEAD
 	checker DingTalkAuthorizationChecker
+	pages   dingTalkPages
 }
 
 func NewDingTalkApplications(store *Store, key []byte, checker DingTalkAuthorizationChecker) (*DingTalkApplications, error) {
@@ -68,7 +69,7 @@ func NewDingTalkApplications(store *Store, key []byte, checker DingTalkAuthoriza
 	if err != nil {
 		return nil, err
 	}
-	return &DingTalkApplications{store, encrypted, checker}, nil
+	return &DingTalkApplications{store: store, cipher: encrypted, checker: checker}, nil
 }
 
 func providerCipher(key []byte) (cipher.AEAD, error) {

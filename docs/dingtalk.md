@@ -72,6 +72,14 @@ Open the ordinary organization's Member directory and choose **从钉钉通讯�
 
 If DingTalk denies the employee search permission, match the selected source's **Client ID** to the application in the [DingTalk developer Admin Portal](https://open-dev.dingtalk.com/). Open **权限管理**, search for **企业通讯录搜索权限** (permission code `qyapi_addresslist_search`), and enable it. Publish the application version if DingTalk requires publication for the change to take effect. Return to the Member directory and choose **重新查询**. It repeats the search with the same source and employee name. Provisioning requires selecting an employee and confirming separately.
 
+For sequential searches the management service remembers the next upstream
+position for up to one minute. Each position belongs to the same caller,
+organization, provider configuration, directory revision and query. Only a
+digest and pagination metadata are kept. Another replica or a direct jump
+counts visible matches from the beginning. Every page checks access again,
+uses one fresh application token and stops after verifying the next match.
+Employee details are read live, so directory changes can shift page boundaries.
+
 Searching and selecting an employee are read-only. Review the selected employee and choose **确认添加** to create a Member or reuse the verified binding. The dialog reports which occurred, offers the Member ID for copying and links to the Member. Concurrent confirmations resolve to the same Member. A conflicting identity requires a new lookup and verification.
 
 ### Check directory access

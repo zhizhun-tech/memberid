@@ -22,8 +22,12 @@ type provisioningProvider struct {
 	jobNumber string
 }
 
-func (p *provisioningProvider) SearchEmployees(context.Context, string, string, string, string, int) ([]dingtalk.DirectoryEmployee, bool, error) {
-	return []dingtalk.DirectoryEmployee{{UserID: "example-employee", UnionID: "example-union", Name: "Example"}}, false, p.search()
+func (p *provisioningProvider) SearchEmployees(_ context.Context, _, _, _, _ string, _ int, visit func(int, dingtalk.DirectoryEmployee) bool) error {
+	if err := p.search(); err != nil {
+		return err
+	}
+	visit(0, dingtalk.DirectoryEmployee{UserID: "example-employee", UnionID: "example-union", Name: "Example"})
+	return nil
 }
 func (p *provisioningProvider) VerifyMember(_ context.Context, _, _, _, _ string, field *directory.Username) (dingtalk.Member, error) {
 	if field != nil && field.Source == "jobNumber" {

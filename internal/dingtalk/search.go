@@ -30,27 +30,38 @@ type DirectoryError struct {
 func (e *DirectoryError) Error() string { return string(e.Operation) + ": " + e.Cause.Error() }
 func (e *DirectoryError) Unwrap() error { return e.Cause }
 
-func (client *Client) SearchEmployees(ctx context.Context, corp, app, secret, query string, offset int) ([]DirectoryEmployee, bool, error) {
-	if !validValue(query, 128) || offset < 0 || offset > 10000 {
-		return nil, false, ErrUnavailable
+// SearchEmployees walks upstream positions under one application token.
+// The caller stops the walk after verifying the first match on the next page.
+func (client *Client) SearchEmployees(ctx context.Context, corp, app, secret, query string, start int, visit func(int, DirectoryEmployee) bool) error {
+	if !validValue(query, 128) || start < 0 || start >= 10000+DirectoryPageSize {
+		return ErrUnavailable
 	}
 	token, info, err := client.applicationToken(ctx, corp, app, secret)
 	if err != nil {
-		return nil, false, info.failure(ApplicationToken, err)
+		return info.failure(ApplicationToken, err)
 	}
-	ids, more, err := client.searchEmployeeIDs(ctx, token, query, offset, DirectoryPageSize)
-	if err != nil {
-		return nil, false, err
-	}
-	employees := make([]DirectoryEmployee, 0, len(ids))
-	for _, id := range ids {
-		employee, err := client.employeeDetail(ctx, token, id)
+	for pos := start - start%DirectoryPageSize; pos <= 10000; pos += DirectoryPageSize {
+		ids, more, err := client.searchEmployeeIDs(ctx, token, query, pos, DirectoryPageSize)
 		if err != nil {
-			return nil, false, err
+			return err
 		}
-		employees = append(employees, employee)
+		for i, id := range ids {
+			if pos+i < start {
+				continue
+			}
+			employee, err := client.employeeDetail(ctx, token, id)
+			if err != nil {
+				return err
+			}
+			if !visit(pos+i, employee) {
+				return nil
+			}
+		}
+		if !more {
+			break
+		}
 	}
-	return employees, more, nil
+	return nil
 }
 
 func (client *Client) searchEmployeeIDs(ctx context.Context, token, query string, offset, size int) ([]string, bool, error) {

@@ -22,13 +22,14 @@ type batchDingTalk struct {
 	names map[string]string
 }
 
-func (b batchDingTalk) SearchEmployees(_ context.Context, _, _, _, _ string, n int) ([]dingtalk.DirectoryEmployee, bool, error) {
-	var items []dingtalk.DirectoryEmployee
-	for i := n; i < n+10; i++ {
+func (b batchDingTalk) SearchEmployees(_ context.Context, _, _, _, _ string, n int, visit func(int, dingtalk.DirectoryEmployee) bool) error {
+	for i := n; i < 50; i++ {
 		id := fmt.Sprintf("employee%d", i)
-		items = append(items, dingtalk.DirectoryEmployee{UserID: id, UnionID: id, Name: "Alex"})
+		if !visit(i, dingtalk.DirectoryEmployee{UserID: id, UnionID: id, Name: "Alex"}) {
+			break
+		}
 	}
-	return items, n < 40, nil
+	return nil
 }
 func (b batchDingTalk) VerifyMember(_ context.Context, _, _, _, id string, field *directory.Username) (dingtalk.Member, error) {
 	field.Value = b.names[id]

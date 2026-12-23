@@ -11,6 +11,44 @@ import (
 	"testing"
 )
 
+func TestDirectorySearchStopsAtVerifiedLookahead(t *testing.T) {
+	c := New()
+	var tokens, searches, details int
+	c.http.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		var response string
+		switch r.URL.Path {
+		case "/v1.0/oauth2/demo/token":
+			tokens++
+			response = `{"access_token":"synthetic","expires_in":3600}`
+		case "/v1.0/contact/users/search":
+			var body struct{ Offset int }
+			if json.NewDecoder(r.Body).Decode(&body) != nil || body.Offset != 90+10*searches {
+				t.Fatal("unexpected page", body.Offset)
+			}
+			searches++
+			var ids []string
+			for i := range DirectoryPageSize {
+				ids = append(ids, fmt.Sprintf("user%d", body.Offset+i))
+			}
+			raw, _ := json.Marshal(ids)
+			response = fmt.Sprintf(`{"list":%s,"hasMore":true}`, raw)
+		case "/topapi/v2/user/get":
+			id := fmt.Sprintf("user%d", 90+details)
+			response = fmt.Sprintf(`{"errcode":0,"result":{"userid":%q,"unionid":%q,"name":"Example"}}`, id, id)
+			details++
+		default:
+			t.Fatal(r.URL.Path)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(response)), Header: make(http.Header)}, nil
+	})
+	err := c.SearchEmployees(t.Context(), "demo", "app", "synthetic-secret", "Example", 90, func(pos int, _ DirectoryEmployee) bool {
+		return pos < 100
+	})
+	if err != nil || tokens != 1 || searches != 2 || details != 11 {
+		t.Fatal(err, tokens, searches, details)
+	}
+}
+
 func TestSearchEmployeeFailures(t *testing.T) {
 	const permission = `{"code":"Forbidden.AccessDenied.AccessTokenPermissionDenied","message":"private diagnostic"}`
 	for _, tc := range []struct {
@@ -56,10 +94,13 @@ func TestSearchEmployeeFailures(t *testing.T) {
 				}
 				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
 			})
-			items, more, err := client.SearchEmployees(t.Context(), "demo", "app", "synthetic-secret", "Example", 0)
+			err := client.SearchEmployees(t.Context(), "demo", "app", "synthetic-secret", "Example", 0, func(int, DirectoryEmployee) bool {
+				t.Fatal("unexpected candidate")
+				return false
+			})
 			failure, ok := errors.AsType[*DirectoryError](err)
-			if !ok || failure.Operation != tc.stage || !errors.Is(err, tc.want) || items != nil || more || strings.Contains(err.Error(), "private") {
-				t.Fatalf("unexpected directory response: %v, %t, %v", items, more, err)
+			if !ok || failure.Operation != tc.stage || !errors.Is(err, tc.want) || strings.Contains(err.Error(), "private") {
+				t.Fatalf("unexpected directory response: %v", err)
 			}
 		})
 	}
@@ -99,14 +140,18 @@ func TestSearchEmployeesUsesScopedDetailsAndKeepsNamesDistinct(t *testing.T) {
 			}
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(response)), Header: make(http.Header)}, nil
 		})
-		items, more, err := c.SearchEmployees(t.Context(), "demo", "app", "synthetic-secret", "Example", 10)
+		var items []DirectoryEmployee
+		err := c.SearchEmployees(t.Context(), "demo", "app", "synthetic-secret", "Example", 10, func(_ int, item DirectoryEmployee) bool {
+			items = append(items, item)
+			return true
+		})
 		if denied {
-			if err == nil || len(items) != 0 {
-				t.Fatal("inaccessible detail returned partial directory")
+			if failure, ok := errors.AsType[*DirectoryError](err); !ok || failure.Operation != EmployeeDetail || details != 2 {
+				t.Fatal("inaccessible detail did not stop the search", err)
 			}
 			continue
 		}
-		if err != nil || more || len(items) != 2 || items[0].Name != items[1].Name || items[0].UnionID == items[1].UnionID || items[1].JobNumber != "two" {
+		if err != nil || len(items) != 2 || items[0].Name != items[1].Name || items[0].UnionID == items[1].UnionID || items[1].JobNumber != "two" {
 			t.Fatalf("incorrect candidates: %v %v", items, err)
 		}
 	}
