@@ -137,10 +137,11 @@ func TestSAMLManagementConcurrencyPaginationAndAuditRollback(t *testing.T) {
 	}
 	var group sync.WaitGroup
 	outcomes := make(chan error, 2)
-	for _, enabled := range []bool{true, false} {
+	// Both writes must change the registration. A no-op keeps the revision.
+	for _, acs := range []string{"https://a.example.test/first", "https://a.example.test/second"} {
 		group.Go(func() {
 			change := sp
-			change.Enabled = enabled
+			change.ACSURL = acs
 			_, err := service.PutSAMLServiceProvider(t.Context(), principal, change)
 			outcomes <- err
 		})
