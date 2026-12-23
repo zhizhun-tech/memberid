@@ -102,12 +102,23 @@ func TestPortalAPIAccess(t *testing.T) {
 		created := call("POST", regs, `{"displayName":"Workspace","redirectUris":["https://rp.example.test/cb"]}`, 200)
 		id := created["application"].(map[string]any)["clientId"].(string)
 		call("PUT", regs+"/"+id+"/audience", `{"expectedRevision":1,"audience":"enrollable"}`, 200)
+		call("PUT", regs+"/"+id+"/status", `{"expectedRevision":2,"enabled":false}`, 200)
+		call("PATCH", path, `{"expectedRevision":2,"enabled":false}`, 200)
+		call("PATCH", path, `{"expectedRevision":3,"customUris":["https://reports.example.test","https://reports.example.test/v2"]}`, 200)
 		route := "/api-access/" + id + "/" + source
 		review := call("GET", owner+route, "", 200)
+		if review["applicationPaused"] != true || review["resourceEnabled"] != false {
+			t.Fatal("missing suspension on permission review", review)
+		}
 		offer := fmt.Sprintf(`{"expectedReview":%q,"decisions":[{"authority":"resource","scopes":["read"]},{"authority":"client","scopes":["read"]}]}`, review["review"])
 		call("PUT", owner+route, offer, 200)
 		permissions := "/api-access/" + id
 		row := call("GET", owner+permissions, "", 200)["items"].([]any)[0].(map[string]any)
+		if row["applicationPaused"] != true || row["enabled"] != false {
+			t.Fatal("missing suspension on permission list", row)
+		}
+		call("PATCH", path, `{"expectedRevision":4,"enabled":true}`, 200)
+		call("PUT", regs+"/"+id+"/status", `{"expectedRevision":3,"enabled":true}`, 200)
 		if len(call("GET", owner+permissions+"?after="+source, "", 200)["items"].([]any)) != 0 {
 			t.Fatal("unexpected permission page")
 		}

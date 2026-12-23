@@ -352,6 +352,9 @@ After a lost response check operation history first. See the equivalent
 - From an interactive OIDC application's details, open **应用 API 权限**.
   An enrolled organization can also enter the application ID alone in
   **授权管理 → API 授权**. Compare **应用声明** with **本组织批准**.
+  **应用已暂停** and **API 已暂停** identify paused registrations. Both
+  entry points still allow permission changes. Preview shows no eligible
+  permissions until both registrations are enabled.
   Choose **查看与编辑** or enter the API resource ID to review another API.
   An enrolled organization can review an offered permission marked
   **未声明** and approve it without changing the application's configuration.

@@ -740,8 +740,8 @@ and management history.
 
 Read the current registration. PATCH the same item with
 `expectedRevision` and the complete `customUris` array alone. Do not
-include the default. Use `[]` to remove every custom name. The API must
-be enabled. MemberID checks the owner's verified domains for each new
+include the default. Use `[]` to remove every custom name. A paused API
+accepts edits. MemberID checks the owner's verified domains for each new
 name. A conflict or invalid name rolls back the entire edit. The audit
 record includes the previous and current names. The Resource UUID, Scope
 UUIDs, approvals, consent, grants and verifier bindings stay unchanged.
@@ -789,9 +789,9 @@ are inactive at introspection. Other recipients remain available. A
 verifier using only the signed JWT can still accept it until expiry.
 
 Suspension preserves the owner, identifiers, offers, approvals, consent,
-delegations and verifier settings. Administrators can still withdraw
-decisions and revoke credentials. New approvals and changes to retained
-Member selections wait until the API resumes. Removal of a permission remains a
+delegations and verifier settings. Administrators can edit custom URIs,
+manage delegated permissions and revoke credentials while the API is
+paused. Removal of a permission remains a
 permanent change. No expiration or rotation deadline pauses.
 
 PATCH with `enabled: true` and the latest revision to resume. The service
@@ -814,7 +814,7 @@ returns 404. The owner cannot change.
 - `delete` moves the registration to the recycle bin for 30 days (720 hours).
   GET shows `enabled: false`, `recoverUntil` and the prior availability in
   `restoreEnabled`. The [suspension rules](#suspending-an-api) apply.
-  Registration edits stop. Names remain reserved and block normal domain
+  Registration edits and new approvals stop. Names remain reserved and block normal domain
   removal. Decisions can still be withdrawn and credentials revoked.
 - `restore` works only before the deadline. It restores the previous enabled
   or disabled state under the same resource and permission IDs. Only
@@ -1099,7 +1099,9 @@ Adding a first declaration leaves an existing dynamic approval in place.
 
 Roles can coincide. Save changed decisions in the order shown, in one transaction if desired. Only the consumer can approve delegated access for eligible Members. The review exposes `offlineEligible` for confidential clients that support offline renewal. Send `preauthorized: true` for an organization decision and include `offlineConsent: true` only after approving continued access while Members are away. This flag requires both preauthorization and offline eligibility. An omitted or false value approves online use only. The portal discloses the client, API, covered permissions and continued use before confirmation. Expanding the selection clears this approval. Sign-in enrollment and the client's general sign-in preferences never supply API approvals. There is no automatic conversion of existing enrollments or grants.
 
-GET `/api/v1/organizations/{organizationId}/api-access/{clientId}/{resourceId}` returns the client and API names, IDs, owners, exact `resourceUri`, descriptions in `available`, applicable `decisions` and an opaque `review` value. An enrolled consumer sees the delegated permissions offered to this client, including undeclared permissions, and its own decisions. The client owner sees the eligible permissions. Neither receives a list of consumers or another consumer's choices. There is no cross-organization search. A suspended API remains available for review and withdrawal. A disabled client or a pair with no applicable role returns 404. Review the [data shared with the client and API](oidc.md#registered-api-identifiers) before approval.
+GET `/api/v1/organizations/{organizationId}/api-access/{clientId}/{resourceId}` returns the client and API names, IDs, owners, exact `resourceUri`, descriptions in `available`, applicable `decisions` and an opaque `review` value. An enrolled consumer sees the delegated permissions offered to this client, including undeclared permissions, and its own decisions. The client owner sees the eligible permissions. Neither receives a list of consumers or another consumer's choices. There is no cross-organization search. A retired client or a pair with no applicable role returns 404. Review the [data shared with the client and API](oidc.md#registered-api-identifiers) before approval.
+
+The review reports `resourceEnabled` (called `enabled` in the permission list). Both responses include `applicationPaused` when the application is paused and `resourceDeleted` when the API is in the recycle bin. Either pause allows normal edits. A deleted API permits withdrawals only.
 
 Treat `review` as opaque. When a service update changes the review format, reload the decision before saving. An outdated `expectedReview` returns 409. New approvals and delegation proposals bind to canonical resource UUIDs and the relevant revisions. A change in how an ID is displayed does not require a new approval. Existing untagged digests are checked against their original encoding without changing approval revisions. Missing or mismatched digests confer no access.
 
@@ -2078,7 +2080,7 @@ Enrolling shares the organization's stable ID, current display name and consumer
 
 Client changes advance the edit revision and reject conflicting saves. Reload any open approval form. Correcting a name, saving equivalent settings, updating logout endpoints or replacing the client secret preserves pending logins, codes, API approvals, delegations and grants. Use the new secret immediately. Existing management application tokens retain their separate credential cutover rules.
 
-During application suspension, administrators can still list and review API permissions, remove scopes and withdraw preauthorization or offline consent. Retained scopes keep their Member selections. Attempts to expand approvals return 409. Preview reports no usable scopes until the application resumes.
+While the application, API or both are paused, each administrator can still manage delegated permissions under the usual rules. This includes offers, declarations, approvals, Member and group selections, preauthorization and offline consent. Preview reports no usable scopes until both registrations are enabled. Saving a decision never resumes a registration.
 
 To pause an application across all organizations, send `{"enabled":false,"expectedRevision":3}` to the platform registration with `PATCH` or to the owner's `PUT /status` endpoint. Resume with `enabled: true` and the current revision. An unchanged status at the current revision returns success without a revision increment or audit entry. A stale revision still returns 409. Each actual transition records `oidc.application.status.update` with the actor, organization, application ID and display name, prior and new enabled flags and revisions. Secrets and unrelated registration settings stay out of this event.
 

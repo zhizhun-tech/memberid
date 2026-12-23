@@ -80,7 +80,7 @@ func ReadDelegatedRequest(ctx context.Context, db queryer, org, client, resource
 	// API lifecycles even when neither party wrote an optional decision.
 	out := ApprovedAPI{ClientRevision: p.clientKey(), ClientVersion: p.client.Version, ClientScopes: p.client.ScopeVersions,
 		ConsumerVersion: p.consumer.Version, Policy: p.policy,
-		Resource: APIResource{ID: p.ResourceID, DisplayName: p.DisplayName, OwnerOrganizationID: p.ResourceOwnerID, ResourceURI: p.ResourceURI, Revision: p.resourceEdit, Enabled: p.resourceEnabled}}
+		Resource: APIResource{ID: p.ResourceID, DisplayName: p.DisplayName, OwnerOrganizationID: p.ResourceOwnerID, ResourceURI: p.ResourceURI, Revision: p.resourceEdit, Enabled: p.ResourceEnabled}}
 	if org != "" {
 		out.ConsumerRevision = reviewKey("enrollment", p.resourceKey(), org, p.consumerLifecycle, p.activation)
 	}

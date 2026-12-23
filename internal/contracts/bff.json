@@ -4216,6 +4216,8 @@
         "additionalProperties": false,
         "required": ["resourceId", "displayName", "resourceUri", "enabled", "clientRestricted", "declared", "approved", "preauthorized", "offlineConsent", "scopes"],
         "properties": {
+          "applicationPaused": {"type": "boolean", "description": "True while application use is paused."},
+          "resourceDeleted": {"type": "boolean", "description": "True for an API in the recycle bin. Only withdrawals are allowed."},
           "resourceId": {"$ref": "#/components/schemas/ResourceID"},
           "displayName": {"type": "string"},
           "resourceUri": {"type": "string"},
@@ -4705,8 +4707,11 @@
       "APIAccessReview": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["organizationId", "clientId", "clientName", "clientOwnerId", "clientOwnerName", "resourceId", "displayName", "resourceOwnerId", "resourceOwnerName", "resourceUri", "available", "decisions", "review"],
+        "required": ["organizationId", "clientId", "clientName", "clientOwnerId", "clientOwnerName", "resourceId", "displayName", "resourceOwnerId", "resourceOwnerName", "resourceUri", "resourceEnabled", "available", "decisions", "review"],
         "properties": {
+          "applicationPaused": {"type": "boolean", "description": "True while application use is paused."},
+          "resourceEnabled": {"type": "boolean", "description": "Whether the API is enabled for use, independent of saved permissions."},
+          "resourceDeleted": {"type": "boolean", "description": "True for an API in the recycle bin. Only withdrawals are allowed."},
           "consentPolicy": {"type":"string","enum":["administrators","members"],"description":"Acting consumer only. The policy for new decisions leaves existing valid consent in place."},
           "withdrawnScopes": {"type":"array","items":{"type":"string"},"description":"Explicit consumer withdrawals among the permissions in this review. A Member cannot override them."},
           "clientRestricted": {"type":"boolean","description":"An explicit list overrides the default request policy for this client."},

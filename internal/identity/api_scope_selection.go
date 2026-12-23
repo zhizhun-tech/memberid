@@ -162,10 +162,9 @@ func (p *apiPolicy) prepareDecisions(ctx context.Context, tx pgx.Tx, in APIAcces
 				}
 			}
 		}
-		// During suspension only withdrawals are available. Keep the
-		// selections of any permissions that remain approved.
-		if (!p.resourceEnabled || p.applicationPaused) && (next.Preauthorized && !before.Preauthorized || next.OfflineConsent && !before.OfflineConsent ||
-			p.applicationPaused && next.UseDefaults && !before.UseDefaults ||
+		// A registration in the recycle bin only accepts withdrawals.
+		if p.ResourceDeleted && (next.Preauthorized && !before.Preauthorized || next.OfflineConsent && !before.OfflineConsent ||
+			next.UseDefaults && !before.UseDefaults ||
 			slices.ContainsFunc(next.Scopes, func(name string) bool { return !slices.Contains(before.Scopes, name) }) ||
 			slices.ContainsFunc(next.Selections, func(s APIScopeSelection) bool { return !sameScopeSelection(s, before.selection(s.Scope)) })) {
 			return nil, ErrConflict
@@ -295,7 +294,7 @@ func (service *ManagementService) PreviewAPIAccess(ctx context.Context, principa
  FROM members WHERE organization_id=$1 AND id=$3`, p.consumerID, p.applicationID, member).Scan(&preview.Blocked, &preview.Admitted, &groups); err != nil {
 			return storageError(err)
 		}
-		allowed := !p.applicationPaused && p.resourceEnabled && preview.Admitted && !preview.Blocked
+		allowed := !p.ApplicationPaused && p.ResourceEnabled && preview.Admitted && !preview.Blocked
 		preview.Before = consumer.before.matches(memberID, groups, allowed)
 		preview.After = consumer.next.matches(memberID, groups, allowed)
 		return nil

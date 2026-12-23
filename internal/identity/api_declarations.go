@@ -11,16 +11,18 @@ import (
 // ApplicationPermissionSet separates static configuration from decisions
 // made by the acting organization. Neither is evidence of token use.
 type ApplicationPermissionSet struct {
-	ResourceID       string     `json:"resourceId"`
-	DisplayName      string     `json:"displayName"`
-	ResourceURI      string     `json:"resourceUri"`
-	Enabled          bool       `json:"enabled"`
-	ClientRestricted bool       `json:"clientRestricted"`
-	Scopes           []APIScope `json:"scopes"`
-	Declared         []string   `json:"declared"`
-	Approved         []string   `json:"approved"`
-	Preauthorized    bool       `json:"preauthorized"`
-	OfflineConsent   bool       `json:"offlineConsent"`
+	ResourceID        string     `json:"resourceId"`
+	DisplayName       string     `json:"displayName"`
+	ResourceURI       string     `json:"resourceUri"`
+	Enabled           bool       `json:"enabled"`
+	ApplicationPaused bool       `json:"applicationPaused,omitempty"`
+	ResourceDeleted   bool       `json:"resourceDeleted,omitempty"`
+	ClientRestricted  bool       `json:"clientRestricted"`
+	Scopes            []APIScope `json:"scopes"`
+	Declared          []string   `json:"declared"`
+	Approved          []string   `json:"approved"`
+	Preauthorized     bool       `json:"preauthorized"`
+	OfflineConsent    bool       `json:"offlineConsent"`
 }
 
 func (service *ManagementService) ApplicationPermissions(ctx context.Context, principal Principal, org, client, after string) (Page[ApplicationPermissionSet], error) {
@@ -68,7 +70,8 @@ func (service *ManagementService) ApplicationPermissions(ctx context.Context, pr
 			if p.enrolled {
 				approved = p.consumer.current(p.consumerKey())
 			}
-			item := ApplicationPermissionSet{ResourceID: id, DisplayName: p.DisplayName, ResourceURI: p.ResourceURI, Enabled: p.resourceEnabled, ClientRestricted: !p.usesDefaults(),
+			item := ApplicationPermissionSet{ResourceID: id, DisplayName: p.DisplayName, ResourceURI: p.ResourceURI, Enabled: p.ResourceEnabled, ClientRestricted: !p.usesDefaults(),
+				ApplicationPaused: p.ApplicationPaused, ResourceDeleted: p.ResourceDeleted,
 				Declared: []string{}, Approved: []string{}}
 			offered := p.offered()
 			for _, scope := range p.Available {
