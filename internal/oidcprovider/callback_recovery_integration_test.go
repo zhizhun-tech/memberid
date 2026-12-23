@@ -80,7 +80,7 @@ func TestCallbackRecovery(t *testing.T) {
 						check(f.call(f.browser, "GET", path, nil, nil), 400, "original browser window", false)
 					case "expired":
 						at := f.service.now()
-						delay := time.Hour
+						delay := 30 * time.Minute
 						if linking {
 							delay = 6 * time.Minute
 						}

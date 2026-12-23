@@ -113,13 +113,13 @@ func TestOIDCConcurrentSSOConfirmationAndExpiry(t *testing.T) {
 	})
 	f.status(f.exchange(exampleClientID, code, verifier), http.StatusOK)
 	f.checkOIDCRequests(2)
-	elapsed.Store(int64(6 * time.Minute))
+	elapsed.Store(int64(11 * time.Minute))
 	if err := f.service.Cleanup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	f.status(confirm(), http.StatusBadRequest)
 	f.checkOIDCRequests(2)
-	elapsed.Store(int64(66 * time.Minute))
+	elapsed.Store(int64(71 * time.Minute))
 	if err := f.service.Cleanup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -153,15 +153,17 @@ func TestLoginDeadlines(t *testing.T) {
 		browser, sms, code, delay, redeem int
 		want                              int
 	}{
-		{"default delayed sign-in", 60, 10, 5, 59, 0, 200},
-		{"default delayed exchange", 60, 10, 5, 0, 4, 200},
-		{"code deadline", 60, 10, 5, 0, 5, 400},
+		{name: "default delayed sign-in", sms: 10, delay: 29, want: 200},
+		{name: "default interaction deadline", sms: 10, delay: 29, redeem: 1, want: 400},
+		{name: "default delayed exchange", sms: 10, redeem: 9, want: 200},
+		{name: "default code deadline", sms: 10, redeem: 10, want: 400},
+		{"longer interaction", 60, 10, 5, 59, 0, 200},
 		{"shorter interaction wins", 15, 3, 5, 14, 1, 400},
 		{"shorter code wins", 30, 4, 2, 0, 2, 400},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			f := newFixture(t)
-			if test.browser != 60 {
+			if test.browser != 0 {
 				f.service.loginMinutes.Browser = test.browser
 				f.service.loginMinutes.SMS = test.sms
 				f.service.loginMinutes.AuthorizationCode = test.code

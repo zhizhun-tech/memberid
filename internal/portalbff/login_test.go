@@ -158,7 +158,8 @@ func TestPortalLoginTimeout(t *testing.T) {
 		raw     string
 		seconds int
 	}{
-		{"{}", 3600}, {`{"loginTimeoutMinutes":18}`, 1080},
+		{"{}", 1800}, {`{"loginTimeoutMinutes":18}`, 1080},
+		{`{"loginTimeoutMinutes":0}`, 1800}, {`{"loginTimeoutMinutes":60}`, 3600},
 		{`{"loginTimeoutMinutes":-1}`, 0}, {`{"loginTimeoutMinutes":61}`, 0},
 	} {
 		if err := os.WriteFile(filepath.Join(dir, "portal.json"), []byte(test.raw), 0600); err != nil {

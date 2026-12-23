@@ -21,12 +21,12 @@ func TestLoginTimeoutConfiguration(t *testing.T) {
 		return c, err
 	}
 	c, err := read("")
-	want := LoginTimeoutMinutes{CLI: 60, Browser: 60, SMS: 10, DingTalk: 60, Feishu: 60, AuthorizationCode: 5}
+	want := LoginTimeoutMinutes{CLI: 30, Browser: 30, SMS: 10, DingTalk: 30, Feishu: 30, AuthorizationCode: 10}
 	if err != nil || c.LoginTimeoutMinutes.WithDefaults() != want {
 		t.Fatal("login defaults", c.LoginTimeoutMinutes, err)
 	}
-	c, err = read(`"cli":15,"browser":30,"sms":4,"dingTalk":25,"feishu":0,"authorizationCode":1`)
-	want = LoginTimeoutMinutes{CLI: 15, Browser: 30, SMS: 4, DingTalk: 25, Feishu: 60, AuthorizationCode: 1}
+	c, err = read(`"cli":15,"browser":60,"sms":4,"dingTalk":25,"feishu":0,"authorizationCode":1`)
+	want = LoginTimeoutMinutes{CLI: 15, Browser: 60, SMS: 4, DingTalk: 25, Feishu: 30, AuthorizationCode: 1}
 	if err != nil || c.LoginTimeoutMinutes.WithDefaults() != want {
 		t.Fatal("login overrides", c.LoginTimeoutMinutes, err)
 	}
