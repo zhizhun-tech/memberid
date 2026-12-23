@@ -188,7 +188,8 @@ const applicationIdentityHasGrant = "(" + otherApplicationGrants + " OR " + stor
 
 const applicationIdentityFrom = ` FROM management_application_identities i JOIN organizations o ON o.id=i.organization_id
  JOIN oidc_clients c ON c.client_id=i.client_id AND (c.owner_organization_id=o.id OR c.published)`
-const availableApplication = `o.status='enabled' AND c.enabled AND c.registration @> '{"clientCredentials":true}'`
+const serviceApplication = `o.status='enabled' AND c.registration @> '{"clientCredentials":true}'`
+const availableApplication = serviceApplication + " AND c.enabled"
 const availableApplicationIdentity = applicationIdentityFrom + " WHERE " + availableApplication
 
 const activeApplicationIdentity = availableApplicationIdentity + " AND (" + otherApplicationGrants + " OR (" + directoryUse + " AND " + storedDirectoryGrants + "))"

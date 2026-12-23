@@ -78,6 +78,84 @@ func (c serviceCaller) inspect(raw string, want bool) map[string]any {
 	return view
 }
 
+func TestServiceApplicationSuspension(t *testing.T) {
+	a := newApplicationAPI(t)
+	id, org := a.catalog(), a.consumer.OrganizationID
+	const uri = "https://catalog.example.test"
+	const read = uri + "/read"
+	app, secret := a.serviceApplication()
+	path := appRoot + a.owner.OrganizationID + "/oidc-applications/" + app
+	worker := a.accountFor(a.consumer, "Indexer", newID())
+	local := a.trust(a.consumer, app, "", true)["applicationIdentityId"].(string)
+	foreign := a.trust(a.third, app, "", true)["applicationIdentityId"].(string)
+	binding := a.trust(a.consumer, app, worker, true)["bindingId"].(string)
+	a.approveService(a.owner, a.consumer, app, id, "read")
+	a.decideService(a.third, app, id, "consumer", "read")
+	a.decideService(a.third, foreign, id, "subject", "read")
+	a.decideService(a.consumer, local, id, "subject", "read")
+	a.decideService(a.consumer, worker, id, "subject", "read")
+	direct := serviceCaller{a.fixture, identity.ServicePath{OrganizationID: org, ClientID: app, Use: "application"}, nil, secret}
+	other, hosted := direct, direct
+	other.OrganizationID = a.third.OrganizationID
+	hosted.Use, hosted.BindingID = "host", binding
+	backupID, backupSecret := a.serviceApplication()
+	backup := hosted
+	backup.ClientID, backup.secret = backupID, backupSecret
+	backup.BindingID = a.trust(a.consumer, backupID, worker, true)["bindingId"].(string)
+	a.approveService(a.owner, a.consumer, backupID, id, "read")
+	own, viaHost, remote := direct.issue(uri, read), hosted.issue(uri, read), other.issue(uri, read)
+	independent := backup.issue(uri, read)
+	revoked := direct.issue(uri, read)
+	direct.post("revoke", url.Values{"token": {revoked}}, 200)
+	verifier := a.request(a.third, "POST", appRoot+a.third.OrganizationID+"/api-resources/"+id+"/verifiers",
+		fmt.Sprintf(`{"operation":"issue","displayName":"Catalog verifier","organizationIds":[%q],"expectedResourceRevision":1}`, org), 200)
+	auth := basicCredential(verifier["credentialId"].(string), verifier["secret"].(string))
+	check := func(token string, active bool) {
+		t.Helper()
+		if a.introspect(auth, token, 200, false)["active"] != active {
+			t.Fatal("unexpected service token status, expected active =", active)
+		}
+	}
+	check(own, true)
+
+	a.request(a.owner, "PUT", path+"/status", `{"expectedRevision":1,"enabled":false}`, 200)
+	check(own, false)
+	check(viaHost, false)
+	check(independent, true)
+	direct.post("introspect", url.Values{"token": {own}}, 401)
+	for _, caller := range []serviceCaller{direct, hosted, other} {
+		caller.post("token", caller.form(uri, read), 401)
+	}
+	backup.issue(uri, read)
+	a.decideService(a.third, app, id, "consumer")
+	a.request(a.owner, "PUT", path+"/status", `{"expectedRevision":2,"enabled":true}`, 200)
+	check(own, true)
+	hosted.inspect(viaHost, true)
+	direct.inspect(revoked, false)
+	other.inspect(remote, false)
+	other.post("token", other.form(uri, read), 400)
+	direct.issue(uri, read)
+	hosted.issue(uri, read)
+
+	key := makeServiceKey(t)
+	a.changeKey(a.owner, path+"/service-keys", "register", &key, 0, 200)
+	hosted.key = &key
+	signed := hosted.issue(uri, read)
+	a.request(a.owner, "PUT", path+"/status", `{"expectedRevision":3,"enabled":false}`, 200)
+	a.changeKey(a.owner, path+"/service-keys", "compromise", &key, 0, 200)
+	replacement := makeServiceKey(t)
+	a.changeKey(a.owner, path+"/service-keys", "register", &replacement, 0, 409)
+	a.request(a.owner, "PUT", path+"/status", `{"expectedRevision":4,"enabled":true}`, 200)
+	hosted.post("token", hosted.form(uri, read), 401)
+	a.changeKey(a.owner, path+"/service-keys", "register", &replacement, 0, 200)
+	hosted.key = &replacement
+	hosted.inspect(signed, false)
+	hosted.inspect(viaHost, true)
+	expired := a.service.now().Add(11 * time.Minute)
+	a.service.now = func() time.Time { return expired }
+	check(viaHost, false)
+}
+
 func TestAutonomousServiceTokens(t *testing.T) {
 	a := newApplicationAPI(t)
 	org := a.consumer.OrganizationID

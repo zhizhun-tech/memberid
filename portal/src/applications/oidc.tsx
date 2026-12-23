@@ -137,11 +137,15 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
         <Identifier name={app.displayName} id={app.clientId} />
         {app.enabled ? (
           <p className="app-danger">
-            所有组织将暂停登录和续期。成员授权会保留，已签发的令牌可能仍可离线使用。如需终止访问，请另行撤销授权。
-            {app.clientCredentials && "应用的服务访问和托管信任将被撤销。"}
+            所有组织将暂停登录和续期，成员授权会保留。
+            {app.clientCredentials && "服务访问也将暂停，服务授权和托管信任会保留。"}
+            已签发的令牌可能仍可离线使用。如需终止访问，请另行撤销授权。
           </p>
         ) : (
-          <p className="app-danger">重新启用后，仍然有效且符合当前权限要求的成员授权可继续使用。</p>
+          <p className="app-danger">
+            重新启用后，仍然有效且符合当前权限要求的成员授权可继续使用。
+            {app.clientCredentials && "服务授权和托管信任也将重新检查，未过期的服务 API 令牌可能重新生效。"}
+          </p>
         )}
       </>
     )

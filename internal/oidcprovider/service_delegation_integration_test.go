@@ -144,6 +144,33 @@ func TestServiceDelegationOffline(t *testing.T) {
 	f.host.exchangeService(f.policy, renewedRaw, f.target, 400)
 }
 
+func TestPausedServiceDelegation(t *testing.T) {
+	f := newAssistantFixture(t)
+	org := appRoot + f.member.OrganizationID
+	app := org + "/oidc-applications/" + f.host.ClientID + "/status"
+	policy := org + "/api-delegations/" + f.policy
+	source := f.acquire(f.policy, f.account)["access_token"].(string)
+	token := f.host.exchangeService(f.policy, source, f.target, 200)
+	f.manage("PUT", app, `{"expectedRevision":1,"enabled":false}`, 200)
+	f.host.exchangeService(f.policy, source, f.target, 401)
+	if f.introspect(f.verifier, token, 200, false)["active"] != false {
+		t.Fatal("paused service actor remained active")
+	}
+	if view := f.manage("GET", policy, "", 200); view["active"] != false || view["withdrawn"] != false {
+		t.Fatal("delegation should be inactive and reviewable", view)
+	}
+	f.manage("PUT", app, `{"expectedRevision":2,"enabled":true}`, 200)
+	f.host.inspect(token, true)
+	f.host.exchangeService(f.policy, source, f.target, 200)
+	f.manage("PUT", app, `{"expectedRevision":3,"enabled":false}`, 200)
+	f.setApplicationEnabled(false, false)
+	f.manage("PUT", policy, `{"operation":"withdraw","expectedRevision":2}`, 200)
+	f.setApplicationEnabled(false, true)
+	f.manage("PUT", app, `{"expectedRevision":4,"enabled":true}`, 200)
+	f.host.inspect(token, false)
+	f.host.exchangeService(f.policy, source, f.target, 400)
+}
+
 func TestServiceDelegationSeparation(t *testing.T) {
 	f := newAssistantFixture(t)
 	other, binding := f.assistant("Second assistant")

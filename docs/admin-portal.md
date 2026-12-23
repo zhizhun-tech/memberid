@@ -215,9 +215,11 @@ access. System registrations remain read-only.
 
 Use **允许接入** to let other organizations enroll. Changing back to
 owner-only withdraws their enrollments and dependent grants. Use **暂停** for maintenance across all organizations. It blocks sign-in,
-renewal and online token use while retaining Member approvals. **重新启用**
-lets eligible Members resume within existing deadlines. Application-only
-access and hosted trust have separate revocation rules. To end Member access,
+renewal and online token use while retaining Member approvals, service
+permissions and hosting trust. **重新启用** lets eligible Members and
+services resume within existing deadlines. An unexpired service API token
+may work again. For suspected compromise, follow the [recovery steps](operations.md#pause-an-application-and-handle-suspected-compromise).
+To end Member access,
 [revoke grants explicitly](operations.md#inspect-and-revoke-oidc-grants).
 Blocking sign-in in just one organization ends its grants for that application.
 

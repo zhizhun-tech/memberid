@@ -49,8 +49,10 @@ type APIDelegation struct {
 	ActorSubjectID string      `json:"actorSubjectId,omitempty"`
 	ActorKind      string      `json:"actorKind,omitempty"`
 	ActorName      string      `json:"actorName,omitempty"`
-	reviewed       string
-	hash           string
+
+	applicationPaused bool
+	reviewed          string
+	hash              string
 }
 
 type DelegationDecision struct {
@@ -70,10 +72,17 @@ func (d *APIDelegation) resolve(ctx context.Context, db queryer) error {
 	return d.resolveForFormat(ctx, db, currentFormat)
 }
 func (d *APIDelegation) resolveForFormat(ctx context.Context, db queryer, format idFormat) error {
-	source, err := approvedAPI(ctx, db, d.OrganizationID, d.ClientID, d.SourceID, format)
+	// A service actor can also be the initiating client. Keep an existing
+	// delegation visible to its administrators if either application pauses.
+	p, err := readPolicyForFormat(ctx, db, d.OrganizationID, d.ClientID, d.SourceID, format, d.ID != "" && d.ServiceActor != nil)
 	if err != nil {
 		return err
 	}
+	source, err := p.approved()
+	if err != nil {
+		return err
+	}
+	d.applicationPaused = p.ApplicationPaused
 	d.Source = source.Resource
 	d.Source.setURIs()
 	d.Source.Scopes = slices.DeleteFunc(d.Source.Scopes, func(s APIScope) bool { return s.Name != d.SourceScope })
@@ -113,10 +122,14 @@ func (d *APIDelegation) resolveForFormat(ctx context.Context, db queryer, format
 	// and enrollment. Target approval never creates direct client access.
 	key := reviewKey("delegation", source.ConsumerRevision, target.canonicalUUID(), access, lifecycle)
 	if d.ServiceActor != nil {
-		actor, err := ResolveServiceSubject(ctx, db, d.ServiceActor.Path(d.OrganizationID))
+		actor, paused, err := readServiceSubject(ctx, db, d.ServiceActor.Path(d.OrganizationID))
 		if err != nil {
 			return err
 		}
+		if paused && d.ID == "" {
+			return ErrIneligible
+		}
+		d.applicationPaused = d.applicationPaused || paused
 		d.ActorKind, d.ActorSubjectID = actor.Kind, actor.ID
 		if err := db.QueryRow(ctx, `SELECT display_name FROM service_accounts WHERE id=$1
  UNION ALL SELECT c.display_name FROM management_application_identities i JOIN oidc_clients c ON c.client_id=i.client_id WHERE i.id=$1`,
@@ -129,8 +142,12 @@ func (d *APIDelegation) resolveForFormat(ctx context.Context, db queryer, format
 		return ErrIneligible
 	}
 	d.reviewed = key
-	d.Active = d.Source.Enabled && d.Target.Enabled && !d.Withdrawn && (d.hash != "" || d.ServiceActor != nil) && !slices.ContainsFunc(d.parties(), func(id string) bool { return !slices.Contains(d.ApprovedBy, id) })
+	d.Active = d.available() && !d.Withdrawn && (d.hash != "" || d.ServiceActor != nil) && !slices.ContainsFunc(d.parties(), func(id string) bool { return !slices.Contains(d.ApprovedBy, id) })
 	return nil
+}
+
+func (d APIDelegation) available() bool {
+	return d.Source.Enabled && d.Target.Enabled && !d.applicationPaused
 }
 
 func readDelegation(ctx context.Context, db queryer, id string) (APIDelegation, error) {
@@ -265,7 +282,7 @@ func (service *ManagementService) DecideDelegation(ctx context.Context, p Princi
 			return err
 		}
 		if in.Operation == "approve" {
-			if !d.Source.Enabled || !d.Target.Enabled {
+			if !d.available() {
 				return ErrConflict
 			}
 			if slices.Contains(d.ApprovedBy, org) {
