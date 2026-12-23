@@ -85,14 +85,23 @@ type apiPolicy struct {
 	activation                                            string
 	enrolled                                              bool
 	resourceEnabled                                       bool
+	applicationPaused                                     bool
 	resource, client, consumer                            storedDecision
 }
 
 // Read one consistent snapshot. The consumer join is always limited to the
 // acting organization, including when a publisher also uses its own client.
 func readAPIPolicy(ctx context.Context, db queryer, org, clientID, resourceID string) (apiPolicy, error) {
-	return readPolicyForFormat(ctx, db, org, clientID, resourceID, currentFormat)
+	return readPolicyForFormat(ctx, db, org, clientID, resourceID, currentFormat, false)
 }
+
+// Administrators can withdraw approvals while issuance is suspended.
+const reviewableClient = "(c.enabled OR EXISTS (SELECT FROM resource_ids WHERE id=c.client_id AND kind='oidcApplication' AND NOT retired))"
+
+func readReviewPolicy(ctx context.Context, db queryer, org, clientID, resourceID string) (apiPolicy, error) {
+	return readPolicyForFormat(ctx, db, org, clientID, resourceID, currentFormat, true)
+}
+
 func resourceAccessColumn(format idFormat) string {
 	if format == source52 {
 		return "r.revision"
@@ -100,7 +109,11 @@ func resourceAccessColumn(format idFormat) string {
 	return "r.access_revision"
 }
 
-func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourceID string, format idFormat) (apiPolicy, error) {
+func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourceID string, format idFormat, review bool) (apiPolicy, error) {
+	clientFilter := "c.enabled"
+	if review && format != source52 {
+		clientFilter = reviewableClient
+	}
 	recipient := "c.recipient_revision"
 	if format == source52 {
 		recipient = "c.revision"
@@ -120,7 +133,7 @@ func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourc
 	err := db.QueryRow(ctx, `SELECT c.registration,r.display_name,r.resource_uri,r.scopes,r.revision,`+resourceAccessColumn(format)+`,ro.id,ro.`+format.organizationNameColumn()+`,ro.lifecycle_revision,
   c.display_name,c.revision,`+recipient+`,co.id,co.`+format.organizationNameColumn()+`,co.lifecycle_revision,
   coalesce(o.lifecycle_revision,0),coalesce(e.allowed,false) AND o.status='enabled',coalesce(e.activation_id::text,''),
-  coalesce(to_jsonb(rd),'{}'),coalesce(to_jsonb(cd),'{}'),coalesce(to_jsonb(ud),'{}'),r.enabled,
+  coalesce(to_jsonb(rd),'{}'),coalesce(to_jsonb(cd),'{}'),coalesce(to_jsonb(ud),'{}'),r.enabled,NOT c.enabled,
   coalesce(to_jsonb(o)->>'api_consent_policy','administrators'),coalesce((to_jsonb(o)->>'api_consent_revision')::bigint,0)
  FROM oauth_api_resources r JOIN organizations ro ON ro.id=r.owner_organization_id
  JOIN oidc_clients c ON c.client_id=$2 JOIN organizations co ON co.id=c.owner_organization_id
@@ -129,11 +142,11 @@ func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourc
  LEFT JOIN oauth_api_decisions rd ON rd.resource_id=r.id AND rd.client_id=c.client_id AND rd.organization_id=ro.id AND rd.authority='resource'
  LEFT JOIN oauth_api_decisions cd ON cd.resource_id=r.id AND cd.client_id=c.client_id AND cd.organization_id=co.id AND cd.authority='client'
  LEFT JOIN oauth_api_decisions ud ON ud.resource_id=r.id AND ud.client_id=c.client_id AND ud.organization_id=o.id AND ud.authority='consumer'
- WHERE r.id=$3 AND c.enabled AND NOT c.system AND c.registration->>'subjectKind'='member'
+ WHERE r.id=$3 AND `+clientFilter+` AND NOT c.system AND c.registration->>'subjectKind'='member'
  AND c.registration->'redirect_uris'->>0 IS NOT NULL AND ro.status='enabled' AND co.status='enabled'`, p.consumerID, p.applicationID, p.apiID).Scan(
 		&registration, &p.DisplayName, &p.ResourceURI, &p.Available, &p.resourceEdit, &p.resourceRevision, keyScanner[Organization]{dest: &p.ResourceOwnerID, format: format}, &p.ResourceOwnerName, &p.resourceLifecycle,
 		&p.ClientName, &p.clientEdit, &p.clientRevision, keyScanner[Organization]{dest: &p.ClientOwnerID, format: format}, &p.ClientOwnerName, &p.clientLifecycle,
-		&p.consumerLifecycle, &p.enrolled, &p.activation, &p.resource, &p.client, &p.consumer, &p.resourceEnabled, &p.policy, &p.policyRevision)
+		&p.consumerLifecycle, &p.enrolled, &p.activation, &p.resource, &p.client, &p.consumer, &p.resourceEnabled, &p.applicationPaused, &p.policy, &p.policyRevision)
 	if err != nil {
 		return apiPolicy{}, storageError(err)
 	}
@@ -316,7 +329,7 @@ func (service *ManagementService) APIAccess(ctx context.Context, principal Princ
 			membersResource.require(actionList, org), groupsResource.require(actionList, org)); err != nil {
 			return err
 		}
-		policy, err := readAPIPolicy(ctx, tx, org, clientID, resourceID)
+		policy, err := readReviewPolicy(ctx, tx, org, clientID, resourceID)
 		if err != nil {
 			return err
 		}
@@ -350,7 +363,7 @@ func (service *ManagementService) SetAPIAccess(ctx context.Context, principal Pr
 		if _, err := tx.Exec(ctx, "SELECT client_id FROM oidc_clients WHERE client_id=$1 FOR UPDATE", keyOf[OIDCApplication](clientID)); err != nil {
 			return err
 		}
-		p, err := readAPIPolicy(ctx, tx, org, clientID, resourceID)
+		p, err := readReviewPolicy(ctx, tx, org, clientID, resourceID)
 		if err != nil {
 			return err
 		}
@@ -521,7 +534,7 @@ func ReadStoredAPIApproval(ctx context.Context, db queryer, org, clientID, resou
 	return approvedAPI(ctx, db, org, clientID, resourceID, currentFormat)
 }
 func approvedAPI(ctx context.Context, db queryer, org, clientID, resourceID string, format idFormat) (ApprovedAPI, error) {
-	p, err := readPolicyForFormat(ctx, db, org, clientID, resourceID, format)
+	p, err := readPolicyForFormat(ctx, db, org, clientID, resourceID, format, false)
 	if err != nil {
 		return ApprovedAPI{}, err
 	}

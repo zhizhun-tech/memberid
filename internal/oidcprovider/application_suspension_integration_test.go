@@ -112,6 +112,31 @@ func TestApplicationSuspension(t *testing.T) {
 	}
 }
 
+func TestSuspendedApplicationApprovalWithdrawal(t *testing.T) {
+	a := newAccessFixture(t)
+	org := a.member.OrganizationID
+	api := a.register(org, "https://api.example.test/reports")
+	a.decide(org, api.ID, bothAPIScopes, 200)
+	read, write := api.ResourceURI+"/read", api.ResourceURI+"/write"
+	rt := a.approveAPI(read)["refresh_token"].(string)
+	writer := a.approveAPI(read + " " + write)["refresh_token"].(string)
+	a.setApplicationEnabled(false, false)
+	a.manage("GET", appRoot+org+"/api-access/"+exampleClientID, "", 200)
+	a.decide(org, api.ID, `[{"authority":"consumer","scopes":["read"]}]`, 200)
+	a.decide(org, api.ID, bothAPIScopes, 409)
+	a.decide(org, api.ID, `[{"authority":"consumer","scopes":["read"],"preauthorized":true}]`, 409)
+	a.apiRefresh(rt, read, "", 401)
+	a.setApplicationEnabled(false, true)
+	a.invalidRefresh(exampleClientID, writer)
+	a.apiRefresh(rt, write, "", 400)
+	renewed := a.apiRefresh(rt, "", "", 200)
+	a.assertAPIResponse(renewed, api, read, "read")
+	a.setApplicationEnabled(true, false)
+	a.decide(org, api.ID, `[{"authority":"consumer","scopes":[]}]`, 200)
+	a.setApplicationEnabled(true, true)
+	a.invalidRefresh(exampleClientID, renewed["refresh_token"].(string))
+}
+
 func TestApplicationSuspensionInterveningChanges(t *testing.T) {
 	a := newAccessFixture(t)
 	org := a.member.OrganizationID
