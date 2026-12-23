@@ -50,7 +50,11 @@ func TestLifecycleDepartureAndCorrection(t *testing.T) {
  RETURNING client_id`, org, name).Scan(&client); err != nil {
 			t.Fatal(err)
 		}
-		change := &AdmissionChange{Mode: "selected", Revision: 1, MemberIDs: []string{m.ID}, GroupIDs: []string{keep}}
+		current, err := api.ApplicationAdmission(ctx, p, "oidc", org, client, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		change := &AdmissionChange{Mode: "selected", Revision: current.Revision, ActivationID: current.ActivationID, MemberIDs: []string{m.ID}, GroupIDs: []string{keep}}
 		if _, err := api.ApplicationAdmission(ctx, p, "oidc", org, client, change); err != nil {
 			t.Fatal(err)
 		}
