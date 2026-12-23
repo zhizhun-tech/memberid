@@ -43,7 +43,7 @@ func (service *ManagementService) ApplicationPermissions(ctx context.Context, pr
      (d.authority='consumer' AND d.organization_id=$1))
     AND ($3::uuid IS NULL OR d.resource_id>$3) ORDER BY d.resource_id)
    FROM oidc_clients c LEFT JOIN oidc_organization_application_policies e ON e.client_id=c.client_id AND e.organization_id=$1
-   WHERE c.client_id=$2 AND c.enabled AND NOT c.system AND c.registration->>'subjectKind'='member'
+   WHERE c.client_id=$2 AND `+reviewableClient+` AND NOT c.system AND c.registration->>'subjectKind'='member'
     AND c.registration->'redirect_uris'->>0 IS NOT NULL AND (c.owner_organization_id=$1 OR e.allowed)`,
 			keyOf[Organization](org), keyOf[OIDCApplication](client), OptionalKey[APIResource](after)).Scan(&ids)
 		if err != nil {
@@ -53,7 +53,7 @@ func (service *ManagementService) ApplicationPermissions(ctx context.Context, pr
 			if err := authorizeAll(ctx, tx, principal, apiAccessResource.require(actionGet, org, client, id)); err != nil {
 				return err
 			}
-			p, err := readAPIPolicy(ctx, tx, org, client, id)
+			p, err := readReviewPolicy(ctx, tx, org, client, id)
 			if errors.Is(err, ErrNotFound) {
 				continue
 			}
