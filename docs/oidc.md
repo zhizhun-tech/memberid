@@ -1054,6 +1054,8 @@ The new access token records the selected Resource and Scope UUIDs, consent boun
 
 New permissions require an explicit request. This extension does not expand authorization codes, UserInfo, reserved audiences, actor delegations or Client Credentials. The issuer still checks the original grant on each exchange. Revoking that grant ends its earlier and replacement credentials together. Other grants remain independent.
 
+If the issuer cannot read the refresh credential, it returns `server_error` and issues no tokens. Keep the existing credential for a later retry after recovery.
+
 An application can refresh automatically when foreground activity needs an almost-expired Access Token. Avoid refreshing from background polling. MemberID cannot determine whether an arbitrary RP's refresh originated from human foreground activity; that scheduling policy belongs to the client. On `invalid_grant`, discard local token state and start a new standard authorization flow instead of repeatedly retrying an expired or revoked token. Follow [OAuth security guidance on refresh protection](https://www.rfc-editor.org/rfc/rfc9700.html#name-refresh-token-protection).
 
 ## Running the provider

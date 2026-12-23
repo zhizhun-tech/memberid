@@ -45,6 +45,19 @@ func (f *fixture) invalidRefresh(client, secret string) {
 	}
 }
 
+func TestRefreshLookupRecovery(t *testing.T) {
+	f := newConfiguredFixture(t, true)
+	secret := f.refreshTokens()["refresh_token"].(string)
+	eventSQL(t, f, "ALTER TABLE oidc_refresh_tokens RENAME TO unavailable_refresh_tokens")
+	failed := f.refresh(exampleClientID, secret, "")
+	eventSQL(t, f, "ALTER TABLE unavailable_refresh_tokens RENAME TO oidc_refresh_tokens")
+	f.status(failed, 500)
+	if response := jsonObject(t, failed); response["error"] != "server_error" || response["access_token"] != nil {
+		t.Fatal("expected a server error without a token")
+	}
+	f.status(f.refresh(exampleClientID, secret, ""), 200)
+}
+
 func TestRefreshRotationAndScopeNarrowing(t *testing.T) {
 	f := newConfiguredFixture(t, true)
 	tokens := f.refreshTokens()

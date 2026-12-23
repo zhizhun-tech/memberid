@@ -36,8 +36,11 @@ func (s *storage) TokenRequestByRefreshToken(ctx context.Context, secret string)
 	}
 	request := &refreshRequest{secretHash: config.SecretHash(secret)}
 	id, err := scanTokenGrant(s.service.store.Database().QueryRow(ctx, refreshTokenGrant, request.secretHash), &request.grant)
-	if err != nil {
+	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, oidc.ErrInvalidGrant()) {
 		return nil, oidc.ErrInvalidGrant()
+	}
+	if err != nil {
+		return nil, oidc.ErrServerError()
 	}
 	request.tokenID = id
 	return request, nil
