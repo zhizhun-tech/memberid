@@ -31,7 +31,7 @@ if __name__ == "__main__":
     names = sorted({name for tests in selected.values() for name in tests})
     # A protocol change can select almost the entire package. Match the
     # per-package limit used by the full integration run.
-    args = ["go", "test", "-json", "-tags=integration", "-count=1", "-timeout=20m",
+    args = ["go", "test", "-json", "-tags=integration", "-count=1", "-timeout=35m",
             "-run", "^(" + "|".join(names) + ")$"] + ["./" + package for package in selected]
     with subprocess.Popen(args, stdout=subprocess.PIPE, encoding="utf-8") as process:
         try:

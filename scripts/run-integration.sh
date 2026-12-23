@@ -8,8 +8,8 @@ elif [ -n "${MEMBERID_TEST_PATTERN:-}" ]; then
   go test -tags=integration -timeout=5m -run "$MEMBERID_TEST_PATTERN" -count=1 ./internal/identity ./internal/oidcprovider ./internal/management
 else
   # Go applies the deadline to the entire package. The combined OIDC/SAML
-  # suite can exceed 10m with fresh schemas and real password hashing under -race.
+  # suite can exceed 20m with fresh schemas and real password hashing under -race.
   race=-race
   if [ "$(go env GOOS)" = windows ] && [ "$(go env CGO_ENABLED)" = 0 ]; then race=; fi
-  go test $race -tags=integration -timeout=20m ./...
+  go test $race -tags=integration -timeout=35m ./...
 fi
