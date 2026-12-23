@@ -55,7 +55,7 @@ func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, orga
 		if r.URL.Query().Get("reauth") == "1" {
 			prefix += "fresh."
 		}
-		id = fmt.Sprintf("%s%d.%s", prefix, service.now().Add(10*time.Minute).Unix(), newID())
+		id = fmt.Sprintf("%s%d.%s", prefix, service.now().Add(time.Duration(service.loginMinutes.Browser)*time.Minute).Unix(), newID())
 	}
 	payload, fresh := strings.CutPrefix(strings.TrimPrefix(id, "direct."), "fresh.")
 	// Bind the unpersisted form to its browser, organization page and deadline.
@@ -66,7 +66,7 @@ func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, orga
 		Interaction: browserauth.Interaction{BrowserHash: config.SecretHash(browser), CSRF: base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), ProviderOrganizationID: organizationID},
 	}
 	if r.Method == http.MethodPost && !validLoginSubmission(r, service.configuration.Issuer, request.CSRF) {
-		http.Error(w, "Invalid login submission", http.StatusForbidden)
+		service.loginRecovery(w, http.StatusForbidden, "/login")
 		return
 	}
 	if organizationID != "" {
@@ -86,7 +86,11 @@ func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, orga
 	deadline, transactionID, ok := strings.Cut(payload, ".")
 	expires, err := strconv.ParseInt(deadline, 10, 64)
 	if !ok || err != nil || !service.now().Before(time.Unix(expires, 0)) {
-		http.Error(w, "Login form expired. Reload the page to continue.", http.StatusBadRequest)
+		restart := organizationLoginPath(organizationID)
+		if fresh {
+			restart += "?reauth=1"
+		}
+		service.loginRecovery(w, http.StatusBadRequest, restart)
 		return
 	}
 	action := r.PostForm.Get("action")
@@ -139,13 +143,13 @@ func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, orga
 	case "cancel":
 		service.renderLogin(w, r, request, policy, "")
 	case "password", "send", "dingtalk", "feishu":
-		service.startDirectAuthentication(w, r, request, transactionID)
+		service.startDirectAuthentication(w, r, request, transactionID, time.Unix(expires, 0))
 	default:
 		http.Error(w, "Invalid login action", http.StatusBadRequest)
 	}
 }
 
-func (service *Service) startDirectAuthentication(w http.ResponseWriter, r *http.Request, request *authorizationRequest, transactionID string) {
+func (service *Service) startDirectAuthentication(w http.ResponseWriter, r *http.Request, request *authorizationRequest, transactionID string, formDeadline time.Time) {
 	if !service.directStarts.allow(accountBrowser(r), service.now()) {
 		w.Header().Set("Retry-After", "60")
 		http.Error(w, "Too many new login attempts. Try again later.", http.StatusTooManyRequests)
@@ -158,7 +162,12 @@ func (service *Service) startDirectAuthentication(w http.ResponseWriter, r *http
 		return
 	}
 	// One form can start only one authentication, including across replicas.
-	result, err := service.store.Database().Exec(r.Context(), "INSERT INTO authentication_requests(id,data,expires_at) VALUES($1,$2,$3) ON CONFLICT (id) DO NOTHING", identity.ParseRuntimeUUID(request.ID), data, service.now().Add(10*time.Minute))
+	// A shorter setting on a new replica must not let cleanup free a still-valid form ID.
+	deadline := service.now().Add(time.Duration(service.loginMinutes.Browser) * time.Minute)
+	if deadline.Before(formDeadline) {
+		deadline = formDeadline
+	}
+	result, err := service.store.Database().Exec(r.Context(), "INSERT INTO authentication_requests(id,data,expires_at) VALUES($1,$2,$3) ON CONFLICT (id) DO NOTHING", identity.ParseRuntimeUUID(request.ID), data, deadline)
 	if err != nil {
 		http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
 		return

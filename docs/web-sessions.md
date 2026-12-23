@@ -52,10 +52,11 @@ policy. Each RP must enforce its own local limits.
    server-side. Retain the verified `sid` for back-channel logout when enabled.
    Redirect to a clean local page and check access there before showing data.
 
-The Admin Portal's login cookie and pending transaction last **12 minutes** from
-login start. This allows for the issuer's **10-minute** interaction plus
-redirects. A code expires at the earlier of the interaction deadline and
-**one minute** from issue. Neither a **one-hour** ID Token lifetime nor a
+The Admin Portal's login cookie and pending transaction last **one hour** from
+login start by default. The issuer starts its own **one-hour** interaction
+when it receives the authorization request. Redirect time consumes the portal
+budget. A code expires at the earlier of the interaction deadline and
+**five minutes** from issue by default. See [login timeouts](login-timeouts.md). Neither a **one-hour** ID Token lifetime nor a
 five-minute recent-authentication rule sets the callback deadline.
 
 ## Protect a request

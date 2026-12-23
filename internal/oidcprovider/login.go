@@ -3,6 +3,7 @@ package oidcprovider
 import (
 	"context"
 	"errors"
+	"fmt"
 	"mime"
 	"net/http"
 	"net/url"
@@ -391,7 +392,7 @@ func (service *Service) login(w http.ResponseWriter, r *http.Request, pathOrgani
 		request, err = service.storage.loginRequestByID(r.Context(), id)
 	}
 	if err != nil {
-		http.Error(w, "Invalid or expired login transaction", http.StatusBadRequest)
+		service.loginRecovery(w, http.StatusBadRequest, "/login")
 		return
 	}
 	if strings.HasPrefix(id, oidcLoginPrefix) && request.entry == nil && r.PostForm.Get("action") == "continue" {
@@ -433,7 +434,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			}
 			if r.Method == http.MethodGet {
 				if err := service.saveLoginNavigation(r.Context(), request); err != nil {
-					http.Error(w, "Login transaction expired", http.StatusBadRequest)
+					service.loginRecovery(w, http.StatusBadRequest, "/login")
 					return
 				}
 			}
@@ -460,7 +461,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 	}
 	if r.Method == http.MethodPost {
 		if !validLoginSubmission(r, service.configuration.Issuer, request.CSRF) {
-			http.Error(w, "Invalid login submission", http.StatusForbidden)
+			service.loginRecovery(w, http.StatusForbidden, "/login")
 			return
 		}
 		action := r.PostForm.Get("action")
@@ -500,7 +501,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 				return
 			}
 			if err := service.saveLoginNavigation(r.Context(), request); err != nil {
-				http.Error(w, "Login transaction expired", http.StatusBadRequest)
+				service.loginRecovery(w, http.StatusBadRequest, "/login")
 				return
 			}
 			http.Redirect(w, r, requestLoginURL(request), http.StatusSeeOther)
@@ -538,7 +539,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			previous := request.ChallengeID
 			request.PhoneNumber, request.Fresh, request.ChallengeID = phone, true, ""
 			if err := service.storage.saveRequest(r.Context(), request); err != nil {
-				http.Error(w, "Login transaction expired", http.StatusBadRequest)
+				service.loginRecovery(w, http.StatusBadRequest, "/login")
 				return
 			}
 			challenge, err := service.startPhone(r, request.ID, phone, request.ClientID, service.loginEvent(r.Context(), request))
@@ -557,7 +558,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 				return
 			}
 			request.ChallengeID = challenge.ID
-			message = "Verification code requested. Enter the code within five minutes."
+			message = fmt.Sprintf("Verification code requested. Valid for %d min.", service.loginMinutes.SMS)
 		case "verify":
 			if service.phone == nil || request.externalPending() {
 				http.Error(w, "Phone verification unavailable", http.StatusBadRequest)
@@ -588,7 +589,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			request.FactorID, request.MemberID, request.OrganizationID, request.BindingID = "", "", "", ""
 			if registered.registration.OrganizationID == "" {
 				if err := service.saveLoginNavigation(r.Context(), request); err != nil {
-					http.Error(w, "Login transaction expired", http.StatusBadRequest)
+					service.loginRecovery(w, http.StatusBadRequest, "/login")
 					return
 				}
 				http.Redirect(w, r, requestLoginURL(request), http.StatusSeeOther)
@@ -658,7 +659,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			return
 		}
 		if err := service.saveLoginNavigation(r.Context(), request); err != nil {
-			http.Error(w, "Login transaction expired", http.StatusBadRequest)
+			service.loginRecovery(w, http.StatusBadRequest, "/login")
 			return
 		}
 	} else if request.Verification == nil {
@@ -708,7 +709,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 				err = service.saveLoginNavigation(r.Context(), request)
 			}
 			if err != nil {
-				http.Error(w, "Login transaction expired", http.StatusBadRequest)
+				service.loginRecovery(w, http.StatusBadRequest, "/login")
 				return
 			}
 		}

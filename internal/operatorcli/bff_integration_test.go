@@ -310,7 +310,7 @@ func testPortalReviews(t *testing.T, a, b *portalstore.Store, login portalstore.
 	login.Action, login.Digest = "verify", rand.Text()
 	review := portalstore.Review{Tokens: portalstore.Tokens{Refresh: rand.Text()}, AuthenticatedAt: time.Now()}
 	for _, state := range []string{"cancelled", "abandoned"} {
-		if err := a.BeginLogin(ctx, state, "browser", login); err != nil {
+		if err := a.BeginLogin(ctx, state, "browser", login, 12*time.Minute); err != nil {
 			t.Fatal(err)
 		}
 		if err := b.StageAction(ctx, state, "browser", "code"); err != nil {
@@ -362,7 +362,7 @@ func testPortalSessions(t *testing.T, a, b *portalstore.Store, operator *pgx.Con
 		}
 	}
 	login := portalstore.Login{Issuer: "https://id.example.test", Callback: "https://portal.example.test/auth/callback", Verifier: rand.Text(), Nonce: rand.Text(), ReturnTo: "/settings"}
-	require(a.BeginLogin(ctx, "transaction", "browser", login))
+	require(a.BeginLogin(ctx, "transaction", "browser", login, 12*time.Minute))
 	if _, err := b.ConsumeLogin(ctx, "transaction", "other"); !errors.Is(err, portalstore.ErrLogin) {
 		t.Fatal(err)
 	}
@@ -373,7 +373,7 @@ func testPortalSessions(t *testing.T, a, b *portalstore.Store, operator *pgx.Con
 		t.Fatal("login replay", err)
 	}
 	testPortalReviews(t, a, b, login)
-	require(a.BeginLogin(ctx, "pending", "browser", login))
+	require(a.BeginLogin(ctx, "pending", "browser", login, 12*time.Minute))
 	var sealed []byte
 	var remaining float64
 	require(operator.QueryRow(ctx, `SELECT sealed,extract(epoch from expires_at-clock_timestamp()) FROM admin_portal.logins`).Scan(&sealed, &remaining))

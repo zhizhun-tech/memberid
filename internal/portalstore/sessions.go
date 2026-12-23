@@ -14,7 +14,9 @@ import (
 )
 
 const MaxSessionAge = 24 * time.Hour
-const LoginLifetime = 12 * time.Minute
+
+// Logout receipts must also cover callbacks started on a replica with a longer timeout.
+const MaxLoginLifetime = time.Hour
 
 // Bound the exchange beyond the issuer HTTP timeout. Only a subsequent
 // request can reclaim an interrupted exchange.
@@ -86,8 +88,8 @@ type Review struct {
 	AuthenticatedAt time.Time `json:"authenticatedAt"`
 }
 
-func (s *Store) BeginLogin(ctx context.Context, state, browser string, login Login) error {
-	if state == "" || browser == "" || login.Verifier == "" || login.Nonce == "" || login.Issuer == "" || login.Callback == "" {
+func (s *Store) BeginLogin(ctx context.Context, state, browser string, login Login, lifetime time.Duration) error {
+	if lifetime <= 0 || lifetime > MaxLoginLifetime || state == "" || browser == "" || login.Verifier == "" || login.Nonce == "" || login.Issuer == "" || login.Callback == "" {
 		return ErrLogin
 	}
 	key, binding := hash(state), hash(browser)
@@ -96,7 +98,7 @@ func (s *Store) BeginLogin(ctx context.Context, state, browser string, login Log
 		return err
 	}
 	_, err = s.pool.Exec(ctx, `INSERT INTO admin_portal.logins (state_hash,browser_hash,sealed,expires_at)
- VALUES ($1,$2,$3,clock_timestamp()+$4::interval)`, key, binding, sealed, LoginLifetime)
+ VALUES ($1,$2,$3,clock_timestamp()+$4::interval)`, key, binding, sealed, lifetime)
 	return err
 }
 
@@ -332,7 +334,7 @@ func (s *Store) BackchannelLogout(ctx context.Context, issuer, clientID, subject
 		}
 		result, err := tx.Exec(ctx, `INSERT INTO admin_portal.logout_receipts(event_hash,logout_hash,expires_at)
  VALUES ($1,$2,greatest($3,clock_timestamp()+$4::interval)) ON CONFLICT DO NOTHING`,
-			tupleHash(issuer, clientID, jti), binding, expiry, LoginLifetime)
+			tupleHash(issuer, clientID, jti), binding, expiry, MaxLoginLifetime)
 		if err != nil || result.RowsAffected() == 0 {
 			return err
 		}

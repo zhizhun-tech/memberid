@@ -86,9 +86,11 @@ function Gate({ screen, controls }: { screen: Screen; controls: Controls }) {
         ? "当前身份没有管理权限"
         : signInError === "unavailable"
           ? "登录服务暂不可用，请稍后重试"
-          : signInError !== null
-            ? "登录未完成，请重新登录"
-            : "",
+          : signInError === "invalid_login" || signInError === "authorization_failed"
+            ? "登录请求可能已过期或失效，请重新登录"
+            : signInError !== null
+              ? "登录未完成，请重新登录"
+              : "",
     checking: "正在检查会话",
     signingOut: "正在退出登录",
     signedOut: "已退出管理门户",
@@ -124,7 +126,7 @@ function Gate({ screen, controls }: { screen: Screen; controls: Controls }) {
             ) : (
               gate !== "logoutFailed" && (
                 <Button type="primary" href={login}>
-                  使用 MemberID 登录
+                  {signInError ? "重新登录" : "使用 MemberID 登录"}
                 </Button>
               )
             )}

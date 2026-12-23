@@ -25,7 +25,7 @@ var (
 )
 
 type SMSSender interface {
-	Send(context.Context, string, string) error
+	Send(ctx context.Context, phone, code string, minutes int) error
 }
 
 // Verification is server-local evidence. It is neither a token nor Member authorization.
@@ -89,7 +89,7 @@ func (verifier *PhoneVerifier) codeMAC(id, phone, binding, code string) []byte {
 	return mac.Sum(nil)
 }
 
-func (verifier *PhoneVerifier) Start(ctx context.Context, binding, number string, source PhoneSendSource) (challengeResult PhoneChallenge, resultErr error) {
+func (verifier *PhoneVerifier) Start(ctx context.Context, binding, number string, source PhoneSendSource, minutes int) (challengeResult PhoneChallenge, resultErr error) {
 	accepted := false
 	defer func() {
 		if !accepted && resultErr != nil {
@@ -97,7 +97,7 @@ func (verifier *PhoneVerifier) Start(ctx context.Context, binding, number string
 		}
 	}()
 	phone, err := NormalizePhone(number)
-	if err != nil || !validText(binding, 256) || len(binding) < 32 {
+	if err != nil || minutes < 1 || minutes > 10 || !validText(binding, 256) || len(binding) < 32 {
 		return PhoneChallenge{}, ErrInvalid
 	}
 	hashes, err := verifier.sendHashes(source)
@@ -122,7 +122,7 @@ func (verifier *PhoneVerifier) Start(ctx context.Context, binding, number string
 			return err
 		}
 		now := verifier.now().UTC()
-		challenge = PhoneChallenge{ID: id, ExpiresAt: now.Add(5 * time.Minute), RetryAfter: time.Minute}
+		challenge = PhoneChallenge{ID: id, ExpiresAt: now.Add(time.Duration(minutes) * time.Minute), RetryAfter: time.Minute}
 		if err := verifier.checkSendLimits(ctx, tx, phone, bindingHash[:], hashes, now); err != nil {
 			return err
 		}
@@ -135,7 +135,7 @@ func (verifier *PhoneVerifier) Start(ctx context.Context, binding, number string
 	if err != nil {
 		return PhoneChallenge{}, err
 	}
-	if err := verifier.sender.Send(ctx, phone, code); err != nil {
+	if err := verifier.sender.Send(ctx, phone, code, minutes); err != nil {
 		return PhoneChallenge{}, ErrDeliveryUnavailable
 	}
 	accepted = true

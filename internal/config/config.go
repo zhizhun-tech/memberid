@@ -20,6 +20,7 @@ const MaximumFileSize = 1 << 20
 
 // Installation contains references to protected local files, not database credentials.
 type Installation struct {
+	LoginTimeoutMinutes              LoginTimeoutMinutes      `json:"loginTimeoutMinutes,omitzero"`
 	SCIMDocumentation                bool                     `json:"scimDocumentation,omitempty"`
 	Footer                           Footer                   `json:"footer,omitzero"`
 	SAML                             *SAML                    `json:"saml,omitempty"`
@@ -176,6 +177,9 @@ func load(directory string, samlOverride *SAML, inspectSigning bool) (*Loaded, e
 }
 
 func (installation Installation) Validate() error {
+	if err := installation.LoginTimeoutMinutes.validate(); err != nil {
+		return err
+	}
 	if err := installation.Footer.Validate(); err != nil {
 		return err
 	}

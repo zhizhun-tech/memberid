@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -64,12 +65,12 @@ func sign(request *http.Request, config AliyunConfig, date, nonce string) {
 	request.Header.Set("Authorization", "ACS3-HMAC-SHA256 Credential="+config.AccessKeyID+",SignedHeaders="+signed+",Signature="+hex.EncodeToString(mac.Sum(nil)))
 }
 
-func (sender *Aliyun) Send(ctx context.Context, phone, code string) error {
-	parameters, _ := json.Marshal(map[string]string{"code": code, "min": "5"})
+func (sender *Aliyun) Send(ctx context.Context, phone, code string, minutes int) error {
+	parameters, _ := json.Marshal(map[string]string{"code": code, "min": strconv.Itoa(minutes)})
 	query := url.Values{
 		"CountryCode": {"86"}, "PhoneNumber": {strings.TrimPrefix(phone, "+86")},
 		"SignName": {sender.config.SignName}, "TemplateCode": {sender.config.TemplateCode}, "TemplateParam": {string(parameters)},
-		"CodeLength": {"6"}, "ValidTime": {"300"}, "Interval": {"60"}, "DuplicatePolicy": {"1"}, "ReturnVerifyCode": {"false"}, "AutoRetry": {"0"},
+		"CodeLength": {"6"}, "ValidTime": {strconv.Itoa(minutes * 60)}, "Interval": {"60"}, "DuplicatePolicy": {"1"}, "ReturnVerifyCode": {"false"}, "AutoRetry": {"0"},
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://dypnsapi.aliyuncs.com/?"+strings.ReplaceAll(query.Encode(), "+", "%20"), nil)
 	if err != nil {

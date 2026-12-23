@@ -148,3 +148,37 @@ func TestPortalSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestPortalLoginTimeout(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "client-secret"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		raw     string
+		seconds int
+	}{
+		{"{}", 3600}, {`{"loginTimeoutMinutes":18}`, 1080},
+		{`{"loginTimeoutMinutes":-1}`, 0}, {`{"loginTimeoutMinutes":61}`, 0},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "portal.json"), []byte(test.raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, _, _, err := readSettings(dir)
+		if (err != nil) != (test.seconds == 0) {
+			t.Fatalf("settings %s: %v", test.raw, err)
+		}
+		if err != nil {
+			continue
+		}
+		s := Service{settings: cfg}
+		for _, name := range []string{loginCookie, actionCookie + "example"} {
+			w := httptest.NewRecorder()
+			s.cookie(w, name, "example")
+			c := w.Result().Cookies()[0]
+			if c.MaxAge != test.seconds || !c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteLaxMode {
+				t.Fatal("incorrect callback cookie", c)
+			}
+		}
+	}
+}

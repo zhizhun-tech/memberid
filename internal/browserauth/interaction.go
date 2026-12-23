@@ -8,9 +8,6 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
-// OIDCLoginLifetime bounds the provider interaction before a code is issued.
-const OIDCLoginLifetime = 10 * time.Minute
-
 type Policy struct {
 	ID                  string
 	OrganizationID      string

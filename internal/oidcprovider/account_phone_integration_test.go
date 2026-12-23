@@ -333,10 +333,10 @@ func TestPhoneAccountAllowsIndependentOrganizations(t *testing.T) {
 	}
 }
 
-type accountPhoneSender func(context.Context, string, string) error
+type accountPhoneSender func(context.Context, string, string, int) error
 
-func (sender accountPhoneSender) Send(ctx context.Context, phone, code string) error {
-	return sender(ctx, phone, code)
+func (sender accountPhoneSender) Send(ctx context.Context, phone, code string, minutes int) error {
+	return sender(ctx, phone, code, minutes)
 }
 
 func TestPhoneAccountDeliveryFailureAndCancellationCannotReviveChallenge(t *testing.T) {
@@ -348,10 +348,10 @@ func TestPhoneAccountDeliveryFailureAndCancellationCannotReviveChallenge(t *test
 		t.Run(name, func(t *testing.T) {
 			f, page := phoneAccountFixture(t)
 			key, _ := base64.StdEncoding.DecodeString(f.service.configuration.Secrets.PhoneCodeKey)
-			verifier, err := identity.NewPhoneVerifier(f.store, key, accountPhoneSender(func(ctx context.Context, phone, code string) error {
+			verifier, err := identity.NewPhoneVerifier(f.store, key, accountPhoneSender(func(ctx context.Context, phone, code string, minutes int) error {
 				if cancel {
 					f.status(phoneAccountSubmit(f, page, "cancel", nil), 303)
-					return f.sender.Send(ctx, phone, code)
+					return f.sender.Send(ctx, phone, code, minutes)
 				}
 				return errors.New("synthetic provider diagnostic must remain private")
 			}), identity.PhoneSendLimits{})

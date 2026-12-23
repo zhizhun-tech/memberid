@@ -64,3 +64,24 @@ func TestForeignDiscoveryCannotRedirectSignIn(t *testing.T) {
 		}
 	}
 }
+
+func TestLoginTimeoutFromDiscovery(t *testing.T) {
+	for _, test := range []struct {
+		field string
+		want  int
+	}{
+		{"", 60}, {`,"memberid_cli_login_timeout_minutes":17`, 17},
+		{`,"memberid_cli_login_timeout_minutes":0`, 0}, {`,"memberid_cli_login_timeout_minutes":61`, 0},
+	} {
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			address := "https://" + r.Host
+			fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":%q,"token_endpoint":%q,"jwks_uri":%q,"token_endpoint_auth_methods_supported":["none"]%s}`,
+				address, address+"/oauth/authorize", address+"/oauth/token", address+"/.well-known/jwks.json", test.field)
+		}))
+		d, err := discover(t.Context(), server.Client(), server.URL)
+		server.Close()
+		if (err != nil) != (test.want == 0) || err == nil && d.CLILoginMinutes != test.want {
+			t.Errorf("discovery %q: got %d, %v", test.field, d.CLILoginMinutes, err)
+		}
+	}
+}

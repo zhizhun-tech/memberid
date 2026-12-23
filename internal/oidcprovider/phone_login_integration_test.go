@@ -137,7 +137,7 @@ func TestPhoneLoginSendReservation(t *testing.T) {
 			page, _ := f.loginPage(exampleClientID, "openid")
 			key, _ := base64.StdEncoding.DecodeString(f.service.configuration.Secrets.PhoneCodeKey)
 			calls := 0
-			verifier, err := identity.NewPhoneVerifier(f.store, key, accountPhoneSender(func(ctx context.Context, phone, code string) error {
+			verifier, err := identity.NewPhoneVerifier(f.store, key, accountPhoneSender(func(ctx context.Context, phone, code string, minutes int) error {
 				calls++
 				switch mode {
 				case "concurrent send":
@@ -151,7 +151,7 @@ func TestPhoneLoginSendReservation(t *testing.T) {
 				case "delivery failure":
 					return errors.New("private synthetic delivery failure")
 				}
-				return f.sender.Send(ctx, phone, code)
+				return f.sender.Send(ctx, phone, code, minutes)
 			}), identity.PhoneSendLimits{})
 			if err != nil {
 				t.Fatal(err)

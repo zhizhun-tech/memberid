@@ -84,12 +84,12 @@ func (service *Service) readSAMLLogin(ctx context.Context, token string) (*autho
 
 // The provider echoes its usual short random state. Keep the matching sealed
 // continuation in the initiating browser while it is visiting the provider.
-func (service *Service) saveExternalLogin(w http.ResponseWriter, r *http.Request, request *authorizationRequest, state string) error {
+func (service *Service) saveExternalLogin(w http.ResponseWriter, r *http.Request, request *authorizationRequest, state string, minutes int) error {
 	if err := service.storage.saveRequest(r.Context(), request); err != nil {
 		return err
 	}
 	if request.browserHeldSAML() {
-		service.cookie(w, "saml_"+state, request.entryToken, 5*time.Minute)
+		service.cookie(w, "saml_"+state, request.entryToken, time.Duration(min(minutes, 10))*time.Minute)
 	}
 	return nil
 }

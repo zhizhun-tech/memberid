@@ -70,7 +70,7 @@ The [storage implementation](../internal/portalstore/sessions.go) hashes
 opaque lookup secrets. AES-GCM protects OAuth credentials, CSRF values,
 browser transaction bindings and revocation work with record-specific
 associated data. Keep plaintext browser secrets, token responses, PKCE
-verifiers and keys out of logs. Login transactions expire after 12 minutes.
+verifiers and keys out of logs. Login transactions expire after [one hour by default](login-timeouts.md).
 Only explicit foreground activity can extend idle time, up to four hours
 and capped by the grant and 24 hours from original authentication. The BFF
 must separately verify live authority and all [browser protections](management-architecture-design.md#browser-session-and-operations).

@@ -38,7 +38,7 @@ func (service *Service) passwordLogin(w http.ResponseWriter, r *http.Request, re
 		// retain this selection even when the first password attempt fails.
 		if request.entry == nil {
 			if err := service.saveLoginNavigation(r.Context(), request); err != nil {
-				http.Error(w, "Login transaction expired", http.StatusBadRequest)
+				service.loginRecovery(w, http.StatusBadRequest, "/login")
 				return
 			}
 		}
@@ -62,7 +62,7 @@ func (service *Service) passwordLogin(w http.ResponseWriter, r *http.Request, re
 	}
 	if request.entry != nil {
 		if err := service.storage.insertLoginEntry(r.Context(), request); err != nil {
-			http.Error(w, "Login transaction expired", http.StatusBadRequest)
+			service.loginRecovery(w, http.StatusBadRequest, "/login")
 			return
 		}
 	}

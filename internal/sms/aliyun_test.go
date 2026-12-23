@@ -67,10 +67,10 @@ func TestRequestAndProviderDenials(t *testing.T) {
 				if request.Method != "POST" || request.URL.Scheme != "https" || request.URL.Host != "dypnsapi.aliyuncs.com" || strings.Contains(request.URL.RawQuery, "+") {
 					t.Error("incorrect provider request")
 				}
-				if q.Get("PhoneNumber") != "19900000001" || q.Get("CountryCode") != "86" || q.Get("TemplateParam") != `{"code":"012345","min":"5"}` || q.Get("SignName") != values["MEMBERID_SMS_SIGN_NAME"] {
+				if q.Get("PhoneNumber") != "19900000001" || q.Get("CountryCode") != "86" || q.Get("TemplateParam") != `{"code":"012345","min":"10"}` || q.Get("SignName") != values["MEMBERID_SMS_SIGN_NAME"] {
 					t.Error("changed local code or template")
 				}
-				if q.Get("AutoRetry") != "0" || q.Get("ReturnVerifyCode") != "false" || q.Get("Interval") != "60" || q.Get("ValidTime") != "300" {
+				if q.Get("AutoRetry") != "0" || q.Get("ReturnVerifyCode") != "false" || q.Get("Interval") != "60" || q.Get("ValidTime") != "600" {
 					t.Error("unsafe provider defaults")
 				}
 				if request.Header.Get("x-acs-signature-nonce") == "" || !strings.HasPrefix(request.Header.Get("Authorization"), "ACS3-HMAC-SHA256 Credential=example-id,") {
@@ -81,7 +81,7 @@ func TestRequestAndProviderDenials(t *testing.T) {
 				}
 				return &http.Response{StatusCode: test.status, Body: io.NopCloser(strings.NewReader(test.body)), Header: http.Header{"Location": {"https://unexpected.example.invalid/"}}}, nil
 			})
-			err = sender.Send(context.Background(), "+8619900000001", "012345")
+			err = sender.Send(context.Background(), "+8619900000001", "012345", 10)
 			if (err == nil) != test.success || err != nil && !errors.Is(err, ErrUnavailable) {
 				t.Fatalf("incorrect or unredacted result: %v", err)
 			}

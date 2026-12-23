@@ -21,9 +21,13 @@ memberid --profile team identities
 memberid --profile team request GET '/api/v1/organizations?limit=10'
 ```
 
-Sign in with the intended Member in the system browser. Use `--manual`
-with `login` to print the URL to standard error and open it on that same
-workstation. Keep this URL private. The CLI starts an IPv4 loopback listener
+Sign in with the intended Member in the system browser. The CLI waits
+[one hour by default](login-timeouts.md), including time before opening the
+browser. If the command times out, run it again and open only the new URL.
+The previous local callback listener has closed.
+
+Use `--manual` with `login` to print the URL to standard error and open it on that
+same workstation. Keep this URL private. The CLI starts an IPv4 loopback listener
 at `http://127.0.0.1:{port}/memberid/callback` for one transaction. Only the
 port varies, following [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html#section-7.3).
 It checks issuer discovery, requests `openid memberid.management` for
