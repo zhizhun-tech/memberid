@@ -71,7 +71,12 @@ func TestMemberGrantScopes(t *testing.T) {
 	}
 	check(old, "read", "write")
 	narrowed, refresh := f.selectToken(apiRefreshForm(secret), first.ResourceURI, read, read)
+	first = f.enableAPI(first, false)
+	if r := check(old); !slices.Equal(r.Ineligible, r.Original) || len(r.RequiresNewAuthorization) != 0 {
+		t.Fatal("suspension must only affect the paused API", r)
+	}
 	_, refresh = f.selectToken(refresh, second.ResourceURI, "", other)
+	first = f.enableAPI(first, true)
 	check(old, "read", "write")
 	f.manage("DELETE", membership, `{"revision":2}`, 200)
 	if r := check(old, "read"); !slices.Equal(r.Ineligible, []string{"write"}) {
