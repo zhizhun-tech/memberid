@@ -99,8 +99,14 @@ func (s *ManagementService) MemberGrantScopes(ctx context.Context, p Principal, 
 		}
 		for _, resource := range ids {
 			r := GrantResourceScopes{ResourceID: resource, Original: byID[resource], Usable: []string{}, RequiresNewAuthorization: []string{}, Ineligible: []string{}}
-			if err := tx.QueryRow(ctx, "SELECT display_name FROM oauth_api_resources WHERE id=$1", ParseKey[APIResource](resource)).Scan(&r.DisplayName); err != nil {
+			var enabled bool
+			if err := tx.QueryRow(ctx, "SELECT display_name,enabled FROM oauth_api_resources WHERE id=$1", ParseKey[APIResource](resource)).Scan(&r.DisplayName, &enabled); err != nil {
 				return err
+			}
+			if !enabled {
+				r.Ineligible = r.Original
+				view.Resources = append(view.Resources, r)
+				continue
 			}
 			// Ignore past losses only for explaining why a scope was filtered.
 			// Only the issuer projection can mark a permission usable.

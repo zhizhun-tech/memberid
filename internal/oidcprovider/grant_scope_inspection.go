@@ -34,12 +34,12 @@ func GrantScopeEvaluator(installation *config.Loaded) identity.GrantScopeEvaluat
 				return nil, identity.ErrGrantEvidenceUnavailable
 			}
 		}
-		if err := s.eligible(ctx, tx, &g); err != nil {
+		if err := s.checkEligibility(ctx, tx, &g, true); err != nil {
 			if errors.Is(err, oidc.ErrInvalidGrant()) || errors.Is(err, oidc.ErrInvalidClient()) {
 				return nil, identity.ErrIneligible
 			}
 			return nil, err
 		}
-		return g.continuousScopes(ctx, tx)
+		return g.availableScopes(ctx, tx)
 	}
 }

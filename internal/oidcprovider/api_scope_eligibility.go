@@ -63,6 +63,18 @@ func (g grant) checkIssuedScopes(ctx context.Context, db databaseReader) error {
 	return nil
 }
 
+// Issuance and inspection both project independently available recipients.
+func (g grant) availableScopes(ctx context.Context, db databaseReader) (grantScopes, error) {
+	scopes, err := g.continuousScopes(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(slices.Clone(scopes), func(s string) bool {
+		id, ok := apiScope(s)
+		return ok && g.APIAccess[id].suspended
+	}), nil
+}
+
 // Rotate the original grant unchanged. Only the access token gets the
 // projection. An independently authorized UserInfo audience can survive.
 func (g grant) effectiveGrant(ctx context.Context, db databaseReader, issuer string) (grant, error) {
@@ -70,14 +82,10 @@ func (g grant) effectiveGrant(ctx context.Context, db databaseReader, issuer str
 		_, err := g.consentScopes(ctx, db, g.Scopes)
 		return g, err
 	}
-	scopes, err := g.continuousScopes(ctx, db)
+	scopes, err := g.availableScopes(ctx, db)
 	if err != nil {
 		return grant{}, err
 	}
-	scopes = slices.DeleteFunc(slices.Clone(scopes), func(s string) bool {
-		id, ok := apiScope(s)
-		return ok && g.APIAccess[id].suspended
-	})
 	if !slices.ContainsFunc(scopes, isAPIScope) && !slices.Contains(g.Audience, issuer+identity.UserInfoPath) {
 		return grant{}, oidc.ErrInvalidGrant()
 	}
