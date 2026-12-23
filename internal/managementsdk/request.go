@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/zhizhun-tech/memberid/internal/contracts"
 	api "github.com/zhizhun-tech/memberid/internal/contracts/generated/management"
 )
 
@@ -45,9 +46,9 @@ func (c *Client) Request(ctx context.Context, method, route string, input io.Rea
 		if method == http.MethodGet {
 			return nil, ErrRequest
 		}
-		const limit = 32 << 10
+		limit := contracts.ManagementBodyLimit(req)
 		body, err := io.ReadAll(io.LimitReader(input, limit+1))
-		if err != nil || len(body) > limit || !json.Valid(body) {
+		if err != nil || int64(len(body)) > limit || !json.Valid(body) {
 			return nil, ErrRequest
 		}
 		req.Body = io.NopCloser(bytes.NewReader(body))
