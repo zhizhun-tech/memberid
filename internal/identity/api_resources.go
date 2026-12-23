@@ -403,9 +403,6 @@ func (service *ManagementService) UpdateAPIResource(ctx context.Context, princip
 // representative URI while it is still registered. An unchanged legacy URI
 // remains reserved without manufacturing a domain binding for it.
 func (r *APIResource) replaceURIs(ctx context.Context, tx pgx.Tx, issuer string, names []string) error {
-	if !r.Enabled {
-		return ErrConflict
-	}
 	id := keyOf[APIResource](r.ID)
 	seen := make(map[string]bool, len(names))
 	for _, uri := range names {

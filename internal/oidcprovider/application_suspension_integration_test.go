@@ -121,10 +121,15 @@ func TestSuspendedApplicationApprovalWithdrawal(t *testing.T) {
 	rt := a.approveAPI(read)["refresh_token"].(string)
 	writer := a.approveAPI(read + " " + write)["refresh_token"].(string)
 	a.setApplicationEnabled(false, false)
-	a.manage("GET", appRoot+org+"/api-access/"+exampleClientID, "", 200)
+	path := appRoot + org + "/api-access/" + exampleClientID
+	page := a.manage("GET", path, "", 200)
+	if row := page["items"].([]any)[0].(map[string]any); row["applicationPaused"] != true || row["enabled"] != true {
+		t.Fatal("permission list lost the application pause", row)
+	}
 	a.decide(org, api.ID, `[{"authority":"consumer","scopes":["read"]}]`, 200)
-	a.decide(org, api.ID, bothAPIScopes, 409)
-	a.decide(org, api.ID, `[{"authority":"consumer","scopes":["read"],"preauthorized":true}]`, 409)
+	a.decide(org, api.ID, bothAPIScopes, 200)
+	a.decide(org, api.ID, `[{"authority":"consumer","scopes":["read"],"preauthorized":true,"offlineConsent":true}]`, 200)
+	a.decide(org, api.ID, `[{"authority":"consumer","scopes":["read"]}]`, 200)
 	a.apiRefresh(rt, read, "", 401)
 	a.setApplicationEnabled(false, true)
 	a.invalidRefresh(exampleClientID, writer)
@@ -135,6 +140,45 @@ func TestSuspendedApplicationApprovalWithdrawal(t *testing.T) {
 	a.decide(org, api.ID, `[{"authority":"consumer","scopes":[]}]`, 200)
 	a.setApplicationEnabled(true, true)
 	a.invalidRefresh(exampleClientID, renewed["refresh_token"].(string))
+}
+
+func TestSuspendedPermissionSelections(t *testing.T) {
+	a := newAccessFixture(t)
+	org := a.member.OrganizationID
+	api := a.register(org, "https://api.example.test/reports")
+	a.decide(org, api.ID, bothAPIScopes, 200)
+	group := a.manage("POST", appRoot+org+"/groups", `{"displayName":"Readers"}`, 200)["id"].(string)
+	a.manage("PUT", appRoot+org+"/groups/"+group+"/members/"+a.member.ID, `{"revision":1}`, 200)
+	path := appRoot + org + "/api-access/" + exampleClientID + "/" + api.ID
+	a.setApplicationEnabled(false, false)
+	api = a.enableAPI(api, false)
+	view := a.manage("GET", path, "", 200)
+	if view["applicationPaused"] != true || view["resourceEnabled"] != false {
+		t.Fatal("missing pause state", view)
+	}
+	const selected = `[{"authority":"consumer","scopes":["read"],"selections":[{"scope":"read","mode":"selected",%s}]}]`
+	member := func(id string) string {
+		return fmt.Sprintf(selected, fmt.Sprintf(`"memberIds":[%q],"groupIds":[]`, id))
+	}
+	a.decide(org, api.ID, member(a.member.ID), 200)
+	a.decide(org, api.ID, fmt.Sprintf(selected, `"memberIds":[],"groupIds":[]`), 200)
+	a.decide(org, api.ID, member(a.otherMember.ID), 404)
+	add := fmt.Sprintf(selected, fmt.Sprintf(`"memberIds":[],"groupIds":[%q]`, group))
+	preview := func(want bool) {
+		t.Helper()
+		body := fmt.Sprintf(`{"expectedReview":%q,"decisions":%s}`, a.review(org, api.ID, 200), add)
+		result := a.manage("POST", path+"/preview/"+a.member.ID, body, 200)
+		if result["after"].([]any)[0].(map[string]any)["eligible"] != want {
+			t.Fatal(result)
+		}
+	}
+	preview(false)
+	a.decide(org, api.ID, add, 200)
+	a.setApplicationEnabled(false, true)
+	preview(false)
+	a.enableAPI(api, true)
+	preview(true)
+	a.approveAPI(api.ResourceURI + "/read")
 }
 
 func TestApplicationSuspensionInterveningChanges(t *testing.T) {

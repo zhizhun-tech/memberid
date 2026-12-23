@@ -324,7 +324,9 @@ For maintenance on one API, [suspend the API](management-api.md#suspending-an-ap
 and verify that new issuance and online checks stop. If offline JWTs
 must stop working immediately, also pause requests at the API. For a
 compromised credential, revoke it separately before resuming the API.
-Check the current URI bindings, verifier deadlines and audit history.
+During a pause administrators can change URI bindings and delegated
+permissions. Check current approvals, URI bindings, verifier deadlines
+and audit history before resuming.
 Re-enabling preserves prior withdrawals, including those made by older
 installations. Never reconstruct grants from history.
 

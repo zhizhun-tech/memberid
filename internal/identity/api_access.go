@@ -25,6 +25,9 @@ type APIAccessChange struct {
 }
 
 type APIAccessReview struct {
+	ApplicationPaused bool              `json:"applicationPaused,omitempty"`
+	ResourceEnabled   bool              `json:"resourceEnabled"`
+	ResourceDeleted   bool              `json:"resourceDeleted,omitempty"`
 	ConsentPolicy     string            `json:"consentPolicy,omitempty"`
 	WithdrawnScopes   []string          `json:"withdrawnScopes,omitempty"`
 	ClientRestricted  bool              `json:"clientRestricted,omitempty"`
@@ -84,8 +87,6 @@ type apiPolicy struct {
 	resourceLifecycle, clientLifecycle, consumerLifecycle int64
 	activation                                            string
 	enrolled                                              bool
-	resourceEnabled                                       bool
-	applicationPaused                                     bool
 	resource, client, consumer                            storedDecision
 }
 
@@ -95,7 +96,7 @@ func readAPIPolicy(ctx context.Context, db queryer, org, clientID, resourceID st
 	return readPolicyForFormat(ctx, db, org, clientID, resourceID, currentFormat, false)
 }
 
-// Administrators can withdraw approvals while issuance is suspended.
+// Suspension affects use, while a registered client remains manageable.
 const reviewableClient = "(c.enabled OR EXISTS (SELECT FROM resource_ids WHERE id=c.client_id AND kind='oidcApplication' AND NOT retired))"
 
 func readReviewPolicy(ctx context.Context, db queryer, org, clientID, resourceID string) (apiPolicy, error) {
@@ -110,9 +111,10 @@ func resourceAccessColumn(format idFormat) string {
 }
 
 func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourceID string, format idFormat, review bool) (apiPolicy, error) {
-	clientFilter := "c.enabled"
+	clientFilter, deleted := "c.enabled", "false"
 	if review && format != source52 {
 		clientFilter = reviewableClient
+		deleted = "r.recover_until IS NOT NULL"
 	}
 	recipient := "c.recipient_revision"
 	if format == source52 {
@@ -133,7 +135,7 @@ func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourc
 	err := db.QueryRow(ctx, `SELECT c.registration,r.display_name,r.resource_uri,r.scopes,r.revision,`+resourceAccessColumn(format)+`,ro.id,ro.`+format.organizationNameColumn()+`,ro.lifecycle_revision,
   c.display_name,c.revision,`+recipient+`,co.id,co.`+format.organizationNameColumn()+`,co.lifecycle_revision,
   coalesce(o.lifecycle_revision,0),coalesce(e.allowed,false) AND o.status='enabled',coalesce(e.activation_id::text,''),
-  coalesce(to_jsonb(rd),'{}'),coalesce(to_jsonb(cd),'{}'),coalesce(to_jsonb(ud),'{}'),r.enabled,NOT c.enabled,
+  coalesce(to_jsonb(rd),'{}'),coalesce(to_jsonb(cd),'{}'),coalesce(to_jsonb(ud),'{}'),r.enabled,NOT c.enabled,`+deleted+`,
   coalesce(to_jsonb(o)->>'api_consent_policy','administrators'),coalesce((to_jsonb(o)->>'api_consent_revision')::bigint,0)
  FROM oauth_api_resources r JOIN organizations ro ON ro.id=r.owner_organization_id
  JOIN oidc_clients c ON c.client_id=$2 JOIN organizations co ON co.id=c.owner_organization_id
@@ -146,11 +148,11 @@ func readPolicyForFormat(ctx context.Context, db queryer, org, clientID, resourc
  AND c.registration->'redirect_uris'->>0 IS NOT NULL AND ro.status='enabled' AND co.status='enabled'`, p.consumerID, p.applicationID, p.apiID).Scan(
 		&registration, &p.DisplayName, &p.ResourceURI, &p.Available, &p.resourceEdit, &p.resourceRevision, keyScanner[Organization]{dest: &p.ResourceOwnerID, format: format}, &p.ResourceOwnerName, &p.resourceLifecycle,
 		&p.ClientName, &p.clientEdit, &p.clientRevision, keyScanner[Organization]{dest: &p.ClientOwnerID, format: format}, &p.ClientOwnerName, &p.clientLifecycle,
-		&p.consumerLifecycle, &p.enrolled, &p.activation, &p.resource, &p.client, &p.consumer, &p.resourceEnabled, &p.applicationPaused, &p.policy, &p.policyRevision)
+		&p.consumerLifecycle, &p.enrolled, &p.activation, &p.resource, &p.client, &p.consumer, &p.ResourceEnabled, &p.ApplicationPaused, &p.ResourceDeleted, &p.policy, &p.policyRevision)
 	if err != nil {
 		return apiPolicy{}, storageError(err)
 	}
-	if !p.resourceEnabled && (format == source52 || len(p.Available) == 0) {
+	if !p.ResourceEnabled && (format == source52 || len(p.Available) == 0) {
 		return apiPolicy{}, ErrNotFound
 	}
 	p.OfflineEligible = format != source52 && registration.CanRenew() && registration.Refresh
@@ -562,7 +564,7 @@ func (p *apiPolicy) approved() (ApprovedAPI, error) {
 	if currentFormat != source52 {
 		names = offered
 	}
-	out := ApprovedAPI{ClientRevision: p.client.binding(), ClientVersion: p.client.Version, ClientScopes: p.client.ScopeVersions, Resource: APIResource{ID: p.ResourceID, DisplayName: p.DisplayName, OwnerOrganizationID: p.ResourceOwnerID, ResourceURI: p.ResourceURI, Revision: p.resourceEdit, Enabled: p.resourceEnabled}}
+	out := ApprovedAPI{ClientRevision: p.client.binding(), ClientVersion: p.client.Version, ClientScopes: p.client.ScopeVersions, Resource: APIResource{ID: p.ResourceID, DisplayName: p.DisplayName, OwnerOrganizationID: p.ResourceOwnerID, ResourceURI: p.ResourceURI, Revision: p.resourceEdit, Enabled: p.ResourceEnabled}}
 	if p.consumerID != nil {
 		names = p.consumer.current(p.consumerKey())
 		if !p.enrolled || len(names) == 0 {

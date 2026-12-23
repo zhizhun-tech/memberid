@@ -322,7 +322,7 @@ export function Registrations({ workspace, organizationId, global }: Scope & { g
                 <PublisherDomain key={panel.app.clientId} workspace={workspace}
                   organizationId={panel.app.ownerOrganizationId} applicationId={panel.app.clientId} protocol="oidc" />
               )}
-              {panel.app.enabled && !panel.app.system && !panel.app.retired && panel.app.subjectKind === "member" &&
+              {!panel.app.system && !panel.app.retired && panel.app.subjectKind === "member" &&
                 !!panel.app.redirectUris?.length && (
                   <ApplicationPermissions key={"permissions-" + panel.app.clientId} workspace={workspace}
                     organizationId={panel.app.ownerOrganizationId} clientId={panel.app.clientId} />

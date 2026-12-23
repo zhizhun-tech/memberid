@@ -110,6 +110,16 @@ export function ApplicationPermissions(props: Scope & { clientId: string }) {
   )
 }
 
+function PermissionStatus({ item }: { item: Review | Models["ApplicationPermissionSet"] }) {
+  const enabled = "resourceEnabled" in item ? item.resourceEnabled : item.enabled
+  return (
+    <>
+      {item.applicationPaused && <Tag>应用已暂停</Tag>}
+      {item.resourceDeleted ? <Tag>API 已移入回收站，仅可撤回</Tag> : !enabled && <Tag>API 已暂停</Tag>}
+    </>
+  )
+}
+
 function PermissionList({ workspace, organizationId, clientId, inspect }: Scope & {
   clientId: string
   inspect: (id: string) => void
@@ -136,7 +146,7 @@ function PermissionList({ workspace, organizationId, clientId, inspect }: Scope 
         <Flex vertical gap="small" key={item.resourceId}>
           <Flex wrap gap="small" align="center">
             <Identifier name={item.displayName} id={item.resourceId} />
-            {!item.enabled && <Tag>已暂停</Tag>}
+            <PermissionStatus item={item} />
             {item.clientRestricted && <Tag>指定权限名单</Tag>}
             <Button onClick={() => inspect(item.resourceId)}>查看与编辑</Button>
           </Flex>
@@ -189,6 +199,7 @@ function Pair({ item }: { item: Review }) {
       </div>
       <Identifier name="资源 URI" id={item.resourceUri} />
       <Identifier name="审批组织" id={item.organizationId} />
+      <PermissionStatus item={item} />
       {item.consentPolicy && <Tag>{policyLabels[item.consentPolicy]}</Tag>}
       <Tag>{item.clientRestricted ? "本应用使用指定权限名单" : "本应用遵循 API 默认规则"}</Tag>
     </div>

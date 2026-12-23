@@ -394,7 +394,7 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
             {item.scopes.map((s) => <div key={s.id}>{newURI}/{s.name}</div>)}
           </>
         )}
-        <strong>保存后可用的 URI</strong>
+        <strong>保存后注册的 URI</strong>
         {[item.defaultUri, ...customUris].map((uri) => <div key={uri}>{uri}</div>)}
       </>,
       api.updateAPIResource(org, id, { expectedRevision, customUris }),
@@ -411,8 +411,8 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
         {item.customUris.map((uri) => (
           <div key={uri} className="app-actions">
             自定义 URI <Typography.Text copyable code>{uri}</Typography.Text>
-            <Button disabled={!item.enabled} onClick={() => editURI(uri)}>替换</Button>
-            <Button disabled={!item.enabled} danger onClick={() => saveURI(uri, "")}>移除</Button>
+            <Button onClick={() => editURI(uri)}>替换</Button>
+            <Button danger onClick={() => saveURI(uri, "")}>移除</Button>
           </div>
         ))}
         <div className="app-actions">
@@ -426,7 +426,7 @@ function ResourceDetails(props: Scope & { id: string; done: () => void }) {
             重新查询
           </Button>
           <Button onClick={() => set("edit")}>编辑</Button>
-          <Button disabled={!item.enabled} onClick={() => editURI("")}>添加自定义 URI</Button>
+          <Button onClick={() => editURI("")}>添加自定义 URI</Button>
           <Button onClick={() => set("credentials")}>令牌查询凭据</Button>
           <Button
             danger={item.enabled}

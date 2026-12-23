@@ -463,11 +463,17 @@ func TestAPIResourceConcurrentURIs(t *testing.T) {
 	}
 	enabled := false
 	off, err := m.UpdateAPIResource(ctx, p, owner, winner.ID, apiTestIssuer, APIResourceChange{ExpectedRevision: winner.Revision, Enabled: &enabled})
-	if err != nil || !errors.Is(change(off, []string{}), ErrConflict) {
-		t.Fatal("disabled registration released its identifiers", err)
+	if err != nil || off.Enabled {
+		t.Fatal("could not suspend the winning registration", err)
 	}
 	if _, err := m.CreateAPIResource(ctx, p, owner, apiTestIssuer, apiTestInput(alias)); !errors.Is(err, ErrConflict) {
 		t.Fatal("disabled resource lost its reservation", err)
+	}
+	if err := change(off, []string{winner.ResourceURI}); err != nil {
+		t.Fatal("could not release an alias during suspension", err)
+	}
+	if _, err := m.CreateAPIResource(ctx, p, owner, apiTestIssuer, apiTestInput(alias)); err != nil {
+		t.Fatal("released alias still reserved", err)
 	}
 }
 
