@@ -13,10 +13,10 @@ import (
 
 	"github.com/rs/cors"
 	"github.com/zhizhun-tech/memberid/internal/authevent"
-	"github.com/zhizhun-tech/memberid/internal/browserauth"
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zhizhun-tech/memberid/internal/samlprovider"
+	httphelper "github.com/zitadel/oidc/v3/pkg/http"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"github.com/zitadel/oidc/v3/pkg/op"
 )
@@ -25,6 +25,7 @@ type Service struct {
 	saml          *samlprovider.Provider
 	events        *authevent.Recorder
 	configuration *config.Loaded
+	loginMinutes  config.LoginTimeoutMinutes
 	store         *identity.Store
 	phone         *identity.PhoneVerifier
 	dingtalk      *identity.DingTalkVerifier
@@ -54,6 +55,7 @@ func New(configuration *config.Loaded, store *identity.Store, phone *identity.Ph
 		return nil, err
 	}
 	service := &Service{
+		loginMinutes:  configuration.LoginTimeoutMinutes.WithDefaults(),
 		configuration: configuration, store: store, phone: phone, dingtalk: dingtalk, feishu: feishu, directory: directory,
 		now: time.Now, passwordWork: make(chan struct{}, 4),
 		browserSSOLifetime: 90 * 24 * time.Hour,
@@ -393,7 +395,10 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			metadata.TokenEndpointAuthMethodsSupported = append(metadata.TokenEndpointAuthMethodsSupported, oidc.AuthMethodNone)
 		}
 		metadata.DeviceAuthorizationEndpoint = ""
-		op.Discover(w, metadata)
+		httphelper.MarshalJSON(w, struct {
+			*oidc.DiscoveryConfiguration
+			CLILoginMinutes int `json:"memberid_cli_login_timeout_minutes"`
+		}{metadata, service.loginMinutes.CLI})
 		return
 	case "/account":
 		service.accountHome(w, r)
@@ -491,7 +496,7 @@ func (service *Service) Cleanup(ctx context.Context) error {
 	// Code issuance shortens expires_at. Keep the unique request ID until
 	// every browser-held copy of the original interaction has expired.
 	now := service.now()
-	if _, err := service.store.Database().Exec(ctx, "DELETE FROM authentication_requests WHERE expires_at<$1 AND (code_hash IS NULL OR expires_at<$2)", now, now.Add(-browserauth.OIDCLoginLifetime)); err != nil {
+	if _, err := service.store.Database().Exec(ctx, "DELETE FROM authentication_requests WHERE expires_at<$1 AND (code_hash IS NULL OR expires_at<$2)", now, now.Add(-config.MaxLoginLifetime)); err != nil {
 		return err
 	}
 	// Expired browser SSO does not end an actively renewed client grant.

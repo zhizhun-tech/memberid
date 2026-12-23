@@ -263,7 +263,7 @@ func TestDingTalkCallbackBrowserBindingExpiryAndFailures(t *testing.T) {
 				f.status(f.call(f.browser, "GET", callbackPath, nil, nil), 303)
 			case "expired":
 				now := time.Now()
-				f.service.now = func() time.Time { return now.Add(6 * time.Minute) }
+				f.service.now = func() time.Time { return now.Add(time.Hour) }
 				f.status(f.call(f.browser, "GET", callbackPath, nil, nil), 400)
 			case "provider":
 				provider.fail = true

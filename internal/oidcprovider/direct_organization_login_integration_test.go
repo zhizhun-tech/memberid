@@ -244,7 +244,7 @@ func TestDirectLoginQuotaRefreshExpiryAndCleanup(t *testing.T) {
 	elapsed.Add(int64(time.Minute))
 	f.status(f.submitDirect(page, path, "password", nil), http.StatusOK)
 	f.checkDirectCount(browserStartsPerMinute)
-	elapsed.Add(int64(11 * time.Minute))
+	elapsed.Add(int64(time.Hour + time.Second))
 	f.status(f.call(f.browser, "GET", transaction, nil, nil), http.StatusBadRequest)
 	if err := f.service.Cleanup(t.Context()); err != nil {
 		t.Fatal(err)

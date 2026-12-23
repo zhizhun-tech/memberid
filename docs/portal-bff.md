@@ -64,7 +64,7 @@ traffic. Key rotation and registration are operator actions.
 * Navigate to `GET /auth/login?returnTo=%2Fpeople` with a local path. The
   issuer receives S256 PKCE, a nonce, state, `max_age=14400`, the management
   resource and `openid memberid.management offline_access`. The first login needs offline approval. A separate Secure HttpOnly Lax
-  cookie correlates the top-level GET callback for twelve minutes. Only
+  cookie correlates the top-level GET callback for [one hour by default](login-timeouts.md). Only
   the bound browser can consume the transaction, once. The BFF authenticates
   with `client_secret_basic` and checks the signed ID Token, access-token
   binding, original authentication and live `GET /api/v1/me` before setting
@@ -132,7 +132,7 @@ Documentation reads never extend a session.
   omit `offline_access`, receive no RT and never create a renewable session. The signed authentication
   must be at least as recent as the request and under five minutes old.
 
-Each flow has a separate twelve-minute Lax cookie and encrypted transaction.
+Each flow has a separate Lax cookie and encrypted transaction with the same [callback timeout](login-timeouts.md).
 Its binding is derived from the Strict cookie and the transaction's random
 state. The cross-site callback stages a code once, encrypted with the original
 deadline. It redirects to the portal with a local reference in the fragment.
@@ -377,6 +377,6 @@ only hashes for the issuer, client and event ID and for the issuer, client,
 subject and session ID binding. It deletes matching sessions and queues revocation of each
 portal grant in the same transaction. An undelivered notification leaves
 local sessions and independent offline grants active until another limit
-or explicit revocation applies. The receipt blocks delayed callbacks for twelve minutes and
+or explicit revocation applies. The receipt blocks delayed callbacks for the maximum one-hour login window and
 through token expiry. Other devices and newer sign-ins retain their own
 sessions. The next local check with a terminated cookie requires login.

@@ -51,11 +51,11 @@ func (service *Service) startDingTalk(w http.ResponseWriter, r *http.Request, re
 		return
 	}
 	state := config.RandomSecret()
-	request.DingTalk = &dingTalkAttempt{StateHash: config.SecretHash(state), DingTalkLoginContext: app.LoginContext(), ExpiresAt: service.now().Add(5 * time.Minute)}
+	request.DingTalk = &dingTalkAttempt{StateHash: config.SecretHash(state), DingTalkLoginContext: app.LoginContext(), ExpiresAt: service.now().Add(time.Duration(service.loginMinutes.DingTalk) * time.Minute)}
 	request.Fresh = true
 	request.ProviderOrganizationID = organizationID
-	if err := service.saveExternalLogin(w, r, request, state); err != nil {
-		http.Error(w, "Login transaction expired", http.StatusBadRequest)
+	if err := service.saveExternalLogin(w, r, request, state, service.loginMinutes.DingTalk); err != nil {
+		service.loginRecovery(w, http.StatusBadRequest, "/login")
 		return
 	}
 	query := url.Values{"client_id": {app.ClientID}, "redirect_uri": {service.configuration.Issuer + "/auth/dingtalk/callback"}, "state": {state}, "response_type": {"code"}, "prompt": {"consent"}, "scope": {"openid corpid"}, "corpId": {app.CorpID}}

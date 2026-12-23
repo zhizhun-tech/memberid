@@ -36,7 +36,7 @@ func TestPhoneSendEventsAndAuditFailure(t *testing.T) {
 				}
 			}
 			ctx := authevent.WithContext(authevent.RequestContext(t.Context()), authevent.Event{InteractionID: authevent.NewID(), Purpose: "login", ClientID: "example-web"})
-			challenge, err := verifier.Start(ctx, binding, "19900000001", testPhoneSource())
+			challenge, err := verifier.Start(ctx, binding, "19900000001", testPhoneSource(), 10)
 			switch mode {
 			case "provider failure":
 				if !errors.Is(err, ErrDeliveryUnavailable) {
@@ -55,7 +55,7 @@ func TestPhoneSendEventsAndAuditFailure(t *testing.T) {
 				}
 			}
 			if mode == "rate limit" {
-				if _, err := verifier.Start(ctx, binding, "19900000001", testPhoneSource()); !errors.Is(err, ErrRateLimited) {
+				if _, err := verifier.Start(ctx, binding, "19900000001", testPhoneSource(), 10); !errors.Is(err, ErrRateLimited) {
 					t.Fatal(err)
 				}
 			}

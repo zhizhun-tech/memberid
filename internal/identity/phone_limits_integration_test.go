@@ -20,7 +20,7 @@ func TestPhoneSendClientWindowByUUID(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	verifier.now = func() time.Time { return now }
 	send := func(phone string) error {
-		_, err := verifier.Start(t.Context(), binding, phone, source)
+		_, err := verifier.Start(t.Context(), binding, phone, source, 10)
 		return err
 	}
 	if err := send("19900000001"); err != nil {
@@ -69,7 +69,7 @@ func TestPhoneSendQuotasAcrossNumbersAndRestart(t *testing.T) {
 			verifier.limits, _ = limits.WithDefaults()
 			now := time.Now().UTC()
 			verifier.now = func() time.Time { return now }
-			if _, err := verifier.Start(t.Context(), binding, "19900000001", source); err != nil {
+			if _, err := verifier.Start(t.Context(), binding, "19900000001", source, 10); err != nil {
 				t.Fatal(err)
 			}
 			restarted, err := NewPhoneVerifier(verifier.store, verifier.key, sender, limits)
@@ -84,11 +84,11 @@ func TestPhoneSendQuotasAcrossNumbersAndRestart(t *testing.T) {
 			if err := verifier.store.CleanupPhoneChallenges(t.Context()); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := restarted.Start(t.Context(), nextBinding, "19900000002", next); !errors.Is(err, ErrRateLimited) || sender.calls != 1 {
+			if _, err := restarted.Start(t.Context(), nextBinding, "19900000002", next, 10); !errors.Is(err, ErrRateLimited) || sender.calls != 1 {
 				t.Fatal("rotating other dimensions or restarting bypassed quota", err, sender.calls)
 			}
 			now = now.Add(time.Hour + time.Second)
-			if _, err := restarted.Start(t.Context(), nextBinding, "19900000002", next); err != nil || sender.calls != 2 {
+			if _, err := restarted.Start(t.Context(), nextBinding, "19900000002", next, 10); err != nil || sender.calls != 2 {
 				t.Fatal("rolling window did not release quota", err)
 			}
 		})
@@ -112,7 +112,7 @@ func TestPhoneSendInstallationBudgetIsAtomicAcrossVerifiers(t *testing.T) {
 			source := testPhoneSource()
 			source.BrowserID = fmt.Sprintf("%043d", i)
 			source.Address = netip.AddrFrom4([4]byte{192, 0, 2, byte(i + 1)})
-			_, err := verifier.Start(t.Context(), fmt.Sprintf("%043d", i), fmt.Sprintf("199%08d", i), source)
+			_, err := verifier.Start(t.Context(), fmt.Sprintf("%043d", i), fmt.Sprintf("199%08d", i), source, 10)
 			results <- err
 		}()
 	}
@@ -133,11 +133,11 @@ func TestPhoneSendFailureConsumesBudget(t *testing.T) {
 	verifier, sender, binding := phoneFixture(t)
 	verifier.limits.Installation = 1
 	sender.failure = errors.New("uncertain delivery")
-	if _, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource()); !errors.Is(err, ErrDeliveryUnavailable) {
+	if _, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource(), 10); !errors.Is(err, ErrDeliveryUnavailable) {
 		t.Fatal(err)
 	}
 	sender.failure = nil
-	if _, err := verifier.Start(t.Context(), binding, "19900000002", testPhoneSource()); !errors.Is(err, ErrRateLimited) || sender.calls != 1 {
+	if _, err := verifier.Start(t.Context(), binding, "19900000002", testPhoneSource(), 10); !errors.Is(err, ErrRateLimited) || sender.calls != 1 {
 		t.Fatal("failed delivery refunded budget", err)
 	}
 }
@@ -147,12 +147,12 @@ func TestPhoneSendDeniedRequestPreservesChallenge(t *testing.T) {
 	verifier.limits.Browser = 1
 	now := time.Now().UTC()
 	verifier.now = func() time.Time { return now }
-	challenge, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource())
+	challenge, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource(), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	now = now.Add(61 * time.Second)
-	if _, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource()); !errors.Is(err, ErrRateLimited) {
+	if _, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource(), 10); !errors.Is(err, ErrRateLimited) {
 		t.Fatal(err)
 	}
 	if _, err := verifier.Verify(t.Context(), binding, challenge.ID, sender.code("+8619900000001")); err != nil {
@@ -171,7 +171,7 @@ func TestPhoneSendSourceNetworkNormalization(t *testing.T) {
 			for i, address := range addresses {
 				source := testPhoneSource()
 				source.Address = netip.MustParseAddr(address)
-				_, err := verifier.Start(t.Context(), binding, fmt.Sprintf("199%08d", i), source)
+				_, err := verifier.Start(t.Context(), binding, fmt.Sprintf("199%08d", i), source, 10)
 				if i == 1 && !errors.Is(err, ErrRateLimited) || i != 1 && err != nil {
 					t.Fatal("incorrect source quota", err)
 				}
@@ -188,20 +188,20 @@ func TestPhoneSendAccountClientBucketAndInvalidSource(t *testing.T) {
 	verifier.limits.Client = 1
 	source := testPhoneSource()
 	source.ClientID = ""
-	if _, err := verifier.Start(t.Context(), binding, "19900000001", source); err != nil {
+	if _, err := verifier.Start(t.Context(), binding, "19900000001", source, 10); err != nil {
 		t.Fatal(err)
 	}
 	source.BrowserID = strings.Repeat("c", 43)
-	if _, err := verifier.Start(t.Context(), binding, "19900000002", source); !errors.Is(err, ErrRateLimited) {
+	if _, err := verifier.Start(t.Context(), binding, "19900000002", source, 10); !errors.Is(err, ErrRateLimited) {
 		t.Fatal("clientless account pages bypassed shared quota", err)
 	}
 	source.ClientID = testPhoneSource().ClientID
-	if _, err := verifier.Start(t.Context(), binding, "19900000002", source); err != nil {
+	if _, err := verifier.Start(t.Context(), binding, "19900000002", source, 10); err != nil {
 		t.Fatal("clientless bucket collided with a registered client", err)
 	}
 	source.ClientID = "invalid"
 	for _, invalid := range []PhoneSendSource{{}, {BrowserID: source.BrowserID}, {Address: source.Address}, source} {
-		if _, err := verifier.Start(t.Context(), binding, "19900000003", invalid); !errors.Is(err, ErrInvalid) {
+		if _, err := verifier.Start(t.Context(), binding, "19900000003", invalid, 10); !errors.Is(err, ErrInvalid) {
 			t.Fatal("accepted incomplete quota context", err)
 		}
 	}

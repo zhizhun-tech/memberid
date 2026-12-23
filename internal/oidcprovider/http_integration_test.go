@@ -36,7 +36,7 @@ type testSender struct {
 	code string
 }
 
-func (s *testSender) Send(_ context.Context, _, code string) error {
+func (s *testSender) Send(_ context.Context, _, code string, _ int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.code = code

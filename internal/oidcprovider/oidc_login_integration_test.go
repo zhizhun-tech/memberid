@@ -3,6 +3,7 @@
 package oidcprovider
 
 import (
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -112,13 +113,13 @@ func TestOIDCConcurrentSSOConfirmationAndExpiry(t *testing.T) {
 	})
 	f.status(f.exchange(exampleClientID, code, verifier), http.StatusOK)
 	f.checkOIDCRequests(2)
-	elapsed.Store(int64(2 * time.Minute))
+	elapsed.Store(int64(6 * time.Minute))
 	if err := f.service.Cleanup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	f.status(confirm(), http.StatusBadRequest)
 	f.checkOIDCRequests(2)
-	elapsed.Store(int64(12 * time.Minute))
+	elapsed.Store(int64(66 * time.Minute))
 	if err := f.service.Cleanup(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -144,4 +145,78 @@ func TestOIDCLargeAuthorizationStateRoundTrip(t *testing.T) {
 		t.Fatal("authorization response lost the original state", err)
 	}
 	f.status(f.exchange(exampleClientID, u.Query().Get("code"), verifier), http.StatusOK)
+}
+
+func TestLoginDeadlines(t *testing.T) {
+	for _, test := range []struct {
+		name                              string
+		browser, sms, code, delay, redeem int
+		want                              int
+	}{
+		{"default delayed sign-in", 60, 10, 5, 59, 0, 200},
+		{"default delayed exchange", 60, 10, 5, 0, 4, 200},
+		{"code deadline", 60, 10, 5, 0, 5, 400},
+		{"shorter interaction wins", 15, 3, 5, 14, 1, 400},
+		{"shorter code wins", 30, 4, 2, 0, 2, 400},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			f := newFixture(t)
+			if test.browser != 60 {
+				f.service.loginMinutes.Browser = test.browser
+				f.service.loginMinutes.SMS = test.sms
+				f.service.loginMinutes.AuthorizationCode = test.code
+				f.service.loginMinutes.CLI = 23
+			}
+			meta := jsonObject(t, f.call(f.browser, "GET", "/.well-known/openid-configuration", nil, nil))
+			if meta["memberid_cli_login_timeout_minutes"] != float64(f.service.loginMinutes.CLI) {
+				t.Fatal("CLI timeout missing from discovery")
+			}
+			now := time.Now().UTC().Truncate(time.Second)
+			var minutes atomic.Int64
+			f.service.now = func() time.Time { return now.Add(time.Duration(minutes.Load()) * time.Minute) }
+			minutes.Store(-int64(test.delay))
+			page, verifier := f.loginPage(exampleClientID, "openid")
+			minutes.Store(0)
+			sent := f.submit(page.body, "send", url.Values{"phone": {"19900000001"}})
+			f.status(sent, 200)
+			if !strings.Contains(sent.body, fmt.Sprintf("Valid for %d min.", test.sms)) {
+				t.Fatal("wrong SMS lifetime on login page")
+			}
+			var seconds int
+			if err := f.store.Database().QueryRow(t.Context(), "SELECT extract(epoch from expires_at-created_at)::int FROM phone_challenges").Scan(&seconds); err != nil || seconds != 60*test.sms {
+				t.Fatal("wrong stored SMS lifetime", seconds, err)
+			}
+			verified := f.submit(sent.body, "verify", url.Values{"code": {f.sender.latest()}})
+			f.status(verified, 200)
+			code := f.complete(verified, f.member.ID)
+			minutes.Store(int64(test.redeem))
+			f.status(f.exchange(exampleClientID, code, verifier), test.want)
+			f.status(f.exchange(exampleClientID, code, verifier), 400)
+		})
+	}
+}
+
+func TestLoginExpiredPageStartsCleanSignIn(t *testing.T) {
+	f := newFixture(t)
+	f.service.loginMinutes.Browser = 15
+	var elapsed atomic.Int64
+	now := time.Now()
+	f.service.now = func() time.Time { return now.Add(time.Duration(elapsed.Load())) }
+	page, _ := f.loginPage(exampleClientID, "openid")
+	old := hidden(t, page.body, "request")
+	f.service.loginMinutes.Browser = 60
+	elapsed.Store(int64(15 * time.Minute))
+	expired := f.submit(page.body, "send", url.Values{"phone": {"19900000001"}})
+	f.status(expired, 400)
+	if !strings.Contains(expired.body, "expired") || !strings.Contains(expired.body, `href="/login"`) ||
+		!strings.Contains(expired.body, "memberid login") || strings.Contains(expired.body, old) ||
+		f.sender.latest() != "" || expired.header.Get("Cache-Control") != "no-store" {
+		t.Fatal("unsafe or missing restart")
+	}
+	next := f.call(f.browser, "GET", "/login", nil, nil)
+	f.status(next, 200)
+	if hidden(t, next.body, "request") == old {
+		t.Fatal("restart reused an expired request")
+	}
+	f.status(f.call(f.browser, "GET", "/login?request="+url.QueryEscape(old), nil, nil), 400)
 }

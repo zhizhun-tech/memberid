@@ -30,12 +30,13 @@ import (
 )
 
 type settings struct {
-	Origin            string `json:"origin"`
-	Issuer            string `json:"issuer"`
-	ClientID          string `json:"clientId"`
-	Management        string `json:"managementOrigin"`
-	Documentation     bool   `json:"documentation"`
-	BackchannelLogout bool   `json:"backchannelLogout"`
+	LoginTimeoutMinutes int    `json:"loginTimeoutMinutes"`
+	Origin              string `json:"origin"`
+	Issuer              string `json:"issuer"`
+	ClientID            string `json:"clientId"`
+	Management          string `json:"managementOrigin"`
+	Documentation       bool   `json:"documentation"`
+	BackchannelLogout   bool   `json:"backchannelLogout"`
 }
 
 type Service struct {
@@ -55,6 +56,12 @@ func readSettings(directory string) (settings, string, *x509.CertPool, error) {
 	d.DisallowUnknownFields()
 	if d.Decode(&cfg) != nil || d.Decode(new(any)) != io.EOF {
 		return cfg, "", nil, errors.New("invalid portal.json")
+	}
+	if cfg.LoginTimeoutMinutes == 0 {
+		cfg.LoginTimeoutMinutes = int(portalstore.MaxLoginLifetime / time.Minute)
+	}
+	if cfg.LoginTimeoutMinutes < 1 || cfg.LoginTimeoutMinutes > int(portalstore.MaxLoginLifetime/time.Minute) {
+		return cfg, "", nil, errors.New("portal.json loginTimeoutMinutes must be between 1 and 60 or zero for the default")
 	}
 	path := filepath.Join(directory, "client-secret")
 	info, err := os.Lstat(path)

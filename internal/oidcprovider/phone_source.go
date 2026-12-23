@@ -19,7 +19,7 @@ func (service *Service) startPhone(r *http.Request, binding, phone, clientID str
 	}
 	return service.phone.Start(authevent.WithContext(r.Context(), event), binding, phone, identity.PhoneSendSource{
 		BrowserID: accountBrowser(r), ClientID: clientID, Address: address,
-	})
+	}, service.loginMinutes.SMS)
 }
 
 // Trust forwarded addresses only through explicitly configured proxy hops.

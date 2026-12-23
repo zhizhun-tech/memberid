@@ -141,7 +141,7 @@ func (s *storage) CreateAuthRequest(ctx context.Context, input *oidc.AuthRequest
 			return nil, oidc.ErrServerError()
 		}
 	}
-	request.entry = &oidcLoginEntry{Issuer: s.service.configuration.Issuer, ExpiresAt: s.service.now().Add(browserauth.OIDCLoginLifetime), Request: *request}
+	request.entry = &oidcLoginEntry{Issuer: s.service.configuration.Issuer, ExpiresAt: s.service.now().Add(time.Duration(s.service.loginMinutes.Browser) * time.Minute), Request: *request}
 	return request, s.service.sealLoginEntry(request)
 }
 
@@ -238,7 +238,9 @@ func (s *storage) SaveAuthCode(ctx context.Context, id, code string) error {
 		if err != nil {
 			return err
 		}
-		result, err := tx.Exec(ctx, "UPDATE authentication_requests SET data=$5,code_hash=$2,expires_at=LEAST(expires_at,$3) WHERE id=$1 AND code_hash IS NULL AND consumed_at IS NULL AND expires_at>$4", identity.ParseRuntimeUUID(id), config.SecretHash(code), s.service.now().Add(time.Minute), s.service.now(), data)
+		now := s.service.now()
+		expires := now.Add(time.Duration(s.service.loginMinutes.AuthorizationCode) * time.Minute)
+		result, err := tx.Exec(ctx, "UPDATE authentication_requests SET data=$5,code_hash=$2,expires_at=LEAST(expires_at,$3) WHERE id=$1 AND code_hash IS NULL AND consumed_at IS NULL AND expires_at>$4", identity.ParseRuntimeUUID(id), config.SecretHash(code), expires, now, data)
 		if err != nil {
 			return err
 		}

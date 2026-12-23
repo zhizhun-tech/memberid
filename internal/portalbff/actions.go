@@ -156,7 +156,7 @@ func (s *Service) actionCallback(w http.ResponseWriter, r *http.Request, q url.V
 		http.Redirect(w, r, "/?loginError=invalid_login", http.StatusSeeOther)
 		return
 	}
-	cookie(w, name, "")
+	s.cookie(w, name, "")
 	if code == "" {
 		http.Redirect(w, r, "/?loginError=action_failed", http.StatusSeeOther)
 		return
@@ -222,7 +222,7 @@ func (s *Service) finishAction(w http.ResponseWriter, r *http.Request, login por
 			failure(w, err)
 			return false
 		}
-		cookie(w, sessionCookie, next)
+		s.cookie(w, sessionCookie, next)
 		respond(w, map[string]string{"destination": "/"})
 		return true
 	}

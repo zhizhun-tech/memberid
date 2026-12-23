@@ -24,11 +24,15 @@ const (
 	sessionCookie = "__Host-memberid-admin"
 )
 
-func cookie(w http.ResponseWriter, name, secret string) {
+func (s *Service) loginLifetime() time.Duration {
+	return time.Duration(s.LoginTimeoutMinutes) * time.Minute
+}
+
+func (s *Service) cookie(w http.ResponseWriter, name, secret string) {
 	c := &http.Cookie{Name: name, Value: secret, Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode}
 	if name == loginCookie || strings.HasPrefix(name, actionCookie) {
 		c.SameSite = http.SameSiteLaxMode
-		c.MaxAge = int(portalstore.LoginLifetime.Seconds())
+		c.MaxAge = int(s.loginLifetime().Seconds())
 	}
 	if secret == "" {
 		c.MaxAge = -1
@@ -108,10 +112,10 @@ func (s *Service) begin(w http.ResponseWriter, r *http.Request, login portalstor
 			opts = append(opts, oauth2.SetAuthURLParam("prompt", "login"))
 		}
 	}
-	if err := s.store.BeginLogin(r.Context(), key, browser, login); err != nil {
+	if err := s.store.BeginLogin(r.Context(), key, browser, login, s.loginLifetime()); err != nil {
 		return "", err
 	}
-	cookie(w, name, browser)
+	s.cookie(w, name, browser)
 	return s.party.OAuthConfig().AuthCodeURL(state, append(opts, oauth2.SetAuthURLParam("max_age", age))...), nil
 }
 
@@ -137,7 +141,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	cookie(w, loginCookie, "")
+	s.cookie(w, loginCookie, "")
 	if login.Action != "" || login.Issuer != s.Issuer || login.ClientID != s.ClientID || login.Callback != s.Origin+callbackPath ||
 		!validReturn(login.ReturnTo) || q.Has("error") || !q.Has("code") || q.Has("iss") && q.Get("iss") != s.Issuer {
 		fail("invalid_login")
@@ -148,7 +152,7 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) exchange(w http.ResponseWriter, r *http.Request, login portalstore.Login, code string, source *portalstore.Session, fail func(string)) {
 	// A callback cannot outlive a logout receipt written during exchange.
-	ctx, cancel := context.WithTimeout(r.Context(), portalstore.LoginLifetime)
+	ctx, cancel := context.WithTimeout(r.Context(), s.loginLifetime())
 	defer cancel()
 	ctx = context.WithValue(ctx, nonceKey{}, login.Nonce)
 	response, err := rp.CodeExchange[*oidc.IDTokenClaims](ctx, code, s.party, rp.WithCodeVerifier(login.Verifier))
@@ -199,7 +203,7 @@ func (s *Service) exchange(w http.ResponseWriter, r *http.Request, login portals
 		return
 	}
 	established = true
-	cookie(w, sessionCookie, secret)
+	s.cookie(w, sessionCookie, secret)
 	http.Redirect(w, r, login.ReturnTo, http.StatusSeeOther)
 }
 

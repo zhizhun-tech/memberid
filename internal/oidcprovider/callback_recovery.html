@@ -4,7 +4,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{.Provider}} {{if .Linking}}linking{{else}}sign-in{{end}} interrupted · MemberID</title>
+<title>{{if .Restart}}Sign-in interrupted{{else}}{{.Provider}} {{if .Linking}}linking{{else}}sign-in{{end}} interrupted{{end}} · MemberID</title>
 <style nonce="{{.Nonce}}">
 :root{font-family:system-ui,sans-serif;color:#172a34;background:#f3f6f7;color-scheme:light}
 *{box-sizing:border-box}body{margin:0;padding:2rem 1rem}main{max-width:30rem;margin:auto;background:white;border:1px solid #d8e2e6;border-radius:1rem;padding:1.5rem;overflow-wrap:anywhere}
@@ -12,9 +12,12 @@ h1{margin:0 0 .5rem;font-size:1.6rem}p{line-height:1.5}button{font:inherit;min-h
 {{if .Footer}}{{template "footer-style"}}{{end}}</style>
 </head>
 <body><main>
-<h1>{{.Provider}} {{if .Linking}}linking{{else}}sign-in{{end}} interrupted</h1>
+<h1>{{if .Restart}}Sign-in interrupted{{else}}{{.Provider}} {{if .Linking}}linking{{else}}sign-in{{end}} interrupted{{end}}</h1>
 <p>{{.Message}}</p>
-{{if .Retry}}
+{{if .Restart}}
+<p>For an application, start a new sign-in there. For the CLI, run <code>memberid login</code> again and use the new link.</p>
+<p><a href="{{.Restart}}" rel="noreferrer">Sign in to MemberID again</a></p>
+{{else if .Retry}}
 <form method="post" action="{{.Retry.Action}}">
 <input type="hidden" name="request" value="{{.Retry.ID}}"><input type="hidden" name="csrf" value="{{.Retry.CSRF}}">
 <button name="action" value="cancel">{{if .Linking}}Return to account linking{{else}}Return to sign-in options{{end}}</button>

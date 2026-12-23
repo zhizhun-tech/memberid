@@ -22,7 +22,7 @@ type recordingSender struct {
 	failure error
 }
 
-func (sender *recordingSender) Send(_ context.Context, phone, code string) error {
+func (sender *recordingSender) Send(_ context.Context, phone, code string, _ int) error {
 	sender.mu.Lock()
 	defer sender.mu.Unlock()
 	sender.codes[phone] = code
@@ -52,7 +52,7 @@ func phoneFixture(t *testing.T) (*PhoneVerifier, *recordingSender, string) {
 
 func TestPhoneVerificationIsBoundAndSingleUse(t *testing.T) {
 	verifier, sender, binding := phoneFixture(t)
-	challenge, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource())
+	challenge, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource(), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestPhoneAttemptsExpiryAndReplacement(t *testing.T) {
 	verifier, sender, binding := phoneFixture(t)
 	now := time.Now().UTC()
 	verifier.now = func() time.Time { return now }
-	challenge, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource())
+	challenge, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource(), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,20 +118,20 @@ func TestPhoneAttemptsExpiryAndReplacement(t *testing.T) {
 		t.Fatal("attempt limit was not persisted")
 	}
 	now = now.Add(61 * time.Second)
-	next, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource())
+	next, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource(), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	nextCode := sender.code("+8619900000001")
 	now = now.Add(61 * time.Second)
-	latest, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource())
+	latest, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource(), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := verifier.Verify(t.Context(), binding, next.ID, nextCode); !errors.Is(err, ErrPhoneChallenge) {
 		t.Fatal("superseded challenge accepted")
 	}
-	now = now.Add(5 * time.Minute)
+	now = now.Add(10 * time.Minute)
 	if _, err := verifier.Verify(t.Context(), binding, latest.ID, sender.code("+8619900000001")); !errors.Is(err, ErrPhoneChallenge) {
 		t.Fatal("expired challenge accepted")
 	}
@@ -145,7 +145,7 @@ func TestPhoneConcurrentRateLimitAndHourlyCap(t *testing.T) {
 	failures := make(chan error, 10)
 	for range 10 {
 		go func() {
-			_, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource())
+			_, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource(), 10)
 			failures <- err
 		}()
 	}
@@ -163,12 +163,12 @@ func TestPhoneConcurrentRateLimitAndHourlyCap(t *testing.T) {
 	}
 	for range 5 {
 		now = now.Add(61 * time.Second)
-		if _, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource()); err != nil {
+		if _, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource(), 10); err != nil {
 			t.Fatal(err)
 		}
 	}
 	now = now.Add(61 * time.Second)
-	if _, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource()); !errors.Is(err, ErrRateLimited) {
+	if _, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource(), 10); !errors.Is(err, ErrRateLimited) {
 		t.Fatal("hourly cap was bypassed")
 	}
 }
@@ -176,7 +176,7 @@ func TestPhoneConcurrentRateLimitAndHourlyCap(t *testing.T) {
 func TestFailedPhoneDeliveryCannotAuthenticate(t *testing.T) {
 	verifier, sender, binding := phoneFixture(t)
 	sender.failure = errors.New("private delivery failure")
-	if _, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource()); !errors.Is(err, ErrDeliveryUnavailable) {
+	if _, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource(), 10); !errors.Is(err, ErrDeliveryUnavailable) {
 		t.Fatal("delivery error was exposed or accepted")
 	}
 	var id string
@@ -186,14 +186,14 @@ func TestFailedPhoneDeliveryCannotAuthenticate(t *testing.T) {
 	if _, err := verifier.Verify(t.Context(), binding, id, sender.code("+8619900000001")); !errors.Is(err, ErrPhoneChallenge) {
 		t.Fatal("undelivered challenge accepted")
 	}
-	if _, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource()); !errors.Is(err, ErrRateLimited) {
+	if _, err := verifier.Start(t.Context(), binding, "19900000001", testPhoneSource(), 10); !errors.Is(err, ErrRateLimited) {
 		t.Fatal("delivery failure removed cooldown")
 	}
 }
 
 func TestPhoneVerificationOperationRollsBackAtomically(t *testing.T) {
 	verifier, sender, binding := phoneFixture(t)
-	challenge, err := verifier.Start(t.Context(), binding, "19900000003", testPhoneSource())
+	challenge, err := verifier.Start(t.Context(), binding, "19900000003", testPhoneSource(), 10)
 	if err != nil {
 		t.Fatal(err)
 	}

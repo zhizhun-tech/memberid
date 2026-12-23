@@ -81,7 +81,7 @@ These commands use the operator's explicit database access. They do not create a
 
 Administrators can maintain [Member email](member-email.md) through the Admin Portal, management API, or `memberid-operator member email inspect|set`. These attributes do not change authentication factors or stable subjects. Include `member_emails` and its atomic management audit records in normal database backups.
 
-Follow the [independent service setup](service-boundaries.md) to start Identity and the [management service](management-api.md) with restricted database roles. Identity serves the [OIDC web-client profile](oidc.md) and optional [native SAML IdP](saml.md). Optional phone-provider configuration is documented in [phone authentication](phone-authentication.md).
+Follow the [independent service setup](service-boundaries.md) to start Identity and the [management service](management-api.md) with restricted database roles. Identity serves the [OIDC web-client profile](oidc.md) and optional [native SAML IdP](saml.md). See [login timeouts](login-timeouts.md) for per-installation defaults, configuration and recovery. Optional phone-provider configuration is documented in [phone authentication](phone-authentication.md).
 
 ## Create protected installation configuration
 

@@ -201,7 +201,7 @@ func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
-	cookie(w, sessionCookie, "")
+	s.cookie(w, sessionCookie, "")
 	w.WriteHeader(http.StatusNoContent)
 }
 

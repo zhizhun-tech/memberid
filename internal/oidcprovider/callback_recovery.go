@@ -45,6 +45,23 @@ func callbackMessage(err error, message string) string {
 	return message
 }
 
+// Never copy an old authorization request, callback parameters or a return URL
+// into the next sign-in. Only the initiating client can start a new OIDC flow.
+func (service *Service) loginRecovery(w http.ResponseWriter, status int, restart string) {
+	message := "This sign-in request has expired or is no longer valid."
+	if status == http.StatusForbidden {
+		message = "We could not confirm this sign-in request in this browser."
+	}
+	service.renderRecovery(w, status, recoveryPage{Message: message, Restart: restart})
+}
+
+type recoveryPage struct {
+	Nonce, Provider, Message, Reference, Restart string
+	Linking                                      bool
+	Retry                                        *callbackRetry
+	Footer                                       []config.FooterItem
+}
+
 func (service *Service) callbackRecovery(w http.ResponseWriter, r *http.Request, status int, message string, retry *callbackRetry) {
 	method, purpose := callbackRoute(r.URL.Path)
 	label := "DingTalk"
@@ -58,13 +75,16 @@ func (service *Service) callbackRecovery(w http.ResponseWriter, r *http.Request,
 			message = "The original browser session is missing here."
 		}
 	}
+	service.renderRecovery(w, status, recoveryPage{
+		Provider: label, Message: message, Reference: authevent.FromContext(r.Context()).RequestID,
+		Linking: purpose == "accountLinking", Retry: retry,
+	})
+}
+
+func (service *Service) renderRecovery(w http.ResponseWriter, status int, page recoveryPage) {
 	nonce := config.RandomSecret()
 	w.Header().Set("Referrer-Policy", "origin")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+nonce+"'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
-	writeHTMLPageStatus(w, callbackPage, struct {
-		Nonce, Provider, Message, Reference string
-		Linking                             bool
-		Retry                               *callbackRetry
-		Footer                              []config.FooterItem
-	}{nonce, label, message, authevent.FromContext(r.Context()).RequestID, purpose == "accountLinking", retry, service.configuration.Footer.Items}, status)
+	page.Nonce, page.Footer = nonce, service.configuration.Footer.Items
+	writeHTMLPageStatus(w, callbackPage, page, status)
 }

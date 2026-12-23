@@ -34,11 +34,11 @@ func (service *Service) startFeishu(w http.ResponseWriter, r *http.Request, requ
 		return
 	}
 	state, verifier := config.RandomSecret(), oauth2.GenerateVerifier()
-	request.Feishu = &feishuAttempt{FeishuLoginContext: login, StateHash: config.SecretHash(state), Verifier: verifier, ExpiresAt: service.now().Add(5 * time.Minute)}
+	request.Feishu = &feishuAttempt{FeishuLoginContext: login, StateHash: config.SecretHash(state), Verifier: verifier, ExpiresAt: service.now().Add(time.Duration(service.loginMinutes.Feishu) * time.Minute)}
 	request.Fresh = true
 	request.ProviderOrganizationID = organizationID
-	if err := service.saveExternalLogin(w, r, request, state); err != nil {
-		http.Error(w, "Login transaction expired", http.StatusBadRequest)
+	if err := service.saveExternalLogin(w, r, request, state, service.loginMinutes.Feishu); err != nil {
+		service.loginRecovery(w, http.StatusBadRequest, "/login")
 		return
 	}
 	writeFeishuNavigation(w, feishu.AuthorizationURL(app.ClientID, service.configuration.Issuer+feishuCallbackPath, state, verifier), requestLoginURL(request))

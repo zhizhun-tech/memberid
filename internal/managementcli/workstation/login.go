@@ -45,8 +45,14 @@ func openBrowser(address string) error {
 
 // A public registration has no client credential. Pin the endpoints before
 // sending a code, verifier or nonce, including when discovery is redirected.
-func discover(ctx context.Context, h *http.Client, issuer string) (oidc.DiscoveryConfiguration, error) {
-	var d oidc.DiscoveryConfiguration
+type discovery struct {
+	oidc.DiscoveryConfiguration
+	CLILoginMinutes int `json:"memberid_cli_login_timeout_minutes"`
+}
+
+func discover(ctx context.Context, h *http.Client, issuer string) (discovery, error) {
+	// Older issuers omit this optional installation setting.
+	d := discovery{CLILoginMinutes: 60}
 	req, err := http.NewRequestWithContext(ctx, "GET", issuer+"/.well-known/openid-configuration", nil)
 	if err != nil {
 		return d, errProfile
@@ -57,7 +63,7 @@ func discover(ctx context.Context, h *http.Client, issuer string) (oidc.Discover
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&d) != nil ||
-		d.Issuer != issuer || d.AuthorizationEndpoint != issuer+"/oauth/authorize" || d.TokenEndpoint != issuer+"/oauth/token" ||
+		d.CLILoginMinutes < 1 || d.CLILoginMinutes > 60 || d.Issuer != issuer || d.AuthorizationEndpoint != issuer+"/oauth/authorize" || d.TokenEndpoint != issuer+"/oauth/token" ||
 		d.JwksURI != issuer+"/.well-known/jwks.json" || !slices.Contains(d.TokenEndpointAuthMethodsSupported, oidc.AuthMethodNone) {
 		return d, errors.New("issuer discovery does not match the public workstation profile")
 	}
@@ -74,7 +80,7 @@ func callback(host, issuer, state string, result chan<- string) http.Handler {
 			len(q["state"]) != 1 || q.Get("state") != state ||
 			q.Has("iss") && (len(q["iss"]) != 1 || q.Get("iss") != issuer) ||
 			!(len(q["code"]) == 1 && q.Get("code") != "" && !q.Has("error") || len(q["error"]) == 1 && !q.Has("code")) {
-			http.Error(w, "Invalid sign-in callback", http.StatusBadRequest)
+			http.Error(w, "Invalid sign-in callback. Use the latest sign-in link from the MemberID CLI.", http.StatusBadRequest)
 			return
 		}
 		if !used.CompareAndSwap(false, true) {
@@ -93,8 +99,7 @@ func (cli CLI) login(ctx context.Context, file string, s session, fresh, manual 
 	if _, err := os.Lstat(file); !errors.Is(err, os.ErrNotExist) {
 		return s, errors.New("choose a new profile or log out of the selected profile first")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	defer cancel()
+	started := time.Now()
 	h := &http.Client{Timeout: 30 * time.Second,
 		Transport:     &http.Transport{DialContext: managementsdk.DialContext, TLSClientConfig: &tls.Config{RootCAs: cli.RootCAs}},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -103,6 +108,8 @@ func (cli CLI) login(ctx context.Context, file string, s session, fresh, manual 
 	if err != nil {
 		return s, err
 	}
+	ctx, cancel := context.WithDeadline(ctx, started.Add(time.Duration(d.CLILoginMinutes)*time.Minute))
+	defer cancel()
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return s, errors.New("could not open a loopback port")
@@ -135,7 +142,10 @@ func (cli CLI) login(ctx context.Context, file string, s session, fresh, manual 
 	var code string
 	select {
 	case <-ctx.Done():
-		return s, errors.New("sign-in cancelled or timed out")
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return s, errors.New("sign-in timed out. Run memberid login again to get a new link")
+		}
+		return s, errors.New("sign-in cancelled")
 	case <-done:
 		return s, errors.New("loopback listener stopped")
 	case code = <-result:
@@ -148,7 +158,7 @@ func (cli CLI) login(ctx context.Context, file string, s session, fresh, manual 
 	token, err := client.Exchange(ctx, code, oauth2.VerifierOption(verifier), target)
 	if err != nil || !token.Valid() || token.Type() != "Bearer" || token.Expiry.IsZero() ||
 		time.Until(token.Expiry) > 10*time.Minute || token.RefreshToken != "" {
-		return s, errors.New("could not obtain a short-lived access token")
+		return s, errors.New("could not obtain a short-lived access token. Run memberid login again")
 	}
 	idToken, _ := token.Extra("id_token").(string)
 	keys := rp.NewRemoteKeySet(h, d.JwksURI)

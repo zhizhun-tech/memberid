@@ -246,7 +246,7 @@ func (service *Service) chooseSignIn(w http.ResponseWriter, r *http.Request, req
 		request.SessionID, request.SelectedMemberID = option.session.id, option.member.ID
 		setVerification(request, option.session.verified)
 		if err := service.saveLoginNavigation(r.Context(), request); err != nil {
-			http.Error(w, "Login transaction expired", http.StatusBadRequest)
+			service.loginRecovery(w, http.StatusBadRequest, "/login")
 			return
 		}
 		http.Redirect(w, r, requestLoginURL(request), http.StatusSeeOther)

@@ -80,7 +80,11 @@ func TestCallbackRecovery(t *testing.T) {
 						check(f.call(f.browser, "GET", path, nil, nil), 400, "original browser window", false)
 					case "expired":
 						at := f.service.now()
-						f.service.now = func() time.Time { return at.Add(6 * time.Minute) }
+						delay := time.Hour
+						if linking {
+							delay = 6 * time.Minute
+						}
+						f.service.now = func() time.Time { return at.Add(delay) }
 						check(f.call(f.browser, "GET", path, nil, nil), 400, "expired", false)
 					default:
 						reason, description := "access_denied", "canceled"
@@ -138,5 +142,36 @@ func TestCallbackRecovery(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+func TestLoginProviderDeadline(t *testing.T) {
+	for _, method := range []string{"dingtalk", "feishu"} {
+		t.Run(method, func(t *testing.T) {
+			f := newSAMLIdentityFixture(t)
+			// A shorter provider deadline still allows a new attempt in the same login.
+			if method == "dingtalk" {
+				f.service.loginMinutes.DingTalk = 7
+			} else {
+				f.service.loginMinutes.Feishu = 7
+			}
+			page, _ := f.loginPage(exampleClientID, "openid")
+			callback := f.externalCallback(page, method)
+			at := f.service.now()
+			f.service.now = func() time.Time { return at.Add(7 * time.Minute) }
+			expired := f.call(f.browser, "GET", callback, nil, nil)
+			f.status(expired, http.StatusBadRequest)
+			if !strings.Contains(expired.body, callbackExpired) || !strings.Contains(expired.body, `value="cancel"`) {
+				t.Fatal("expected a safe return to sign-in options")
+			}
+			retry := f.submitDirect(expired, "/login/"+f.member.OrganizationID, "cancel", nil)
+			if retry.status == 303 {
+				retry = f.call(f.browser, "GET", retry.header.Get("Location"), nil, nil)
+			}
+			f.status(retry, 200)
+			fresh := f.externalCallback(retry, method)
+			f.status(f.call(f.browser, "GET", callback, nil, nil), 400)
+			f.status(f.call(f.browser, "GET", fresh, nil, nil), 303)
+		})
 	}
 }
