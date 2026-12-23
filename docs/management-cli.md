@@ -79,8 +79,9 @@ from the older launcher. The standalone program never reads an old session.
 Use the [OpenAPI document](../internal/contracts/management.json) and
 [API examples](management-api.md) to choose the exact method, path, query,
 request fields and receipt key. Changing only a path prefix can change the
-meaning of a request. Supply JSON on standard input for a mutation (32 KiB
-maximum). Use `--no-body` for a bodyless mutation such as a provider check.
+meaning of a request. Supply JSON on standard input for a mutation. The limit
+is 32 KiB, or 256 KiB for API Resource creation and editing (POST on the
+collection or PATCH on the resource). Use `--no-body` for a bodyless mutation such as a provider check.
 The server validates path values, query parameters, bodies and current
 permissions. The SDK rejects foreign URLs, redirects and unregistered
 method/path combinations. It cannot reach browser, SCIM or operator functions.

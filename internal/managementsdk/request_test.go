@@ -45,6 +45,31 @@ func TestContractRequests(t *testing.T) {
 	}
 }
 
+func TestResourceRequestLimits(t *testing.T) {
+	c := testClient(t, serve(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(204)
+	}))
+	root := "/api/v1/organizations/" + first + "/api-resources"
+	for _, test := range []struct {
+		method, route string
+		limit         int
+	}{
+		{"POST", root, 256 << 10},
+		{"PATCH", root + "/" + first, 256 << 10},
+		{"POST", root + "/" + first + "/lifecycle", 32 << 10},
+	} {
+		body := "{}" + strings.Repeat(" ", test.limit-2)
+		r, err := c.Request(t.Context(), test.method, test.route, strings.NewReader(body), "")
+		if err != nil {
+			t.Fatal(test.route, err)
+		}
+		r.Body.Close()
+		if _, err := c.Request(t.Context(), test.method, test.route, strings.NewReader(body+" "), ""); !errors.Is(err, ErrRequest) {
+			t.Fatal("expected body limit", test.route, err)
+		}
+	}
+}
+
 func TestRejectUndocumentedRequestAndRedirect(t *testing.T) {
 	var tokens, escaped atomic.Int32
 	other := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { escaped.Add(1) }))

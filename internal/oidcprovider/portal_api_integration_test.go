@@ -3,10 +3,43 @@
 package oidcprovider
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"reflect"
+	"strings"
 	"testing"
 )
+
+func TestPortalResourceScopeRoundTrip(t *testing.T) {
+	runPortalBFF(t, func(f *fixture, portal *httptest.Server, csrf string) {
+		path := "organizations/" + f.member.OrganizationID + "/api-resources"
+		var scopes []map[string]string
+		for i := range 64 {
+			scopes = append(scopes, map[string]string{
+				"name": fmt.Sprintf("read%d", i), "description": strings.Repeat("查", 130),
+				"mode": "delegated", "consentBy": "member", "clientPolicy": "open",
+			})
+		}
+		create, _ := json.Marshal(map[string]any{"displayName": "Inbox", "scopes": scopes})
+		resource := portalAction(t, f, portal, "POST", path, csrf, string(create), 200)
+		item := path + "/" + resource["id"].(string)
+		edit, _ := json.Marshal(map[string]any{"expectedRevision": resource["revision"], "displayName": "Inbox 2", "scopes": resource["scopes"]})
+		if len(create) >= 32<<10 || len(edit) <= 32<<10 {
+			t.Fatal("fixture must cross the former edit limit")
+		}
+		updated := portalAction(t, f, portal, "PATCH", item, csrf, string(edit), 200)
+		if updated["displayName"] != "Inbox 2" || !reflect.DeepEqual(resource["scopes"], updated["scopes"]) {
+			t.Fatal("scope definitions changed during rename")
+		}
+		portalAction(t, f, portal, "POST", path, csrf, string(create)+strings.Repeat(" ", 256<<10), 400)
+		for _, scope := range scopes {
+			scope["description"] = strings.Repeat("查<&🔎", 64)
+		}
+		large, _ := json.Marshal(map[string]any{"displayName": "Archive", "scopes": scopes})
+		portalAction(t, f, portal, "POST", path, csrf, string(large), 200)
+	})
+}
 
 func TestPortalAPIAccess(t *testing.T) {
 	runPortalBFF(t, func(f *fixture, portal *httptest.Server, csrf string) {

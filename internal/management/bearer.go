@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/zhizhun-tech/memberid/internal/contracts"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
@@ -51,7 +52,7 @@ func Authenticate(next http.Handler, verify func(context.Context, string) (ident
 			problem(w, http.StatusForbidden, "browser_access_denied")
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 32<<10)
+		r.Body = http.MaxBytesReader(w, r.Body, contracts.ManagementBodyLimit(r))
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, principal)))
 	})
 }

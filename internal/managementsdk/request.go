@@ -38,16 +38,22 @@ func (c *Client) Request(ctx context.Context, method, route string, input io.Rea
 	if err != nil {
 		return nil, ErrRequest
 	}
-	if _, pattern := operations().Handler(req); pattern == "" {
+	_, pattern := operations().Handler(req)
+	if pattern == "" {
 		return nil, ErrRequest
 	}
 	if input != nil {
 		if method == http.MethodGet {
 			return nil, ErrRequest
 		}
-		const limit = 32 << 10
+		limit := int64(32 << 10)
+		switch pattern {
+		case "POST /api/v1/organizations/{organizationId}/api-resources",
+			"PATCH /api/v1/organizations/{organizationId}/api-resources/{resourceId}":
+			limit = 256 << 10
+		}
 		body, err := io.ReadAll(io.LimitReader(input, limit+1))
-		if err != nil || len(body) > limit || !json.Valid(body) {
+		if err != nil || int64(len(body)) > limit || !json.Valid(body) {
 			return nil, ErrRequest
 		}
 		req.Body = io.NopCloser(bytes.NewReader(body))

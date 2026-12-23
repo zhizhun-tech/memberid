@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 
+	"github.com/zhizhun-tech/memberid/internal/contracts"
 	api "github.com/zhizhun-tech/memberid/internal/contracts/generated/management"
 )
 
@@ -132,7 +133,7 @@ func peopleWrite[T any](s *Service, impact bool, write func(context.Context, peo
 			problem(w, 415, "json_required")
 			return
 		}
-		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 32<<10))
+		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, contracts.ManagementBodyLimit(r)))
 		if err != nil || !exactPeopleInput(raw, &body) {
 			problem(w, 400, "invalid_request")
 			return

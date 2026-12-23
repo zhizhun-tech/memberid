@@ -140,7 +140,8 @@ The HTTP exchange also has a 30-second timeout.
 - Use `oapi-codegen` with `net/http` for path binding, typed models and
   transport. A typed Go value alone cannot distinguish omitted required
   booleans from false. Keep the strict management decoder for flat objects
-  under the 32 KiB limit. Decode into fields with explicit presence, reject
+  under the shared request limit (256 KiB for API Resource creation and
+  editing, 32 KiB otherwise). Decode into fields with explicit presence, reject
   duplicates, case variants, unknown fields, null and trailing values, then
   check required fields, enumerations, ownership and revisions. Use
   `application/problem+json` with a stable code and request ID on errors.

@@ -69,7 +69,7 @@ with `application/problem+json`, `title`, numeric `status`, stable `code` and
 
 | HTTP result | Client action |
 | --- | --- |
-| 400 or 415 | Correct the exact query or JSON object. Use unique case-sensitive fields and no nulls. The body limit is 32 KiB. |
+| 400 or 415 | Correct the exact query or JSON object. Use unique case-sensitive fields and no nulls. Request bodies are limited to 32 KiB, except for API Resource creation (POST on the collection) and editing (PATCH on the resource), which accept up to 256 KiB. |
 | 401 with a bearer challenge | Obtain a valid management access token. On `insufficient_user_authentication` with `max_age="300"`, use [fresh authentication](#recent-authentication) and explicit review. |
 | 403 | Stop the denied action. A valid token can outlive an administrator assignment. |
 | 409 on a conflicting change | Read current state again and review before submission. |
