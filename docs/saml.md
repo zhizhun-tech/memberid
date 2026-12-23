@@ -81,6 +81,8 @@ must restart. Neither destination receives those assertions. Sign-ins that
 already established an SP session remain under the SP's control. A display
 name correction preserves pending requests. Editing a Username template
 affects pending requests in the corresponding organization only.
+Changing only the PEM formatting of an SP signing certificate preserves
+pending sign-ins. Replacing the certificate requires a fresh request.
 
 ### Local disclosure
 

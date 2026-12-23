@@ -9,6 +9,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
 	"encoding/xml"
 	"html"
 	"math"
@@ -641,6 +642,56 @@ func TestSAMLStoredRequestCanFinishAfterUpgrade(t *testing.T) {
 		t.Fatal("legacy request lost its SAML correlation")
 	}
 	f.status(f.call(f.browser, "GET", location, nil, nil), 400)
+}
+
+func TestPendingSAMLSigningCertificateEdits(t *testing.T) {
+	for _, change := range []string{"line endings", "replacement"} {
+		t.Run(change, func(t *testing.T) {
+			f := newFixture(t)
+			sp := enableSAML(t, f)
+			save := func(encoded string) identity.SAMLServiceProvider {
+				t.Helper()
+				sp.SigningCertificates = []string{encoded}
+				saved, err := f.store.PutSAMLServiceProvider(t.Context(), identity.OperatorPrincipal(), sp, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return saved
+			}
+			encode := func(der []byte) string {
+				return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+			}
+			cert := f.service.configuration.SAMLSigning.Certificate
+			original := encode(cert.Raw)
+			sp = save(original)
+			page := f.verifyPhone(samlPage(t, f, sp))
+			next := strings.ReplaceAll(original, "\n", "\r\n")
+			if change == "replacement" {
+				key, err := rsa.GenerateKey(rand.Reader, 2048)
+				if err != nil {
+					t.Fatal(err)
+				}
+				template := &x509.Certificate{SerialNumber: big.NewInt(2), NotBefore: cert.NotBefore, NotAfter: cert.NotAfter, KeyUsage: cert.KeyUsage}
+				der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+				if err != nil {
+					t.Fatal(err)
+				}
+				next = encode(der)
+			}
+			updated := save(next)
+			result := f.submit(page.body, "continue", url.Values{"member": {f.member.ID}, "consent": {"yes"}})
+			if change == "replacement" {
+				if updated.LoginRevision == sp.LoginRevision || strings.Contains(result.body, "SAMLResponse") {
+					t.Fatal("changed signing trust preserved the pending request")
+				}
+				return
+			}
+			if updated.Revision != sp.Revision || updated.LoginRevision != sp.LoginRevision {
+				t.Fatal("PEM formatting changed the registration")
+			}
+			verifySAMLResponse(t, f, updated, result)
+		})
+	}
 }
 
 func TestSAMLConcurrentCompletionAndPolicyChanges(t *testing.T) {

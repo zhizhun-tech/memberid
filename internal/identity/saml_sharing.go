@@ -1,8 +1,10 @@
 package identity
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/pem"
 	"errors"
 	"slices"
 
@@ -50,7 +52,15 @@ func (sp SAMLServiceProvider) sameLoginPolicy(other SAMLServiceProvider) bool {
 		sp.NameIDFormat == other.NameIDFormat && sp.Preauthorized == other.Preauthorized &&
 		sp.AllowMissingUsername == other.AllowMissingUsername &&
 		sp.AllowUnsignedRequests == other.AllowUnsignedRequests &&
-		slices.Equal(sp.SigningCertificates, other.SigningCertificates)
+		slices.EqualFunc(sp.SigningCertificates, other.SigningCertificates, sameSigningCertificate)
+}
+
+// Registration validation has already checked the certificate and key.
+// The SP verifier uses the DER bytes, independent of PEM line wrapping.
+func sameSigningCertificate(a, b string) bool {
+	left, _ := pem.Decode([]byte(a))
+	right, _ := pem.Decode([]byte(b))
+	return left != nil && right != nil && bytes.Equal(left.Bytes, right.Bytes)
 }
 
 func (sp SAMLServiceProvider) allowsConsumer(id string) bool {
