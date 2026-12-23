@@ -80,6 +80,11 @@ func (service *Service) apiTokenProfile(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// The provider wraps every refresh lookup error in invalid_grant.
+		// Preserve a failed lookup so clients can keep the credential.
+		if refresh != "" && errors.Is(err, oidc.ErrServerError()) {
+			err = oidc.ErrServerError()
+		}
 		if err != nil {
 			op.RequestError(w, r, err, nil)
 			return

@@ -577,6 +577,18 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 	loseResponse.Store(false)
 	concurrent(check)
 
+	// A temporary issuer lookup failure must leave the session retryable.
+	expire(takeIssued())
+	eventSQL(t, f, "ALTER TABLE oidc_refresh_tokens RENAME TO unavailable_refresh_tokens")
+	failed := check()
+	eventSQL(t, f, "ALTER TABLE unavailable_refresh_tokens RENAME TO oidc_refresh_tokens")
+	f.status(failed, 503)
+	var queued bool
+	if err := admin.QueryRow(ctx, "SELECT EXISTS (SELECT FROM admin_portal.revocations)").Scan(&queued); err != nil || queued {
+		t.Fatal("unexpected revocation after issuer lookup failure", err)
+	}
+	concurrent(check)
+
 	// A store failure can prevent both saving and releasing. The next
 	// request can reclaim the abandoned exchange after its time limit.
 	expire(takeIssued())
