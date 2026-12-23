@@ -71,7 +71,7 @@ func TestDirectoryDiagnostics(t *testing.T) {
 			if tc.stage == MembershipLookup {
 				_, err = client.VerifyMember(t.Context(), "demo", "app", "private-secret", "private-union", nil)
 			} else {
-				_, _, err = client.SearchEmployees(t.Context(), "demo", "app", "private-secret", "private-name", 0)
+				err = client.SearchEmployees(t.Context(), "demo", "app", "private-secret", "private-name", 0, func(int, DirectoryEmployee) bool { return true })
 			}
 			failure, ok := errors.AsType[*DirectoryError](err)
 			if !ok {

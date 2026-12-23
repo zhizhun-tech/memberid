@@ -19,17 +19,17 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/managementapi"
 )
 
-func (p *testDingTalk) SearchEmployees(_ context.Context, _, _, _, q string, _ int) ([]dingtalk.DirectoryEmployee, bool, error) {
+func (p *testDingTalk) SearchEmployees(_ context.Context, _, _, _, q string, _ int, visit func(int, dingtalk.DirectoryEmployee) bool) error {
 	if p.searchBefore != nil {
 		p.searchBefore()
 	}
 	if p.searchError != nil {
-		return nil, false, p.searchError
+		return p.searchError
 	}
-	if q != "Example" {
-		return []dingtalk.DirectoryEmployee{}, false, nil
+	if q == "Example" && visit(0, dingtalk.DirectoryEmployee{UserID: "other-employee", UnionID: "other-union", Name: "Example Member", JobNumber: "101"}) {
+		visit(1, dingtalk.DirectoryEmployee{UserID: "example-employee", UnionID: "example-union", Name: "Example Member", JobNumber: "202"})
 	}
-	return []dingtalk.DirectoryEmployee{{UserID: "other-employee", UnionID: "other-union", Name: "Example Member", JobNumber: "101"}, {UserID: "example-employee", UnionID: "example-union", Name: "Example Member", JobNumber: "202"}}, false, nil
+	return nil
 }
 
 func TestDirectoryProvisioningAuthorizationRefresh(t *testing.T) {

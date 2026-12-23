@@ -14,7 +14,7 @@ import (
 )
 
 type directoryProvider interface {
-	SearchEmployees(context.Context, string, string, string, string, int) ([]dingtalk.DirectoryEmployee, bool, error)
+	SearchEmployees(context.Context, string, string, string, string, int, func(int, dingtalk.DirectoryEmployee) bool) error
 	DingTalkDirectoryProvider
 }
 
@@ -169,17 +169,16 @@ func (s *ManagementService) SearchDingTalkEmployees(ctx context.Context, p Princ
 	timeout, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	query = strings.TrimSpace(query)
-	employees, more, err := matchingPage(timeout, offset, func(start int) ([]dingtalk.DirectoryEmployee, bool, error) {
-		return provider.SearchEmployees(timeout, app.CorpID, app.ClientID, app.Secret, query, start)
-	}, func(e dingtalk.DirectoryEmployee) bool { return employeeMatch(query, e.UserID, e.JobNumber, e.Name) })
+	aad, err := selectionAAD(app.DingTalkApplication)
+	if err != nil {
+		return result, err
+	}
+	key := reviewHash("DingTalk directory page", aad, pick.SearchRevision, p.memberID.String(), p.applicationID.String(), query)
+	employees, resume, err := s.dingTalk.pages.search(timeout, provider, app, key, query, offset)
 	if err != nil {
 		return result, s.directoryFailure(ctx, app.DingTalkApplication, err)
 	}
 	current, _, err := s.directorySource(ctx, p, org, app.ProviderID)
-	if err != nil {
-		return result, err
-	}
-	aad, err := selectionAAD(app.DingTalkApplication)
 	if err != nil {
 		return result, err
 	}
@@ -197,9 +196,10 @@ func (s *ManagementService) SearchDingTalkEmployees(ctx context.Context, p Princ
 		selection := base64.RawURLEncoding.EncodeToString(s.dingTalk.cipher.Seal(nil, nil, data, aad))
 		result.Items = append(result.Items, DirectoryCandidate{Selection: selection, DisplayName: e.Name, EmployeeID: e.UserID, Title: e.Title, JobNumber: e.JobNumber, Department: e.Department})
 	}
-	if more {
+	if resume > 0 && offset+dingtalk.DirectoryPageSize <= 10000 {
 		next := offset + dingtalk.DirectoryPageSize
 		result.NextOffset = &next
+		s.dingTalk.pages.remember(key, next, resume)
 	}
 	return result, nil
 }

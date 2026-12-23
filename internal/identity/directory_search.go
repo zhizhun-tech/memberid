@@ -2,9 +2,64 @@ package identity
 
 import (
 	"context"
-	"github.com/zhizhun-tech/memberid/internal/dingtalk"
 	"strings"
+	"sync"
+	"time"
+
+	"github.com/zhizhun-tech/memberid/internal/dingtalk"
 )
+
+// Each hint maps the next visible offset to a verified upstream position.
+// On eviction, a different replica or a direct jump, count matches from zero.
+type dingTalkPages struct {
+	mu    sync.Mutex
+	hints map[string]dingTalkPosition
+}
+
+type dingTalkPosition struct {
+	offset, start int
+	expires       time.Time
+}
+
+func (pages *dingTalkPages) remember(key string, offset, start int) {
+	pages.mu.Lock()
+	defer pages.mu.Unlock()
+	if pages.hints == nil || len(pages.hints) >= 256 {
+		pages.hints = make(map[string]dingTalkPosition)
+	}
+	pages.hints[key] = dingTalkPosition{offset, start, time.Now().Add(time.Minute)}
+}
+
+func (pages *dingTalkPages) search(ctx context.Context, provider directoryProvider, app DingTalkCredentials, key, query string, offset int) ([]dingtalk.DirectoryEmployee, int, error) {
+	pages.mu.Lock()
+	hint := pages.hints[key]
+	pages.mu.Unlock()
+	start := 0
+	if hint.offset == offset && time.Now().Before(hint.expires) {
+		start, offset = hint.start, 0
+	}
+	var resume int
+	items := make([]dingtalk.DirectoryEmployee, 0, dingtalk.DirectoryPageSize)
+	err := provider.SearchEmployees(ctx, app.CorpID, app.ClientID, app.Secret, query, start, func(pos int, e dingtalk.DirectoryEmployee) bool {
+		if !employeeMatch(query, e.UserID, e.JobNumber, e.Name) {
+			return true
+		}
+		if offset > 0 {
+			offset--
+			return true
+		}
+		if len(items) == cap(items) {
+			resume = pos
+			return false
+		}
+		items = append(items, e)
+		return true
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return items, resume, nil
+}
 
 func employeeMatch(q, id, job string, names ...string) bool {
 	if q == "" {
