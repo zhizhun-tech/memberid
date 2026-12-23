@@ -64,8 +64,8 @@ traffic. Key rotation and registration are operator actions.
 * Navigate to `GET /auth/login?returnTo=%2Fpeople` with a local path. The
   issuer receives S256 PKCE, a nonce, state, `max_age=14400`, the management
   resource and `openid memberid.management offline_access`. The first login needs offline approval. A separate Secure HttpOnly Lax
-  cookie correlates the top-level GET callback for [one hour by default](login-timeouts.md). Only
-  the bound browser can consume the transaction, once. The BFF authenticates
+  [cookie](../internal/portalbff/login.go#L31-L36) correlates the top-level GET callback
+  for [30 minutes by default](login-timeouts.md). Only the bound browser can consume the transaction, once. The BFF authenticates
   with `client_secret_basic` and checks the signed ID Token, access-token
   binding, original authentication and live `GET /api/v1/me` before setting
   a Secure HttpOnly Strict `__Host-memberid-admin` cookie. Navigations

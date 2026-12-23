@@ -58,7 +58,7 @@ func readSettings(directory string) (settings, string, *x509.CertPool, error) {
 		return cfg, "", nil, errors.New("invalid portal.json")
 	}
 	if cfg.LoginTimeoutMinutes == 0 {
-		cfg.LoginTimeoutMinutes = int(portalstore.MaxLoginLifetime / time.Minute)
+		cfg.LoginTimeoutMinutes = 30
 	}
 	if cfg.LoginTimeoutMinutes < 1 || cfg.LoginTimeoutMinutes > int(portalstore.MaxLoginLifetime/time.Minute) {
 		return cfg, "", nil, errors.New("portal.json loginTimeoutMinutes must be between 1 and 60 or zero for the default")

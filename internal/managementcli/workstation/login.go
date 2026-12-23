@@ -52,7 +52,7 @@ type discovery struct {
 
 func discover(ctx context.Context, h *http.Client, issuer string) (discovery, error) {
 	// Older issuers omit this optional installation setting.
-	d := discovery{CLILoginMinutes: 60}
+	d := discovery{CLILoginMinutes: 30}
 	req, err := http.NewRequestWithContext(ctx, "GET", issuer+"/.well-known/openid-configuration", nil)
 	if err != nil {
 		return d, errProfile

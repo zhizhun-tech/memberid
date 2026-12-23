@@ -70,7 +70,8 @@ func TestLoginTimeoutFromDiscovery(t *testing.T) {
 		field string
 		want  int
 	}{
-		{"", 60}, {`,"memberid_cli_login_timeout_minutes":17`, 17},
+		{"", 30}, {`,"memberid_cli_login_timeout_minutes":17`, 17},
+		{`,"memberid_cli_login_timeout_minutes":60`, 60},
 		{`,"memberid_cli_login_timeout_minutes":0`, 0}, {`,"memberid_cli_login_timeout_minutes":61`, 0},
 	} {
 		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

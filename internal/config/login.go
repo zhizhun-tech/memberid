@@ -36,22 +36,22 @@ func (m LoginTimeoutMinutes) validate() error {
 
 func (m LoginTimeoutMinutes) WithDefaults() LoginTimeoutMinutes {
 	if m.CLI == 0 {
-		m.CLI = 60
+		m.CLI = 30
 	}
 	if m.Browser == 0 {
-		m.Browser = 60
+		m.Browser = 30
 	}
 	if m.SMS == 0 {
 		m.SMS = 10
 	}
 	if m.DingTalk == 0 {
-		m.DingTalk = 60
+		m.DingTalk = 30
 	}
 	if m.Feishu == 0 {
-		m.Feishu = 60
+		m.Feishu = 30
 	}
 	if m.AuthorizationCode == 0 {
-		m.AuthorizationCode = 5
+		m.AuthorizationCode = 10
 	}
 	return m
 }

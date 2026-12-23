@@ -347,7 +347,7 @@ func runPortalAs(t *testing.T, platform bool, ding identity.DingTalkAuthorizatio
 		start := get("/auth/login?returnTo=%2Fpeople")
 		f.status(start, 303)
 		correlation := (&http.Response{Header: start.header}).Cookies()[0]
-		if !correlation.HttpOnly || !correlation.Secure || correlation.SameSite != http.SameSiteLaxMode || correlation.MaxAge != 3600 || correlation.Domain != "" || correlation.Path != "/" {
+		if !correlation.HttpOnly || !correlation.Secure || correlation.SameSite != http.SameSiteLaxMode || correlation.MaxAge != 1800 || correlation.Domain != "" || correlation.Path != "/" {
 			t.Fatal("login cookie")
 		}
 		location, _ := url.Parse(start.header.Get("Location"))
