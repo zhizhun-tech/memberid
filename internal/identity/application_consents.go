@@ -51,6 +51,44 @@ func (service *ManagementService) ApplicationConsents(ctx context.Context, princ
 	return page, err
 }
 
+// Older installations can have unclosed approvals from a previous activation.
+// Check each decision's enrollment binding before pagination, including when
+// reporting independent organization coverage for a personal approval.
+func currentConsentReviews(ctx context.Context, db interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}, org, client, member string) ([]string, error) {
+	organization := keyOf[Organization](org)
+	rows, err := db.Query(ctx, `SELECT d.resource_id,d.client_id,d.reviewed,
+ r.access_revision,ro.lifecycle_revision,c.recipient_revision,co.lifecycle_revision,
+ o.lifecycle_revision,coalesce(e.activation_id::text,''),coalesce(rd.binding_revision::text,''),coalesce(cd.binding_revision::text,'')
+ FROM oauth_api_decisions d JOIN organizations o ON o.id=d.organization_id
+ JOIN oidc_organization_application_policies e USING (organization_id,client_id)
+ JOIN oauth_api_resources r ON r.id=d.resource_id JOIN organizations ro ON ro.id=r.owner_organization_id
+ JOIN oidc_clients c ON c.client_id=d.client_id JOIN organizations co ON co.id=c.owner_organization_id
+ LEFT JOIN oauth_api_decisions rd ON rd.resource_id=d.resource_id AND rd.client_id=d.client_id AND rd.organization_id=ro.id AND rd.authority='resource'
+ LEFT JOIN oauth_api_decisions cd ON cd.resource_id=d.resource_id AND cd.client_id=d.client_id AND cd.organization_id=co.id AND cd.authority='client'
+ WHERE d.organization_id=$1 AND d.authority='consumer' AND d.preauthorized AND e.allowed
+ AND ($2::uuid IS NULL OR d.client_id=$2) AND ($3::uuid IS NULL OR EXISTS (
+ SELECT FROM oauth_personal_consents p WHERE p.member_id=$3 AND p.organization_id=$1 AND p.client_id=d.client_id AND p.scope_id=ANY(d.scope_ids)))`,
+		organization, OptionalKey[OIDCApplication](client), OptionalKey[Member](member))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var reviews []string
+	for rows.Next() {
+		p := apiPolicy{consumerID: &organization}
+		if err := rows.Scan(&p.apiID, &p.applicationID, &p.consumer.Reviewed, &p.resourceRevision, &p.resourceLifecycle,
+			&p.clientRevision, &p.clientLifecycle, &p.consumerLifecycle, &p.activation, &p.resource.BindingRevision, &p.client.BindingRevision); err != nil {
+			return nil, err
+		}
+		if p.consumer.Reviewed == p.consumerKey() {
+			reviews = append(reviews, p.consumer.Reviewed)
+		}
+	}
+	return reviews, rows.Err()
+}
+
 func readApplicationConsents(ctx context.Context, tx pgx.Tx, principal Principal, org, client, source, after, target string) (ApplicationConsents, error) {
 	page := ApplicationConsents{OrganizationID: org, ClientID: client, Source: source, Items: []ApplicationConsent{}}
 	if principal.kind != memberPrincipal {
@@ -75,9 +113,15 @@ func readApplicationConsents(ctx context.Context, tx pgx.Tx, principal Principal
 	if err := tx.QueryRow(ctx, query, organization, application).Scan(&page.OrganizationName, &page.ClientName); err != nil {
 		return page, storageError(err)
 	}
-	rows, err := tx.Query(ctx, `WITH approvals AS (
- SELECT c.scope_id AS cursor,c.scope_id,c.offline,NULL::uuid AS member_id FROM oauth_organization_consents c
- WHERE $3='organization' AND c.organization_id=$1 AND c.client_id=$2 AND c.withdrawn_order IS NULL
+	reviews, err := currentConsentReviews(ctx, tx, org, client, "")
+	if err != nil {
+		return page, err
+	}
+	rows, err := tx.Query(ctx, `WITH coverage AS (
+ SELECT c.* FROM oauth_organization_consents c JOIN oauth_api_decisions d USING (organization_id,client_id,resource_id)
+ WHERE c.organization_id=$1 AND c.client_id=$2 AND c.withdrawn_order IS NULL AND d.authority='consumer' AND d.reviewed=ANY($6)
+ ), approvals AS (
+ SELECT c.scope_id AS cursor,c.scope_id,c.offline,NULL::uuid AS member_id FROM coverage c WHERE $3='organization'
  UNION ALL
  SELECT c.id,c.scope_id,c.offline,c.member_id FROM oauth_personal_consents c
  WHERE $3='personal' AND c.organization_id=$1 AND c.client_id=$2 AND c.withdrawn_order IS NULL AND c.scope_id IS NOT NULL
@@ -87,10 +131,9 @@ func readApplicationConsents(ctx context.Context, tx pgx.Tx, principal Principal
  FROM approvals a JOIN oauth_api_scope_identities i ON i.id=a.scope_id AND NOT i.retired
  JOIN oauth_api_resources r ON r.id=i.resource_id
  LEFT JOIN members m ON m.id=a.member_id AND m.organization_id=$1
- LEFT JOIN oauth_organization_consents o ON o.organization_id=$1 AND o.client_id=$2
-  AND o.scope_id=i.id AND o.withdrawn_order IS NULL
+ LEFT JOIN coverage o ON o.scope_id=i.id
  WHERE ($4::uuid IS NULL OR a.cursor>$4) AND ($5::uuid IS NULL OR a.cursor=$5)
- ORDER BY a.cursor LIMIT 21`, organization, application, source, ParseRuntimeUUID(after), ParseRuntimeUUID(target))
+ ORDER BY a.cursor LIMIT 21`, organization, application, source, ParseRuntimeUUID(after), ParseRuntimeUUID(target), reviews)
 	if err != nil {
 		return page, err
 	}

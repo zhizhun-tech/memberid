@@ -10,6 +10,51 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
+func TestOrganizationConsentReenrollment(t *testing.T) {
+	a := newAccessFixture(t)
+	org, other := a.member.OrganizationID, a.otherMember.OrganizationID
+	r := a.register(org, "https://consents.example.test")
+	a.decide(org, r.ID, bothAPIScopes, 200)
+	a.selectToken(apiCodeForm(a.apiCode(a.otherMember, r.ScopeToken("read"), r.ResourceURI)), r.ResourceURI, "", r.ScopeToken("read"))
+	const approve = `[{"authority":"consumer","scopes":["read"],"preauthorized":true}]`
+	a.decide(org, r.ID, approve, 200)
+	a.decide(other, r.ID, approve, 200)
+	list := func(org, source string) []any {
+		t.Helper()
+		return a.manage("GET", appRoot+org+"/api-consents/"+exampleClientID+"?source="+source, "", 200)["items"].([]any)
+	}
+	check := func(count int, coverage string) {
+		t.Helper()
+		personal := list(other, "personal")
+		if len(list(org, "organization")) != 1 || len(list(other, "organization")) != count ||
+			len(personal) != 1 || personal[0].(map[string]any)["organizationCoverage"] != coverage {
+			t.Fatal("incorrect organization consent or independent Member coverage")
+		}
+	}
+	check(1, "online")
+	path := appRoot + other + "/oidc-applications/" + exampleClientID + "/enablement"
+	a.manage("PUT", path, `{"enabled":false}`, 200)
+	a.manage("PUT", path, `{"enabled":true}`, 200)
+	check(0, "none")
+	var closed bool
+	if err := a.store.Database().QueryRow(t.Context(), `SELECT withdrawn_order IS NOT NULL FROM oauth_organization_consents
+ WHERE organization_id=$1 AND client_id=$2`, identity.ParseKey[identity.Organization](other), identity.ParseKey[identity.OIDCApplication](exampleClientID)).Scan(&closed); err != nil || !closed {
+		t.Fatal("previous consent interval was not closed", err)
+	}
+	a.decide(other, r.ID, approve, 200)
+	check(1, "online")
+	// Simulate an existing installation with an unclosed earlier activation.
+	eventSQL(t, a.fixture, fmt.Sprintf("UPDATE oidc_application_enablements SET activation_id=gen_random_uuid() WHERE organization_id='%s' AND client_id='%s'", other, exampleClientID))
+	check(0, "none")
+	a.decide(other, r.ID, approve, 200)
+	check(1, "online")
+	var intervals int
+	if err := a.store.Database().QueryRow(t.Context(), `SELECT count(*) FROM oauth_organization_consents
+ WHERE organization_id=$1 AND client_id=$2`, identity.ParseKey[identity.Organization](other), identity.ParseKey[identity.OIDCApplication](exampleClientID)).Scan(&intervals); err != nil || intervals != 3 {
+		t.Fatal("fresh consent must not extend an earlier activation", err)
+	}
+}
+
 func TestApplicationConsents(t *testing.T) {
 	a := newAccessFixture(t)
 	org, other := a.member.OrganizationID, a.otherMember.OrganizationID

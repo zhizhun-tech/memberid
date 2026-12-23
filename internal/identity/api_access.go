@@ -462,6 +462,14 @@ func (d *storedDecision) prune(removed []string) {
 // a newly granted name needs a new minimum version for pending requests.
 // Snapshot the current subset again after any earlier role in the same PUT.
 func (p *apiPolicy) saveDecision(ctx context.Context, tx pgx.Tx, dest *storedDecision, key string, next APIDecision) error {
+	if currentFormat != source52 && next.Authority == "consumer" && dest.Preauthorized && dest.Reviewed != key {
+		// An old activation may have left an open interval. A fresh approval
+		// must start at today's decision even when it covers the same scopes.
+		if _, err := tx.Exec(ctx, `UPDATE oauth_organization_consents SET withdrawn_order=nextval('authentication_order')
+ WHERE organization_id=$1 AND client_id=$2 AND resource_id=$3 AND withdrawn_order IS NULL`, p.consumerID, p.applicationID, p.apiID); err != nil {
+			return err
+		}
+	}
 	if next.UseDefaults {
 		// Record the reset for audit and stale edits, without freezing a
 		// snapshot of today's published permissions in an allowlist.

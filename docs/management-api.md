@@ -989,6 +989,10 @@ chooses one organization per request. Owning the application or the API
 does not authorize access to another organization's approvals.
 
 The response identifies the organization and application by name and ID.
+Leaving the application ends the organization's consent intervals. Re-enrollment
+requires a fresh organization decision. Independent personal approvals remain
+visible without coverage from the previous enrollment.
+
 Each item represents a current decision for one API and permission. It
 includes the permission name, resource and scope IDs, and whether consent
 covers offline use. A decision alone proves neither current eligibility

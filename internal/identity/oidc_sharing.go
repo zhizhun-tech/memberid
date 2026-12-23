@@ -54,11 +54,27 @@ func withdrawExternalOrganizations(ctx context.Context, tx pgx.Tx, clientID, own
  WHERE client_id=$1 AND organization_id<>$2 AND (`+applicationIdentityHasGrant+" OR directory_revision>0)", keyOf[OIDCApplication](clientID), keyOf[Organization](ownerID)); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, "DELETE FROM oidc_application_enablements WHERE client_id=$1 AND organization_id<>$2", keyOf[OIDCApplication](clientID), keyOf[Organization](ownerID)); err != nil {
+	if _, err := removeEnrollments(ctx, tx, clientID, "", ownerID); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, "UPDATE oidc_grants SET revoked_at=now() WHERE client_id=$1 AND organization_id <> $2 AND revoked_at IS NULL", ParseKey[OIDCApplication](clientID), ParseKey[Organization](ownerID))
 	return err
+}
+
+// Close organization consent in the same transaction as the enrollment.
+// The decision trigger retains the interval and independent personal approvals.
+func removeEnrollments(ctx context.Context, tx pgx.Tx, client, org, except string) (bool, error) {
+	var changed bool
+	err := tx.QueryRow(ctx, `WITH removed AS (
+ DELETE FROM oidc_application_enablements WHERE client_id=$1
+ AND ($2::uuid IS NULL OR organization_id=$2) AND ($3::uuid IS NULL OR organization_id<>$3)
+ RETURNING organization_id
+), closed AS (
+ UPDATE oauth_api_decisions SET preauthorized=false,offline_consent=false
+ WHERE client_id=$1 AND authority='consumer' AND preauthorized
+ AND organization_id IN (SELECT organization_id FROM removed)
+) SELECT EXISTS(SELECT FROM removed)`, keyOf[OIDCApplication](client), OptionalKey[Organization](org), OptionalKey[Organization](except)).Scan(&changed)
+	return changed, err
 }
 
 func (service *ManagementService) SetOIDCAudience(ctx context.Context, principal Principal, ownerID, clientID, audience string, revision int64) (OIDCApplication, error) {
@@ -82,8 +98,8 @@ func (service *ManagementService) SetOIDCEnablement(ctx context.Context, princip
 			tag, err := tx.Exec(ctx, "INSERT INTO oidc_application_enablements(client_id,organization_id) VALUES($1,$2) ON CONFLICT DO NOTHING", keyOf[OIDCApplication](clientID), keyOf[Organization](organizationID))
 			return tag.RowsAffected() == 1, storageError(err)
 		}
-		tag, err := tx.Exec(ctx, "DELETE FROM oidc_application_enablements WHERE client_id=$1 AND organization_id=$2", keyOf[OIDCApplication](clientID), keyOf[Organization](organizationID))
-		if err != nil || tag.RowsAffected() == 0 {
+		removed, err := removeEnrollments(ctx, tx, clientID, organizationID, "")
+		if err != nil || !removed {
 			return false, err
 		}
 		if _, err := tx.Exec(ctx, "DELETE FROM member_admissions WHERE client_id=$1 AND organization_id=$2", keyOf[OIDCApplication](clientID), keyOf[Organization](organizationID)); err != nil {
