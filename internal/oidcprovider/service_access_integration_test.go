@@ -44,6 +44,26 @@ func (a *applicationAPI) trust(m identity.Member, client, account string, enable
 	return out
 }
 
+func TestServiceCredentialsDuringPause(t *testing.T) {
+	a := newApplicationAPI(t)
+	app, _ := a.serviceApplication()
+	registration := appRoot + a.owner.OrganizationID + "/oidc-applications/" + app
+	access := serviceAccessPath(a.consumer.OrganizationID, app, "")
+	a.trust(a.consumer, app, "", true)
+	a.request(a.owner, "PATCH", registration, `{"expectedRevision":1,"enabled":false}`, 200)
+	a.request(a.owner, "POST", registration+"/rotate-secret", `{"expectedRevision":2}`, 200)
+	if a.request(a.consumer, "GET", access, "", 200)["enabled"] != true {
+		t.Fatal("secret rotation withdrew service access")
+	}
+	const fields = `"displayName":"Catalog","redirectUris":["https://worker.example.test/callback"]`
+	a.request(a.owner, "PATCH", registration, `{"expectedRevision":3,"clientCredentials":false,`+fields+`}`, 200)
+	a.request(a.owner, "PATCH", registration, `{"expectedRevision":4,"clientCredentials":true,`+fields+`}`, 200)
+	a.request(a.owner, "PATCH", registration, `{"expectedRevision":5,"enabled":true}`, 200)
+	if a.request(a.consumer, "GET", access, "", 200)["enabled"] != false {
+		t.Fatal("restoring Client Credentials revived withdrawn service access")
+	}
+}
+
 func TestServiceHostingTrust(t *testing.T) {
 	a := newApplicationAPI(t)
 	ctx := t.Context()
@@ -162,10 +182,19 @@ func TestServiceHostingTrust(t *testing.T) {
 	a.request(a.owner, "PATCH", registration, `{"expectedRevision":4,"enabled":false}`, 200)
 	resolve(hosted, "")
 	paused := a.request(a.consumer, "GET", path, "", 200)
-	if paused["available"] != false || paused["enabled"] != false {
-		t.Fatal("disabled host still available", paused)
+	if paused["available"] != false || paused["enabled"] != true {
+		t.Fatal("suspension should preserve trust without allowing use", paused)
 	}
-	a.request(a.consumer, "PUT", path, fmt.Sprintf(`{"expectedReview":%q,"enabled":true}`, paused["review"]), 409)
+	a.request(a.consumer, "PUT", path, fmt.Sprintf(`{"expectedReview":%q,"enabled":false}`, paused["review"]), 200)
+	a.request(a.owner, "PATCH", registration, `{"expectedRevision":5,"enabled":true}`, 200)
+	resolve(hosted, "")
+	resolve(otherHost, x)
+	a.trust(a.owner, first, "", true)
+	a.request(a.owner, "PATCH", registration, `{"expectedRevision":6,"enabled":false}`, 200)
+	a.request(a.owner, "PATCH", registration, `{"expectedRevision":7,"retire":true}`, 200)
+	if a.request(a.owner, "GET", serviceAccessPath(a.owner.OrganizationID, first, ""), "", 200)["enabled"] != false {
+		t.Fatal("retiring a paused application left owner service access enabled")
+	}
 	a.request(a.consumer, "PATCH", account, `{"expectedRevision":4,"status":"retired"}`, 200)
 	resolve(otherHost, "")
 	resolve(self, "")

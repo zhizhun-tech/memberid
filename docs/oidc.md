@@ -1002,6 +1002,8 @@ Monitor `Back-channel logout delivery failed` warnings by client ID, reason, HTT
 
 An application-wide pause blocks new sign-ins, code redemption, renewal and online acceptance. A disabled client can receive HTTP 401 with `invalid_client` during refresh. That error can have other causes. Stop automatic attempts and check registration status and credentials with the administrator. The issuer retains both earlier and replacement Refresh Tokens without extending their deadlines. After confirmed resumption, a backend that still holds a valid credential may use it on demand. If the library discarded the credential, or it expired or was revoked, start a new authorization. Do not retry business operations automatically.
 
+An application pause also blocks client authentication for service issuance, introspection and service-actor exchange. An independent API verifier sees affected service tokens as inactive. Other hosts of the same Service Account can continue operating. On resumption, online verification rechecks the organization, client, subject, binding, permissions, key status and original expiry. An unexpired service API token can pass again. Resumption issues no token and extends no lifetime. Earlier application-only management and SCIM tokens remain invalid.
+
 Local sessions and access tokens validated offline may continue during the pause. Re-enabling leaves explicit revocations, Member eligibility losses and consent withdrawals in force. A local organization sign-in block ends the affected organization's grants even after unblocking. See [operator guidance](operations.md#inspect-and-revoke-oidc-grants) for permanent revocation.
 
 ## Standard refresh

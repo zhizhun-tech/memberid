@@ -75,6 +75,10 @@ func TestServiceTokenRaces(t *testing.T) {
 	c.inspect(previous, false)
 	a.request(a.third, "PATCH", api, `{"expectedRevision":2,"enabled":true}`, 200)
 	c.inspect(previous, true)
+	app := appRoot + a.owner.OrganizationID + "/oidc-applications/" + client + "/status"
+	previous = race(func() { a.request(a.owner, "PUT", app, `{"expectedRevision":1,"enabled":false}`, 200) }, 401)
+	a.request(a.owner, "PUT", app, `{"expectedRevision":2,"enabled":true}`, 200)
+	c.inspect(previous, true)
 	previous = race(func() { grant() }, 400)
 	grant("read")
 	c.inspect(previous, false)

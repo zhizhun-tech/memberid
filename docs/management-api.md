@@ -1358,7 +1358,8 @@ calling client, target, controller, decision and previous revision.
 | Rotate a host credential | The new credential can use existing decisions. The retired one cannot authenticate. A management application cannot replace the secret of an authorized host. |
 | Withdraw one pair | Only that host loses its path to this account. A fresh approval advances the revision. No prior token regains validity. |
 | Suspend a Service Account | Pause its direct client and every host. Reactivation starts a new lifecycle revision. Retirement permanently ends those paths. |
-| Disable the Application or remove Client Credentials | Withdraw its service decisions. Review each again after reactivation. |
+| Pause the Application | Block issuance and online use through this client. Keep its own service access, hosting trust and API approvals available for review and withdrawal. Other hosts remain independent. |
+| Retire the Application or remove Client Credentials | Withdraw its service access, hosting trust and client approvals, even if already paused. |
 | Withdraw publication | End external service decisions. Republishing or enabling Member sign-in cannot restore them. |
 | Change controller | Create an independent registration and review it separately. The original controller cannot be replaced in place. |
 
@@ -1412,7 +1413,7 @@ management history. Saving approvals alone cannot issue tokens. The
 | Withdraw one consumer approval | Other consumers and other clients remain independent. |
 | Withdraw a subject permission | Remove it on every path to that subject. Other subjects and client approvals remain. |
 | Withdraw one binding | Preserve the subject grant, direct client and other hosts. A new review can authorize use of the current grant again. |
-| Suspend a subject, client or organization | Pause the affected paths. Reactivation preserves independent approvals with fresh lifecycle checks. Disabling an Application also withdraws its client approvals and service decisions. |
+| Suspend a subject, client or organization | Pause the affected paths. Recheck current authority on resumption. An Application pause alone leaves the service path revision unchanged. |
 | Replace a retired direct client | Start with no client approvals. Its predecessor can never authenticate. Account grants and other hosts remain. |
 | Remove application mode | Withdraw affected permissions across all four decisions. Restoring a mode requires fresh approvals. |
 | Disable an API | Pause issuance and online use. Keep current decisions until a separate withdrawal or loss of eligibility. |
@@ -1571,7 +1572,7 @@ response reload the review and reconcile changes before proceeding.
 | `stage` | `publicKey`, `overlapMinutes` (1–60) | Accept the new key and schedule the old one for retirement. Only one overlap is possible. |
 | `cancel` | New `keyId` | During overlap only, retire the new key and keep the previous one. |
 | `retire` | `keyId` | Stop accepting the key immediately. Existing tokens retain their normal expiry and live checks. |
-| `compromise` | `keyId` | Stop authentication and invalidate outstanding management and SCIM tokens issued with this key, even after normal retirement. |
+| `compromise` | `keyId` | Stop authentication and invalidate linked service API, management and SCIM tokens online, even after normal retirement. |
 
 Generate a distinct P-256 key pair locally. Send only the PEM `PUBLIC KEY`
 (SubjectPublicKeyInfo). Verify the returned base64url SHA-256 fingerprint
@@ -2084,7 +2085,9 @@ While the application, API or both are paused, each administrator can still mana
 
 To pause an application across all organizations, send `{"enabled":false,"expectedRevision":3}` to the platform registration with `PATCH` or to the owner's `PUT /status` endpoint. Resume with `enabled: true` and the current revision. An unchanged status at the current revision returns success without a revision increment or audit entry. A stale revision still returns 409. Each actual transition records `oidc.application.status.update` with the actor, organization, application ID and display name, prior and new enabled flags and revisions. Secrets and unrelated registration settings stay out of this event.
 
-While paused, the issuer rejects sign-in, code redemption, renewal and online use of Member tokens. It preserves enrollment, approvals, informed consent and otherwise valid Member grants. Each earlier or replacement Refresh Token keeps its own deadline. A successful exchange already committed before the pause may still arrive. Re-enabling rechecks authority at use, including any intervening withdrawal, eligibility loss, expiry or revocation. A pause does not restore access lost under older versions. The independent rules for application-only tokens, service approvals and hosted trust still apply. Disabling ends existing service access and trust and invalidates application-only management credentials issued before the pause.
+While paused, the issuer rejects sign-in, code redemption, renewal and online use of Member tokens. It preserves enrollment, approvals, informed consent and otherwise valid Member grants. Each earlier or replacement Refresh Token keeps its own deadline. A successful exchange already committed before the pause may still arrive. Re-enabling rechecks authority at use, including any intervening withdrawal, eligibility loss, expiry or revocation.
+
+The pause also blocks direct and hosted service use and token exchange through this application. Administrators can inspect and withdraw existing service decisions and service-actor delegations during maintenance. Re-enabling can make an unexpired [service API token](oidc.md#when-an-application-is-paused) usable again. It never restores decisions withdrawn by an earlier release. Application-only management and SCIM tokens issued before the pause remain invalid.
 
 For an emergency, [revoke the affected grants](operations.md#inspect-and-revoke-oidc-grants) explicitly, replace exposed secrets and end independent sessions at the application. An offline verifier can accept an issued JWT until expiry. A pause or secret replacement alone leaves otherwise valid Member grants available on resumption.
 

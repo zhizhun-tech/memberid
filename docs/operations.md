@@ -259,9 +259,16 @@ The installation operator can set `--owner-organization ORGANIZATION_ID` on `cli
 
 MemberID uses [common renewal deadlines](oidc.md#renewal-deadlines). Enforce application inactivity and session limits locally. Remove client lifetime options from provisioning commands before the [schema 61 cutover](database-upgrades.md#preparing-the-oidc-renewal-cutover).
 
-For maintenance affecting every organization, use the [OIDC registration status](management-api.md#ordinary-member-oidc-applications). Check `oidc.application.status.update` in management history. Re-enabling can restore access through still-valid Member credentials. No deadline stops during maintenance. Review any application-only grants, service access and hosted trust separately before disabling.
+### Pause an application and handle suspected compromise
 
-For suspected compromise, pause issuance, [revoke affected grants](#inspect-and-revoke-oidc-grants) while paused and rotate exposed client secrets. End application sessions separately. Allow for already issued access tokens accepted offline until their own expiry. Verify the revocations before resuming. Applications that need service access must obtain fresh service approvals and trust after disablement.
+For maintenance affecting every organization, use the [OIDC registration status](management-api.md#ordinary-member-oidc-applications). Check `oidc.application.status.update` in management history. A pause keeps service approvals and hosting trust. Re-enabling can restore access through still-valid Member credentials and unexpired service API tokens. No deadline stops during maintenance. After upgrading, review any procedure that used a pause to revoke service access. Previously withdrawn decisions stay withdrawn.
+
+For suspected compromise, take these steps.
+
+1. Pause the application. End application sessions separately. Offline verifiers may still accept an issued token until expiry.
+2. While paused, [revoke affected Member grants](#inspect-and-revoke-oidc-grants). Review the application in each consuming organization. Withdraw affected [service access or hosting trust](management-api.md#service-access-and-hosting-trust), API permissions or delegations. Removing a host binding leaves the account's other hosts intact.
+3. Have an authorized administrator rotate exposed shared secrets while paused. Rotation alone leaves existing service API tokens usable after resumption. For an exposed [signing key](management-api.md#service-keys), use `compromise` to block linked tokens online. Ordinary `retire` is also available while paused and preserves issued access.
+4. Verify withdrawals and remaining credentials before re-enabling. The key operations `register`, `stage` and `cancel` require an available application. Register a replacement after re-enabling if no primary key remains. Obtain fresh management and SCIM tokens.
 
 For an organization-specific sign-in block, select the application under **本组织使用** and save **阻止使用**. The app stays enrolled and MemberID revokes only that organization's grants for it. The `client set-audience` CLI command changes which organizations can enroll the registration. To automate a local suspension or change the default for enrolled external apps, use the [private sign-in policy endpoints](management-api.md#ordinary-member-oidc-applications).
 

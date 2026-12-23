@@ -34,7 +34,7 @@ func (a *accessFixture) verifierFor(api identity.APIResource, consumer string) s
 	return basicCredential(result["credentialId"].(string), result["secret"].(string))
 }
 
-func (a *accessFixture) introspect(key, token string, status int, withTime bool) map[string]any {
+func (a *fixture) introspect(key, token string, status int, withTime bool) map[string]any {
 	a.t.Helper()
 	form := url.Values{"token": {token}}
 	if withTime {

@@ -567,14 +567,16 @@ func (store *Store) changeOIDCClient(ctx context.Context, principal Principal, o
 				return err
 			}
 		}
-		// Service access and application-only tokens have independent cutover
-		// rules. A pause preserves Member approvals and grants only.
-		if previous.Enabled && !registration.Enabled || previous.ClientCredentials && !registration.Client.ClientCredentials {
+		// A pause preserves service grants and trust. Retirement also ends
+		// them when the application was already paused.
+		removedCredentials := previous.ClientCredentials && !registration.Client.ClientCredentials
+		if registration.Retired || removedCredentials {
 			if err := withdrawServiceAccess(ctx, tx, id, ""); err != nil {
 				return err
 			}
 		}
-		if action == "credential.rotate" || (previous.Enabled && !registration.Enabled) || (previous.ClientCredentials && !registration.Client.ClientCredentials) {
+		// Management and SCIM tokens issued before the pause stay invalid.
+		if action == "credential.rotate" || previous.Enabled && !registration.Enabled || removedCredentials {
 			if _, err := tx.Exec(ctx, "UPDATE management_application_identities i SET revision=revision+1,token_floor=revision+1 WHERE client_id=$1 AND "+applicationIdentityHasGrant, keyOf[OIDCApplication](id)); err != nil {
 				return err
 			}
