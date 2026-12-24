@@ -553,6 +553,9 @@ requires an explicit retry.
 
 ## Browser verification
 
+See the [multi-account acceptance record](multi-account-acceptance.md#portal-tabs)
+for the two-tab and independent browser results.
+
 Use a disposable HTTPS installation with separate issuer, management and
 portal origins and synthetic administrators. In a clean browser profile:
 

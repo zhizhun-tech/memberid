@@ -8,6 +8,9 @@ Build the [workstation binary](../CONTRIBUTING.md#setup) from `cmd/memberid` or 
 
 ## Terminal sessions
 
+The [multi-account acceptance record](multi-account-acceptance.md#real-terminal-sessions)
+covers selection, expiry and reauthorization with two terminals.
+
 Initialize each top-level terminal once. In PowerShell, run the following
 command or add it to the startup profile for new interactive terminals.
 
