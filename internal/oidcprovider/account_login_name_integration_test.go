@@ -59,7 +59,11 @@ func TestAccountFirstLoginNameJourney(t *testing.T) {
 	f.status(post(m.ID, "missing", "alpha", f.server.URL), 403)
 	at := time.Now()
 	f.service.now = func() time.Time { return at.Add(accountLifetime + time.Second) }
-	f.status(post(m.ID, csrf, "alpha", f.server.URL), 401)
+	stale := post(m.ID, csrf, "alpha", f.server.URL)
+	f.status(stale, 401)
+	if strings.Contains(stale.body, "Used for this sign-in") || !strings.Contains(stale.body, "/login/"+m.OrganizationID+"?reauth=1") {
+		t.Fatal("stale session should offer fresh authentication without exposing methods")
+	}
 	f.service.now = time.Now
 	taken, err := f.store.CreateMember(ctx, op, m.OrganizationID, "Another member")
 	if err != nil {
@@ -70,7 +74,7 @@ func TestAccountFirstLoginNameJourney(t *testing.T) {
 	}
 	occupied := post(m.ID, csrf, "TAKEN", f.server.URL)
 	f.status(occupied, 409)
-	if !strings.Contains(occupied.body, "Choose another") {
+	if !strings.Contains(occupied.body, "Choose another") || !strings.Contains(occupied.body, `value="TAKEN"`) {
 		t.Fatal("missing occupied-name feedback")
 	}
 	outcomes := make(chan reply, 2)
@@ -85,7 +89,7 @@ func TestAccountFirstLoginNameJourney(t *testing.T) {
 	setUsernamePolicy(t, f, m.OrganizationID, false)
 	current := home(m.ID)
 	f.status(current, 200)
-	if !strings.Contains(current.body, ">casey<") || strings.Contains(current.body, `name="username"`) {
+	if !strings.Contains(current.body, ">casey<") || !strings.Contains(current.body, ">Not set<") || strings.Contains(current.body, `name="username"`) {
 		t.Fatal("account page did not display read-only canonical username")
 	}
 	setUsernamePolicy(t, f, f.otherMember.OrganizationID, true)

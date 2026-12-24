@@ -43,7 +43,7 @@ func (service *Service) accountHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !service.freshAccountSession(session) {
-		http.Error(w, "Fresh authentication is required. Reopen this page from the management console after signing in again.", 401)
+		service.renderAccountHome(w, r, member, identity.AccountLoginNameState{}, "", "", "", http.StatusUnauthorized)
 		return
 	}
 	principal := identity.AccountPrincipal(session.id, member.ID, session.verified.Factor.ID, binding)
@@ -78,7 +78,7 @@ func (service *Service) accountHome(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Account management temporarily unavailable", 503)
 		return
 	}
-	service.renderAccountHome(w, r, member, loginName, csrf, message, status)
+	service.renderAccountHome(w, r, member, loginName, session.verified.Factor.ID, csrf, message, status)
 }
 
 func (service *Service) accountCSRF(purpose string, r *http.Request, session accountSession, memberID, binding string) string {
@@ -87,40 +87,105 @@ func (service *Service) accountCSRF(purpose string, r *http.Request, session acc
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
-func (service *Service) renderAccountHome(w http.ResponseWriter, r *http.Request, member identity.Member, loginName identity.AccountLoginNameState, csrf, message string, status int) {
+func (service *Service) renderAccountHome(w http.ResponseWriter, r *http.Request, member identity.Member, loginName identity.AccountLoginNameState, sourceFactor, csrf, message string, status int) {
 	org, err := service.store.Organization(r.Context(), identity.ParseKey[identity.Organization](member.OrganizationID))
 	if err != nil {
 		http.Error(w, "Account management temporarily unavailable", 503)
 		return
 	}
+	page := methodsPageData{
+		Footer: service.configuration.Footer.Items, AccountLoginNameState: loginName,
+		Navigation: methodsNavigation(member, org), Nonce: config.RandomSecret(), CSRF: csrf, Message: message,
+		VerifyAgain: status == http.StatusUnauthorized,
+	}
+	if !page.VerifyAgain {
+		if err := service.populateMethods(r, member, sourceFactor, &page); err != nil {
+			http.Error(w, "Account management temporarily unavailable", 503)
+			return
+		}
+		if message != "" {
+			page.Attempt = r.PostForm.Get("username")
+		}
+	}
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+page.Nonce+"'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+	writeHTMLPageStatus(w, accountHomePage, page, status)
+}
+
+func methodsNavigation(member identity.Member, org identity.Organization) accountNavigation {
+	return accountNavigation{Current: "methods", MemberID: member.ID, Name: member.DisplayName, OrgName: org.DisplayName, OrgID: org.ID}
+}
+
+type methodsPageData struct {
+	Footer     []config.FooterItem
+	Navigation accountNavigation
+	identity.AccountLoginNameState
+	Links                                   []methodLink
+	Methods                                 []linkedMethod
+	Nonce, CSRF, Message, Attempt, Password string
+	VerifyAgain, PasswordUsed               bool
+}
+
+type methodLink struct{ Label, URL string }
+type linkedMethod struct {
+	Name, Detail, Status string
+	Used                 bool
+}
+
+func (service *Service) populateMethods(r *http.Request, member identity.Member, sourceFactor string, page *methodsPageData) error {
 	providers, err := service.store.Providers(r.Context(), member.OrganizationID)
 	if err != nil {
-		http.Error(w, "Account management temporarily unavailable", 503)
-		return
+		return err
 	}
 	bindings, err := service.store.Bindings(r.Context(), member.OrganizationID, member.ID)
 	if err != nil {
-		http.Error(w, "Account management temporarily unavailable", 503)
-		return
+		return err
 	}
 	occupiedKinds, occupiedProviders := map[string]bool{}, map[string]bool{}
+	page.Password = "Not set"
 	for _, binding := range bindings {
-		if binding.FactorType != "feishu" {
-			occupiedKinds[binding.FactorType] = true
+		used := binding.FactorID == sourceFactor
+		if binding.FactorType == "password" {
+			page.Password, page.PasswordUsed = "Set", used
+			if binding.Status != "active" {
+				page.Password = "Revoked"
+			}
 			continue
 		}
 		factor, err := service.store.Factor(r.Context(), identity.ParseKey[identity.Factor](binding.FactorID))
 		if err != nil {
-			http.Error(w, "Account management temporarily unavailable", 503)
-			return
+			return err
 		}
-		occupiedProviders[factor.ProviderID] = true
+		method := linkedMethod{Used: used, Status: "Linked"}
+		if binding.FactorType == "feishu" {
+			occupiedProviders[factor.ProviderID] = true
+		} else {
+			occupiedKinds[binding.FactorType] = true
+		}
+		switch binding.FactorType {
+		case "phone":
+			method.Name, method.Detail = "Phone", maskedPhone(factor.Subject)
+		case "feishu", "dingtalk":
+			method.Name = "Feishu"
+			if binding.FactorType == "dingtalk" {
+				method.Name = "DingTalk"
+			}
+			for _, provider := range providers {
+				if provider.ID == factor.ProviderID {
+					method.Detail = provider.DisplayName
+					break
+				}
+			}
+		}
+		if binding.Status != "active" {
+			method.Status, method.Detail = "Revoked", ""
+		} else if factor.Status != "active" {
+			method.Status = "Unavailable"
+		}
+		page.Methods = append(page.Methods, method)
 	}
-	type link struct{ Label, URL string }
-	links := []link{}
 	query := url.Values{"memberId": {member.ID}}.Encode()
 	if service.phone != nil && !occupiedKinds["phone"] {
-		links = append(links, link{"Link phone", "/account/link/phone?" + query})
+		page.Links = append(page.Links, methodLink{"Link phone", "/account/link/phone?" + query})
 	}
 	for _, kind := range []string{"dingtalk", "feishu"} {
 		if !service.accountProviderEnabled(kind) || occupiedKinds[kind] || kind == "feishu" && member.OrganizationID == service.store.SystemOrganizationID() {
@@ -132,21 +197,10 @@ func (service *Service) renderAccountHome(w http.ResponseWriter, r *http.Request
 				if kind == "feishu" {
 					label = "Link Feishu"
 				}
-				links = append(links, link{label, "/account/link/" + kind + "?" + query})
+				page.Links = append(page.Links, methodLink{label, "/account/link/" + kind + "?" + query})
 				break
 			}
 		}
 	}
-	nonce := config.RandomSecret()
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+nonce+"'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
-	writeHTMLPageStatus(w, accountHomePage, struct {
-		Footer     []config.FooterItem
-		Member     identity.Member
-		Navigation accountNavigation
-		Links      []link
-		identity.AccountLoginNameState
-		Nonce, CSRF, Message string
-	}{Footer: service.configuration.Footer.Items, Member: member, Links: links, AccountLoginNameState: loginName,
-		Navigation: accountNavigation{Current: "methods", MemberID: member.ID, Name: member.DisplayName, OrgName: org.DisplayName, OrgID: org.ID},
-		Nonce:      nonce, CSRF: csrf, Message: message}, status)
+	return nil
 }

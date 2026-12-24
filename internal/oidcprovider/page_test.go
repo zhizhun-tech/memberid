@@ -55,6 +55,20 @@ func TestWriteHTMLPage(t *testing.T) {
 	}
 }
 
+func TestMethodProviderLabels(t *testing.T) {
+	var body bytes.Buffer
+	page := methodsPageData{Methods: []linkedMethod{
+		{Name: "DingTalk", Detail: "DingTalk", Used: true},
+		{Name: "Feishu", Detail: "Operations"},
+	}}
+	if err := accountHomePage.Execute(&body, page); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(body.String(), "DingTalk") != 1 || !strings.Contains(body.String(), "Feishu · <bdi>Operations</bdi>") {
+		t.Fatal("show custom provider names without repeating the method")
+	}
+}
+
 func TestAccountNavigationDistinguishesEqualNames(t *testing.T) {
 	for _, current := range []string{"member-one", "member-two"} {
 		var body bytes.Buffer

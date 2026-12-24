@@ -100,7 +100,7 @@ func TestFeishuAccountPreservesIdentityAndAuthentication(t *testing.T) {
 	result := f.call(f.browser, "GET", callback, nil, nil)
 	f.status(result, 200)
 	assertAccountFormAction(t, result, "")
-	if !strings.Contains(result.body, "Feishu is linked to this Member") || !strings.Contains(result.body, `href="`+accountReturn+`"`) || result.header.Get("Set-Cookie") != "" {
+	if !strings.Contains(result.body, "Feishu is linked to this Member") || !strings.Contains(result.body, "Synthetic Feishu") || !strings.Contains(result.body, `href="`+accountReturn+`"`) || result.header.Get("Set-Cookie") != "" {
 		t.Fatal("incorrect link result")
 	}
 	if accountLoginSnapshot(t, f) != snapshot {

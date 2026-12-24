@@ -81,6 +81,16 @@ func TestPhoneAccountPreservesSessionGrantAndSubject(t *testing.T) {
 	if !strings.Contains(linked.body, "Phone is linked to this Member") || linked.header.Get("Set-Cookie") != "" || !strings.Contains(linked.body, `href="`+accountReturn+`"`) {
 		t.Fatal("incorrect success response", linked.body)
 	}
+	home := f.call(f.browser, "GET", "/account?memberId="+f.member.ID, nil, nil)
+	f.status(home, 200)
+	for _, result := range []reply{sent, linked, home} {
+		if strings.Contains(result.body, linkPhoneNumber) || !strings.Contains(result.body, "199****0003") {
+			t.Fatal("phone must remain masked on pending, completed and account pages")
+		}
+	}
+	if strings.Count(home.body, "Used for this sign-in") != 1 || !strings.Contains(home.body, "DingTalk") || strings.Contains(home.body, "Link phone") {
+		t.Fatal("linking changed the current method or left a duplicate action")
+	}
 	if after := loginState(t, f); before != after {
 		t.Fatal("link changed session, authentication time, or grant")
 	}
