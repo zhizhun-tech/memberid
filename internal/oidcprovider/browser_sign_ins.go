@@ -3,6 +3,7 @@ package oidcprovider
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"slices"
@@ -175,6 +176,29 @@ func (service *Service) issueInventory(r *http.Request, db accountQueryer, p bro
 	return next, err
 }
 
+var errAccountChanged = errors.New("The account changed. Return to Accounts and verify the same Member.")
+
+// Check the actual binding inside the transaction that issued the new
+// credential. A different Member must not be added by a reauthentication.
+func (service *Service) verifiedInventory(r *http.Request, tx pgx.Tx, request *authorizationRequest, secret string) (browserInventory, error) {
+	if target := request.SelectedMemberID; request.ClientID == "" && target != "" {
+		current, err := service.accountSession(r, tx, false)
+		if err != nil || current.memberID != target {
+			return browserInventory{}, errAccountChanged
+		}
+		var matches bool
+		err = tx.QueryRow(r.Context(), "SELECT account_member_id IS NOT DISTINCT FROM $2 FROM authentication_sessions WHERE secret_hash=$1",
+			config.SecretHash(secret), identity.ParseKey[identity.Member](target)).Scan(&matches)
+		if err != nil {
+			return browserInventory{}, err
+		}
+		if !matches {
+			return browserInventory{}, errAccountChanged
+		}
+	}
+	return service.issueInventory(r, tx, service.browserProof(r), secret, request.ClientID == "")
+}
+
 func (service *Service) publishInventory(w http.ResponseWriter, next browserInventory) {
 	if next.expires != nil {
 		service.cookie(w, inventorySlot(next.secret), next.secret, next.expires.Sub(service.now()))
@@ -259,12 +283,12 @@ func (service *Service) selectAccount(w http.ResponseWriter, r *http.Request, op
 	s := option.session
 	actor := accountSession{id: s.id, verified: s.verified, memberID: option.member.ID}
 	if _, _, err := service.accountMember(r, actor, option.member.ID); err != nil {
-		http.Error(w, "This account is no longer available. Reopen the account list.", http.StatusForbidden)
+		service.loginFailure(w, http.StatusForbidden, "This account is no longer available.")
 		return
 	}
 	sealed, err := service.protocol.Crypto().Encrypt("account:" + s.hash + ":" + option.member.ID)
 	if err != nil {
-		http.Error(w, "Account switching temporarily unavailable", http.StatusServiceUnavailable)
+		service.loginFailure(w, http.StatusServiceUnavailable, "Account switching temporarily unavailable")
 		return
 	}
 	service.cookie(w, "session", "selected."+sealed, s.expires.Sub(service.now()))
@@ -390,5 +414,5 @@ func (service *Service) chooseSignIn(w http.ResponseWriter, r *http.Request, req
 		http.Redirect(w, r, requestLoginURL(request), http.StatusSeeOther)
 		return
 	}
-	http.Error(w, "This sign-in is no longer available. Reopen the login page.", http.StatusForbidden)
+	service.loginRecovery(w, http.StatusForbidden, requestLoginURL(request))
 }

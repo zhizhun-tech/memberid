@@ -106,7 +106,7 @@ func (service *Service) completeExternalLogin(w http.ResponseWriter, r *http.Req
 		if _, err := tx.Exec(r.Context(), "INSERT INTO authentication_sessions(id,secret_hash,verification,expires_at,absolute_expires_at,account_member_id) VALUES($1,$2,$3,$4,'infinity',$5)", identity.ParseRuntimeUUID(id), config.SecretHash(secret), session, expires, identity.OptionalKey[identity.Member](admitted.MemberID)); err != nil {
 			return err
 		}
-		next, err = service.issueInventory(r, tx, service.browserProof(r), secret, request.ClientID == "")
+		next, err = service.verifiedInventory(r, tx, request, secret)
 		if err != nil {
 			return err
 		}

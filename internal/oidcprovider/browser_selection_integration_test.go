@@ -29,6 +29,64 @@ func (f *fixture) accountChoice(page reply, label, method string) url.Values {
 	return nil
 }
 
+func TestPersonalReauthenticationCannotAddAnotherPhone(t *testing.T) {
+	f := newFixture(t)
+	f.tokens()
+	path := "/login/" + f.member.OrganizationID
+	page := f.call(f.browser, "GET", path+"?reauth=1", nil, nil)
+	sent := f.submitDirect(page, path, "send", url.Values{"phone": {"19900000002"}})
+	f.status(sent, 200)
+	wrong := f.submitDirect(sent, path, "verify", url.Values{"code": {f.sender.latest()}})
+	f.status(wrong, 403)
+	f.checkInventory(f.inventoryRequest(f.browser), 1)
+	if active, ok := f.service.activeMember(f.inventoryRequest(f.browser)); !ok || active.ID != f.member.ID {
+		t.Fatal("failed reauthentication replaced the active identity")
+	}
+}
+
+func TestPersonalReauthenticationKeepsMember(t *testing.T) {
+	f := newFixture(t)
+	f.tokens()
+	op := identity.OperatorPrincipal()
+	// Equal names and an organization match still do not identify the same Member.
+	other, err := f.store.CreateMember(t.Context(), op, f.member.OrganizationID, f.member.DisplayName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	credentials := func(member identity.Member, username string) url.Values {
+		t.Helper()
+		password, err := f.store.SetMemberPassword(t.Context(), op, member.OrganizationID, member.ID, username)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return url.Values{"username": {username}, "password": {password}}
+	}
+	wrong, right := credentials(other, "another"), credentials(f.member, "original")
+	path := "/login/" + f.member.OrganizationID
+	fresh := func() reply { return f.call(f.browser, "GET", path+"?reauth=1", nil, nil) }
+	page := fresh()
+	f.status(page, 200)
+	if !strings.Contains(page.body, "Verify your account") || !strings.Contains(page.body, f.member.ID) ||
+		strings.Contains(page.body, other.ID) || strings.Contains(page.body, "Switch account") {
+		t.Fatal("expected the fixed personal identity")
+	}
+	failed := f.submitDirect(page, path, "password", wrong)
+	f.status(failed, 200)
+	if !strings.Contains(failed.body, "Use the password for the account shown above") {
+		t.Fatal("verification accepted the wrong identity")
+	}
+	f.checkInventory(f.inventoryRequest(f.browser), 1)
+	f.status(f.submitDirect(failed, path, "password", right), 303)
+	list := f.openDirectLogin("/login")
+	if !strings.Contains(list.body, "Manage account") || strings.Count(list.body, "Example Team — Example Member") != 1 {
+		t.Fatal("reverification lost or duplicated the current Member")
+	}
+	stale := fresh()
+	f.switchPhoneMember("Second Team")
+	f.status(f.submitDirect(stale, path, "password", right), 403)
+	f.status(f.call(f.browser, "GET", "/account?memberId="+f.otherMember.ID, nil, nil), 200)
+}
+
 func (f *fixture) switchPhoneMember(label string) {
 	f.t.Helper()
 	page := f.openDirectLogin("/login")

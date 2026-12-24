@@ -1,0 +1,69 @@
+{{define "account-list"}}
+{{if gt (len .SignIns) 8}}
+<div id="account-search" hidden>
+<label for="account-filter">Find an account</label>
+<input type="search" id="account-filter" autocomplete="off">
+<p role="status" id="matches"></p>
+</div>
+{{end}}
+<form method="post" action="{{.Action}}" id="account-list">
+<input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
+<input type="hidden" name="action" value="choose-sign-in">
+{{range .SignIns}}
+<section class="sign-in">
+<h2><bdi>{{.Label}}</bdi>{{if .Active}}<span class="active"> · Active</span>{{end}}</h2>
+{{$group := .}}
+{{range .Methods}}
+<div class="sign-in-row">
+{{if $.Direct}}<p>{{.Method}}{{if .Account}} · <bdi>{{.Account}}</bdi>{{end}}<small>{{.Time}}</small></p>
+{{if .Selected}}
+{{if $group.Stale}}<a href="/login/{{$group.OrgID}}?reauth=1">Verify again</a>
+{{else}}<a href="/account?memberId={{$group.MemberID}}">Manage account</a>{{end}}
+{{else if $group.MemberKey}}<button class="secondary" name="choice" value="{{.Key}}">{{if $group.Active}}Use this method{{else}}Switch account{{end}}</button>{{end}}
+{{else}}
+<button class="secondary" name="choice" value="{{.Key}}">{{.Method}}{{if .Account}} · <bdi>{{.Account}}</bdi>{{end}}<small>{{.Time}}</small></button>
+{{end}}
+<button class="secondary end" name="signOut" value="{{.Key}}">Sign out method</button>
+</div>
+{{end}}
+{{if .MemberID}}<details><summary>{{if $.Direct}}Account details{{else}}View IDs{{end}}</summary>
+<p>Member <code>{{.MemberID}}</code></p><p>Organization <code>{{.OrgID}}</code></p>
+{{if $.Direct}}<button class="secondary end" name="signOutAccount" value="{{.MemberKey}}">Sign out of this account</button>{{end}}
+</details>{{end}}
+</section>
+{{end}}
+<button id="more-accounts" class="secondary" type="button" hidden>Show more accounts</button>
+{{if .Direct}}<button class="secondary end" name="signOutAll" value="all">Sign out of all accounts</button>{{end}}
+</form>
+{{if gt (len .SignIns) 8}}
+<script nonce="{{.Nonce}}">
+const rows = Array.from(document.querySelectorAll("#account-list .sign-in"));
+const filter = document.getElementById("account-filter");
+const more = document.getElementById("more-accounts");
+let shown = 8;
+function filterAccounts() {
+  const term = filter.value.trim().toLowerCase();
+  let matches = 0;
+  for (const row of rows) {
+    const match = row.textContent.toLowerCase().includes(term);
+    if (match) matches++;
+    row.hidden = !match || matches > shown;
+  }
+  more.hidden = matches <= shown;
+  document.getElementById("matches").textContent = matches ? Math.min(shown, matches) + " of " + matches : "No matching accounts";
+}
+filter.addEventListener("input", () => {
+  shown = 8;
+  filterAccounts();
+});
+more.addEventListener("click", () => {
+  const before = rows.filter(row => !row.hidden).length;
+  shown += 8;
+  filterAccounts();
+  rows.filter(row => !row.hidden)[before]?.querySelector("button,a")?.focus();
+});
+document.getElementById("account-search").hidden = false;
+filterAccounts();
+</script>
+{{end}}
+{{end}}

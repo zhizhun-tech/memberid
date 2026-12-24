@@ -73,6 +73,10 @@ func (service *Service) passwordLogin(w http.ResponseWriter, r *http.Request, re
 		service.renderLogin(w, r, request, registered, "Too many sign-in attempts. Try again later.")
 		return
 	}
+	if errors.Is(err, errAccountChanged) {
+		service.renderLogin(w, r, request, registered, "Use the password for the account shown above.")
+		return
+	}
 	if errors.Is(err, identity.ErrPasswordCredential) {
 		service.renderLogin(w, r, request, registered, "The organization, username, or password is incorrect.")
 		return
@@ -109,7 +113,7 @@ func (service *Service) verifyPasswordLogin(w http.ResponseWriter, r *http.Reque
 		var err error
 		expires, err = service.persistVerifiedSession(r.Context(), tx, &completed, verified.Verification, verified.MemberID, secret)
 		if err == nil {
-			next, err = service.issueInventory(r, tx, service.browserProof(r), secret, request.ClientID == "")
+			next, err = service.verifiedInventory(r, tx, request, secret)
 		}
 		return err
 	})
