@@ -16,9 +16,9 @@ If fresh authentication is required while linking, choose **Sign in again in a n
 
 ## Sign out of one browser sign-in
 
-Open `/login` to review live sign-ins in this browser.
+Open `/login` to review live sign-ins in this browser. Each row shows the Member and organization. When both names match another row, check the Member ID shown next to the name. Expand **Account details** to inspect IDs and sign out. If an account has several methods, open **Method details** for the one you want to end.
 
-- **Sign out** next to a method ends this factor's repeated verifications in the browser, including any shared use by other Members. Other verified methods remain available.
+- **Sign out method** ends this factor's repeated verifications in the browser, including any shared use by other Members. Other verified methods remain available.
 - **Sign out of this account** removes the selected Member from every applicable sign-in held here. A shared phone still works for other Members and for independent factor-only sessions. The removed Member must verify again.
 - **Sign out of all accounts** ends every sign-in held here. No action chooses a replacement for an account that has been signed out.
 

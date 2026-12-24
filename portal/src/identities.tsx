@@ -1,4 +1,5 @@
-import { Alert, Button, Flex, Input, Modal, Radio, Spin, Tag, Typography } from "antd"
+import { SearchOutlined, UserAddOutlined, UserOutlined } from "@ant-design/icons"
+import { Alert, Avatar, Button, Flex, Input, Modal, Radio, Spin, Tag, Typography, theme } from "antd"
 import { useEffect, useState } from "react"
 import { browserAPI, type Accounts, type Identity } from "./bff.ts"
 import type { Controls, Workspace } from "./session.ts"
@@ -195,6 +196,8 @@ export function IdentityActions({ workspace }: { workspace: Workspace }) {
 export const addAccount = "/auth/login?add=1&returnTo=%2F%3FaccountAdded%3D1"
 
 export function SavedAccounts({ controls, close }: { controls: Controls; close: () => void }) {
+  const { token } = theme.useToken()
+  const [showIds, setShowIds] = useState(false)
   const [list, setList] = useState<Accounts>()
   const [query, setQuery] = useState("")
   const [busy, setBusy] = useState<string>()
@@ -237,8 +240,14 @@ export function SavedAccounts({ controls, close }: { controls: Controls; close: 
 
   const filter = query.trim().toLowerCase()
   const items = list?.items.filter((item) =>
-    [item.displayName, item.organizationId, item.memberId].some((v) => v.toLowerCase().includes(filter))
+    [item.displayName, item.organizationName, item.organizationId, item.memberId].some((value) =>
+      value?.toLowerCase().includes(filter)
+    )
   )
+  // Keep identical labels distinguishable even after a search narrows the list.
+  const label = (item: Accounts["items"][number]) =>
+    JSON.stringify([item.displayName, item.organizationName])
+  const groups = Map.groupBy(list?.items ?? [], label)
   return (
     <Modal
       open
@@ -247,51 +256,81 @@ export function SavedAccounts({ controls, close }: { controls: Controls; close: 
       onCancel={() => !busy && close()}
       footer={
         <Flex justify="space-between" gap="small" wrap>
-          <Button disabled={!!busy} href={addAccount}>添加账号</Button>
+          <Button icon={<UserAddOutlined />} disabled={!!busy} href={addAccount}>添加账号</Button>
           <Button disabled={!!busy} onClick={close}>取消</Button>
         </Flex>
       }
     >
       <Flex vertical gap="small">
-        <Input
-          allowClear
-          aria-label="搜索账号"
-          placeholder="姓名、组织 ID 或成员 ID"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+        <Flex gap="small" align="center">
+          <Input
+            allowClear
+            prefix={<SearchOutlined />}
+            aria-label="搜索账号"
+            placeholder="姓名、组织或 ID"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <Button type="link" aria-pressed={showIds} onClick={() => setShowIds(!showIds)}>
+            {showIds ? "隐藏 ID" : "显示 ID"}
+          </Button>
+        </Flex>
         <div className="identity-choices">
           {!list && !error && <Spin size="small" />}
           {items?.length === 0 && <span role="status">{filter ? "没有匹配的账号" : "暂无可切换的账号"}</span>}
-          <Flex vertical gap="middle">
-            {items?.map((item) => (
-              <Flex key={item.memberId} gap="small" align="center" justify="space-between">
-                <Flex vertical style={{ minWidth: 0, overflowWrap: "anywhere" }}>
-                  <Typography.Text strong>{item.displayName}</Typography.Text>
-                  <Typography.Text type="secondary">组织 {item.organizationId}</Typography.Text>
-                  <Typography.Text type="secondary">成员 {item.memberId}</Typography.Text>
-                  {item.needsCheck && <Typography.Text>需验证权限</Typography.Text>}
-                </Flex>
-                {item.active ? (
-                  <Tag color="blue">当前</Tag>
-                ) : (
-                  <Button
-                    aria-label={"切换到 " + item.displayName}
-                    disabled={!!busy}
-                    loading={busy === item.memberId}
-                    onClick={() => void activate(item.memberId)}
+          {items?.map((item, index) => {
+            const ambiguous = (groups.get(label(item))?.length ?? 0) > 1
+            const organization = item.organizationName || "组织 " + item.organizationId.slice(0, 8)
+            return (
+              <Flex
+                key={item.memberId}
+                vertical
+                gap="small"
+                style={{
+                  paddingBlock: token.paddingSM,
+                  borderTop: index ? "1px solid " + token.colorSplit : undefined,
+                  overflowWrap: "anywhere",
+                }}
+              >
+                <Flex align="center" gap="small">
+                  <Avatar
+                    aria-hidden
+                    style={{ backgroundColor: token.colorPrimaryBg, color: token.colorPrimary, flex: "none" }}
                   >
-                    切换
-                  </Button>
-                )}
+                    {Array.from(item.displayName)[0] || <UserOutlined />}
+                  </Avatar>
+                  <Flex vertical flex={1} style={{ minWidth: 0 }}>
+                    <Typography.Text strong><bdi>{item.displayName}</bdi></Typography.Text>
+                    <Typography.Text type="secondary"><bdi>{organization}</bdi></Typography.Text>
+                    {item.needsCheck && <Typography.Text type="warning">需验证权限</Typography.Text>}
+                  </Flex>
+                  {item.active ? (
+                    <Tag color="blue">当前</Tag>
+                  ) : (
+                    <Button
+                      aria-label={`切换到 ${item.displayName} · ${organization}${ambiguous ? " · " + item.memberId : ""}`}
+                      disabled={!!busy}
+                      loading={busy === item.memberId}
+                      onClick={() => void activate(item.memberId)}
+                    >
+                      切换
+                    </Button>
+                  )}
+                </Flex>
+                {showIds && <Typography.Text type="secondary">组织 ID {item.organizationId}</Typography.Text>}
+                {(showIds || ambiguous) && <Typography.Text type="secondary">成员 ID {item.memberId}</Typography.Text>}
               </Flex>
-            ))}
-          </Flex>
+            )
+          })}
         </div>
-        <div className="identity-feedback" role="alert">
-          {error}
-          {error && !list && <Button type="link" onClick={() => reload(retry + 1)}>重试</Button>}
-        </div>
+        {error && (
+          <Alert
+            type="error"
+            showIcon
+            title={error}
+            action={!list ? <Button size="small" onClick={() => reload(retry + 1)}>重试</Button> : undefined}
+          />
+        )}
         <Typography.Text type="secondary">
           切换会清除本浏览器所有门户标签页中未提交的内容。
         </Typography.Text>

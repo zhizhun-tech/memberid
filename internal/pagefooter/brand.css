@@ -4,7 +4,9 @@
   color: rgba(0,0,0,.88);
   background: #f5f5f5;
   --primary: #1677ff;
+  --selected: #e6f4ff;
   --action: #0958d9;
+  --action-hover: #003eb3;
   --muted-foreground: #595959;
   --muted: #fafafa;
   --border: #d9d9d9;
@@ -29,7 +31,7 @@ input[type=checkbox] { accent-color: var(--primary); }
 input[readonly], input:disabled, select:disabled, button:disabled { background: var(--muted); color: var(--muted-foreground); cursor: default; }
 button { padding-inline: 15px; cursor: pointer; overflow-wrap: anywhere; }
 button:not(.secondary):enabled { background: var(--action); color: white; border-color: var(--action); }
-button:not(.secondary):enabled:hover { background: #003eb3; }
+button:not(.secondary):enabled:hover { background: var(--action-hover); }
 button.secondary:enabled:hover { color: var(--action); border-color: var(--primary); }
 button.end { color: var(--danger); }
 .brand-mark { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 6px; background: var(--primary); color: white; font-size: 20px; font-weight: 600; }

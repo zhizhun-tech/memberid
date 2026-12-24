@@ -92,7 +92,7 @@
 </form></details></div>
 {{end}}
 {{if .OtherMembers}}<aside class="panel"><h2>Other Members still signed in on this browser</h2>
-{{range .OtherMembers}}<p>{{.OrganizationName}} · {{.MemberName}}<small>{{.OrganizationID}} / {{.MemberID}}</small></p>{{end}}</aside>{{end}}
+{{range .OtherMembers}}<div><bdi>{{.OrganizationName}}</bdi> · <bdi>{{.MemberName}}</bdi><details><summary>View IDs</summary><p>Member <code>{{.MemberID}}</code></p><p>Organization <code>{{.OrganizationID}}</code></p></details></div>{{end}}</aside>{{end}}
 {{if not .Login}}<small>An app may keep its own session or accept an issued token until it expires.</small>{{end}}
 </main></div>
 {{template "footer" .Footer}}</body></html>

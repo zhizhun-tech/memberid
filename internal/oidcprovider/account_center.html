@@ -5,29 +5,51 @@
 <style nonce="{{.Nonce}}">{{template "brand.css"}}{{template "account.css"}}{{template "login_entry.css"}}
 .account-layout:has(> main:only-child) { grid-template-columns: minmax(0, 720px); justify-content: center; }
 #account-list { display: grid; gap: 12px; grid-template-columns: minmax(0,1fr); }
-.sign-in, .add-account[open] { background: white; border: 1px solid var(--line); border-radius: 8px; padding: 16px 20px; }
+.account-rows, .add-account[open] { background: white; border: 1px solid var(--line); border-radius: 8px; }
+.account-rows:not(:has(.sign-in:not([hidden]))) { display: none; }
+.sign-in { padding: 12px 20px; }
+.sign-in:not([hidden]) ~ .sign-in { border-top: 1px solid var(--line); }
+.sign-in:has(.active) { background: var(--selected); }
+.account-rows { overflow: clip; }
 .active { color: var(--action); font-size: 14px; }
-.sign-in-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 8px; }
-.sign-in-row p { flex: 1 1 220px; }
-.sign-in-row a { padding-block: 6px; }
-.sign-in details { margin-top: 8px; font-size: 13px; }
+.organization { color: var(--muted-foreground); font-size: 14px; font-weight: 400; margin-inline-start: 8px; }
+.sign-in-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 4px 12px; margin-top: 8px; }
+.sign-in-row > details { grid-column: 1 / -1; }
+.sign-in details { font-size: 13px; }
+@media (min-width: 561px) {
+  .sign-in:not([hidden]):has(.sign-in-row:only-of-type) { display: grid; grid-template-columns: minmax(0,1fr) auto; column-gap: 12px; }
+  .sign-in-row:only-of-type { display: contents; }
+  .sign-in-row:only-of-type > :is(button,a) { grid-area: 1 / 2 / 3; align-self: start; margin-top: 8px; }
+  .sign-in-row:only-of-type details { grid-column: 1; }
+}
+.sign-in summary { padding-top: 4px; width: fit-content; color: var(--muted-foreground); }
+.sign-in summary:hover { color: var(--action); }
 .sign-in details p { margin-top: 6px; }
-.sign-in details button { margin-top: 12px; }
+.sign-in details button { margin: 12px 8px 0 0; }
 #account-list > button { justify-self: start; }
-#account-search { display: grid; grid-template-columns: minmax(0,384px) auto; gap: 4px 12px; align-items: center; }
+#account-list > #more-accounts { justify-self: center; }
+#account-search { display: flex; gap: 12px; align-items: center; }
 #account-search[hidden] { display: none; }
-#account-search label { grid-column: 1 / -1; }
-#matches { color: var(--muted-foreground); }
-.add-account summary { font-weight: 500; }
+#account-filter { max-width: 384px; }
+#matches { color: var(--muted-foreground); flex: none; max-width: 45%; font-variant-numeric: tabular-nums; }
+.accounts-heading { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.add-account[open] { width: 100%; padding: 16px 20px; }
+.add-account summary { font-weight: 500; list-style: none; width: fit-content; padding: 5px 15px; border-radius: 6px; color: white; background: var(--action); }
+.add-account summary:hover { background: var(--action-hover); }
+.add-account summary::before { content: "+ "; }
+.add-account[open] summary::before { content: "− "; }
+.add-account[open] summary { margin-bottom: 12px; }
 .add-account #entry { margin-top: 16px; max-width: 384px; }
 .add-account #entry button { width: 100%; margin-top: 16px; }
 .add-account #entry .choices button { margin: 0; width: 50%; }
-.add-account .feedback { display: flex; align-items: center; color: var(--danger); }
 .add-account label { display: block; margin-bottom: 8px; }
 @media (max-width: 560px) {
-  .sign-in, .add-account[open] { padding: 16px; }
-  .sign-in-row p { flex-basis: 100%; }
-  button, input { min-height: 40px; }
+  .sign-in, .add-account[open] { padding: 12px; }
+  .organization { display: block; margin: 0; }
+  .sign-in-row { display: flex; flex-wrap: wrap; }
+  .sign-in-row > p, .sign-in-row details[open] { flex-basis: 100%; }
+  .sign-in summary, .sign-in-row > a, .add-account summary { padding-block: 10px; }
+  button, input:not([type=hidden]) { min-height: 40px; }
   input { font-size: 16px; }
 }
 {{if .Footer}}{{template "footer-style"}}{{end}}</style></head>
@@ -36,12 +58,12 @@
 <div class="account-layout">
 {{if .ActiveMember}}{{template "account-nav" .ActiveMember}}{{end}}
 <main class="account-main">
-<h1>Accounts</h1>
 {{template "sign-out-notice"}}
+<header class="accounts-heading"><h1>Accounts</h1>
 <details class="add-account"{{if .Message}} open{{end}}><summary>Add account</summary>
 {{if .ActiveMember}}<p>To link a method to the active account, open <a href="/account?memberId={{.ActiveMember.MemberID}}">Methods</a>.</p>{{end}}
 {{template "entry" .}}
-</details>
+</details></header>
 {{template "account-list" .}}
 </main></div>
 {{template "footer" .Footer}}

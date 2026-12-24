@@ -9,6 +9,7 @@ import (
 // nor the display hints can stand in for a verified access token.
 type AdministratorContext struct {
 	ManagementActor
+	OrganizationName       string     `json:"organizationName"`
 	SourceGrantID          string     `json:"sourceGrantId"`
 	RecentlyAuthenticated  bool       `json:"recentlyAuthenticated"`
 	GrantExpiresAt         time.Time  `json:"grantExpiresAt"`

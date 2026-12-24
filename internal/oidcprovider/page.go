@@ -62,7 +62,8 @@ type methodChoice struct {
 type signInGroup struct {
 	Active, Stale              bool
 	MemberID, OrgID, MemberKey string
-	Label                      string
+	Name, OrgName              string
+	ShowID                     bool
 	Methods                    []methodChoice
 }
 
@@ -218,6 +219,7 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 		options = distinctMethods(options)
 	}
 	groups := map[string]int{}
+	labels := map[[2]string]int{}
 	for _, option := range options {
 		m := option.member
 		subject := m.ID
@@ -226,21 +228,30 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 		}
 		index, ok := groups[subject]
 		if !ok {
-			label := "Sign-ins in this browser"
+			group := signInGroup{
+				MemberID: m.ID, OrgID: m.OrganizationID, Name: m.DisplayName,
+				Active: active != "" && active == m.ID, Stale: stale,
+			}
 			if m.ID != "" {
 				org, err := service.store.Organization(r.Context(), identity.ParseKey[identity.Organization](m.OrganizationID))
 				if err != nil {
 					service.loginFailure(w, http.StatusServiceUnavailable, "Login temporarily unavailable")
 					return
 				}
-				label = org.DisplayName + " — " + m.DisplayName
-				if active == m.ID {
+				group.OrgName = org.DisplayName
+				label := [2]string{group.Name, group.OrgName}
+				if previous, exists := labels[label]; exists {
+					data.SignIns[previous].ShowID = true
+					group.ShowID = true
+				}
+				labels[label] = len(data.SignIns)
+				if group.Active {
 					data.ActiveMember = &accountNavigation{Current: "accounts", MemberID: m.ID}
 				}
 			}
 			index = len(data.SignIns)
 			groups[subject] = index
-			data.SignIns = append(data.SignIns, signInGroup{Label: label, MemberID: m.ID, OrgID: m.OrganizationID, Active: active != "" && active == m.ID, Stale: stale})
+			data.SignIns = append(data.SignIns, group)
 		}
 		verified := option.session.verified
 		method, account, err := service.signInLabel(r, verified)

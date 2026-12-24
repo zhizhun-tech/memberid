@@ -1,37 +1,51 @@
 {{define "account-list"}}
 {{if gt (len .SignIns) 8}}
 <div id="account-search" hidden>
-<label for="account-filter">Find an account</label>
-<input type="search" id="account-filter" autocomplete="off">
+<input type="search" id="account-filter" aria-label="Find an account" placeholder="Find an account" autocomplete="off">
 <p role="status" id="matches"></p>
 </div>
 {{end}}
 <form method="post" action="{{.Action}}" id="account-list">
 <input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
 <input type="hidden" name="action" value="choose-sign-in">
-{{range .SignIns}}
+<div class="account-rows">
+{{range $index, $group := .SignIns}}
 <section class="sign-in">
-<h2><bdi>{{.Label}}</bdi>{{if .Active}}<span class="active"> · Active</span>{{end}}</h2>
-{{$group := .}}
+<h2 id="account-{{$index}}">
+{{if not .MemberID}}Sign-ins in this browser
+{{else if $.Direct}}<bdi>{{.Name}}</bdi>{{if .Active}}<span class="active"> · Active</span>{{end}} <bdi class="organization">{{.OrgName}}</bdi>
+{{else}}<bdi>{{.OrgName}} — {{.Name}}</bdi>{{end}}
+{{if .ShowID}}<small>Member <code>{{.MemberID}}</code></small>{{end}}
+</h2>
+{{$single := and $.Direct (eq (len .Methods) 1)}}
 {{range .Methods}}
 <div class="sign-in-row">
-{{if $.Direct}}<p>{{.Method}}{{if .Account}} · <bdi>{{.Account}}</bdi>{{end}}<small>{{.Time}}</small></p>
+{{if $.Direct}}
+{{if not $single}}{{template "account-method" .}}{{end}}
 {{if .Selected}}
 {{if $group.Stale}}<a href="/login/{{$group.OrgID}}?reauth=1">Verify again</a>
 {{else}}<a href="/account?memberId={{$group.MemberID}}">Manage account</a>{{end}}
-{{else if $group.MemberKey}}<button class="secondary" name="choice" value="{{.Key}}">{{if $group.Active}}Use this method{{else}}Switch account{{end}}</button>{{end}}
+{{else if $group.MemberKey}}<button class="secondary" name="choice" value="{{.Key}}" aria-describedby="account-{{$index}}">{{if $group.Active}}Use this method{{else}}Switch account{{end}}</button>{{end}}
+<details><summary>{{if $single}}Account details{{else}}Method details{{end}}</summary>
+{{if $single}}{{template "account-method" .}}{{end}}
+<small>{{.Time}}</small>
+{{if and $single $group.MemberID}}{{template "account-ids" $group}}{{end}}
+{{template "method-sign-out" .}}
+{{if and $single $group.MemberKey}}{{template "account-sign-out" $group}}{{end}}
+</details>
 {{else}}
-<button class="secondary" name="choice" value="{{.Key}}">{{.Method}}{{if .Account}} · <bdi>{{.Account}}</bdi>{{end}}<small>{{.Time}}</small></button>
+<button class="secondary" name="choice" value="{{.Key}}" aria-describedby="account-{{$index}}">{{.Method}}{{if .Account}} · <bdi>{{.Account}}</bdi>{{end}}<small>{{.Time}}</small></button>
+{{template "method-sign-out" .}}
 {{end}}
-<button class="secondary end" name="signOut" value="{{.Key}}">Sign out method</button>
 </div>
 {{end}}
-{{if .MemberID}}<details><summary>{{if $.Direct}}Account details{{else}}View IDs{{end}}</summary>
-<p>Member <code>{{.MemberID}}</code></p><p>Organization <code>{{.OrgID}}</code></p>
-{{if $.Direct}}<button class="secondary end" name="signOutAccount" value="{{.MemberKey}}">Sign out of this account</button>{{end}}
+{{if and .MemberID (not $single)}}<details><summary>{{if $.Direct}}Account details{{else}}View IDs{{end}}</summary>
+{{template "account-ids" .}}
+{{if $.Direct}}{{template "account-sign-out" .}}{{end}}
 </details>{{end}}
 </section>
 {{end}}
+</div>
 <button id="more-accounts" class="secondary" type="button" hidden>Show more accounts</button>
 {{if .Direct}}<button class="secondary end" name="signOutAll" value="all">Sign out of all accounts</button>{{end}}
 </form>
@@ -67,5 +81,10 @@ filterAccounts();
 </script>
 {{end}}
 {{end}}
+
+{{define "account-method"}}<p>{{.Method}}{{if .Account}} · <bdi>{{.Account}}</bdi>{{end}}</p>{{end}}
+{{define "method-sign-out"}}<button class="secondary end" name="signOut" value="{{.Key}}">Sign out method</button>{{end}}
+{{define "account-ids"}}<p>Member <code>{{.MemberID}}</code></p><p>Organization <code>{{.OrgID}}</code></p>{{end}}
+{{define "account-sign-out"}}<button class="secondary end" name="signOutAccount" value="{{.MemberKey}}">Sign out of this account</button>{{end}}
 
 {{define "sign-out-notice"}}<p id="signed-out" role="status">Sign-out complete</p>{{end}}

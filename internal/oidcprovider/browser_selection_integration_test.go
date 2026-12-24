@@ -78,7 +78,7 @@ func TestPersonalReauthenticationKeepsMember(t *testing.T) {
 	f.checkInventory(f.inventoryRequest(f.browser), 1)
 	f.status(f.submitDirect(failed, path, "password", right), 303)
 	list := f.openDirectLogin("/login")
-	if !strings.Contains(list.body, "Manage account") || strings.Count(list.body, "Example Team — Example Member") != 1 {
+	if !strings.Contains(list.body, "Manage account") || len(accountHeadings(list, f.member.DisplayName, "Example Team")) != 1 {
 		t.Fatal("reverification lost or duplicated the current Member")
 	}
 	stale := fresh()
@@ -153,6 +153,40 @@ func TestActiveBrowserMember(t *testing.T) {
 	home(f.member.ID, 200)
 }
 
+func accountHeadings(page reply, name, organization string) []string {
+	var matches []string
+	for _, section := range strings.Split(page.body, "<h2 ")[1:] {
+		heading, _, _ := strings.Cut(section, "</h2>")
+		if strings.Contains(heading, name) && strings.Contains(heading, organization) {
+			matches = append(matches, heading)
+		}
+	}
+	return matches
+}
+
+func TestPersonalAccountsWithMatchingNames(t *testing.T) {
+	f := newFixture(t)
+	f.tokens()
+	op := identity.OperatorPrincipal()
+	other, err := f.store.CreateMember(t.Context(), op, f.member.OrganizationID, f.member.DisplayName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	password, err := f.store.SetMemberPassword(t.Context(), op, other.OrganizationID, other.ID, "another")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := f.openDirectLogin("/login")
+	f.status(f.submit(page.body, "password", url.Values{"username": {"another@" + other.OrganizationID}, "password": {password}}), 303)
+	list := f.openDirectLogin("/login")
+	headings := accountHeadings(list, f.member.DisplayName, "Example Team")
+	if len(headings) != 2 || !strings.Contains(headings[0], f.member.ID) || !strings.Contains(headings[1], other.ID) {
+		t.Fatal("matching names need distinct visible Member IDs before switching")
+	}
+	f.status(f.submit(list.body, "choose-sign-in", f.accountChoice(list, other.ID, "Password verified")), 303)
+	f.status(f.call(f.browser, "GET", "/account?memberId="+other.ID, nil, nil), 200)
+}
+
 func TestAddingAnotherPersonalAccountKeepsSelection(t *testing.T) {
 	f := newFixture(t)
 	f.tokens()
@@ -190,7 +224,7 @@ func TestPersonalSelectionRequiresItsOwnLiveEvidence(t *testing.T) {
 		t.Fatal("adding another method replaced the selection")
 	}
 	list := s.openDirectLogin("/login")
-	if strings.Count(list.body, "Example Team — Example Member") != 1 {
+	if len(accountHeadings(list, s.member.DisplayName, "Example Team")) != 1 {
 		t.Fatal("two methods duplicated the Member")
 	}
 	choice := s.accountChoice(list, "Example Team", "DingTalk verified")
