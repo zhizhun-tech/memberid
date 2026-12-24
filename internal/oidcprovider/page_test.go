@@ -28,7 +28,7 @@ func TestWriteHTMLPage(t *testing.T) {
 		{accountPage, accountPageData{}, struct{}{}},
 		{phoneAccountPage, phoneAccountPageData{}, struct{}{}},
 		{accountHomePage, map[string]any{"Member": identity.Member{}, "Navigation": accountNavigation{Current: "methods"}}, struct{}{}},
-		{logoutPage, map[string]string{"Request": "example-confirmation"}, struct{}{}},
+		{logoutPage, logoutPageData{Request: "example-confirmation", Impact: &logoutImpact{Title: "End this sign-in?"}}, struct{}{}},
 	} {
 		t.Run(tc.page.Name(), func(t *testing.T) {
 			var want bytes.Buffer

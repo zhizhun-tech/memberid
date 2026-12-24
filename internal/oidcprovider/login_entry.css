@@ -12,3 +12,5 @@ body.auth:has(#entry) { align-items: start; grid-template-rows: auto 1fr; paddin
 .providers form + form { margin: 0; }
 #entry label { margin-top: 0; }
 #entry input + label { margin-top: 16px; }
+#signed-out:not(:target) { display: none; }
+#signed-out:target { padding: 8px 12px; margin-bottom: 12px; background: #f6ffed; border: 1px solid #b7eb8f; border-radius: 6px; }

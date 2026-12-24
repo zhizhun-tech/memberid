@@ -103,26 +103,23 @@ func (service *Service) logout(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if current.id == "" {
+		// There is no selected sign-in to end. Keep other accounts available.
+		http.Redirect(w, r, validated.RedirectURI, http.StatusFound)
+		return
+	}
 	service.reviewLogout(w, r, current, validated.RedirectURI, false, "")
 }
 
 func (service *Service) reviewLogout(w http.ResponseWriter, r *http.Request, session browserSignIn, redirectURI string, fromChooser bool, org string) {
-	var targets []browserSignIn
-	if session.id != "" {
-		targets = []browserSignIn{session}
-	}
-	service.renderLogoutReview(w, r, logoutConfirmation{FromChooser: fromChooser, SessionID: session.id, SessionHash: session.hash, RedirectURI: redirectURI}, targets, org)
+	service.renderLogoutReview(w, r, logoutConfirmation{FromChooser: fromChooser, SessionID: session.id, SessionHash: session.hash, RedirectURI: redirectURI}, []browserSignIn{session}, org)
 }
 
 func (service *Service) renderLogoutReview(w http.ResponseWriter, r *http.Request, confirmation logoutConfirmation, targets []browserSignIn, org string) {
-	var impact *logoutImpact
-	var err error
-	if len(targets) > 0 {
-		impact, err = service.logoutImpact(r, targets, org, confirmation.Scope)
-		if err != nil {
-			http.Error(w, "Sign-out temporarily unavailable", http.StatusServiceUnavailable)
-			return
-		}
+	impact, err := service.logoutImpact(r, targets, org, confirmation.Scope)
+	if err != nil {
+		service.logoutFeedback(w, http.StatusServiceUnavailable, "Sign-out temporarily unavailable")
+		return
 	}
 	confirmation.BrowserHash = config.SecretHash(accountBrowser(r))
 	confirmation.ExpiresAt = service.now().Add(10 * time.Minute)
@@ -145,15 +142,10 @@ func (service *Service) renderLogoutReview(w http.ResponseWriter, r *http.Reques
 	writeHTMLPage(w, logoutPage, logoutPageData{Impact: impact, Request: sealed, Nonce: nonce, Footer: service.configuration.Footer.Items})
 }
 
-func (service *Service) logoutResult(w http.ResponseWriter, message string) {
-	if len(service.configuration.Footer.Items) == 0 {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = w.Write([]byte(message + " You may close this page.\n"))
-		return
-	}
+func (service *Service) logoutFeedback(w http.ResponseWriter, status int, message string) {
 	nonce := config.RandomSecret()
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+nonce+"'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
-	writeHTMLPage(w, logoutPage, logoutPageData{Nonce: nonce, Result: message, Footer: service.configuration.Footer.Items})
+	writeHTMLPageStatus(w, logoutPage, logoutPageData{Nonce: nonce, Result: message, Footer: service.configuration.Footer.Items}, status)
 }
 
 func (service *Service) confirmLogout(w http.ResponseWriter, r *http.Request) {
@@ -164,20 +156,20 @@ func (service *Service) confirmLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/x-www-form-urlencoded" || r.Header.Get("Origin") != service.configuration.Issuer {
-		http.Error(w, "Invalid logout confirmation", http.StatusForbidden)
+		service.logoutFeedback(w, http.StatusForbidden, "Invalid logout confirmation")
 		return
 	}
 	data, err := service.protocol.Crypto().Decrypt(r.PostForm.Get("request"))
 	var confirmation logoutConfirmation
 	if err != nil || !strings.HasPrefix(data, "logout:") || json.Unmarshal([]byte(strings.TrimPrefix(data, "logout:")), &confirmation) != nil || !confirmation.ExpiresAt.After(service.now()) || !sameSecret(confirmation.BrowserHash, config.SecretHash(accountBrowser(r))) {
-		http.Error(w, "Invalid or expired logout confirmation. Start a new logout request.", http.StatusForbidden)
+		service.logoutFeedback(w, http.StatusForbidden, "Sign-out confirmation expired or invalid.")
 		return
 	}
 	var sessionHash string
 	if confirmation.SessionID != "" {
 		sessions, err := service.browserSignIns(r)
 		if err != nil {
-			http.Error(w, "Sign-out temporarily unavailable", http.StatusServiceUnavailable)
+			service.logoutFeedback(w, http.StatusServiceUnavailable, "Sign-out temporarily unavailable")
 			return
 		}
 		for _, s := range sessions {
@@ -188,7 +180,7 @@ func (service *Service) confirmLogout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if confirmation.SessionID != "" && (sessionHash == "" || !sameSecret(confirmation.SessionHash, sessionHash)) {
-		http.Error(w, "This sign-in is no longer available.", http.StatusForbidden)
+		service.logoutFeedback(w, http.StatusForbidden, "This sign-in is no longer available.")
 		return
 	}
 	switch r.PostForm.Get("action") {
@@ -203,9 +195,9 @@ func (service *Service) confirmLogout(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, confirmation.RedirectURI, http.StatusSeeOther)
 			return
 		}
-		service.logoutResult(w, "Sign-out cancelled.")
+		service.logoutFeedback(w, http.StatusOK, "Sign-out cancelled.")
 	default:
-		http.Error(w, "Invalid logout action", http.StatusBadRequest)
+		service.logoutFeedback(w, http.StatusBadRequest, "Invalid logout action")
 	}
 }
 

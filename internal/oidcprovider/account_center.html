@@ -37,6 +37,7 @@
 {{if .ActiveMember}}{{template "account-nav" .ActiveMember}}{{end}}
 <main class="account-main">
 <h1>Accounts</h1>
+{{template "sign-out-notice"}}
 <details class="add-account"{{if .Message}} open{{end}}><summary>Add account</summary>
 {{if .ActiveMember}}<p>To link a method to the active account, open <a href="/account?memberId={{.ActiveMember.MemberID}}">Methods</a>.</p>{{end}}
 {{template "entry" .}}
