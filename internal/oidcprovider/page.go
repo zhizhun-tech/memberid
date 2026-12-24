@@ -23,7 +23,7 @@ var (
 	accountPage       = accountTemplate("account.html")
 	accountHomePage   = accountTemplate("account_home.html")
 	phoneAccountPage  = accountTemplate("account_phone.html")
-	signInsPage       = pagefooter.Parse(pageFiles, "account_sign_ins.html")
+	signInsPage       = accountTemplate("account_sign_ins.html")
 	logoutPage        = pagefooter.Parse(pageFiles, "logout.html")
 )
 

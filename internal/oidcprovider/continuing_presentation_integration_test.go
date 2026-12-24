@@ -50,7 +50,10 @@ func (f *assistantFixture) continuingAPI(origins []string) *httptest.Server {
 
 func TestContinuingPresentations(t *testing.T) {
 	f, policy := newContinuingFixture(t)
-	advance := f.signIns()
+	advance := f.permissions()
+	if strings.Contains(f.signIns().body, policy) {
+		t.Fatal("continuing decision on sign-in activity page")
+	}
 	if !strings.Contains(advance.body, policy) || !strings.Contains(advance.body, f.host.BindingID) {
 		t.Fatal("missing policy or host in account")
 	}

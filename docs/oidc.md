@@ -157,7 +157,7 @@ MemberID checks the selected organization and Member, registered client, recipie
 
 An informed decision for an eligible confidential client includes continued use while the Member is away, even if the request asks for online access only. This prior authorization supplies the conditions for reuse under [OpenID Connect Core §11](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess). An offline grant still requires `offline_access`. Old online approvals, public clients and ordinary registration alone cannot supply this authority. For registered APIs the [consuming organization](management-api.md#api-access-decisions) may independently approve continued use for eligible Members. A delegated actor and target require approval of their specific mapping.
 
-In **My sign-ins → Application permissions**, review or withdraw an individual approval after recent authentication. Ending a grant, revoking all sign-ins or signing out leaves approvals intact. Withdrawing one source retains permissions continuously covered by another applicable source. A gap permanently removes the permission from existing codes, issued access tokens and implicit renewal. A fresh approval can support a [new, explicit request](#request-a-later-approved-api-permission) using an otherwise valid Refresh Token. A token signed for a lost permission fails online validation, while offline verification may still accept it until expiry. Renewal can retain independently covered API scopes. Withdrawing a required identity permission or delegation ends dependent grants. The issuer records the Member, client, permission, recipient and withdrawal outcome.
+In **Account center → Access → Application permissions**, review or withdraw an individual approval after recent authentication. Ending a grant, revoking all sign-ins or signing out leaves approvals intact. Withdrawing one source retains permissions continuously covered by another applicable source. A gap permanently removes the permission from existing codes, issued access tokens and implicit renewal. A fresh approval can support a [new, explicit request](#request-a-later-approved-api-permission) using an otherwise valid Refresh Token. A token signed for a lost permission fails online validation, while offline verification may still accept it until expiry. Renewal can retain independently covered API scopes. Withdrawing a required identity permission or delegation ends dependent grants. The issuer records the Member, client, permission, recipient and withdrawal outcome.
 
 ## Group memberships through UserInfo
 
@@ -827,7 +827,7 @@ domain where independent proof of the redeemer or sender is unnecessary.
 
 ### Obtain personal approval
 
-In **My sign-ins → Continuing delegation**, check the service, signing client,
+In **Application permissions → Continuing delegation**, check the service, signing client,
 hosting agreement and API. Allow each permission separately for interactive
 browser use or unattended backend use. Leave the stop date blank for access
 until withdrawal, subject to the organization limit. A date ends access at
@@ -836,7 +836,7 @@ approval. The earliest applicable deadline wins. Using a token, editing
 other permissions and rotating a key never extend this time.
 
 For on-demand review, open
-`/account/sign-ins?memberId=MEMBER_ID&policyId=POLICY_ID#continuing` on
+`/account/permissions?memberId=MEMBER_ID&policyId=POLICY_ID#continuing` on
 the issuer. Use a top-level window and the current Member's recent sign-in.
 If prompted, verify that account and reopen the link. Omitting `policyId`
 lists the available policies for advance consent. A link, browser result or

@@ -255,7 +255,7 @@ memberid service continuing withdraw --organization "$ORG" --policy "$POLICY" --
 
 Read the current revision before each change. For direct use select
 `--use application` or `--use account` and omit `--binding`. Members review
-and withdraw their own grants in My sign-ins.
+and withdraw their own grants in Application permissions.
 
 ## Results and review
 

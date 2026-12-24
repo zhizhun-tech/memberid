@@ -46,7 +46,7 @@ func (f *assistantFixture) continuingPolicy(c serviceCaller, api identity.APIRes
 
 func (f *fixture) continuingForm(policy, permission, use, action string) url.Values {
 	f.t.Helper()
-	page := f.call(f.browser, "GET", signInsPath+"?memberId="+f.member.ID+"&policyId="+policy, nil, nil)
+	page := f.call(f.browser, "GET", permissionsPath+"?memberId="+f.member.ID+"&policyId="+policy, nil, nil)
 	f.status(page, 200)
 	label := "Interactive browser use"
 	if use == "backend" {
@@ -439,7 +439,7 @@ func TestContinuingApprovals(t *testing.T) {
 		t.Fatal("missing API owner approval")
 	}
 	discovery(false)
-	f.status(f.call(f.browser, "GET", signInsPath+"?memberId="+f.member.ID+"&policyId="+id, nil, nil), 404)
+	f.status(f.call(f.browser, "GET", permissionsPath+"?memberId="+f.member.ID+"&policyId="+id, nil, nil), 404)
 	f.manage("PUT", path+"/"+id, `{"operation":"approve","expectedRevision":2}`, 409)
 	f.manage("PUT", appRoot+owner+"/continuing-delegations/"+id, `{"operation":"approve","expectedRevision":2}`, 200)
 	discovery(true)

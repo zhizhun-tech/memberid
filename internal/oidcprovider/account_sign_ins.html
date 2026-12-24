@@ -1,63 +1,100 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>My sign-ins · MemberID</title>
-<style nonce="{{.Nonce}}">
-:root{font-family:system-ui,sans-serif;color:#172a34;background:#f3f6f7;color-scheme:light}*{box-sizing:border-box}body{margin:0;padding:2rem 1rem}main{max-width:40rem;margin:auto;background:white;border:1px solid #d8e2e6;border-radius:1rem;padding:1.5rem}h1{font-size:1.6rem}h2{font-size:1.1rem}section{border-top:1px solid #d8e2e6;padding:.8rem 0}a{color:#17566b}ul{padding:0;list-style:none}li{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem;padding:.5rem 0}p,li{overflow-wrap:anywhere}button{font:inherit;padding:.45rem .65rem;color:#702b1a;background:white;border:1px solid #a99892;border-radius:.4rem;cursor:pointer}button:focus-visible,a:focus-visible{outline:3px solid #17566b}
-{{if .Footer}}{{template "footer-style"}}{{end}}</style></head><body><main>
-<h1>My sign-ins</h1>
-{{if .Login}}<p>Sign in again to manage this Member’s sign-ins.</p><a href="{{.Login}}">Sign in</a>
-{{else}}<p>Organization: <strong>{{.OrgName}}</strong> · Member: <strong>{{.Name}}</strong><br>
-<small>{{.OrgID}} / {{.MemberID}}</small></p>
-{{if .Result}}<p role="status">{{.Result}}</p>
-{{if .RemoteGrant}}<p>Other Members on the selected remote sign-in keep their access. Their names are visible only from their own browser.</p>{{end}}
-{{if .RevokedAll}}<p>Sign in again to use this Member on any device.</p><a href="/login/{{.OrgID}}?reauth=1">Sign in</a>
-{{else if .EndedCurrent}}<p>This browser has signed out. Sign-ins on other devices are unaffected.</p><a href="/login/{{.OrgID}}">Sign in</a>
-{{else}}<p>This browser is still signed in as {{.Name}} in {{.OrgName}}.</p><a href="/account/sign-ins?memberId={{.MemberID}}">Back to My sign-ins</a>{{end}}
-{{else}}<a href="/account?memberId={{.MemberID}}">Sign-in methods</a>{{end}}
-{{if .OtherMembers}}<h2>Other Members still signed in on this browser</h2>
-<ul>{{range .OtherMembers}}<li><span>{{.OrganizationName}} · {{.MemberName}}<br><small>{{.OrganizationID}} / {{.MemberID}}</small></span></li>{{end}}</ul>{{end}}
-<p>Ending access stops future renewal through MemberID. An app may keep its own session or accept an issued token until it expires.</p>
-{{if not .Result}}<details><summary>Revoke all sign-ins</summary>
-<p>End access for <strong>{{.Name}}</strong> in <strong>{{.OrgName}}</strong> on this browser and all other devices, including offline app access. Other Members keep their access. You can sign in again.</p>
-<form method="post" action="/account/sign-ins">
-<input type="hidden" name="memberId" value="{{.MemberID}}"><input type="hidden" name="csrf" value="{{.CSRF}}">
-<button type="submit" name="revokeAll" value="confirm">Confirm and revoke all sign-ins</button> <a href="/account/sign-ins?memberId={{.MemberID}}">Cancel</a>
-</form></details>{{end}}
-<section id="permissions" aria-label="Personal approvals"><h2>Application permissions</h2>{{if .Consents}}
-<p>Signing out or revoking a grant leaves your approvals in place. Withdrawing a permission affects all your devices.</p>
-<ul>{{range .Consents}}<li><div><strong>{{.Name}}</strong> · {{.Permission}}<br><small>{{.ClientID}} · {{.Recipient}}</small>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+{{- $permissions := eq .Current "permissions" -}}
+{{- $title := "My sign-ins" -}}{{if $permissions}}{{$title = "Application permissions"}}{{end}}
+<title>{{$title}} · MemberID</title>
+<style nonce="{{.Nonce}}">{{template "brand.css"}}{{template "account.css"}}
+{{if .Login}}.account-layout { grid-template-columns: minmax(0, 560px); justify-content: center; }{{end}}
+.access-list { list-style: none; margin: 0; padding: 0; }
+.access-list li { display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; padding: 12px 0; border-top: 1px solid var(--line); }
+.access-list li > div { flex: 1 1 280px; min-width: 0; }
+.access-list form { max-width: 100%; }
+.panel > * + *, .panel details > * + * { margin-top: 12px; }
+.panel details summary { font-weight: 500; }
+{{if .Footer}}{{template "footer-style"}}{{end}}</style></head>
+<body>
+{{template "account-header"}}
+<div class="account-layout">
+{{if .MemberID}}{{template "account-nav" .}}{{end}}
+<main class="account-main">
+<header><h1>{{$title}}</h1>{{if .MemberID}}{{template "account-identity" .}}{{end}}</header>
+{{if .Login}}
+<div class="panel"><h2>Verify your account</h2>
+<a href="{{.Login}}">Sign in again</a></div>
+{{else if .Result}}
+<div class="panel"><h2 role="status">{{.Result}}</h2>
+{{if .RevokedAll}}<p>This Member is signed out on all devices. Other Members keep their access.</p>
+{{else if .EndedCurrent}}<p>This browser has signed out of this session. Other sign-ins are unaffected.</p>
+{{else}}<p>This browser is still signed in as {{.Name}} in {{.OrgName}}.</p>{{end}}
+{{if or .RevokedAll .EndedCurrent}}<a href="/login">Choose an account</a>
+{{else if $permissions}}<a href="/account/permissions?memberId={{.MemberID}}">Back to Application permissions</a>
+{{else}}<a href="/account/sign-ins?memberId={{.MemberID}}">Back to My sign-ins</a>{{end}}
+</div>
+{{else if $permissions}}
+<p>Withdrawing approval affects all your devices. Revoking an app grant under <a href="/account/sign-ins?memberId={{.MemberID}}">My sign-ins</a> keeps your approvals.</p>
+{{range .Applications}}
+<section class="panel">
+<header><h2><bdi>{{.Name}}</bdi></h2>{{if ne .ClientID .Name}}<small>{{.ClientID}}</small>{{end}}</header>
+<ul class="access-list">{{range .Permissions}}
+<li><div><strong><bdi>{{.Permission}}</bdi></strong><small><bdi>{{.Recipient}}</bdi></small>
 {{if .ID}}<p>You approved {{if .Offline}}access even while you are away{{else}}online access{{end}}.</p>{{end}}
 {{if .Organization}}<p>Your organization independently approves {{if .OrganizationOffline}}access even while you are away{{else}}online access{{end}}. That approval remains in effect.</p>{{end}}
-{{if .ID}}<form method="post" action="/account/sign-ins"><input type="hidden" name="memberId" value="{{$.MemberID}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
-<button type="submit" name="consentId" value="{{.ID}}">Withdraw my approval for {{.Permission}}</button></form>{{end}}</div></li>{{end}}</ul>{{else}}<p>No personal approvals.</p>{{end}}</section>
-{{if .Continuing}}<section id="continuing"><h2>Continuing delegation</h2>
+</div>
+{{if .ID}}<form method="post" action="/account/sign-ins">
+{{template "access-fields" $}}
+<button class="secondary end" type="submit" name="consentId" value="{{.ID}}">Withdraw my approval for {{.Permission}}</button>
+</form>{{end}}</li>
+{{end}}</ul>
+</section>
+{{else}}{{if not .Continuing}}<div class="panel">No personal approvals.</div>{{end}}{{end}}
+{{if .Continuing}}<section class="panel" id="continuing"><h2>Continuing delegation</h2>
 <p>These services can act for you after sign-out, including after you revoke all sign-ins. Withdraw each permission here to stop access.</p>
 {{range .Continuing}}{{$p := .Policy}}
-<h3>{{$p.ActorName}} → {{$p.ResourceName}}</h3>
-<p>Service {{$p.ActorID}}<br>Signing client {{$p.ClientName}} · {{$p.ClientID}}
-{{if $p.BindingID}}<br>Hosting agreement {{$p.BindingID}}{{end}}<br>{{$p.ResourceURI}} · {{$p.ResourceID}}</p>
+<h3><bdi>{{$p.ActorName}}</bdi> → <bdi>{{$p.ResourceName}}</bdi></h3>
+<p>Service {{$p.ActorID}}<br>Signing client <bdi>{{$p.ClientName}}</bdi> · {{$p.ClientID}}
+{{if $p.BindingID}}<br>Hosting agreement {{$p.BindingID}}{{end}}<br><bdi>{{$p.ResourceURI}}</bdi> · {{$p.ResourceID}}</p>
 {{if not $p.Active}}<p>Access paused</p>{{else if $p.MaxDays}}<p>Up to {{$p.MaxDays}} days from approval.</p>{{end}}
-<ul>{{range .Choices}}<li><div><strong>{{.Permission.Name}}</strong> · {{.Permission.Description}}
-<br>{{if eq .Presentation "browser"}}Interactive browser use{{else}}Unattended backend use{{end}}
+<ul class="access-list">{{range .Choices}}<li><div><strong>{{.Permission.Name}}</strong> · <bdi>{{.Permission.Description}}</bdi>
+<small>{{if eq .Presentation "browser"}}Interactive browser use{{else}}Unattended backend use{{end}}</small>
+{{if .Granted}}<small>{{if .Deadline}}Until {{.Deadline}}{{else}}Until withdrawn{{end}}</small>{{end}}</div>
 <form method="post" action="/account/sign-ins">
-<input type="hidden" name="memberId" value="{{$.MemberID}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+{{template "access-fields" $}}
 <input type="hidden" name="policyId" value="{{$p.ID}}"><input type="hidden" name="review" value="{{.Review}}">
-{{if .Granted}}<span>{{if .Deadline}}Until {{.Deadline}}{{else}}Until withdrawn{{end}}</span>
-<button name="decision" value="withdraw">Withdraw</button>
+{{if .Granted}}<button type="submit" class="secondary end" name="decision" value="withdraw">Withdraw</button>
 {{else}}<label>Stop at 00:00 UTC (optional) <input type="date" name="deadline"></label>
-<button name="decision" value="approve">Allow</button>{{end}}
-</form></div></li>{{end}}</ul>{{end}}</section>{{end}}
-{{range .Sessions}}{{$session := .}}<section>
-<h2>{{.Time}}{{if .Current}} · Current browser{{end}}</h2>
-{{if .Expired}}<p>Browser sign-in expired. Apps can still renew access.</p>{{end}}
-{{if .Apps}}<ul>{{range .Apps}}<li><span>{{.Name}}{{if .APIAccess}}<br><small>{{.APIAccess}}</small>{{end}}</span>
+<button type="submit" name="decision" value="approve">Allow</button>{{end}}
+</form></li>{{end}}</ul>{{end}}</section>{{end}}
+{{else}}
+{{range .Sessions}}{{$session := .}}<section class="panel">
+<header><h2>{{if .Current}}Current browser{{else if or .SignedOut .Expired}}Offline access{{else if .Here}}Another sign-in in this browser{{else}}Other sign-in{{end}}</h2><small>{{.Time}}</small></header>
+{{if .SignedOut}}<p>Signed out of this account. Offline access continues.</p>{{else if .Expired}}<p>Browser sign-in expired. Apps can still renew access.</p>{{end}}
+{{if .Apps}}<ul class="access-list">{{range .Apps}}
+<li><div><strong><bdi>{{.Name}}</bdi></strong><small>{{if .Offline}}Offline access{{else}}Online access{{end}}</small>
+{{if .APIAccess}}<small>{{.APIAccess}}</small>{{end}}</div>
 <form method="post" action="/account/sign-ins">
-<input type="hidden" name="memberId" value="{{$.MemberID}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+{{template "access-fields" $}}
 <input type="hidden" name="sessionId" value="{{$session.ID}}"><input type="hidden" name="grantId" value="{{.ID}}">
-<button type="submit" aria-label="Revoke this app grant for {{.Name}}">Revoke this app grant</button></form></li>{{end}}</ul>
+<button class="secondary end" type="submit" aria-label="Revoke this app grant for {{.Name}}">Revoke this app grant</button></form></li>{{end}}</ul>
 {{else}}<p>No active app grants.</p>{{end}}
 {{if .CanEnd}}<form method="post" action="/account/sign-ins">
-<input type="hidden" name="memberId" value="{{$.MemberID}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="sessionId" value="{{.ID}}">
-<button type="submit">End this sign-in</button></form>{{else}}<p>Only individual app grants can be revoked here. Other Members keep their access.</p>{{end}}
-</section>{{end}}{{end}}
-</main>{{template "footer" .Footer}}</body></html>
+{{template "access-fields" $}}<input type="hidden" name="sessionId" value="{{.ID}}">
+<button type="submit" class="secondary end">End this sign-in</button>
+<small>Ends this sign-in and all its app grants.</small></form>
+{{else}}<p>Only individual app grants can be revoked here. Other Members keep their access.</p>{{end}}
+</section>{{else}}<div class="panel">No active sign-ins.</div>{{end}}
+<div class="panel"><details><summary>Revoke all sign-ins</summary>
+<p>End access for <strong>{{.Name}}</strong> in <strong>{{.OrgName}}</strong> on this browser and all other devices, including offline app access. Other Members keep their access. You can sign in again.</p>
+<form method="post" action="/account/sign-ins">
+{{template "access-fields" .}}
+<button type="submit" class="secondary end" name="revokeAll" value="confirm">Confirm and revoke all sign-ins</button>
+<a href="/account/sign-ins?memberId={{.MemberID}}">Cancel</a>
+</form></details></div>
+{{end}}
+{{if .OtherMembers}}<aside class="panel"><h2>Other Members still signed in on this browser</h2>
+{{range .OtherMembers}}<p>{{.OrganizationName}} · {{.MemberName}}<small>{{.OrganizationID}} / {{.MemberID}}</small></p>{{end}}</aside>{{end}}
+{{if not .Login}}<small>An app may keep its own session or accept an issued token until it expires.</small>{{end}}
+</main></div>
+{{template "footer" .Footer}}</body></html>
+
+{{define "access-fields"}}<input type="hidden" name="memberId" value="{{.MemberID}}"><input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}

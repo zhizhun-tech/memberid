@@ -86,7 +86,7 @@ func TestRevokeAllSignIns(t *testing.T) {
 	// Only the two fresh authentications should still be visible.
 	again := f.signIns()
 	f.status(again, 200)
-	if strings.Count(again.body, "Current browser") != 1 || strings.Count(again.body, "<section>") != 2 || strings.Contains(again.body, old) {
+	if strings.Count(again.body, "Current browser") != 1 || strings.Count(again.body, `<section class="panel">`) != 2 || strings.Contains(again.body, old) {
 		t.Fatal("wrong sign-in inventory after revocation")
 	}
 }
