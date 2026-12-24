@@ -131,7 +131,7 @@ func (s *Service) live(r *http.Request, requestID string, activity, bootstrap bo
 	if err != nil {
 		return session, nil, err
 	}
-	if me.MemberID != session.Subject || me.OrganizationID != session.OrganizationID || me.SourceGrantID != session.GrantID {
+	if !matchesAccount(session, me) {
 		return session, nil, portalstore.ErrSession
 	}
 	if activity {
@@ -197,11 +197,14 @@ func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
 		failure(w, err)
 		return
 	}
-	if err = s.store.Logout(r.Context(), secret); err != nil {
+	remaining, err := s.store.Logout(r.Context(), secret)
+	if err != nil {
 		failure(w, err)
 		return
 	}
-	s.cookie(w, sessionCookie, "")
+	if !remaining {
+		s.cookie(w, sessionCookie, "")
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -243,7 +246,7 @@ func (s *Service) access(ctx context.Context, secret string, session portalstore
 			// Hiding a tab may cancel its GET. Finish the exchange and save
 			// under the same deadline even when the browser disconnects.
 			exchange, finish := context.WithDeadline(context.WithoutCancel(ctx), deadline)
-			claim, err := s.store.BeginRefresh(exchange, secret, generation)
+			claim, err := s.store.BeginAccountRefresh(exchange, secret, session)
 			if err == nil {
 				defer finish()
 				return s.rotate(exchange, secret, session, claim)
@@ -253,7 +256,7 @@ func (s *Service) access(ctx context.Context, secret string, session portalstore
 				return session, err
 			}
 		}
-		current, err := s.store.Session(ctx, secret)
+		current, err := s.store.Reload(ctx, secret, session)
 		if err != nil {
 			return session, err
 		}
@@ -272,7 +275,7 @@ func (s *Service) rotate(ctx context.Context, secret string, old portalstore.Ses
 		c := response.IDTokenClaims
 		if ok && c.Subject == old.Subject && c.SessionID == old.SID && c.Claims["org_id"] == old.OrganizationID && c.GetAuthTime().Equal(old.AuthenticatedAt) {
 			if err = s.store.FinishRefresh(ctx, claim, next, old.AbsoluteExpiresAt); err == nil {
-				return s.store.Session(ctx, secret)
+				return s.store.Reload(ctx, secret, old)
 			}
 		} else {
 			denied = true
@@ -293,7 +296,7 @@ func (s *Service) rotate(ctx context.Context, secret string, old portalstore.Ses
 	if err != nil && !errors.Is(err, portalstore.ErrRotation) {
 		return old, err
 	}
-	current, err := s.store.Session(cleanup, secret)
+	current, err := s.store.Reload(cleanup, secret, old)
 	if err != nil {
 		return old, err
 	}

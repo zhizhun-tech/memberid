@@ -3738,6 +3738,31 @@
         }
       }
     },
+    "/bff/v1/accounts": {
+      "get": {
+        "operationId": "listPortalAccounts",
+        "summary": "Read accounts authorized in this portal browser without refreshing any grant",
+        "responses": {
+          "200": { "description": "Accounts and a browser-bound switch token", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PortalAccounts" } } } },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/bff/v1/accounts/switch": {
+      "post": {
+        "operationId": "switchPortalAccount",
+        "summary": "Activate one saved account for the whole browser after verifying its authority",
+        "parameters": [{ "$ref": "#/components/parameters/Origin" }, { "$ref": "#/components/parameters/CSRF" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Switch" } } }
+        },
+        "responses": {
+          "204": { "description": "Browser session changed. Read the session again before any operation." },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
     "/bff/v1/identities": {
       "get": {
         "operationId": "listIdentities",
@@ -7123,6 +7148,27 @@
           "losesOwnAccess": { "type": "boolean" }, "losesLastAdministrator": { "type": "boolean" },
           "remainingAdministrators": { "type": "integer" }, "recovery": { "type": "string" },
           "confirmation": { "type": "string" }
+        }
+      },
+      "PortalAccounts": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["csrf", "items"],
+        "properties": {
+          "csrf": { "type": "string", "minLength": 1, "description": "Valid only for switching from this browser selection." },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/PortalAccount" } }
+        }
+      },
+      "PortalAccount": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["memberId", "organizationId", "displayName", "active", "needsCheck"],
+        "properties": {
+          "memberId": { "type": "string", "format": "uuid" },
+          "organizationId": { "type": "string", "format": "uuid" },
+          "displayName": { "type": "string" },
+          "active": { "type": "boolean" },
+          "needsCheck": { "type": "boolean", "description": "The saved grant requires a foreground check before use." }
         }
       },
       "Session": {

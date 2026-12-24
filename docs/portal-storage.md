@@ -76,6 +76,17 @@ Only explicit foreground activity can extend idle time, up to four hours
 and capped by the grant and 24 hours from original authentication. The BFF
 must separately verify live authority and all [browser protections](management-architecture-design.md#browser-session-and-operations).
 
+BFF schema 2 adds a browser hash and active flag to the existing session
+rows. Schema 1 rows retain their original cookie lookup, encrypted data,
+authentication time, refresh state and deadlines. No login transaction
+changes during the upgrade. The browser holds one opaque cookie regardless
+of account count. A partial unique index allows at most one active account
+per browser. Adding or selecting an account rotates the browser lookup
+and form binding under a transaction lock on the saved sessions. A racing
+switch using the old cookie cannot redirect a pending operation to another
+account. Grant credentials stay sealed to the original immutable row key.
+Neither switching nor listing extends the deadlines of inactive grants.
+
 One session owns each grant's rotation. Commit the claim before sending
 the refresh request. An in-flight marker survives a process restart.
 After 16 seconds a subsequent bound request can replace an interrupted

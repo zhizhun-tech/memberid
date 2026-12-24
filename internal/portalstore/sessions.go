@@ -53,6 +53,7 @@ func (s *Store) decrypt(purpose string, key, sealed []byte, value any) error {
 // Login retains the relying party's validated authorization transaction.
 // The BFF checks the issuer, callback, nonce and redirect before using it.
 type Login struct {
+	PreviousGrant        string            `json:"previousGrant,omitempty"`
 	PreviousSession      [sha256.Size]byte `json:"previousSession,omitzero"`
 	ClientID             string            `json:"clientId"`
 	Issuer               string            `json:"issuer"`
@@ -215,6 +216,7 @@ func (t Tokens) RevocationToken() string {
 }
 
 type Identity struct {
+	DisplayName    string `json:"displayName,omitempty"`
 	Issuer         string `json:"issuer"`
 	ClientID       string `json:"clientId"`
 	Subject        string `json:"subject"`
@@ -230,6 +232,8 @@ type payload struct {
 }
 
 type Session struct {
+	key                                      []byte
+	Active                                   bool
 	Identity                                 `json:"-"`
 	Access                                   string `json:"-"`
 	CanRefresh, RefreshAtExpiry              bool
@@ -247,19 +251,18 @@ func (s *Store) CreateSession(ctx context.Context, login Login, secret string, a
 	if login.PreviousSession != [sha256.Size]byte{} {
 		previous = login.PreviousSession[:]
 	}
-	return s.createSession(ctx, previous, false, secret, actor, tokens, authenticated, deadline)
+	return s.createSession(ctx, previous, login.PreviousGrant, false, secret, actor, tokens, authenticated, deadline)
 }
 
-// SwitchSession consumes exactly one live source and queues only its grant
-// for revocation. A failed target insert rolls both changes back.
+// SwitchSession preserves the shared-phone contract and the source grant.
 func (s *Store) SwitchSession(ctx context.Context, source, secret string, actor Identity, tokens Tokens, authenticated, deadline time.Time) error {
 	if source == "" || source == secret {
 		return ErrSession
 	}
-	return s.createSession(ctx, hash(source), true, secret, actor, tokens, authenticated, deadline)
+	return s.createSession(ctx, hash(source), "", true, secret, actor, tokens, authenticated, deadline)
 }
 
-func (s *Store) createSession(ctx context.Context, previous []byte, switching bool, secret string, actor Identity, tokens Tokens, authenticated, deadline time.Time) error {
+func (s *Store) createSession(ctx context.Context, previous []byte, expected string, switching bool, secret string, actor Identity, tokens Tokens, authenticated, deadline time.Time) error {
 	if secret == "" || actor.Issuer == "" || actor.ClientID == "" || actor.Subject == "" || actor.SID == "" || actor.GrantID == "" || actor.CSRF == "" || tokens.Access == "" || tokens.AccessExpiresAt.IsZero() || authenticated.IsZero() || deadline.IsZero() {
 		return ErrSession
 	}
@@ -271,30 +274,20 @@ func (s *Store) createSession(ctx context.Context, previous []byte, switching bo
 	}
 	binding := tupleHash(actor.Issuer, actor.ClientID, actor.Subject, actor.SID)
 	return s.withSessionLock(ctx, binding, func(tx pgx.Tx) error {
-		if switching {
-			var original time.Time
-			err := tx.QueryRow(ctx, `WITH locked AS MATERIALIZED (
- SELECT expires_at,absolute_expires_at FROM admin_portal.sessions WHERE secret_hash=$1 AND rotation_id IS NULL FOR UPDATE
- ) SELECT absolute_expires_at FROM locked WHERE expires_at>clock_timestamp()`, previous).Scan(&original)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrSession
-			}
-			if err != nil {
-				return err
-			}
-			deadline = minTime(deadline, original)
-		}
+		active := true
 		if previous != nil {
-			if err := s.retireSessions(ctx, tx, "secret_hash=$1", previous); err != nil {
+			var err error
+			active, deadline, err = s.attach(ctx, tx, previous, key, expected, switching, actor, deadline)
+			if err != nil {
 				return err
 			}
 		}
 		result, err := tx.Exec(ctx, `INSERT INTO admin_portal.sessions
- (secret_hash,grant_hash,sealed,authenticated_at,absolute_expires_at,expires_at,logout_hash)
- SELECT $1,$2,$3,$4,$5,least(clock_timestamp()+interval '4 hours',$5),$6
+ (secret_hash,grant_hash,sealed,authenticated_at,absolute_expires_at,expires_at,logout_hash,active)
+ SELECT $1,$2,$3,$4,$5,least(clock_timestamp()+interval '4 hours',$5),$6,$7
  WHERE $5::timestamptz>clock_timestamp() AND NOT EXISTS
  (SELECT FROM admin_portal.logout_receipts WHERE logout_hash=$6 AND expires_at>clock_timestamp())`,
-			key, hash(actor.GrantID), sealed, authenticated, deadline, binding)
+			key, hash(actor.GrantID), sealed, authenticated, deadline, binding, active)
 		if err == nil && result.RowsAffected() == 0 {
 			return ErrSession
 		}
@@ -349,38 +342,11 @@ func minTime(a, b time.Time) time.Time {
 	return b
 }
 
-// Session never discloses a refresh token or extends a deadline. An in-flight
-// marker lets the caller wait for another replica while still permitting logout.
-func (s *Store) Session(ctx context.Context, secret string) (Session, error) {
-	var session Session
-	var sealed []byte
-	key := hash(secret)
-	err := s.pool.QueryRow(ctx, `SELECT sealed,authenticated_at,clock_timestamp(),expires_at,absolute_expires_at,generation,rotating_since
- FROM admin_portal.sessions WHERE secret_hash=$1`, key).Scan(&sealed, &session.AuthenticatedAt, &session.ServerTime, &session.ExpiresAt, &session.AbsoluteExpiresAt, &session.Generation, &session.RotatingSince)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && !session.ServerTime.Before(session.ExpiresAt)) {
-		return Session{}, ErrSession
-	}
-	if err != nil {
-		return Session{}, err
-	}
-	var data payload
-	if err := s.decrypt("session", key, sealed, &data); err != nil {
-		return Session{}, err
-	}
-	session.Identity = data.Identity
-	if session.RotatingSince == nil {
-		session.Access, session.AccessExpiresAt = data.Access, data.AccessExpiresAt
-		session.CanRefresh = data.Refresh != ""
-		session.RefreshAtExpiry = data.RefreshAtExpiry
-	}
-	return session, nil
-}
-
 // RecordActivity is for verified foreground activity only. Sample database
 // time after waiting on the row, so a queued request cannot restore access.
 func (s *Store) RecordActivity(ctx context.Context, secret string) error {
 	result, err := s.pool.Exec(ctx, `WITH locked AS MATERIALIZED (
- SELECT secret_hash,expires_at,absolute_expires_at FROM admin_portal.sessions WHERE secret_hash=$1 FOR UPDATE
+ SELECT secret_hash,expires_at,absolute_expires_at FROM admin_portal.sessions WHERE coalesce(browser_hash,secret_hash)=$1 AND active FOR UPDATE
  ), activity AS MATERIALIZED (SELECT *,clock_timestamp() AS observed FROM locked)
  UPDATE admin_portal.sessions s SET expires_at=least(a.absolute_expires_at,a.observed+interval '4 hours')
  FROM activity a WHERE s.secret_hash=a.secret_hash AND a.observed<a.expires_at`, hash(secret))
@@ -401,15 +367,23 @@ type Rotation struct {
 // current generation is eligible. A replacement claim fences a late writer
 // even if the previous holder resumes after a crash.
 func (s *Store) BeginRefresh(ctx context.Context, secret string, generation int64) (Rotation, error) {
-	claim := Rotation{id: uuid.New(), key: hash(secret)}
+	return s.beginRefresh(ctx, hash(secret), hash(secret), generation)
+}
+
+func (s *Store) BeginAccountRefresh(ctx context.Context, secret string, account Session) (Rotation, error) {
+	return s.beginRefresh(ctx, hash(secret), account.key, account.Generation)
+}
+
+func (s *Store) beginRefresh(ctx context.Context, browser, key []byte, generation int64) (Rotation, error) {
+	claim := Rotation{id: uuid.New(), key: key}
 	var sealed []byte
 	err := s.pool.QueryRow(ctx, `WITH locked AS MATERIALIZED (
  SELECT secret_hash,expires_at FROM admin_portal.sessions
- WHERE secret_hash=$1 AND generation=$3 AND (rotation_id IS NULL OR rotating_since<=clock_timestamp()-$4::interval) FOR UPDATE
+ WHERE secret_hash=$1 AND coalesce(browser_hash,secret_hash)=$5 AND generation=$3 AND (rotation_id IS NULL OR rotating_since<=clock_timestamp()-$4::interval) FOR UPDATE
  )
  UPDATE admin_portal.sessions s SET rotation_id=$2,rotating_since=clock_timestamp()
  FROM locked l WHERE s.secret_hash=l.secret_hash AND l.expires_at>clock_timestamp()
- RETURNING s.sealed`, claim.key, claim.id, generation, RotationTimeout).Scan(&sealed)
+ RETURNING s.sealed`, claim.key, claim.id, generation, RotationTimeout, browser).Scan(&sealed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Rotation{}, ErrRotation
 	}
@@ -473,13 +447,28 @@ type Revocation struct {
 	Token string `json:"-"`
 }
 
-// Logout invalidates the cookie and saves just the encrypted token needed
+// Logout removes only the active session and saves the encrypted token needed
 // for grant revocation. A rotation completing after logout cannot reinsert
 // the session. This queue is never a source of credentials for renewal.
-func (s *Store) Logout(ctx context.Context, secret string) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		return s.retireSessions(ctx, tx, "secret_hash=$1", hash(secret))
+func (s *Store) Logout(ctx context.Context, secret string) (remaining bool, err error) {
+	browser := hash(secret)
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var key []byte
+		err := tx.QueryRow(ctx, `SELECT secret_hash FROM admin_portal.sessions
+ WHERE coalesce(browser_hash,secret_hash)=$1 AND active FOR UPDATE`, browser).Scan(&key)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrSession
+		}
+		if err != nil {
+			return err
+		}
+		if err := s.retireSessions(ctx, tx, "secret_hash=$1", key); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM admin_portal.sessions
+ WHERE coalesce(browser_hash,secret_hash)=$1 AND expires_at>clock_timestamp())`, browser).Scan(&remaining)
 	})
+	return remaining, err
 }
 
 // All termination paths remove local access and preserve a revocation

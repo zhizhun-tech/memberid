@@ -206,6 +206,8 @@ func (s *Service) Register(routes routeMux) {
 	routes.HandleFunc("GET /bff/v1/session", s.session)
 	routes.HandleFunc("POST /bff/v1/session/activity", s.session)
 	routes.HandleFunc("POST /bff/v1/logout", s.logout)
+	routes.HandleFunc("GET /bff/v1/accounts", s.accounts)
+	routes.HandleFunc("POST /bff/v1/accounts/switch", s.activate)
 	routes.HandleFunc("GET /bff/v1/identities", s.identities)
 	routes.HandleFunc("POST /bff/v1/identity-switch", s.switchIdentity)
 	routes.HandleFunc("POST /bff/v1/account-link", s.accountLink)
