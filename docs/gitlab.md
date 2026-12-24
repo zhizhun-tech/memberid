@@ -46,7 +46,7 @@ Apply the configuration using GitLab's supported reconfiguration procedure. This
 
 ## Associate the intended GitLab account
 
-MemberID does not invent an email address or merge Members by contact attributes. Its current profile accepts the standard `email` scope but issues no email claims without a verified email source. Use an existing GitLab account with an explicitly associated `openid_connect` identity whose external UID is the intended Member's `sub`. An authenticated user can use GitLab's account connection flow; an authorized GitLab administrator can provision the association through GitLab's supported administration interfaces. Confirm the intended person and organization before connecting accounts.
+MemberID does not invent an email address or merge Members by contact attributes. The optional [managed address](oidc.md#managed-email-through-userinfo) can be unavailable and carries no proof of mailbox control. Use an existing GitLab account with an explicitly associated `openid_connect` identity whose external UID is the intended Member's `sub`. An authenticated user can use GitLab's account connection flow; an authorized GitLab administrator can provision the association through GitLab's supported administration interfaces. Confirm the intended person and organization before connecting accounts.
 
 Do not enable email-based automatic linking as a substitute for this association. GitLab's new-user provisioning requirements are distinct from OIDC authentication. The test below creates a synthetic existing GitLab account and explicitly associates its external UID before signing in; it does not demonstrate just-in-time creation of an account from missing email claims.
 

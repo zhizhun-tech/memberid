@@ -1440,6 +1440,58 @@
         }
       }
     },
+    "/api/v1/organizations/{organizationId}/oidc-applications/{clientId}/email-sharing": {
+      "get": {
+        "tags": ["OIDC applications"],
+        "operationId": "getOIDCEmailSharing",
+        "summary": "Read the managed email sharing policy",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppClientID"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Read the managed email sharing policy",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCEmailSharing"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      },
+      "put": {
+        "tags": ["OIDC applications"],
+        "operationId": "setOIDCEmailSharing",
+        "summary": "Set the managed email sharing policy",
+        "description": "Organization preauthorization covers online UserInfo disclosure only.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RequestID"},
+          {"$ref": "#/components/parameters/AppOrganizationID"},
+          {"$ref": "#/components/parameters/AppClientID"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCEmailSharing"}}}},
+        "responses": {
+          "200": {
+            "description": "Set the managed email sharing policy",
+            "headers": {"X-Request-ID": {"$ref": "#/components/headers/RequestID"}},
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OIDCEmailSharing"}}}
+          },
+          "400": {"$ref": "#/components/responses/Error"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/Error"},
+          "409": {"$ref": "#/components/responses/Conflict"},
+          "415": {"$ref": "#/components/responses/Error"},
+          "503": {"$ref": "#/components/responses/Unavailable"},
+          "default": {"$ref": "#/components/responses/Error"}
+        }
+      }
+    },
     "/api/v1/organizations/{organizationId}/oidc-applications/{applicationId}/publisher-domain": {
       "get": {
         "tags": ["OIDC applications"],
@@ -6162,6 +6214,12 @@
         "additionalProperties": false,
         "required": ["allowEnrolledExternal"],
         "properties": {"allowEnrolledExternal": {"type": "boolean"}}
+      },
+      "OIDCEmailSharing": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["policy"],
+        "properties": {"policy": {"type": "string", "enum": ["disabled", "member", "organization"]}}
       },
       "OIDCSignInPolicy": {
         "type": "object",

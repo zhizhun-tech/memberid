@@ -84,7 +84,7 @@ func New(configuration *config.Loaded, store *identity.Store, phone *identity.Ph
 	if configuration.IssuerValidation.AllowLoopbackHTTP {
 		options = append(options, op.WithAllowInsecure())
 	}
-	provider, err := op.NewProvider(&op.Config{CryptoKey: key, CodeMethodS256: true, BackChannelLogoutSupported: true, BackChannelLogoutSessionSupported: true, GrantTypeRefreshToken: true, SupportedScopes: []string{"openid", "profile", "email", "phone", "groups", "offline_access"}, SupportedClaims: []string{"iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "amr", "at_hash", "c_hash", "client_id", "azp", "sid", "name", "preferred_username", "phone_number", "phone_number_verified", "org_id", "groups"}, DefaultLogoutRedirectURI: configuration.Issuer + "/signed-out"}, service.storage, op.StaticIssuer(configuration.Issuer), options...)
+	provider, err := op.NewProvider(&op.Config{CryptoKey: key, CodeMethodS256: true, BackChannelLogoutSupported: true, BackChannelLogoutSessionSupported: true, GrantTypeRefreshToken: true, SupportedScopes: []string{"openid", "profile", "email", "phone", "groups", "offline_access"}, SupportedClaims: []string{"iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "amr", "at_hash", "c_hash", "client_id", "azp", "sid", "name", "preferred_username", "phone_number", "phone_number_verified", "email", "email_verified", "org_id", "groups"}, DefaultLogoutRedirectURI: configuration.Issuer + "/signed-out"}, service.storage, op.StaticIssuer(configuration.Issuer), options...)
 	if err != nil {
 		return nil, err
 	}

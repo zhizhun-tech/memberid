@@ -42,6 +42,20 @@ func (s *Service) registerOIDCUses(routes routeMux) {
 		}
 		return peopleResult(result.JSON200)
 	}))
+	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/oidc-applications/{clientId}/email-sharing", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.GetOIDCEmailSharingWithResponse(ctx, p.org, p.PathValue("clientId"), &api.GetOIDCEmailSharingParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("PUT /bff/v1/organizations/{organizationId}/oidc-applications/{clientId}/email-sharing", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.SetOIDCEmailSharingJSONRequestBody) (any, error) {
+		result, err := s.sdk.SetOIDCEmailSharingWithResponse(ctx, p.org, p.PathValue("clientId"), &api.SetOIDCEmailSharingParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
 	routes.HandleFunc("GET /bff/v1/organizations/{organizationId}/oidc-applications/{clientId}/sign-in-policy", s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
 		result, err := s.sdk.GetOIDCSignInPolicyWithResponse(ctx, p.org, p.PathValue("clientId"), &api.GetOIDCSignInPolicyParams{XRequestID: p.id})
 		if err != nil {

@@ -146,6 +146,8 @@ query budgets, and interpretation of the results.
 
 ## GitLab interoperability
 
+See [Grafana Generic OAuth acceptance](docs/oidc.md#grafana-generic-oauth-acceptance) for the optional native managed email check.
+
 See [the GitLab guide](docs/gitlab.md) for the pinned unmodified client, packaged-provider fixture, local prerequisites, synthetic SMS boundary, and separate browser inspection. Full CI compiles the interoperability checks. The dedicated GitLab candidate workflow runs the real session against the selected distribution and digest. Release confirmation requires success from both workflows.
 
 ## SAML interoperability

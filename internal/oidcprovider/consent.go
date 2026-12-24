@@ -18,11 +18,14 @@ type consentLimit struct {
 	Offline    bool              `json:"offline"`
 	Recipients map[string]string `json:"recipients"`
 	ScopeIDs   map[string]string `json:"scopeIds,omitempty"`
+
+	// Only used to evaluate this request. UserInfo checks continuous coverage.
+	emailPreauthorized bool
 }
 
-func (s *storage) requestedConsent(r *authorizationRequest, c client) *consentLimit {
+func (s *storage) requestedConsent(ctx context.Context, db databaseReader, r *authorizationRequest, c client) (*consentLimit, error) {
 	if r.MemberID == "" || r.ClientID == "" || r.SAML != nil {
-		return nil
+		return nil, nil
 	}
 	issuer := s.service.configuration.Issuer
 	userinfo := issuer + identity.UserInfoPath
@@ -34,6 +37,22 @@ func (s *storage) requestedConsent(r *authorizationRequest, c client) *consentLi
 		if id, ok := apiScope(scope); ok {
 			cover.Recipients[scope] = r.APIAccess[id].URI
 			continue
+		}
+		// A generic online waiver historically covered no email. Only a
+		// request that started under the new disclosure may ask for it.
+		if scope == "email" && c.localPolicy && slices.Contains(r.Audience, userinfo) {
+			var policy string
+			err := db.QueryRow(ctx, `SELECT coalesce((SELECT email_sharing FROM oidc_application_enablements
+ WHERE organization_id=$1 AND client_id=$2 AND email_since<=$3),'disabled')`,
+				identity.ParseKey[identity.Organization](r.OrganizationID), identity.ParseKey[identity.OIDCApplication](r.ClientID), r.RequestOrder).Scan(&policy)
+			if err != nil {
+				return nil, err
+			}
+			if policy != "disabled" {
+				cover.emailPreauthorized = policy == "organization" && !cover.Offline
+				cover.Recipients[identity.ManagedEmailConsent] = userinfo
+				continue
+			}
 		}
 		if c.registration.Preauthorized && !cover.Offline {
 			continue
@@ -59,9 +78,9 @@ func (s *storage) requestedConsent(r *authorizationRequest, c client) *consentLi
 		}
 	}
 	if len(cover.Recipients) == 0 {
-		return nil
+		return nil, nil
 	}
-	return cover
+	return cover, nil
 }
 
 // Consent covers exactly the definitions bound to the reviewed request.
@@ -115,6 +134,9 @@ func (g *grant) covered(ctx context.Context, db databaseReader) (map[string]bool
 	for _, name := range names {
 		result[name] = true
 	}
+	if c.emailPreauthorized {
+		result[identity.ManagedEmailConsent] = true
+	}
 	return result, nil
 }
 
@@ -131,7 +153,10 @@ func (service *Service) consentNeeded(ctx context.Context, r *authorizationReque
 	}
 	copy := *r
 	copy.MemberID, copy.OrganizationID = member, org
-	copy.Consent = service.storage.requestedConsent(&copy, c)
+	copy.Consent, err = service.storage.requestedConsent(ctx, service.store.Database(), &copy, c)
+	if err != nil {
+		return false, err
+	}
 	if copy.Consent == nil {
 		return false, nil
 	}
@@ -143,7 +168,11 @@ func (service *Service) consentNeeded(ctx context.Context, r *authorizationReque
 // withdrawal with consent, redemption and renewal. A stale form cannot
 // silently approve something withdrawn since the interaction began.
 func (s *storage) approveConsent(ctx context.Context, tx pgx.Tx, r *authorizationRequest, c client) error {
-	r.Consent = s.requestedConsent(r, c)
+	consent, err := s.requestedConsent(ctx, tx, r, c)
+	if err != nil {
+		return err
+	}
+	r.Consent = consent
 	if r.Consent == nil {
 		return nil
 	}
@@ -213,7 +242,9 @@ func (g grant) consentScopes(ctx context.Context, db databaseReader, requested g
 		return nil, err
 	}
 	for scope := range g.Consent.Recipients {
-		if !covered[scope] && (!isAPIScope(scope) || strings.HasPrefix(scope, "delegation/")) {
+		// UserInfo checks optional email disclosure with the current address.
+		// Losing it does not invalidate the rest of the token.
+		if scope != identity.ManagedEmailConsent && !covered[scope] && (!isAPIScope(scope) || strings.HasPrefix(scope, "delegation/")) {
 			return nil, oidc.ErrInvalidGrant()
 		}
 	}

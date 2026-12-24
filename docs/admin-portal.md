@@ -242,6 +242,11 @@ organization default until an administrator explicitly allows or blocks
 it. An owned application can inherit or block sign-in. System registrations
 do not expose these policy controls.
 
+Use **邮箱共享** for an interactive Member application. Choose **禁止共享**,
+**由成员授权** or **由组织预授权** and review the change. New uses start with
+Member consent. Upgraded uses start disabled. Disabling sharing can prevent
+sign-in to an application that requires email. See [email sharing](management-api.md#oidc-email-sharing).
+
 Under **认证方式**, a method must be allowed by the publisher and the local
 organization. Search local identity providers by display name or stable ID.
 Clearing a method's provider list allows every provider of that type.

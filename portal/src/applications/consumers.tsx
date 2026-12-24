@@ -254,6 +254,7 @@ export function OIDCUses(props: Scope) {
         app.policy ? (
           <>
             <SignIn {...props} app={app} reload={refresh} />
+            {app.memberAdmission && <EmailSharing key={org + app.clientId} {...props} app={app} />}
             <div className="app-actions">
               <DirectoryButton {...props} clientId={app.clientId} refresh={refresh} />
             </div>
@@ -324,6 +325,58 @@ function SignIn({
             }
           >
             核对登录策略
+          </Button>
+        </div>
+      )}
+      {feedback}
+    </div>
+  )
+}
+
+function EmailSharing({ workspace, organizationId, app }: Scope & { app: Use }) {
+  const load = api.getOIDCEmailSharing(organizationId, app.clientId)
+  const { data, status, reload } = useQuery(workspace, app.clientId, load)
+  const [choice, choose] = useState<Models["OIDCEmailSharing"]["policy"]>()
+  const { review, feedback } = useReview(workspace)
+  const labels = { disabled: "禁止共享", member: "由成员授权", organization: "由组织预授权" }
+  return (
+    <div className="app-fields">
+      {status}
+      {data && (
+        <div className="app-actions">
+          <strong>邮箱共享</strong>
+          <Radio.Group
+            aria-label="邮箱共享"
+            value={choice ?? data.policy}
+            onChange={(event) => choose(event.target.value)}
+            options={Object.entries(labels).map(([value, label]) => ({ value, label }))}
+          />
+          <Button
+            disabled={!choice || choice === data.policy}
+            onClick={() =>
+              choice && review(
+                "更改邮箱共享",
+                <>
+                  <Identifier name={app.displayName} id={app.clientId} />
+                  <p>邮箱共享 · {labels[data.policy]} → {labels[choice]}</p>
+                  {choice === "organization" && (
+                    <p className="app-danger">应用可在登录时获取成员的受管邮箱，无需成员逐一同意。</p>
+                  )}
+                  {choice === "disabled" && (
+                    <p className="app-danger">将撤销邮箱共享授权。依赖邮箱的应用可能无法继续登录。</p>
+                  )}
+                </>,
+                api.setOIDCEmailSharing(organizationId, app.clientId, { policy: choice }),
+                load,
+                (next) => next.policy === data.policy,
+                () => {
+                  choose(undefined)
+                  reload()
+                }
+              )
+            }
+          >
+            核对邮箱共享
           </Button>
         </div>
       )}

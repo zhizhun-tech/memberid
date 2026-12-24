@@ -1,6 +1,6 @@
 # Administrator-managed Member email
 
-MemberID stores one administrator-managed email attribute per Member and releases it only to explicitly authorized SAML applications. It is an organization-owned directory assertion, not proof of mailbox ownership, an authentication factor, a binding, or an account identifier. Member IDs, OIDC subjects, and persistent SAML NameIDs remain independent of the value.
+MemberID stores one administrator-managed email attribute per Member and can release it through SAML and OIDC under independent policies. It is an organization-owned directory assertion, not proof of mailbox ownership, an authentication factor, a binding, or an account identifier. Member IDs, OIDC subjects, and persistent SAML NameIDs remain independent of the value.
 
 ## Authority and provenance
 
@@ -48,12 +48,14 @@ Missing or cleared email is omitted even when permitted. Authentication can stil
 
 Use persistent NameID for recurring account identification. Automatic email association is appropriate only when the SP operator has independently established that the trusted directory authority controls the relevant existing accounts, the address belongs to the intended account, and reassignment is coordinated. This feature alone proves none of those downstream ownership facts. Otherwise, use authenticated account linking or an authorized explicit mapping. An administrator-provided email is not proof of control of an existing account.
 
-OIDC continues to accept `email` scope without issuing `email` or `email_verified`. Administrator-managed SAML email does not silently become verified OIDC email; OIDC publication requires a separate explicit release contract.
+## OIDC disclosure
+
+The [UserInfo contract](oidc.md#managed-email-through-userinfo) uses the same managed value for the Member's preferred organizational contact address. A separate [email sharing policy](management-api.md#oidc-email-sharing) and the requested `email` scope govern release. When present, the unverified address is paired with the boolean `email_verified=false`. A SAML mapping or directory update cannot authorize OIDC disclosure.
 
 ## Validation and installation boundary
 
-Fresh schema version 52 stores email separately from Members and authentication factors. Startup rejects incompatible schemas without automatic migration or data deletion. [Explicit forward upgrades](database-upgrades.md) start at schema 26.
+MemberID stores email separately from Members and authentication factors. Startup rejects incompatible schemas without automatic migration or data deletion. [Explicit forward upgrades](database-upgrades.md) start at schema 26.
 
-Focused checks cover mailbox input, management and self-service boundaries, organization isolation, duplicate/stale/concurrent writes, audit rollback, and issuance locking. HTTP tests cover current-value release, missing attributes, stable NameID after edits, equal addresses on independent Members, and phone/password/DingTalk/Feishu reuse without OIDC email claims. [Independent consumer acceptance](saml-interop.md) exercises the packaged CLI and checks omitted, released, changed, and cleared email at the SP. Upstreams are synthetic; mailbox delivery, real-provider email authority, and automatic downstream account association are not claimed.
+Focused checks cover mailbox input, management and self-service boundaries, organization isolation, duplicate/stale/concurrent writes, audit rollback, and issuance locking. HTTP tests cover current-value release, missing attributes, stable NameID after edits, equal addresses on independent Members, and phone/password/DingTalk/Feishu reuse without unauthorized OIDC email disclosure. [Independent consumer acceptance](saml-interop.md) exercises the packaged CLI and checks omitted, released, changed, and cleared email at the SP. Upstreams are synthetic; mailbox delivery, real-provider email authority, and automatic downstream account association are not claimed.
 
 On 2026-11-16, Chrome validation on a disposable HTTPS deployment confirmed administrator sign-in, duplicate-address feedback, setting and clearing email, re-assignment, before/after audit display, and the SP Email checkbox persisting after save. The temporary deployment and its database were removed after acceptance.

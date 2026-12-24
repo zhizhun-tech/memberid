@@ -83,8 +83,8 @@ func (s *Store) WithdrawOwnConsent(ctx context.Context, p Principal, org, id str
 		if result.RowsAffected() == 1 {
 			outcome = "withdrawn"
 			// API scopes can be independently covered or narrowed at use time.
-			// Identity, management and downstream delegation are indivisible.
-			if !strings.Contains(permission, "/") || strings.HasPrefix(permission, "delegation/") {
+			// Managed email can be omitted independently at UserInfo.
+			if permission != ManagedEmailConsent && (!strings.Contains(permission, "/") || strings.HasPrefix(permission, "delegation/")) {
 				if _, err := tx.Exec(ctx, `UPDATE oidc_grants SET revoked_at=statement_timestamp()
  WHERE member_id=$1 AND organization_id=$2 AND client_id=$3 AND revoked_at IS NULL
  AND data->'consent'->'recipients'->>($4::text)=$5`, p.memberID, organization, client, permission, recipient); err != nil {
