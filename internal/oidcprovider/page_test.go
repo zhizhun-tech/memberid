@@ -126,8 +126,8 @@ func TestLoginPageShowsOnlyCurrentStep(t *testing.T) {
 		{
 			name:    "authentication choices",
 			data:    pageData{PasswordEnabled: true, PhoneEnabled: true, ProviderEnabled: true, Action: "/login/org_example", Providers: []identity.Provider{{ID: "provider", Type: "dingtalk", DisplayName: "DingTalk"}}},
-			visible: []string{`id="username"`, `id="phone"`},
-			hidden:  []string{`id="organization"`, `id="code"`, `id="member"`, `value="cancel"`, `value="continue"`},
+			visible: []string{`id="username"`, `id="phone"`, `id="code"`, `value="verify" disabled`, `aria-controls="sms"`},
+			hidden:  []string{`id="organization"`, `id="member"`, `value="cancel"`, `value="continue"`},
 		},
 		{
 			name:    "phone verification",

@@ -18,7 +18,7 @@ import (
 var pageFiles embed.FS
 
 var (
-	loginPage        = template.Must(pagefooter.Parse(pageFiles, "login.html").ParseFS(pageFiles, "brand.css"))
+	loginPage        = template.Must(pagefooter.Parse(pageFiles, "login.html").ParseFS(pageFiles, "brand.css", "login_entry.html"))
 	accountPage      = pagefooter.Parse(pageFiles, "account.html")
 	accountHomePage  = accountTemplate("account_home.html")
 	phoneAccountPage = pagefooter.Parse(pageFiles, "account_phone.html")
@@ -97,6 +97,8 @@ type pageData struct {
 	Direct                                                         bool
 	PhoneEnabled, ProviderEnabled, OrganizationRestricted          bool
 	OrganizationRequired, PasswordEnabled                          bool
+	OrganizationValue                                              string
+	SMSRetry                                                       int
 	PasswordUsername, PasswordSuffix                               string
 	ProviderOrganizationID, ProviderOrganizationName               string
 	Providers                                                      []identity.Provider
@@ -109,7 +111,7 @@ func (service *Service) renderLogin(w http.ResponseWriter, r *http.Request, requ
 func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, request *authorizationRequest, client loginPolicy, message string, options []signInOption) {
 	members, err := service.members(r, request, client)
 	if err != nil {
-		http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+		service.loginFailure(w, http.StatusServiceUnavailable, "Login temporarily unavailable")
 		return
 	}
 	if len(request.APIAccess) > 0 && len(members) == 1 && !service.prepareAPIConsent(w, r, request, members[0], &client) {
@@ -119,7 +121,7 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 	if len(members) == 1 {
 		required, err = service.consentNeeded(r.Context(), request, client, members[0].ID, members[0].OrganizationID)
 		if err != nil {
-			http.Error(w, "Approval unavailable", 503)
+			service.loginFailure(w, 503, "Approval unavailable")
 			return
 		}
 	}
@@ -127,7 +129,7 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 	for _, member := range members {
 		organization, err := service.store.Organization(r.Context(), identity.ParseKey[identity.Organization](member.OrganizationID))
 		if err != nil {
-			http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+			service.loginFailure(w, http.StatusServiceUnavailable, "Login temporarily unavailable")
 			return
 		}
 		choices = append(choices, memberChoice{member.ID, organization.DisplayName + " — " + member.DisplayName})
@@ -141,8 +143,9 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 		applicationName = client.registration.ID
 	}
 	data := pageData{
-		Footer:  service.configuration.Footer.Items,
-		Request: request, ApplicationName: applicationName, Scopes: client.registration.IdentityInformation, Message: message,
+		Footer:   service.configuration.Footer.Items,
+		SMSRetry: request.smsRetrySeconds,
+		Request:  request, ApplicationName: applicationName, Scopes: client.registration.IdentityInformation, Message: message,
 		// A failed external callback renders this page on a GET-only endpoint.
 		Action: organizationLoginPath(request.ProviderOrganizationID), Nonce: config.RandomSecret(), Members: choices, Verified: verified, Direct: request.ClientID == "",
 		NoEligibleMember:     verified && client.registration.SubjectKind == "member" && len(choices) == 0,
@@ -152,18 +155,21 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 		OrganizationRestricted: client.registration.OrganizationID != "", ProviderOrganizationID: client.registration.OrganizationID,
 		FactorClient: client.registration.SubjectKind == "factor", ConsentRequired: required,
 	}
+	if r.PostForm.Get("action") == "choose-organization" {
+		data.OrganizationValue = r.PostForm.Get("organization")
+	}
 	if request.ClientID != "" && (required || len(request.APIAccess) > 0 || request.ExplicitResources) {
 		if err := service.store.Database().QueryRow(r.Context(),
 			"SELECT coalesce((SELECT name FROM application_publishers WHERE application_id=$1),'')",
 			identity.ParseRuntimeUUID(request.ClientID)).Scan(&data.PublisherDomain); err != nil {
-			http.Error(w, "Approval unavailable", http.StatusServiceUnavailable)
+			service.loginFailure(w, http.StatusServiceUnavailable, "Approval unavailable")
 			return
 		}
 	}
 	if request.ClientID == "" && data.OrganizationRequired {
 		options, err = service.personalOptions(r, request.CSRF)
 		if err != nil {
-			http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+			service.loginFailure(w, http.StatusServiceUnavailable, "Login temporarily unavailable")
 			return
 		}
 	}
@@ -198,7 +204,7 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 			if m.ID != "" {
 				org, err := service.store.Organization(r.Context(), identity.ParseKey[identity.Organization](m.OrganizationID))
 				if err != nil {
-					http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+					service.loginFailure(w, http.StatusServiceUnavailable, "Login temporarily unavailable")
 					return
 				}
 				label = org.DisplayName + " — " + m.DisplayName
@@ -210,7 +216,7 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 		verified := option.session.verified
 		method, account, err := service.signInLabel(r, verified)
 		if err != nil {
-			writeLoginOrganizationError(w, err)
+			service.organizationFailure(w, err)
 			return
 		}
 		group := &data.SignIns[index]
@@ -223,7 +229,7 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 		sp := identity.SAMLServiceProvider{ID: request.SAML.ServiceProviderID}
 		disclosure, err := sp.SAMLDisclosureForUse(r.Context(), service.store.Database(), org, request.SAML.AdmissionOrder)
 		if err != nil {
-			writeLoginOrganizationError(w, err)
+			service.organizationFailure(w, err)
 			return
 		}
 		for _, attribute := range disclosure.Attributes {
@@ -234,7 +240,7 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 		}
 		sources, err := disclosure.AdditionalSources(r.Context(), service.store.Database(), org, client.usernameTemplates[org] != "")
 		if err != nil {
-			writeLoginOrganizationError(w, err)
+			service.organizationFailure(w, err)
 			return
 		}
 		for _, source := range sources {
@@ -250,19 +256,19 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 	if verified {
 		data.VerificationLabel, data.AccountLabel, err = service.signInLabel(r, *request.Verification)
 		if err != nil {
-			writeLoginOrganizationError(w, err)
+			service.organizationFailure(w, err)
 			return
 		}
 	} else if client.registration.SubjectKind == "member" {
 		data.PasswordEnabled, err = service.store.HasPasswordCredentials(r.Context(), loginOrganizationID(request, client))
 		if err != nil {
-			http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+			service.loginFailure(w, http.StatusServiceUnavailable, "Login temporarily unavailable")
 			return
 		}
 		if data.PasswordEnabled && data.ProviderOrganizationID != "" {
 			data.PasswordSuffix, err = service.store.OrganizationLoginSuffix(r.Context(), data.ProviderOrganizationID)
 			if err != nil {
-				writeLoginOrganizationError(w, err)
+				service.organizationFailure(w, err)
 				return
 			}
 		}
@@ -278,28 +284,25 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 	}
 	policy, err := client.authentication(r.Context(), service.store.Database(), request, data.ProviderOrganizationID)
 	if err != nil {
-		http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+		service.loginFailure(w, http.StatusServiceUnavailable, "Login temporarily unavailable")
 		return
 	}
 	if policy != nil {
 		data.PhoneEnabled = data.PhoneEnabled && policy.Allows("phone", "")
 		data.PasswordEnabled = data.PasswordEnabled && policy.Allows("password", "")
 	}
-	if !data.OrganizationRequired && !verified && !data.PhoneEnabled && !data.ProviderEnabled && !data.PasswordEnabled && data.Message == "" {
-		data.Message = "No sign-in methods have been configured."
-	}
 	if data.ProviderOrganizationID != "" {
 		ctx := r.Context()
 		organization, err := service.store.Organization(ctx, identity.ParseKey[identity.Organization](data.ProviderOrganizationID))
 		if err != nil {
-			http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+			service.loginFailure(w, http.StatusServiceUnavailable, "Login temporarily unavailable")
 			return
 		}
 		data.ProviderOrganizationName = organization.DisplayName
 		if !verified && data.ProviderEnabled && organization.Status == "enabled" {
 			providers, err := service.store.Providers(ctx, organization.ID)
 			if err != nil {
-				http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+				service.loginFailure(w, http.StatusServiceUnavailable, "Login temporarily unavailable")
 				return
 			}
 			for _, provider := range providers {
@@ -310,8 +313,11 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 			}
 		}
 	}
-	if policy != nil && !data.OrganizationRequired && !verified && !data.PhoneEnabled && !data.PasswordEnabled && len(data.Providers) == 0 && data.Message == "" {
-		data.Message = "No permitted sign-in method is currently available. Contact your administrator."
+	if !data.OrganizationRequired && !verified && !data.Pending && !data.PhoneEnabled && !data.PasswordEnabled && len(data.Providers) == 0 && data.Message == "" {
+		data.Message = "No sign-in methods have been configured. Contact your administrator."
+		if policy != nil {
+			data.Message = "No permitted sign-in method is currently available. Contact your administrator."
+		}
 	}
 	formTargets := []string{"'self'"}
 	if client.registration.ReturnURI != "" {
@@ -323,6 +329,6 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 	if data.ProviderEnabled && service.dingtalk != nil {
 		formTargets = append(formTargets, "https://login.dingtalk.com")
 	}
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+data.Nonce+"'; script-src 'nonce-"+data.Nonce+"'; form-action "+strings.Join(formTargets, " ")+"; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+data.Nonce+"'; script-src 'nonce-"+data.Nonce+"'; connect-src 'self'; form-action "+strings.Join(formTargets, " ")+"; base-uri 'none'; frame-ancestors 'none'")
 	writeHTMLPage(w, loginPage, data)
 }

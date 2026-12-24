@@ -32,7 +32,7 @@ func TestOrganizationFirstLoginBindsMethodsAndMembers(t *testing.T) {
 	}
 	short := f.submit(r.body, "password", url.Values{"username": {"example"}, "password": {password}})
 	f.status(short, http.StatusOK)
-	if !strings.Contains(short.body, "select your organization below") {
+	if !strings.Contains(short.body, "choose Organization") {
 		t.Fatal("short username did not require an explicit organization")
 	}
 

@@ -3,7 +3,6 @@ package oidcprovider
 import (
 	"context"
 	"errors"
-	"fmt"
 	"mime"
 	"net/http"
 	"net/url"
@@ -288,12 +287,16 @@ func (service *Service) requireLoginOrganization(ctx context.Context, organizati
 	return nil
 }
 
-func writeLoginOrganizationError(w http.ResponseWriter, err error) {
+func (service *Service) organizationFailure(w http.ResponseWriter, err error) {
+	status, message := loginOrganizationFailure(err)
+	service.loginFailure(w, status, message)
+}
+
+func loginOrganizationFailure(err error) (int, string) {
 	if errors.Is(err, identity.ErrIneligible) || errors.Is(err, identity.ErrNotFound) {
-		http.Error(w, "Organization login is unavailable", http.StatusNotFound)
-		return
+		return http.StatusNotFound, "Organization login is unavailable"
 	}
-	http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+	return http.StatusServiceUnavailable, "Login temporarily unavailable"
 }
 
 // Slugs are bookmarkable aliases. Only the permanent ID enters a transaction.
@@ -305,7 +308,7 @@ func (service *Service) organizationSlugLogin(w http.ResponseWriter, r *http.Req
 	}
 	id, err := service.store.LoginOrganizationIDBySlug(r.Context(), slug)
 	if err != nil {
-		writeLoginOrganizationError(w, err)
+		service.organizationFailure(w, err)
 		return
 	}
 	path := "/login/" + id
@@ -362,7 +365,7 @@ func (service *Service) selectedLoginOrganization(w http.ResponseWriter, r *http
 	if r.PostForm.Get("action") == "password" {
 		name, suffix, qualified := splitPasswordLoginName(r.PostForm.Get("username"))
 		if !qualified || name == "" || suffix == "" {
-			service.renderLogin(w, r, request, policy, "Enter username@organization or select your organization below.")
+			service.renderLogin(w, r, request, policy, "Enter username@organization or choose Organization.")
 			return ""
 		}
 		value = suffix
@@ -371,7 +374,7 @@ func (service *Service) selectedLoginOrganization(w http.ResponseWriter, r *http
 		if errors.Is(err, identity.ErrInvalid) || errors.Is(err, identity.ErrIneligible) || errors.Is(err, identity.ErrNotFound) {
 			service.renderLogin(w, r, request, policy, "Enter a valid organization login name or ID.")
 		} else {
-			writeLoginOrganizationError(w, err)
+			service.organizationFailure(w, err)
 		}
 		return ""
 	}
@@ -390,7 +393,7 @@ func (service *Service) login(w http.ResponseWriter, r *http.Request, pathOrgani
 		if len(p.slots) > 1 || len(p.inventories) == 0 && len(p.direct) > 0 {
 			next, err := service.issueInventory(r, service.store.Database(), p, "", false)
 			if err != nil {
-				http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+				service.loginFailure(w, http.StatusServiceUnavailable, "Login temporarily unavailable")
 				return
 			}
 			service.publishInventory(w, next)
@@ -414,7 +417,7 @@ func (service *Service) login(w http.ResponseWriter, r *http.Request, pathOrgani
 		return
 	}
 	if strings.HasPrefix(id, oidcLoginPrefix) && request.entry == nil && r.PostForm.Get("action") == "continue" {
-		http.Error(w, "Login has progressed. Reopen the login page.", http.StatusBadRequest)
+		service.loginRecovery(w, http.StatusBadRequest, "/login")
 		return
 	}
 	service.loginTransaction(w, r, request, pathOrganizationID)
@@ -427,27 +430,27 @@ func validLoginSubmission(r *http.Request, issuer, csrf string) bool {
 
 func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request, request *authorizationRequest, pathOrganizationID string) {
 	if request.Complete {
-		http.Error(w, "Login transaction has already completed", http.StatusBadRequest)
+		service.loginRecovery(w, http.StatusBadRequest, "/login")
 		return
 	}
 	registered, err := service.loginPolicy(r.Context(), request)
 	if err != nil {
-		http.Error(w, "Invalid client", http.StatusBadRequest)
+		service.loginFailure(w, http.StatusBadRequest, "Invalid client")
 		return
 	}
 	if pathOrganizationID != "" {
 		selectedOrganizationID := loginOrganizationID(request, registered)
 		if registered.registration.SubjectKind != "member" || selectedOrganizationID != "" && selectedOrganizationID != pathOrganizationID {
-			http.Error(w, "Invalid organization selection", http.StatusBadRequest)
+			service.loginFailure(w, http.StatusBadRequest, "Invalid organization selection")
 			return
 		}
 		if request.ProviderOrganizationID == "" {
 			if (r.Method != http.MethodGet && registered.registration.OrganizationID == "") || request.Verification != nil || request.phonePending() || request.externalPending() {
-				http.Error(w, "Invalid organization selection", http.StatusBadRequest)
+				service.loginFailure(w, http.StatusBadRequest, "Invalid organization selection")
 				return
 			}
 			if err := service.selectLoginOrganization(r.Context(), request, registered, pathOrganizationID); err != nil {
-				writeLoginOrganizationError(w, err)
+				service.organizationFailure(w, err)
 				return
 			}
 			if r.Method == http.MethodGet {
@@ -457,7 +460,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 				}
 			}
 		} else if err := service.requireLoginOrganization(r.Context(), pathOrganizationID); err != nil {
-			writeLoginOrganizationError(w, err)
+			service.organizationFailure(w, err)
 			return
 		}
 	} else if r.Method == http.MethodGet && request.ProviderOrganizationID != "" {
@@ -469,7 +472,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 		var organizationID string
 		err := service.store.Database().QueryRow(r.Context(), "SELECT organization_id FROM members WHERE id=$1", identity.ParseKey[identity.Member](request.Input.LoginHint)).Scan(identity.ScanKey[identity.Organization](&organizationID))
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+			service.loginFailure(w, http.StatusServiceUnavailable, "Login temporarily unavailable")
 			return
 		}
 		if err == nil && service.selectLoginOrganization(r.Context(), request, registered, organizationID) != nil {
@@ -490,12 +493,12 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 		if request.entry != nil && request.SessionID != "" {
 			shownSession := request.SessionID
 			if !service.loadSession(r, request) || request.SessionID != shownSession {
-				http.Error(w, "Login session changed. Reopen the login page.", http.StatusBadRequest)
+				service.loginRecovery(w, http.StatusBadRequest, "/login")
 				return
 			}
 		}
 		if registered.registration.SubjectKind == "member" && loginOrganizationID(request, registered) == "" && action != "choose-organization" && action != "cancel" && action != "password" {
-			http.Error(w, "Select an organization before continuing", http.StatusBadRequest)
+			service.loginFailure(w, http.StatusBadRequest, "Select an organization before continuing")
 			return
 		}
 		if (action == "send" || action == "resend" || action == "verify") && !service.allowLoginMethod(w, r, request, registered, "phone", "") {
@@ -508,7 +511,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 		case "choose-organization":
 			if request.Verification != nil || request.phonePending() || request.externalPending() ||
 				registered.registration.SubjectKind != "member" || loginOrganizationID(request, registered) != "" {
-				http.Error(w, "Invalid organization selection", http.StatusBadRequest)
+				service.loginFailure(w, http.StatusBadRequest, "Invalid organization selection")
 				return
 			}
 			organizationID := service.selectedLoginOrganization(w, r, request, registered)
@@ -529,12 +532,12 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			return
 		case "send", "resend":
 			if service.phone == nil || request.externalPending() {
-				http.Error(w, "Phone verification unavailable", http.StatusBadRequest)
+				service.loginFailure(w, http.StatusBadRequest, "Phone verification unavailable")
 				return
 			}
 			resend := action == "resend"
 			if resend && (request.ChallengeID == "" || !request.phonePending() || r.PostForm.Get("phone") != request.PhoneNumber) {
-				http.Error(w, "Phone verification has changed. Reopen the login page.", http.StatusBadRequest)
+				service.loginRecovery(w, http.StatusBadRequest, "/login")
 				return
 			}
 			if request.phonePending() && !resend || request.Verification != nil {
@@ -562,21 +565,22 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 				if resend && errors.Is(err, identity.ErrRateLimited) {
 					// Quota rejection occurs before the previous code is replaced.
 					request.ChallengeID = previous
-					message = "Please wait before requesting another code. You can still enter a valid code."
+					message = "Please wait before requesting another code. The last code may still work."
 					break
 				}
 				message = "Unable to send a code. Cancel verification before trying again."
 				if errors.Is(err, identity.ErrRateLimited) {
-					message = "Please wait before requesting another verification code. Cancel verification to start again."
+					message = "Please wait before requesting another code. Cancel to start again."
 				}
 				service.renderLogin(w, r, request, registered, message)
 				return
 			}
 			request.ChallengeID = challenge.ID
-			message = fmt.Sprintf("Verification code requested. Valid for %d min.", service.loginMinutes.SMS)
+			request.smsRetrySeconds = int(challenge.RetryAfter.Seconds())
+			message = "Code sent. Enter the latest code."
 		case "verify":
 			if service.phone == nil || request.externalPending() {
-				http.Error(w, "Phone verification unavailable", http.StatusBadRequest)
+				service.loginFailure(w, http.StatusBadRequest, "Phone verification unavailable")
 				return
 			}
 			if request.ChallengeID == "" || request.Verification != nil {
@@ -586,9 +590,9 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			}
 			if err := service.verifyPhoneLogin(w, r, request, r.PostForm.Get("code")); err != nil {
 				if errors.Is(err, identity.ErrPhoneChallenge) {
-					service.renderLogin(w, r, request, registered, "Check the code and try again. If it expired or no longer works, select Resend code.")
+					service.renderLogin(w, r, request, registered, "Check the code or select Resend code.")
 				} else {
-					http.Error(w, "Login could not complete. Reopen the login page before trying again.", http.StatusBadRequest)
+					service.loginRecovery(w, http.StatusBadRequest, "/login")
 				}
 				return
 			}
@@ -616,11 +620,11 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			if request.entry == nil && request.SAML == nil && request.SessionID != "" {
 				sessions, err := service.browserSignIns(r)
 				if err != nil {
-					http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+					service.loginFailure(w, http.StatusServiceUnavailable, "Login temporarily unavailable")
 					return
 				}
 				if !slices.ContainsFunc(sessions, func(s browserSignIn) bool { return s.id == request.SessionID }) {
-					http.Error(w, "Login session changed. Reopen the login page.", http.StatusBadRequest)
+					service.loginRecovery(w, http.StatusBadRequest, "/login")
 					return
 				}
 			}
@@ -632,7 +636,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			if registered.registration.SubjectKind == "member" {
 				members, err := service.submittedMembers(r, request, registered)
 				if err != nil {
-					http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+					service.loginFailure(w, http.StatusServiceUnavailable, "Login temporarily unavailable")
 					return
 				}
 				found := false
@@ -648,12 +652,12 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 					return
 				}
 			} else if r.PostForm.Get("member") != "" {
-				http.Error(w, "Invalid subject selection", http.StatusBadRequest)
+				service.loginFailure(w, http.StatusBadRequest, "Invalid subject selection")
 				return
 			}
 			requireConsent, err := service.consentNeeded(r.Context(), request, registered, request.MemberID, request.OrganizationID)
 			if err != nil {
-				http.Error(w, "Approval unavailable", 503)
+				service.loginFailure(w, 503, "Approval unavailable")
 				return
 			}
 			if requireConsent && r.PostForm.Get("consent") != "yes" {
@@ -666,7 +670,7 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			}
 			request.Approved = requireConsent
 			if err := service.finish(w, r, request); err != nil {
-				http.Error(w, "Identity is no longer eligible. Start a new login.", http.StatusForbidden)
+				service.loginFailure(w, http.StatusForbidden, "Identity is no longer eligible. Start a new login.")
 			}
 			return
 		default:
@@ -680,13 +684,13 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 	} else if request.Verification == nil {
 		if request.SessionID != "" {
 			if !service.loadSession(r, request) {
-				http.Error(w, "Login session changed. Reopen the login page.", http.StatusBadRequest)
+				service.loginRecovery(w, http.StatusBadRequest, "/login")
 				return
 			}
 		} else {
 			options, err := service.signInOptions(r, request, registered)
 			if err != nil {
-				http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+				service.loginFailure(w, http.StatusServiceUnavailable, "Login temporarily unavailable")
 				return
 			}
 			passive := slices.Contains(request.prompts(), "none")

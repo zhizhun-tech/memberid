@@ -1,0 +1,200 @@
+{{define "entry"}}
+<div id="entry"{{if .OrganizationValue}} data-initial="organization"{{end}}>
+<div id="choices">
+{{if and .PasswordEnabled (or .OrganizationRequired .PhoneEnabled) (not .Pending)}}
+<div class="choices" role="group" aria-label="Sign-in method" hidden>
+<button type="button" class="secondary" aria-controls="password-form">Password</button>
+{{if .OrganizationRequired}}<button type="button" class="secondary" aria-controls="organization-form">Organization</button>
+{{else}}<button type="button" class="secondary" aria-controls="sms">SMS code</button>{{end}}
+</div>
+{{end}}
+</div>
+<div id="login-feedback" class="feedback" role="status" aria-live="polite"{{if .SMSRetry}} data-sent{{end}}>{{.Message}}</div>
+<div id="credentials">
+{{if and .PasswordEnabled (not .Pending)}}
+<form id="password-form" method="post" action="{{.Action}}">
+<input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
+<label for="username">Username</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" {{if .OrganizationRequired}}placeholder="username@organization" {{if and (not .SignIns) (not .OrganizationValue)}}autofocus{{end}}{{end}} data-suffix="{{.PasswordSuffix}}" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}(@[A-Za-z0-9_\-]{1,63})?" maxlength="128" value="{{.PasswordUsername}}" required>
+<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" maxlength="1024" required {{if and .PasswordUsername (not .OrganizationRequired)}}autofocus{{end}}>
+<button name="action" value="password">Sign in with password</button>
+</form>
+{{end}}
+{{if .OrganizationRequired}}
+<form id="organization-form" method="post" action="{{.Action}}">
+<input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
+<label for="organization">Organization login name or ID</label><input id="organization" name="organization" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="63" required value="{{.OrganizationValue}}" {{if and (not .SignIns) (or .OrganizationValue (not .PasswordEnabled))}}autofocus{{end}}>
+<button name="action" value="choose-organization">Continue with organization</button>
+</form>
+{{end}}
+</div>
+{{if and (not .OrganizationRequired) .PhoneEnabled (or (not .Pending) .PhonePending .Request.PhoneNumber)}}
+<section id="sms" aria-label="SMS sign-in" data-wait="{{.SMSRetry}}">
+<form method="post" action="{{.Action}}">
+<input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
+<label for="phone">Phone number</label><input id="phone" name="phone" type="tel" autocomplete="tel" placeholder="+86 mobile number" pattern="(\+86)?1[3-9][0-9]{9}" value="{{.Request.PhoneNumber}}" required {{if .Pending}}readonly{{end}}>
+{{if .PhonePending}}<button class="secondary" name="action" value="resend">Resend code</button>
+{{else}}<button class="secondary" name="action" value="send" {{if .Pending}}disabled{{end}}>Send verification code</button>{{end}}
+</form>
+<form method="post" action="{{.Action}}">
+<input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
+<label for="code">Verification code</label><input id="code" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" required {{if not .PhonePending}}disabled{{end}}>
+<button name="action" value="verify" {{if not .PhonePending}}disabled{{end}}>Verify phone</button>
+</form>
+<div id="sms-cancel">{{if .Pending}}<form method="post" action="{{.Action}}">
+<input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
+<button class="secondary" name="action" value="cancel">Cancel verification</button></form>{{end}}</div>
+</section>
+{{end}}
+<div id="providers">
+{{if and .Providers (not .OrganizationRequired) (not .Pending)}}
+<section class="providers" aria-label="External sign-in">
+<p id="external-browser">Keep this browser window open. After approving on your phone or in an app, return here to finish signing in. If you closed it, start sign-in again.</p>
+{{range .Providers}}
+<form method="post" action="{{$.Action}}">
+<input type="hidden" name="request" value="{{$.Request.GetID}}"><input type="hidden" name="csrf" value="{{$.Request.CSRF}}">
+<input type="hidden" name="organization" value="{{$.ProviderOrganizationID}}"><input type="hidden" name="provider" value="{{.ID}}">
+<button class="secondary" name="action" value="{{.Type}}" aria-describedby="external-browser">Sign in with {{if eq .Type "dingtalk"}}DingTalk{{if ne .DisplayName "DingTalk"}} · {{.DisplayName}}{{end}}{{else}}Feishu{{if ne .DisplayName "Feishu"}} · {{.DisplayName}}{{end}}{{end}}</button>
+</form>
+{{end}}
+</section>
+{{else if and .Pending (not .Request.PhoneNumber) (not .PhonePending)}}
+<p role="status">Waiting for verification</p>
+<form method="post" action="{{.Action}}">
+<input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
+<button class="secondary" name="action" value="cancel">Cancel verification</button>
+</form>
+{{end}}
+</div>
+</div>
+{{end}}
+
+{{define "entry-script"}}
+<script nonce="{{.Nonce}}">
+const entry = document.getElementById("entry");
+const sms = document.getElementById("sms");
+const feedback = document.getElementById("login-feedback");
+function prepareEntry(panel) {
+  const group = entry.querySelector(".choices");
+  if (group) {
+    group.hidden = false;
+    const choose = id => {
+      for (const button of group.querySelectorAll("button")) {
+        const target = button.getAttribute("aria-controls");
+        button.setAttribute("aria-pressed", String(target === id));
+        document.getElementById(target).hidden = target !== id;
+      }
+    };
+    group.onclick = event => {
+      if (event.target.matches("button")) choose(event.target.getAttribute("aria-controls"));
+    };
+    choose(panel);
+  }
+  const username = document.getElementById("username");
+  if (!username) return;
+  function completeUsername() {
+    if (!username.value || username.validity.patternMismatch) return;
+    const [name, enteredSuffix] = username.value.split("@");
+    const suffix = enteredSuffix ?? username.dataset.suffix;
+    username.value = name.toLowerCase();
+    if (suffix) username.value += "@" + (suffix.includes("_") ? suffix : suffix.toLowerCase());
+  }
+  username.addEventListener("blur", completeUsername);
+  // Password managers can capture the fields before the submit event.
+  username.form.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.isComposing) completeUsername();
+  });
+  username.form.addEventListener("submit", completeUsername);
+}
+prepareEntry(entry.dataset.initial === "organization" ? "organization-form" : "password-form");
+
+if (sms) {
+  const phone = document.getElementById("phone");
+  const code = document.getElementById("code");
+  const send = phone.form.querySelector("button");
+  const verify = code.form.querySelector("button");
+  let timer;
+  function countdown(seconds) {
+    clearInterval(timer);
+    if (!seconds) return;
+    const end = Date.now() + seconds * 1000;
+    function tick() {
+      const left = Math.ceil((end - Date.now()) / 1000);
+      send.textContent = left > 0 ? "Resend code (" + left + "s)" : "Resend code";
+      send.disabled = left > 0;
+      if (left <= 0) clearInterval(timer);
+    }
+    timer = setInterval(tick, 1000);
+    tick();
+  }
+  countdown(Number(sms.dataset.wait));
+
+  // Keep the two inputs mounted. The same POST and server-rendered page
+  // also handle the full navigation when scripting is unavailable.
+  sms.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (sms.ariaBusy === "true") return;
+    const form = event.target;
+    const action = event.submitter.value;
+    const body = new URLSearchParams(new FormData(form, event.submitter));
+    sms.ariaBusy = "true";
+    for (const button of entry.querySelectorAll(".choices button, #providers button")) button.disabled = true;
+    phone.readOnly = true;
+    feedback.removeAttribute("data-sent");
+    feedback.textContent = action === "cancel" ? "Canceling…" : action === "verify" ? "Checking code…" : "Requesting code…";
+    try {
+      const response = await fetch(form.getAttribute("action"), { method: "POST", body, mode: "same-origin" });
+      const page = new DOMParser().parseFromString(await response.text(), "text/html");
+      const next = page.getElementById("sms");
+      if (!next) {
+        const main = page.querySelector("main");
+        if (!main) throw Error("Missing sign-in page");
+        clearInterval(timer);
+        document.title = page.title;
+        document.querySelector("main").replaceWith(main);
+        main.tabIndex = -1;
+        main.focus();
+        return;
+      }
+      const target = next.querySelector("#phone");
+      const button = target.form.querySelector("button");
+      phone.readOnly = target.readOnly;
+      if (phone.readOnly) phone.value = target.value;
+      for (const field of sms.querySelectorAll("input[type=hidden]")) {
+        field.value = target.form.elements.namedItem(field.name).value;
+      }
+      if (action !== "verify" || code.disabled) {
+        send.value = button.value;
+        send.disabled = button.disabled;
+        send.textContent = button.textContent;
+      }
+      code.disabled = verify.disabled = next.querySelector("#code").disabled;
+      const status = page.getElementById("login-feedback");
+      feedback.textContent = status.textContent;
+      feedback.toggleAttribute("data-sent", status.hasAttribute("data-sent"));
+      for (const id of ["sms-cancel", "providers", "credentials"]) {
+        document.getElementById(id).replaceWith(page.getElementById(id));
+      }
+      if (!phone.readOnly) {
+        document.getElementById("choices").replaceWith(page.getElementById("choices"));
+        prepareEntry("sms");
+      }
+      if (action === "cancel" || status.hasAttribute("data-sent")) {
+        code.value = "";
+        countdown(Number(next.dataset.wait));
+      }
+      if (!phone.readOnly) phone.focus();
+      else if (!code.disabled) code.focus();
+      else sms.querySelector("#sms-cancel button").focus();
+    } catch {
+      feedback.textContent = "Could not confirm the result. Restart from your application, terminal or MemberID.";
+      phone.readOnly = !code.disabled;
+      if (!phone.readOnly) {
+        for (const button of entry.querySelectorAll(".choices button, #providers button")) button.disabled = false;
+      }
+    } finally {
+      sms.ariaBusy = "false";
+    }
+  });
+}
+</script>
+{{end}}

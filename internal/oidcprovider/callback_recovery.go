@@ -2,6 +2,7 @@ package oidcprovider
 
 import (
 	"errors"
+	"html/template"
 	"net/http"
 
 	"github.com/zhizhun-tech/memberid/internal/authevent"
@@ -10,7 +11,7 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/pagefooter"
 )
 
-var callbackPage = pagefooter.Parse(pageFiles, "callback_recovery.html")
+var callbackPage = template.Must(pagefooter.Parse(pageFiles, "callback_recovery.html").ParseFS(pageFiles, "brand.css"))
 
 const (
 	callbackExpired    = "This verification has expired."
@@ -30,6 +31,10 @@ func callbackRoute(path string) (method, purpose string) {
 		return "feishu", "accountLinking"
 	}
 	return "", ""
+}
+
+func (service *Service) loginFailure(w http.ResponseWriter, status int, message string) {
+	service.renderRecovery(w, status, recoveryPage{Message: message, Restart: "/login"})
 }
 
 // A retry cancels a validated attempt. It never submits to a callback or carries provider parameters.
