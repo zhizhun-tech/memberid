@@ -236,6 +236,23 @@ func (service *Service) finish(w http.ResponseWriter, r *http.Request, request *
 	return nil
 }
 
+func (service *Service) declineLogin(w http.ResponseWriter, r *http.Request, request *authorizationRequest) {
+	if request.SAML != nil {
+		if err := service.finishSAML(w, r, request, "RequestDenied"); err != nil {
+			service.loginRecovery(w, http.StatusBadRequest, "/login")
+		}
+		return
+	}
+	// Retain the request ID through the original deadline. A previously
+	// rendered form must not complete a declined request in another tab.
+	request.Denied = true
+	if err := service.storage.saveRequest(r.Context(), request); err != nil {
+		service.loginRecovery(w, http.StatusBadRequest, "/login")
+		return
+	}
+	service.loginError(w, r, request, "access_denied")
+}
+
 func (service *Service) loginError(w http.ResponseWriter, r *http.Request, request *authorizationRequest, kind string) {
 	if request.SAML != nil {
 		if err := service.finishSAML(w, r, request, "NoPassive"); err != nil {
@@ -486,6 +503,10 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			return
 		}
 		action := r.PostForm.Get("action")
+		if action == "decline" && request.ClientID != "" {
+			service.declineLogin(w, r, request)
+			return
+		}
 		if action == "choose-sign-in" {
 			service.chooseSignIn(w, r, request, registered)
 			return

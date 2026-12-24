@@ -2,7 +2,6 @@ package oidcprovider
 
 import (
 	"errors"
-	"html/template"
 	"net/http"
 
 	"github.com/zhizhun-tech/memberid/internal/authevent"
@@ -11,7 +10,7 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/pagefooter"
 )
 
-var callbackPage = template.Must(pagefooter.Parse(pageFiles, "callback_recovery.html").ParseFS(pageFiles, "brand.css"))
+var callbackPage = pagefooter.Parse(pageFiles, "callback_recovery.html")
 
 const (
 	callbackExpired    = "This verification has expired."

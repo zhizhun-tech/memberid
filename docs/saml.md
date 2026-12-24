@@ -251,6 +251,8 @@ Immediately before issuance, a database transaction rechecks the session, reques
 
 The assertion's `Conditions.NotBefore` permits one minute of clock skew; its `NotOnOrAfter` and bearer `SubjectConfirmationData.NotOnOrAfter` share the same two-minute/session cap. The response `Destination` and confirmation `Recipient` are the registered ACS, both `InResponseTo` values identify the reserved request, and the audience is the registered SP entity ID. Consumers must validate these constraints and maintain their own request/assertion replay protection. Atomic IdP transaction consumption does not stop someone reposting an already emitted assertion at the SP.
 
+The browser submits the signed response and RelayState to the registered ACS automatically. If scripting is disabled, use **Continue to application** on the same form. Declining an interactive request consumes it and returns a signed `RequestDenied` response without an assertion. The application receives no Member details from the denial.
+
 ## Shared authentication and eligibility
 
 Phone verification, passwords, DingTalk, and Feishu use the same verified-factor and explicit-binding rules as OIDC. Explicitly binding these factors to one Member preserves that Member's NameID for a given SP. Matching contact details or provider profile fields does not create a binding. SAML request IDs and replay state remain separate from OIDC codes and grants.

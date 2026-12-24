@@ -14,7 +14,7 @@ type Policy struct {
 	SubjectKind         string
 	Preauthorized       bool
 	ReturnURI           string
-	IdentityInformation string
+	IdentityInformation []string
 }
 
 type DingTalkAttempt struct {

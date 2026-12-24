@@ -28,6 +28,11 @@ and [applies it from login start](../internal/managementcli/workstation/login.go
 If the command times out, run it again and open only the new URL. The
 previous local callback listener has closed.
 
+The loopback page only confirms receipt or denial of the browser response.
+Check the original terminal for the final result. The CLI still needs to
+exchange the code, verify the identity and save the session. Canceling the
+sign-in leaves previously saved sessions alone.
+
 Use `--manual` with `login` to print the URL to standard error and open it on that
 same workstation. Keep this URL private. The CLI starts an IPv4 loopback listener
 at `http://127.0.0.1:{port}/memberid/callback` for one transaction. Only the

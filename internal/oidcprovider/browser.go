@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -50,7 +49,7 @@ func (service *Service) loginPolicy(ctx context.Context, request *authorizationR
 				return loginPolicy{}, err
 			}
 		}
-		return loginPolicy{usernameTemplates: sp.UsernameTemplates, activation: activation, displayName: sp.DisplayName, registration: browserauth.Policy{ID: sp.ID, OrganizationID: sp.LoginOrganizationID(), SubjectKind: "member", Preauthorized: sp.Preauthorized, ReturnURI: sp.ACSURL, IdentityInformation: "persistent identifier"}}, nil
+		return loginPolicy{usernameTemplates: sp.UsernameTemplates, activation: activation, displayName: sp.DisplayName, registration: browserauth.Policy{ID: sp.ID, OrganizationID: sp.LoginOrganizationID(), SubjectKind: "member", Preauthorized: sp.Preauthorized, ReturnURI: sp.ACSURL, IdentityInformation: []string{"persistent identifier"}}}, nil
 	}
 	registered, err := service.storage.client(ctx, request.ClientID)
 	if err != nil {
@@ -137,7 +136,7 @@ func (service *Service) loginPolicy(ctx context.Context, request *authorizationR
 	}
 	return loginPolicy{
 		activation:   activation,
-		registration: browserauth.Policy{ID: c.ID, OrganizationID: c.OrganizationID, SubjectKind: c.SubjectKind, Preauthorized: c.Preauthorized, ReturnURI: request.Input.RedirectURI, IdentityInformation: strings.Join(consentScopes, ", ")},
+		registration: browserauth.Policy{ID: c.ID, OrganizationID: c.OrganizationID, SubjectKind: c.SubjectKind, Preauthorized: c.Preauthorized, ReturnURI: request.Input.RedirectURI, IdentityInformation: consentScopes},
 		displayName:  registered.displayName,
 	}, nil
 }

@@ -42,6 +42,24 @@ func setSAMLAttributes(t *testing.T, f *fixture, sp identity.SAMLServiceProvider
 	}
 }
 
+func TestDeclineSAMLReturnsToRegisteredApplication(t *testing.T) {
+	f := newFixture(t)
+	sp := enableSAML(t, f)
+	page := f.verifyPhone(samlPage(t, f, sp))
+	denied := f.submit(page.body, "decline", nil)
+	response := verifySAMLResponse(t, f, sp, denied)
+	if response.Assertion != nil || response.Status.StatusCode.StatusCode.Value != saml.StatusRequestDenied ||
+		hidden(t, denied.body, "RelayState") != "https://untrusted.example.test/not-a-redirect" ||
+		!strings.Contains(denied.body, `action="`+sp.ACSURL+`"`) || !strings.Contains(denied.body, "Continue to application") ||
+		!strings.Contains(denied.header.Get("Content-Security-Policy"), "form-action https://sp.example.test") {
+		t.Fatal("denial did not preserve the signed error and POST binding")
+	}
+	late := f.submit(page.body, "continue", url.Values{"member": {f.member.ID}, "consent": {"yes"}})
+	if strings.Contains(late.body, "SAMLResponse") {
+		t.Fatal("declined SAML request completed a second time")
+	}
+}
+
 func TestSAMLOrganizationAttributeAfterRename(t *testing.T) {
 	f := newFixture(t)
 	sp := enableSAML(t, f)
@@ -193,7 +211,7 @@ func TestSAMLUsernameAfterPhoneSignIn(t *testing.T) {
 	check := func(expected string) {
 		t.Helper()
 		consent := samlPage(t, f, sp)
-		if strings.Contains(consent.body, ", Username") != (sp.UsernameTemplates[m.OrganizationID] != "") {
+		if strings.Contains(consent.body, "<li>Username</li>") != (sp.UsernameTemplates[m.OrganizationID] != "") {
 			t.Fatal("incorrect consent attributes")
 		}
 		response := verifySAMLResponse(t, f, sp, f.submit(consent.body, "continue", url.Values{"member": {m.ID}, "consent": {"yes"}}))

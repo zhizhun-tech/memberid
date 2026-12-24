@@ -32,11 +32,11 @@ type accountNavigation struct {
 }
 
 func withSignInForms(page *template.Template) *template.Template {
-	return template.Must(page.ParseFS(pageFiles, "brand.css", "login_entry.css", "login_entry.html", "account_list.html"))
+	return template.Must(page.ParseFS(pageFiles, "login_entry.css", "login_entry.html", "account_list.html"))
 }
 
 func accountTemplate(name string) *template.Template {
-	return template.Must(pagefooter.Parse(pageFiles, name).ParseFS(pageFiles, "brand.css", "account.css", "account_layout.html"))
+	return template.Must(pagefooter.Parse(pageFiles, name).ParseFS(pageFiles, "account.css", "account_layout.html"))
 }
 
 func writeHTMLPage(w http.ResponseWriter, page *template.Template, data any) {
@@ -97,7 +97,8 @@ type pageData struct {
 	SignIns                                                        []signInGroup
 	Footer                                                         []config.FooterItem
 	Request                                                        *authorizationRequest
-	ApplicationName, Scopes, Message, Nonce                        string
+	Scopes                                                         []string
+	ApplicationName, Message, Nonce                                string
 	PublisherDomain                                                string
 	Action, SelectedMemberID                                       string
 	Members                                                        []memberChoice
@@ -155,7 +156,7 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 	data := pageData{
 		Footer:   service.configuration.Footer.Items,
 		SMSRetry: request.smsRetrySeconds,
-		Request:  request, ApplicationName: applicationName, Scopes: client.registration.IdentityInformation, Message: message,
+		Request:  request, ApplicationName: applicationName, Scopes: slices.Clone(client.registration.IdentityInformation), Message: message,
 		// A failed external callback renders this page on a GET-only endpoint.
 		Action: organizationLoginPath(request.ProviderOrganizationID), Nonce: config.RandomSecret(), Members: choices, Verified: verified, Direct: request.ClientID == "",
 		NoEligibleMember:     verified && client.registration.SubjectKind == "member" && len(choices) == 0,
@@ -256,10 +257,10 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		for _, attribute := range disclosure.Attributes {
-			data.Scopes += ", " + attribute
+			data.Scopes = append(data.Scopes, attribute)
 		}
 		if client.usernameTemplates[org] != "" {
-			data.Scopes += ", Username"
+			data.Scopes = append(data.Scopes, "Username")
 		}
 		sources, err := disclosure.AdditionalSources(r.Context(), service.store.Database(), org, client.usernameTemplates[org] != "")
 		if err != nil {
@@ -267,7 +268,7 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		for _, source := range sources {
-			data.Scopes += ", " + source
+			data.Scopes = append(data.Scopes, source)
 		}
 	}
 	if request.SAML == nil && len(choices) == 1 {

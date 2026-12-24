@@ -162,6 +162,9 @@ func (s *storage) loadRequest(ctx context.Context, column string, value any) (*a
 	if err := json.Unmarshal(data, result); err != nil {
 		return nil, oidc.ErrServerError()
 	}
+	if result.Denied {
+		return nil, oidc.ErrInvalidRequest()
+	}
 	return result, nil
 }
 func (s *storage) loginRequestByID(ctx context.Context, id string) (*authorizationRequest, error) {

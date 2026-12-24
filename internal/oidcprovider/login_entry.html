@@ -159,7 +159,7 @@ if (sms) {
       const button = target.form.querySelector("button");
       phone.readOnly = target.readOnly;
       if (phone.readOnly) phone.value = target.value;
-      for (const field of sms.querySelectorAll("input[type=hidden]")) {
+      for (const field of document.querySelectorAll("#sms input[type=hidden], #decline input[type=hidden]")) {
         field.value = target.form.elements.namedItem(field.name).value;
       }
       if (action !== "verify" || code.disabled) {
