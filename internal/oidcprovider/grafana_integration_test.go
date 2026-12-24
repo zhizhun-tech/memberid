@@ -119,21 +119,29 @@ func TestGrafanaManagedEmail(t *testing.T) {
 		f.status(page, 200)
 		page = f.selectOrganization(page, m.OrganizationID)
 		page = f.submit(page.body, "password", url.Values{"username": {"example"}, "password": {passwords[m.ID]}})
-		form := url.Values{"member": {m.ID}}
-		if !refuse {
-			form.Set("consent", "yes")
+		if refuse {
+			f.status(page, 200)
+			if !strings.Contains(page.body, `name="consent"`) {
+				t.Fatal("missing consent decision")
+			}
+			denied := f.submit(page.body, "decline", nil)
+			f.status(denied, http.StatusFound)
+			request, err := url.Parse(auth)
+			if err != nil {
+				t.Fatal("invalid Grafana authorization URL")
+			}
+			back, err := url.Parse(denied.header.Get("Location"))
+			if err != nil || back.Scheme+"://"+back.Host+back.Path != callbackURL || back.Query().Get("error") != "access_denied" ||
+				back.Query().Has("code") || back.Query().Get("state") == "" || back.Query().Get("state") != request.Query().Get("state") {
+				t.Fatal("wrong refusal callback")
+			}
+			f.call(f.browser, "GET", back.String(), nil, nil)
+			f.status(who(), 401)
+			return nil
 		}
 		result := page
 		if page.status == 200 && strings.Contains(page.body, `name="consent"`) {
-			result = f.submit(page.body, "continue", form)
-		}
-		if refuse {
-			f.status(result, 200)
-			if !strings.Contains(result.body, "Approve the requested identity information") {
-				t.Fatal("missing consent refusal")
-			}
-			f.status(who(), 401)
-			return nil
+			result = f.submit(page.body, "continue", url.Values{"member": {m.ID}, "consent": {"yes"}})
 		}
 		if result.status != 303 {
 			t.Fatalf("expected sign-in completion, HTTP %d", result.status)
