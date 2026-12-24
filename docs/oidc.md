@@ -91,7 +91,7 @@ For OIDC and SAML, MemberID groups eligible choices by Member within the issuer 
 
 Selecting a method binds that interaction to its sign-in and Member. With one eligible option in a selected organization the confirmation page shows it directly. Selection and confirmation recheck eligibility. Independent authorization transactions may establish different relying-party sessions. A personal account switch cannot retarget those transactions. Each OIDC grant remains tied to its originating sign-in. Ambiguous silent requests require interaction, including when multiple methods represent one Member.
 
-The stable account key is `(iss, sub)`, where ordinary clients receive the independent Member identifier as `sub`. Two Members using the same verified phone remain two subjects. Display names and contact attributes must not be used for account matching. Missing verified email is omitted, not manufactured from a phone number or Member identifier.
+The stable account key is `(iss, sub)`, where ordinary clients receive the independent Member identifier as `sub`. Two Members using the same verified phone remain two subjects. Display names and contact attributes must not be used for account matching. A managed address can change or be reassigned. Never use email alone for account linking, access decisions or recovery.
 
 Use a distinct issuer for a separate installation with a fresh database. Always store the issuer alongside the subject, including for the installation administrator. Follow the [schema 38 cutover](database-upgrades.md#system-organization-and-root-cutover) for pre-existing root accounts.
 
@@ -111,14 +111,14 @@ An API token cannot retrieve the profile.
 | `openid` | Sign in with a stable Member ID as `sub` and the Member's organization ID as `org_id` in the ID Token. UserInfo identifies the same subject. A factor registration identifies the sign-in method instead and has no Member profile. |
 | `profile` | UserInfo can return the current Member display name as `name` and the stable Member ID as `preferred_username`. No avatar, birth date or additional directory fields are covered. |
 | `phone` | Only a phone sign-in supplies `phone_number` and `phone_number_verified=true`. Signing in by another method does not share a stored or upstream phone number. |
-| `email` | Accepted for compatibility. Neither `email` nor `email_verified` is issued. |
+| `email` | UserInfo can return the [managed organizational address](#managed-email-through-userinfo) as `email` with `email_verified=false`. |
 | [`groups`](#group-memberships-through-userinfo) | UserInfo returns only IDs of current memberships visible to this application. |
 | `offline_access` | Requests renewal while the Member is away. It adds no identity fields. |
 
 Changing a display name or a verified number within this disclosure does
 not require another approval. Authentication and eligibility checks still
 apply. Request missing scopes through [incremental consent](#remembered-consent),
-including `email` even though no address is returned. Declining a new scope
+including the new disclosure for `email`. Declining a new scope
 leaves earlier approvals intact.
 
 Expanding a disclosure requires new authority. Previous `email` approvals
@@ -158,6 +158,74 @@ MemberID checks the selected organization and Member, registered client, recipie
 An informed decision for an eligible confidential client includes continued use while the Member is away, even if the request asks for online access only. This prior authorization supplies the conditions for reuse under [OpenID Connect Core §11](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess). An offline grant still requires `offline_access`. Old online approvals, public clients and ordinary registration alone cannot supply this authority. For registered APIs the [consuming organization](management-api.md#api-access-decisions) may independently approve continued use for eligible Members. A delegated actor and target require approval of their specific mapping.
 
 In **Account center → Access → Application permissions**, review or withdraw an individual approval after recent authentication. Ending a grant, revoking all sign-ins or signing out leaves approvals intact. Withdrawing one source retains permissions continuously covered by another applicable source. A gap permanently removes the permission from existing codes, issued access tokens and implicit renewal. A fresh approval can support a [new, explicit request](#request-a-later-approved-api-permission) using an otherwise valid Refresh Token. A token signed for a lost permission fails online validation, while offline verification may still accept it until expiry. Renewal can retain independently covered API scopes. Withdrawing a required identity permission or delegation ends dependent grants. The issuer records the Member, client, permission, recipient and withdrawal outcome.
+
+## Managed email through UserInfo
+
+Request `openid email` for an ordinary Member. If specifying resources,
+include the exact UserInfo endpoint and request an access token for that
+recipient. The ID Token, access tokens, factor subjects and application
+credentials carry no email attributes. Check that the UserInfo `sub`
+matches the validated ID Token before using any profile information.
+
+```json
+{"sub":"2d741074-198d-4625-92db-57ab58927651","email":"alice@example.test","email_verified":false}
+```
+
+The [consuming organization](management-api.md#oidc-email-sharing) controls
+each use. Disabled uses accept the compatibility scope without sharing
+either field. Member consent requires an informed approval. Organization
+preauthorization covers eligible Members online. Other scopes can still
+require confirmation. A generic client waiver cannot approve the new
+disclosure. Explicit prompts, silent requests and offline use follow the
+[normal consent rules](#remembered-consent). Declining a request preserves
+earlier approvals. A request started before sharing was enabled and its
+codes, access tokens and refresh grants cannot acquire the new disclosure.
+Start a new authorization to request it.
+
+UserInfo reads the current [managed address](member-email.md) on each
+call. A first assignment or edit takes effect within continuous approval.
+Clearing the value, dropping the scope or losing coverage omits both fields
+and preserves other independently authorized information. Reapproval after
+a gap cannot restore disclosure on an old grant. Previously returned data
+and downstream sessions remain under the recipient's control.
+
+When both the Member and the organization approve email sharing, withdrawing
+personal approval leaves the organization's online approval in effect.
+**Account center → Access → Application permissions** shows that remaining approval.
+
+The address is the Member's preferred organizational contact. Administration
+alone provides no evidence of mailbox control. See [OIDC Core §5.1](https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims).
+Clients requiring an address for provisioning or sign-in must handle absence,
+conflicts and reassignment while preserving the stable issuer and subject.
+
+### Grafana Generic OAuth acceptance
+
+[Generic OAuth](https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/generic-oauth/)
+requires an address even for repeat login. Configure a single trusted issuer,
+`scopes = openid profile email`, `login_attribute_path = sub`, `use_pkce = true`,
+`auth_style = InHeader`, `validate_id_token = true` and the discovered
+authorization, token, UserInfo and JWKS endpoints. Leave
+`oauth_allow_insecure_email_lookup` disabled. Check existing account
+associations before enabling sharing or reassigning an address.
+
+To enable the `grafana` integration test tag, set `MEMBERID_TEST_GRAFANA`
+to the absolute path of the installed Grafana executable under its
+distribution's `bin` directory. Run
+`MEMBERID_TEST_PATTERN='^TestGrafanaManagedEmail$' sh scripts/test-integration.sh`
+with the [native integration prerequisites](../CONTRIBUTING.md#postgresql-integration-tests).
+The optional check starts an unmodified server with an isolated SQLite
+database and automatic sign-up. It uses loopback HTTP and synthetic Members
+in two organizations. Use HTTPS for deployments.
+
+Grafana OSS 13.4.1 on Windows completed the callback with an unverified
+managed address. Its authenticated `/api/user` returned the same account
+ID on first login, repeat login and an address change. A different Member
+with the same address obtained no session while the address was occupied.
+After the original account synchronized its new address, the other Member
+received a distinct account. Declining disclosure, clearing the address
+and disabling sharing each left a fresh browser session unauthenticated.
+These checks used HTTP cookie jars. They do not test interactive browser
+rendering or revocation of existing Grafana sessions.
 
 ## Group memberships through UserInfo
 

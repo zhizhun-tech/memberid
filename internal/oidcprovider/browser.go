@@ -108,6 +108,9 @@ func (service *Service) loginPolicy(ctx context.Context, request *authorizationR
 			consentScopes[i] = "phone (verified number and verification status only when signing in by phone)"
 		case "email":
 			consentScopes[i] = "email (no email address or verification status shared)"
+			if registered.localPolicy {
+				consentScopes[i] = "email (managed address and verification status if available and allowed by your organization)"
+			}
 		case "groups":
 			consentScopes[i] = "groups (your group memberships visible to this application, IDs only)"
 		}

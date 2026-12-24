@@ -16,6 +16,9 @@ func TestMultiResourceAuthorization(t *testing.T) {
 	f := newAccessFixture(t)
 	f.service.now = func() time.Time { return time.Now().Truncate(time.Microsecond).Add(987 * time.Nanosecond) }
 	org := f.member.OrganizationID
+	if _, err := f.store.PutMemberEmail(t.Context(), identity.OperatorPrincipal(), org, f.member.ID, identity.MemberEmailInput{Address: "member@example.test"}); err != nil {
+		t.Fatal(err)
+	}
 	first := f.register(org, "https://reports.example.test/v1")
 	second := f.register(org, "https://archive.example.test/v1")
 	userinfo := f.server.URL + identity.UserInfoPath
@@ -112,8 +115,12 @@ func TestMultiResourceAuthorization(t *testing.T) {
 				infoToken = raw
 				f.status(info, 200)
 				profile := jsonObject(t, info)
-				if profile["email"] != nil || profile["email_verified"] != nil {
-					t.Fatal("unexpected email claims")
+				if expected == "openid" {
+					if profile["email"] != nil || profile["email_verified"] != nil {
+						t.Fatal("email survived downscoping")
+					}
+				} else if profile["email"] != "member@example.test" || profile["email_verified"] != false {
+					t.Fatal("missing email on UserInfo token")
 				}
 				if (profile["groups"] != nil) != (expected != "openid") || profile["sub"] != f.member.ID || (profile["name"] != nil) != (expected != "openid") || (profile["phone_number"] != nil) != (expected != "openid") {
 					t.Fatal("incorrect UserInfo disclosure")

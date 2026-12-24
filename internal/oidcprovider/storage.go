@@ -693,6 +693,19 @@ func (s *storage) SetUserinfoFromToken(ctx context.Context, info *oidc.UserInfo,
 	if g.ExplicitResources && !slices.Contains(g.Audience, s.service.configuration.Issuer+"/oauth/userinfo") {
 		return &oidc.Error{ErrorType: "invalid_token"}
 	}
+	userinfo := s.service.configuration.Issuer + identity.UserInfoPath
+	if g.MemberID != "" && g.Consent != nil && g.Consent.Recipients[identity.ManagedEmailConsent] == userinfo &&
+		slices.Contains(g.Scopes, "email") && slices.Contains(g.Audience, userinfo) {
+		address, err := s.service.store.UserInfoEmail(ctx, g.OrganizationID, g.ClientID, g.MemberID, userinfo, g.Consent.Since, g.Consent.Offline)
+		if err != nil {
+			return oidc.ErrServerError()
+		}
+		if address != "" {
+			info.Email = address
+			// The library omits a false EmailVerified field by default.
+			info.AppendClaims("email_verified", false)
+		}
+	}
 	if g.MemberID != "" && g.UserInfoGroups && slices.Contains(g.Scopes, "groups") && slices.Contains(g.Audience, s.service.configuration.Issuer+identity.UserInfoPath) {
 		ids, err := s.service.store.VisibleGroupIDs(ctx, g.OrganizationID, g.ClientID, g.MemberID)
 		if err != nil {

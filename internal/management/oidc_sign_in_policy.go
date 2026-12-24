@@ -67,6 +67,20 @@ func registerOIDCSignInPolicies(routes RouteMux, prefix string, service *identit
 	routes.HandleFunc("PUT "+visibility, handleVisibility)
 	defaultPath := prefix + "/organizations/{organizationId}/oidc-sign-in-policy"
 	appPath := prefix + "/organizations/{organizationId}/oidc-applications/{clientId}/sign-in-policy"
+	emailPath := prefix + "/organizations/{organizationId}/oidc-applications/{clientId}/email-sharing"
+	emailSharing := func(w http.ResponseWriter, r *http.Request) {
+		var change *identity.EmailSharing
+		if r.Method == http.MethodPut {
+			change = new(identity.EmailSharing)
+			if !DecodeRequest(w, r, change) {
+				return
+			}
+		}
+		result, err := service.OIDCEmailSharing(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("clientId"), change)
+		RespondV1(w, result, err)
+	}
+	routes.HandleFunc("GET "+emailPath, emailSharing)
+	routes.HandleFunc("PUT "+emailPath, emailSharing)
 	routes.HandleFunc("GET "+defaultPath, func(w http.ResponseWriter, r *http.Request) {
 		allowed, err := service.OIDCSignInDefault(r.Context(), RequestPrincipal(r), r.PathValue("organizationId"))
 		RespondV1(w, map[string]bool{"allowEnrolledExternal": allowed}, err)

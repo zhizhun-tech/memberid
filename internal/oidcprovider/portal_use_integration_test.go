@@ -62,6 +62,10 @@ func TestPortalOIDCUse(t *testing.T) {
 		path := consumer + "/oidc-applications/" + id
 		uses := consumer + "/oidc-application-uses"
 		call("PUT", path+"/enablement", `{"enabled":true}`, 403)
+		call("PUT", path+"/email-sharing", `{"policy":"organization"}`, 403)
+		if call("GET", owner+"/"+id+"/email-sharing", "", 200)["policy"] != "member" {
+			t.Fatal("wrong owner email policy")
+		}
 		call("PUT", owner+"/"+id+"/audience", `{"expectedRevision":1,"audience":"enrollable"}`, 200)
 		csrf = consumingPortal(t, f, portal, csrf)
 		call("GET", owner, "", 403)
@@ -79,13 +83,31 @@ func TestPortalOIDCUse(t *testing.T) {
 		}
 		call("PUT", path+"/sign-in-policy", `{"policy":"allow"}`, 200)
 		portalPolicies(t, call, path, f.otherMember.ID)
+		email := path + "/email-sharing"
+		call("PUT", email, `{"policy":"unknown"}`, 400)
+		call("PUT", email, `{"policy":"organization"}`, 200)
+		if call("GET", email, "", 200)["policy"] != "organization" {
+			t.Fatal("email sharing decision missing")
+		}
+		call("PUT", email, `{"policy":"organization"}`, 200)
+		var events int
+		if err := f.store.Database().QueryRow(t.Context(), `SELECT count(*) FROM management_events
+ WHERE action='oidc.application.emailSharing.update' AND organization_id=$1
+ AND changes->>'clientId'=$2 AND previous->>'policy'='member' AND changes->>'policy'='organization'`,
+			identity.ParseKey[identity.Organization](f.otherMember.OrganizationID), id).Scan(&events); err != nil || events != 1 {
+			t.Fatal("missing or repeated email sharing audit", err)
+		}
 		visibility := path + "/group-visibility"
 		settings := call("GET", visibility, "", 200)
 		write := fmt.Sprintf(`{"revision":1,"activationId":%q,"groupIds":[]}`, settings["activationId"])
 		call("PUT", visibility, write, 200)
 		call("PUT", path+"/enablement", `{"enabled":false}`, 200)
 		call("GET", visibility, "", 404)
+		call("GET", email, "", 404)
 		call("PUT", path+"/enablement", `{"enabled":true}`, 200)
 		call("PUT", visibility, write, 409)
+		if call("GET", email, "", 200)["policy"] != "member" {
+			t.Fatal("re-enrollment restored email preauthorization")
+		}
 	})
 }

@@ -222,6 +222,10 @@ func TestSchema61BrowserInventoryUpgrade(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := db.Exec(ctx, `INSERT INTO oidc_clients(client_id,display_name,enabled,system,revision,registration,owner_organization_id,login_organization_id)
+ VALUES(gen_random_uuid(),'Existing',true,false,1,'{"subjectKind":"member","redirect_uris":["https://client.example.test/cb"]}',system_organization_id(),system_organization_id())`); err != nil {
+		t.Fatal(err)
+	}
 	const evidence = `SELECT jsonb_build_array(
 		(SELECT jsonb_agg(to_jsonb(s)-'browser_signed_out_members' ORDER BY s.id) FROM authentication_sessions s),
 		(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM authentication_requests r),
@@ -239,6 +243,10 @@ func TestSchema61BrowserInventoryUpgrade(t *testing.T) {
 	var empty bool
 	if err := db.QueryRow(ctx, "SELECT NOT EXISTS (SELECT 1 FROM browser_sign_ins)").Scan(&empty); err != nil || !empty {
 		t.Fatal("upgrade inferred browser access", err)
+	}
+	if err := db.QueryRow(ctx, `SELECT count(*)>0 AND bool_and(email_sharing='disabled' AND isempty(email_approvals))
+ FROM oidc_application_enablements`).Scan(&empty); err != nil || !empty {
+		t.Fatal("existing enrollments must start with email sharing disabled", err)
 	}
 	if err := db.QueryRow(ctx, `SELECT NOT EXISTS (SELECT FROM continuing_grants)
  AND NOT EXISTS (SELECT FROM continuing_policies)

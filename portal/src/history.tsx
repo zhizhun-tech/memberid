@@ -30,6 +30,7 @@ const historyLabels = {
   "domain.verify": "检查域名验证记录",
   "domain.discard": "放弃域名验证",
   "domain.remove": "移除已验证域名",
+  "oidc.application.emailSharing.update": "更改 OIDC 应用邮箱共享",
   "oidc.application.publisher.update": "修改 OIDC 应用发布者域名",
   "saml.serviceProvider.publisher.update": "修改 SAML 应用发布者域名",
   "member.signIns.revoke": "撤销成员全部登录",

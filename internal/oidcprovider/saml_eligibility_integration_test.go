@@ -169,6 +169,11 @@ func TestSAMLSharedIdentityAndAuthenticationTime(t *testing.T) {
 
 func testSAMLSharedIdentityAndAuthenticationTime(t *testing.T, legacy bool) {
 	s := newSAMLIdentityFixture(t)
+	// Only the SAML service provider is authorized to receive email.
+	management := identity.NewManagementService(s.store, nil, nil, 0)
+	if _, err := management.OIDCEmailSharing(t.Context(), identity.OperatorPrincipal(), s.member.OrganizationID, exampleClientID, &identity.EmailSharing{Policy: "disabled"}); err != nil {
+		t.Fatal(err)
+	}
 	s.sp.Attributes = []string{"Email"}
 	setSAMLAttributes(t, s.fixture, s.sp, s.sp.OrganizationID, s.sp.Attributes)
 	if legacy {

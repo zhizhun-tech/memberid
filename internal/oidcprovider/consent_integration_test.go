@@ -16,7 +16,7 @@ var identityDisclosures = []string{
 	"openid (stable Member ID and organization ID)",
 	"profile (display name and stable Member ID as username)",
 	"phone (verified number and verification status only when signing in by phone)",
-	"email (no email address or verification status shared)",
+	"email (managed address and verification status if available and allowed by your organization)",
 }
 
 func consentedCode(t *testing.T, r reply) string {

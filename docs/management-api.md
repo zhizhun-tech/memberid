@@ -1863,7 +1863,7 @@ Binding requires an existing verified factor ID. This API does not create a fact
 
 `GET /api/v1/organizations/{organizationId}/members/{memberId}/email` returns the current email record, including an unset record at revision zero. `PUT` at the same resource accepts required `address` and expected `revision`; empty address clears. The [managed email contract](member-email.md) defines its authority, provenance and validation rules.
 
-Email writes commit with their audit event and reject an address already assigned to another Member in that organization with 409 `email_taken`. Stale revisions return 409 `conflict`. Same-value writes at the current revision are no-ops. Missing or cleared addresses are omitted from SAML assertions. These values are administrator assertions, not mailbox-control verification, login identifiers, or automatic account links. Clients cannot submit provenance or verification fields.
+Email writes commit with their audit event and reject an address already assigned to another Member in that organization with 409 `email_taken`. Stale revisions return 409 `conflict`. Same-value writes at the current revision are no-ops. Missing or cleared addresses are omitted from SAML assertions and OIDC UserInfo. These values are administrator assertions, not mailbox-control verification, login identifiers, or automatic account links. Clients cannot submit provenance or verification fields.
 
 ## SAML NameID for an enrolled organization
 
@@ -2165,6 +2165,26 @@ renewal policy can still require a new sign-in.
 Use `/api/v1/organizations/{organizationId}/oidc-applications/{clientId}` with a named management access token. On the owner path, `GET /audience` returns `clientId`, `ownerOrganizationId`, `audience` and `revision`. `PUT /audience` accepts `{"audience":"enrollable","expectedRevision":1}`; `ownerOnly` withdraws all external enrollments and grants. `PUT /status` accepts `enabled` and `expectedRevision` to change global registration status. A stale revision returns 409. On the consumer organization path, `PUT /enablement` accepts `{"enabled":true}` to enroll or `{"enabled":false}` to withdraw. The Admin Portal applies the same operations using its organization administrator session and CSRF checks.
 
 Read or replace the organization's external-app default with `GET` or `PUT /api/v1/organizations/{organizationId}/oidc-sign-in-policy`. The JSON body and response contain `allowEnrolledExternal` (boolean). Use `GET` or `PUT /api/v1/organizations/{organizationId}/oidc-applications/{clientId}/sign-in-policy` for an owned or enrolled ordinary Member app. Send `{"policy":"inherit"}`, `{"policy":"block"}`, or (enrolled apps only) `{"policy":"allow"}`. The write returns the selected policy. The read also returns `signInAllowed` with the effective result including global status. An unenrolled external app returns 404. Repeated writes of the same value have no additional effect.
+
+## OIDC email sharing
+
+Use GET or PUT on `/api/v1/organizations/{organizationId}/oidc-applications/{clientId}/email-sharing`
+for an owned or enrolled interactive Member application. The response and
+PUT body have the same shape, for example `{"policy":"member"}`. A platform
+administrator or administrator of the using organization can review and
+change this setting. Reads require the local application list permission.
+Writes require `signInPolicy.update` on that application and record the
+previous and resulting policy in management history.
+
+| Policy | Effect when the client requests `email` for UserInfo |
+| --- | --- |
+| `disabled` | Keep the compatibility behavior. Omit both claims and withdraw existing email sharing approvals. |
+| `member` | Require informed Member consent. This is the default on new uses, including re-enrollment. |
+| `organization` | Approve online release on behalf of eligible Members. Offline access still requires informed coverage. |
+
+Changing from organization to Member consent retains independent personal
+approvals. The setting does not grant sign-in, directory access or SAML
+attributes. Existing uses upgrade to `disabled`. See [OIDC disclosure](oidc.md#managed-email-through-userinfo).
 
 ## OIDC group visibility
 

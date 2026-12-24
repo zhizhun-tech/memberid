@@ -51,6 +51,29 @@ export function setOIDCSignInDefault(organizationId: string, body: Models["OIDCS
   )
 }
 
+export function getOIDCEmailSharing(organizationId: string, clientId: string) {
+  return read((signal, header) =>
+    client.GET("/bff/v1/organizations/{organizationId}/oidc-applications/{clientId}/email-sharing", {
+      signal,
+      params: { header, path: { organizationId, clientId } },
+    })
+  )
+}
+
+export function setOIDCEmailSharing(
+  organizationId: string,
+  clientId: string,
+  body: Models["OIDCEmailSharing"]
+) {
+  return write((signal, header) =>
+    client.PUT("/bff/v1/organizations/{organizationId}/oidc-applications/{clientId}/email-sharing", {
+      signal,
+      body,
+      params: { header, path: { organizationId, clientId } },
+    })
+  )
+}
+
 export function getOIDCSignInPolicy(organizationId: string, clientId: string) {
   return read((signal, header) =>
     client.GET("/bff/v1/organizations/{organizationId}/oidc-applications/{clientId}/sign-in-policy", {
