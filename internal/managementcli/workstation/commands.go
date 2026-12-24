@@ -137,15 +137,22 @@ func (run *invocation) sessionCommands(root *cobra.Command, ctx context.Context,
 	var settings session
 	var fresh, manual bool
 	login := &cobra.Command{Use: "login", Short: "Sign in with a public workstation client", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-		file, err := cli.profileFile(run.profile, true)
+		if !profileName.MatchString(run.profile) {
+			return errProfile
+		}
+		before, err := cli.accounts()
 		if err != nil {
 			return err
 		}
-		s, err := cli.login(ctx, file, settings, fresh, manual, errOut)
+		s, err := cli.login(ctx, settings, fresh, manual, errOut)
 		if err != nil {
 			return err
 		}
-		return json.NewEncoder(out).Encode(map[string]any{"profile": run.profile, "issuer": s.Issuer, "api": s.API, "clientId": s.ClientID, "memberId": s.MemberID, "organizationId": s.OrganizationID, "expiresAt": s.ExpiresAt})
+		name, err := cli.remember(before, run.profile, s)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(map[string]any{"profile": name, "issuer": s.Issuer, "api": s.API, "clientId": s.ClientID, "memberId": s.MemberID, "organizationId": s.OrganizationID, "expiresAt": s.ExpiresAt})
 	}}
 	login.Flags().StringVar(&settings.Issuer, "issuer", "", "issuer HTTPS origin")
 	login.Flags().StringVar(&settings.API, "api", "", "management HTTPS origin")
@@ -153,26 +160,61 @@ func (run *invocation) sessionCommands(root *cobra.Command, ctx context.Context,
 	login.Flags().BoolVar(&fresh, "fresh", false, "require a new authentication for a reviewed action")
 	login.Flags().BoolVar(&manual, "manual", false, "print the sign-in URL for the system browser instead of opening it")
 	root.AddCommand(login)
-	root.AddCommand(&cobra.Command{Use: "logout", Short: "Remove just the selected local session", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-		file, err := cli.profileFile(run.profile, false)
+	root.AddCommand(&cobra.Command{Use: "accounts", Short: "List local accounts and expiry without checking permissions", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
+		book, err := cli.accounts()
 		if err != nil {
 			return err
 		}
-		if err = logout(file); err != nil {
+		return json.NewEncoder(out).Encode(map[string]any{"items": book.list()})
+	}})
+	var all bool
+	logout := &cobra.Command{Use: "logout [alias]", Short: "Remove local CLI authorizations only", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		name := run.profile
+		if len(args) > 0 {
+			if name != "" {
+				return errProfile
+			}
+			name = args[0]
+		}
+		if all && (len(args) != 0 || run.profile != "") || !all && !profileName.MatchString(name) {
+			return errProfile
+		}
+		err := cli.update(func(book *catalog) error {
+			if all {
+				clear(book.Accounts)
+				return nil
+			}
+			s, ok := book.Accounts[name]
+			if !ok {
+				return errSession
+			}
+			for alias, a := range book.Accounts {
+				if a.sameAccount(s) {
+					delete(book.Accounts, alias)
+				}
+			}
+			return nil
+		})
+		if err != nil {
 			return err
 		}
-		return json.NewEncoder(out).Encode(map[string]string{"loggedOut": run.profile})
-	}})
+		if all {
+			name = "--all"
+		}
+		return json.NewEncoder(out).Encode(map[string]string{"loggedOut": name})
+	}}
+	logout.Flags().BoolVar(&all, "all", false, "remove every account from this user's local CLI")
+	root.AddCommand(logout)
 }
 
 func (run *invocation) connect(*cobra.Command, []string) error {
-	file, err := run.cli.profileFile(run.profile, false)
+	book, err := run.cli.accounts()
 	if err != nil {
 		return err
 	}
-	s, err := load(file)
-	if err != nil {
-		return err
+	s, ok := book.Accounts[run.profile]
+	if !ok {
+		return errSession
 	}
 	run.sdk, err = run.cli.client(s)
 	return err

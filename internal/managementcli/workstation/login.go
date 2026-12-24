@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"os/exec"
 	"runtime"
 	"slices"
@@ -98,12 +97,9 @@ func callback(host, issuer, state string, result chan<- string) http.Handler {
 	})
 }
 
-func (cli CLI) login(ctx context.Context, file string, s session, fresh, manual bool, errOut io.Writer) (session, error) {
+func (cli CLI) login(ctx context.Context, s session, fresh, manual bool, errOut io.Writer) (session, error) {
 	if !origin(s.Issuer) || !origin(s.API) || !validID(s.ClientID) {
 		return s, errors.New("login requires --issuer and --api HTTPS origins and a public --client-id")
-	}
-	if _, err := os.Lstat(file); !errors.Is(err, os.ErrNotExist) {
-		return s, errors.New("choose a new profile or log out of the selected profile first")
 	}
 	started := time.Now()
 	h := &http.Client{Timeout: 30 * time.Second,
@@ -130,6 +126,8 @@ func (cli CLI) login(ctx context.Context, file string, s session, fresh, manual 
 	options := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier), target, oauth2.SetAuthURLParam("nonce", nonce)}
 	if fresh {
 		options = append(options, oauth2.SetAuthURLParam("prompt", "login"))
+	} else {
+		options = append(options, oauth2.SetAuthURLParam("prompt", "select_account"))
 	}
 	result := make(chan string, 1)
 	server := &http.Server{Handler: callback(host, s.Issuer, state, result), ReadHeaderTimeout: 5 * time.Second}
@@ -187,5 +185,5 @@ func (cli CLI) login(ctx context.Context, file string, s session, fresh, manual 
 		return s, errors.New("management identity or authentication time did not match sign-in")
 	}
 	s.MemberID, s.OrganizationID = actor.MemberID, actor.OrganizationID
-	return s, s.save(file)
+	return s, nil
 }

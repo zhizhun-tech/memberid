@@ -2,7 +2,6 @@ package workstation
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/url"
 	"os"
@@ -29,7 +28,7 @@ type session struct {
 
 var (
 	profileName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
-	errProfile  = errors.New("use a private user profile directory and a valid --profile name")
+	errProfile  = errors.New("use a private user directory and a valid account alias")
 	errSession  = errors.New("could not load the selected session")
 	errExpired  = errors.New("session expired, sign in again and review before resubmitting")
 )
@@ -46,10 +45,7 @@ func origin(raw string) bool {
 
 // Keep sessions out of the installation directory and roaming Windows profiles.
 // The user profile supplies the Windows ACL. Refuse shared Unix permissions.
-func (cli CLI) profileFile(name string, create bool) (string, error) {
-	if !profileName.MatchString(name) {
-		return "", errProfile
-	}
+func (cli CLI) profileDir() (string, error) {
 	root := cli.ProfileDir
 	if root == "" {
 		base, err := os.UserConfigDir()
@@ -61,56 +57,31 @@ func (cli CLI) profileFile(name string, create bool) (string, error) {
 		}
 		root = filepath.Join(base, "memberid", "sessions")
 	}
-	if create {
-		if err := os.MkdirAll(root, 0700); err != nil {
-			return "", errProfile
-		}
+	if err := os.MkdirAll(root, 0700); err != nil {
+		return "", errProfile
 	}
 	dir, err := os.Lstat(root)
 	if err != nil || !dir.IsDir() || !private(dir) {
 		return "", errProfile
 	}
-	return filepath.Join(root, "profile-"+name+".json"), nil
+	return root, nil
 }
 
 func private(info os.FileInfo) bool {
 	return runtime.GOOS == "windows" || info.Mode().Perm()&0077 == 0
 }
 
-func load(file string) (session, error) {
-	info, err := os.Lstat(file)
-	if err != nil || !info.Mode().IsRegular() || !private(info) || info.Size() > 64<<10 {
-		return session{}, errSession
-	}
-	data, err := os.ReadFile(file)
-	var s session
-	if err != nil || json.Unmarshal(data, &s) != nil || !origin(s.Issuer) || !origin(s.API) || !validID(s.ClientID) || !validID(s.MemberID) || !validID(s.OrganizationID) || s.AccessToken == "" || s.ExpiresAt.IsZero() {
-		return session{}, errSession
-	}
-	return s, nil
+func (s session) valid() bool {
+	return origin(s.Issuer) && origin(s.API) && validID(s.ClientID) && validID(s.MemberID) &&
+		validID(s.OrganizationID) && s.AccessToken != "" && !s.ExpiresAt.IsZero()
 }
 
-func logout(file string) error {
-	if _, err := load(file); err != nil {
-		return err
-	}
-	if err := os.Remove(file); err != nil {
-		return errSession
-	}
-	return nil
+func (s session) sameAccount(other session) bool {
+	return s.Issuer == other.Issuer && s.MemberID == other.MemberID
 }
 
-func (s session) save(file string) error {
-	f, err := os.OpenFile(file, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return errProfile
-	}
-	err = json.NewEncoder(f).Encode(s)
-	if closeErr := f.Close(); err != nil || closeErr != nil {
-		_ = os.Remove(file)
-		return errors.New("could not save the selected session")
-	}
-	return nil
+func (s session) sameBinding(other session) bool {
+	return s.sameAccount(other) && s.API == other.API && s.ClientID == other.ClientID && s.OrganizationID == other.OrganizationID
 }
 
 func (cli CLI) client(s session) (*managementsdk.Client, error) {

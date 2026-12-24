@@ -40,17 +40,8 @@ func setup(t *testing.T, c CLI, name string, expiry time.Time, handler http.Hand
 	t.Cleanup(server.Close)
 	c.RootCAs.AddCert(server.Certificate())
 	s := session{Issuer: "https://" + name + ".example.test", API: server.URL, MemberID: member, OrganizationID: org, ClientID: client, AccessToken: name + "-credential", ExpiresAt: expiry}
-	file, err := c.profileFile(name, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = s.save(file); err != nil {
-		t.Fatal(err)
-	}
-	if err = s.save(file); err == nil {
-		t.Fatal("overwrote a profile")
-	}
-	return file
+	writeLegacy(t, c, name, s)
+	return filepath.Join(c.ProfileDir, "accounts.json")
 }
 
 func invoke(t *testing.T, c CLI, exit int, input string, args ...string) string {
