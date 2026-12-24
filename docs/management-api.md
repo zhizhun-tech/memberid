@@ -919,6 +919,62 @@ Pre-upgrade online codes and grants without recorded consent intervals
 end as a unit if they relied on a tightened permission without organization
 coverage. Start a new authorization for the remaining permissions.
 
+## Continuing delegation policies
+
+Use `/api/v1/organizations/{organizationId}/continuing-delegations` with
+an authorized Member administrator. The Admin Portal and Management CLI
+use the same API. Application principals cannot approve these policies.
+Use only within one trust domain. A policy authorizes one client to
+sign single JWT grants for one service path and one API, subject to
+[separate personal approval](oidc.md#continuing-member-delegation).
+
+1. The consuming organization proposes a policy with POST. Register a
+   service key and enable the service path first. Select `application`
+   for an Application Identity, `account` for a direct Service Account
+   client or `host` for the exact approved `bindingId`. Omit that field
+   for direct use. Use a resource UUID and local Member-capable names.
+   `maxDays` is zero for no organization limit or 1–36500 for a limit.
+2. GET returns `items` for the organization as consumer, signing-client
+   controller or target API owner. Check service and host IDs, target,
+   requested rights, allowed presentations, lifetime, approval organizations
+   and revision before acting. Pending or paused paths are inactive.
+3. PUT to `/{id}` under the collection with `operation` and
+   `expectedRevision`. Each distinct organization must explicitly
+   `approve` once. A signing client cannot approve itself. An administrator
+   acting for multiple organizations reviews each separately.
+4. Any party may `narrow` by supplying the retained `permissions` or
+   `presentations`, a shorter `maxDays` or a combination. Any party may
+   `withdraw` the entire policy. Stale revisions require a new review.
+   Withdraw and propose a new policy for an expansion or a replaced path.
+   This requires fresh approvals. An unrelated permission change leaves
+   retained decisions and their original deadlines intact.
+
+Example proposal for a directly acting application
+
+```json
+{
+  "clientId":"20000000-0000-4000-8000-000000000001",
+  "use":"application",
+  "resourceId":"50000000-0000-4000-8000-000000000001",
+  "permissions":["read","write"],
+  "presentations":["browser","backend"],
+  "maxDays":30
+}
+```
+
+Use `{"operation":"approve","expectedRevision":1}` for the first approval.
+The resulting `id` is the public `policyId` used by Members and services.
+Switching entry applications does not change the path. No existing
+application-only grant, hosting decision or exchange enables personal use.
+
+The service activity endpoint includes policy, permission decision IDs,
+presentation, credential, Member, client, binding, API, token ID and times.
+Rotate keys on the same path without replacing consent. On compromise,
+mark the affected key compromised, review dependent issuances and withdraw
+affected policies. Online checks reject the compromised generation. Restore
+trust with a new signing key and obtain fresh decisions for withdrawn paths.
+Already issued tokens can remain usable offline until expiry.
+
 ## API delegations
 
 In **API 委托**, a consuming organization administrator proposes a single mapping from an approved application and source API permission to one distinct target API and a set of permissions. Use local permission names in this form. Participants use the resulting ID to open the same review. The proposal grants no permission. Review the client ID, exact API URIs and owners, consuming organization and mapping before approval. The operation history includes the delegation ID.

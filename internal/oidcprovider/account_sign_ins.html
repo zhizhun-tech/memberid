@@ -47,7 +47,24 @@
 </form>{{end}}</li>
 {{end}}</ul>
 </section>
-{{else}}<div class="panel">No personal approvals.</div>{{end}}
+{{else}}{{if not .Continuing}}<div class="panel">No personal approvals.</div>{{end}}{{end}}
+{{if .Continuing}}<section class="panel" id="continuing"><h2>Continuing delegation</h2>
+<p>These services can act for you after sign-out, including after you revoke all sign-ins. Withdraw each permission here to stop access.</p>
+{{range .Continuing}}{{$p := .Policy}}
+<h3><bdi>{{$p.ActorName}}</bdi> → <bdi>{{$p.ResourceName}}</bdi></h3>
+<p>Service {{$p.ActorID}}<br>Signing client <bdi>{{$p.ClientName}}</bdi> · {{$p.ClientID}}
+{{if $p.BindingID}}<br>Hosting agreement {{$p.BindingID}}{{end}}<br><bdi>{{$p.ResourceURI}}</bdi> · {{$p.ResourceID}}</p>
+{{if not $p.Active}}<p>Access paused</p>{{else if $p.MaxDays}}<p>Up to {{$p.MaxDays}} days from approval.</p>{{end}}
+<ul class="access-list">{{range .Choices}}<li><div><strong>{{.Permission.Name}}</strong> · <bdi>{{.Permission.Description}}</bdi>
+<small>{{if eq .Presentation "browser"}}Interactive browser use{{else}}Unattended backend use{{end}}</small>
+{{if .Granted}}<small>{{if .Deadline}}Until {{.Deadline}}{{else}}Until withdrawn{{end}}</small>{{end}}</div>
+<form method="post" action="/account/sign-ins">
+{{template "access-fields" $}}
+<input type="hidden" name="policyId" value="{{$p.ID}}"><input type="hidden" name="review" value="{{.Review}}">
+{{if .Granted}}<button type="submit" class="secondary end" name="decision" value="withdraw">Withdraw</button>
+{{else}}<label>Stop at 00:00 UTC (optional) <input type="date" name="deadline"></label>
+<button type="submit" name="decision" value="approve">Allow</button>{{end}}
+</form></li>{{end}}</ul>{{end}}</section>{{end}}
 {{else}}
 {{range .Sessions}}{{$session := .}}<section class="panel">
 <header><h2>{{if .Current}}Current browser{{else if or .SignedOut .Expired}}Offline access{{else if .Here}}Another sign-in in this browser{{else}}Other sign-in{{end}}</h2><small>{{.Time}}</small></header>

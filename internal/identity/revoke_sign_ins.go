@@ -11,12 +11,12 @@ import (
 // RevokeOwnSignIns derives the target from an authenticated account, never
 // from a separate submitted Member ID.
 func (store *Store) RevokeOwnSignIns(ctx context.Context, p Principal, organizationID string) error {
-	return store.changeAccountAccess(ctx, p, organizationID, memberSignInsResource, nil, func(tx pgx.Tx) error {
+	return store.changeAccountAccess(ctx, p, organizationID, memberSignInsResource, actionDelete, nil, func(tx pgx.Tx) error {
 		return revokeMemberSignIns(ctx, tx, p, organizationID, p.memberID.String())
 	})
 }
 
-func (store *Store) changeAccountAccess(ctx context.Context, p Principal, organizationID string, resource managementResource, lock, change func(pgx.Tx) error) error {
+func (store *Store) changeAccountAccess(ctx context.Context, p Principal, organizationID string, resource managementResource, action string, lock, change func(pgx.Tx) error) error {
 	if p.kind != accountPrincipal {
 		return ErrForbidden
 	}
@@ -38,7 +38,7 @@ func (store *Store) changeAccountAccess(ctx context.Context, p Principal, organi
 		if err != nil {
 			return err
 		}
-		if err := authorizeAll(ctx, tx, p, resource.require(actionDelete, organizationID, p.memberID.String())); err != nil {
+		if err := authorizeAll(ctx, tx, p, resource.require(action, organizationID, p.memberID.String())); err != nil {
 			return err
 		}
 		if now := time.Now(); at.After(now) || !at.Add(AccountFreshness).After(now) {

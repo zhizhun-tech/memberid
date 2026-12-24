@@ -113,18 +113,32 @@ func (s *Service) checkServiceRecord(ctx context.Context, raw string, c *apiAcce
 		var version string
 		var scopes []string
 		var delegated bool
-		err := tx.QueryRow(ctx, `SELECT t.path_version,t.permissions,t.delegation_id IS NOT NULL FROM service_tokens t
+		var policy string
+		err := tx.QueryRow(ctx, `SELECT t.path_version,t.permissions,t.delegation_id IS NOT NULL,coalesce(t.continuing_policy_id::text,'') FROM service_tokens t
  LEFT JOIN service_keys k ON k.id=t.key_id WHERE t.id=$1 AND t.token_digest=$2 AND t.organization_id=$3 AND t.client_id=$4
  AND t.resource_id=$5 AND t.actor_id=$6 AND t.binding_id IS NOT DISTINCT FROM $7 AND t.revoked_at IS NULL
  AND t.expires_at>$8 AND (t.key_id IS NULL OR NOT k.compromised)`,
 			identity.ParseRuntimeUUID(c.JWTID), digest[:], identity.ParseKey[identity.Organization](path.OrganizationID),
 			identity.ParseRuntimeUUID(path.ClientID), identity.ParseKey[identity.APIResource](resource), identity.ParseRuntimeUUID(c.Service.Subject),
-			identity.OptionalKey[identity.TrustBinding](path.BindingID), s.now()).Scan(&version, &scopes, &delegated)
+			identity.OptionalKey[identity.TrustBinding](path.BindingID), s.now()).Scan(&version, &scopes, &delegated, &policy)
 		if err != nil {
 			return serviceStateError(err, errAPIJWT)
 		}
-		if delegated != (c.TokenUse == "delegated") || localAPIScopes(scopes) != c.Scope {
+		if (policy != "") != (c.TokenUse == continuingUse) || delegated != (c.TokenUse == "delegated") || localAPIScopes(scopes) != c.Scope {
 			return errAPIJWT
+		}
+		if policy != "" {
+			a, err := identity.AuthorizeContinuing(ctx, tx, policy, c.ClientID, c.Subject, resource, c.Presentation, scopes, s.now(), 0)
+			if errors.Is(err, identity.ErrContinuingScope) || errors.Is(err, identity.ErrContinuingTarget) {
+				return errAPIJWT
+			}
+			if err != nil {
+				return serviceStateError(err, errAPIJWT)
+			}
+			if a.Version != version || a.Subject.ServicePath != path || a.Subject.ID != c.Service.Subject || a.Subject.Kind != c.Service.Kind {
+				return errAPIJWT
+			}
+			return nil
 		}
 		if delegated {
 			actor, err := identity.ResolveServiceSubject(ctx, tx, path)

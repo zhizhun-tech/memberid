@@ -108,7 +108,7 @@ var managementOperations = map[managementResource][]string{
 	memberFieldResource:                      {actionUpdate, actionDelete},
 	memberValuesResource:                     {actionGet, actionUpdate},
 	memberGrantsResource:                     {actionList},
-	memberConsentResource:                    {actionList, actionDelete},
+	memberConsentResource:                    {actionList, actionUpdate, actionDelete},
 	memberSignInsResource:                    {actionDelete},
 	bindingsResource:                         {actionList, actionCreate},
 	bindingResource:                          {actionDelete},

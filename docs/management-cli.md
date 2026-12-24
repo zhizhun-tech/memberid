@@ -237,6 +237,26 @@ retirement, send `request PATCH` to the account with the current
 `expectedRevision`, the activity review as `expectedImpact` and the selected
 `status`. Refresh both reads after a conflict. See the [portal equivalents](admin-portal.md#service-administration).
 
+### Continuing delegation
+
+Review [policy responsibilities](management-api.md#continuing-delegation-policies)
+and use a Member administrator profile for each organization. The proposal
+and each decision are separate operations.
+
+```sh
+memberid service continuing propose --organization "$CONSUMER" \
+  --client "$HOST" --use host --binding "$BINDING" --resource "$API" \
+  --permission read,write --presentation browser,backend --max-days 30
+memberid service continuing list --organization "$ORG"
+memberid service continuing approve --organization "$ORG" --policy "$POLICY" --revision "$REV"
+memberid service continuing narrow --organization "$ORG" --policy "$POLICY" --revision "$REV" --permission read
+memberid service continuing withdraw --organization "$ORG" --policy "$POLICY" --revision "$REV"
+```
+
+Read the current revision before each change. For direct use select
+`--use application` or `--use account` and omit `--binding`. Members review
+and withdraw their own grants in Application permissions.
+
 ## Results and review
 
 Success exits with code 0. Single API operations return a JSON envelope on

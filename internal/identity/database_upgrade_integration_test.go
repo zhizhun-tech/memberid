@@ -240,6 +240,11 @@ func TestSchema61BrowserInventoryUpgrade(t *testing.T) {
 	if err := db.QueryRow(ctx, "SELECT NOT EXISTS (SELECT 1 FROM browser_sign_ins)").Scan(&empty); err != nil || !empty {
 		t.Fatal("upgrade inferred browser access", err)
 	}
+	if err := db.QueryRow(ctx, `SELECT NOT EXISTS (SELECT FROM continuing_grants)
+ AND NOT EXISTS (SELECT FROM continuing_policies)
+ AND NOT EXISTS (SELECT FROM service_tokens WHERE continuing_policy_id IS NOT NULL)`).Scan(&empty); err != nil || !empty {
+		t.Fatal("upgrade inferred continuing delegation", err)
+	}
 	if err := db.QueryRow(ctx, evidence).Scan(&after); err != nil || before != after {
 		t.Fatal("upgrade changed sessions, pending sign-ins or grants", err)
 	}

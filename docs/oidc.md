@@ -815,6 +815,150 @@ The client starts a new code flow with S256 PKCE, a new state and nonce, the sam
 
 Before switching issuers to this format, prepare registered API verifiers for the new profile. For a strict cutover, pause issuance for the affected recipients and let outstanding generic access tokens expire. Switch all serving instances and verifiers together, then obtain fresh tokens with the normal grant. Reject generic `JWT` headers at those APIs after cutover, even when `tokenUse` matches. A client passing a bearer credential through unchanged needs no new request parameter. A client validating `at_hash` uses the final serialized access token.
 
+## Continuing Member delegation
+
+A registered service can request a short-lived API token for a Member after
+the Member has signed out. This requires its own
+[approved policy](management-api.md#continuing-delegation-policies) and a
+personal decision for every requested permission and use. Sign-in, offline
+access, autonomous grants and [source-token exchange](#constrained-service-delegation)
+confer no such authority. Use this bearer profile only inside one trust
+domain where independent proof of the redeemer or sender is unnecessary.
+
+### Obtain personal approval
+
+In **Application permissions → Continuing delegation**, check the service, signing client,
+hosting agreement and API. Allow each permission separately for interactive
+browser use or unattended backend use. Leave the stop date blank for access
+until withdrawal, subject to the organization limit. A date ends access at
+00:00 UTC that day. An organization day means 24 hours from the original
+approval. The earliest applicable deadline wins. Using a token, editing
+other permissions and rotating a key never extend this time.
+
+For on-demand review, open
+`/account/permissions?memberId=MEMBER_ID&policyId=POLICY_ID#continuing` on
+the issuer. Use a top-level window and the current Member's recent sign-in.
+If prompted, verify that account and reopen the link. Omitting `policyId`
+lists the available policies for advance consent. A link, browser result or
+policy ID cannot authorize a request. Leaving without approving an increase
+preserves existing permissions. Withdraw one use independently on this page.
+Signing out or revoking sign-ins leaves these delegations in place.
+
+### Request one audience
+
+The service keeps its signing capability and a trusted job or application
+record containing the organization, Member, policy and target. Never accept
+the represented Member from an untrusted browser parameter. The service
+needs no per-Member credential or session, including after restart.
+
+Send exactly these four form fields over HTTPS. The example shows decoded
+values. Percent-encode each value using the standard form encoder.
+
+```http
+POST /oauth/token HTTP/1.1
+Host: id.example.test
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer
+assertion=<compact signed JWT>
+resource=https://calendar.example.test/api
+scope=https://calendar.example.test/api/read
+```
+
+Use [RFC 7523 §2.1](https://www.rfc-editor.org/rfc/rfc7523.html#section-2.1)
+with a **single grant assertion**. Omit HTTP Authorization, client
+authentication fields, source tokens and service selectors. Discovery
+advertises the grant when an approved path is available. Existing
+`private_key_jwt` client authentication retains its separate validation rules.
+
+Sign this protected header and payload with the registered P-256 service
+key. A managed signer can hold the private key. Replace the sample IDs
+and historical timestamps for each request.
+
+```json
+{"alg":"ES256","kid":"10000000-0000-4000-8000-000000000001","typ":"memberid-delegation+jwt"}
+```
+
+```json
+{
+  "iss":"20000000-0000-4000-8000-000000000001",
+  "sub":"40000000-0000-4000-8000-000000000001",
+  "aud":"https://id.example.test",
+  "iat":1767225600,"nbf":1767225600,"exp":1767225660,
+  "jti":"90000000-0000-4000-8000-000000000002",
+  "policyId":"30000000-0000-4000-8000-000000000001",
+  "resource":"https://calendar.example.test/api",
+  "scope":"https://calendar.example.test/api/read",
+  "presentation":"backend"
+}
+```
+
+Use the signing client ID as `iss`, the Member ID as `sub` and the exact
+issuer identifier as the sole string `aud`. Use integer seconds with
+`iat ≤ nbf ≤ now < exp` and at most 60 seconds from `iat` to `exp`.
+Use a fresh random `jti`. Only the listed fields are supported. The signed
+and submitted resource URI must match exactly. Both scope strings must
+contain the same unique set of case-sensitive URI-qualified permissions
+for that API. Choose one approved `presentation`, `browser` or `backend`.
+Each target needs a separate signed request.
+
+The issuer reserves the verified assertion ID per client across replicas
+and key rotations before authorization. Retry only with a fresh assertion.
+After withdrawal and replacement, issue the assertion in a later second
+than withdrawal. Never log assertions or tokens.
+
+| Error | Meaning |
+| --- | --- |
+| `invalid_request` | Malformed form, mixed credentials or extra parameters |
+| `invalid_grant` | Invalid, expired, replayed or unauthorized assertion. This does not identify a missing Member or consent. |
+| `invalid_target` | Resource mismatch |
+| `invalid_scope` | Invalid scope set or permissions outside the policy |
+| `server_error` | A required check or storage operation could not complete |
+
+Never retry a refusal through a different presentation, exchange or
+application-only grant. A successful no-store response contains only
+`access_token`, `token_type=Bearer`, `expires_in` and qualified `scope`.
+Honor the actual expiry, currently at most 120 seconds and bounded by
+consent. No login, ID Token or Refresh Token is created.
+
+### Verify a continuing token
+
+Validate the issuer's RS256 `at+jwt` with its trusted JWKS, issuer, times,
+token ID, one-element `aud` array containing the expected API UUID and
+local permission names in `scope`. Require all of the following together.
+
+- `tokenUse=continuingDelegation` and the expected `presentation`.
+- The represented Member in `sub` and their organization in `org_id`.
+- The expected signing client in `client_id`, including the host for a
+  hosted Service Account.
+- `act.iss=iss` and `act.sub=service.sub` identifying the actual service.
+  Check `service.kind` (`applicationIdentity` or `serviceAccount`) and
+  require the exact `service.binding_id` only for a hosted Service Account.
+  Reject nested actors, `original_client_id` and onward exchange.
+
+Authenticated API introspection returns the same actor, presentation
+and local permissions, without a login time. The signing client uses its
+existing authenticated introspection and revocation endpoints. It sees
+the original qualified scopes. Revoking one token preserves the grant.
+For immediate withdrawal require a live, successful introspection check.
+Local verification alone can accept the bearer through expiry.
+
+Keep backend tokens, signing material and assertions on the backend.
+After any required action confirmation, a confidential service may release
+a minimal `browser` token to its own browser component in memory. Send it
+directly to the intended API with `Authorization: Bearer`. Restrict allowed
+origins, methods and headers. Use Authorization Code with S256 PKCE for
+interactive login. CORS and the presentation value provide no sender
+proof. A copied token can be reused and a stolen assertion can be redeemed
+first. Keep credentials out of model context. Isolate signing authority
+because one compromised client could affect all Members who approved it.
+
+The API checks current business and record access. A write capability may
+also cover a submission's original receipt without granting read access to
+records. A request ID selects a record. It conveys no authority. A token
+cannot attest to a click, request body or one-time business operation.
+Keep confirmation and idempotency in the client and API.
+
 ## Constrained service delegation
 
 When a Member uses an application to export a report, the reporting API may need a limited read from a separate details API. A [delegation policy](management-api.md#api-delegations) authorizes that path. The app cannot request a details token with the report authorization. An independently approved direct grant remains separate.

@@ -386,6 +386,17 @@ func (service *ManagementService) UpdateAPIResource(ctx context.Context, princip
 				return err
 			}
 		}
+		if len(impact.RemovedMemberScopes) > 0 {
+			// Returning a permission to Member use cannot revive a previous approval.
+			if _, err := tx.Exec(ctx, `WITH removed AS (
+ SELECT ARRAY(SELECT id FROM oauth_api_scope_identities WHERE resource_id=$1 AND name=ANY($2)) AS ids
+ ) UPDATE continuing_policies p SET revision=revision+1,
+ scope_ids=ARRAY(SELECT s FROM unnest(p.scope_ids) s WHERE s<>ALL(removed.ids))
+ FROM removed WHERE resource_id=$1 AND NOT withdrawn AND scope_ids && removed.ids`,
+				keyOf[APIResource](id), impact.RemovedMemberScopes); err != nil {
+				return err
+			}
+		}
 		loss := apiAccessLoss{resource: keyOf[APIResource](id), removed: impact.RemovedMemberScopes}
 		if err := loss.apply(ctx, tx); err != nil {
 			return err

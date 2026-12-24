@@ -368,8 +368,11 @@ func verifyRestoredTokens(t *testing.T, f *fixture, api identity.APIResource, re
 	}
 	var protected bool
 	if err := conn.QueryRow(ctx, `SELECT (SELECT count(*)=2 AND bool_and(revoked_at IS NOT NULL) FROM service_tokens)
- AND EXISTS(SELECT FROM service_enrollments WHERE status='cancelled' AND challenge_digest IS NULL)
- AND EXISTS(SELECT FROM service_grants WHERE approved)`).Scan(&protected); err != nil || !protected {
+ AND CASE WHEN EXISTS(SELECT FROM service_tokens WHERE continuing_policy_id IS NOT NULL) THEN
+    (SELECT bool_and(withdrawn_at IS NOT NULL) FROM continuing_grants)
+    AND (SELECT bool_and(withdrawn) FROM continuing_policies)
+ ELSE EXISTS(SELECT FROM service_enrollments WHERE status='cancelled' AND challenge_digest IS NULL)
+    AND EXISTS(SELECT FROM service_grants WHERE approved) END`).Scan(&protected); err != nil || !protected {
 		t.Fatal("restored service tokens or pending installation remain usable", err)
 	}
 	clean, err := identity.Open(ctx, dsn)
