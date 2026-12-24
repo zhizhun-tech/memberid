@@ -1284,7 +1284,8 @@ test(
         ];
         const upgraded = JSON.parse(cli(...cutover));
         assert.equal(upgraded.upgraded, true);
-        assert.equal(upgraded.currentVersion, 61);
+        const release = JSON.parse(readFileSync(path.join(distribution, "release.json"), "utf8"));
+        assert.equal(upgraded.currentVersion, release.schemaVersion);
         assert.equal(pg("SELECT count(*) FROM oidc_grants"), "0");
         assert.equal(pg("SELECT count(*) FROM authentication_sessions"), "0");
         const { organizationId: systemID } = JSON.parse(cli("setup", "identities"));
@@ -1295,7 +1296,7 @@ test(
         const currentMember = mapped("member", oldMember);
         organization.id = currentOrg;
         member.id = currentMember;
-        t.diagnostic("upgrade rehearsal: schema 52 checkpoint verified and schema 61 committed");
+        t.diagnostic(`Verified the schema 52 checkpoint and committed schema ${upgraded.currentVersion}`);
         cli(
           "client",
           "add",
