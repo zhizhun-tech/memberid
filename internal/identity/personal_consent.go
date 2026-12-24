@@ -31,7 +31,8 @@ func (s *Store) PersonalConsents(ctx context.Context, p Principal, org string) (
  FROM oauth_personal_consents WHERE member_id=$1 AND organization_id=$2
  ORDER BY client_id,scope_id,permission,CASE WHEN scope_id IS NULL THEN recipient END,approved_order DESC)
  SELECT CASE WHEN p.withdrawn_order IS NULL THEN p.id::text ELSE '' END,c.display_name,c.client_id,
- coalesce(r.resource_uri,p.recipient),p.permission,p.offline,o.organization_id IS NOT NULL,coalesce(o.offline,false)
+ coalesce(r.resource_uri,p.recipient),p.permission,p.offline,
+ o.organization_id IS NOT NULL OR e.organization_id IS NOT NULL,coalesce(o.offline,false)
  FROM previous p JOIN oidc_clients c ON c.client_id=p.client_id
  LEFT JOIN oauth_api_scope_identities i ON i.id=p.scope_id
  LEFT JOIN oauth_api_resources r ON r.id=i.resource_id
@@ -39,8 +40,11 @@ func (s *Store) PersonalConsents(ctx context.Context, p Principal, org string) (
  AND d.resource_id=i.resource_id AND d.authority='consumer' AND d.reviewed=ANY($3)
  LEFT JOIN oauth_organization_consents o ON o.client_id=d.client_id AND o.organization_id=d.organization_id
  AND o.scope_id=p.scope_id AND o.withdrawn_order IS NULL
- WHERE (p.scope_id IS NULL OR NOT i.retired) AND (p.withdrawn_order IS NULL OR o.organization_id IS NOT NULL)
- ORDER BY c.display_name,c.client_id,p.recipient,p.permission`, p.memberID, ParseKey[Organization](org), reviews)
+ LEFT JOIN oidc_application_enablements e ON e.client_id=p.client_id AND e.organization_id=p.organization_id
+ AND p.permission=$4 AND e.email_sharing='organization'
+ WHERE (p.scope_id IS NULL OR NOT i.retired)
+ AND (p.withdrawn_order IS NULL OR o.organization_id IS NOT NULL OR e.organization_id IS NOT NULL)
+ ORDER BY c.display_name,c.client_id,p.recipient,p.permission`, p.memberID, ParseKey[Organization](org), reviews, ManagedEmailConsent)
 	if err != nil {
 		return nil, err
 	}

@@ -205,14 +205,28 @@ func TestOIDCManagedEmail(t *testing.T) {
 	online := repeat(scopes)
 	setPolicy("organization")
 	f.withdrawPersonal(identity.ManagedEmailConsent)
+	if !strings.Contains(f.signIns().body, "organization independently approves online access") {
+		t.Fatal("missing organization email approval after personal withdrawal")
+	}
 	check(online, "new@example.test")
 	check(current, "")
 	approved := repeat(scopes)
+	check(approved, "new@example.test")
+	forced, _ := f.authorization(exampleClientID, scopes, url.Values{"prompt": {"consent"}})
+	review := f.call(f.browser, "GET", forced.header.Get("Location"), nil, nil)
+	f.status(review, 200)
+	if !strings.Contains(review.body, `name="consent"`) {
+		t.Fatal("organization preauthorization skipped explicit review")
+	}
+	requireAuthorizationError(t, f.submit(review.body, "decline", nil), "access_denied")
 	check(approved, "new@example.test")
 	missing, _ = silent(scopes + " offline_access")
 	requireAuthorizationError(t, missing, "consent_required")
 	setPolicy("member")
 	check(approved, "")
+	if strings.Contains(f.signIns().body, identity.ManagedEmailConsent) {
+		t.Fatal("retired email approval still listed")
+	}
 	setPolicy("organization")
 	check(approved, "")
 	latest := repeat(scopes)
@@ -262,5 +276,14 @@ func TestOIDCEmailRequiresSpecificApproval(t *testing.T) {
 	page, _ = f.loginPage(secondClientID, "openid email")
 	if !strings.Contains(page.body, `name="consent"`) {
 		t.Fatal("disabled personal consent restored")
+	}
+
+	page, proof = f.loginPage(registrationClientID, "openid email")
+	factor := f.exchange(registrationClientID, f.complete(page, ""), proof)
+	f.status(factor, 200)
+	info := f.userinfo(jsonObject(t, factor)["access_token"].(string))
+	f.status(info, 200)
+	if profile := jsonObject(t, info); profile["email"] != nil || profile["email_verified"] != nil {
+		t.Fatal("factor-only subject disclosed a Member address")
 	}
 }

@@ -189,6 +189,10 @@ and preserves other independently authorized information. Reapproval after
 a gap cannot restore disclosure on an old grant. Previously returned data
 and downstream sessions remain under the recipient's control.
 
+When both the Member and the organization approve email sharing, withdrawing
+personal approval leaves the organization's online approval in effect.
+**My sign-ins → Application permissions** shows that remaining approval.
+
 The address is the Member's preferred organizational contact. Administration
 alone provides no evidence of mailbox control. See [OIDC Core §5.1](https://openid.net/specs/openid-connect-core-1_0.html#StandardClaims).
 Clients requiring an address for provisioning or sign-in must handle absence,
