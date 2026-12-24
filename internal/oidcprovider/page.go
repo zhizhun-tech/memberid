@@ -14,17 +14,25 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/pagefooter"
 )
 
-//go:embed *.html brand.css
+//go:embed *.html *.css
 var pageFiles embed.FS
 
 var (
 	loginPage        = template.Must(pagefooter.Parse(pageFiles, "login.html").ParseFS(pageFiles, "brand.css"))
 	accountPage      = pagefooter.Parse(pageFiles, "account.html")
-	accountHomePage  = pagefooter.Parse(pageFiles, "account_home.html")
+	accountHomePage  = accountTemplate("account_home.html")
 	phoneAccountPage = pagefooter.Parse(pageFiles, "account_phone.html")
 	signInsPage      = pagefooter.Parse(pageFiles, "account_sign_ins.html")
 	logoutPage       = pagefooter.Parse(pageFiles, "logout.html")
 )
+
+type accountNavigation struct {
+	Current, MemberID, Name, OrgID, OrgName string
+}
+
+func accountTemplate(name string) *template.Template {
+	return template.Must(pagefooter.Parse(pageFiles, name).ParseFS(pageFiles, "brand.css", "account.css", "account_layout.html"))
+}
 
 func writeHTMLPage(w http.ResponseWriter, page *template.Template, data any) {
 	writeHTMLPageStatus(w, page, data, http.StatusOK)

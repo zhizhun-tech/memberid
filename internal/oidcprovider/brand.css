@@ -1,26 +1,48 @@
 :root {
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  color: #172033;
-  background: #f6f8fc;
   color-scheme: light;
-  --primary: #2a53c5;
-  --primary-hover: #2044ab;
-  --muted: #f3f5fa;
-  --muted-foreground: #53617b;
-  --border: #dce2ed;
-  --ring: #2a53c5;
+  font: 14px/1.5715 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: rgba(0,0,0,.88);
+  background: #f5f5f5;
+  --primary: #1677ff;
+  --action: #0958d9;
+  --muted-foreground: #595959;
+  --muted: #fafafa;
+  --border: #d9d9d9;
+  --line: #f0f0f0;
+  --danger: #b42318;
 }
-.brand-mark {
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
-  border-radius: 0.875rem;
-  background: linear-gradient(145deg, #476de0, var(--primary));
-  box-shadow: 0 7px 18px -8px rgb(42 83 197 / 65%);
-  color: white;
-  font-size: 1.2rem;
-  font-weight: 750;
-  letter-spacing: -0.04em;
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100svh; overflow-wrap: anywhere; }
+:where(h1,h2,h3,p,form) { margin: 0; }
+h1 { font-size: 24px; line-height: 32px; font-weight: 600; }
+h2 { font-size: 16px; line-height: 24px; font-weight: 600; }
+small { display: block; color: var(--muted-foreground); font-size: 13px; }
+a, summary { color: var(--action); cursor: pointer; text-underline-offset: 3px; }
+a { text-decoration: none; }
+a:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+input, select, button { min-width: 0; max-width: 100%; font: inherit; border-radius: 6px; border: 1px solid var(--border); color: inherit; background: #fff; }
+input:not([type=checkbox]), select, button { padding: 4px 11px; min-height: 32px; }
+input:not([type=checkbox]), select { width: 100%; }
+input:focus, select:focus { outline-offset: 1px; border-color: var(--primary); }
+input[type=checkbox] { accent-color: var(--primary); }
+input[readonly], input:disabled, select:disabled, button:disabled { background: var(--muted); color: var(--muted-foreground); cursor: default; }
+button { padding-inline: 15px; cursor: pointer; overflow-wrap: anywhere; }
+button:not(.secondary):enabled { background: var(--action); color: white; border-color: var(--action); }
+button:not(.secondary):enabled:hover { background: #003eb3; }
+button.secondary:enabled:hover { color: var(--action); border-color: var(--primary); }
+button.end { color: var(--danger); }
+.brand-mark { display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 6px; background: var(--primary); color: white; font-size: 20px; font-weight: 600; }
+body.auth { display: grid; grid-template-columns: minmax(0,1fr); align-items: center; padding: 32px 16px; }
+.auth main { width: min(100%, 440px); margin-inline: auto; padding: 32px; border: 1px solid var(--line); border-radius: 8px; background: white; }
+.auth .brand { display: flex; gap: 12px; align-items: center; margin-bottom: 24px; }
+.auth p { color: var(--muted-foreground); }
+.auth p strong { color: rgba(0,0,0,.88); }
+.auth label { display: block; margin: 16px 0 8px; }
+.auth :where(input:not([type=checkbox]),select,button) { min-height: 40px; font-size: 16px; width: 100%; }
+.auth button { margin-top: 16px; }
+.auth .feedback { display: flex; align-items: center; min-height: 44px; margin: 4px 0; color: var(--danger); }
+@media (max-width: 480px) {
+  body.auth { padding: 16px 12px; align-items: start; }
+  .auth main { padding: 20px; }
 }

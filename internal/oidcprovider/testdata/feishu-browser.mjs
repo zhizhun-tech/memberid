@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, rm, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
 const fixture = JSON.parse(Buffer.concat(chunks));
+const profile = await mkdtemp(join(fixture.profile, "edge-"));
 const child = spawn(
   fixture.browser,
   [
@@ -17,7 +18,7 @@ const child = spawn(
     "--disable-background-networking",
     "--remote-debugging-port=0",
     "--remote-debugging-address=127.0.0.1",
-    "--user-data-dir=" + fixture.profile,
+    "--user-data-dir=" + profile,
     "--host-resolver-rules=MAP accounts.feishu.cn 127.0.0.1,MAP session.example.invalid 127.0.0.1",
     "about:blank",
   ],
@@ -30,7 +31,7 @@ try {
   for (let i = 0; !port && i < 150; i++) {
     try {
       port = parseInt(
-        await readFile(join(fixture.profile, "DevToolsActivePort"), "utf8"),
+        await readFile(join(profile, "DevToolsActivePort"), "utf8"),
         10,
       );
     } catch {
@@ -255,6 +256,11 @@ try {
   }
   if (child.exitCode === null && child.signalCode === null) {
     await Promise.race([exited, sleep(3000)]);
-    if (child.exitCode === null && child.signalCode === null) child.kill();
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill();
+      await exited;
+    }
   }
+  // Windows can retain profile file handles briefly after the browser exits.
+  await rm(profile, { recursive: true, maxRetries: 10, retryDelay: 100 });
 }

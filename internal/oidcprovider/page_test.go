@@ -27,7 +27,7 @@ func TestWriteHTMLPage(t *testing.T) {
 		{loginPage, login, brokenProvider},
 		{accountPage, accountPageData{}, struct{}{}},
 		{phoneAccountPage, phoneAccountPageData{}, struct{}{}},
-		{accountHomePage, map[string]any{"Member": identity.Member{}}, struct{}{}},
+		{accountHomePage, map[string]any{"Member": identity.Member{}, "Navigation": accountNavigation{Current: "methods"}}, struct{}{}},
 		{logoutPage, map[string]string{"Request": "example-confirmation"}, struct{}{}},
 	} {
 		t.Run(tc.page.Name(), func(t *testing.T) {
@@ -52,6 +52,27 @@ func TestWriteHTMLPage(t *testing.T) {
 				t.Fatal("template failure must return a generic text error and discard partial HTML")
 			}
 		})
+	}
+}
+
+func TestAccountNavigationDistinguishesEqualNames(t *testing.T) {
+	for _, current := range []string{"member-one", "member-two"} {
+		var body bytes.Buffer
+		data := accountNavigation{Current: "methods", Name: "Same <Name>", OrgName: "Same Team", MemberID: current, OrgID: "team-" + current}
+		for _, partial := range []string{"account-nav", "account-identity"} {
+			if err := accountHomePage.ExecuteTemplate(&body, partial, data); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, marker := range []string{
+			"Same &lt;Name&gt;", "Same Team", "<code>" + current + "</code>", "<code>team-" + current + "</code>",
+			`href="/login"`, `href="/account?memberId=` + current + `" aria-current="page"`,
+			`href="/account/sign-ins?memberId=` + current + `"`, `href="/account/sign-ins?memberId=` + current + `#permissions"`,
+		} {
+			if !strings.Contains(body.String(), marker) {
+				t.Errorf("missing %q in account navigation", marker)
+			}
+		}
 	}
 }
 

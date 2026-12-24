@@ -109,6 +109,11 @@ Identity and management build as [separate Go executables](docs/service-boundari
 - **Keep common workflows consistent.** Follow familiar administration patterns for browsing, filtering, viewing details, creating, editing, and deleting records. Use consistent labels, action placement, confirmation, and feedback for equivalent tasks across pages.
 - **Reuse pages and workflows across administrator roles.** When platform and organization administrators perform the same operation on the same type of object, reuse the same pages, components, and interaction flows wherever possible. Use the current management scope to determine which records to show and the administrator's permissions to determine which actions to offer. Avoid duplicating equivalent interfaces for each role.
 
+## Identity service UI Design
+
+- Follow the Admin Portal design rules for all issuer pages. Use one focused column for authentication and authorization, and the shared account navigation for self-service. Keep the same four destinations on small screens. Display organization and Member together and provide stable identifiers to distinguish equal names.
+- Keep issuer HTML independently server-rendered. Ant Design's React components require a JavaScript runtime and hydration that the issuer does not ship. Use semantic HTML forms and controls with the shared issuer styles for this rendering constraint. Follow the [issuer UI guidance](CONTRIBUTING.md#identity-service-pages) for defaults, documented exceptions and validation.
+
 ## Testing and Acceptance
 
 - Schema 26 is the first supported database upgrade baseline. Persisted schema changes from this baseline require explicit versioned forward migrations, populated-installation upgrade acceptance, and a tested recovery procedure. Do not add reverse migrations or promise support for earlier demo schemas. Normal service startup must remain non-destructive; neither an upgrade nor recovery authorizes deleting or replacing existing user data. Changes unrelated to persistence do not require repeating upgrade rehearsals without a relevant regression risk.

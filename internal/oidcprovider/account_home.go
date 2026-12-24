@@ -88,6 +88,11 @@ func (service *Service) accountCSRF(purpose string, r *http.Request, session acc
 }
 
 func (service *Service) renderAccountHome(w http.ResponseWriter, r *http.Request, member identity.Member, loginName identity.AccountLoginNameState, csrf, message string, status int) {
+	org, err := service.store.Organization(r.Context(), identity.ParseKey[identity.Organization](member.OrganizationID))
+	if err != nil {
+		http.Error(w, "Account management temporarily unavailable", 503)
+		return
+	}
 	providers, err := service.store.Providers(r.Context(), member.OrganizationID)
 	if err != nil {
 		http.Error(w, "Account management temporarily unavailable", 503)
@@ -135,10 +140,13 @@ func (service *Service) renderAccountHome(w http.ResponseWriter, r *http.Request
 	nonce := config.RandomSecret()
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+nonce+"'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 	writeHTMLPageStatus(w, accountHomePage, struct {
-		Footer []config.FooterItem
-		Member identity.Member
-		Links  []link
+		Footer     []config.FooterItem
+		Member     identity.Member
+		Navigation accountNavigation
+		Links      []link
 		identity.AccountLoginNameState
 		Nonce, CSRF, Message string
-	}{service.configuration.Footer.Items, member, links, loginName, nonce, csrf, message}, status)
+	}{Footer: service.configuration.Footer.Items, Member: member, Links: links, AccountLoginNameState: loginName,
+		Navigation: accountNavigation{Current: "methods", MemberID: member.ID, Name: member.DisplayName, OrgName: org.DisplayName, OrgID: org.ID},
+		Nonce:      nonce, CSRF: csrf, Message: message}, status)
 }

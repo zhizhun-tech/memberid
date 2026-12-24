@@ -1,0 +1,32 @@
+.account-header, .account-brand, .account-name, .account-links a, .method { display: flex; align-items: center; gap: 12px; }
+.account-header { min-height: 64px; padding: 12px max(16px, (100% - 1080px)/2); background: white; border-bottom: 1px solid var(--line); justify-content: space-between; }
+.account-brand { color: inherit; font-size: 18px; font-weight: 600; }
+.account-layout { width: min(1080px, 100% - 32px); margin: 32px auto; display: grid; grid-template-columns: 224px minmax(0,1fr); gap: 24px; align-items: start; }
+.account-links, .panel { border-radius: 8px; background: #fff; border: 1px solid var(--line); }
+.account-links { display: grid; gap: 4px; padding: 8px; }
+.account-links a { color: inherit; min-height: 40px; padding: 8px 16px; border-radius: 6px; }
+.account-links a:focus-visible { outline-offset: -2px; }
+.account-links a:hover { background: var(--muted); text-decoration: none; }
+.account-links a[aria-current] { background: #e6f4ff; color: var(--action); font-weight: 500; }
+.account-links svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.account-main { min-width: 0; display: grid; gap: 16px; }
+.account-main > * { min-width: 0; }
+.account-name { flex-wrap: wrap; margin-top: 4px; color: var(--muted-foreground); gap: 4px 12px; }
+.account-name strong { font-weight: 500; color: rgba(0,0,0,.88); }
+.account-name summary { font-size: 13px; }
+.account-name code { font-size: 12px; }
+.panel { padding: 20px 24px; }
+.panel h2 { margin-bottom: 12px; }
+.panel form { display: grid; gap: 8px; justify-items: start; }
+.panel input { max-width: 384px; }
+.method { min-height: 44px; justify-content: space-between; border-top: 1px solid var(--line); padding-block: 10px; }
+.method:last-child { padding-bottom: 0; }
+.status { min-height: 44px; color: var(--danger); margin-block: 4px; }
+@media (max-width: 768px) {
+  .account-header { min-height: 56px; }
+  .account-layout { grid-template-columns: minmax(0,1fr); gap: 16px; margin: 12px auto; width: calc(100% - 24px); }
+  .account-links { grid-template-columns: repeat(4,minmax(0,1fr)); padding: 4px; gap: 0; }
+  .account-links a { padding: 8px 0; justify-content: center; gap: 4px; flex-direction: column; font-size: 12px; text-align: center; }
+  .panel { padding: 16px; }
+  .panel :is(input,button) { min-height: 40px; font-size: 16px; }
+}
