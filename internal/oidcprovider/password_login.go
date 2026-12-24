@@ -109,7 +109,7 @@ func (service *Service) verifyPasswordLogin(w http.ResponseWriter, r *http.Reque
 		var err error
 		expires, err = service.persistVerifiedSession(r.Context(), tx, &completed, verified.Verification, verified.MemberID, secret)
 		if err == nil {
-			next, err = service.issueInventory(r, tx, service.browserProof(r), secret)
+			next, err = service.issueInventory(r, tx, service.browserProof(r), secret, request.ClientID == "")
 		}
 		return err
 	})
@@ -120,6 +120,6 @@ func (service *Service) verifyPasswordLogin(w http.ResponseWriter, r *http.Reque
 	event.Actor = authevent.Actor{Kind: "member", ID: admission.MemberID}
 	event.MemberID, event.OrganizationID, event.BindingID = admission.MemberID, admission.OrganizationID, admission.BindingID
 	event.FactorID, event.SessionID = admission.Factor.ID, completed.SessionID
-	service.rememberSignIn(w, secret, expires, next, request.ClientID == "")
+	service.rememberSignIn(w, secret, expires, next)
 	return nil
 }

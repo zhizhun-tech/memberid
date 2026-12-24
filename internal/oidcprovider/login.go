@@ -388,7 +388,7 @@ func (service *Service) login(w http.ResponseWriter, r *http.Request, pathOrgani
 	if r.Method == http.MethodGet {
 		p := service.browserProof(r)
 		if len(p.slots) > 1 || len(p.inventories) == 0 && len(p.direct) > 0 {
-			next, err := service.issueInventory(r, service.store.Database(), p, "")
+			next, err := service.issueInventory(r, service.store.Database(), p, "", false)
 			if err != nil {
 				http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
 				return

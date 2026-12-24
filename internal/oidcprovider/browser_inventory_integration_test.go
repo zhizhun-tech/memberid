@@ -114,7 +114,7 @@ func TestBrowserInventoryTransition(t *testing.T) {
 	}
 	f.checkInventory(r, 2)
 	// Simulate a committed transition whose HTTP response never arrived.
-	next, err := service.issueInventory(r, db, service.browserProof(r), "")
+	next, err := service.issueInventory(r, db, service.browserProof(r), "", false)
 	if err != nil {
 		t.Fatal(err)
 	}

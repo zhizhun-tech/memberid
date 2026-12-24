@@ -140,21 +140,21 @@ const liveBrowserSessions = `WITH held AS (
  UNION ALL
  SELECT session_id,expires_at FROM browser_sign_ins WHERE inventory_hash=ANY($2) AND expires_at>$3
 ), live AS (
- SELECT s.id,s.secret_hash,s.verification,s.account_member_id,least(s.expires_at,s.absolute_expires_at,h.deadline) AS expiry
+ SELECT s.id,s.secret_hash,s.verification,s.account_member_id,s.sign_in_order,least(s.expires_at,s.absolute_expires_at,h.deadline) AS expiry
  FROM authentication_sessions s JOIN (SELECT id,max(deadline) AS deadline FROM held GROUP BY id) h USING(id)
  WHERE s.revoked_at IS NULL AND s.expires_at>$3 AND s.absolute_expires_at>$3
 ) `
 
 type browserInventory struct {
-	first, sameMember bool
-	secret            string
-	expires           *time.Time
-	replaces          []string
+	activate bool
+	secret   string
+	expires  *time.Time
+	replaces []string
 }
 
 // Never append a newly verified session to an older credential. The previous
 // snapshot remains usable if the response does not reach the browser.
-func (service *Service) issueInventory(r *http.Request, db accountQueryer, p browserProof, added string) (browserInventory, error) {
+func (service *Service) issueInventory(r *http.Request, db accountQueryer, p browserProof, added string, personal bool) (browserInventory, error) {
 	hashes := slices.Collect(maps.Keys(p.direct))
 	if added != "" {
 		hashes = append(hashes, config.SecretHash(added))
@@ -164,11 +164,13 @@ func (service *Service) issueInventory(r *http.Request, db accountQueryer, p bro
 	err := db.QueryRow(r.Context(), liveBrowserSessions+`, saved AS (
  INSERT INTO browser_sign_ins(inventory_hash,session_id,expires_at)
  SELECT $4,id,expiry FROM live RETURNING expires_at
-) SELECT count(*)=1,max(expires_at),EXISTS(
+) SELECT max(expires_at), count(*)=1 OR EXISTS(
  SELECT FROM live previous JOIN live fresh ON fresh.account_member_id=coalesce($7,previous.account_member_id)
- WHERE previous.secret_hash=$5 AND fresh.secret_hash=$6
+ JOIN members m ON m.id=fresh.account_member_id
+ WHERE previous.secret_hash=$5 AND fresh.secret_hash=$6 AND fresh.sign_in_order>=m.sign_in_floor
+ AND ($8 OR previous.sign_in_order<m.sign_in_floor)
 ) FROM saved`, hashes, slices.Collect(maps.Keys(p.inventories)), service.now(), config.SecretHash(next.secret),
-		current.hash, config.SecretHash(added), identity.OptionalKey[identity.Member](current.memberID)).Scan(&next.first, &next.expires, &next.sameMember)
+		current.hash, config.SecretHash(added), identity.OptionalKey[identity.Member](current.memberID), personal).Scan(&next.expires, &next.activate)
 	return next, err
 }
 
@@ -181,11 +183,11 @@ func (service *Service) publishInventory(w http.ResponseWriter, next browserInve
 	}
 }
 
-func (service *Service) rememberSignIn(w http.ResponseWriter, secret string, expires time.Time, next browserInventory, personal bool) {
+func (service *Service) rememberSignIn(w http.ResponseWriter, secret string, expires time.Time, next browserInventory) {
 	service.publishInventory(w, next)
-	// A personal reauthentication may refresh the same Member's evidence.
-	// Application sign-ins and additions never replace an existing selection.
-	if next.first || (personal && next.sameMember) {
+	// Initialize an empty session or refresh the same Member after a personal
+	// verification or a Member-wide revocation. Keep unrelated choices intact.
+	if next.activate {
 		service.cookie(w, "session", secret, expires.Sub(service.now()))
 	}
 }
