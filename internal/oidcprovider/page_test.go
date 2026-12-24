@@ -28,7 +28,7 @@ func TestWriteHTMLPage(t *testing.T) {
 		{accountPage, accountPageData{}, struct{}{}},
 		{phoneAccountPage, phoneAccountPageData{}, struct{}{}},
 		{accountHomePage, map[string]any{"Member": identity.Member{}, "Navigation": accountNavigation{Current: "methods"}}, struct{}{}},
-		{logoutPage, map[string]string{"Request": "example-confirmation"}, struct{}{}},
+		{logoutPage, logoutPageData{Request: "example-confirmation", Impact: &logoutImpact{Title: "End this sign-in?"}}, struct{}{}},
 	} {
 		t.Run(tc.page.Name(), func(t *testing.T) {
 			var want bytes.Buffer
@@ -55,6 +55,20 @@ func TestWriteHTMLPage(t *testing.T) {
 	}
 }
 
+func TestMethodProviderLabels(t *testing.T) {
+	var body bytes.Buffer
+	page := methodsPageData{Methods: []linkedMethod{
+		{Name: "DingTalk", Detail: "DingTalk", Used: true},
+		{Name: "Feishu", Detail: "Operations"},
+	}}
+	if err := accountHomePage.Execute(&body, page); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(body.String(), "DingTalk") != 1 || !strings.Contains(body.String(), "Feishu · <bdi>Operations</bdi>") {
+		t.Fatal("show custom provider names without repeating the method")
+	}
+}
+
 func TestAccountNavigationDistinguishesEqualNames(t *testing.T) {
 	for _, current := range []string{"member-one", "member-two"} {
 		var body bytes.Buffer
@@ -67,7 +81,7 @@ func TestAccountNavigationDistinguishesEqualNames(t *testing.T) {
 		for _, marker := range []string{
 			"Same &lt;Name&gt;", "Same Team", "<code>" + current + "</code>", "<code>team-" + current + "</code>",
 			`href="/login"`, `href="/account?memberId=` + current + `" aria-current="page"`,
-			`href="/account/sign-ins?memberId=` + current + `"`, `href="/account/sign-ins?memberId=` + current + `#permissions"`,
+			`href="/account/sign-ins?memberId=` + current + `"`, `href="/account/permissions?memberId=` + current + `"`,
 		} {
 			if !strings.Contains(body.String(), marker) {
 				t.Errorf("missing %q in account navigation", marker)

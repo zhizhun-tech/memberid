@@ -7,7 +7,7 @@
 <a href="/login"{{if eq .Current "accounts"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="4"/><path d="M2 21v-2a7 6 0 0 1 14 0v2M16 4a4 4 0 0 1 0 7m2 3q4 1 4 6"/></svg>Accounts</a>
 <a href="/account?memberId={{.MemberID}}"{{if eq .Current "methods"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="5"/><path d="m12 11 9-9m-4 4 3 3m-6 0 2 2"/></svg>Methods</a>
 <a href="/account/sign-ins?memberId={{.MemberID}}"{{if eq .Current "activity"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/></svg>Sign-ins</a>
-<a href="/account/sign-ins?memberId={{.MemberID}}#permissions"{{if eq .Current "permissions"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6Z"/><path d="m8 12 3 3 5-6"/></svg>Access</a>
+<a href="/account/permissions?memberId={{.MemberID}}"{{if eq .Current "permissions"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v5q0 7 9 11 9-4 9-11V6Z"/><path d="m8 12 3 3 5-6"/></svg>Access</a>
 </nav>
 {{end}}
 
@@ -15,4 +15,23 @@
 <div class="account-name"><strong><bdi>{{.Name}}</bdi></strong><bdi>{{.OrgName}}</bdi>
 <details><summary>View IDs</summary><p>Member <code>{{.MemberID}}</code></p><p>Organization <code>{{.OrgID}}</code></p></details>
 </div>
+{{end}}
+
+{{define "link-start"}}
+{{template "account-header"}}
+<div class="account-layout">
+{{template "account-nav" .Navigation}}
+<main class="account-main">
+<header><h1>Link {{.ProviderLabel}}</h1>{{template "account-identity" .Navigation}}</header>
+<section class="panel" aria-label="Verification">
+{{end}}
+
+{{define "link-end"}}
+{{if .VerifyAgain}}<p><a href="/login/{{.Navigation.OrgID}}?reauth=1" target="_blank" rel="noopener">Sign in again in a new tab</a></p>{{end}}
+</section>
+{{if eq .Request.State "completed"}}<a href="/account?memberId={{.Request.MemberID}}">View sign-in methods</a>
+{{else}}<a href="{{.ReopenURI}}">Reopen account page</a>{{end}}
+{{if .Request.ReturnURI}}<a href="{{.Request.ReturnURI}}">Return to {{.Request.ClientID}}</a>{{end}}
+</main></div>
+{{template "footer" .Footer}}
 {{end}}

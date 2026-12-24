@@ -12,13 +12,14 @@ import (
 )
 
 type logoutImpact struct {
-	Method, Account, Time string
-	Members               []logoutMember
-	Grants                []logoutGrants
-	Scoped                bool
+	Title, Action, Method, Account, Time string
+	SignIns                              int
+	Members                              []logoutMember
+	Grants                               []logoutGrants
+	Scoped                               bool
 }
 
-type logoutMember struct{ Name, Alternatives string }
+type logoutMember struct{ Name, MemberID, OrgID, Alternatives string }
 type logoutGrants struct {
 	App, ClientID, Member string
 	Offline               bool
@@ -63,11 +64,11 @@ func (service *Service) logoutTargets(r *http.Request, scope logoutScope) ([]bro
 func (service *Service) reviewBrowserLogout(w http.ResponseWriter, r *http.Request, scope logoutScope) {
 	targets, digest, err := service.logoutTargets(r, scope)
 	if err != nil {
-		http.Error(w, "Sign-out temporarily unavailable", 503)
+		service.logoutFeedback(w, 503, "Sign-out temporarily unavailable")
 		return
 	}
 	if len(targets) == 0 {
-		http.Error(w, "This sign-in is no longer available.", 403)
+		service.logoutFeedback(w, 403, "This sign-in is no longer available.")
 		return
 	}
 	scope.Digest = digest
@@ -78,15 +79,15 @@ func (service *Service) reviewBrowserLogout(w http.ResponseWriter, r *http.Reque
 func (service *Service) confirmBrowserLogout(w http.ResponseWriter, r *http.Request, scope logoutScope) {
 	targets, digest, err := service.logoutTargets(r, scope)
 	if err != nil {
-		http.Error(w, "Sign-out temporarily unavailable", 503)
+		service.logoutFeedback(w, 503, "Sign-out temporarily unavailable")
 		return
 	}
 	if len(targets) == 0 || !sameSecret(scope.Digest, digest) {
-		http.Error(w, "The signed-in accounts changed. Review sign-out again.", 403)
+		service.logoutFeedback(w, 403, "The signed-in accounts changed. Review sign-out again.")
 		return
 	}
 	if err := service.storage.endBrowserSessions(r.Context(), targets, scope.MemberID); err != nil {
-		http.Error(w, "Sign-out could not be confirmed. Reopen the account list.", 503)
+		service.logoutFeedback(w, 503, "Sign-out could not be confirmed. Reopen the account list.")
 		return
 	}
 	selected := service.selection(r)
@@ -113,7 +114,7 @@ func (service *Service) confirmBrowserLogout(w http.ResponseWriter, r *http.Requ
 			service.cookie(w, inventorySlot(value), "", -time.Second)
 		}
 	}
-	http.Redirect(w, r, "/login", http.StatusFound)
+	http.Redirect(w, r, "/login#signed-out", http.StatusFound)
 }
 
 // Application-specific reviews keep the same organization boundary as the chooser.
@@ -123,12 +124,23 @@ func (service *Service) logoutImpact(r *http.Request, targets []browserSignIn, o
 	if err != nil {
 		return nil, err
 	}
-	impact := &logoutImpact{Method: method, Account: account, Time: selected.verified.AuthenticatedAt.UTC().Format("2006-01-02 15:04:05 UTC"), Scoped: org != ""}
+	impact := &logoutImpact{
+		Title: "End this sign-in?", Action: "Sign out", SignIns: len(targets), Scoped: org != "",
+		Method: method, Account: account, Time: selected.verified.AuthenticatedAt.UTC().Format("2006-01-02 15:04:05 UTC"),
+	}
+	if scope != nil && scope.FactorID != "" {
+		impact.Title, impact.Action = "Sign out this method?", "Sign out method"
+		if len(targets) > 1 {
+			impact.Time = ""
+		}
+	}
 	memberID := ""
 	if scope != nil && scope.FactorID == "" {
 		memberID = scope.MemberID
+		impact.Title, impact.Action = "Sign out all accounts?", "Sign out all accounts"
 		impact.Method = "All accounts in this browser"
 		if memberID != "" {
+			impact.Title, impact.Action = "Sign out of this account?", "Sign out of this account"
 			impact.Method = "This account in this browser"
 		}
 		impact.Account = ""
@@ -146,7 +158,7 @@ func (service *Service) logoutImpact(r *http.Request, targets []browserSignIn, o
 	}
 	labels := map[string]string{}
 	alternatives := map[string][]string{}
-	var order []string
+	var affected []identity.Member
 	for _, session := range sessions {
 		members, err := service.store.SessionMembers(r.Context(), session.verified.Factor.ID, session.id)
 		if err != nil {
@@ -161,7 +173,9 @@ func (service *Service) logoutImpact(r *http.Request, targets []browserSignIn, o
 				if err != nil {
 					return nil, err
 				}
-				alternatives[m.ID] = append(alternatives[m.ID], label)
+				if !slices.Contains(alternatives[m.ID], label) {
+					alternatives[m.ID] = append(alternatives[m.ID], label)
+				}
 				continue
 			}
 			if _, ok := labels[m.ID]; ok {
@@ -172,11 +186,11 @@ func (service *Service) logoutImpact(r *http.Request, targets []browserSignIn, o
 				return nil, err
 			}
 			labels[m.ID] = organization.DisplayName + " — " + m.DisplayName
-			order = append(order, m.ID)
+			affected = append(affected, m)
 		}
 	}
-	for _, id := range order {
-		impact.Members = append(impact.Members, logoutMember{labels[id], strings.Join(alternatives[id], ", ")})
+	for _, m := range affected {
+		impact.Members = append(impact.Members, logoutMember{Name: labels[m.ID], MemberID: m.ID, OrgID: m.OrganizationID, Alternatives: strings.Join(alternatives[m.ID], ", ")})
 	}
 	rows, err := service.store.Database().Query(r.Context(), `SELECT coalesce(c.display_name,g.data->>'clientName',''),
   g.client_id,g.member_id,`+offlineGrant+`,count(*)

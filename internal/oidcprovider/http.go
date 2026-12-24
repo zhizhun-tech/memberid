@@ -403,7 +403,7 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/account":
 		service.accountHome(w, r)
 		return
-	case signInsPath:
+	case signInsPath, permissionsPath:
 		service.accountSignIns(w, r)
 		return
 	case "/account/link/phone":
@@ -437,7 +437,7 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		service.confirmLogout(w, r)
 		return
 	case "/signed-out":
-		service.logoutResult(w, "Signed out of MemberID.")
+		service.logoutFeedback(w, http.StatusOK, "Sign-out complete")
 		return
 	}
 	if strings.HasPrefix(r.URL.Path, "/login/") {

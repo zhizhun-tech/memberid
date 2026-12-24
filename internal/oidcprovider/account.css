@@ -17,8 +17,10 @@
 .account-name code { font-size: 12px; }
 .panel { padding: 20px 24px; }
 .panel h2 { margin-bottom: 12px; }
-.panel form { display: grid; gap: 8px; justify-items: start; }
-.panel input { max-width: 384px; }
+.panel form { display: grid; grid-template-columns: minmax(0,1fr); gap: 8px; justify-items: start; }
+.panel :is(input,select) { max-width: 384px; }
+.link-feedback { min-height: 44px; color: var(--muted-foreground); }
+.method > span:last-child { flex: none; color: var(--muted-foreground); }
 .method { min-height: 44px; justify-content: space-between; border-top: 1px solid var(--line); padding-block: 10px; }
 .method:last-child { padding-bottom: 0; }
 .status { min-height: 44px; color: var(--danger); margin-block: 4px; }
@@ -28,5 +30,5 @@
   .account-links { grid-template-columns: repeat(4,minmax(0,1fr)); padding: 4px; gap: 0; }
   .account-links a { padding: 8px 0; justify-content: center; gap: 4px; flex-direction: column; font-size: 12px; text-align: center; }
   .panel { padding: 16px; }
-  .panel :is(input,button) { min-height: 40px; font-size: 16px; }
+  .panel :is(input,button,select) { min-height: 40px; font-size: 16px; }
 }

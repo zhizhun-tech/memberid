@@ -49,6 +49,8 @@ summary { margin-top: 1.25rem; font-weight: 600; }
 </div>
 </header>
 {{if and (not .OrganizationRequired) (not .SelectedMemberID) .ProviderOrganizationName}}<small class="organization-name">{{.ProviderOrganizationName}}</small>{{end}}
+{{if and .Direct (not .Recheck) (not .Verified) (not .OrganizationRequired)}}<details><summary>Link a sign-in method</summary><p>Sign in with an existing method. Open <strong>Methods</strong> in your account to link another one.</p></details>{{end}}
+{{if .Direct}}{{template "sign-out-notice"}}{{end}}
 {{if .Recheck}}<div class="verified-account"><h2>Verify your account</h2><bdi>{{.Recheck}}</bdi> <a href="/login">Cancel</a></div>{{end}}
 {{if .Verified}}{{if .SelectedMemberID}}<div class="account-summary">{{range .Members}}<bdi>{{.Label}}</bdi>{{end}}</div>{{end}}<div class="verified-account">{{.VerificationLabel}}{{if .AccountLabel}} · <strong><bdi>{{.AccountLabel}}</bdi></strong>{{end}}</div>{{end}}
 {{if .SignIns}}

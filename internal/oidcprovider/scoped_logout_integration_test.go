@@ -50,8 +50,16 @@ func TestEndOneBrowserMember(t *testing.T) {
 	f.status(f.logoutConfirmation(review, "cancel"), 303)
 	review = f.reviewAccountLogout("Example Team")
 	late := grant(exampleClientID, f.member.ID)
-	f.status(f.logoutConfirmation(review, "confirm"), 302)
-	f.status(f.logoutConfirmation(review, "confirm"), 403)
+	result := f.logoutConfirmation(review, "confirm")
+	f.status(result, 302)
+	if result.header.Get("Location") != "/login#signed-out" {
+		t.Fatal("expected a refreshed account list with a sign-out notice")
+	}
+	repeated := f.logoutConfirmation(review, "confirm")
+	f.status(repeated, 403)
+	if !strings.Contains(repeated.body, "Review sign-out again") || !strings.Contains(repeated.body, "View accounts in this browser") {
+		t.Fatal("a repeated action should offer a fresh review")
+	}
 	f.status(f.userinfo(late), 401)
 	f.status(f.userinfo(other), 200)
 	f.status(f.refresh(exampleClientID, offline["refresh_token"].(string), ""), 200)
@@ -105,6 +113,10 @@ func TestEndRepeatedBrowserMethod(t *testing.T) {
 	f.verifyPhone(f.submit(another.body, "cancel", nil))
 	f.checkInventory(f.inventoryRequest(f.browser), 2)
 	page := f.openDirectLogin("/login")
-	f.status(f.logoutConfirmation(f.reviewSignOut(page, "Phone verified by SMS"), "confirm"), 302)
+	review := f.reviewSignOut(page, "Phone verified by SMS")
+	if !strings.Contains(review.body, "Sign out this method?") || !strings.Contains(review.body, "2 sign-ins") {
+		t.Fatal("method review did not explain the scope of repeated verification")
+	}
+	f.status(f.logoutConfirmation(review, "confirm"), 302)
 	f.checkInventory(f.inventoryRequest(f.browser), 0)
 }

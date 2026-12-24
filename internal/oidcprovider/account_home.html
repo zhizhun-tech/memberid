@@ -10,17 +10,27 @@
 {{template "account-nav" .Navigation}}
 <main class="account-main">
 <header><h1>Sign-in methods</h1>{{template "account-identity" .Navigation}}</header>
+{{if .VerifyAgain}}
+<section class="panel"><h2>Verify your account</h2><a href="/login/{{.Navigation.OrgID}}?reauth=1">Sign in again</a></section>
+{{else}}
 <section class="panel" aria-labelledby="login-name"><h2 id="login-name">Login username</h2>
 {{if .Username}}<p>{{.Username}}</p>{{else if .AllowSelfServiceUsername}}
 <form method="post" action="/account">
-<input type="hidden" name="memberId" value="{{.Member.ID}}"><input type="hidden" name="csrf" value="{{.CSRF}}">
-<label for="username">Choose a username</label><input id="username" name="username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}" required aria-describedby="name-feedback">
+<input type="hidden" name="memberId" value="{{.Navigation.MemberID}}"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<label for="username">Choose a username</label><input id="username" name="username" value="{{.Attempt}}" {{if .Message}}autofocus aria-invalid="true"{{end}} autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}" required aria-describedby="name-feedback">
 <p class="status" id="name-feedback" role="status">{{.Message}}</p>
 <button type="submit">Set login username</button>
 </form>{{else}}<p>Not set. Contact your organization administrator to set a username.</p>{{end}}
-{{if and .Message (not .AllowSelfServiceUsername)}}<p class="status" role="alert">{{.Message}}</p>{{end}}
+{{if and .Message (or .Username (not .AllowSelfServiceUsername))}}<p class="status" role="alert">{{.Message}}</p>{{end}}
+</section>
+<section class="panel" aria-labelledby="linked"><h2 id="linked">Password and linked methods</h2>
+<div class="method"><div>Password{{if .PasswordUsed}}<small>Used for this sign-in</small>{{end}}</div><span>{{.Password}}</span></div>
+{{range .Methods}}
+<div class="method"><div>{{.Name}}{{if and .Detail (ne .Detail .Name)}} · <bdi>{{.Detail}}</bdi>{{end}}{{if .Used}}<small>Used for this sign-in</small>{{end}}</div><span>{{.Status}}</span></div>
+{{end}}
 </section>
 <section class="panel" aria-labelledby="methods"><h2 id="methods">Link a sign-in method</h2>
 <nav aria-label="Link a sign-in method">{{range .Links}}<a class="method" href="{{.URL}}">{{.Label}}<span aria-hidden="true">→</span></a>{{else}}<p>No linking methods are available for this organization.</p>{{end}}</nav>
 </section>
+{{end}}
 </main></div>{{template "footer" .Footer}}</body></html>

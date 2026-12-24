@@ -20,11 +20,11 @@ var pageFiles embed.FS
 var (
 	loginPage         = withSignInForms(pagefooter.Parse(pageFiles, "login.html"))
 	accountCenterPage = withSignInForms(accountTemplate("account_center.html"))
-	accountPage       = pagefooter.Parse(pageFiles, "account.html")
+	accountPage       = accountTemplate("account.html")
 	accountHomePage   = accountTemplate("account_home.html")
-	phoneAccountPage  = pagefooter.Parse(pageFiles, "account_phone.html")
-	signInsPage       = pagefooter.Parse(pageFiles, "account_sign_ins.html")
-	logoutPage        = pagefooter.Parse(pageFiles, "logout.html")
+	phoneAccountPage  = accountTemplate("account_phone.html")
+	signInsPage       = accountTemplate("account_sign_ins.html")
+	logoutPage        = accountTemplate("logout.html")
 )
 
 type accountNavigation struct {
@@ -66,14 +66,19 @@ type signInGroup struct {
 	Methods                    []methodChoice
 }
 
+func maskedPhone(number string) string {
+	if phone, err := identity.NormalizePhone(number); err == nil {
+		return phone[3:6] + "****" + phone[10:]
+	}
+	return ""
+}
+
 func (service *Service) signInLabel(r *http.Request, verified identity.Verification) (method, account string, err error) {
 	factor := verified.Factor
 	switch factor.Type {
 	case "phone":
 		method = "Phone verified by SMS"
-		if phone, err := identity.NormalizePhone(factor.Subject); err == nil {
-			account = phone[3:6] + "****" + phone[10:]
-		}
+		account = maskedPhone(factor.Subject)
 	case "password":
 		method = "Password verified"
 		suffix, err := service.store.OrganizationLoginSuffix(r.Context(), factor.OrganizationID)

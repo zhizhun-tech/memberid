@@ -1,28 +1,21 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Link {{.ProviderLabel}} · MemberID</title>
-<style nonce="{{.Nonce}}">
-:root{font-family:system-ui,sans-serif;color:#172a34;background:#f3f6f7;color-scheme:light}
-*{box-sizing:border-box}body{margin:0;padding:2rem 1rem}main{max-width:30rem;margin:auto;background:white;border:1px solid #d8e2e6;border-radius:1rem;padding:1.5rem}h1{margin:0 0 .5rem;font-size:1.6rem}p{line-height:1.5}label{display:block;margin:.7rem 0 .3rem}input,select,button{font:inherit;min-height:2.75rem;border:1px solid #9aadb7;border-radius:.4rem;padding:.5rem .7rem;width:100%}input{background:#f1f4f5}button{background:#17566b;color:white;border-color:#17566b;cursor:pointer;margin:.6rem 0}button:disabled{background:#dce5e9;border-color:#dce5e9;color:#586b75;cursor:default}.secondary{background:white;color:#17566b}.feedback{min-height:10rem;overflow-wrap:anywhere;color:#304d5c;font-size:.95rem;margin:.6rem 0}small{display:block;color:#4c626d;overflow-wrap:anywhere;margin:.4rem 0}a{color:#17566b}.return{min-height:3rem;display:flex;align-items:center}
-{{if .Footer}}{{template "footer-style"}}{{end}}</style>
-</head>
-<body><main>
-<h1>MemberID</h1><p>Link a {{.ProviderLabel}} identity</p>
-<div class="feedback" role="status" aria-live="polite">{{.Message}}</div>
-<label for="organization">Organization</label><input id="organization" value="{{.Organization}}" readonly><small>{{.Request.OrganizationID}}</small>
-<label for="member">Member</label><input id="member" value="{{.Member}}" readonly><small>{{.Request.MemberID}}</small>
+<style nonce="{{.Nonce}}">{{template "brand.css"}}{{template "account.css"}}
+{{if .Footer}}{{template "footer-style"}}{{end}}</style></head>
+<body>
+{{template "link-start" .}}
 <form method="post" action="/account/link/{{.Request.Kind}}">
 <input type="hidden" name="request" value="{{.Request.ID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
 {{if gt (len .Providers) 1}}
 <label for="external-provider">{{.ProviderLabel}} application</label>
 <select id="external-provider" name="provider" {{if not .CanLink}}disabled{{end}}>{{range .Providers}}<option value="{{.ID}}" {{if index $.OccupiedProviders .ID}}disabled{{end}}>{{.DisplayName}}</option>{{end}}</select>
-{{else}}{{range .Providers}}<input type="hidden" name="provider" value="{{.ID}}">{{end}}{{end}}
-{{if .CanLink}}<p id="external-browser">Keep this browser window open. After approving on your phone or in an app, return here to finish linking {{.ProviderLabel}} to the Member shown above. If you closed it, reopen your account and start linking again.</p>{{end}}
-<button name="action" value="link" {{if .CanLink}}aria-describedby="external-browser"{{else}}disabled{{end}}>Verify and link {{.ProviderLabel}}</button>
-<button name="action" value="cancel" class="secondary" {{if not .CanCancel}}disabled{{end}}>Cancel verification</button>
+{{else}}{{range .Providers}}<h2><bdi>{{.DisplayName}}</bdi></h2><input type="hidden" name="provider" value="{{.ID}}">{{end}}{{end}}
+{{if .CanLink}}<p id="external-browser">Keep this browser window open. After approving on your phone or in an app, return here to finish linking {{.ProviderLabel}}. If you closed it, reopen your account and start linking again.</p>{{end}}
+{{if .Message}}<p role="status" class="link-feedback">{{.Message}}</p>{{end}}
+{{if .CanLink}}<button name="action" value="link" aria-describedby="external-browser">Verify and link {{.ProviderLabel}}</button>{{end}}
+{{if .CanCancel}}<button name="action" value="cancel" class="secondary">Cancel verification</button>{{end}}
 </form>
-<div class="return"><a href="{{.ReopenURI}}">Reopen account page</a></div>
-<div class="return">{{if .Request.ReturnURI}}<a href="{{.Request.ReturnURI}}">Return to {{.Request.ClientID}}</a>{{else}}<small>You can close this page when you are finished.</small>{{end}}</div>
-</main>{{template "footer" .Footer}}</body></html>
+{{template "link-end" .}}
+</body></html>

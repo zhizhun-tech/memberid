@@ -14,8 +14,8 @@ import (
 func TestInstallationFooterPages(t *testing.T) {
 	f := newFixture(t)
 	get := func(path string) reply { return f.call(f.browser, "GET", path, nil, nil) }
-	if r := get("/signed-out"); r.body != "Signed out of MemberID. You may close this page.\n" {
-		t.Fatal("unconfigured sign-out result changed")
+	if r := get("/signed-out"); !strings.Contains(r.body, "Sign-out complete") || !strings.Contains(r.body, `href="/login"`) || strings.Contains(r.body, "<footer") {
+		t.Fatal("missing account navigation or unexpected footer on sign-out result")
 	}
 	target := "https://example.invalid/privacy?a=1&b=2#terms"
 	f.service.configuration.Footer.Items = []config.FooterItem{
@@ -58,7 +58,7 @@ func TestInstallationFooterPages(t *testing.T) {
 			t.Fatal("footer leaked into a protocol or API response")
 		}
 	}
-	for _, path := range []string{"/account", signInsPath, phoneAccountPath, accountPath} {
+	for _, path := range []string{"/account", signInsPath, permissionsPath, phoneAccountPath, accountPath} {
 		check(get(path+"?memberId="+f.member.ID), 200)
 	}
 	sp := enableSAML(t, f)

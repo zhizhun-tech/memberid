@@ -205,7 +205,7 @@ func TestOIDCManagedEmail(t *testing.T) {
 	online := repeat(scopes)
 	setPolicy("organization")
 	f.withdrawPersonal(identity.ManagedEmailConsent)
-	if !strings.Contains(f.signIns().body, "organization independently approves online access") {
+	if !strings.Contains(f.permissions().body, "organization independently approves online access") {
 		t.Fatal("missing organization email approval after personal withdrawal")
 	}
 	check(online, "new@example.test")
@@ -224,7 +224,7 @@ func TestOIDCManagedEmail(t *testing.T) {
 	requireAuthorizationError(t, missing, "consent_required")
 	setPolicy("member")
 	check(approved, "")
-	if strings.Contains(f.signIns().body, identity.ManagedEmailConsent) {
+	if strings.Contains(f.permissions().body, identity.ManagedEmailConsent) {
 		t.Fatal("retired email approval still listed")
 	}
 	setPolicy("organization")

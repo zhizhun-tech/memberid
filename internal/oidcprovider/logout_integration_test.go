@@ -151,16 +151,18 @@ func TestLogoutConfirmationValidation(t *testing.T) {
 	bad := strings.Repeat("A", len(sealed))
 	f.status(f.call(f.browser, "POST", "/logout/confirm", url.Values{"request": {bad}, "action": {"confirm"}}, map[string]string{"Origin": f.server.URL}), 403)
 	f.service.now = func() time.Time { return time.Now().Add(11 * time.Minute) }
-	f.status(f.logoutConfirmation(page, "confirm"), 403)
+	expired := f.logoutConfirmation(page, "confirm")
+	f.status(expired, 403)
+	if !strings.Contains(expired.body, "Sign-out confirmation expired") || !strings.Contains(expired.body, `href="/login"`) || strings.Contains(expired.body, `name="request"`) {
+		t.Fatal("expired review should return to the account list without resubmitting")
+	}
 	f.service.now = time.Now
 	f.status(f.userinfo(tokens["access_token"].(string)), 200)
 }
 
 func TestLogoutWithoutActiveSession(t *testing.T) {
 	f := newFixture(t)
-	page := f.call(f.browser, "GET", "/oauth/logout", nil, nil)
-	f.status(page, 200)
-	r := f.logoutConfirmation(page, "confirm")
+	r := f.call(f.browser, "GET", "/oauth/logout", nil, nil)
 	f.status(r, 302)
 	if r.header.Get("Location") != f.server.URL+"/signed-out" {
 		t.Fatal("logout without a session did not finish locally")

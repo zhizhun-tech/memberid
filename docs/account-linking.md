@@ -6,6 +6,14 @@ MemberID hosts self-service pages for linking a freshly verified phone, DingTalk
 
 Open `/login` to see the accounts held by this browser. Each Member appears once in this issuer, even after repeated verification. Choose **Switch account** to change the active personal account across tabs. Shared phone bindings can supply separate Members. Only the active Member can open their self-service pages. The `memberId` in a link or form identifies the expected account and cannot switch the session. Reopen a form after switching. If the selected sign-in expires or is revoked, choose another explicitly.
 
+## Manage sign-in methods
+
+Use **Add account** to sign in to another Member. To add a sign-in method to an existing Member, sign in with a method that already belongs to that Member. Choose **Continue to account** or open **Methods** for the active Member. Check the Member and organization, then choose a linking action. If several applications are available, select the configured application by name.
+
+**Methods** shows the login username, whether a password has been set, and the existing bindings. **Used for this sign-in** identifies the original verification. Phone numbers are masked after submission. Completing a link keeps the same account selected. Choose **View sign-in methods** to check the result.
+
+If fresh authentication is required while linking, choose **Sign in again in a new tab**, verify the same Member, then return to the original tab and choose **Reopen account page**. MemberID checks the active Member and any registered return destination again. It never submits the earlier action automatically.
+
 ## Sign out of one browser sign-in
 
 Open `/login` to review live sign-ins in this browser.
@@ -14,15 +22,15 @@ Open `/login` to review live sign-ins in this browser.
 - **Sign out of this account** removes the selected Member from every applicable sign-in held here. A shared phone still works for other Members and for independent factor-only sessions. The removed Member must verify again.
 - **Sign out of all accounts** ends every sign-in held here. No action chooses a replacement for an account that has been signed out.
 
-If the reviewed set changes, reopen the list and review it again. A relying party logout hint still addresses only the associated sign-in. The confirmation lists affected Member choices, alternative verifications and active MemberID grants grouped by application and Member. Application policies determine which alternatives are usable. An organization-specific chooser shows the effects for that organization and links to the full browser view.
+The review names the scope, lists the affected Members with expandable IDs and separates grants that end from offline access. Repeated verifications of the same method show the number of sign-ins that will end. **Stay signed in** cancels the review without switching accounts. After confirmation, the account center refreshes the available accounts. If the reviewed set changes or confirmation expires, reopen the list and review it again. A relying party logout hint still addresses only the associated sign-in. The confirmation lists affected Member choices, alternative verifications and active MemberID grants grouped by application and Member. Application policies determine which alternatives are usable. An organization-specific chooser shows the effects for that organization and links to the full browser view.
 
-Confirmation ends the reviewed browser access, pending authorizations and dependent online grants within that scope. It also covers grants added between review and confirmation. The review distinguishes access that ends from approved offline access that continues. MemberID queues back-channel logout where configured. Each application manages its own sessions and can revoke its interactive grants on receipt. Delivery can fail. To end independent offline access use **My sign-ins**. Offline token validators can accept previously issued tokens until expiry.
+Confirmation ends the reviewed browser access, pending authorizations and dependent online grants within that scope. It also covers grants added between review and confirmation. MemberID queues back-channel logout where configured. Each application manages its own sessions and can revoke its interactive grants on receipt. Delivery can fail. To end independent offline access use **My sign-ins**. Offline token validators can accept previously issued tokens until expiry.
 
 Other sign-ins, including ones on other devices, keep their original lifetimes. The credential stays linked and the upstream provider keeps its own session. After sign-out, the chooser recalculates which methods can still represent each Member. A pending authorization tied to the ended sign-in cannot switch to another method.
 
 ## My sign-ins
 
-Open **My sign-ins** on the personal account page to see this Member’s app grants grouped by sign-in time. The page marks the current browser. A signed-out or expired browser sign-in stays visible while one of its grants has a valid Refresh Token.
+Open **Sign-ins** in the account center to view **My sign-ins** at `/account/sign-ins` with the active `+"`memberId`"+`. Each sign-in lists its own app grants and distinguishes online and offline access. The page marks the current sign-in and other sign-ins held in this browser. A signed-out or expired browser sign-in stays visible while one of its grants has a valid Refresh Token.
 
 The page and its action receipts identify the organization and Member by name and ID. A receipt says whether this browser stayed signed in. Other Members are named only when the caller holds the original live browser session, that session actually granted access for those Members, and their original bindings are still eligible. Remote sessions do not disclose other identities or applications.
 
@@ -31,6 +39,12 @@ The page and its action receipts identify the organization and Member by name an
 Managing this Member’s sign-ins through **My sign-ins** requires a fresh authentication within five minutes for this Member in their organization. **End this sign-in** ends the selected browser session and all its OIDC grants atomically. **Revoke this app grant** stops renewal for one grant. Other devices keep their own sessions. Ending the session queues [back-channel logout](oidc.md#back-channel-logout) for participating apps. Apps manage their local sessions, and services validating issued access tokens offline may accept them until expiry.
 
 One SSO session can hold grants for independent Members or a factor-only application. In those cases the page shows only the selected Member’s grants and offers individual revocation. Schema 41 and earlier did not record the originating Member. After upgrading, authenticate again to use this view. Historical grants remain individually manageable; an expired historical session can also be ended when all its grants belong to this Member. Existing sessions with no recorded Member or Member grant cannot be attributed to an account.
+
+## Application permissions
+
+Choose **Access** in the account center to review `/account/permissions?memberId=<member-id>` after recent authentication. Each application lists its permissions and recipients. Personal approval and any independent organization approval show their own online or offline scope.
+
+Withdrawing personal approval affects all devices. An independent organization approval can continue to cover an API permission. Withdrawing required identity or delegation permissions ends dependent grants. To end a single grant while preserving approvals, use **Sign-ins**. See [OIDC consent](oidc.md) for the effects on issued tokens and renewal.
 
 ## Choose a login username
 
@@ -94,13 +108,13 @@ The result is a completed account operation, not a reusable phone-authentication
 
 The Member's identifier and locally managed display name remain unchanged. The same verified phone or provider person may link to separate Members in different organizations. DingTalk bindings use independent provider namespaces; phone bindings keep each organization's Member distinct. Matching contacts or names never merge identities. A provider identity already bound to another Member in the organization is a conflict. Self-service cannot replace an occupied factor slot, restore a revoked binding, remove a factor, or transfer one between Members. Operators handle those administrative decisions through the separate management interface.
 
-Successful linking adds the verified factor binding to the selected Member. It does not change the source session, create an OIDC grant, reset authentication time, extend deadlines, or replace the current browser cookie. Existing grants retain their original factor provenance and limits; subsequent eligibility checks observe the new binding and applicable directory evidence. A later standard login with the linked factor resolves to the same Member subject in that organization. The result page offers the registered return link, or tells the user they can close the page when no client destination was supplied.
+Successful linking adds the verified factor binding to the selected Member. It does not change the source session, create an OIDC grant, reset authentication time, extend deadlines, or replace the current browser cookie. Existing grants retain their original factor provenance and limits; subsequent eligibility checks observe the new binding and applicable directory evidence. A later standard login with the linked factor resolves to the same Member subject in that organization. The result page offers the registered return link when supplied.
 
-The fresh-install schema is version 52. Databases with another schema version are rejected without automatic migration or reset. Existing login sessions and grants retain their normal lifetimes within a compatible installation. Account requests become eligible for cleanup after five minutes. The running authentication process removes them during normal expiry cleanup; removing an expired session also removes its account requests. No upstream authorization code or provider token is stored in these requests.
+See [database upgrades](database-upgrades.md) for the supported schema and migration procedure. Existing login sessions and grants retain their normal lifetimes within a compatible installation. Account requests become eligible for cleanup after five minutes. The running authentication process removes them during normal expiry cleanup; removing an expired session also removes its account requests. No upstream authorization code or provider token is stored in these requests.
 
 ## Validation boundary
 
-Automated HTTP and disposable-PostgreSQL tests cover real forms and callbacks, phone attempt limits, atomic verification rollback, cancellation during SMS delivery, CSRF, browser and session binding, exact return validation, fresh authentication, cancellation, concurrent replay, failed upstream verification, eligibility changes during provider I/O, binding conflicts, distinct organizations, stable OIDC subjects, and original session/grant preservation. Browser inspection of the actual phone template at 320-pixel width confirmed identical input and button positions across seven synthetic states, with no horizontal overflow. These are rendered-state checks, separate from HTTP flow validation. Feishu HTTP/database regressions additionally cover PKCE, wrong tenant and application selection, cross-organization requests, source changes during upstream I/O, conflicting and revoked slots, concurrent callbacks, unchanged sessions/grants, and stable OIDC subjects and SP-specific SAML NameIDs. These checks simulate SMS delivery, DingTalk, and Feishu and do not establish real upstream authorization or live GitLab acceptance.
+Automated HTTP and disposable-PostgreSQL tests cover real forms and callbacks, phone attempt limits, atomic verification rollback, cancellation during SMS delivery, CSRF, browser and session binding, exact return validation, fresh authentication, cancellation, concurrent replay, failed upstream verification, eligibility changes during provider I/O, binding conflicts, distinct organizations, stable OIDC subjects, and original session/grant preservation. Feishu HTTP/database regressions additionally cover PKCE, wrong tenant and application selection, cross-organization requests, source changes during upstream I/O, conflicting and revoked slots, concurrent callbacks, unchanged sessions/grants, and stable OIDC subjects and SP-specific SAML NameIDs. These checks simulate SMS delivery, DingTalk, and Feishu and do not establish real upstream authorization or live GitLab acceptance.
 
 ### Browser regression: external authorization redirects
 

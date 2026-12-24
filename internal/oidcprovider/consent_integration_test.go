@@ -38,7 +38,7 @@ func (f *fixture) rememberedCode(response reply) string {
 
 func (f *fixture) withdrawPersonal(scope string) string {
 	f.t.Helper()
-	page := f.signIns()
+	page := f.permissions()
 	f.status(page, 200)
 	match := regexp.MustCompile(`name="consentId" value="([^"]+)">Withdraw my approval for ` + regexp.QuoteMeta(scope) + `</button>`).FindStringSubmatch(page.body)
 	if len(match) != 2 {
@@ -57,6 +57,11 @@ func (f *fixture) withdrawPersonal(scope string) string {
 		}
 	}
 	return match[1]
+}
+
+func (f *fixture) permissions() reply {
+	f.t.Helper()
+	return f.call(f.browser, "GET", permissionsPath+"?memberId="+f.member.ID, nil, nil)
 }
 
 func TestRememberedPersonalConsent(t *testing.T) {
@@ -163,7 +168,7 @@ func TestOrganizationConsentOverlap(t *testing.T) {
 	approve := `[{"authority":"consumer","scopes":["read","write"],"preauthorized":true,"offlineConsent":true}]`
 	a.decide(org, r.ID, approve, 200)
 	a.withdrawPersonal(read)
-	if !strings.Contains(a.signIns().body, "organization independently approves access even while you are away") {
+	if !strings.Contains(a.permissions().body, "organization independently approves access even while you are away") {
 		t.Fatal("independent approval lost")
 	}
 	silent, proof := a.scopeLogin(org, "offline_access "+read, "none", r.ResourceURI)
@@ -224,12 +229,12 @@ func TestConsentConcurrentWithdrawal(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The same scope is present on both clients. Select the reviewed client.
-	page := f.signIns()
+	page := f.permissions()
 	f.status(page, 200)
-	parts := strings.Split(page.body, "<li><div>")
+	parts := strings.Split(page.body, `<section class="panel">`)
 	var id string
 	for _, part := range parts[1:] {
-		if strings.Contains(strings.Split(part, "</div>")[0], exampleClientID) {
+		if strings.Contains(strings.Split(part, "</header>")[0], exampleClientID) {
 			id = hidden(t, part, "consentId")
 			break
 		}
