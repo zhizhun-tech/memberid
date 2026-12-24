@@ -81,7 +81,7 @@ func TestAccountNavigationDistinguishesEqualNames(t *testing.T) {
 		for _, marker := range []string{
 			"Same &lt;Name&gt;", "Same Team", "<code>" + current + "</code>", "<code>team-" + current + "</code>",
 			`href="/login"`, `href="/account?memberId=` + current + `" aria-current="page"`,
-			`href="/account/sign-ins?memberId=` + current + `"`, `href="/account/sign-ins?memberId=` + current + `#permissions"`,
+			`href="/account/sign-ins?memberId=` + current + `"`, `href="/account/permissions?memberId=` + current + `"`,
 		} {
 			if !strings.Contains(body.String(), marker) {
 				t.Errorf("missing %q in account navigation", marker)

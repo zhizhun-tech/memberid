@@ -58,7 +58,7 @@ func TestInstallationFooterPages(t *testing.T) {
 			t.Fatal("footer leaked into a protocol or API response")
 		}
 	}
-	for _, path := range []string{"/account", signInsPath, phoneAccountPath, accountPath} {
+	for _, path := range []string{"/account", signInsPath, permissionsPath, phoneAccountPath, accountPath} {
 		check(get(path+"?memberId="+f.member.ID), 200)
 	}
 	sp := enableSAML(t, f)
