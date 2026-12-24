@@ -1,6 +1,6 @@
 {
   "schemaVersion": 62,
-  "bffSchemaVersion": 1,
+  "bffSchemaVersion": 2,
   "components": {
     "memberid-identity": {"package": "./cmd/memberid-identity", "api": "scim"},
     "memberid-management": {"package": "./cmd/memberid-management", "api": "management"},

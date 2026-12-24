@@ -175,6 +175,106 @@ func switchCallback(t *testing.T, f *fixture, address string) string {
 	return r.header.Get("Location")
 }
 
+func TestPortalSavedAccounts(t *testing.T) {
+	runPortalBFF(t, func(f *fixture, portal *httptest.Server, firstCSRF string) {
+		op := identity.OperatorPrincipal()
+		ctx := t.Context()
+		b, err := f.store.CreateMember(ctx, op, f.member.OrganizationID, "Independent admin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		password, err := f.store.SetMemberPassword(ctx, op, b.OrganizationID, b.ID, "independent")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.store.SetAdministrator(ctx, op, b.OrganizationID, b.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		get := func(path string) reply { t.Helper(); return f.call(f.browser, "GET", path, nil, nil) }
+		view := func(member string) string {
+			t.Helper()
+			r := get(portal.URL + "/bff/v1/session")
+			f.status(r, 200)
+			v := jsonObject(t, r)
+			if v["actor"].(map[string]any)["memberId"] != member {
+				t.Fatal("unexpected actor")
+			}
+			return v["csrf"].(string)
+		}
+		list := func(count int) string {
+			t.Helper()
+			r := get(portal.URL + "/bff/v1/accounts")
+			f.status(r, 200)
+			v := jsonObject(t, r)
+			if len(v["items"].([]any)) != count || strings.Contains(r.body, "refresh") || strings.Contains(r.body, "grantId") {
+				t.Fatal("incorrect account projection")
+			}
+			return v["csrf"].(string)
+		}
+		activate := func(member, token string, status int) {
+			t.Helper()
+			portalAction(t, f, portal, "POST", "accounts/switch", token, `{"memberId":"`+member+`"}`, status)
+		}
+		start := func() string {
+			t.Helper()
+			request := get(portal.URL + "/auth/login?add=1")
+			f.status(request, 303)
+			authorize := get(request.header.Get("Location"))
+			f.status(authorize, 302)
+			page := get(authorize.header.Get("Location"))
+			f.status(page, 200)
+			if !strings.Contains(page.body, `value="password"`) {
+				t.Fatal("account chooser did not offer independent sign-in")
+			}
+			result := f.submit(page.body, "password", url.Values{"username": {"independent@" + b.OrganizationID}, "password": {password}})
+			if result.status == 200 {
+				result = f.submit(result.body, "continue", url.Values{"member": {b.ID}, "consent": {"yes"}})
+			}
+			f.status(result, 303)
+			returned := get(result.header.Get("Location"))
+			f.status(returned, 302)
+			return returned.header.Get("Location")
+		}
+		list(1)
+		for range 2 {
+			callback := get(start())
+			f.status(callback, 303)
+			if callback.header.Get("Location") != "/" {
+				t.Fatal("failed to add independent account", callback.header.Get("Location"))
+			}
+			list(2)
+			view(f.member.ID)
+		}
+		portalAction(t, f, portal, "GET", "session", firstCSRF, "", 403)
+		before := view(f.member.ID)
+		token := list(2)
+		activate(b.ID, before, 403)
+		activate(f.otherMember.ID, token, 403)
+		pending := start()
+		activate(b.ID, token, 204)
+		bCSRF := view(b.ID)
+		activate(f.member.ID, token, 403)
+		if r := get(pending); !strings.HasPrefix(r.header.Get("Location"), "/?loginError=") {
+			t.Fatal("stale callback replaced selection")
+		}
+		if view(b.ID) != bCSRF {
+			t.Fatal("stale callback changed the active grant")
+		}
+		activate(f.member.ID, list(2), 204)
+		if view(f.member.ID) == before {
+			t.Fatal("old form revived after switching back")
+		}
+		portalAction(t, f, portal, "GET", "session", before, "", 403)
+		token = list(2)
+		if err := f.store.SetAdministrator(ctx, op, b.OrganizationID, b.ID, false); err != nil {
+			t.Fatal(err)
+		}
+		activate(b.ID, token, 403)
+		list(1)
+		view(f.member.ID)
+	})
+}
+
 func TestPortalIdentitySwitch(t *testing.T) {
 	runPortalBFF(t, func(f *fixture, portal *httptest.Server, csrf string) {
 		if err := f.store.SetAdministrator(t.Context(), identity.OperatorPrincipal(), f.otherMember.OrganizationID, f.otherMember.ID, true); err != nil {
@@ -270,6 +370,20 @@ func TestPortalIdentitySwitch(t *testing.T) {
 		csrf = view["csrf"].(string)
 		call("complete", second, 409)
 		call("complete", first, 409)
+		// Local logout removes only the active grant, without fallback.
+		selectAccount := func() string {
+			t.Helper()
+			r := f.call(f.browser, "GET", portal.URL+"/bff/v1/accounts", nil, nil)
+			f.status(r, 200)
+			return jsonObject(t, r)["csrf"].(string)
+		}
+		oldSelection := selectAccount()
+		portalAction(t, f, portal, "POST", "logout", csrf, "", 204)
+		f.status(f.call(f.browser, "GET", portal.URL+"/bff/v1/session", nil, nil), 401)
+		back := `{"memberId":"` + f.member.ID + `"}`
+		portalAction(t, f, portal, "POST", "accounts/switch", oldSelection, back, 403)
+		portalAction(t, f, portal, "POST", "accounts/switch", selectAccount(), back, 204)
+		f.status(f.call(f.browser, "GET", portal.URL+"/bff/v1/session", nil, nil), 200)
 	})
 }
 

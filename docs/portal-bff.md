@@ -71,6 +71,13 @@ traffic. Key rotation and registration are operator actions.
   a Secure HttpOnly Strict `__Host-memberid-admin` cookie. Navigations
   finish on the clean local path or `/?loginError=...` with a fixed error
   code. A login error cannot confirm a session.
+* To add an account, navigate to `/auth/login?add=1` at the portal origin.
+  The authorization request asks for account selection. The same OIDC and
+  management checks apply. Independent administrators need no common
+  phone or shared issuer session. A successful login preserves a different
+  active account. Signing in again as the same issuer and subject replaces
+  only that grant. When there is no active account, an explicit login can
+  establish one. A failed callback leaves existing grants alone.
 * Bootstrap a new view with `GET /bff/v1/session`. Keep `csrf` in memory.
   Send it as `X-CSRF-Token` on subsequent reads and all writes. An old tab
   must discard protected data on `invalid_csrf`. POST also requires the
@@ -98,7 +105,7 @@ traffic. Key rotation and registration are operator actions.
   A confirmed grant denial ends the session. Never replay a business
   request or trigger renewal on an HTTP 401 or 403.
 * Hide protected state on denial or outage. `401 sign_in_required` needs a
-  new login. A `403 forbidden` indicates loss of permission. A `503` allows
+  new login or an explicit switch to a valid saved account. A `403 forbidden` indicates loss of permission. A `503` allows
   another read when the dependency is available. Never replay a mutation.
 * `POST /bff/v1/logout` takes no body. A 204 confirms local logout even if
   management access was withdrawn or the issuer is unavailable. The local
@@ -117,6 +124,31 @@ All assets require an active session and the same live administrator check.
 Documentation reads never extend a session.
 
 ## Changing identity and opening personal settings
+
+### Saved portal accounts
+
+`GET /bff/v1/accounts` lists the portal accounts in the current browser
+and returns a switch-only CSRF value. It requires the Strict cookie and
+accepts only the portal Origin when supplied. It never reads issuer
+cookies, extends idle time or starts a refresh. The BFF checks available
+bearers using the management API and omits denied accounts. A saved grant
+whose bearer needs renewal or is rotating has `needsCheck` set. The
+display name in that case comes from the last login.
+
+To switch, send `{"memberId":"…"}` to `POST /bff/v1/accounts/switch` with
+the exact Origin and the list's `csrf` in `X-CSRF-Token`. Only this
+foreground selection can renew a saved target. The BFF verifies its
+current administrator, organization and grant before committing. A 204
+means all tabs now share that selection. Reload the session before any
+business request. An old form, review or switch cannot follow a change
+of account, even when the user switches back. Operations accepted before
+a switch keep the original bearer and audit actor.
+
+Local logout, grant expiry and back-channel logout remove only affected
+access. Another saved account requires an explicit switch. The list
+remains available with no active account while other grants remain.
+
+### Shared phone and personal settings
 
 * Send the original view's CSRF header to `GET /bff/v1/identities`. Continue
   with `after` from `nextAfter`. The [management service](management-api.md)
@@ -142,12 +174,12 @@ and CSRF header. The BFF checks the original session, consumes the code once,
 then verifies the returned Member and organization through OIDC and `/me`.
 Start over on interruption. No code or token is sent to the static app.
 
-Switching requires a successful management identity-switch check using the
+The shared-phone flow requires a successful management identity-switch check using the
 target bearer and original grant reference. The management service checks
 the same client, current grants, phone factor and SSO session. A single BFF
-transaction replaces only the source session, preserves its absolute limit,
-checks logout receipts and queues its old grant for revocation. A failed
-insert restores the original session. Success rotates CSRF and returns
+transaction keeps the source account, caps the new session at the
+source absolute limit and checks logout receipts. A failed insert
+leaves the original selection unchanged. Success rotates CSRF and returns
 `/` as the destination.
 
 Personal settings instead return the configured issuer's `/account` page

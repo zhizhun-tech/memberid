@@ -69,16 +69,21 @@ func query(r *http.Request, names ...string) (url.Values, bool) {
 }
 
 func (s *Service) login(w http.ResponseWriter, r *http.Request) {
-	q, ok := query(r, "returnTo")
+	q, ok := query(r, "returnTo", "add")
 	path := q.Get("returnTo")
 	if path == "" {
 		path = "/"
 	}
-	if !ok || !validReturn(path) {
+	if !ok || !validReturn(path) || q.Has("add") && q.Get("add") != "1" {
 		problem(w, 400, "invalid_return")
 		return
 	}
-	target, err := s.begin(w, r, portalstore.NewLogin(path, readCookie(r, sessionCookie)))
+	login, err := s.store.BindLogin(r.Context(), path, readCookie(r, sessionCookie))
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	target, err := s.begin(w, r, login)
 	if err != nil {
 		problem(w, 503, "unavailable")
 		return
@@ -97,6 +102,9 @@ func (s *Service) begin(w http.ResponseWriter, r *http.Request, login portalstor
 		opts = append(opts, oauth2.SetAuthURLParam("scope", "openid memberid.management offline_access"))
 	}
 	age := "14400"
+	if login.Action == "" && r.URL.Query().Get("add") == "1" {
+		opts = append(opts, oauth2.SetAuthURLParam("prompt", "select_account"))
+	}
 	if login.Action != "" {
 		login.StartedAt = time.Now().Unix()
 		state = "action." + state
@@ -192,7 +200,7 @@ func (s *Service) exchange(w http.ResponseWriter, r *http.Request, login portals
 		return
 	}
 	secret := rand.Text()
-	actor := portalstore.Identity{Issuer: s.Issuer, ClientID: s.ClientID, Subject: c.Subject, OrganizationID: me.OrganizationID,
+	actor := portalstore.Identity{DisplayName: me.DisplayName, Issuer: s.Issuer, ClientID: s.ClientID, Subject: c.Subject, OrganizationID: me.OrganizationID,
 		SID: c.SessionID, CSRF: rand.Text(), GrantID: me.SourceGrantID}
 	if source != nil {
 		established = s.finishAction(w, r.WithContext(ctx), login, *source, actor, tokens, c.GetAuthTime(), me)

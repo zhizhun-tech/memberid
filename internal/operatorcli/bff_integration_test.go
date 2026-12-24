@@ -11,7 +11,6 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -57,14 +56,14 @@ func TestPortalDatabaseLifecycle(t *testing.T) {
 		}
 		return u
 	}
-	core, source, target := database(), database(), database()
+	core, source, target, legacy := database(), database(), database(), database()
 	name := func(db *url.URL) string { return strings.TrimPrefix(db.Path, "/") }
 	dsn := func(db *url.URL, who *url.Userinfo) string {
 		profile := *db
 		profile.User = who
 		return profile.String()
 	}
-	for _, db := range []*url.URL{source, target} {
+	for _, db := range []*url.URL{source, target, legacy} {
 		exec(admin, "ALTER DATABASE "+name(db)+" OWNER TO "+owner.Username())
 		exec(admin, "REVOKE ALL ON DATABASE "+name(db)+" FROM PUBLIC")
 		exec(admin, "GRANT CONNECT ON DATABASE "+name(db)+" TO "+runtime.Username())
@@ -168,7 +167,7 @@ func TestPortalDatabaseLifecycle(t *testing.T) {
 	exec(operator, "GRANT UPDATE (authenticated_at) ON admin_portal.sessions TO "+runtime.Username())
 	command(false, runtimeURL, "test", check...)
 	exec(operator, "REVOKE UPDATE (authenticated_at) ON admin_portal.sessions FROM "+runtime.Username())
-	exec(operator, "UPDATE admin_portal.schema_history SET version=99,backup_id='test',backup_sha256=repeat('a',64)")
+	exec(operator, "UPDATE admin_portal.schema_history SET version=99,backup_id='test',backup_sha256=repeat('a',64) WHERE version=1")
 	command(false, runtimeURL, "test", check...)
 	exec(operator, "UPDATE admin_portal.schema_history SET version=1,backup_id=NULL,backup_sha256=NULL WHERE version=99")
 	const toggleChecksum = "UPDATE admin_portal.schema_history SET sql_sha256=set_byte(sql_sha256,0,1 # get_byte(sql_sha256,0))"
@@ -244,63 +243,118 @@ func TestPortalDatabaseLifecycle(t *testing.T) {
 		t.Fatal("restart lost in-flight claim", err)
 	}
 	live.Close()
-	testPortalUpgrade(t, ownerURL, directory)
+	// Populate the frozen schema from genuine encrypted fixtures, including
+	// an in-flight rotation and a pending login. Keep the source untouched.
+	baseline, err := os.ReadFile("../portalstore/0001_portal.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	one, populated := connect(dsn(legacy, owner)), connect(ownerURL)
+	exec(one, string(baseline))
+	copyRows := func(table, fields, filter string) {
+		t.Helper()
+		rows, err := populated.Query(ctx, "SELECT "+fields+" FROM admin_portal."+table+" WHERE "+filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		values, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) ([]any, error) { return r.Values() })
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := one.CopyFrom(ctx, pgx.Identifier{"admin_portal", table}, strings.Split(fields, ","), pgx.CopyFromRows(values)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	copyRows("schema_history", "version,sql_sha256,settings_sha256,applied_at", "version=1")
+	copyRows("sessions", "secret_hash,grant_hash,logout_hash,sealed,authenticated_at,absolute_expires_at,expires_at,generation,rotation_id,rotating_since", "true")
+	copyRows("logins", "state_hash,browser_hash,sealed,expires_at", "expires_at>clock_timestamp()")
+	one.Close(ctx)
+	populated.Close(ctx)
+	upgradePath := filepath.Join(base, "v1-backup")
+	upgrade := command(true, dsn(legacy, owner), "test", "upgrade", "--directory", directory, "--backup-directory", upgradePath, "--source-version", "test", "--maintenance-confirmed")
+	if !upgrade.Upgraded || upgrade.Backup == nil {
+		t.Fatal("missing schema 1 upgrade receipt")
+	}
+	// The pre-upgrade backup belongs to the schema 1 binary.
+	command(false, "", "test", "backup-check", "--backup-directory", upgradePath)
+	upgraded := open(dsn(legacy, runtime), directory)
+	if current, err := upgraded.Session(ctx, "ordinary"); err != nil || current.Access != "updated" || !current.Active || current.Generation != 2 {
+		t.Fatal("upgrade changed the active grant", err)
+	}
+	if current, err := upgraded.Session(ctx, "uncertain"); err != nil || current.RotatingSince == nil {
+		t.Fatal("upgrade lost refresh claim", err)
+	}
+	if _, err := upgraded.ConsumeLogin(ctx, "pending", "browser"); err != nil {
+		t.Fatal("upgrade lost pending login", err)
+	}
+	one = connect(dsn(legacy, owner))
+	var receiptSaved bool
+	if err := one.QueryRow(ctx, "SELECT backup_id=$1 AND backup_sha256=$2 FROM admin_portal.schema_history WHERE version=2", upgrade.Backup.ID, upgrade.Backup.SHA256).Scan(&receiptSaved); err != nil || !receiptSaved {
+		t.Fatal("missing upgrade evidence", err)
+	}
+	testBrowserSelection(t, upgraded, open(dsn(legacy, runtime), directory), one)
 	if err := os.WriteFile(filepath.Join(backup, "installation", "portal-store.json"), wrong, 0600); err != nil {
 		t.Fatal(err)
 	}
 	command(false, "", "test", verify...)
 }
 
-// Exercise the real upgrade command with a test-only future migration.
-// The repository's first release still contains only its own baseline.
-func testPortalUpgrade(t *testing.T, ownerURL, directory string) {
+func testBrowserSelection(t *testing.T, a, b *portalstore.Store, db *pgx.Conn) {
 	t.Helper()
-	tmp := t.TempDir()
-	path, err := filepath.Abs("../portalstore/next_test_step.go")
+	ctx := t.Context()
+	original, err := a.Session(ctx, "ordinary")
 	if err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(tmp, "step.go")
-	if err := os.WriteFile(file, []byte(`package portalstore
-func init() { steps=append(steps,"ALTER TABLE admin_portal.sessions ADD COLUMN example boolean DEFAULT true") }
-`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	data, err := json.Marshal(map[string]any{"Replace": map[string]string{path: file}})
+	login, err := a.BindLogin(ctx, "/", "ordinary")
 	if err != nil {
 		t.Fatal(err)
 	}
-	overlay := filepath.Join(tmp, "overlay.json")
-	if err := os.WriteFile(overlay, data, 0600); err != nil {
+	actor := original.Identity
+	actor.Subject, actor.GrantID, actor.SID, actor.CSRF = uuid.NewString(), uuid.NewString(), uuid.NewString(), rand.Text()
+	now := time.Now()
+	tokens := portalstore.Tokens{Access: rand.Text(), Refresh: rand.Text(), AccessExpiresAt: now.Add(time.Hour)}
+	if err := a.CreateSession(ctx, login, "both", actor, tokens, now, now.Add(3*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("MEMBERID_BFF_DATABASE_URL", ownerURL)
-	backup := filepath.Join(tmp, "snapshot")
-	command := exec.CommandContext(t.Context(), "go", "run", "-overlay", overlay, "../../cmd/memberid-operator",
-		"bff", "upgrade", "--directory", directory, "--backup-directory", backup, "--source-version", "test", "--maintenance-confirmed")
-	command.Stderr = os.Stderr
-	out, err := command.Output()
-	if err != nil {
+	if _, err := a.Session(ctx, "ordinary"); !errors.Is(err, portalstore.ErrSession) {
+		t.Fatal("old cookie accepted", err)
+	}
+	saved, err := a.Accounts(ctx, "both")
+	if err != nil || len(saved) != 2 || !saved[0].Active || saved[1].Active || saved[0].GrantID != original.GrantID || saved[0].CSRF == original.CSRF || !saved[0].ExpiresAt.Equal(original.ExpiresAt) {
+		t.Fatal("add changed the source grant", err)
+	}
+	// Race two replicas holding the same browser snapshot.
+	type outcome struct {
+		secret string
+		err    error
+	}
+	results := make(chan outcome, 2)
+	for _, store := range []*portalstore.Store{a, b} {
+		go func() {
+			next := rand.Text()
+			results <- outcome{next, store.Activate(ctx, "both", next, original.GrantID, saved[1])}
+		}()
+	}
+	winner, loser := <-results, <-results
+	if winner.err != nil {
+		winner, loser = loser, winner
+	}
+	if winner.err != nil || !errors.Is(loser.err, portalstore.ErrSession) {
+		t.Fatal("switch was not atomic", winner.err, loser.err)
+	}
+	saved, err = b.Accounts(ctx, winner.secret)
+	if err != nil || len(saved) != 2 || saved[0].GrantID != actor.GrantID || !saved[1].AbsoluteExpiresAt.Equal(original.AbsoluteExpiresAt) {
+		t.Fatal("switched grant or original deadline", err)
+	}
+	if _, err := db.Exec(ctx, "UPDATE admin_portal.sessions SET expires_at=statement_timestamp() WHERE NOT active"); err != nil {
 		t.Fatal(err)
 	}
-	var result portalstore.Result
-	if err := json.Unmarshal(out, &result); err != nil || !result.Upgraded || result.Version != portalstore.SchemaVersion()+1 || result.Backup == nil {
-		t.Fatal("missing upgrade evidence", string(out), err)
+	if err := a.Activate(ctx, winner.secret, "unexpected", actor.GrantID, saved[1]); !errors.Is(err, portalstore.ErrSession) {
+		t.Fatal("expired target accepted", err)
 	}
-	if err := Run(t.Context(), []string{"bff", "backup-check", "--backup-directory", backup}, io.Discard, io.Discard, "test"); err != nil {
-		t.Fatal(err)
-	}
-	db, err := pgx.Connect(t.Context(), ownerURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close(t.Context())
-	var ordinary, uncertain int
-	err = db.QueryRow(t.Context(), `SELECT count(*) FILTER(WHERE rotation_id IS NULL),count(*) FILTER(WHERE rotation_id IS NOT NULL)
- FROM admin_portal.sessions WHERE example AND EXISTS (SELECT FROM admin_portal.schema_history WHERE version=$1 AND backup_id=$2 AND backup_sha256=$3)`,
-		result.Version, result.Backup.ID, result.Backup.SHA256).Scan(&ordinary, &uncertain)
-	if err != nil || ordinary != 1 || uncertain != 1 {
-		t.Fatal("upgrade lost state or receipt", ordinary, uncertain, err)
+	if current, err := b.Session(ctx, winner.secret); err != nil || current.GrantID != actor.GrantID {
+		t.Fatal("failed switch lost source", err)
 	}
 }
 
@@ -466,7 +520,8 @@ func testPortalSessions(t *testing.T, a, b *portalstore.Store, operator *pgx.Con
 	create("signed-out", "revoked-token")
 	claim, err = a.BeginRefresh(ctx, "signed-out", 1)
 	require(err)
-	require(b.Logout(ctx, "signed-out"))
+	_, err = b.Logout(ctx, "signed-out")
+	require(err)
 	if err := a.FinishRefresh(ctx, claim, next, now.Add(time.Hour)); !errors.Is(err, portalstore.ErrRotation) {
 		t.Fatal("logout reversed", err)
 	}

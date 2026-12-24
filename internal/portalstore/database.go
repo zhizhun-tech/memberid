@@ -24,9 +24,12 @@ import (
 //go:embed 0001_portal.sql
 var baseline string
 
+//go:embed 0002_accounts.sql
+var browserAccounts string
+
 // Append one SQL step per target. The index plus one is the independent
 // BFF schema version, including the original definition at version 1.
-var steps = []string{baseline}
+var steps = []string{baseline, browserAccounts}
 
 func SchemaVersion() int { return len(steps) }
 
@@ -165,7 +168,7 @@ func grant(ctx context.Context, tx pgx.Tx, role string) error {
 	_, err := tx.Exec(ctx, `GRANT USAGE ON SCHEMA admin_portal TO `+name+`;
  GRANT SELECT ON admin_portal.schema_history TO `+name+`;
  GRANT SELECT, INSERT, DELETE ON admin_portal.logins, admin_portal.sessions, admin_portal.revocations, admin_portal.logout_receipts TO `+name+`;
- GRANT UPDATE (sealed,expires_at,absolute_expires_at,generation,rotation_id,rotating_since) ON admin_portal.sessions TO `+name)
+ GRANT UPDATE (sealed,expires_at,absolute_expires_at,generation,rotation_id,rotating_since,browser_hash,active) ON admin_portal.sessions TO `+name)
 	if err != nil {
 		return err
 	}
@@ -186,7 +189,7 @@ func checkGrants(ctx context.Context, tx pgx.Tx, role string) error {
  AND NOT EXISTS (SELECT FROM unnest(ARRAY['admin_portal.logins','admin_portal.sessions','admin_portal.revocations','admin_portal.logout_receipts']) t
    WHERE NOT has_table_privilege($1::name,t,'SELECT') OR NOT has_table_privilege($1::name,t,'INSERT')
       OR NOT has_table_privilege($1::name,t,'DELETE') OR has_table_privilege($1::name,t,'TRUNCATE'))
- AND NOT EXISTS (SELECT FROM unnest(ARRAY['sealed','expires_at','absolute_expires_at','generation','rotation_id','rotating_since']) c
+ AND NOT EXISTS (SELECT FROM unnest(ARRAY['sealed','expires_at','absolute_expires_at','generation','rotation_id','rotating_since','browser_hash','active']) c
    WHERE NOT has_column_privilege($1::name,'admin_portal.sessions',c,'UPDATE'))`, role).Scan(&ok)
 	if err != nil {
 		return err
