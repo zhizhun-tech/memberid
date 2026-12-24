@@ -43,35 +43,53 @@ nonce. It verifies the ID Token with the issuer's public keys and compares
 the subject with [the administrator returned by the API](management-api.md#administrator-context-under-apiv1)
 before saving a short-lived access token. No refresh token or password is stored.
 
-Choose a separate profile name per installation and Member. Use 1–63 lowercase
-ASCII letters, digits, hyphens or underscores, starting with a letter or digit.
-There is no implicit current profile. `me` checks the current administrator
-online. `identities` follows the eligible identities cursor and returns
-`items`. A password sign-in returns an empty list. To use a different Member,
-sign in explicitly under a different profile.
+## Local accounts
 
-Profiles contain a **bearer credential**. Use only a trusted, private OS
-account. On Unix, `memberid/sessions` under the user configuration directory
-must be private (0700), with owner-only files (0600). On Windows, keep
-`%LOCALAPPDATA%\memberid\sessions` private using the user profile ACL.
-Do not sync, share, log or manually edit these files. Each profile pins its
-issuer, API origin, client, Member, organization and expiry. Login never
-overwrites an existing profile.
+Use a local alias of 1–63 lowercase ASCII letters, digits, hyphens or
+underscores starting with a letter or digit. The CLI asks the issuer to
+let you select an account. Signing in under a new name for an existing
+issuer, Member, organization, API and client updates the existing
+authorization. Use the alias returned in `profile`. An alias already in
+use cannot be redirected to a different Member or installation.
 
 ```sh
-memberid --profile team logout
+memberid accounts
+memberid logout team
+memberid logout --all
 ```
 
-Logout deletes only the selected local profile, including after expiry. It
-leaves browser sign-ins, other profiles and issued tokens alone. The public
-client has no credential for the confidential revocation endpoint. If a
-credential may have been copied, revoke the grant in **My sign-ins**.
-See [token lifetimes and logout](oidc.md#lifetimes-revocation-and-logout).
+`accounts` returns JSON `items` grouped by verified issuer and subject.
+Each item includes the organization and its `authorizations` with alias,
+API, client ID, expiry and local `expired` or `unexpired` status. There is
+no fixed account limit. `me` checks the administrator online. `identities`
+lists other eligible identities of the current sign-in, which can be empty
+for password authentication.
+
+The private account file contains **bearer credentials**. Keep it on a
+trusted local filesystem. On Unix, keep `memberid/sessions` in the user
+configuration directory private (0700) with owner-only files (0600).
+Windows uses the user profile ACL on `%LOCALAPPDATA%\memberid\sessions`.
+Do not share, sync, log or manually edit these files.
+
+Stop older CLI versions before upgrading. On first access, the CLI imports
+existing `profile-*.json` files, including expired sessions. It preserves
+aliases, endpoint bindings and deadlines. Separate registrations or legacy
+aliases for one Member remain addressable under that one account. Writers
+take an OS file lock and replace `accounts.json` before removing imported
+files. If interrupted, rerun the command. An unreadable or conflicting
+profile stops import without overwriting the existing authorization.
+Older CLI versions cannot read the new file.
+
+`logout ALIAS` removes all local authorizations for that issuer and Member,
+including expired ones. `logout --all` clears this OS user's CLI accounts.
+Browser sessions, other users and issued grants are unaffected. If a
+credential may have been copied, revoke the grant in MemberID under
+**Permissions**. See [token lifetimes and logout](oidc.md#lifetimes-revocation-and-logout).
 
 ## Command migration
 
 Select `--profile team` instead of `--session FILE`. Sign in again when moving
-from the older launcher. The standalone program never reads an old session.
+from the older launcher. Its `--session FILE` format predates workstation profiles and cannot be imported.
 
 | Old command after `memberid remote` | Standalone command after `memberid` | Management operation |
 | --- | --- | --- |
@@ -273,7 +291,7 @@ instructions separately. The CLI never repeats an operation automatically.
 | --- | --- |
 | 1 | Check the profile, login or reported API failure. |
 | 2 | Correct command syntax, IDs, method, path or JSON. Use `--help` on a command. |
-| 3 | Sign in again. For `insufficient_user_authentication`, use `login --fresh` with the origins, client ID and a new profile. Check `me` and review the target and current state before resubmitting. |
+| 3 | Sign in again. For `insufficient_user_authentication`, use `login --fresh` with the trusted origins, client ID and the existing alias. Check `me` and review the target and current state before resubmitting. |
 | 4 | Stop. The authenticated Member lacks authority. Never retry under installation authority. |
 | 5 | Review current state and revisions. For `administrator_impact_required`, inspect `problem.impact` and repeat the same change with `--confirm-impact DIGEST` only if you approve that exact impact. A changed impact needs new review. |
 | 6 | A service was unavailable or the result is uncertain. Check the original receipt or current state before deciding whether to submit again. Retain the same idempotency key when the operation supports it. |

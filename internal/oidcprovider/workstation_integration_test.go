@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -34,6 +33,9 @@ func TestWorkstationManagement(t *testing.T) {
 	invoke := func(exit int, args ...string) map[string]any {
 		t.Helper()
 		return command(exit, "", args...)
+	}
+	if items := invoke(0, "accounts")["items"].([]any); len(items) != 1 || items[0].(map[string]any)["memberId"] != f.member.ID {
+		t.Fatal("verified sign-in missing from local accounts")
 	}
 	me := invoke(0, "me")["result"].(map[string]any)
 	if me["platform"] != false || me["memberId"] != f.member.ID {
@@ -137,7 +139,7 @@ func loginWorkstation(t *testing.T, f *fixture, api *httptest.Server, alterNonce
 		if failure := invoke(1, "", login...); failure["error"] != "could not verify the sign-in response" {
 			t.Fatal("expected a signed response from the wrong transaction")
 		}
-		if files, err := os.ReadDir(cli.ProfileDir); err != nil || len(files) != 0 {
+		if items := invoke(0, "", "accounts")["items"].([]any); len(items) != 0 {
 			t.Fatal("stored a session despite nonce mismatch")
 		}
 		eventSQL(t, f, "UPDATE phone_challenges SET created_at=created_at-interval '2 minutes' WHERE consumed_at IS NOT NULL")

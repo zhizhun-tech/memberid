@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -70,11 +69,11 @@ func TestCancelledLoginReturnsToTerminalWithoutSaving(t *testing.T) {
 		return nil
 	}
 	message := invoke(t, c, 1, "", "login", "--profile", "selected", "--client-id", client, "--api", server.URL, "--issuer", server.URL)
-	file, err := c.profileFile("selected", true)
+	book, err := c.accounts()
 	if err != nil || !strings.Contains(message, "sign-in denied") {
 		t.Fatal("cancellation did not reach the terminal", err, message)
 	}
-	if _, err := os.Stat(file); !os.IsNotExist(err) {
+	if len(book.Accounts) != 0 {
 		t.Fatal("cancellation saved local credentials")
 	}
 }
