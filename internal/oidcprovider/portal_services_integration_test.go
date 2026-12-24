@@ -76,6 +76,24 @@ func TestPortalServiceAdministration(t *testing.T) {
 		if route["bindingId"] != approved["bindingId"] || route["credential"] != "secret" || len(route["permissions"].([]any)) != 1 {
 			t.Fatal("incorrect host impact")
 		}
+		keys := base + "oidc-applications/" + client + "/service-keys"
+		call("POST", keys, fmt.Sprintf(`{"operation":"register","publicKey":%q,"expectedReview":%q}`, makeServiceKey(t).public, call("GET", keys, "", 200)["review"]), 200)
+		target := call("POST", base+"api-resources", `{"displayName":"Calendar","scopes":[{"name":"read","description":"View events","mode":"delegated"}]}`, 200)["id"].(string)
+		policies := base + "continuing-delegations"
+		proposed := command(0, "", "service", "continuing", "propose", "--organization", org, "--client", client, "--resource", target, "--use", "host", "--binding", approved["bindingId"].(string), "--permission", "read", "--presentation", "browser,backend")["result"].(map[string]any)
+		policy := proposed["id"].(string)
+		if !reflect.DeepEqual(call("GET", policies, "", 200)["items"].([]any)[0], proposed) {
+			t.Fatal("portal and CLI proposals differ")
+		}
+		call("PUT", policies+"/"+policy, `{"operation":"approve","expectedRevision":1}`, 200)
+		narrow := command(0, "", "service", "continuing", "narrow", "--organization", org, "--policy", policy, "--revision", "2", "--presentation", "backend", "--max-days", "20")["result"].(map[string]any)
+		if narrow["active"] != true || !reflect.DeepEqual(narrow, call("GET", policies, "", 200)["items"].([]any)[0]) {
+			t.Fatal("narrowed policy differs")
+		}
+		call("PUT", policies+"/"+policy, `{"operation":"withdraw","expectedRevision":3}`, 200)
+		if len(command(0, "", "service", "continuing", "list", "--organization", org)["result"].(map[string]any)["items"].([]any)) != 0 {
+			t.Fatal("withdrawn policy still available")
+		}
 		updated := cli("GET", host, "")
 		cli("PUT", host, fmt.Sprintf(`{"enabled":false,"expectedReview":%q}`, updated["review"]))
 		retire(state, 409)

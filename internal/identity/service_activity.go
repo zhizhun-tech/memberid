@@ -27,6 +27,10 @@ type ServiceIssuance struct {
 	InitiatingClientID string     `json:"initiatingClientId,omitempty"`
 	SourceID           string     `json:"sourceId,omitempty"`
 	DelegationID       string     `json:"delegationId,omitempty"`
+	PolicyID           string     `json:"policyId,omitempty"`
+	Presentation       string     `json:"presentation,omitempty"`
+	KeyID              string     `json:"keyId,omitempty"`
+	DecisionIDs        []string   `json:"decisionIds,omitempty"`
 	IssuedAt           time.Time  `json:"issuedAt"`
 	ExpiresAt          time.Time  `json:"expiresAt"`
 	RevokedAt          *time.Time `json:"revokedAt,omitempty"`
@@ -63,6 +67,7 @@ func (s *ManagementService) ServiceActivity(ctx context.Context, p Principal, or
 		return tx.QueryRow(ctx, `SELECT coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
  'id',id,'clientId',client_id,'bindingId',binding_id,'resourceId',resource_id,'permissions',permissions,
  'memberId',member_id,'initiatingClientId',initiating_client_id,'sourceId',source_id,'delegationId',delegation_id,
+ 'policyId',continuing_policy_id,'presentation',decisions->>'presentation','keyId',key_id,'decisionIds',decisions->'grants',
  'issuedAt',issued_at,'expiresAt',expires_at,'revokedAt',revoked_at)) ORDER BY issued_at DESC,id),'[]')
  FROM (SELECT * FROM service_tokens WHERE organization_id=$1 AND actor_id=$2 ORDER BY issued_at DESC,id LIMIT 20) t`,
 			ParseKey[Organization](org), ParseRuntimeUUID(id)).Scan(&r.Recent)

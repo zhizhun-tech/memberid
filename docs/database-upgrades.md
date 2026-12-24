@@ -277,6 +277,22 @@ Schema 37 preserves existing enrollment receipts with a null key and enforces un
 
 Each applied migration records its source and target versions and SQL checksum together with the recovery-set receipt. Registration import, all applied migrations, and the ledger commit in the same transaction. Fresh schema 62 installations have an empty ledger.
 
+### Continuing delegation in schema 62
+
+The pending 61 → 62 upgrade also creates empty continuing policy and
+personal decision tables and extends the service token journal with
+an optional policy reference. It infers no delegation from existing
+sign-ins, service credentials, personal consent or exchange approvals.
+Reapply the runtime grants before startup. Management maintains policies.
+Identity reads those policies and records Member decisions and issuance.
+
+Recover the backed-up executable, installation, keys and database together.
+On a restored schema 62 database, the [recovery cleanup](recovery-sessions.sql)
+withdraws restored policies and personal decisions while retaining history.
+The backup might predate a withdrawal or narrowing. Review service keys
+and trust, recreate the policies, and collect fresh approvals before resuming
+jobs. A schema 61 restore has no continuing delegation records.
+
 ### Member work profiles
 
 The new SAML mapping table also starts empty. Existing enrollments keep

@@ -39,6 +39,7 @@ type signInsView struct {
 	Sessions                   []memberSignIn
 	OtherMembers               []identity.AccountSessionMember
 	Applications               []applicationApprovals
+	Continuing                 []identity.ContinuingReview
 }
 
 // PersonalConsents orders permissions by application name and client ID.
@@ -140,10 +141,18 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fields := []string{"memberId"}
+	decision := r.PostForm.Has("policyId")
 	switch r.Method {
 	case http.MethodGet:
+		if r.URL.Path == permissionsPath {
+			fields = append(fields, "policyId")
+		}
 	case http.MethodPost:
-		fields = append(fields, "csrf", "sessionId", "grantId", "revokeAll", "consentId")
+		if decision {
+			fields = append(fields, "csrf", "policyId", "review", "decision", "deadline")
+		} else {
+			fields = append(fields, "csrf", "sessionId", "grantId", "revokeAll", "consentId")
+		}
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "Method not allowed", 405)
@@ -156,7 +165,7 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 	}
 	view := signInsView{Nonce: config.RandomSecret(), Footer: service.configuration.Footer.Items}
 	view.Current = "activity"
-	if r.URL.Path == permissionsPath || r.PostForm.Has("consentId") {
+	if r.URL.Path == permissionsPath || r.PostForm.Has("consentId") || decision {
 		view.Current = "permissions"
 	}
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+view.Nonce+"'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
@@ -205,6 +214,13 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 			var consents []identity.PersonalConsent
 			consents, err = service.store.PersonalConsents(r.Context(), principal, org.ID)
 			view.Applications = groupApprovals(consents)
+			if err == nil {
+				view.Continuing, err = service.store.ContinuingReviews(r.Context(), principal, org.ID, r.Form.Get("policyId"))
+			}
+			if err == nil && r.Form.Has("policyId") && len(view.Continuing) == 0 {
+				http.Error(w, "Delegation unavailable", 404)
+				return
+			}
 		} else {
 			view.Sessions, err = service.memberSignIns(r, member, session.id)
 		}
@@ -217,6 +233,29 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 	}
 	if !validLoginSubmission(r, service.configuration.Issuer, view.CSRF) {
 		http.Error(w, "Invalid account submission", 403)
+		return
+	}
+	if decision {
+		var deadline *time.Time
+		if date := r.PostForm.Get("deadline"); date != "" {
+			t, parseErr := time.Parse(time.DateOnly, date)
+			if parseErr != nil {
+				http.Error(w, "Invalid deadline", 400)
+				return
+			}
+			deadline = &t
+		}
+		err = service.store.DecideContinuingGrant(r.Context(), principal, org.ID, r.PostForm.Get("policyId"), r.PostForm.Get("review"), r.PostForm.Get("decision"), deadline)
+		switch {
+		case errors.Is(err, identity.ErrInvalid):
+			http.Error(w, "Choose a valid decision and a future date.", 400)
+		case errors.Is(err, identity.ErrConflict), errors.Is(err, identity.ErrForbidden), errors.Is(err, identity.ErrNotFound), errors.Is(err, identity.ErrIneligible):
+			http.Error(w, "Delegation changed or unavailable. Review it again.", 403)
+		case err != nil:
+			http.Error(w, "Decision could not be confirmed. Reopen Application permissions.", 503)
+		default:
+			http.Redirect(w, r, permissionsPath+"?memberId="+id+"#continuing", http.StatusSeeOther)
+		}
 		return
 	}
 	if r.PostForm.Has("consentId") {

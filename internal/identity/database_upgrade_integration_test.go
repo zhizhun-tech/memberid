@@ -248,6 +248,11 @@ func TestSchema61BrowserInventoryUpgrade(t *testing.T) {
  FROM oidc_application_enablements`).Scan(&empty); err != nil || !empty {
 		t.Fatal("existing enrollments must start with email sharing disabled", err)
 	}
+	if err := db.QueryRow(ctx, `SELECT NOT EXISTS (SELECT FROM continuing_grants)
+ AND NOT EXISTS (SELECT FROM continuing_policies)
+ AND NOT EXISTS (SELECT FROM service_tokens WHERE continuing_policy_id IS NOT NULL)`).Scan(&empty); err != nil || !empty {
+		t.Fatal("upgrade inferred continuing delegation", err)
+	}
 	if err := db.QueryRow(ctx, evidence).Scan(&after); err != nil || before != after {
 		t.Fatal("upgrade changed sessions, pending sign-ins or grants", err)
 	}

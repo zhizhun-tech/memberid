@@ -7,6 +7,28 @@ import (
 )
 
 func (s *Service) registerServiceAccounts(routes routeMux) {
+	policies := organizationPath + "/continuing-delegations"
+	routes.HandleFunc("GET "+policies, s.peopleRead(nil, func(ctx context.Context, p peopleRequest) (any, error) {
+		result, err := s.sdk.ListContinuingPoliciesWithResponse(ctx, p.org, &api.ListContinuingPoliciesParams{XRequestID: p.id})
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("POST "+policies, peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.ContinuingPolicyInput) (any, error) {
+		result, err := s.sdk.ProposeContinuingPolicyWithResponse(ctx, p.org, &api.ProposeContinuingPolicyParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
+	routes.HandleFunc("PUT "+policies+"/{id}", peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.ContinuingDecision) (any, error) {
+		result, err := s.sdk.DecideContinuingPolicyWithResponse(ctx, p.org, p.PathValue("id"), &api.DecideContinuingPolicyParams{XRequestID: p.id}, body)
+		if err != nil {
+			return nil, err
+		}
+		return peopleResult(result.JSON200)
+	}))
 	batches := organizationPath + "/service-grant-batches/{resourceId}"
 	routes.HandleFunc("POST "+batches, peopleWrite(s, false, func(ctx context.Context, p peopleRequest, body api.ServiceGrantBatchInput) (any, error) {
 		result, err := s.sdk.PreviewServiceGrantBatchWithResponse(ctx, p.org, p.PathValue("resourceId"), &api.PreviewServiceGrantBatchParams{XRequestID: p.id}, body)

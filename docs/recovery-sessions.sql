@@ -18,6 +18,11 @@ BEGIN
     END IF;
 END $$;
 DO $$ BEGIN
+    IF (SELECT version FROM memberid_schema) >= 62 THEN
+        -- A snapshot can predate a Member withdrawal or policy reduction.
+        UPDATE continuing_grants SET withdrawn_at=clock_timestamp() WHERE withdrawn_at IS NULL;
+        UPDATE continuing_policies SET withdrawn=true, revision=revision+1 WHERE NOT withdrawn;
+    END IF;
     IF (SELECT version FROM memberid_schema) >= 43 THEN
         DELETE FROM management_application_tokens;
     END IF;

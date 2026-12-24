@@ -69,7 +69,7 @@ func TestManagementOperationMatrix(t *testing.T) {
 			{memberFieldsCollection, []string{targetOrganization}, base + "/member-fields", []string{"list", "create"}, []string{"list", "create"}, nil},
 			{memberFieldResource, []string{targetOrganization, resourceID}, base + "/member-fields/" + resourceID, []string{"update", "delete"}, []string{"update", "delete"}, nil},
 			{memberValuesResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/custom-fields", []string{"get", "update"}, []string{"get", "update"}, nil},
-			{memberConsentResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/consents", []string{"list", "delete"}, nil, []string{"list", "delete"}},
+			{memberConsentResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/consents", []string{"list", "update", "delete"}, nil, []string{"list", "update", "delete"}},
 			{memberSignInsResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/signIns", []string{"delete"}, []string{"delete"}, []string{"delete"}},
 			{memberGrantsResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/grants", []string{"list"}, []string{"list"}, nil},
 			{bindingsResource, []string{targetOrganization, memberID}, base + "/members/" + memberID + "/bindings", []string{"create", "list"}, []string{"list"}, []string{"create"}},

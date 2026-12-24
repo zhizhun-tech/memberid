@@ -91,6 +91,11 @@ func apiIntrospection(c *apiAccessClaims, withTime bool, authTime int64) map[str
 	}
 	if c.Actor != nil {
 		info["act"] = c.Actor
+	}
+	if c.Presentation != "" {
+		info["presentation"] = c.Presentation
+	}
+	if c.OriginalClientID != "" {
 		info["original_client_id"] = c.OriginalClientID
 	}
 	if c.Service != nil {
@@ -112,7 +117,7 @@ func (service *Service) activeAPIClaims(ctx context.Context, raw string, resourc
 		if err := service.checkServiceRecord(ctx, raw, c, resource.ID); err != nil {
 			return nil, 0, err
 		}
-		if c.TokenUse == "service" {
+		if c.TokenUse == "service" || c.TokenUse == continuingUse {
 			return c, 0, nil
 		}
 	}

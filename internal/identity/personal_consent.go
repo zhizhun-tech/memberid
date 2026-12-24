@@ -77,7 +77,7 @@ func (s *Store) WithdrawOwnConsent(ctx context.Context, p Principal, org, id str
 		}
 		return err
 	}
-	return s.changeAccountAccess(ctx, p, org, memberConsentResource, lock, func(tx pgx.Tx) error {
+	return s.changeAccountAccess(ctx, p, org, memberConsentResource, actionDelete, lock, func(tx pgx.Tx) error {
 		result, err := tx.Exec(ctx, `UPDATE oauth_personal_consents SET withdrawn_order=nextval('authentication_order')
  WHERE id=$1 AND member_id=$2 AND organization_id=$3 AND withdrawn_order IS NULL`, ParseRuntimeUUID(id), p.memberID, organization)
 		if err != nil {
