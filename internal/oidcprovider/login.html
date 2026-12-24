@@ -5,93 +5,31 @@
 <title>Sign in · MemberID</title>
 <style nonce="{{.Nonce}}">
 {{template "brand.css"}}
-* { box-sizing: border-box; }
-body {
-  margin: 0;
-  min-height: 100vh;
-  min-height: 100svh;
-  padding: 2rem 1rem;
-  display: grid;
-  background: radial-gradient(circle at 50% 0, oklch(0.94 0.035 265 / 55%), transparent 32rem), oklch(0.982 0.003 265);
-  font-size: 15px;
-  -webkit-font-smoothing: antialiased;
-}
-main {
-  width: min(100%, 27rem);
-  margin: auto;
-  padding: 2rem;
-  background: white;
-  border: 1px solid var(--border);
-  border-radius: 1.25rem;
-  box-shadow: 0 24px 64px -36px oklch(0.35 0.08 265 / 35%), 0 2px 8px oklch(0.2 0.02 265 / 4%);
-}
-.brand { display: flex; align-items: center; gap: 0.875rem; margin-bottom: 1.25rem; }
-.brand > div:last-child { min-width: 0; }
-h1 { margin: 0 0 0.2rem; font-size: 1.5rem; font-weight: 700; letter-spacing: -0.035em; line-height: 1.25; }
-p { margin: 0; color: var(--muted-foreground); line-height: 1.5; overflow-wrap: anywhere; }
-p strong { color: oklch(0.3 0.01 265); font-weight: 600; }
-form { margin: 0; }
-form + form { margin-top: 0.75rem; }
-label { display: block; margin: 1rem 0 0.4rem; font-size: 0.875rem; font-weight: 550; }
-input, select, button {
-  font: inherit;
-  width: 100%;
-  min-height: 2.875rem;
-  border: 1px solid var(--border);
-  border-radius: 0.625rem;
-  padding: 0.625rem 0.8rem;
-}
-input, select { background: white; color: inherit; }
-input::placeholder { color: oklch(0.6 0 0); }
-input:focus, select:focus { border-color: var(--primary); outline: 3px solid var(--ring); outline-offset: 1px; }
-input:disabled, select:disabled, input[readonly] { background: var(--muted); color: var(--muted-foreground); }
-button {
-  margin: 0.875rem 0 0;
-  border-color: var(--primary);
-  background: var(--primary);
-  color: white;
-  font-weight: 600;
-  cursor: pointer;
-  box-shadow: 0 1px 2px oklch(0.2 0.02 265 / 8%);
-}
-button:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
-button:focus-visible { outline: 3px solid var(--ring); outline-offset: 2px; }
-button:disabled { background: var(--muted); border-color: var(--border); color: var(--muted-foreground); cursor: default; box-shadow: none; }
-.secondary { background: white; color: var(--primary); border-color: var(--border); box-shadow: none; }
-.secondary:hover:not(:disabled) { background: var(--muted); border-color: oklch(0.82 0.015 265); }
-.feedback { min-height: 6rem; display: flex; align-items: center; margin: 0.5rem 0; color: oklch(0.4 0.025 265); font-size: 0.875rem; line-height: 1.5; overflow-wrap: anywhere; }
-.feedback:not(:empty) { padding: 0.75rem; border-radius: 0.625rem; background: var(--muted); }
-.consent { min-height: 3.5rem; display: flex; gap: 0.625rem; align-items: flex-start; margin-top: 1rem; color: var(--muted-foreground); font-weight: 400; line-height: 1.5; }
+form + form { margin-top: 12px; }
+.auth .consent { min-height: 3.5rem; display: flex; gap: 0.625rem; align-items: flex-start; margin-top: 1rem; color: var(--muted-foreground); font-weight: 400; line-height: 1.5; }
 .consent input { flex: 0 0 auto; width: 1rem; height: 1rem; min-height: 1rem; margin: 0.2rem 0 0; padding: 0; accent-color: var(--primary); }
-small { display: block; color: var(--muted-foreground); line-height: 1.5; overflow-wrap: anywhere; }
 form.section, div.section { border-top: 1px solid var(--border); padding-top: 0.25rem; margin-top: 1.25rem; }
 .identity-note { margin: 1.5rem 0 0; padding-top: 1.25rem; border-top: 1px solid var(--border); text-align: center; font-size: 0.75rem; }
-a { color: var(--primary); }
 .organization-name { margin: -0.5rem 0 1rem; font-size: 0.875rem; }
 .verified-account { overflow-wrap: anywhere; line-height: 1.5; }
 .sign-in { overflow-wrap: anywhere; margin-top: 1.25rem; }
 .sign-in h2 { font-size: 1rem; margin: 0; }
 .sign-in button { text-align: left; overflow-wrap: anywhere; }
-.sign-in p { margin-top: 0.75rem; flex: 1; min-width: 0; }
-.sign-in-row { display: flex; align-items: center; gap: 0.5rem; }
+.sign-in p { margin-top: 0.75rem; flex: 1 1 100%; min-width: 0; }
+.sign-in-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.sign-in-row button { width: auto; margin-top: 4px; }
 .sign-in-row .end { width: auto; flex-shrink: 0; font-size: 0.875rem; }
-.sign-in-row .secondary:first-child { min-width: 0; }
-summary { margin-top: 1.25rem; color: var(--primary); cursor: pointer; font-weight: 600; }
+.sign-in-row .secondary:first-child { flex: 1 1 175px; min-width: 0; }
+summary { margin-top: 1.25rem; font-weight: 600; }
 .verified-account + .feedback:empty { display: none; }
-.password-login .feedback { min-height: 2.5rem; margin: 0.5rem 0; }
-@media (max-width: 32rem) {
-  body { padding: 1rem; }
-  main { padding: 1.5rem; border-radius: 1rem; }
-  .brand-mark { width: 2.5rem; height: 2.5rem; border-radius: 0.75rem; }
-}
 {{if .Footer}}{{template "footer-style"}}{{end}}</style>
 </head>
-<body><main{{if .PasswordEnabled}} class="password-login"{{end}}>
+<body class="auth"><main>
 <header class="brand">
 <div class="brand-mark" aria-hidden="true">M</div>
 <div>
 <h1>MemberID</h1>
-<p>Sign in to <strong>{{.ApplicationName}}</strong>.</p>
+{{if not .Direct}}<p>Sign in to <strong>{{.ApplicationName}}</strong>.</p>{{end}}
 {{if .PublisherDomain}}<small>Verified publisher domain: <bdi>{{.PublisherDomain}}</bdi></small>{{end}}
 </div>
 </header>
@@ -209,5 +147,4 @@ username.form.addEventListener("submit", completeUsername);
 {{end}}
 {{if .SignIns}}</details>{{end}}
 {{if and (not .Direct) .Verified}}<p class="identity-note"><a href="/login" target="_blank" rel="noopener">Manage sign-ins in this browser</a></p>{{end}}
-<small class="identity-note">Each organization has an independent Member identity.</small>
 </main>{{template "footer" .Footer}}</body></html>

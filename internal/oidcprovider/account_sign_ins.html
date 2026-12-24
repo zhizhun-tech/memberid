@@ -23,13 +23,13 @@
 <input type="hidden" name="memberId" value="{{.MemberID}}"><input type="hidden" name="csrf" value="{{.CSRF}}">
 <button type="submit" name="revokeAll" value="confirm">Confirm and revoke all sign-ins</button> <a href="/account/sign-ins?memberId={{.MemberID}}">Cancel</a>
 </form></details>{{end}}
-{{if .Consents}}<section aria-label="Personal approvals"><h2>Application permissions</h2>
+<section id="permissions" aria-label="Personal approvals"><h2>Application permissions</h2>{{if .Consents}}
 <p>Signing out or revoking a grant leaves your approvals in place. Withdrawing a permission affects all your devices.</p>
 <ul>{{range .Consents}}<li><div><strong>{{.Name}}</strong> · {{.Permission}}<br><small>{{.ClientID}} · {{.Recipient}}</small>
 {{if .ID}}<p>You approved {{if .Offline}}access even while you are away{{else}}online access{{end}}.</p>{{end}}
 {{if .Organization}}<p>Your organization independently approves {{if .OrganizationOffline}}access even while you are away{{else}}online access{{end}}. That approval remains in effect.</p>{{end}}
 {{if .ID}}<form method="post" action="/account/sign-ins"><input type="hidden" name="memberId" value="{{$.MemberID}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
-<button type="submit" name="consentId" value="{{.ID}}">Withdraw my approval for {{.Permission}}</button></form>{{end}}</div></li>{{end}}</ul></section>{{end}}
+<button type="submit" name="consentId" value="{{.ID}}">Withdraw my approval for {{.Permission}}</button></form>{{end}}</div></li>{{end}}</ul>{{else}}<p>No personal approvals.</p>{{end}}</section>
 {{range .Sessions}}{{$session := .}}<section>
 <h2>{{.Time}}{{if .Current}} · Current browser{{end}}</h2>
 {{if .Expired}}<p>Browser sign-in expired. Apps can still renew access.</p>{{end}}
