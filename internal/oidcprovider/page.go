@@ -44,6 +44,8 @@ func writeHTMLPageStatus(w http.ResponseWriter, page *template.Template, data an
 type memberChoice struct{ ID, Label string }
 type methodChoice struct{ Key, Method, Account, Time string }
 type signInGroup struct {
+	Active  bool
+	Member  bool
 	Label   string
 	Methods []methodChoice
 }
@@ -151,19 +153,38 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 	if request.ClientID == "" && data.OrganizationRequired {
-		sessions, err := service.browserSignIns(r)
+		options, err = service.personalOptions(r, request.CSRF)
 		if err != nil {
 			http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		for _, s := range sessions {
-			options = append(options, signInOption{session: s, key: s.choiceKey(request.CSRF, "")})
+	}
+	var active string
+	if data.Direct {
+		selected := service.selection(r)
+		for _, o := range options {
+			if o.session.hash != selected.hash {
+				continue
+			}
+			current := selected.memberID
+			if current == "" {
+				current = o.session.memberID
+			}
+			if o.member.ID == current {
+				active = current
+				break
+			}
 		}
+		options = distinctMethods(options)
 	}
 	groups := map[string]int{}
 	for _, option := range options {
 		m := option.member
-		index, ok := groups[m.ID]
+		subject := m.ID
+		if subject == "" {
+			subject = option.session.verified.Factor.ID
+		}
+		index, ok := groups[subject]
 		if !ok {
 			label := "Sign-ins in this browser"
 			if m.ID != "" {
@@ -175,8 +196,8 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 				label = org.DisplayName + " — " + m.DisplayName
 			}
 			index = len(data.SignIns)
-			groups[m.ID] = index
-			data.SignIns = append(data.SignIns, signInGroup{Label: label})
+			groups[subject] = index
+			data.SignIns = append(data.SignIns, signInGroup{Label: label, Member: m.ID != "", Active: data.Direct && active != "" && active == m.ID})
 		}
 		verified := option.session.verified
 		method, account, err := service.signInLabel(r, verified)

@@ -109,7 +109,7 @@ func (service *Service) verifyPasswordLogin(w http.ResponseWriter, r *http.Reque
 		var err error
 		expires, err = service.persistVerifiedSession(r.Context(), tx, &completed, verified.Verification, verified.MemberID, secret)
 		if err == nil {
-			next, err = service.issueInventory(r, tx, service.browserProof(r), secret)
+			next, err = service.issueInventory(r, tx, service.browserProof(r), secret, request.ClientID == "")
 		}
 		return err
 	})

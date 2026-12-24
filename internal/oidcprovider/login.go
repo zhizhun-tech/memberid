@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"github.com/zitadel/oidc/v3/pkg/op"
@@ -29,8 +28,15 @@ func (service *Service) loadSession(r *http.Request, request *authorizationReque
 	if err != nil {
 		return false
 	}
+	current := service.selection(r)
 	for _, s := range sessions {
-		if request.SessionID != "" && s.id == request.SessionID || request.SessionID == "" && s.hash == config.SecretHash(service.cookieValue(r, "session")) {
+		if request.SessionID != "" && s.id == request.SessionID || request.SessionID == "" && s.hash == current.hash {
+			if request.ClientID == "" && request.SessionID == "" {
+				request.SelectedMemberID = current.memberID
+				if request.SelectedMemberID == "" {
+					request.SelectedMemberID = s.memberID
+				}
+			}
 			return service.reuseSignIn(r, request, client, s)
 		}
 	}
@@ -381,8 +387,8 @@ func (service *Service) login(w http.ResponseWriter, r *http.Request, pathOrgani
 	id := r.Form.Get("request")
 	if r.Method == http.MethodGet {
 		p := service.browserProof(r)
-		if len(p.slots) > 1 || len(p.slots) > len(p.inventories) {
-			next, err := service.issueInventory(r, service.store.Database(), p, "")
+		if len(p.slots) > 1 || len(p.inventories) == 0 && len(p.direct) > 0 {
+			next, err := service.issueInventory(r, service.store.Database(), p, "", false)
 			if err != nil {
 				http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
 				return

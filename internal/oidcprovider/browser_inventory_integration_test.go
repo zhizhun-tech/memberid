@@ -114,7 +114,7 @@ func TestBrowserInventoryTransition(t *testing.T) {
 	}
 	f.checkInventory(r, 2)
 	// Simulate a committed transition whose HTTP response never arrived.
-	next, err := service.issueInventory(r, db, service.browserProof(r), "")
+	next, err := service.issueInventory(r, db, service.browserProof(r), "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,6 +162,10 @@ func TestBrowserInventoryParallelLogins(t *testing.T) {
 	f.checkInventory(compact, 3)
 	if len(f.service.browserProof(compact).slots) != 1 {
 		t.Fatal("parallel snapshots did not consolidate")
+	}
+	list := f.openDirectLogin("/login")
+	if strings.Count(list.body, "Password verified") != 1 || strings.Count(list.body, "Example Team — Example Member") != 1 || strings.Count(list.body, " · Active") != 1 {
+		t.Fatal("repeated verification duplicated the active account or method")
 	}
 	f.status(f.exchange(exampleClientID, f.complete(b, f.member.ID), v2), 200)
 	f.status(f.exchange(exampleClientID, f.complete(a, f.member.ID), v1), 200)

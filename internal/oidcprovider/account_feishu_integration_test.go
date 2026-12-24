@@ -140,9 +140,11 @@ func TestFeishuAccountRequestBoundaries(t *testing.T) {
 	f.status(f.call(f.browser, "POST", accountPath, form, map[string]string{"Origin": f.server.URL}), 404)
 	form.Set("provider", "another-application")
 	f.status(f.call(f.browser, "POST", feishuAccountPath, form, map[string]string{"Origin": f.server.URL}), 200)
-	f.status(f.call(f.browser, "GET", feishuAccountPath+"?memberId="+f.otherMember.ID, nil, nil), 200)
+	f.status(f.call(f.browser, "GET", feishuAccountPath+"?memberId="+f.otherMember.ID, nil, nil), 403)
+	f.switchPhoneMember("Second Team")
 	other := f.call(f.browser, "GET", feishuAccountPath+"?memberId="+f.otherMember.ID, nil, nil)
 	f.status(feishuAccountSubmit(f, other, id, "link"), 200) // The app belongs to another organization.
+	f.switchPhoneMember("Example Team")
 	f.status(f.call(browserClient(), "GET", feishuAccountPath+"?memberId="+f.member.ID, nil, nil), 401)
 	callback := startFeishuAccount(f, page, id)
 	f.status(f.call(browserClient(), "GET", callback, nil, nil), 400)

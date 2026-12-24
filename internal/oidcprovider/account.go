@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"mime"
 	"net/http"
 	"net/url"
@@ -54,17 +55,22 @@ type accountQueryer interface {
 
 func (service *Service) accountSession(r *http.Request, database accountQueryer, lock bool) (accountSession, error) {
 	var session accountSession
-	secret := service.cookieValue(r, "session")
-	if len(secret) != 43 {
+	current := service.selection(r)
+	if current.hash == "" {
 		return session, identity.ErrIneligible
 	}
-	query := "SELECT id,verification,account_member_id FROM authentication_sessions WHERE secret_hash=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2"
+	p := service.browserProof(r)
+	query := liveBrowserSessions + `SELECT s.id,s.verification,s.account_member_id FROM live l
+ JOIN authentication_sessions s ON s.id=l.id WHERE l.secret_hash=$4`
 	if lock {
-		query += " FOR UPDATE"
+		query += " FOR UPDATE OF s"
 	}
 	var data []byte
-	if err := database.QueryRow(r.Context(), query, config.SecretHash(secret), service.now()).Scan(&session.id, &data, identity.ScanOptionalKey[identity.Member](&session.memberID)); err != nil {
+	if err := database.QueryRow(r.Context(), query, slices.Collect(maps.Keys(p.direct)), slices.Collect(maps.Keys(p.inventories)), service.now(), current.hash).Scan(&session.id, &data, identity.ScanOptionalKey[identity.Member](&session.memberID)); err != nil {
 		return session, err
+	}
+	if current.memberID != "" {
+		session.memberID = current.memberID
 	}
 	if json.Unmarshal(data, &session.verified) != nil {
 		return session, identity.ErrIneligible
@@ -87,6 +93,9 @@ func (service *Service) accountClient(ctx context.Context, db databaseReader, de
 	return err == nil
 }
 func (service *Service) accountMember(r *http.Request, session accountSession, memberID string) (identity.Member, string, error) {
+	if session.memberID != memberID {
+		return identity.Member{}, "", identity.ErrIneligible
+	}
 	members, err := service.store.SessionMembers(r.Context(), session.verified.Factor.ID, session.id)
 	if err != nil {
 		return identity.Member{}, "", err
@@ -317,11 +326,11 @@ func (service *Service) accountExternalCallback(w http.ResponseWriter, r *http.R
 	}
 	request, err := service.readAccount(r, "state_hash", config.SecretHash(r.Form.Get("state")))
 	session, sessionErr := service.accountSession(r, service.store.Database(), false)
-	if err != nil || request.Kind != kind || sessionErr != nil || request.SessionID != session.id {
+	if err != nil || request.Kind != kind || sessionErr != nil || request.SessionID != session.id || session.memberID != request.MemberID {
 		switch {
 		case err != nil || request.Kind != kind:
 			callbackLookupFailure(&event, r, err)
-		case len(service.cookieValue(r, "session")) != 43:
+		case service.selection(r).hash == "":
 			event.CallbackStage, event.CallbackReason = "browser", "sessionMissing"
 		case errors.Is(sessionErr, pgx.ErrNoRows), errors.Is(sessionErr, identity.ErrIneligible):
 			event.CallbackStage, event.CallbackReason = "browser", "sessionUnavailable"
