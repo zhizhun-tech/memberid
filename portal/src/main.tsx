@@ -37,12 +37,14 @@ import {
   MenuOutlined,
   MenuUnfoldOutlined,
   SettingOutlined,
+  SwapOutlined,
+  UserAddOutlined,
   TeamOutlined,
   UserOutlined,
 } from "@ant-design/icons"
 import zhCN from "antd/locale/zh_CN"
 import { watchSession, type Controls, type Screen, type Workspace } from "./session.ts"
-import { IdentityActions, Completion, finishState } from "./identities.tsx"
+import { IdentityActions, Completion, finishState, SavedAccounts, addAccount } from "./identities.tsx"
 import { linkTo, pages, resolvePage, type Page } from "./navigation.ts"
 import { client, headers, organization, useRead, type Scope } from "./people.tsx"
 import "./portal.css"
@@ -74,10 +76,14 @@ function SignOut({ controls }: { controls: Controls }) {
   )
 }
 
-const signInError = new URLSearchParams(location.search).get("loginError")
-if (signInError !== null) history.replaceState(null, "", "/")
+const params = new URLSearchParams(location.search)
+const signInError = params.get("loginError")
+const added = params.has("accountAdded")
+const changed = params.has("accountChanged")
+if (signInError !== null || added || changed) history.replaceState(null, "", "/")
 
 function Gate({ screen, controls }: { screen: Screen; controls: Controls }) {
+  const [choose, setChoose] = useState(false)
   const { gate, canSignOut } = screen
   if (!gate) return null
   const messages = {
@@ -94,8 +100,8 @@ function Gate({ screen, controls }: { screen: Screen; controls: Controls }) {
     checking: "正在检查会话",
     signingOut: "正在退出登录",
     signedOut: "已退出管理门户",
-    stale: "登录身份已变化，请重新打开门户",
-    expired: "会话已过期，请重新登录",
+    stale: "账号已变化，正在返回首页",
+    expired: "当前会话已结束，请选择账号或重新登录",
     forbidden: "当前身份没有管理权限",
     unavailable: "暂时无法验证会话，请检查网络后重试",
     logoutFailed: "无法确认是否已退出，请重试",
@@ -130,10 +136,14 @@ function Gate({ screen, controls }: { screen: Screen; controls: Controls }) {
                 </Button>
               )
             )}
+            {gate !== "logoutFailed" && gate !== "unavailable" && (
+              <Button onClick={() => setChoose(true)}>切换账号</Button>
+            )}
             {canSignOut && <SignOut controls={controls} />}
           </div>
         )}
       </Card>
+      {choose && !pending && <SavedAccounts controls={controls} close={() => setChoose(false)} />}
     </main>
   )
 }
@@ -233,6 +243,7 @@ function Home({ workspace, controls }: { workspace: Workspace; controls: Control
     warning,
   } = workspace
   const [url, setUrl] = useState(() => new URL(location.href))
+  const [choose, setChoose] = useState(added)
   const [collapsed, collapse] = useState(false)
   const [open, drawer] = useState(false)
   const desktop = Grid.useBreakpoint().lg
@@ -249,6 +260,13 @@ function Home({ workspace, controls }: { workspace: Workspace; controls: Control
         })
       : { data: { displayName: "" } }
   )
+  const homeOrganization = useRead<{ displayName: string }>(workspace, actor.organizationId, (signal) =>
+    client.GET(organization, {
+      params: { path: { organizationId: actor.organizationId }, header: headers(workspace) },
+      signal,
+    })
+  )
+  const accountOrganization = homeOrganization.data?.displayName ?? actor.organizationId
   const menu = org || !actor.platform ? organizationMenu : platformMenu
   const section = menu.find((item) => page && item.children.includes(page))
   const home = actor.platform ? "organizations" : "members"
@@ -427,34 +445,41 @@ function Home({ workspace, controls }: { workspace: Workspace; controls: Control
           trigger={["click"]}
           menu={{
             items: [
+              { key: "switch", label: "切换账号", icon: <SwapOutlined /> },
+              { key: "add", label: "添加账号", icon: <UserAddOutlined /> },
+              { type: "divider" },
               { key: "account", label: "个人账户", icon: <UserOutlined /> },
               { key: "session", label: "登录会话", icon: <ClockCircleOutlined /> },
               { type: "divider" },
               { key: "signOut", label: "退出登录", icon: <LogoutOutlined />, danger: true },
             ],
             onClick: ({ key }) => {
-              if (key === "signOut") controls.signOut()
+              if (key === "add") return location.assign(addAccount)
+              if (key === "switch") setChoose(true)
+              else if (key === "signOut") controls.signOut()
               else go(linkTo(key as Page, org))
             },
           }}
         >
-          <Button type="text" aria-label="账户菜单" data-session-action="">
+          <Button type="text" style={{ height: "auto" }} aria-label="账户菜单" data-session-action="">
             <Avatar
               size="small"
               style={{ backgroundColor: token.colorPrimaryBg, color: token.colorPrimary }}
             >
               {Array.from(actor.displayName)[0] || <UserOutlined />}
             </Avatar>
-            {desktop && (
-              <Typography.Text ellipsis style={{ maxWidth: 140 }}>
-                {actor.displayName}
+            <Flex vertical align="start" style={{ maxWidth: desktop ? 200 : "32vw" }}>
+              <Typography.Text ellipsis={{ tooltip: true }}>{actor.displayName}</Typography.Text>
+              <Typography.Text type="secondary" ellipsis={{ tooltip: true }}>
+                {accountOrganization}
               </Typography.Text>
-            )}
+            </Flex>
             {desktop && <Typography.Text type="secondary">{role}</Typography.Text>}
             <DownOutlined />
           </Button>
         </Dropdown>
       </Layout.Header>
+      {choose && <SavedAccounts controls={controls} close={() => setChoose(false)} />}
       <Layout hasSider={desktop}>
         {desktop ? (
           <Layout.Sider
@@ -480,6 +505,14 @@ function Home({ workspace, controls }: { workspace: Workspace; controls: Control
           </Drawer>
         )}
         <Layout.Content className="portal-content">
+          {changed && (
+            <Alert
+              showIcon
+              closable
+              type="info"
+              title="当前会话已更改。未提交的内容已清除，请核对账号后重新填写。"
+            />
+          )}
           {signInError && <Alert showIcon type="error" title="未能完成身份验证，请重新操作" />}
           <Card
             variant="borderless"
@@ -529,7 +562,7 @@ function Portal() {
     <>
       <style>{`:root{font-family:${token.fontFamily};font-size:${token.fontSize}px;color:${token.colorText};background:${token.colorBgLayout};--muted-foreground:${token.colorTextSecondary};--border:${token.colorBorderSecondary};--primary-hover:${token.colorPrimaryText};--background:${token.colorFillQuaternary}}`}</style>
       {screen.workspace && <Account workspace={screen.workspace} controls={actions} />}
-      {createPortal(<Gate screen={screen} controls={actions} />, document.getElementById("gate")!)}
+      {createPortal(<Gate key={screen.gate} screen={screen} controls={actions} />, document.getElementById("gate")!)}
     </>
   )
 }

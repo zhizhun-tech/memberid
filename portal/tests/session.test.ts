@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test, type TestContext } from "node:test"
 import { setImmediate } from "node:timers/promises"
+import { browserAPI } from "../src/bff.ts"
 import { watchSession, type Screen } from "../src/session.ts"
 
 const minute = 60_000
@@ -19,8 +20,9 @@ function problem(status: number, code: string) {
 
 function browser(t: TestContext) {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000_000 })
+  const navigations: string[] = []
   const window = Object.assign(new EventTarget(), {
-    location: { origin: "https://portal.example.test" },
+    location: { origin: "https://portal.example.test", replace: (url: string) => navigations.push(url) },
     history: { replaceState() {} },
     setTimeout,
     clearTimeout,
@@ -60,6 +62,7 @@ function browser(t: TestContext) {
   t.after(() => controls.close())
   return {
     mock,
+    navigations,
     calls,
     controls,
     focus() {
@@ -223,7 +226,7 @@ test("an outage hides the workspace and recovery only repeats the read", async (
   assert.ok(!page.shielded())
 })
 
-test("a stale tab never adopts a different actor or anonymous bootstrap", async (t) => {
+test("a stale tab tears down its workspace before navigating to a clean home", async (t) => {
   const page = browser(t)
   const before = await page.read()
   page.mock.respond = async () => problem(403, "invalid_csrf")
@@ -233,6 +236,7 @@ test("a stale tab never adopts a different actor or anonymous bootstrap", async 
   assert.ok(before.workspace?.signal.aborted)
   assert.equal(stale.workspace, undefined)
   assert.equal(stale.canSignOut, false)
+  assert.deepEqual(page.navigations, ["/?accountChanged=1"])
   page.focus()
   assert.equal(page.calls.length, 2)
 })
@@ -331,4 +335,44 @@ test("a reply started before the tab was hidden cannot reveal an old identity", 
   assert.equal((await page.read()).gate, "stale")
   assert.ok(before.workspace?.signal.aborted)
   assert.equal(page.calls.at(-1)?.headers.get("X-CSRF-Token"), "view-1")
+})
+
+test("an old write checks the view without replay or changing the request actor", async (t) => {
+  const page = browser(t)
+  const { workspace } = await page.read()
+  page.mock.respond = async () => problem(403, "invalid_csrf")
+  await browserAPI().link(workspace!.session.csrf, workspace!.signal)
+  await page.read()
+  assert.deepEqual(page.calls.map((r) => r.method), ["GET", "POST", "GET"])
+  assert.equal(page.calls.at(-1)?.headers.get("X-CSRF-Token"), "view-1")
+  assert.ok(workspace!.signal.aborted)
+  assert.ok(page.shielded())
+  assert.deepEqual(page.navigations, ["/?accountChanged=1"])
+})
+
+test("account choice uses the list binding and broadcasts only a check", async (t) => {
+  const page = browser(t)
+  const { workspace } = await page.read()
+  const api = browserAPI()
+  page.mock.respond = async () => Response.json({ csrf: "choices", items: [] })
+  const accounts = await api.accounts(workspace!.signal)
+  page.mock.respond = async () => problem(403, "ineligible_identity")
+  const select = () => api.activate(accounts.data!.csrf, workspace!.signal, "bob")
+  assert.equal((await select()).response.status, 403)
+  assert.equal((await page.read()).workspace, workspace)
+  assert.equal(page.navigations.length, 0)
+  const channel = new BroadcastChannel("memberid-admin-portal")
+  t.after(() => channel.close())
+  const notice = Promise.withResolvers<unknown>()
+  channel.onmessage = (event) => notice.resolve(event.data)
+  page.mock.respond = async () => new Response(null, { status: 204 })
+  assert.equal((await select()).response.status, 204)
+  const request = page.calls.at(-1)!
+  assert.equal(request.url, "https://portal.example.test/bff/v1/accounts/switch")
+  assert.equal(request.headers.get("X-CSRF-Token"), "choices")
+  assert.deepEqual(await request.json(), { memberId: "bob" })
+  page.controls.switched()
+  assert.ok(workspace!.signal.aborted)
+  assert.deepEqual(page.navigations, ["/?accountChanged=1"])
+  assert.equal(await notice.promise, "verify")
 })
