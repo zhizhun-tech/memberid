@@ -88,6 +88,7 @@ type sessionEnd int
 const (
 	browserSignOut sessionEnd = iota
 	explicitRevocation
+	memberBrowserSignOut
 )
 
 // Retain bounded audit evidence for grants actually revoked with the sign-in.
@@ -97,13 +98,17 @@ type sessionGrantEffects struct {
 }
 
 func (e *sessionGrantEffects) revoke(ctx context.Context, tx pgx.Tx, sessionID string, now time.Time, event authevent.Event, reason sessionEnd) error {
+	member := ""
+	if reason == memberBrowserSignOut {
+		member = event.MemberID
+	}
 	if _, err := tx.Exec(ctx, `UPDATE oidc_logout_sessions SET logged_out_at=$2,next_attempt_at=$2
-		WHERE session_id=$1 AND logged_out_at IS NULL`, identity.ParseRuntimeUUID(sessionID), now); err != nil {
+		WHERE session_id=$1 AND logged_out_at IS NULL AND ($3='' OR subject=$3)`, identity.ParseRuntimeUUID(sessionID), now, member); err != nil {
 		return err
 	}
 	rows, err := tx.Query(ctx, `UPDATE oidc_grants g SET revoked_at=$2
- WHERE session_id=$1 AND revoked_at IS NULL AND ($3 OR NOT `+offlineGrant+`) RETURNING id,data`,
-		identity.ParseRuntimeUUID(sessionID), now, reason == explicitRevocation)
+ WHERE session_id=$1 AND revoked_at IS NULL AND ($4::uuid IS NULL OR g.member_id=$4) AND ($3 OR NOT `+offlineGrant+`) RETURNING id,data`,
+		identity.ParseRuntimeUUID(sessionID), now, reason == explicitRevocation, identity.OptionalKey[identity.Member](member))
 	if err != nil {
 		return err
 	}

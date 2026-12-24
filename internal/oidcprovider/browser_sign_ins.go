@@ -31,7 +31,8 @@ func (service *Service) renewBrowserSignIn(ctx context.Context, tx pgx.Tx, reque
 	var absolute *time.Time
 	id := identity.ParseRuntimeUUID(request.SessionID)
 	err := tx.QueryRow(ctx, `SELECT secret_hash,expires_at,nullif(absolute_expires_at,'infinity')
- FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL FOR UPDATE`, id).Scan(&hash, &expires, &absolute)
+ FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL
+ AND ($2::uuid IS NULL OR NOT $2=ANY(browser_signed_out_members)) FOR UPDATE`, id, identity.OptionalKey[identity.Member](request.MemberID)).Scan(&hash, &expires, &absolute)
 	if err != nil {
 		return err
 	}
@@ -140,7 +141,7 @@ const liveBrowserSessions = `WITH held AS (
  UNION ALL
  SELECT session_id,expires_at FROM browser_sign_ins WHERE inventory_hash=ANY($2) AND expires_at>$3
 ), live AS (
- SELECT s.id,s.secret_hash,s.verification,s.account_member_id,s.sign_in_order,least(s.expires_at,s.absolute_expires_at,h.deadline) AS expiry
+ SELECT s.id,s.secret_hash,s.verification,s.account_member_id,s.browser_signed_out_members,s.sign_in_order,least(s.expires_at,s.absolute_expires_at,h.deadline) AS expiry
  FROM authentication_sessions s JOIN (SELECT id,max(deadline) AS deadline FROM held GROUP BY id) h USING(id)
  WHERE s.revoked_at IS NULL AND s.expires_at>$3 AND s.absolute_expires_at>$3
 ) `
@@ -193,6 +194,7 @@ func (service *Service) rememberSignIn(w http.ResponseWriter, secret string, exp
 }
 
 type browserSignIn struct {
+	scoped   bool
 	memberID string
 	id, hash string
 	expires  time.Time
@@ -205,7 +207,7 @@ func (service *Service) browserSignIns(r *http.Request) ([]browserSignIn, error)
 		return nil, nil
 	}
 	rows, err := service.store.Database().Query(r.Context(), liveBrowserSessions+`
- SELECT id,secret_hash,verification,expiry,account_member_id FROM live
+ SELECT id,secret_hash,verification,expiry,account_member_id,cardinality(browser_signed_out_members)>0 FROM live
  ORDER BY (verification->>'authenticatedAt')::timestamptz DESC,id`, slices.Collect(maps.Keys(p.direct)), slices.Collect(maps.Keys(p.inventories)), service.now())
 	if err != nil {
 		return nil, err
@@ -215,7 +217,7 @@ func (service *Service) browserSignIns(r *http.Request) ([]browserSignIn, error)
 	for rows.Next() {
 		var s browserSignIn
 		var data []byte
-		if err := rows.Scan(&s.id, &s.hash, &data, &s.expires, identity.ScanOptionalKey[identity.Member](&s.memberID)); err != nil {
+		if err := rows.Scan(&s.id, &s.hash, &data, &s.expires, identity.ScanOptionalKey[identity.Member](&s.memberID), &s.scoped); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(data, &s.verified); err != nil {
@@ -281,7 +283,7 @@ func (service *Service) personalOptions(r *http.Request, csrf string) ([]signInO
 			return nil, err
 		}
 		// A factor-only sign-in can still be ended without a Member binding.
-		if len(members) == 0 {
+		if len(members) == 0 && (!s.scoped || s.verified.Factor.Type == "phone") {
 			members = []identity.Member{{}}
 		}
 		for _, member := range members {

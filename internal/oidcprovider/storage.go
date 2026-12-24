@@ -446,7 +446,8 @@ func (s *storage) createCodeTokens(ctx context.Context, request *authorizationRe
 		}
 		var sessionID string
 		var sessionExpiry time.Time
-		if err := tx.QueryRow(ctx, "SELECT id,expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2 FOR UPDATE", identity.ParseRuntimeUUID(request.SessionID), s.service.now()).Scan(&sessionID, &sessionExpiry); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT id,expires_at FROM authentication_sessions WHERE id=$1 AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2
+ AND ($3::uuid IS NULL OR NOT $3=ANY(browser_signed_out_members)) FOR UPDATE`, identity.ParseRuntimeUUID(request.SessionID), s.service.now(), identity.OptionalKey[identity.Member](request.MemberID)).Scan(&sessionID, &sessionExpiry); err != nil {
 			return grantEligibilityError(err)
 		}
 		now := s.service.now()
@@ -858,48 +859,69 @@ func (s *storage) TerminateSession(context.Context, string, string) error {
 	return oidc.ErrInvalidRequest().WithDescription("Use the browser logout endpoint")
 }
 func (s *storage) endSession(ctx context.Context, sessionID, sessionHash string) error {
-	event := authevent.Event{EventID: authevent.NewID(), Type: "session.revoke", Trigger: "browserLogout", RequestID: authevent.FromContext(ctx).RequestID}
-	changed, commitReady := false, false
-	var effects sessionGrantEffects
+	return s.endBrowserSessions(ctx, []browserSignIn{{id: sessionID, hash: sessionHash}}, "")
+}
+
+// Lock the reviewed sessions in a consistent order. Issuance and browser
+// sign-out serialize on these rows, including a grant issued after review.
+func (s *storage) endBrowserSessions(ctx context.Context, sessions []browserSignIn, member string) error {
+	type result struct {
+		event   authevent.Event
+		effects sessionGrantEffects
+	}
+	var results []result
+	slices.SortFunc(sessions, func(a, b browserSignIn) int { return strings.Compare(a.id, b.id) })
+	now := s.service.now()
+	ready := false
 	err := pgx.BeginFunc(ctx, s.service.store.Database(), func(tx pgx.Tx) error {
-		var expected string
-		var verification []byte
-		var active bool
-		now := s.service.now()
-		err := tx.QueryRow(ctx, "SELECT secret_hash,verification,revoked_at IS NULL AND expires_at>$2 FROM authentication_sessions WHERE id=$1 FOR UPDATE", identity.ParseRuntimeUUID(sessionID), now).Scan(&expected, &verification, &active)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
+		for _, session := range sessions {
+			id := identity.ParseRuntimeUUID(session.id)
+			var expected string
+			var data []byte
+			var active bool
+			err := tx.QueryRow(ctx, `SELECT secret_hash,verification,revoked_at IS NULL AND least(expires_at,absolute_expires_at)>$2
+ AND ($3::uuid IS NULL OR NOT $3=ANY(browser_signed_out_members)) FROM authentication_sessions WHERE id=$1 FOR UPDATE`, id, now, identity.OptionalKey[identity.Member](member)).Scan(&expected, &data, &active)
+			if errors.Is(err, pgx.ErrNoRows) || err == nil && !active {
+				if member != "" || len(sessions) > 1 {
+					return identity.ErrIneligible
+				}
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if !sameSecret(expected, session.hash) {
+				return oidc.ErrInvalidRequest()
+			}
+			event := authevent.Event{EventID: authevent.NewID(), Type: "session.revoke", Trigger: "browserLogout", RequestID: authevent.FromContext(ctx).RequestID, SessionID: session.id, MemberID: member}
+			var verified identity.Verification
+			if json.Unmarshal(data, &verified) == nil && verified.Factor.ID != "" {
+				event.FactorID, event.Method = verified.Factor.ID, verified.Method
+				event.Actor = authevent.Actor{Kind: "factor", ID: verified.Factor.ID}
+			}
+			results = append(results, result{event: event})
+			reason := browserSignOut
+			if member != "" {
+				reason = memberBrowserSignOut
+				_, err = tx.Exec(ctx, "UPDATE authentication_sessions SET browser_signed_out_members=array_append(browser_signed_out_members,$2) WHERE id=$1", id, identity.ParseKey[identity.Member](member))
+			} else {
+				_, err = tx.Exec(ctx, "UPDATE authentication_sessions SET expires_at=$2 WHERE id=$1", id, now)
+			}
+			if err != nil {
+				return err
+			}
+			if err := results[len(results)-1].effects.revoke(ctx, tx, session.id, now, event, reason); err != nil {
+				return err
+			}
 		}
-		if err != nil {
-			return err
-		}
-		if !sameSecret(expected, sessionHash) {
-			return oidc.ErrInvalidRequest()
-		}
-		if !active {
-			return nil
-		}
-		event.SessionID = sessionID
-		var verified identity.Verification
-		if json.Unmarshal(verification, &verified) == nil && verified.Factor.ID != "" {
-			event.FactorID, event.Method = verified.Factor.ID, verified.Method
-			event.Actor = authevent.Actor{Kind: "factor", ID: verified.Factor.ID}
-		}
-		changed = true
-		// Expire browser authority and dependent codes. Keep the original
-		// evidence for independently approved grants and explicit revocation.
-		if _, err := tx.Exec(ctx, "UPDATE authentication_sessions SET expires_at=$2 WHERE id=$1", identity.ParseRuntimeUUID(sessionID), now); err != nil {
-			return err
-		}
-		err = effects.revoke(ctx, tx, sessionID, now, event, browserSignOut)
-		commitReady = err == nil
-		return err
+		ready = true
+		return nil
 	})
-	if changed || err != nil {
-		event.OccurredAt = s.service.now().UTC()
-		s.service.events.Offer(operationResult(event, err, commitReady))
+	for _, res := range results {
+		res.event.OccurredAt = s.service.now().UTC()
+		s.service.events.Offer(operationResult(res.event, err, ready))
 		if err == nil {
-			effects.record(s.service.events, event.OccurredAt)
+			res.effects.record(s.service.events, res.event.OccurredAt)
 		}
 	}
 	return err

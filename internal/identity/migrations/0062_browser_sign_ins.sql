@@ -1,5 +1,9 @@
 -- An inventory credential covers only the sessions held when it was issued.
 -- Revocation and the original authentication deadline remain on each session.
+-- A shared factor may still serve other Members and factor-only clients.
+ALTER TABLE authentication_sessions
+    ADD COLUMN browser_signed_out_members uuid[] NOT NULL DEFAULT '{}';
+
 CREATE TABLE browser_sign_ins (
     inventory_hash text NOT NULL,
     session_id uuid NOT NULL REFERENCES authentication_sessions(id) ON DELETE CASCADE,

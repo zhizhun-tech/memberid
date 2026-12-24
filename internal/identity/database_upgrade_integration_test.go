@@ -223,7 +223,7 @@ func TestSchema61BrowserInventoryUpgrade(t *testing.T) {
 		}
 	}
 	const evidence = `SELECT jsonb_build_array(
-		(SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id) FROM authentication_sessions s),
+		(SELECT jsonb_agg(to_jsonb(s)-'browser_signed_out_members' ORDER BY s.id) FROM authentication_sessions s),
 		(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM authentication_requests r),
 		(SELECT jsonb_agg(to_jsonb(g) ORDER BY g.id) FROM oidc_grants g)
 	)::text`

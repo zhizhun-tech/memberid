@@ -109,15 +109,17 @@ summary { margin-top: 1.25rem; color: var(--primary); cursor: pointer; font-weig
 {{range .Methods}}
 <div class="sign-in-row">
 {{if $.Direct}}<p>{{.Method}}{{if .Account}} · <bdi>{{.Account}}</bdi>{{end}}<small>{{.Time}}</small></p>
-{{if $group.Member}}<button class="secondary" name="choice" value="{{.Key}}">{{if $group.Active}}Use this method{{else}}Switch account{{end}}</button>{{end}}
+{{if $group.MemberKey}}<button class="secondary" name="choice" value="{{.Key}}">{{if $group.Active}}Use this method{{else}}Switch account{{end}}</button>{{end}}
 {{else}}
 <button class="secondary" name="choice" value="{{.Key}}">{{.Method}}{{if .Account}} · <bdi>{{.Account}}</bdi>{{end}}<small>{{.Time}}</small></button>
 {{end}}
 <button class="secondary end" name="signOut" value="{{.Key}}">Sign out</button>
 </div>
 {{end}}
+{{if and $.Direct .MemberKey}}<button class="secondary end" name="signOutAccount" value="{{.MemberKey}}">Sign out of this account</button>{{end}}
 </section>
 {{end}}
+{{if .Direct}}<button class="secondary end" name="signOutAll" value="all">Sign out of all accounts</button>{{end}}
 </form>
 <details><summary>Add account</summary>
 {{end}}
