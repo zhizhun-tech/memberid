@@ -106,9 +106,14 @@ def exercise(browser, stage, issuer, accounts):
         wait_for("login form", lambda: browser.script("return !!document.querySelector('#password')"))
 
     def identity(slug):
-        expected = accounts[slug]["organization"] + " / " + accounts[slug]["member"]
-        wait_for("authenticated account " + slug, lambda: browser.script(
-            "return document.querySelector('main small')?.textContent === arguments[0]", expected))
+        account = accounts[slug]
+        wait_for("authenticated account " + slug, lambda: browser.script("""
+            const ids = Array.from(document.querySelectorAll('main header .account-name details p'),
+                                   row => row.textContent.trim());
+            return location.pathname === '/account' &&
+                   ids.includes('Member ' + arguments[0]) &&
+                   ids.includes('Organization ' + arguments[1]);
+        """, account["member"], account["organization"]))
 
     def enter(username, slug, prompt, scoped=False):
         print("Enter and capture", username, prompt, flush=True)
@@ -194,7 +199,7 @@ def exercise(browser, stage, issuer, accounts):
             identity(slug)
         else:
             wait_for("rejection of retired login name", lambda: browser.script("""
-                return /incorrect/i.test(document.querySelector('.feedback')?.textContent);
+                return /incorrect/i.test(document.querySelector('#login-feedback')?.textContent);
             """))
 
     north, south, renamed = "casey@north", "casey@south", "renamed@north"
