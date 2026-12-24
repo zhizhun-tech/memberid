@@ -1,7 +1,7 @@
-import { Alert, Button, Modal, Radio, Spin } from "antd"
+import { Alert, Button, Flex, Input, Modal, Radio, Spin, Tag, Typography } from "antd"
 import { useEffect, useState } from "react"
-import { browserAPI, type Identity } from "./bff.ts"
-import type { Workspace } from "./session.ts"
+import { browserAPI, type Accounts, type Identity } from "./bff.ts"
+import type { Controls, Workspace } from "./session.ts"
 
 const api = browserAPI()
 export const finishState = /^#finish=(action\.[A-Z2-7]{26,64})$/.exec(location.hash)?.[1]
@@ -189,5 +189,113 @@ export function IdentityActions({ workspace }: { workspace: Workspace }) {
         </div>
       </Modal>
     </>
+  )
+}
+
+export const addAccount = "/auth/login?add=1&returnTo=%2F%3FaccountAdded%3D1"
+
+export function SavedAccounts({ controls, close }: { controls: Controls; close: () => void }) {
+  const [list, setList] = useState<Accounts>()
+  const [query, setQuery] = useState("")
+  const [busy, setBusy] = useState<string>()
+  const [error, setError] = useState("")
+  const [retry, reload] = useState(0)
+  useEffect(() => {
+    const request = new AbortController()
+    async function read() {
+      setError("")
+      try {
+        const { data, response } = await api.accounts(
+          AbortSignal.any([request.signal, AbortSignal.timeout(20000)])
+        )
+        if (request.signal.aborted) return
+        if (data) setList(data)
+        else if (response.status === 401) setError("暂无已登录的账号")
+        else setError("无法读取账号，请重试")
+      } catch {
+        if (!request.signal.aborted) setError("无法连接管理门户，请重试")
+      }
+    }
+    void read()
+    return () => request.abort()
+  }, [retry])
+
+  async function activate(id: string) {
+    if (!list || busy) return
+    setBusy(id)
+    setError("")
+    try {
+      const { response } = await api.activate(list.csrf, AbortSignal.timeout(20000), id)
+      if (response.status === 204) return controls.switched()
+      setError("无法切换到此账号，请重新登录或选择其他账号")
+    } catch {
+      setError("无法确认切换结果，请核对当前账号")
+      controls.retry()
+    }
+    setBusy(undefined)
+  }
+
+  const filter = query.trim().toLowerCase()
+  const items = list?.items.filter((item) =>
+    [item.displayName, item.organizationId, item.memberId].some((v) => v.toLowerCase().includes(filter))
+  )
+  return (
+    <Modal
+      open
+      title="切换账号"
+      getContainer={false}
+      onCancel={() => !busy && close()}
+      footer={
+        <Flex justify="space-between" gap="small" wrap>
+          <Button disabled={!!busy} href={addAccount}>添加账号</Button>
+          <Button disabled={!!busy} onClick={close}>取消</Button>
+        </Flex>
+      }
+    >
+      <Flex vertical gap="small">
+        <Input
+          allowClear
+          aria-label="搜索账号"
+          placeholder="姓名、组织 ID 或成员 ID"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        <div className="identity-choices">
+          {!list && !error && <Spin size="small" />}
+          {items?.length === 0 && <span role="status">{filter ? "没有匹配的账号" : "暂无可切换的账号"}</span>}
+          <Flex vertical gap="middle">
+            {items?.map((item) => (
+              <Flex key={item.memberId} gap="small" align="center" justify="space-between">
+                <Flex vertical style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+                  <Typography.Text strong>{item.displayName}</Typography.Text>
+                  <Typography.Text type="secondary">组织 {item.organizationId}</Typography.Text>
+                  <Typography.Text type="secondary">成员 {item.memberId}</Typography.Text>
+                  {item.needsCheck && <Typography.Text>需验证权限</Typography.Text>}
+                </Flex>
+                {item.active ? (
+                  <Tag color="blue">当前</Tag>
+                ) : (
+                  <Button
+                    aria-label={"切换到 " + item.displayName}
+                    disabled={!!busy}
+                    loading={busy === item.memberId}
+                    onClick={() => void activate(item.memberId)}
+                  >
+                    切换
+                  </Button>
+                )}
+              </Flex>
+            ))}
+          </Flex>
+        </div>
+        <div className="identity-feedback" role="alert">
+          {error}
+          {error && !list && <Button type="link" onClick={() => reload(retry + 1)}>重试</Button>}
+        </div>
+        <Typography.Text type="secondary">
+          切换会清除本浏览器所有门户标签页中未提交的内容。
+        </Typography.Text>
+      </Flex>
+    </Modal>
   )
 }

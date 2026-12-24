@@ -170,16 +170,24 @@ failure, give the operator the displayed operation and request reference.
 
 ## Personal identity
 
+The header shows the active administrator and their home organization.
+Open the account menu and choose **添加账号** to authorize another Member
+through MemberID. The current account stays selected. Authorizing the same
+Member again replaces that account's authorization. Choose **切换账号**
+to search saved accounts by name, Member ID or organization ID and select
+**切换**. A saved account marked **需验证权限** is checked on selection.
+
 On **个人账户**, choose **切换身份** to select a different administrator
 bound to the phone used at sign-in. Check the organization, role and Member
 ID, especially for identical names. Password and external-provider sign-ins
 cannot switch by phone. Selecting an organization as a platform administrator
 does not change the signed-in Member.
 
-Save work before switching. Success replaces the session, returns to the
-new Member's home and locks older tabs. Reopen them to work as that Member.
-Missing SSO or a consent requirement stops the switch. Sign in explicitly
-if needed. A failed switch leaves a still-valid session usable.
+Save work in all tabs before adding, reauthorizing or switching accounts.
+A successful change creates a new browser view. Other tabs return to the
+current administrator's home on notification or when next visible. Missing
+SSO or a consent requirement stops the shared-phone switch. Sign in
+explicitly if needed. A failed switch leaves a still-valid session usable.
 
 Choose **绑定登录方式** to sign in again as the current Member and open the
 issuer's personal account page. Complete proof of ownership there. An
@@ -529,8 +537,15 @@ A hidden page or an outage shields the workspace and dialogs. A successful
 read for the same identity preserves drafts and focus. **重试** only checks the
 session. A stale tab, permission loss, expiry or sign-out discards the
 workspace and aborts its outstanding requests. Cross-tab messages request a
-new check without carrying identity or credentials. **退出登录** ends the local
-session and schedules revocation of its grant. Signing out of MemberID
+new check without carrying identity or credentials. A stale view starts a
+fresh document at home. Check the name and organization before entering
+the changes again. Check history first if a submitted change had no
+confirmed result. The portal never resubmits a write on account change.
+
+**退出登录** ends only the active local session and schedules revocation
+of its grant. Use **切换账号** on the sign-in page to choose another saved
+administrator explicitly. No remaining account is selected automatically.
+Other browser profiles, CLI terminals and applications are independent. Signing out of MemberID
 elsewhere ends the portal session when a verified logout event arrives.
 If delivery fails, the portal can remain active until local expiry or
 explicit revocation. Other issuer sessions remain independent. An interrupted logout
@@ -550,8 +565,11 @@ portal origins and synthetic administrators. In a clean browser profile:
 3. Interrupt the session endpoint. Confirm the page hides account details
    and offers a retry. Restore connectivity and check that recovery uses a
    read. Inspect the network for background activity writes.
-4. Sign out from a second tab. The first tab must not show the previous
-   administrator or apply a response to a discarded workspace.
+4. Add a second administrator. Edit a form in one tab and switch in another.
+   Return to the first tab and verify the new administrator, home page and
+   cleared draft. Repeat in reverse. Check an independent browser profile.
+   Sign out and explicitly select the remaining account on the sign-in page.
+   Check that no old response or unsent change crosses the switch.
 5. After five minutes, start an administrator change and cancel. Repeat,
    verify in the other tab and check the original role is still present.
    Submit once by keyboard and query the Member again.

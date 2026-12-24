@@ -2,6 +2,7 @@ import createClient from "openapi-fetch"
 import type { components, paths } from "../../contracts/generated/bff.js"
 
 export type Session = components["schemas"]["Session"]
+export type Accounts = components["schemas"]["PortalAccounts"]
 export type Identity = components["schemas"]["Identity"]
 export type Problem = components["schemas"]["Problem"]
 export type AdministratorTarget = components["schemas"]["AdministratorTarget"]
@@ -10,13 +11,31 @@ export type Confirmation = { state?: string; impact?: string }
 const assignment = "/bff/v1/organizations/{organizationId}/members/{memberId}/administrator"
 
 export function browserClient() {
-  return createClient<paths>({
+  const client = createClient<paths>({
     baseUrl: window.location.origin,
     mode: "same-origin",
     credentials: "same-origin",
     cache: "no-store",
     redirect: "error",
   })
+  // A missed tab notification can surface first on any protected operation.
+  // Only the session gate can replace a workspace. Never repeat the operation.
+  client.use({
+    async onResponse({ response, schemaPath, request }) {
+      if (
+        schemaPath.startsWith("/bff/v1/session") ||
+        schemaPath === "/bff/v1/logout" ||
+        schemaPath === "/bff/v1/accounts" ||
+        request.signal.aborted
+      )
+        return
+      if (response.status !== 401 && response.status !== 403) return
+      const problem = await response.clone().json().catch(() => null)
+      if (problem?.code === "sign_in_required" || problem?.code === "invalid_csrf")
+        window.dispatchEvent(new Event("memberid-check"))
+    },
+  })
+  return client
 }
 
 export function browserAPI() {
@@ -59,6 +78,16 @@ export function browserAPI() {
         params: writeHeaders(csrf),
         signal,
         body: { state },
+      })
+    },
+    accounts(signal: AbortSignal) {
+      return client.GET("/bff/v1/accounts", { signal })
+    },
+    activate(csrf: string, signal: AbortSignal, memberId: string) {
+      return client.POST("/bff/v1/accounts/switch", {
+        params: writeHeaders(csrf),
+        signal,
+        body: { memberId },
       })
     },
     identities(csrf: string, signal: AbortSignal, after?: string) {

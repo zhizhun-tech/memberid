@@ -82,6 +82,13 @@ export function watchSession(render: (screen: Screen) => void) {
     show(reason)
   }
 
+  // Start a fresh document at home. No route, pending confirmation or React
+  // state from the old account may be carried into the new workspace.
+  function changed() {
+    end("stale")
+    window.location.replace("/?accountChanged=1")
+  }
+
   function unavailable() {
     window.clearTimeout(timer)
     check?.abort()
@@ -126,9 +133,12 @@ export function watchSession(render: (screen: Screen) => void) {
       const result = await (activity && csrf ? api.activity(csrf, signal) : api.session(csrf, signal))
       if (pending.signal.aborted) return
       const { data: session, error, response } = result
-      if (response.status === 401) return end(csrf ? "expired" : "signIn")
+      if (response.status === 401) {
+        if (gate === "expired" || gate === "signedOut") return
+        return end(csrf ? "expired" : "signIn")
+      }
       if (response.status === 403) {
-        return end(error?.code === "invalid_csrf" ? "stale" : "forbidden")
+        return csrf && error?.code === "invalid_csrf" ? changed() : end("forbidden")
       }
       if (
         response.status !== 200 ||
@@ -151,7 +161,7 @@ export function watchSession(render: (screen: Screen) => void) {
             actor.organizationId !== previous.organizationId ||
             actor.platform !== previous.platform))
       )
-        return end("stale")
+        return changed()
 
       const absolute = Date.parse(session.absoluteExpiresAt)
       const now = Date.parse(session.serverTime)
@@ -180,7 +190,7 @@ export function watchSession(render: (screen: Screen) => void) {
     try {
       const { response } = await api.logout(csrf, AbortSignal.timeout(20_000))
       if (listeners.signal.aborted) return
-      if (response.status === 403) return end("stale")
+      if (response.status === 403) return changed()
       if (response.status !== 204 && response.status !== 401) return show("logoutFailed")
       window.history.replaceState(null, "", "/")
       end("signedOut")
@@ -200,8 +210,8 @@ export function watchSession(render: (screen: Screen) => void) {
   }
 
   function resume() {
-    if (gate && gate !== "checking") return
-    if (document.hidden || overdue()) show("checking")
+    if (gate && !["checking", "signIn", "expired", "signedOut", "forbidden"].includes(gate)) return
+    if (workspace && (document.hidden || overdue())) show("checking")
     if (!document.hidden) void inspect()
   }
 
@@ -247,20 +257,27 @@ export function watchSession(render: (screen: Screen) => void) {
     },
     options
   )
+  function verify() {
+    if (gate === "signingOut" || gate === "logoutFailed" || gate === "stale") return
+    check?.abort()
+    check = undefined
+    show("checking")
+    void inspect()
+  }
+  window.addEventListener("memberid-check", verify, options)
   channel.onmessage = ({ data }) => {
-    if (!csrf || gate === "signingOut" || gate === "logoutFailed") return
-    if (data === "verify") {
-      check?.abort()
-      check = undefined
-      show("checking")
-      void inspect()
-    } else if (data === "activity" && workspace?.warning) {
+    if (data === "verify") verify()
+    else if (data === "activity" && workspace?.warning) {
       void inspect()
     }
   }
   void inspect()
   return {
     signOut,
+    switched() {
+      channel.postMessage("verify")
+      changed()
+    },
     retry() {
       show("checking")
       void inspect()
