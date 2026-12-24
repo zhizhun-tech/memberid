@@ -31,7 +31,7 @@ var (
 	profileName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 	errProfile  = errors.New("use a private user directory and a valid account alias")
 	errSession  = errors.New("could not load the selected session")
-	errExpired  = errors.New("session expired, sign in again and review before resubmitting")
+	errExpired  = errors.New("authorization expired, run memberid login for the active account or memberid login --alias NAME for another account, then review before resubmitting")
 )
 
 func validID(s string) bool {

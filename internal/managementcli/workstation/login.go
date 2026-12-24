@@ -171,6 +171,9 @@ func (cli CLI) login(ctx context.Context, s session, fresh, manual bool, errOut 
 	if err != nil || !validID(claims.Subject) {
 		return s, errors.New("could not verify the sign-in response")
 	}
+	if s.MemberID != "" && claims.Subject != s.MemberID {
+		return s, errors.New("signed in as a different Member, original account unchanged. Run memberid login again and select the saved Member")
+	}
 	s.AccessToken, s.ExpiresAt = token.AccessToken, token.Expiry.UTC()
 	sdk, err := cli.client(s)
 	if err != nil {
@@ -181,7 +184,8 @@ func (cli CLI) login(ctx context.Context, s session, fresh, manual bool, errOut 
 		return s, requestError(err)
 	}
 	actor := me.JSON200
-	if actor == nil || actor.MemberID != claims.Subject || !validID(actor.OrganizationID) || fresh && !actor.RecentlyAuthenticated {
+	if actor == nil || actor.MemberID != claims.Subject || !validID(actor.OrganizationID) ||
+		s.OrganizationID != "" && s.OrganizationID != actor.OrganizationID || fresh && !actor.RecentlyAuthenticated {
 		return s, errors.New("management identity or authentication time did not match sign-in")
 	}
 	s.MemberID, s.OrganizationID = actor.MemberID, actor.OrganizationID

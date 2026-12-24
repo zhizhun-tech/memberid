@@ -79,6 +79,73 @@ func TestIndependentTerminals(t *testing.T) {
 	}
 }
 
+func TestReauthorizeSharedAccount(t *testing.T) {
+	a := startTerminal(t, workstation(t))
+	b := startTerminal(t, a)
+	other := startTerminal(t, a)
+	for _, alias := range []string{"one", "two"} {
+		before, err := a.accounts()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = a.remember(before, alias, localSession()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	invoke(t, b, 0, "", "switch", "one")
+	invoke(t, other, 0, "", "switch", "two")
+	if err := a.update(func(book *catalog) error {
+		s := book.Accounts["one"]
+		s.ExpiresAt = time.Now().UTC().Add(-time.Minute)
+		book.Accounts["one"] = s
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if message := invoke(t, b, 3, "", "me"); !strings.Contains(message, "memberid login") {
+		t.Fatal(message)
+	}
+	invoke(t, other, 3, "", "switch", "one")
+	if activeAlias(t, b) != "one" || activeAlias(t, other) != "two" {
+		t.Fatal("expiry switched accounts")
+	}
+	before, err := a.accounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	refreshed := before.Accounts["one"]
+	refreshed.AccessToken = "updated-credential"
+	refreshed.ExpiresAt = time.Now().UTC().Add(time.Minute)
+	if _, err = a.remember(before, "one", refreshed); err != nil {
+		t.Fatal(err)
+	}
+	late := refreshed
+	late.AccessToken = "late-credential"
+	if _, err = b.remember(before, "one", late); err != errChanged {
+		t.Fatal("late login replaced a newer one", err)
+	}
+	for _, c := range []CLI{a, b} {
+		book, err := c.accounts()
+		if err != nil || book.Accounts[book.active] != refreshed {
+			t.Fatal("lost shared selection")
+		}
+	}
+	if activeAlias(t, other) != "two" {
+		t.Fatal("unrelated selection changed")
+	}
+	current, err := a.accounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	invoke(t, b, 0, "", "logout", "one")
+	if _, err = a.remember(current, "one", late); err != errChanged {
+		t.Fatal("callback undid logout", err)
+	}
+	if activeAlias(t, a) != "" || activeAlias(t, b) != "" || activeAlias(t, other) != "two" {
+		t.Fatal("unexpected fallback")
+	}
+}
+
 func TestNoBusinessOverride(t *testing.T) {
 	c := workstation(t)
 	setup(t, c, "team", time.Now().Add(time.Minute), func(http.ResponseWriter, *http.Request) { t.Error("unexpected API request") })

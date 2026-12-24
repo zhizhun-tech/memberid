@@ -48,9 +48,9 @@ func report(out io.Writer, err error) int {
 		f.Status, f.RequestID, f.Problem = response.StatusCode, response.RequestID, response.Problem
 		switch {
 		case errors.Is(err, managementsdk.ErrFreshAuthentication):
-			exit, f.Error = 3, "run login --fresh, review the target and submit again"
+			exit, f.Error = 3, "run memberid login --fresh, check memberid me and review the target before submitting again"
 		case response.StatusCode == 401:
-			exit, f.Error = 3, "sign in again and review before resubmitting"
+			exit, f.Error = 3, "authorization rejected, run memberid login and review the operation before resubmitting"
 		case response.StatusCode == 403:
 			exit, f.Error = 4, "the current administrator lacks permission"
 		case errors.Is(err, managementsdk.ErrConflict):
@@ -146,13 +146,27 @@ func (run *invocation) sessionCommands(root *cobra.Command, ctx context.Context,
 	var alias string
 	var settings session
 	var fresh, manual bool
-	login := &cobra.Command{Use: "login", Short: "Sign in with a public workstation client", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-		if !profileName.MatchString(alias) {
-			return errProfile
-		}
+	login := &cobra.Command{Use: "login", Short: "Reauthorize the active account or sign in with --alias NAME", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
 		before, err := cli.accounts()
 		if err != nil {
 			return err
+		}
+		if alias == "" {
+			if before.active == "" {
+				return errors.New("specify --alias NAME to sign in or use memberid switch ALIAS first")
+			}
+			alias = before.active
+		}
+		if !profileName.MatchString(alias) {
+			return errProfile
+		}
+		if saved, ok := before.Accounts[alias]; ok {
+			if settings.Issuer != "" && settings.Issuer != saved.Issuer ||
+				settings.API != "" && settings.API != saved.API ||
+				settings.ClientID != "" && settings.ClientID != saved.ClientID {
+				return errCollision
+			}
+			settings = session{Issuer: saved.Issuer, API: saved.API, ClientID: saved.ClientID, MemberID: saved.MemberID, OrganizationID: saved.OrganizationID}
 		}
 		s, err := cli.login(ctx, settings, fresh, manual, errOut)
 		if err != nil {
@@ -164,7 +178,7 @@ func (run *invocation) sessionCommands(root *cobra.Command, ctx context.Context,
 		}
 		return json.NewEncoder(out).Encode(map[string]any{"alias": name, "issuer": s.Issuer, "api": s.API, "clientId": s.ClientID, "memberId": s.MemberID, "organizationId": s.OrganizationID, "expiresAt": s.ExpiresAt})
 	}}
-	login.Flags().StringVar(&alias, "alias", "", "local account name")
+	login.Flags().StringVar(&alias, "alias", "", "account to add or reauthorize (default: active account)")
 	login.Flags().StringVar(&settings.Issuer, "issuer", "", "issuer HTTPS origin")
 	login.Flags().StringVar(&settings.API, "api", "", "management HTTPS origin")
 	login.Flags().StringVar(&settings.ClientID, "client-id", "", "public workstation client ID")

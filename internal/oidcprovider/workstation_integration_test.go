@@ -91,6 +91,8 @@ func loginWorkstation(t *testing.T, f *fixture, api *httptest.Server, alterNonce
 	roots.AddCert(f.server.Certificate())
 	roots.AddCert(api.Certificate())
 	cli := workstation.CLI{Terminal: reg.ClientID, ProfileDir: filepath.Join(t.TempDir(), "sessions"), RootCAs: roots}
+	checkReplacement := alterNonce
+	var otherPassword, otherID string
 	cli.OpenBrowser = func(address string) error {
 		u, err := url.Parse(address)
 		if err != nil {
@@ -109,9 +111,18 @@ func loginWorkstation(t *testing.T, f *fixture, api *httptest.Server, alterNonce
 		}
 		auth := f.call(f.browser, "GET", u.String(), nil, nil)
 		f.status(auth, 302)
-		page := f.selectOrganization(f.call(f.browser, "GET", auth.header.Get("Location"), nil, nil), f.member.OrganizationID)
-		page = f.verifyPhone(page)
-		accept := f.submit(page.body, "continue", url.Values{"member": {f.member.ID}, "consent": {"yes"}})
+		page := f.call(f.browser, "GET", auth.header.Get("Location"), nil, nil)
+		id := f.member.ID
+		if otherPassword != "" {
+			id = otherID
+			page = f.submit(page.body, "password", url.Values{"username": {"alternate@" + f.member.OrganizationID}, "password": {otherPassword}})
+		} else {
+			page = f.verifyPhone(f.selectOrganization(page, f.member.OrganizationID))
+		}
+		accept := page
+		if page.status == 200 {
+			accept = f.submit(page.body, "continue", url.Values{"member": {id}, "consent": {"yes"}})
+		}
 		f.status(accept, 303)
 		redirectBack := f.call(f.browser, "GET", accept.header.Get("Location"), nil, nil)
 		f.status(redirectBack, 302)
@@ -150,6 +161,36 @@ func loginWorkstation(t *testing.T, f *fixture, api *httptest.Server, alterNonce
 	signed := invoke(0, "", login...)
 	if signed["memberId"] != f.member.ID || signed["clientId"] != reg.ClientID || signed["accessToken"] != nil {
 		t.Fatal("incorrect workstation identity")
+	}
+	if checkReplacement {
+		op := identity.OperatorPrincipal()
+		other, err := f.store.CreateMember(ctx, op, f.member.OrganizationID, "Alternate administrator")
+		if err != nil {
+			t.Fatal(err)
+		}
+		otherID = other.ID
+		otherPassword, err = f.store.SetMemberPassword(ctx, op, other.OrganizationID, other.ID, "alternate")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.store.SetAdministrator(ctx, op, other.OrganizationID, other.ID, true); err != nil {
+			t.Fatal(err)
+		}
+		f.browser = browserClient()
+		f.browser.Transport = f.server.Client().Transport
+		if failed := invoke(1, "", "login", "--fresh"); !strings.Contains(failed["error"].(string), "different Member") {
+			t.Fatal("accepted another Member during fresh login")
+		}
+		if me := invoke(0, "", "me")["result"].(map[string]any); me["memberId"] != f.member.ID {
+			t.Fatal("lost the original account")
+		}
+		otherPassword = ""
+		eventSQL(t, f, "UPDATE phone_challenges SET created_at=created_at-interval '2 minutes' WHERE consumed_at IS NOT NULL")
+		f.browser = browserClient()
+		f.browser.Transport = f.server.Client().Transport
+		if again := invoke(0, "", "login", "--fresh"); again["memberId"] != f.member.ID || again["alias"] != "work" {
+			t.Fatal("could not reauthorize the saved account")
+		}
 	}
 	return invoke, reg.ClientID
 }
