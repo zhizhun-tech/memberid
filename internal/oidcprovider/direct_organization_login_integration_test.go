@@ -147,6 +147,7 @@ func TestDirectOrganizationPasswordLoginOpensMemberAccount(t *testing.T) {
 }
 
 func TestBookmarkableOrganizationLoginReusesSessionWithoutClientConsent(t *testing.T) {
+	const continueAction = `name="action" value="continue"`
 	f := newFixture(t)
 	path := "/login/" + f.member.OrganizationID
 	page := f.openDirectLogin(path)
@@ -154,7 +155,7 @@ func TestBookmarkableOrganizationLoginReusesSessionWithoutClientConsent(t *testi
 	f.status(page, http.StatusOK)
 	page = f.submit(page.body, "verify", url.Values{"code": {f.sender.latest()}})
 	f.status(page, http.StatusOK)
-	if !strings.Contains(page.body, "Continue to account") || strings.Contains(page.body, "Allow this application") {
+	if !strings.Contains(page.body, continueAction) || strings.Contains(page.body, "Allow this application") {
 		t.Fatal("direct login presented client authorization instead of account continuation")
 	}
 	result := f.submit(page.body, "continue", url.Values{"member": {f.member.ID}})
@@ -163,7 +164,7 @@ func TestBookmarkableOrganizationLoginReusesSessionWithoutClientConsent(t *testi
 	f.status(account, http.StatusOK)
 
 	page = f.openDirectLogin("/login/" + f.member.OrganizationID)
-	if !strings.Contains(page.body, "Continue to account") || strings.Contains(page.body, `id="phone"`) {
+	if !strings.Contains(page.body, continueAction) || strings.Contains(page.body, `id="phone"`) {
 		t.Fatal("bookmarkable organization login did not reuse the current session")
 	}
 	for range 2 {
@@ -180,12 +181,12 @@ func TestBookmarkableOrganizationLoginReusesSessionWithoutClientConsent(t *testi
 	f.status(f.call(f.browser, "GET", result.header.Get("Location"), nil, nil), http.StatusUnauthorized)
 	stale := f.submitDirect(page, path, "continue", url.Values{"member": {f.member.ID}})
 	f.status(stale, http.StatusOK)
-	if strings.Contains(stale.body, "Continue to account") {
+	if strings.Contains(stale.body, continueAction) || !strings.Contains(stale.body, `id="phone"`) {
 		t.Fatal("stale continuation did not require authentication")
 	}
 	f.checkDirectCount(1)
 	page = f.openDirectLogin("/login/" + f.member.OrganizationID)
-	if strings.Contains(page.body, "Continue to account") || !strings.Contains(page.body, `id="phone"`) {
+	if strings.Contains(page.body, continueAction) || !strings.Contains(page.body, `id="phone"`) {
 		t.Fatal("stale SSO bypassed fresh account authentication")
 	}
 	password, err := f.store.SetMemberPassword(t.Context(), identity.OperatorPrincipal(), f.member.OrganizationID, f.member.ID, "example")
