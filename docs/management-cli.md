@@ -81,6 +81,24 @@ nonce. It verifies the ID Token with the issuer's public keys and compares
 the subject with [the administrator returned by the API](management-api.md#administrator-context-under-apiv1)
 before saving a short-lived access token. No refresh token or password is stored.
 
+## Reauthorize an account
+
+An expired account stays visible and selected. Use `memberid login` to
+authorize the selected Member again. To update an inactive account, use
+`memberid login --alias team`. Both use the saved issuer, management origin
+and public client. Check the Member and organization in the browser.
+A different Member, changed settings, cancellation or a late callback after
+logout or replacement cannot overwrite the authorization. Terminals still
+using this alias receive the new authorization on their next command.
+
+For a fresh authentication challenge, use `memberid login --fresh`. Check
+`memberid me`, the intended target and the previous result before manually
+submitting a write. No command automatically replays submitted work.
+If another terminal needs a different account it can switch immediately.
+Selecting an expired account leaves the previous selection in place.
+Automation should stop on exit 3 and arrange interactive sign-in. A
+permission denial (exit 4) requires an administrator to check authority.
+
 ## Local accounts
 
 Use a local alias of 1–63 lowercase ASCII letters, digits, hyphens or
@@ -136,7 +154,7 @@ predates workstation profiles and cannot be imported.
 
 | Old command after `memberid remote` | Standalone command after `memberid` | Management operation |
 | --- | --- | --- |
-| `login` or `login --fresh` | `login` or `login --fresh` with the same issuer, API and client ID | `getCurrentAdministrator` verifies access |
+| `login` or `login --fresh` | `login` or `login --fresh` after selecting the account | `getCurrentAdministrator` verifies access |
 | `organization create --name NAME` | `organization create --name NAME` | `createOrganization` |
 | `member create --organization ORG --name NAME` | `member create --organization ORG --name NAME` | `createMember` |
 | `member block` or `member unblock` | Same verbs with `--organization ORG --member ID` | `updateMember` sets or clears the manual block |
@@ -244,7 +262,7 @@ pair without a relationship may no longer be visible.
 
 ## Service administration
 
-Sign in as a Member administrator. Use a fresh profile for sensitive changes
+Sign in as a Member administrator. Use `memberid login --fresh` for sensitive changes
 when required. The commands below use the same management API as the portal.
 Generate a new UUIDv4 creation key per intended account and keep it for retries.
 
@@ -334,7 +352,7 @@ instructions separately. The CLI never repeats an operation automatically.
 | --- | --- |
 | 1 | Check the account, login or reported API failure. |
 | 2 | Correct command syntax, IDs, method, path or JSON. Use `--help` on a command. |
-| 3 | Sign in again. For `insufficient_user_authentication`, use `login --fresh` with the trusted origins, client ID and the existing alias. Check `me` and review the target and current state before resubmitting. |
+| 3 | Sign in again. For `insufficient_user_authentication`, use `memberid login --fresh` for the selected account. Check `me` and review the target and current state before resubmitting. |
 | 4 | Stop. The authenticated Member lacks authority. Never retry under installation authority. |
 | 5 | Review current state and revisions. For `administrator_impact_required`, inspect `problem.impact` and repeat the same change with `--confirm-impact DIGEST` only if you approve that exact impact. A changed impact needs new review. |
 | 6 | A service was unavailable or the result is uncertain. Check the original receipt or current state before deciding whether to submit again. Retain the same idempotency key when the operation supports it. |

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestCallbackBindsLoopbackStateAndIssuerOnce(t *testing.T) {
@@ -75,6 +76,29 @@ func TestCancelledLoginReturnsToTerminalWithoutSaving(t *testing.T) {
 	}
 	if len(book.Accounts) != 0 {
 		t.Fatal("cancellation saved local credentials")
+	}
+	expired := localSession()
+	expired.Issuer, expired.API = server.URL, server.URL
+	expired.ExpiresAt = time.Now().UTC().Add(-time.Minute)
+	if _, err = c.remember(book, "selected", expired); err != nil {
+		t.Fatal(err)
+	}
+	before, err := c.accounts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := invoke(t, c, 1, "", "login", "--fresh"); !strings.Contains(text, "sign-in denied") {
+		t.Fatal(text)
+	}
+	c.OpenBrowser = func(string) error { t.Fatal("opened browser with changed settings"); return nil }
+	for _, option := range []string{"--issuer", "--api", "--client-id"} {
+		if text := invoke(t, c, 1, "", "login", "--alias", "selected", option, "https://other.example.test"); !strings.Contains(text, "installation") {
+			t.Fatal(text)
+		}
+	}
+	after, err := c.accounts()
+	if err != nil || after.Accounts["selected"] != before.Accounts["selected"] || after.active != "selected" {
+		t.Fatal("unsuccessful login changed selection or authorization")
 	}
 }
 
