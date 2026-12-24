@@ -3,14 +3,21 @@ body.auth:has(#entry) { align-items: start; grid-template-rows: auto 1fr; paddin
 .choices:not([hidden]) { display: flex; padding: 3px; border-radius: 6px; background: #f0f0f0; }
 .choices button { margin: 0; width: 50%; background: transparent; border-color: transparent; font-size: 14px; }
 .choices button[aria-pressed=true] { background: white; color: var(--action); box-shadow: 0 1px 2px #0001; }
-#entry .feedback { min-height: 42px; font-size: 13px; }
+#entry .feedback { margin: 0; min-height: 0; color: var(--danger); }
+.choices:not([hidden]) { margin-bottom: 16px; }
+#entry .feedback:not(:empty) { margin-top: 8px; }
+/* Only SMS updates in place. Keep two lines for verification results. */
+#entry:has(#sms:not([hidden])) .feedback { min-height: 42px; margin-block: 4px; font-size: 13px; }
+#entry:has(#sms:not([hidden])) .choices { margin-bottom: 0; }
 #login-feedback[data-sent] { color: var(--muted-foreground); }
-#sms-cancel { min-height: 56px; }
+#sms button { font-variant-numeric: tabular-nums; }
 #sms[aria-busy=true] button { cursor: progress; }
 .providers { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px; }
 .providers p { font-size: 13px; }
 .providers form + form { margin: 0; }
 #entry label { margin-top: 0; }
-#entry input + label { margin-top: 16px; }
+#entry input:not([type=hidden]) + label { margin-top: 16px; }
+.auth #entry input { min-height: 40px; }
+#entry form[hidden] + form { margin-top: 0; }
 #signed-out:not(:target) { display: none; }
 #signed-out:target { padding: 8px 12px; margin-bottom: 12px; background: #f6ffed; border: 1px solid #b7eb8f; border-radius: 6px; }

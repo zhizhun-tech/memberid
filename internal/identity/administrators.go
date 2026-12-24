@@ -65,14 +65,14 @@ func readMemberAuthority(ctx context.Context, db queryer, p Principal, sensitive
 		freshness = recentBearerAuthentication
 		args = append(args, ManagementFreshness)
 	}
-	err := db.QueryRow(ctx, `SELECT m.id,m.organization_id,m.display_name,m.organization_id=system_organization_id(),`+freshness+`,
+	err := db.QueryRow(ctx, `SELECT m.id,m.organization_id,o.display_name,m.display_name,m.organization_id=system_organization_id(),`+freshness+`,
  (SELECT ARRAY[least(g.expires_at,g.absolute_expires_at,s.absolute_expires_at,
     CASE WHEN NOT (g.data->'scopes' ? 'offline_access') THEN s.expires_at END),
     nullif(least(g.absolute_expires_at,s.absolute_expires_at),'infinity')]`+currentFormat.memberGrant()+` AND g.id=$2)
  `+currentFormat.eligibleBindings()+`
  AND m.id=$1 AND EXISTS(SELECT 1 FROM administrators a WHERE a.member_id=m.id)
  AND b.id=(SELECT binding_id FROM oidc_grants WHERE id=$2)`, args...).
-		Scan(ScanKey[Member](&actor.MemberID), ScanKey[Organization](&actor.OrganizationID), &actor.DisplayName, &actor.Platform, &actor.RecentlyAuthenticated, &deadlines)
+		Scan(ScanKey[Member](&actor.MemberID), ScanKey[Organization](&actor.OrganizationID), &actor.OrganizationName, &actor.DisplayName, &actor.Platform, &actor.RecentlyAuthenticated, &deadlines)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && (len(deadlines) != 2 || deadlines[0] == nil) {
 		return AdministratorContext{}, ErrManagementSession
 	}

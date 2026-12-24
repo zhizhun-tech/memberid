@@ -9,24 +9,24 @@
 </div>
 {{end}}
 </div>
-<div id="login-feedback" class="feedback" role="status" aria-live="polite"{{if .SMSRetry}} data-sent{{end}}>{{.Message}}</div>
 <div id="credentials">
 {{if and .PasswordEnabled (not .Pending)}}
 <form id="password-form" method="post" action="{{.Action}}">
 <input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
 <label for="username">Username</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" {{if .OrganizationRequired}}placeholder="username@organization" {{if and (not .SignIns) (not .OrganizationValue)}}autofocus{{end}}{{end}} data-suffix="{{.PasswordSuffix}}" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}(@[A-Za-z0-9_\-]{1,63})?" maxlength="128" value="{{.PasswordUsername}}" required>
-<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" maxlength="1024" required {{if and .PasswordUsername (not .OrganizationRequired)}}autofocus{{end}}>
+<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" aria-describedby="login-feedback" maxlength="1024" required {{if and .PasswordUsername (not .OrganizationRequired)}}autofocus{{end}}>
 <button name="action" value="password">Sign in with password</button>
 </form>
 {{end}}
 {{if .OrganizationRequired}}
 <form id="organization-form" method="post" action="{{.Action}}">
 <input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
-<label for="organization">Organization login name or ID</label><input id="organization" name="organization" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="63" required value="{{.OrganizationValue}}" {{if and (not .SignIns) (or .OrganizationValue (not .PasswordEnabled))}}autofocus{{end}}>
+<label for="organization">Organization login name or ID</label><input id="organization" name="organization" aria-describedby="login-feedback" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="63" required value="{{.OrganizationValue}}" {{if and (not .SignIns) (or .OrganizationValue (not .PasswordEnabled))}}autofocus{{end}}>
 <button name="action" value="choose-organization">Continue with organization</button>
 </form>
 {{end}}
 </div>
+<div id="login-feedback" class="feedback" role="status" aria-live="polite"{{if .SMSRetry}} data-sent{{end}}>{{.Message}}</div>
 {{if and (not .OrganizationRequired) .PhoneEnabled (or (not .Pending) .PhonePending .Request.PhoneNumber)}}
 <section id="sms" aria-label="SMS sign-in" data-wait="{{.SMSRetry}}">
 <form method="post" action="{{.Action}}">

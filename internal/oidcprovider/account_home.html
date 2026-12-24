@@ -18,8 +18,8 @@
 <form method="post" action="/account">
 <input type="hidden" name="memberId" value="{{.Navigation.MemberID}}"><input type="hidden" name="csrf" value="{{.CSRF}}">
 <label for="username">Choose a username</label><input id="username" name="username" value="{{.Attempt}}" {{if .Message}}autofocus aria-invalid="true"{{end}} autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}" required aria-describedby="name-feedback">
-<p class="status" id="name-feedback" role="status">{{.Message}}</p>
 <button type="submit">Set login username</button>
+<p class="status" id="name-feedback" role="status">{{.Message}}</p>
 </form>{{else}}<p>Not set. Contact your organization administrator to set a username.</p>{{end}}
 {{if and .Message (or .Username (not .AllowSelfServiceUsername))}}<p class="status" role="alert">{{.Message}}</p>{{end}}
 </section>

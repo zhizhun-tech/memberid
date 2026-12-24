@@ -6655,6 +6655,7 @@
         "properties": {
           "memberId": { "$ref": "#/components/schemas/ResourceID" },
           "organizationId": { "$ref": "#/components/schemas/ResourceID" },
+          "organizationName": { "type": "string", "description": "Display name of the administrator's own organization." },
           "displayName": { "type": "string" },
           "platform": { "type": "boolean", "description": "True for a platform administrator, false for an organization administrator." },
           "sourceGrantId": { "$ref": "#/components/schemas/ResourceID", "description": "Non-authorizing reference for this client's switch check." },

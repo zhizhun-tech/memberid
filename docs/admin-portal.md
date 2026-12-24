@@ -174,8 +174,10 @@ The header shows the active administrator and their home organization.
 Open the account menu and choose **添加账号** to authorize another Member
 through MemberID. The current account stays selected. Authorizing the same
 Member again replaces that account's authorization. Choose **切换账号**
-to search saved accounts by name, Member ID or organization ID and select
-**切换**. A saved account marked **需验证权限** is checked on selection.
+to search by Member or organization name or by either ID. Choose **显示 ID**
+to inspect the full identifiers. Matching names in the same organization
+show Member IDs even while searching. Choose **切换** to switch. A saved
+account marked **需验证权限** is checked on selection.
 
 On **个人账户**, choose **切换身份** to select a different administrator
 bound to the phone used at sign-in. Check the organization, role and Member

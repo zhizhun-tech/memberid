@@ -209,6 +209,12 @@ func TestPortalSavedAccounts(t *testing.T) {
 			if len(v["items"].([]any)) != count || strings.Contains(r.body, "refresh") || strings.Contains(r.body, "grantId") {
 				t.Fatal("incorrect account projection")
 			}
+			for _, item := range v["items"].([]any) {
+				account := item.(map[string]any)
+				if account["organizationName"] != "Example Team" || account["organizationId"] != f.member.OrganizationID {
+					t.Fatal("missing or mismatched organization in the account chooser")
+				}
+			}
 			return v["csrf"].(string)
 		}
 		activate := func(member, token string, status int) {

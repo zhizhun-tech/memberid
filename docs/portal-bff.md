@@ -131,9 +131,10 @@ Documentation reads never extend a session.
 and returns a switch-only CSRF value. It requires the Strict cookie and
 accepts only the portal Origin when supplied. It never reads issuer
 cookies, extends idle time or starts a refresh. The BFF checks available
-bearers using the management API and omits denied accounts. A saved grant
-whose bearer needs renewal or is rotating has `needsCheck` set. The
-display name in that case comes from the last login.
+bearers using the management API and omits denied accounts. The list includes
+`organizationName` when the live check supplies it. A saved grant whose bearer
+needs renewal or is rotating has `needsCheck` set. In that case the Member
+name comes from the last login and the organization is identified by ID.
 
 To switch, send `{"memberId":"…"}` to `POST /bff/v1/accounts/switch` with
 the exact Origin and the list's `csrf` in `X-CSRF-Token`. Only this

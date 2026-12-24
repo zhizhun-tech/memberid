@@ -10,9 +10,13 @@ form + form { margin-top: 12px; }
 .auth .consent { min-height: 3.5rem; display: flex; gap: 0.625rem; align-items: flex-start; margin-top: 1rem; color: var(--muted-foreground); font-weight: 400; line-height: 1.5; }
 .consent input { flex: 0 0 auto; width: 1rem; height: 1rem; min-height: 1rem; margin: 0.2rem 0 0; padding: 0; accent-color: var(--primary); }
 form.section, div.section { border-top: 1px solid var(--border); padding-top: 0.25rem; margin-top: 1.25rem; }
-.identity-note { margin: 1.5rem 0 0; padding-top: 1.25rem; border-top: 1px solid var(--border); text-align: center; font-size: 0.75rem; }
-.organization-name { margin: -0.5rem 0 1rem; font-size: 0.875rem; }
-.verified-account { overflow-wrap: anywhere; line-height: 1.5; }
+.identity-note { margin: 1.5rem 0 0; padding-top: 16px; border-top: 1px solid var(--line); text-align: center; }
+.organization-name { margin-top: 4px; font-size: 14px; }
+.auth .brand { align-items: flex-start; }
+.auth .brand p { margin-top: 4px; }
+.auth main > details { margin-block: 16px 0; }
+.auth main > details[open] > summary { margin-bottom: 12px; }
+.verified-account { color: var(--muted-foreground); line-height: 1.5; }
 .sign-in { overflow-wrap: anywhere; margin-top: 1.25rem; }
 .sign-in h2 { font-size: 1rem; margin: 0; }
 .sign-in button { text-align: left; overflow-wrap: anywhere; }
@@ -25,7 +29,7 @@ form.section, div.section { border-top: 1px solid var(--border); padding-top: 0.
 #account-list summary { font-weight: 400; margin-top: 8px; }
 #account-search { margin-top: 12px; }
 #matches { font-size: 13px; }
-summary { margin-top: 1.25rem; font-weight: 600; }
+summary { margin-top: 16px; font-weight: 500; }
 .verified-account + .feedback:empty { display: none; }
 .disclosure { background: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-top: 16px; }
 .disclosure ul { padding-inline-start: 18px; margin: 8px 0 0; }
@@ -33,7 +37,9 @@ summary { margin-top: 1.25rem; font-weight: 600; }
 .disclosure li { overflow-wrap: anywhere; }
 .approval { margin-top: 16px; }
 #decline button { margin-top: 0; }
-.account-summary { margin: 12px 0; }
+#decline { margin-top: 12px; }
+.account-summary { margin-bottom: 4px; font-size: 16px; }
+.approval + form button { margin-top: 0; }
 .account-summary bdi { display: block; font-weight: 600; }
 .approval .consent { min-height: 0; }
 .approval select { text-overflow: ellipsis; }
@@ -44,12 +50,11 @@ summary { margin-top: 1.25rem; font-weight: 600; }
 <div class="brand-mark" aria-hidden="true">M</div>
 <div>
 <h1>MemberID</h1>
-{{if not .Direct}}<p>Sign in to <strong>{{.ApplicationName}}</strong>.</p>{{end}}
+{{if not .Direct}}<p>Sign in to <strong>{{.ApplicationName}}</strong></p>{{end}}
+{{if and (not .OrganizationRequired) (not .SelectedMemberID) .ProviderOrganizationName}}<small class="organization-name"><bdi>{{.ProviderOrganizationName}}</bdi></small>{{end}}
 {{if .PublisherDomain}}<small>Verified publisher domain: <bdi>{{.PublisherDomain}}</bdi></small>{{end}}
 </div>
 </header>
-{{if and (not .OrganizationRequired) (not .SelectedMemberID) .ProviderOrganizationName}}<small class="organization-name">{{.ProviderOrganizationName}}</small>{{end}}
-{{if and .Direct (not .Recheck) (not .Verified) (not .OrganizationRequired)}}<details><summary>Link a sign-in method</summary><p>Sign in with an existing method. Open <strong>Methods</strong> in your account to link another one.</p></details>{{end}}
 {{if .Direct}}{{template "sign-out-notice"}}{{end}}
 {{if .Recheck}}<div class="verified-account"><h2>Verify your account</h2><bdi>{{.Recheck}}</bdi> <a href="/login">Cancel</a></div>{{end}}
 {{if .Verified}}{{if .SelectedMemberID}}<div class="account-summary">{{range .Members}}<bdi>{{.Label}}</bdi>{{end}}</div>{{end}}<div class="verified-account">{{.VerificationLabel}}{{if .AccountLabel}} · <strong><bdi>{{.AccountLabel}}</bdi></strong>{{end}}</div>{{end}}
@@ -98,4 +103,5 @@ summary { margin-top: 1.25rem; font-weight: 600; }
 </form>
 {{end}}
 {{if and (not .Direct) .Verified}}<p class="identity-note"><a href="/login" target="_blank" rel="noopener">Manage sign-ins in this browser</a></p>{{end}}
+{{if and .Direct (not .Recheck) (not .Verified) (not .OrganizationRequired)}}<details><summary>Link a sign-in method</summary><p>Sign in with an existing method. Open <strong>Methods</strong> in your account to link another one.</p></details>{{end}}
 </main>{{template "footer" .Footer}}</body></html>

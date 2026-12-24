@@ -7212,6 +7212,7 @@
         "properties": {
           "memberId": { "type": "string", "format": "uuid" },
           "organizationId": { "type": "string", "format": "uuid" },
+          "organizationName": { "type": "string", "description": "Organization display name when available from a live account check." },
           "displayName": { "type": "string" },
           "active": { "type": "boolean" },
           "needsCheck": { "type": "boolean", "description": "The saved grant requires a foreground check before use." }

@@ -54,6 +54,7 @@ func (s *Service) accounts(w http.ResponseWriter, r *http.Request) {
 	result := bff.PortalAccounts{Csrf: csrf, Items: []bff.PortalAccount{}}
 	for _, a := range saved {
 		name := a.DisplayName
+		var organizationName *string
 		check := a.RotatingSince != nil || !a.AccessExpiresAt.After(a.ServerTime)
 		if !check {
 			me, err := s.me(r.Context(), a.Access, w.Header().Get("X-Request-ID"))
@@ -69,10 +70,14 @@ func (s *Service) accounts(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			name = me.DisplayName
+			organizationName = me.OrganizationName
 		} else if a.RotatingSince == nil && !a.CanRefresh {
 			continue
 		}
-		result.Items = append(result.Items, bff.PortalAccount{MemberID: uuid.MustParse(a.Subject), OrganizationID: uuid.MustParse(a.OrganizationID), Active: a.Active, DisplayName: name, NeedsCheck: check})
+		result.Items = append(result.Items, bff.PortalAccount{
+			MemberID: uuid.MustParse(a.Subject), OrganizationID: uuid.MustParse(a.OrganizationID),
+			DisplayName: name, OrganizationName: organizationName, Active: a.Active, NeedsCheck: check,
+		})
 	}
 	respond(w, result)
 }
