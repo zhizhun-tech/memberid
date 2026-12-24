@@ -104,10 +104,12 @@ summary { margin-top: 1.25rem; color: var(--primary); cursor: pointer; font-weig
 <input type="hidden" name="action" value="choose-sign-in">
 {{range .SignIns}}
 <section class="sign-in">
-<h2><bdi>{{.Label}}</bdi></h2>
+<h2><bdi>{{.Label}}</bdi>{{if .Active}} · Active{{end}}</h2>
+{{$group := .}}
 {{range .Methods}}
 <div class="sign-in-row">
 {{if $.Direct}}<p>{{.Method}}{{if .Account}} · <bdi>{{.Account}}</bdi>{{end}}<small>{{.Time}}</small></p>
+{{if $group.Member}}<button class="secondary" name="choice" value="{{.Key}}">{{if $group.Active}}Use this method{{else}}Switch account{{end}}</button>{{end}}
 {{else}}
 <button class="secondary" name="choice" value="{{.Key}}">{{.Method}}{{if .Account}} · <bdi>{{.Account}}</bdi>{{end}}<small>{{.Time}}</small></button>
 {{end}}

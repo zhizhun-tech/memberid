@@ -35,11 +35,13 @@ func TestAccountFirstLoginNameJourney(t *testing.T) {
 		t.Fatal("default policy exposed self-service form")
 	}
 	setUsernamePolicy(t, f, m.OrganizationID, true)
+	f.switchPhoneMember("Second Team")
 	other := home(f.otherMember.ID)
 	f.status(other, 200)
 	if strings.Contains(other.body, `name="username"`) {
 		t.Fatal("other organization inherited self-service")
 	}
+	f.switchPhoneMember("Example Team")
 	form := home(m.ID)
 	f.status(form, 200)
 	csrf := hidden(t, form.body, "csrf")
@@ -87,6 +89,7 @@ func TestAccountFirstLoginNameJourney(t *testing.T) {
 		t.Fatal("account page did not display read-only canonical username")
 	}
 	setUsernamePolicy(t, f, f.otherMember.OrganizationID, true)
+	f.switchPhoneMember("Second Team")
 	other = home(f.otherMember.ID)
 	f.status(post(f.otherMember.ID, hidden(t, other.body, "csrf"), "Casey", f.server.URL), 303)
 	bindings, err := f.store.Bindings(ctx, m.OrganizationID, m.ID)

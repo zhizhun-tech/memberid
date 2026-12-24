@@ -36,6 +36,6 @@ func (service *Service) verifyPhoneLogin(w http.ResponseWriter, r *http.Request,
 		return err
 	}
 	*request = completed
-	service.rememberSignIn(w, secret, expires, next)
+	service.rememberSignIn(w, secret, expires, next, request.ClientID == "")
 	return nil
 }

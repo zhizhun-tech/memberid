@@ -139,7 +139,7 @@ func TestAccountReturnAndSessionBoundaries(t *testing.T) {
 		{"logout destination", url.Values{"memberId": {f.member.ID}, "client_id": {exampleClientID}, "returnUri": {"http://127.0.0.1:8484/signed-out"}}, 400},
 		{"oauth callback", url.Values{"memberId": {f.member.ID}, "client_id": {exampleClientID}, "returnUri": {callback}}, 400},
 		{"prefix match", url.Values{"memberId": {f.member.ID}, "client_id": {exampleClientID}, "returnUri": {accountReturn + "/extra"}}, 400},
-		{"wrong client organization", url.Values{"memberId": {f.otherMember.ID}, "client_id": {exampleClientID}, "returnUri": {accountReturn}}, 400},
+		{"inactive Member", url.Values{"memberId": {f.otherMember.ID}, "client_id": {exampleClientID}, "returnUri": {accountReturn}}, 403},
 		{"factor client", url.Values{"memberId": {f.member.ID}, "client_id": {registrationClientID}, "returnUri": {accountReturn}}, 400},
 		{"unknown member", url.Values{"memberId": {unknownMember}}, 403},
 	} {
@@ -359,7 +359,9 @@ func TestAccountLinkKeepsOrganizationsIndependent(t *testing.T) {
 	f, _, _, page := accountFixture(t)
 	first := f.call(f.browser, "GET", startAccount(f, page), nil, nil)
 	f.status(first, 200)
-	// The same verified phone can select another independent Member, without a return client.
+	// Switch explicitly before opening the independent Member's account.
+	f.switchPhoneMember("Second Team")
+	f.status(f.call(f.browser, "GET", accountPath+"?"+url.Values{"memberId": {f.otherMember.ID}, "client_id": {exampleClientID}, "returnUri": {accountReturn}}.Encode(), nil, nil), 400)
 	page = f.call(f.browser, "GET", accountPath+"?memberId="+f.otherMember.ID, nil, nil)
 	f.status(page, 200)
 	second := f.call(f.browser, "GET", startAccount(f, page), nil, nil)

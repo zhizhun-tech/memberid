@@ -95,15 +95,19 @@ func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, orga
 	}
 	action := r.PostForm.Get("action")
 	if organizationID == "" {
-		if action == "choose-sign-in" && r.PostForm.Has("signOut") {
-			sessions, err := service.browserSignIns(r)
+		if action == "choose-sign-in" && r.PostForm.Has("signOut") != r.PostForm.Has("choice") {
+			options, err := service.personalOptions(r, request.CSRF)
 			if err != nil {
 				http.Error(w, "Sign-ins temporarily unavailable", http.StatusServiceUnavailable)
 				return
 			}
-			for _, s := range sessions {
-				if sameSecret(s.choiceKey(request.CSRF, ""), r.PostForm.Get("signOut")) {
-					service.reviewLogout(w, r, s, "/login", true, "")
+			for _, option := range options {
+				if option.member.ID != "" && sameSecret(option.key, r.PostForm.Get("choice")) {
+					service.selectAccount(w, r, option)
+					return
+				}
+				if sameSecret(option.key, r.PostForm.Get("signOut")) {
+					service.reviewLogout(w, r, option.session, "/login", true, "")
 					return
 				}
 			}
@@ -133,7 +137,7 @@ func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, orga
 			service.renderLogin(w, r, request, policy, "Sign in again to continue.")
 			return
 		}
-		session := accountSession{id: request.SessionID, verified: *request.Verification}
+		session := accountSession{id: request.SessionID, memberID: request.SelectedMemberID, verified: *request.Verification}
 		member, _, err := service.accountMember(r, session, r.PostForm.Get("member"))
 		if err != nil || member.OrganizationID != organizationID {
 			http.Error(w, "Member identity is unavailable", http.StatusForbidden)
@@ -183,10 +187,18 @@ func (service *Service) finishDirectLogin(w http.ResponseWriter, r *http.Request
 	if request.MemberID == "" {
 		return identity.ErrIneligible
 	}
+	// An additional direct sign-in does not select a different Member.
+	destination := "/account?memberId=" + url.QueryEscape(request.MemberID)
+	if service.cookieValue(r, "session") != "" {
+		current, err := service.accountSession(r, service.store.Database(), false)
+		if err != nil || current.memberID != request.MemberID {
+			destination = "/login"
+		}
+	}
 	request.Complete = true
 	if err := service.storage.saveRequest(r.Context(), request); err != nil {
 		return err
 	}
-	http.Redirect(w, r, "/account?memberId="+url.QueryEscape(request.MemberID), http.StatusSeeOther)
+	http.Redirect(w, r, destination, http.StatusSeeOther)
 	return nil
 }

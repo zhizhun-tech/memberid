@@ -76,13 +76,11 @@ func (service *Service) renewBrowserSignIn(ctx context.Context, tx pgx.Tx, reque
 		value := p.inventories[h]
 		use.cookies[inventorySlot(value)] = value
 	}
-	if secret != "" {
-		if service.cookieValue(use.r, "session") == secret {
-			use.cookies["session"] = secret
-		}
-		if service.cookieValue(use.r, signInSlot(secret)) == secret {
-			use.cookies[signInSlot(secret)] = secret
-		}
+	if service.selection(use.r).hash == hash {
+		use.cookies["session"] = service.cookieValue(use.r, "session")
+	}
+	if secret != "" && service.cookieValue(use.r, signInSlot(secret)) == secret {
+		use.cookies[signInSlot(secret)] = secret
 	}
 	use.expires = next
 	return nil
@@ -142,15 +140,16 @@ const liveBrowserSessions = `WITH held AS (
  UNION ALL
  SELECT session_id,expires_at FROM browser_sign_ins WHERE inventory_hash=ANY($2) AND expires_at>$3
 ), live AS (
- SELECT s.id,s.secret_hash,s.verification,least(s.expires_at,s.absolute_expires_at,h.deadline) AS expiry
+ SELECT s.id,s.secret_hash,s.verification,s.account_member_id,least(s.expires_at,s.absolute_expires_at,h.deadline) AS expiry
  FROM authentication_sessions s JOIN (SELECT id,max(deadline) AS deadline FROM held GROUP BY id) h USING(id)
  WHERE s.revoked_at IS NULL AND s.expires_at>$3 AND s.absolute_expires_at>$3
 ) `
 
 type browserInventory struct {
-	secret   string
-	expires  *time.Time
-	replaces []string
+	first, sameMember bool
+	secret            string
+	expires           *time.Time
+	replaces          []string
 }
 
 // Never append a newly verified session to an older credential. The previous
@@ -161,10 +160,15 @@ func (service *Service) issueInventory(r *http.Request, db accountQueryer, p bro
 		hashes = append(hashes, config.SecretHash(added))
 	}
 	next := browserInventory{secret: config.RandomSecret(), replaces: p.slots}
+	current := service.selection(r)
 	err := db.QueryRow(r.Context(), liveBrowserSessions+`, saved AS (
  INSERT INTO browser_sign_ins(inventory_hash,session_id,expires_at)
  SELECT $4,id,expiry FROM live RETURNING expires_at
-) SELECT max(expires_at) FROM saved`, hashes, slices.Collect(maps.Keys(p.inventories)), service.now(), config.SecretHash(next.secret)).Scan(&next.expires)
+) SELECT count(*)=1,max(expires_at),EXISTS(
+ SELECT FROM live previous JOIN live fresh ON fresh.account_member_id=coalesce($7,previous.account_member_id)
+ WHERE previous.secret_hash=$5 AND fresh.secret_hash=$6
+) FROM saved`, hashes, slices.Collect(maps.Keys(p.inventories)), service.now(), config.SecretHash(next.secret),
+		current.hash, config.SecretHash(added), identity.OptionalKey[identity.Member](current.memberID)).Scan(&next.first, &next.expires, &next.sameMember)
 	return next, err
 }
 
@@ -177,12 +181,17 @@ func (service *Service) publishInventory(w http.ResponseWriter, next browserInve
 	}
 }
 
-func (service *Service) rememberSignIn(w http.ResponseWriter, secret string, expires time.Time, next browserInventory) {
+func (service *Service) rememberSignIn(w http.ResponseWriter, secret string, expires time.Time, next browserInventory, personal bool) {
 	service.publishInventory(w, next)
-	service.cookie(w, "session", secret, expires.Sub(service.now()))
+	// A personal reauthentication may refresh the same Member's evidence.
+	// Application sign-ins and additions never replace an existing selection.
+	if next.first || (personal && next.sameMember) {
+		service.cookie(w, "session", secret, expires.Sub(service.now()))
+	}
 }
 
 type browserSignIn struct {
+	memberID string
 	id, hash string
 	expires  time.Time
 	verified identity.Verification
@@ -194,7 +203,7 @@ func (service *Service) browserSignIns(r *http.Request) ([]browserSignIn, error)
 		return nil, nil
 	}
 	rows, err := service.store.Database().Query(r.Context(), liveBrowserSessions+`
- SELECT id,secret_hash,verification,expiry FROM live
+ SELECT id,secret_hash,verification,expiry,account_member_id FROM live
  ORDER BY (verification->>'authenticatedAt')::timestamptz DESC,id`, slices.Collect(maps.Keys(p.direct)), slices.Collect(maps.Keys(p.inventories)), service.now())
 	if err != nil {
 		return nil, err
@@ -204,7 +213,7 @@ func (service *Service) browserSignIns(r *http.Request) ([]browserSignIn, error)
 	for rows.Next() {
 		var s browserSignIn
 		var data []byte
-		if err := rows.Scan(&s.id, &s.hash, &data, &s.expires); err != nil {
+		if err := rows.Scan(&s.id, &s.hash, &data, &s.expires, identity.ScanOptionalKey[identity.Member](&s.memberID)); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(data, &s.verified); err != nil {
@@ -213,6 +222,87 @@ func (service *Service) browserSignIns(r *http.Request) ([]browserSignIn, error)
 		sessions = append(sessions, s)
 	}
 	return sessions, rows.Err()
+}
+
+// A selection only points into the presented browser inventory. A copied
+// selection cannot authenticate without its matching sign-in.
+type browserSelection struct {
+	hash, memberID string
+}
+
+func (service *Service) selection(r *http.Request) browserSelection {
+	value := service.cookieValue(r, "session")
+	if len(value) == 43 {
+		return browserSelection{hash: config.SecretHash(value)}
+	}
+	sealed, ok := strings.CutPrefix(value, "selected.")
+	if !ok {
+		return browserSelection{}
+	}
+	plain, err := service.protocol.Crypto().Decrypt(sealed)
+	data, ok := strings.CutPrefix(plain, "account:")
+	if err != nil || !ok {
+		return browserSelection{}
+	}
+	hash, member, ok := strings.Cut(data, ":")
+	if !ok {
+		return browserSelection{}
+	}
+	return browserSelection{hash, member}
+}
+
+func (service *Service) selectAccount(w http.ResponseWriter, r *http.Request, option signInOption) {
+	s := option.session
+	actor := accountSession{id: s.id, verified: s.verified, memberID: option.member.ID}
+	if _, _, err := service.accountMember(r, actor, option.member.ID); err != nil {
+		http.Error(w, "This account is no longer available. Reopen the account list.", http.StatusForbidden)
+		return
+	}
+	sealed, err := service.protocol.Crypto().Encrypt("account:" + s.hash + ":" + option.member.ID)
+	if err != nil {
+		http.Error(w, "Account switching temporarily unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	service.cookie(w, "session", "selected."+sealed, s.expires.Sub(service.now()))
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
+}
+
+func (service *Service) personalOptions(r *http.Request, csrf string) ([]signInOption, error) {
+	sessions, err := service.browserSignIns(r)
+	if err != nil {
+		return nil, err
+	}
+	var options []signInOption
+	for _, s := range sessions {
+		members, err := service.store.SessionMembers(r.Context(), s.verified.Factor.ID, s.id)
+		if err != nil {
+			return nil, err
+		}
+		// A factor-only sign-in can still be ended without a Member binding.
+		if len(members) == 0 {
+			members = []identity.Member{{}}
+		}
+		for _, member := range members {
+			options = append(options, signInOption{s, member, s.choiceKey(csrf, member.ID)})
+		}
+	}
+	return options, nil
+}
+
+// Sessions are ordered newest first. Keep each verified factor once per
+// Member at this issuer, after checking policy and freshness. Previously
+// issued grants and in-flight requests keep their original session IDs.
+func distinctMethods(options []signInOption) []signInOption {
+	type pair struct{ member, factor string }
+	seen := map[pair]bool{}
+	return slices.DeleteFunc(options, func(o signInOption) bool {
+		key := pair{o.member.ID, o.session.verified.Factor.ID}
+		if seen[key] {
+			return true
+		}
+		seen[key] = true
+		return false
+	})
 }
 
 type signInOption struct {
@@ -257,7 +347,7 @@ func (service *Service) signInOptions(r *http.Request, request *authorizationReq
 			options = append(options, signInOption{s, m, key})
 		}
 	}
-	return options, nil
+	return distinctMethods(options), nil
 }
 
 func (service *Service) chooseSignIn(w http.ResponseWriter, r *http.Request, request *authorizationRequest, client loginPolicy) {

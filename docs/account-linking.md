@@ -2,6 +2,10 @@
 
 MemberID hosts self-service pages for linking a freshly verified phone, DingTalk, or Feishu identity to an existing Member. It uses MemberID's own browser session and current binding eligibility. It needs no application-specific roles, management API credential, or special identity-evidence scope. This is account functionality, not an alternative login, token, or refresh protocol.
 
+## Choose a personal account
+
+Open `/login` to see the accounts held by this browser. Each Member appears once in this issuer, even after repeated verification. Choose **Switch account** to change the active personal account across tabs. Shared phone bindings can supply separate Members. Only the active Member can open their self-service pages. The `memberId` in a link or form identifies the expected account and cannot switch the session. Reopen a form after switching. If the selected sign-in expires or is revoked, choose another explicitly.
+
 ## Sign out of one browser sign-in
 
 Open `/login` and choose **Sign out** next to the verified account and time. This view covers live sign-ins held in this browser. The confirmation lists affected Member choices, alternative verifications and active MemberID grants grouped by application and Member. Application policies determine which alternatives are usable. An organization-specific chooser shows the effects for that organization and links to the full browser view.

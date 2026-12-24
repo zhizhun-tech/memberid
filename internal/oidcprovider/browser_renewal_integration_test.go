@@ -136,6 +136,9 @@ func TestRollingBrowserIsolatedSelection(t *testing.T) {
 	s.authenticate("phone")
 	page, _ := s.loginPage(exampleClientID, "openid")
 	s.addDingTalk(s.submit(page.body, "cancel", nil))
+	// Explicitly select the second method to exercise non-current renewal.
+	list := s.openDirectLogin("/login")
+	s.status(s.submit(list.body, "choose-sign-in", s.accountChoice(list, "Example Team", "DingTalk verified")), 303)
 	expiry := func(kind string) time.Time {
 		t.Helper()
 		var expires time.Time

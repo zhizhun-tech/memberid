@@ -76,8 +76,9 @@ func (service *Service) logout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var current browserSignIn
+	selected := service.selection(r)
 	for _, s := range sessions {
-		if s.hash == config.SecretHash(service.cookieValue(r, "session")) {
+		if s.hash == selected.hash {
 			current = s
 		}
 		if hint != nil {
@@ -203,6 +204,8 @@ func (service *Service) completeLogout(w http.ResponseWriter, r *http.Request, s
 	}
 	if secret := service.browserProof(r).direct[sessionHash]; secret != "" {
 		service.forgetSignIn(w, r, secret)
+	} else if sessionHash != "" && sessionHash == service.selection(r).hash {
+		service.cookie(w, "session", "", -time.Second)
 	}
 	http.Redirect(w, r, redirectURI, http.StatusFound)
 }
