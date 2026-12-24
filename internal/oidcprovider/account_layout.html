@@ -16,3 +16,22 @@
 <details><summary>View IDs</summary><p>Member <code>{{.MemberID}}</code></p><p>Organization <code>{{.OrgID}}</code></p></details>
 </div>
 {{end}}
+
+{{define "link-start"}}
+{{template "account-header"}}
+<div class="account-layout">
+{{template "account-nav" .Navigation}}
+<main class="account-main">
+<header><h1>Link {{.ProviderLabel}}</h1>{{template "account-identity" .Navigation}}</header>
+<section class="panel" aria-label="Verification">
+{{end}}
+
+{{define "link-end"}}
+{{if .VerifyAgain}}<p><a href="/login/{{.Navigation.OrgID}}?reauth=1" target="_blank" rel="noopener">Sign in again in a new tab</a></p>{{end}}
+</section>
+{{if eq .Request.State "completed"}}<a href="/account?memberId={{.Request.MemberID}}">View sign-in methods</a>
+{{else}}<a href="{{.ReopenURI}}">Reopen account page</a>{{end}}
+{{if .Request.ReturnURI}}<a href="{{.Request.ReturnURI}}">Return to {{.Request.ClientID}}</a>{{end}}
+</main></div>
+{{template "footer" .Footer}}
+{{end}}

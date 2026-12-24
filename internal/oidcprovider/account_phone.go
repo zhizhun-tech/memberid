@@ -7,7 +7,6 @@ import (
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
@@ -64,7 +63,7 @@ func (service *Service) accountPhonePost(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	if !service.freshAccountSession(session) {
-		service.renderPhoneAccount(w, r, request, session, member, "Sign in again through your application before linking a new authentication method.")
+		service.renderPhoneAccount(w, r, request, session, member, "Sign in again before linking a new authentication method.")
 		return
 	}
 	switch r.PostForm.Get("action") {
@@ -140,7 +139,7 @@ func (service *Service) accountPhonePost(w http.ResponseWriter, r *http.Request,
 			http.Error(w, "Account request expired or was canceled. Reopen the account page.", 400)
 			return
 		}
-		service.renderPhoneAccount(w, r, request, session, member, "Enter the verification code to link this phone to the selected Member. Cancel verification to edit the number.")
+		service.renderPhoneAccount(w, r, request, session, member, "Enter the verification code or cancel to edit the number.")
 	case "verify":
 		if request.State != "pending" || request.ChallengeID == "" {
 			http.Error(w, "No pending phone verification", 400)
@@ -196,10 +195,9 @@ func (service *Service) accountPhonePost(w http.ResponseWriter, r *http.Request,
 }
 
 type phoneAccountPageData struct {
-	Footer                                          []config.FooterItem
-	Request                                         accountRequest
-	Member, Organization, Message, Nonce, ReopenURI string
-	CanSend, CanVerify, CanCancel, NumberLocked     bool
+	linkView
+	CanSend, CanVerify, NumberLocked bool
+	MaskedPhone, ProviderLabel       string
 }
 
 func (service *Service) renderPhoneAccount(w http.ResponseWriter, r *http.Request, request accountRequest, session accountSession, member identity.Member, message string) {
@@ -222,22 +220,20 @@ func (service *Service) renderPhoneAccount(w http.ResponseWriter, r *http.Reques
 		case request.State != "ready":
 			message = "Phone verification is pending. Enter the code or cancel verification before starting again."
 		case !fresh:
-			message = "Sign in again through your application, then reopen this page within five minutes to link a phone."
-		default:
-			message = "Confirm the Member below, then verify the phone to link. Each organization keeps an independent Member identity."
+			message = "Sign in again, then reopen this page within five minutes to link a phone."
 		}
 	}
-	organization, err := service.store.Organization(r.Context(), identity.ParseKey[identity.Organization](member.OrganizationID))
+	view, available, err := service.accountLinkView(r, member, request, message, fresh)
 	if err != nil {
 		http.Error(w, "Account management temporarily unavailable", 503)
 		return
 	}
-	available := request.ExpiresAt.After(service.now()) && service.accountClient(r.Context(), service.store.Database(), request.accountDetails)
-	if !service.accountClient(r.Context(), service.store.Database(), request.accountDetails) {
-		request.ClientID, request.ReturnURI = "", ""
+	data := phoneAccountPageData{
+		linkView: view, ProviderLabel: "phone", MaskedPhone: maskedPhone(request.PhoneNumber),
+		CanSend:      available && fresh && !occupied && request.State == "ready",
+		CanVerify:    available && fresh && !occupied && request.State == "pending" && request.ChallengeID != "",
+		NumberLocked: request.State != "ready" || occupied || !fresh,
 	}
-	data := phoneAccountPageData{Request: request, Member: member.DisplayName, Organization: organization.DisplayName, Message: message, Nonce: config.RandomSecret(), ReopenURI: accountAddress(request.accountDetails), CanSend: available && fresh && !occupied && request.State == "ready", CanVerify: available && fresh && !occupied && request.State == "pending" && request.ChallengeID != "", CanCancel: available && (request.State == "pending" || request.State == "consumed"), NumberLocked: request.State != "ready" || occupied || !fresh}
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+data.Nonce+"'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
-	data.Footer = service.configuration.Footer.Items
 	writeHTMLPage(w, phoneAccountPage, data)
 }

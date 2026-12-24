@@ -249,7 +249,7 @@ func (service *Service) accountExternalPost(w http.ResponseWriter, r *http.Reque
 		http.Redirect(w, r, accountAddress(request.accountDetails), http.StatusSeeOther)
 	case "link":
 		if request.State != "ready" || !service.freshAccountSession(session) {
-			service.renderAccount(w, r, request, session, member, "Sign in again through your application before linking a new authentication method.")
+			service.renderAccount(w, r, request, session, member, "Sign in again before linking a new authentication method.")
 			return
 		}
 		state := config.RandomSecret()
@@ -474,14 +474,37 @@ func (service *Service) accountProviderEnabled(kind string) bool {
 	return kind == "dingtalk" && service.dingtalk != nil || kind == "feishu" && service.feishu != nil
 }
 
+type linkView struct {
+	Footer                    []config.FooterItem
+	Navigation                accountNavigation
+	Request                   accountRequest
+	Message, Nonce, ReopenURI string
+	VerifyAgain, CanCancel    bool
+}
+
+func (service *Service) accountLinkView(r *http.Request, member identity.Member, request accountRequest, message string, fresh bool) (linkView, bool, error) {
+	org, err := service.store.Organization(r.Context(), identity.ParseKey[identity.Organization](member.OrganizationID))
+	if err != nil {
+		return linkView{}, false, err
+	}
+	clientOK := service.accountClient(r.Context(), service.store.Database(), request.accountDetails)
+	if !clientOK {
+		request.ClientID, request.ReturnURI = "", ""
+	}
+	available := clientOK && request.ExpiresAt.After(service.now())
+	return linkView{
+		Footer: service.configuration.Footer.Items, Navigation: methodsNavigation(member, org),
+		Request: request, Message: message, Nonce: config.RandomSecret(), ReopenURI: accountAddress(request.accountDetails),
+		VerifyAgain: !fresh && request.State != "completed", CanCancel: available && (request.State == "pending" || request.State == "consumed"),
+	}, available, nil
+}
+
 type accountPageData struct {
-	Footer                                          []config.FooterItem
-	ProviderLabel                                   string
-	Request                                         accountRequest
-	Member, Organization, Message, Nonce, ReopenURI string
-	CanLink, CanCancel                              bool
-	Providers                                       []identity.Provider
-	OccupiedProviders                               map[string]bool
+	linkView
+	ProviderLabel, SelectedProvider string
+	CanLink                         bool
+	Providers                       []identity.Provider
+	OccupiedProviders               map[string]bool
 }
 
 func (service *Service) renderAccount(w http.ResponseWriter, r *http.Request, request accountRequest, session accountSession, member identity.Member, message string) {
@@ -521,20 +544,21 @@ func (service *Service) renderAccount(w http.ResponseWriter, r *http.Request, re
 		case request.State != "ready":
 			message = label + " verification is pending. Complete it with the provider or cancel verification before starting again."
 		case !fresh:
-			message = "Sign in again through your application, then reopen this page within five minutes to link " + label + "."
+			message = "Sign in again, then reopen this page within five minutes to link " + label + "."
 		}
 	}
-	organization, err := service.store.Organization(r.Context(), identity.ParseKey[identity.Organization](member.OrganizationID))
+	view, available, err := service.accountLinkView(r, member, request, message, fresh)
 	if err != nil {
 		http.Error(w, "Account management temporarily unavailable", 503)
 		return
 	}
-	available := request.ExpiresAt.After(service.now()) && service.accountClient(r.Context(), service.store.Database(), request.accountDetails)
-	if !service.accountClient(r.Context(), service.store.Database(), request.accountDetails) {
-		request.ReturnURI = ""
-		request.ClientID = ""
+	data := accountPageData{
+		linkView: view, OccupiedProviders: occupiedProviders, ProviderLabel: label, SelectedProvider: request.Login.ProviderID,
+		CanLink: available && request.State == "ready" && fresh && !occupied,
 	}
-	data := accountPageData{OccupiedProviders: occupiedProviders, ProviderLabel: label, Request: request, Member: member.DisplayName, Organization: organization.DisplayName, Message: message, Nonce: config.RandomSecret(), ReopenURI: accountAddress(request.accountDetails), CanLink: available && request.State == "ready" && fresh && !occupied, CanCancel: available && (request.State == "pending" || request.State == "consumed")}
+	if request.Feishu != nil {
+		data.SelectedProvider = request.Feishu.ProviderID
+	}
 	providers, err := service.store.Providers(r.Context(), member.OrganizationID)
 	if err != nil {
 		http.Error(w, "Account management temporarily unavailable", 503)
@@ -542,7 +566,7 @@ func (service *Service) renderAccount(w http.ResponseWriter, r *http.Request, re
 	}
 	availableProvider := false
 	for _, provider := range providers {
-		if provider.Type == request.Kind && provider.Enabled && provider.AuthorizationStatus == "active" {
+		if provider.Type == request.Kind && provider.Enabled && provider.AuthorizationStatus == "active" && (data.SelectedProvider == "" || data.SelectedProvider == provider.ID) {
 			data.Providers = append(data.Providers, provider)
 			availableProvider = availableProvider || !occupiedProviders[provider.ID]
 		}
@@ -552,6 +576,5 @@ func (service *Service) renderAccount(w http.ResponseWriter, r *http.Request, re
 		data.Message = "No available application. Existing or revoked bindings require an administrator."
 	}
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+data.Nonce+"'; form-action "+formAction+"; base-uri 'none'; frame-ancestors 'none'")
-	data.Footer = service.configuration.Footer.Items
 	writeHTMLPage(w, accountPage, data)
 }
