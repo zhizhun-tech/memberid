@@ -1,5 +1,29 @@
 import { client, read, write, type Models } from "./transport.ts"
 
+export function continuingPolicies(organizationId: string) {
+  return read((signal, header) =>
+    client.GET("/bff/v1/organizations/{organizationId}/continuing-delegations", {
+      signal, params: { header, path: { organizationId } },
+    })
+  )
+}
+
+export function proposePolicy(organizationId: string, body: Models["ContinuingPolicyInput"]) {
+  return write((signal, header) =>
+    client.POST("/bff/v1/organizations/{organizationId}/continuing-delegations", {
+      signal, body, params: { header, path: { organizationId } },
+    })
+  )
+}
+
+export function decidePolicy(organizationId: string, id: string, body: Models["ContinuingDecision"]) {
+  return write((signal, header) =>
+    client.PUT("/bff/v1/organizations/{organizationId}/continuing-delegations/{id}", {
+      signal, body, params: { header, path: { organizationId, id } },
+    })
+  )
+}
+
 export function listAccounts(organizationId: string, after?: string) {
   return read((signal, header) =>
     client.GET("/bff/v1/organizations/{organizationId}/service-accounts", {

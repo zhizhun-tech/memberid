@@ -30,6 +30,23 @@
 {{if .Organization}}<p>Your organization independently approves {{if .OrganizationOffline}}access even while you are away{{else}}online access{{end}}. That approval remains in effect.</p>{{end}}
 {{if .ID}}<form method="post" action="/account/sign-ins"><input type="hidden" name="memberId" value="{{$.MemberID}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <button type="submit" name="consentId" value="{{.ID}}">Withdraw my approval for {{.Permission}}</button></form>{{end}}</div></li>{{end}}</ul>{{else}}<p>No personal approvals.</p>{{end}}</section>
+{{if .Continuing}}<section id="continuing"><h2>Continuing delegation</h2>
+<p>These services can act for you after sign-out, including after you revoke all sign-ins. Withdraw each permission here to stop access.</p>
+{{range .Continuing}}{{$p := .Policy}}
+<h3>{{$p.ActorName}} → {{$p.ResourceName}}</h3>
+<p>Service {{$p.ActorID}}<br>Signing client {{$p.ClientName}} · {{$p.ClientID}}
+{{if $p.BindingID}}<br>Hosting agreement {{$p.BindingID}}{{end}}<br>{{$p.ResourceURI}} · {{$p.ResourceID}}</p>
+{{if not $p.Active}}<p>Access paused</p>{{else if $p.MaxDays}}<p>Up to {{$p.MaxDays}} days from approval.</p>{{end}}
+<ul>{{range .Choices}}<li><div><strong>{{.Permission.Name}}</strong> · {{.Permission.Description}}
+<br>{{if eq .Presentation "browser"}}Interactive browser use{{else}}Unattended backend use{{end}}
+<form method="post" action="/account/sign-ins">
+<input type="hidden" name="memberId" value="{{$.MemberID}}"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input type="hidden" name="policyId" value="{{$p.ID}}"><input type="hidden" name="review" value="{{.Review}}">
+{{if .Granted}}<span>{{if .Deadline}}Until {{.Deadline}}{{else}}Until withdrawn{{end}}</span>
+<button name="decision" value="withdraw">Withdraw</button>
+{{else}}<label>Stop at 00:00 UTC (optional) <input type="date" name="deadline"></label>
+<button name="decision" value="approve">Allow</button>{{end}}
+</form></div></li>{{end}}</ul>{{end}}</section>{{end}}
 {{range .Sessions}}{{$session := .}}<section>
 <h2>{{.Time}}{{if .Current}} · Current browser{{end}}</h2>
 {{if .Expired}}<p>Browser sign-in expired. Apps can still renew access.</p>{{end}}

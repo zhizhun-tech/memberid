@@ -3655,6 +3655,58 @@
         }
       }
     },
+    "/api/v1/organizations/{organizationId}/continuing-delegations": {
+      "get": {
+        "operationId": "listContinuingPolicies",
+        "summary": "List continuing delegation policies for review",
+        "parameters": [{"$ref":"#/components/parameters/RequestID"},{"$ref":"#/components/parameters/OrganizationId"}],
+        "responses": {
+          "200": {"description":"List continuing delegation policies for review","headers":{"X-Request-ID":{"$ref":"#/components/headers/RequestID"}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ContinuingPolicies"}}}},
+          "400": {"$ref":"#/components/responses/Error"},
+          "401": {"$ref":"#/components/responses/Unauthorized"},
+          "403": {"$ref":"#/components/responses/Forbidden"},
+          "404": {"$ref":"#/components/responses/Error"},
+          "503": {"$ref":"#/components/responses/Unavailable"},
+          "default": {"$ref":"#/components/responses/Error"}
+        }
+      },
+      "post": {
+        "operationId": "proposeContinuingPolicy",
+        "summary": "Propose one continuing service path to one API",
+        "parameters": [{"$ref":"#/components/parameters/RequestID"},{"$ref":"#/components/parameters/OrganizationId"}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ContinuingPolicyInput"}}}},
+        "responses": {
+          "200": {"description":"Propose one continuing service path to one API","headers":{"X-Request-ID":{"$ref":"#/components/headers/RequestID"}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ContinuingPolicy"}}}},
+          "400": {"$ref":"#/components/responses/Error"},
+          "401": {"$ref":"#/components/responses/Unauthorized"},
+          "403": {"$ref":"#/components/responses/Forbidden"},
+          "404": {"$ref":"#/components/responses/Error"},
+          "409": {"$ref":"#/components/responses/Conflict"},
+          "415": {"$ref":"#/components/responses/Error"},
+          "503": {"$ref":"#/components/responses/Unavailable"},
+          "default": {"$ref":"#/components/responses/Error"}
+        }
+      }
+    },
+    "/api/v1/organizations/{organizationId}/continuing-delegations/{id}": {
+      "put": {
+        "operationId": "decideContinuingPolicy",
+        "summary": "Approve, narrow or withdraw a continuing delegation policy",
+        "parameters": [{"$ref":"#/components/parameters/RequestID"},{"$ref":"#/components/parameters/OrganizationId"},{"$ref":"#/components/parameters/ContinuingPolicyId"}],
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ContinuingDecision"}}}},
+        "responses": {
+          "200": {"description":"Approve, narrow or withdraw a continuing delegation policy","headers":{"X-Request-ID":{"$ref":"#/components/headers/RequestID"}},"content":{"application/json":{"schema":{"$ref":"#/components/schemas/ContinuingPolicy"}}}},
+          "400": {"$ref":"#/components/responses/Error"},
+          "401": {"$ref":"#/components/responses/Unauthorized"},
+          "403": {"$ref":"#/components/responses/Forbidden"},
+          "404": {"$ref":"#/components/responses/Error"},
+          "409": {"$ref":"#/components/responses/Conflict"},
+          "415": {"$ref":"#/components/responses/Error"},
+          "503": {"$ref":"#/components/responses/Unavailable"},
+          "default": {"$ref":"#/components/responses/Error"}
+        }
+      }
+    },
     "/api/v1/organizations/{organizationId}/service-grants/{id}/{resourceId}": {
       "get": {
         "operationId": "getServiceGrant",
@@ -4999,6 +5051,7 @@
       "FactorId": { "in": "path", "name": "factorId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"} },
       "GrantId": { "in": "path", "name": "grantId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"} },
       "ServiceApplicationId": {"in": "path", "name": "clientId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
+      "ContinuingPolicyId": {"in": "path", "name": "id", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
       "GrantRecipientId": {"in": "path", "name": "id", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
       "ServiceResourceId": {"in": "path", "name": "resourceId", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
       "EnrollmentRequestId": {"in": "path", "name": "id", "required": true, "schema": {"$ref": "#/components/schemas/ResourceID"}},
@@ -7460,6 +7513,67 @@
           "expectedReview": {"type":"string"}
         }
       },
+      "ContinuingPolicyInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clientId","use","resourceId","permissions","presentations","maxDays"],
+        "properties": {
+          "clientId": {"$ref":"#/components/schemas/ResourceID"},
+          "use": {"type":"string","enum":["account","application","host"]},
+          "bindingId": {"$ref":"#/components/schemas/ResourceID"},
+          "resourceId": {"$ref":"#/components/schemas/ResourceID"},
+          "permissions": {"type":"array","items":{"type":"string"},"minItems":1,"maxItems":64,"uniqueItems":true},
+          "presentations": {"type":"array","items":{"type":"string","enum":["browser","backend"]},"minItems":1,"maxItems":2,"uniqueItems":true},
+          "maxDays": {"type":"integer","minimum":0,"maximum":36500}
+        }
+      },
+      "ContinuingPolicy": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["clientId","use","resourceId","permissions","presentations","maxDays","id","organizationId","controllerId","ownerId","actorId","actorName","clientName","resourceName","resourceUri","approvedBy","revision","withdrawn","active"],
+        "properties": {
+          "clientId": {"$ref":"#/components/schemas/ResourceID"},
+          "use": {"type":"string","enum":["account","application","host"]},
+          "bindingId": {"$ref":"#/components/schemas/ResourceID"},
+          "resourceId": {"$ref":"#/components/schemas/ResourceID"},
+          "permissions": {"type":"array","items":{"type":"string"}},
+          "presentations": {"type":"array","items":{"type":"string","enum":["browser","backend"]},"minItems":1,"maxItems":2,"uniqueItems":true},
+          "maxDays": {"type":"integer","minimum":0,"maximum":36500},
+          "id": {"$ref":"#/components/schemas/ResourceID"},
+          "organizationId": {"$ref":"#/components/schemas/ResourceID"},
+          "controllerId": {"$ref":"#/components/schemas/ResourceID"},
+          "ownerId": {"$ref":"#/components/schemas/ResourceID"},
+          "actorId": {"$ref":"#/components/schemas/ResourceID"},
+          "actorName": {"type":"string"},
+          "clientName": {"type":"string"},
+          "resourceName": {"type":"string"},
+          "resourceUri": {"type":"string"},
+          "approvedBy": {"type":"array","items":{"$ref":"#/components/schemas/ResourceID"}},
+          "revision": {"type":"integer","format":"int64"},
+          "withdrawn": {"type":"boolean"},
+          "active": {"type":"boolean"}
+        }
+      },
+      "ContinuingDecision": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["operation","expectedRevision"],
+        "properties": {
+          "operation": {"type":"string","enum":["approve","narrow","withdraw"]},
+          "expectedRevision": {"type":"integer","format":"int64"},
+          "permissions": {"type":"array","items":{"type":"string"},"minItems":1,"maxItems":64,"uniqueItems":true},
+          "presentations": {"type":"array","items":{"type":"string","enum":["browser","backend"]},"minItems":1,"maxItems":2,"uniqueItems":true},
+          "maxDays": {"type":"integer","minimum":1,"maximum":36500}
+        }
+      },
+      "ContinuingPolicies": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["items"],
+        "properties": {
+          "items": {"type":"array","items":{"$ref":"#/components/schemas/ContinuingPolicy"}}
+        }
+      },
       "ServiceEnrollment": {
         "type": "object",
         "additionalProperties": false,
@@ -7521,6 +7635,10 @@
           "memberId": {"$ref":"#/components/schemas/ResourceID"},
           "initiatingClientId": {"$ref":"#/components/schemas/ResourceID"},
           "sourceId": {"$ref":"#/components/schemas/ResourceID"},
+          "policyId": {"$ref":"#/components/schemas/ResourceID"},
+          "presentation": {"type":"string","enum":["browser","backend"]},
+          "keyId": {"$ref":"#/components/schemas/ResourceID"},
+          "decisionIds": {"type":"array","items":{"$ref":"#/components/schemas/ResourceID"}},
           "delegationId": {"$ref":"#/components/schemas/ResourceID"},
           "issuedAt": {"type":"string","format":"date-time"},
           "expiresAt": {"type":"string","format":"date-time"},

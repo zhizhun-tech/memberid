@@ -17,7 +17,14 @@ type apiServiceActor struct {
 }
 
 func (c *apiAccessClaims) validAPIActor(resource identity.APIResource, allowServices bool) bool {
-	if c.Actor != nil {
+	if c.TokenUse == continuingUse {
+		if c.Actor == nil || c.Actor.Issuer != c.Issuer || c.Actor.Actor != nil || c.OriginalClientID != "" ||
+			c.Presentation != "browser" && c.Presentation != "backend" {
+			return false
+		}
+	} else if c.Presentation != "" {
+		return false
+	} else if c.Actor != nil {
 		if c.Actor.Issuer != c.Issuer || c.Actor.Actor != nil || !identity.ValidID(c.Actor.Subject, identity.APIResourceKind) ||
 			c.Actor.Subject == resource.ID || !identity.ValidID(c.OriginalClientID, identity.ApplicationKind) {
 			return false
@@ -56,6 +63,11 @@ func (c *apiAccessClaims) validAPIActor(resource identity.APIResource, allowServ
 		ids = append(ids, actor.BindingID)
 	}
 	switch c.TokenUse {
+	case continuingUse:
+		if c.Actor.Subject != actor.Subject || !identity.ValidID(c.Subject, identity.MemberKind) {
+			return false
+		}
+		ids = append(ids, c.Subject)
 	case "service":
 		if c.Actor != nil || c.Subject != actor.Subject {
 			return false
@@ -93,7 +105,7 @@ func (c *apiAccessClaims) permits(resource identity.APIResource, scope string) b
 // interpreting optional actor data. JSON null, aliases and duplicate keys
 // cannot turn a service assertion into an ordinary Member token.
 func apiClaimShape(raw json.RawMessage) bool {
-	return exactObject(raw, []string{"iss", "aud", "sub", "client_id", "org_id", "iat", "jti", "nbf", "exp", "scope", "tokenUse", "act", "original_client_id", "service"})
+	return exactObject(raw, []string{"iss", "aud", "sub", "client_id", "org_id", "iat", "jti", "nbf", "exp", "scope", "tokenUse", "act", "original_client_id", "service", "presentation"})
 }
 
 func exactObject(raw json.RawMessage, names []string) bool {
@@ -119,7 +131,7 @@ func exactObject(raw json.RawMessage, names []string) bool {
 			if !exactObject(value, []string{"kind", "sub", "binding_id"}) {
 				return false
 			}
-		case "original_client_id", "binding_id":
+		case "original_client_id", "binding_id", "presentation":
 			if string(value) == `""` {
 				return false
 			}

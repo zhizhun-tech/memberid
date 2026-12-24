@@ -184,6 +184,7 @@ type apiAccessClaims struct {
 	TokenUse         string           `json:"tokenUse"`
 	OriginalClientID string           `json:"original_client_id,omitempty"`
 	Service          *apiServiceActor `json:"service,omitempty"`
+	Presentation     string           `json:"presentation,omitempty"`
 }
 
 var errAPIJWT = errors.New("invalid API access token")
@@ -259,6 +260,15 @@ func verifyAPIProfile(raw, issuer string, keys jose.JSONWebKeySet, resource iden
 		return nil, errAPIJWT
 	}
 	issued, expiry := c.IssuedAt.AsTime(), c.Expiration.AsTime()
+	if c.TokenUse == continuingUse {
+		// The OIDC decoder also accepts a scalar audience for other profiles.
+		var profile struct {
+			Audience []string `json:"aud"`
+		}
+		if json.Unmarshal(payload, &profile) != nil || c.NotBefore.AsTime().Before(issued) {
+			return nil, errAPIJWT
+		}
+	}
 	lifetime := accessLifetime
 	if c.TokenUse == "access" && c.Actor == nil && c.Service == nil {
 		lifetime = memberAccessLifetime

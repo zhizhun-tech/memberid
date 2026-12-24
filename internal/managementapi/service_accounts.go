@@ -8,6 +8,27 @@ import (
 )
 
 func (s *operations) registerServiceAccounts(prefix string) {
+	policies := prefix + "/organizations/{organizationId}/continuing-delegations"
+	s.routes.HandleFunc("GET "+policies, func(w http.ResponseWriter, r *http.Request) {
+		items, err := s.management.ContinuingPolicies(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"))
+		Respond(w, map[string]any{"items": items}, err)
+	})
+	s.routes.HandleFunc("POST "+policies, func(w http.ResponseWriter, r *http.Request) {
+		var input identity.ContinuingPolicyInput
+		if !management.DecodeRequest(w, r, &input) {
+			return
+		}
+		result, err := s.management.ProposeContinuingPolicy(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), input)
+		Respond(w, result, err)
+	})
+	s.routes.HandleFunc("PUT "+policies+"/{id}", func(w http.ResponseWriter, r *http.Request) {
+		var input identity.ContinuingDecision
+		if !management.DecodeRequest(w, r, &input) {
+			return
+		}
+		result, err := s.management.DecideContinuingPolicy(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("id"), input)
+		Respond(w, result, err)
+	})
 	s.routes.HandleFunc("GET "+prefix+"/organizations/{organizationId}/service-activity/{id}", func(w http.ResponseWriter, r *http.Request) {
 		result, err := s.management.ServiceActivity(r.Context(), management.RequestPrincipal(r), r.PathValue("organizationId"), r.PathValue("id"))
 		Respond(w, result, err)

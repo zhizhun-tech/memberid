@@ -138,6 +138,7 @@ type issuedServiceToken struct {
 	request                                serviceRequest
 	tokenID, raw, actor, resource, version string
 	member, original, source, delegation   string
+	continuing                             string
 	scopes                                 []string
 	decisions                              any
 	issued, expiry                         time.Time
@@ -154,12 +155,12 @@ func (t issuedServiceToken) save(ctx context.Context, tx pgx.Tx) error {
 	digest := sha256.Sum256([]byte(t.raw))
 	p := t.request.path
 	_, err := tx.Exec(ctx, `INSERT INTO service_tokens(id,token_digest,organization_id,resource_id,client_id,key_id,actor_id,binding_id,
- path_version,permissions,decisions,member_id,initiating_client_id,source_id,delegation_id,issued_at,expires_at)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+ path_version,permissions,decisions,member_id,initiating_client_id,source_id,delegation_id,issued_at,expires_at,continuing_policy_id)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
 		identity.ParseRuntimeUUID(t.tokenID), digest[:], identity.ParseKey[identity.Organization](p.OrganizationID), identity.ParseKey[identity.APIResource](t.resource),
 		identity.ParseRuntimeUUID(p.ClientID), identity.OptionalKey[identity.ServiceKey](t.request.client.keyID),
 		identity.ParseRuntimeUUID(t.actor), identity.OptionalKey[identity.TrustBinding](p.BindingID), t.version, t.scopes, t.decisions,
 		identity.OptionalKey[identity.Member](t.member), identity.OptionalKey[identity.OIDCApplication](t.original),
-		identity.OptionalKey[identity.APIResource](t.source), identity.OptionalKey[identity.APIDelegation](t.delegation), t.issued, t.expiry)
+		identity.OptionalKey[identity.APIResource](t.source), identity.OptionalKey[identity.APIDelegation](t.delegation), t.issued, t.expiry, identity.OptionalKey[identity.ContinuingPolicy](t.continuing))
 	return err
 }

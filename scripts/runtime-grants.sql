@@ -81,6 +81,10 @@ GRANT SELECT, INSERT, UPDATE (attempts, status, challenge_digest, account_id, ke
     ON service_enrollments TO :"management_role";
 GRANT SELECT, INSERT, UPDATE (revoked_at) ON service_tokens TO :"identity_role";
 GRANT SELECT ON service_tokens TO :"management_role";
+GRANT SELECT ON continuing_policies TO :"identity_role";
+GRANT SELECT, INSERT, UPDATE (scope_ids, presentations, max_days, approved_by, revision, withdrawn)
+    ON continuing_policies TO :"management_role";
+GRANT SELECT, INSERT, UPDATE (withdrawn_at) ON continuing_grants TO :"identity_role";
 GRANT SELECT ON service_grants TO :"identity_role";
 GRANT SELECT, INSERT, UPDATE (approved, revision, scope_id) ON service_grants TO :"management_role";
 GRANT SELECT ON service_accounts, service_trust_bindings TO :"identity_role";

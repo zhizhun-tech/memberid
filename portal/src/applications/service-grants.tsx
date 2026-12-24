@@ -113,6 +113,9 @@ export function Activity({ item, impact, onHost }: {
             {e.sourceId && <Identifier name="来源 API" id={e.sourceId} />}
             {e.bindingId && <Identifier name="托管信任" id={e.bindingId} />}
             {e.delegationId && <Identifier name="委托" id={e.delegationId} />}
+            {e.policyId && <Identifier name={e.presentation === "browser" ? "浏览器委托" : "后台委托"} id={e.policyId} />}
+            {e.keyId && <Identifier name="签名密钥" id={e.keyId} />}
+            {e.decisionIds?.map((id) => <Identifier key={id} name="个人授权" id={id} />)}
             <Identifier name="目标 API 权限" id={e.permissions.join("、")} />
             <span>{e.revokedAt ? "已撤销 " + new Date(e.revokedAt).toLocaleString() : "签发时有效期至 " + new Date(e.expiresAt).toLocaleString()}</span>
           </div>

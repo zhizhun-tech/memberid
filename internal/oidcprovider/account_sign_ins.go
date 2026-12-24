@@ -31,6 +31,7 @@ type signInsView struct {
 	Sessions                                           []memberSignIn
 	OtherMembers                                       []identity.AccountSessionMember
 	Consents                                           []identity.PersonalConsent
+	Continuing                                         []identity.ContinuingReview
 }
 
 // A factor-level or another Member's grant prevents account-wide revocation
@@ -109,10 +110,16 @@ func (access *signInAccess) summary(clientID string) string {
 
 func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 	fields := []string{"memberId"}
+	decision := r.PostForm.Has("policyId")
 	switch r.Method {
 	case http.MethodGet:
+		fields = append(fields, "policyId")
 	case http.MethodPost:
-		fields = append(fields, "csrf", "sessionId", "grantId", "revokeAll", "consentId")
+		if decision {
+			fields = append(fields, "csrf", "policyId", "review", "decision", "deadline")
+		} else {
+			fields = append(fields, "csrf", "sessionId", "grantId", "revokeAll", "consentId")
+		}
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		http.Error(w, "Method not allowed", 405)
@@ -168,6 +175,13 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			view.Consents, err = service.store.PersonalConsents(r.Context(), principal, org.ID)
 		}
+		if err == nil {
+			view.Continuing, err = service.store.ContinuingReviews(r.Context(), principal, org.ID, r.Form.Get("policyId"))
+		}
+		if err == nil && r.Form.Has("policyId") && len(view.Continuing) == 0 {
+			http.Error(w, "Delegation unavailable", 404)
+			return
+		}
 		if err != nil {
 			http.Error(w, "Sign-ins temporarily unavailable", 503)
 			return
@@ -177,6 +191,29 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 	}
 	if !validLoginSubmission(r, service.configuration.Issuer, view.CSRF) {
 		http.Error(w, "Invalid account submission", 403)
+		return
+	}
+	if decision {
+		var deadline *time.Time
+		if date := r.PostForm.Get("deadline"); date != "" {
+			t, parseErr := time.Parse(time.DateOnly, date)
+			if parseErr != nil {
+				http.Error(w, "Invalid deadline", 400)
+				return
+			}
+			deadline = &t
+		}
+		err = service.store.DecideContinuingGrant(r.Context(), principal, org.ID, r.PostForm.Get("policyId"), r.PostForm.Get("review"), r.PostForm.Get("decision"), deadline)
+		switch {
+		case errors.Is(err, identity.ErrInvalid):
+			http.Error(w, "Choose a valid decision and a future date.", 400)
+		case errors.Is(err, identity.ErrConflict), errors.Is(err, identity.ErrForbidden), errors.Is(err, identity.ErrNotFound), errors.Is(err, identity.ErrIneligible):
+			http.Error(w, "Delegation changed or unavailable. Review it again.", 403)
+		case err != nil:
+			http.Error(w, "Decision could not be confirmed. Reopen My sign-ins.", 503)
+		default:
+			http.Redirect(w, r, signInsPath+"?memberId="+id+"#continuing", http.StatusSeeOther)
+		}
 		return
 	}
 	if r.PostForm.Has("consentId") {

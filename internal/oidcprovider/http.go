@@ -248,6 +248,10 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			op.RequestError(w, r, oidc.ErrInvalidRequest().WithDescription("Use a form-encoded POST body"), nil)
 			return
 		}
+		if r.URL.Path == "/oauth/token" && r.PostForm.Get("grant_type") == continuingGrantType {
+			service.continuingToken(w, r)
+			return
+		}
 		if r.PostForm.Has("client_assertion") || r.PostForm.Has("client_assertion_type") {
 			service.assertionToken(w, r)
 			return
@@ -379,6 +383,12 @@ func (service *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		if capabilities.Delegation {
 			metadata.GrantTypesSupported = append(metadata.GrantTypesSupported, oidc.GrantTypeTokenExchange)
+		}
+		if enabled, err := service.store.ContinuingEnabled(r.Context()); err != nil {
+			http.Error(w, "OIDC policy registry unavailable", http.StatusServiceUnavailable)
+			return
+		} else if enabled {
+			metadata.GrantTypesSupported = append(metadata.GrantTypesSupported, continuingGrantType)
 		}
 		metadata.TokenEndpointAuthMethodsSupported = []oidc.AuthMethod{oidc.AuthMethodBasic}
 		metadata.IntrospectionEndpointAuthMethodsSupported = []oidc.AuthMethod{oidc.AuthMethodBasic}
