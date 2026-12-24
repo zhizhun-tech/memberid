@@ -1,4 +1,4 @@
-//go:build integration
+//go:build integration && grafana
 
 package oidcprovider
 
@@ -24,7 +24,7 @@ import (
 func TestGrafanaManagedEmail(t *testing.T) {
 	binary := os.Getenv("MEMBERID_TEST_GRAFANA")
 	if binary == "" {
-		t.Skip("set MEMBERID_TEST_GRAFANA to the absolute path of the Grafana binary")
+		t.Fatal("set MEMBERID_TEST_GRAFANA to the absolute path of the Grafana binary")
 	}
 	f := newFixture(t)
 	listener, err := net.Listen("tcp", "127.0.0.1:0")

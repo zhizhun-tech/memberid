@@ -208,8 +208,9 @@ authorization, token, UserInfo and JWKS endpoints. Leave
 `oauth_allow_insecure_email_lookup` disabled. Check existing account
 associations before enabling sharing or reassigning an address.
 
-To reproduce, set `MEMBERID_TEST_GRAFANA` to the absolute path of the installed
-Grafana executable under its distribution's `bin` directory. Run
+To enable the `grafana` integration test tag, set `MEMBERID_TEST_GRAFANA`
+to the absolute path of the installed Grafana executable under its
+distribution's `bin` directory. Run
 `MEMBERID_TEST_PATTERN='^TestGrafanaManagedEmail$' sh scripts/test-integration.sh`
 with the [native integration prerequisites](../CONTRIBUTING.md#postgresql-integration-tests).
 The optional check starts an unmodified server with an isolated SQLite
