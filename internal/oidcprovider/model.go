@@ -224,6 +224,7 @@ type authorizationRequest struct {
 	entryToken      string
 	smsRetrySeconds int
 	ClientRevision  int64                     `json:"clientRevision,omitempty"`
+	Denied          bool                      `json:"denied,omitempty"`
 	Approved        bool                      `json:"approved,omitempty"`
 	RequestOrder    int64                     `json:"apiRequestOrder,omitempty"`
 	Input           oidc.AuthRequest          `json:"input,omitempty"`

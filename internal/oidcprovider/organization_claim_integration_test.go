@@ -58,7 +58,7 @@ func TestMemberTokenOrganization(t *testing.T) {
 		} else if strings.Contains(r.body, `id="phone"`) {
 			r = f.verifyPhone(r)
 		}
-		if !strings.Contains(r.body, "Requested identity information: openid") || strings.Contains(r.body, retired) {
+		if !strings.Contains(r.body, "<li>openid (stable Member ID and organization ID)</li>") || strings.Contains(r.body, retired) {
 			t.Fatal("unexpected consent scope list")
 		}
 		if strings.Contains(scope, organizationReadScope) && !strings.Contains(r.body, "ID and display name") {

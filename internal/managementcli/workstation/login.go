@@ -75,6 +75,8 @@ func callback(host, issuer, state string, result chan<- string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 		q, err := url.ParseQuery(r.URL.RawQuery)
 		if err != nil || r.Method != "GET" || r.Host != host || r.URL.IsAbs() || r.URL.EscapedPath() != callbackPath ||
 			len(q["state"]) != 1 || q.Get("state") != state ||
@@ -84,10 +86,14 @@ func callback(host, issuer, state string, result chan<- string) http.Handler {
 			return
 		}
 		if !used.CompareAndSwap(false, true) {
-			http.Error(w, "Sign-in already completed", http.StatusConflict)
+			http.Error(w, "This response was already received. Check the original terminal.", http.StatusConflict)
 			return
 		}
-		fmt.Fprintln(w, "Return to the MemberID CLI.")
+		if q.Has("error") {
+			fmt.Fprintln(w, "Sign-in was not approved. Return to the original terminal to try again.")
+		} else {
+			fmt.Fprintln(w, "Response received. Check the original terminal for the MemberID CLI sign-in result.")
+		}
 		result <- q.Get("code")
 	})
 }
@@ -149,11 +155,11 @@ func (cli CLI) login(ctx context.Context, file string, s session, fresh, manual 
 	case <-done:
 		return s, errors.New("loopback listener stopped")
 	case code = <-result:
+		_ = server.Shutdown(ctx)
 		if code == "" {
 			return s, errors.New("sign-in denied")
 		}
 	}
-	_ = server.Shutdown(ctx)
 	ctx = context.WithValue(ctx, oauth2.HTTPClient, h)
 	token, err := client.Exchange(ctx, code, oauth2.VerifierOption(verifier), target)
 	if err != nil || !token.Valid() || token.Type() != "Bearer" || token.Expiry.IsZero() ||

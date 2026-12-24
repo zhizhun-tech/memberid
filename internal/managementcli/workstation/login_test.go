@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -36,6 +39,67 @@ func TestCallbackBindsLoopbackStateAndIssuerOnce(t *testing.T) {
 	exercise(host, callbackPath+valid, 409)
 	if len(result) != 1 || <-result != "example" {
 		t.Fatal("callback reused")
+	}
+}
+
+func TestCancelledLoginReturnsToTerminalWithoutSaving(t *testing.T) {
+	c := workstation(t)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/.well-known/openid-configuration" {
+			t.Error("cancellation attempted exchange")
+			http.Error(w, "unexpected request", 400)
+			return
+		}
+		issuer := "https://" + r.Host
+		fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":%q,"token_endpoint":%q,"jwks_uri":%q,"token_endpoint_auth_methods_supported":["none"]}`,
+			issuer, issuer+"/oauth/authorize", issuer+"/oauth/token", issuer+"/.well-known/jwks.json")
+	}))
+	defer server.Close()
+	c.RootCAs.AddCert(server.Certificate())
+	c.OpenBrowser = func(address string) error {
+		u, err := url.Parse(address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := u.Query()
+		response, err := http.Get(q.Get("redirect_uri") + "?" + url.Values{"error": {"access_denied"}, "state": {q.Get("state")}}.Encode())
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		return nil
+	}
+	message := invoke(t, c, 1, "", "login", "--profile", "selected", "--client-id", client, "--api", server.URL, "--issuer", server.URL)
+	file, err := c.profileFile("selected", true)
+	if err != nil || !strings.Contains(message, "sign-in denied") {
+		t.Fatal("cancellation did not reach the terminal", err, message)
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatal("cancellation saved local credentials")
+	}
+}
+
+func TestCallbackReportsOnlyTheBrowserOutcome(t *testing.T) {
+	const host = "127.0.0.1:23456"
+	for _, test := range []struct{ query, message, code string }{
+		{"code=synthetic-code", "Check the original terminal", "synthetic-code"},
+		{"error=access_denied&error_description=private", "Sign-in was not approved", ""},
+	} {
+		result := make(chan string, 1)
+		h := callback(host, "https://issuer.example.test", "synthetic-state", result)
+		r := httptest.NewRequest("GET", callbackPath+"?state=synthetic-state&"+test.query, nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		body := w.Body.String()
+		if w.Code != 200 || !strings.Contains(body, test.message) || len(result) != 1 || <-result != test.code {
+			t.Fatal("incorrect browser or terminal outcome")
+		}
+		for _, value := range []string{"private", "synthetic", host, callbackPath, "access_denied", "completed"} {
+			if strings.Contains(body, value) {
+				t.Fatal("browser echoed callback information or promised local completion")
+			}
+		}
 	}
 }
 

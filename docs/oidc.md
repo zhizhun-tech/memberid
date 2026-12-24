@@ -95,6 +95,8 @@ The stable account key is `(iss, sub)`, where ordinary clients receive the indep
 
 Use a distinct issuer for a separate installation with a fresh database. Always store the issuer alongside the subject, including for the installation administrator. Follow the [schema 38 cutover](database-upgrades.md#system-organization-and-root-cutover) for pre-existing root accounts.
 
+Use **Decline access** to reject the pending authorization or **Cancel sign-in** to stop before approval. MemberID returns `access_denied` to the validated application callback and retires that request. A separate **Add account** action returns to authentication within the interaction. Neither declining nor choosing a different account withdraws existing approvals.
+
 ### Identity information covered by consent
 
 The client requests [scopes](https://openid.net/specs/openid-connect-core-1_0.html#ScopeClaims).

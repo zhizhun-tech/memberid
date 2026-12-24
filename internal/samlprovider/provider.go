@@ -7,11 +7,11 @@ import (
 	"compress/flate"
 	"context"
 	"crypto/rand"
+	"embed"
 	"encoding/base64"
 	"encoding/pem"
 	"encoding/xml"
 	"errors"
-	"html/template"
 	"io"
 	"log"
 	"maps"
@@ -26,6 +26,7 @@ import (
 	dsig "github.com/russellhaering/goxmldsig"
 	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
+	"github.com/zhizhun-tech/memberid/internal/pagefooter"
 )
 
 const MetadataPath = "/saml/metadata"
@@ -403,8 +404,14 @@ func (provider *Provider) Response(r *http.Request, txn *Transaction, sp identit
 	if err != nil {
 		return nil, err
 	}
+	application := sp.DisplayName
+	if application == "" {
+		application = sp.EntityID
+	}
 	var output bytes.Buffer
-	err = postTemplate.Execute(&output, struct{ URL, SAMLResponse, RelayState, Nonce string }{form.URL, form.SAMLResponse, form.RelayState, nonce(r)})
+	err = postTemplate.Execute(&output, struct {
+		URL, SAMLResponse, RelayState, Nonce, Application string
+	}{form.URL, form.SAMLResponse, form.RelayState, nonce(r), application})
 	return output.Bytes(), err
 }
 
@@ -416,11 +423,14 @@ func WithNonce(r *http.Request) *http.Request {
 func nonce(r *http.Request) string { v, _ := r.Context().Value(nonceKey{}).(string); return v }
 func Write(w http.ResponseWriter, r *http.Request, acs string, body []byte) {
 	target, _ := url.Parse(acs)
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce(r)+"'; form-action "+target.Scheme+"://"+target.Host+"; base-uri 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+nonce(r)+"'; script-src 'nonce-"+nonce(r)+"'; form-action "+target.Scheme+"://"+target.Host+"; base-uri 'none'; frame-ancestors 'none'")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write(body)
 }
 
-var postTemplate = template.Must(template.New("post").Parse(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Continue · MemberID</title><form id="saml-response" method="post" action="{{.URL}}"><input type="hidden" name="SAMLResponse" value="{{.SAMLResponse}}"><input type="hidden" name="RelayState" value="{{.RelayState}}"><button type="submit">Continue to application</button></form><script nonce="{{.Nonce}}">document.getElementById('saml-response').submit();</script></html>`))
+//go:embed post.html
+var postFiles embed.FS
+
+var postTemplate = pagefooter.Parse(postFiles, "post.html")

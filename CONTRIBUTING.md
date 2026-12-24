@@ -39,7 +39,7 @@ follow the [web session example](docs/web-session-example.md).
 
 Use the [Admin Portal design rules](AGENTS.md#admin-portal-ui-design) and `portal/` as the interaction reference. The independent Go issuer must render forms without a running portal, BFF, client bundle or CDN. Compose native controls, headings and links in `internal/oidcprovider` templates. Keep server-side validation, nonce-based content security policy, form origins, CSRF fields, language and the optional installation footer intact.
 
-- Use `brand.css` and the `auth` body for one focused sign-in or approval task. For personal pages use `accountTemplate`, `account_layout.html` and `account.css`. Keep the account name and organization visible and allow IDs to be inspected.
+- Use `internal/pagefooter/brand.css` and the `auth` body for one focused sign-in or approval task. For personal pages use `accountTemplate`, `account_layout.html` and `account.css`. Keep the account name and organization visible and allow IDs to be inspected.
 - Match Ant Design 6 defaults for typography, spacing, radii and control sizes. The issuer uses a darker action blue for contrast on white, larger mobile inputs to prevent focus zoom and native keyboard focus indicators with a visible outline. Keep shared colors in `brand.css`. In React use Ant Design components and centralized ConfigProvider tokens.
 - Test without the portal at desktop and 320 CSS pixels, including reflow at 200% zoom. Tab through each destination and submit with the keyboard. Exercise equal names, long labels, inline errors, pending work and optional footer links. Reserve feedback space without hiding messages or replacing a focused input during updates.
 

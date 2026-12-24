@@ -27,6 +27,16 @@ form.section, div.section { border-top: 1px solid var(--border); padding-top: 0.
 #matches { font-size: 13px; }
 summary { margin-top: 1.25rem; font-weight: 600; }
 .verified-account + .feedback:empty { display: none; }
+.disclosure { background: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-top: 16px; }
+.disclosure ul { padding-inline-start: 18px; margin: 8px 0 0; }
+.disclosure li + li { margin-top: 6px; }
+.disclosure li { overflow-wrap: anywhere; }
+.approval { margin-top: 16px; }
+#decline button { margin-top: 0; }
+.account-summary { margin: 12px 0; }
+.account-summary bdi { display: block; font-weight: 600; }
+.approval .consent { min-height: 0; }
+.approval select { text-overflow: ellipsis; }
 {{if .Footer}}{{template "footer-style"}}{{end}}</style>
 </head>
 <body class="auth"><main>
@@ -38,10 +48,9 @@ summary { margin-top: 1.25rem; font-weight: 600; }
 {{if .PublisherDomain}}<small>Verified publisher domain: <bdi>{{.PublisherDomain}}</bdi></small>{{end}}
 </div>
 </header>
-{{if and (not .OrganizationRequired) .ProviderOrganizationName}}<small class="organization-name">{{.ProviderOrganizationName}}</small>{{end}}
-{{if and (or .ConsentRequired .Request.APIAccess .Request.ExplicitResources) (not .NoEligibleMember) (or (not .Request.APIAccess) .Verified)}}<small>{{if .Request.APIAccess}}Requested API access and shared data:{{else}}Requested identity information:{{end}} {{.Scopes}}</small>{{end}}
+{{if and (not .OrganizationRequired) (not .SelectedMemberID) .ProviderOrganizationName}}<small class="organization-name">{{.ProviderOrganizationName}}</small>{{end}}
 {{if .Recheck}}<div class="verified-account"><h2>Verify your account</h2><bdi>{{.Recheck}}</bdi> <a href="/login">Cancel</a></div>{{end}}
-{{if .Verified}}<div class="verified-account">{{.VerificationLabel}}{{if .AccountLabel}} · <strong><bdi>{{.AccountLabel}}</bdi></strong>{{end}}</div>{{end}}
+{{if .Verified}}{{if .SelectedMemberID}}<div class="account-summary">{{range .Members}}<bdi>{{.Label}}</bdi>{{end}}</div>{{end}}<div class="verified-account">{{.VerificationLabel}}{{if .AccountLabel}} · <strong><bdi>{{.AccountLabel}}</bdi></strong>{{end}}</div>{{end}}
 {{if .SignIns}}
 {{template "account-list" .}}
 <details{{if .Message}} open{{end}}><summary>Add account</summary>
@@ -51,9 +60,10 @@ summary { margin-top: 1.25rem; font-weight: 600; }
 <div class="feedback" role="status" aria-live="polite">{{if .NoEligibleMember}}This account cannot currently sign in to {{.ApplicationName}}{{if .ProviderOrganizationName}} for {{.ProviderOrganizationName}}{{end}}.{{if .Request.ClientID}} Ask your administrator to check access, then start a new sign-in.{{end}}{{else}}{{.Message}}{{end}}</div>
 {{end}}
 {{if and .Verified (not .NoEligibleMember)}}
-<form method="post" action="{{.Action}}" class="section">
+<form method="post" action="{{.Action}}" class="approval">
 <input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
-<label for="member">Organization identity</label><select id="member" name="member" {{if .FactorClient}}disabled{{else}}required{{end}}>
+{{if not .SelectedMemberID}}<label for="member">{{if .FactorClient}}Sign-in method{{else}}Organization identity{{end}}</label>{{end}}
+<select id="member" name="member" {{if .FactorClient}}disabled{{else}}required{{end}}{{if .SelectedMemberID}} hidden{{end}}>
 {{if .FactorClient}}<option>Verified phone identity</option>{{else}}
 <option value="">Select a Member</option>
 {{range .Members}}
@@ -61,9 +71,15 @@ summary { margin-top: 1.25rem; font-weight: 600; }
 {{end}}
 {{end}}
 </select>
+{{if and (not .Direct) (or .ConsentRequired .Request.APIAccess .Request.ExplicitResources)}}
+<section class="disclosure" aria-labelledby="access">
+<h2 id="access">{{if .Request.Delegation}}Delegated access{{else if .Request.APIAccess}}API access and shared data{{else}}Information shared{{end}}</h2>
+<ul>{{range .Scopes}}<li>{{.}}</li>{{end}}</ul>
+</section>
+{{end}}
 {{if and (not .Direct) .ConsentRequired}}<label class="consent"><input name="consent" type="checkbox" value="yes" required>{{if .Request.Delegation}}Allow the listed application access and let {{if .Request.Delegation.ServiceActor}}{{.Request.Delegation.ActorName}} through {{end}}{{.Request.Delegation.Source.DisplayName}} act on my behalf at {{.Request.Delegation.Target.DisplayName}} for the listed permissions.{{else if .Request.APIAccess}}Allow this application to use the listed API permissions and receive the shared data.{{else}}Allow this application to receive the requested identity information.{{end}}</label>{{end}}
 
-<button name="action" value="continue">{{if .Direct}}Continue to account{{else}}Continue to application{{end}}</button>
+<button name="action" value="continue">{{if .Direct}}Continue to account{{else if .ConsentRequired}}Approve and continue{{else}}Continue to application{{end}}</button>
 </form>
 {{end}}
 {{if and .Verified (not .Recheck)}}
@@ -73,5 +89,11 @@ summary { margin-top: 1.25rem; font-weight: 600; }
 </form>
 {{end}}
 {{if .SignIns}}</details>{{end}}
+{{if not .Direct}}
+<form method="post" action="{{.Action}}" id="decline">
+<input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
+<button class="secondary" name="action" value="decline">{{if and .Verified .ConsentRequired (not .NoEligibleMember)}}Decline access{{else}}Cancel sign-in{{end}}</button>
+</form>
+{{end}}
 {{if and (not .Direct) .Verified}}<p class="identity-note"><a href="/login" target="_blank" rel="noopener">Manage sign-ins in this browser</a></p>{{end}}
 </main>{{template "footer" .Footer}}</body></html>

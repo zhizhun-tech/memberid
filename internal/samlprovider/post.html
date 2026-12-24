@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Continue · MemberID</title>
+<style nonce="{{.Nonce}}">{{template "brand.css"}}</style></head>
+<body class="auth"><main>
+<header class="brand"><span class="brand-mark" aria-hidden="true">M</span><h1>MemberID</h1></header>
+<p role="status">Returning to <strong><bdi>{{.Application}}</bdi></strong></p>
+<form id="saml-response" method="post" action="{{.URL}}">
+<input type="hidden" name="SAMLResponse" value="{{.SAMLResponse}}"><input type="hidden" name="RelayState" value="{{.RelayState}}">
+<button type="submit">Continue to application</button>
+</form></main>
+<script nonce="{{.Nonce}}">document.getElementById('saml-response').submit();</script>
+</body></html>
