@@ -96,7 +96,7 @@ function upgrade(cluster, directory, backup) {
   run(operator, ["database", "upgrade", "--maintenance-confirmed", "--directory", directory, ...destination], env(cluster));
   run(operator, ["database", "backup-check", ...destination], env(cluster));
   run(operator, ["database", "check"], env(cluster));
-  assert.equal(version(cluster), 61);
+  assert.equal(version(cluster), 62);
   assert.equal(sql(cluster, "SELECT count(*) FROM service_grants"), "0");
 }
 

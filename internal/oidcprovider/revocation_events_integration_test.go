@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/zhizhun-tech/memberid/internal/authevent"
+	"github.com/zhizhun-tech/memberid/internal/config"
 )
 
 func TestClientRevocationEvents(t *testing.T) {
@@ -209,7 +210,7 @@ func TestRepeatedSessionAndOperatorRevocationEvents(t *testing.T) {
 					t.Fatal(err)
 				}
 				for range 2 {
-					if err := f.service.storage.endSession(authevent.RequestContext(t.Context()), sessionID, secret); err != nil {
+					if err := f.service.storage.endSession(authevent.RequestContext(t.Context()), sessionID, config.SecretHash(secret)); err != nil {
 						t.Fatal(err)
 					}
 				}

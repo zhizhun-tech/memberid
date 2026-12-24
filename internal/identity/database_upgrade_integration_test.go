@@ -198,6 +198,14 @@ func TestDatabaseUpgradeAtomicFailureAndRetry(t *testing.T) {
 	if checksum != released59 {
 		t.Fatalf("58 → 59 migration SHA-256 = %s, want %s from 0.13.0", checksum, released59)
 	}
+	for source, want := range map[int]string{
+		59: "d04bbd2d3d651c3d2299121c738ffee951f369d6122a569faec2e9bf519897af",
+		60: "01cc8a58ace79fbee104f64b267cd334b209ed09bdbb9f979ea46af735a07edd",
+	} {
+		if err := store.pool.QueryRow(t.Context(), "SELECT migration_sha256 FROM database_upgrades WHERE from_version=$1", source).Scan(&checksum); err != nil || checksum != want {
+			t.Fatalf("frozen migration from %d: got %s, want %s: %v", source, checksum, want, err)
+		}
+	}
 	if err := store.pool.QueryRow(t.Context(), "SELECT display_name FROM organizations WHERE id=system_organization_id()").Scan(&name); err != nil || name != "retained organization" {
 		t.Fatal(name, err)
 	}
@@ -206,6 +214,37 @@ func TestDatabaseUpgradeAtomicFailureAndRetry(t *testing.T) {
 
 // Resume the public upgrade command from each frozen checkpoint separately.
 // The failure and retry test above also exercises the complete chain from 26.
+func TestSchema61BrowserInventoryUpgrade(t *testing.T) {
+	ctx, dsn := t.Context(), schema53Database(t)
+	db := recoveryConnection(t, dsn)
+	for _, sql := range []string{upgrade54, upgrade55, upgrade56, upgrade57, upgrade58, upgrade59, upgrade60, upgrade61, recoveryData(61)} {
+		if _, err := db.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const evidence = `SELECT jsonb_build_array(
+		(SELECT jsonb_agg(to_jsonb(s) ORDER BY s.id) FROM authentication_sessions s),
+		(SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM authentication_requests r),
+		(SELECT jsonb_agg(to_jsonb(g) ORDER BY g.id) FROM oidc_grants g)
+	)::text`
+	var before, after string
+	if err := db.QueryRow(ctx, evidence).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	closeUpgradeFixture(t, db)
+	if _, err := UpgradeDatabase(ctx, dsn, syntheticBackup); err != nil {
+		t.Fatal(err)
+	}
+	db = recoveryConnection(t, dsn)
+	var empty bool
+	if err := db.QueryRow(ctx, "SELECT NOT EXISTS (SELECT 1 FROM browser_sign_ins)").Scan(&empty); err != nil || !empty {
+		t.Fatal("upgrade inferred browser access", err)
+	}
+	if err := db.QueryRow(ctx, evidence).Scan(&after); err != nil || before != after {
+		t.Fatal("upgrade changed sessions, pending sign-ins or grants", err)
+	}
+}
+
 func TestFrozenIDCutover(t *testing.T) {
 	for version := 27; version <= 52; version++ {
 		t.Run(fmt.Sprint(version), func(t *testing.T) {

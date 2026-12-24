@@ -857,7 +857,7 @@ func (s *storage) RevokeToken(ctx context.Context, id, subject, clientID string)
 func (s *storage) TerminateSession(context.Context, string, string) error {
 	return oidc.ErrInvalidRequest().WithDescription("Use the browser logout endpoint")
 }
-func (s *storage) endSession(ctx context.Context, sessionID, secret string) error {
+func (s *storage) endSession(ctx context.Context, sessionID, sessionHash string) error {
 	event := authevent.Event{EventID: authevent.NewID(), Type: "session.revoke", Trigger: "browserLogout", RequestID: authevent.FromContext(ctx).RequestID}
 	changed, commitReady := false, false
 	var effects sessionGrantEffects
@@ -873,7 +873,7 @@ func (s *storage) endSession(ctx context.Context, sessionID, secret string) erro
 		if err != nil {
 			return err
 		}
-		if !sameSecret(expected, config.SecretHash(secret)) {
+		if !sameSecret(expected, sessionHash) {
 			return oidc.ErrInvalidRequest()
 		}
 		if !active {

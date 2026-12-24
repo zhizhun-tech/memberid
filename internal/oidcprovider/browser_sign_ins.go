@@ -3,6 +3,7 @@ package oidcprovider
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -13,11 +14,6 @@ import (
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
-// The current account cookie remains the default for self-service. Each
-// verification also has its own cookie so parallel callbacks cannot overwrite
-// one another. Only successful authorization renews the selected slot.
-const maxBrowserSignIns = 12
-
 type browserUseKey struct{}
 
 // Keep the selected secret and response writer in this request only. An
@@ -25,7 +21,7 @@ type browserUseKey struct{}
 type browserUse struct {
 	w       http.ResponseWriter
 	r       *http.Request
-	secret  string
+	cookies map[string]string
 	expires time.Time
 }
 
@@ -54,86 +50,152 @@ func (service *Service) renewBrowserSignIn(ctx context.Context, tx pgx.Tx, reque
 	if use == nil || request.Fresh {
 		return nil
 	}
-	secret := service.signInSecrets(use.r)[hash]
-	if secret == "" {
-		return nil
-	}
+	p := service.browserProof(use.r)
 	next := now.Add(service.browserSSOLifetime)
 	if !next.After(expires) {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `UPDATE browser_sign_ins SET expires_at=$1
+ WHERE session_id=$2 AND inventory_hash=ANY($3) AND expires_at>$4 RETURNING inventory_hash`, next, id, slices.Collect(maps.Keys(p.inventories)), now)
+	if err != nil {
+		return err
+	}
+	held, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	secret := p.direct[hash]
+	if secret == "" && len(held) == 0 {
 		return nil
 	}
 	if _, err := tx.Exec(ctx, "UPDATE authentication_sessions SET expires_at=$2 WHERE id=$1", id, next); err != nil {
 		return err
 	}
-	use.secret, use.expires = secret, next
+	use.cookies = make(map[string]string)
+	for _, h := range held {
+		value := p.inventories[h]
+		use.cookies[inventorySlot(value)] = value
+	}
+	if secret != "" {
+		if service.cookieValue(use.r, "session") == secret {
+			use.cookies["session"] = secret
+		}
+		if service.cookieValue(use.r, signInSlot(secret)) == secret {
+			use.cookies[signInSlot(secret)] = secret
+		}
+	}
+	use.expires = next
 	return nil
 }
 
 func (use *browserUse) commit(service *Service) {
-	if use == nil || use.secret == "" {
+	if use == nil {
 		return
 	}
 	lifetime := use.expires.Sub(service.now())
 	if lifetime < time.Second {
 		return
 	}
-	service.cookie(use.w, signInSlot(use.secret), use.secret, lifetime)
-	if service.cookieValue(use.r, "session") == use.secret {
-		service.cookie(use.w, "session", use.secret, lifetime)
+	for slot, secret := range use.cookies {
+		service.cookie(use.w, slot, secret, lifetime)
 	}
+}
+
+type browserProof struct {
+	direct, inventories map[string]string
+	slots               []string
 }
 
 func signInSlot(secret string) string {
 	return "signin_" + config.SecretHash("slot:" + secret)[:24]
 }
 
-func (service *Service) rememberSignIn(w http.ResponseWriter, r *http.Request, secret string, expires time.Time) {
-	// Preserve a pre-chooser session on the first subsequent authentication.
-	if old := service.cookieValue(r, "session"); len(old) == 43 && service.cookieValue(r, signInSlot(old)) == "" {
-		if sessions, err := service.browserSignIns(r); err == nil {
-			for _, s := range sessions {
-				if s.secret == old {
-					service.cookie(w, signInSlot(old), old, s.expires.Sub(service.now()))
-				}
-			}
-		}
-	}
-	lifetime := expires.Sub(service.now())
-	service.cookie(w, signInSlot(secret), secret, lifetime)
-	service.cookie(w, "session", secret, lifetime)
+// Distinct names allow callbacks started with the same cookies to finish
+// in either order. The next login page consolidates the presented snapshots.
+func inventorySlot(secret string) string {
+	return "signin_set_" + config.SecretHash("inventory:" + secret)[:24]
 }
 
-func (service *Service) signInSecrets(r *http.Request) map[string]string {
-	secrets := map[string]string{}
+func (service *Service) browserProof(r *http.Request) browserProof {
+	p := browserProof{direct: map[string]string{}, inventories: map[string]string{}}
 	if secret := service.cookieValue(r, "session"); len(secret) == 43 {
-		secrets[config.SecretHash(secret)] = secret
+		p.direct[config.SecretHash(secret)] = secret
 	}
 	for _, c := range r.Cookies() {
-		if strings.HasPrefix(c.Name, service.cookieName("signin_")) && len(c.Value) == 43 && c.Name == service.cookieName(signInSlot(c.Value)) && len(r.CookiesNamed(c.Name)) == 1 {
-			secrets[config.SecretHash(c.Value)] = c.Value
+		if !strings.HasPrefix(c.Name, service.cookieName("signin_")) || len(c.Value) != 43 || len(r.CookiesNamed(c.Name)) != 1 {
+			continue
+		}
+		switch c.Name {
+		case service.cookieName(signInSlot(c.Value)):
+			p.direct[config.SecretHash(c.Value)] = c.Value
+			p.slots = append(p.slots, signInSlot(c.Value))
+		case service.cookieName(inventorySlot(c.Value)):
+			p.inventories[config.SecretHash(c.Value)] = c.Value
+			p.slots = append(p.slots, inventorySlot(c.Value))
 		}
 	}
-	return secrets
+	return p
+}
+
+const liveBrowserSessions = `WITH held AS (
+ SELECT id,expires_at AS deadline FROM authentication_sessions WHERE secret_hash=ANY($1)
+ UNION ALL
+ SELECT session_id,expires_at FROM browser_sign_ins WHERE inventory_hash=ANY($2) AND expires_at>$3
+), live AS (
+ SELECT s.id,s.secret_hash,s.verification,least(s.expires_at,s.absolute_expires_at,h.deadline) AS expiry
+ FROM authentication_sessions s JOIN (SELECT id,max(deadline) AS deadline FROM held GROUP BY id) h USING(id)
+ WHERE s.revoked_at IS NULL AND s.expires_at>$3 AND s.absolute_expires_at>$3
+) `
+
+type browserInventory struct {
+	secret   string
+	expires  *time.Time
+	replaces []string
+}
+
+// Never append a newly verified session to an older credential. The previous
+// snapshot remains usable if the response does not reach the browser.
+func (service *Service) issueInventory(r *http.Request, db accountQueryer, p browserProof, added string) (browserInventory, error) {
+	hashes := slices.Collect(maps.Keys(p.direct))
+	if added != "" {
+		hashes = append(hashes, config.SecretHash(added))
+	}
+	next := browserInventory{secret: config.RandomSecret(), replaces: p.slots}
+	err := db.QueryRow(r.Context(), liveBrowserSessions+`, saved AS (
+ INSERT INTO browser_sign_ins(inventory_hash,session_id,expires_at)
+ SELECT $4,id,expiry FROM live RETURNING expires_at
+) SELECT max(expires_at) FROM saved`, hashes, slices.Collect(maps.Keys(p.inventories)), service.now(), config.SecretHash(next.secret)).Scan(&next.expires)
+	return next, err
+}
+
+func (service *Service) publishInventory(w http.ResponseWriter, next browserInventory) {
+	if next.expires != nil {
+		service.cookie(w, inventorySlot(next.secret), next.secret, next.expires.Sub(service.now()))
+	}
+	for _, slot := range next.replaces {
+		service.cookie(w, slot, "", -time.Second)
+	}
+}
+
+func (service *Service) rememberSignIn(w http.ResponseWriter, secret string, expires time.Time, next browserInventory) {
+	service.publishInventory(w, next)
+	service.cookie(w, "session", secret, expires.Sub(service.now()))
 }
 
 type browserSignIn struct {
-	id, secret string
-	expires    time.Time
-	verified   identity.Verification
+	id, hash string
+	expires  time.Time
+	verified identity.Verification
 }
 
 func (service *Service) browserSignIns(r *http.Request) ([]browserSignIn, error) {
-	secrets := service.signInSecrets(r)
-	if len(secrets) == 0 {
+	p := service.browserProof(r)
+	if len(p.direct)+len(p.inventories) == 0 {
 		return nil, nil
 	}
-	hashes := make([]string, 0, len(secrets))
-	for hash := range secrets {
-		hashes = append(hashes, hash)
-	}
-	rows, err := service.store.Database().Query(r.Context(), `SELECT id,secret_hash,verification,least(expires_at,absolute_expires_at)
- FROM authentication_sessions WHERE secret_hash=ANY($1) AND revoked_at IS NULL AND expires_at>$2 AND absolute_expires_at>$2
- ORDER BY (verification->>'authenticatedAt')::timestamptz DESC,id`, hashes, service.now())
+	rows, err := service.store.Database().Query(r.Context(), liveBrowserSessions+`
+ SELECT id,secret_hash,verification,expiry FROM live
+ ORDER BY (verification->>'authenticatedAt')::timestamptz DESC,id`, slices.Collect(maps.Keys(p.direct)), slices.Collect(maps.Keys(p.inventories)), service.now())
 	if err != nil {
 		return nil, err
 	}
@@ -141,34 +203,16 @@ func (service *Service) browserSignIns(r *http.Request) ([]browserSignIn, error)
 	var sessions []browserSignIn
 	for rows.Next() {
 		var s browserSignIn
-		var hash string
 		var data []byte
-		if err := rows.Scan(&s.id, &hash, &data, &s.expires); err != nil {
+		if err := rows.Scan(&s.id, &s.hash, &data, &s.expires); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(data, &s.verified); err != nil {
 			return nil, err
 		}
-		s.secret = secrets[hash]
 		sessions = append(sessions, s)
 	}
 	return sessions, rows.Err()
-}
-
-func (service *Service) canAddSignIn(w http.ResponseWriter, r *http.Request) bool {
-	if len(service.signInSecrets(r)) < maxBrowserSignIns {
-		return true
-	}
-	sessions, err := service.browserSignIns(r)
-	if err != nil {
-		http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
-		return false
-	}
-	if len(sessions) >= maxBrowserSignIns {
-		http.Error(w, "Sign out of one account in this browser before adding another.", http.StatusConflict)
-		return false
-	}
-	return true
 }
 
 type signInOption struct {
