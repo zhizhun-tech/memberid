@@ -58,7 +58,7 @@ func TestOrganizationLoginLookupErrors(t *testing.T) {
 	checkResponse := func(response reply, status int, message string) {
 		t.Helper()
 		f.status(response, status)
-		if strings.TrimSpace(response.body) != message {
+		if !strings.Contains(response.body, message) || !strings.Contains(response.body, `href="/login"`) {
 			t.Fatalf("response body = %q, want %q", response.body, message)
 		}
 	}

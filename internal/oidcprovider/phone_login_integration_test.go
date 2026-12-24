@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -127,6 +128,43 @@ func TestPhoneLoginResend(t *testing.T) {
 			f.status(verified, 200)
 			f.status(f.exchange(exampleClientID, f.complete(verified, f.member.ID), proof), 200)
 		})
+	}
+}
+
+func TestResendKeepsOriginalSignInDeadline(t *testing.T) {
+	for _, expired := range []bool{false, true} {
+		f := newFixture(t)
+		f.service.loginMinutes.Browser = 10
+		start := time.Now().UTC().Truncate(time.Second)
+		var elapsed atomic.Int64
+		f.service.now = func() time.Time { return start.Add(time.Duration(elapsed.Load())) }
+		page, _ := f.loginPage(exampleClientID, "openid")
+		phone := url.Values{"phone": {"19900000001"}}
+		sent := f.submit(page.body, "send", phone)
+		f.status(sent, 200)
+		eventSQL(t, f, "UPDATE phone_challenges SET created_at=now()-interval '9 minutes',expires_at=now()-interval '1 minute'")
+		elapsed.Store(int64(9 * time.Minute))
+		resent := f.submit(sent.body, "resend", url.Values{"phone": {"+8619900000001"}})
+		f.status(resent, 200)
+		if !strings.Contains(resent.body, "Enter the latest code") || strings.Contains(resent.body, "Valid for") {
+			t.Fatal("resend guidance must respect the original sign-in deadline")
+		}
+		elapsed.Store(int64(10*time.Minute - time.Second))
+		if expired {
+			elapsed.Store(int64(10 * time.Minute))
+		}
+		result := f.submit(resent.body, "verify", url.Values{"code": {f.sender.latest()}})
+		if expired {
+			f.status(result, 400)
+			if !strings.Contains(result.body, "expired") || !strings.Contains(result.body, "start a new sign-in") {
+				t.Fatal("expired request needs restart guidance")
+			}
+		} else {
+			f.status(result, 200)
+			if !strings.Contains(result.body, "Phone verified by SMS") {
+				t.Fatal("code could not be used before the original deadline")
+			}
+		}
 	}
 }
 

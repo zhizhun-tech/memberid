@@ -61,7 +61,8 @@ func (service *Service) samlSSO(w http.ResponseWriter, r *http.Request, provider
 	request := &authorizationRequest{ID: newID(), grant: grant{InteractionID: newID(), ClientID: sp.ID}, Interaction: browserauth.Interaction{Revision: 1, BrowserHash: config.SecretHash(browser), CSRF: config.RandomSecret(), ProviderOrganizationID: sp.LoginOrganizationID()}, SAML: txn}
 	if organizationID != "" {
 		if err := service.bindLaunchOrganization(r.Context(), request, organizationID); err != nil {
-			writeLoginOrganizationError(w, err)
+			status, message := loginOrganizationFailure(err)
+			http.Error(w, message, status)
 			return
 		}
 	}

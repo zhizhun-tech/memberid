@@ -3,7 +3,6 @@
 package oidcprovider
 
 import (
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -181,8 +180,8 @@ func TestLoginDeadlines(t *testing.T) {
 			minutes.Store(0)
 			sent := f.submit(page.body, "send", url.Values{"phone": {"19900000001"}})
 			f.status(sent, 200)
-			if !strings.Contains(sent.body, fmt.Sprintf("Valid for %d min.", test.sms)) {
-				t.Fatal("wrong SMS lifetime on login page")
+			if !strings.Contains(sent.body, "Enter the latest code") || strings.Contains(sent.body, "Valid for") {
+				t.Fatal("SMS guidance promised time beyond the interaction deadline")
 			}
 			var seconds int
 			if err := f.store.Database().QueryRow(t.Context(), "SELECT extract(epoch from expires_at-created_at)::int FROM phone_challenges").Scan(&seconds); err != nil || seconds != 60*test.sms {

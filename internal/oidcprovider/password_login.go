@@ -24,7 +24,7 @@ func splitPasswordLoginName(value string) (name, suffix string, qualified bool) 
 func (service *Service) passwordLogin(w http.ResponseWriter, r *http.Request, request *authorizationRequest, registered loginPolicy) {
 	if registered.registration.SubjectKind != "member" || request.phonePending() || request.externalPending() || request.Verification != nil ||
 		slices.Contains(request.prompts(), "none") {
-		http.Error(w, "Password login is unavailable for this request", http.StatusBadRequest)
+		service.loginFailure(w, http.StatusBadRequest, "Password login is unavailable for this request")
 		return
 	}
 	organizationID := loginOrganizationID(request, registered)
@@ -48,7 +48,7 @@ func (service *Service) passwordLogin(w http.ResponseWriter, r *http.Request, re
 			var err error
 			id, err = service.store.LoginOrganizationIDBySlug(r.Context(), slug)
 			if err != nil && !errors.Is(err, identity.ErrNotFound) {
-				writeLoginOrganizationError(w, err)
+				service.organizationFailure(w, err)
 				return
 			}
 		}
@@ -78,7 +78,7 @@ func (service *Service) passwordLogin(w http.ResponseWriter, r *http.Request, re
 		return
 	}
 	if err != nil {
-		http.Error(w, "Login could not complete. Start a new login.", http.StatusServiceUnavailable)
+		service.loginFailure(w, http.StatusServiceUnavailable, "Login temporarily unavailable")
 		return
 	}
 	if required, err := service.consentNeeded(r.Context(), request, registered, event.MemberID, event.OrganizationID); err != nil || required {
@@ -87,7 +87,7 @@ func (service *Service) passwordLogin(w http.ResponseWriter, r *http.Request, re
 	}
 	request.MemberID, request.OrganizationID = event.MemberID, event.OrganizationID
 	if err := service.finish(w, r, request); err != nil {
-		http.Error(w, "Identity is no longer eligible. Start a new login.", http.StatusForbidden)
+		service.loginFailure(w, http.StatusForbidden, "Identity is no longer eligible. Start a new login.")
 	}
 }
 

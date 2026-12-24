@@ -6,6 +6,19 @@
 <style nonce="{{.Nonce}}">
 {{template "brand.css"}}
 form + form { margin-top: 12px; }
+body.auth:has(#entry) { align-items: start; grid-template-rows: auto 1fr; padding-top: clamp(16px, 8vh, 80px); }
+.choices:not([hidden]) { display: flex; padding: 3px; border-radius: 6px; background: #f0f0f0; }
+.choices button { margin: 0; width: 50%; background: transparent; border-color: transparent; font-size: 14px; }
+.choices button[aria-pressed=true] { background: white; color: var(--action); box-shadow: 0 1px 2px #0001; }
+#entry .feedback { min-height: 42px; font-size: 13px; }
+#login-feedback[data-sent] { color: var(--muted-foreground); }
+#sms-cancel { min-height: 56px; }
+#sms[aria-busy=true] button { cursor: progress; }
+.providers { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px; }
+.providers p { font-size: 13px; }
+.providers form + form { margin: 0; }
+#entry label { margin-top: 0; }
+#entry input + label { margin-top: 16px; }
 .auth .consent { min-height: 3.5rem; display: flex; gap: 0.625rem; align-items: flex-start; margin-top: 1rem; color: var(--muted-foreground); font-weight: 400; line-height: 1.5; }
 .consent input { flex: 0 0 auto; width: 1rem; height: 1rem; min-height: 1rem; margin: 0.2rem 0 0; padding: 0; accent-color: var(--primary); }
 form.section, div.section { border-top: 1px solid var(--border); padding-top: 0.25rem; margin-top: 1.25rem; }
@@ -59,68 +72,11 @@ summary { margin-top: 1.25rem; font-weight: 600; }
 {{end}}
 {{if .Direct}}<button class="secondary end" name="signOutAll" value="all">Sign out of all accounts</button>{{end}}
 </form>
-<details><summary>Add account</summary>
+<details{{if .Message}} open{{end}}><summary>Add account</summary>
 {{end}}
-<div class="feedback" role="status" aria-live="polite">{{if .NoEligibleMember}}This account cannot currently sign in to {{.ApplicationName}}{{if .ProviderOrganizationName}} for {{.ProviderOrganizationName}}{{end}}.{{if .Request.ClientID}} Ask your administrator to check access, then start a new sign-in.{{end}}{{else}}{{.Message}}{{end}}</div>
-{{if and .PasswordEnabled (not .Verified) (not .Pending)}}
-<form method="post" action="{{.Action}}" {{if and (not .OrganizationRequired) (or .PhoneEnabled .ProviderEnabled)}}class="section"{{end}}>
-<input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
-<label for="username">Username</label><input id="username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" {{if .OrganizationRequired}}placeholder="username@organization" {{if not .SignIns}}autofocus{{end}}{{end}} data-suffix="{{.PasswordSuffix}}" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{0,63}(@[A-Za-z0-9_\-]{1,63})?" maxlength="128" value="{{.PasswordUsername}}" required>
-<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" maxlength="1024" required {{if and .PasswordUsername (not .OrganizationRequired)}}autofocus{{end}}>
-<button name="action" value="password">Sign in with password</button>
-</form>
-<script nonce="{{.Nonce}}">
-const username = document.getElementById("username");
-function completeUsername() {
-  if (!username.value || username.validity.patternMismatch) return;
-  const [name, enteredSuffix] = username.value.split("@");
-  const suffix = enteredSuffix ?? username.dataset.suffix;
-  username.value = name.toLowerCase();
-  if (suffix) username.value += "@" + (suffix.includes("_") ? suffix : suffix.toLowerCase());
-}
-username.addEventListener("blur", completeUsername);
-// Password managers can capture the fields before the submit event.
-username.form.addEventListener("keydown", event => {
-  if (event.key === "Enter" && !event.isComposing) completeUsername();
-});
-username.form.addEventListener("submit", completeUsername);
-</script>
-{{end}}
-{{if .OrganizationRequired}}
-<form method="post" action="{{.Action}}" {{if .PasswordEnabled}}class="section"{{end}}>
-<input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
-<label for="organization">Organization login name or ID</label><input id="organization" name="organization" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="63" required {{if and (not .PasswordEnabled) (not .SignIns)}}autofocus{{end}}>
-<button name="action" value="choose-organization">Continue with organization</button>
-</form>
+{{if not .Verified}}{{template "entry" .}}{{template "entry-script" .}}
 {{else}}
-{{if and .PhoneEnabled (not .Verified) (or (not .Pending) .PhonePending)}}
-<form method="post" action="{{.Action}}">
-<input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
-<label for="phone">Phone number</label><input id="phone" name="phone" type="tel" autocomplete="tel" placeholder="+86 mobile number" pattern="(\+86)?1[3-9][0-9]{9}" value="{{.Request.PhoneNumber}}" required {{if or .Pending .Verified}}readonly{{end}}>
-{{if .PhonePending}}<button class="secondary" name="action" value="resend">Resend code</button>
-{{else}}<button name="action" value="send">Send verification code</button>{{end}}
-</form>
-{{if .PhonePending}}
-<form method="post" action="{{.Action}}">
-<input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
-<label for="code">Verification code</label><input id="code" name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" required {{if or (not .PhonePending) .Verified}}disabled{{end}}>
-<button name="action" value="verify" {{if or (not .PhonePending) .Verified}}disabled{{end}}>Verify phone</button>
-
-</form>
-{{end}}
-{{end}}
-{{if and .ProviderEnabled (not .Verified) (not .Pending)}}
-<div class="section">
-{{if .Providers}}<p id="external-browser">Keep this browser window open. After approving on your phone or in an app, return here to finish signing in. If you closed it, start sign-in again.</p>{{end}}
-{{range .Providers}}
-<form method="post" action="{{$.Action}}">
-<input type="hidden" name="request" value="{{$.Request.GetID}}"><input type="hidden" name="csrf" value="{{$.Request.CSRF}}">
-<input type="hidden" name="organization" value="{{$.ProviderOrganizationID}}"><input type="hidden" name="provider" value="{{.ID}}">
-<button name="action" value="{{.Type}}" aria-describedby="external-browser">Sign in with {{if eq .Type "dingtalk"}}DingTalk{{if ne .DisplayName "DingTalk"}} · {{.DisplayName}}{{end}}{{else}}Feishu{{if ne .DisplayName "Feishu"}} · {{.DisplayName}}{{end}}{{end}}</button>
-</form>
-{{else}}{{if .ProviderOrganizationID}}<small>No external sign-in option is available for {{.ProviderOrganizationName}}.</small>{{end}}
-{{end}}
-</div>
+<div class="feedback" role="status" aria-live="polite">{{if .NoEligibleMember}}This account cannot currently sign in to {{.ApplicationName}}{{if .ProviderOrganizationName}} for {{.ProviderOrganizationName}}{{end}}.{{if .Request.ClientID}} Ask your administrator to check access, then start a new sign-in.{{end}}{{else}}{{.Message}}{{end}}</div>
 {{end}}
 {{if and .Verified (not .NoEligibleMember)}}
 <form method="post" action="{{.Action}}" class="section">
@@ -138,12 +94,11 @@ username.form.addEventListener("submit", completeUsername);
 <button name="action" value="continue">{{if .Direct}}Continue to account{{else}}Continue to application{{end}}</button>
 </form>
 {{end}}
-{{if or .Pending .Verified}}
+{{if .Verified}}
 <form method="post" action="{{.Action}}">
 <input type="hidden" name="request" value="{{.Request.GetID}}"><input type="hidden" name="csrf" value="{{.Request.CSRF}}">
-<button {{if not .NoEligibleMember}}class="secondary" {{end}}name="action" value="cancel">{{if .NoEligibleMember}}Use another account{{else if .Verified}}Add account{{else}}Cancel verification{{end}}</button>
+<button {{if not .NoEligibleMember}}class="secondary" {{end}}name="action" value="cancel">{{if .NoEligibleMember}}Use another account{{else}}Add account{{end}}</button>
 </form>
-{{end}}
 {{end}}
 {{if .SignIns}}</details>{{end}}
 {{if and (not .Direct) .Verified}}<p class="identity-note"><a href="/login" target="_blank" rel="noopener">Manage sign-ins in this browser</a></p>{{end}}

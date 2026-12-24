@@ -71,7 +71,7 @@ func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, orga
 	}
 	if organizationID != "" {
 		if err := service.requireLoginOrganization(r.Context(), organizationID); err != nil {
-			writeLoginOrganizationError(w, err)
+			service.organizationFailure(w, err)
 			return
 		}
 	}
@@ -102,7 +102,7 @@ func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, orga
 			}
 			options, err := service.personalOptions(r, request.CSRF)
 			if err != nil {
-				http.Error(w, "Sign-ins temporarily unavailable", http.StatusServiceUnavailable)
+				service.loginFailure(w, http.StatusServiceUnavailable, "Sign-ins temporarily unavailable")
 				return
 			}
 			for _, option := range options {
@@ -119,11 +119,11 @@ func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, orga
 					return
 				}
 			}
-			http.Error(w, "This sign-in is no longer available.", http.StatusForbidden)
+			service.loginFailure(w, http.StatusForbidden, "This sign-in is no longer available.")
 			return
 		}
 		if action != "choose-organization" && action != "password" {
-			http.Error(w, "Select an organization before continuing", http.StatusBadRequest)
+			service.loginFailure(w, http.StatusBadRequest, "Select an organization before continuing")
 			return
 		}
 		selected := service.selectedLoginOrganization(w, r, request, policy)
@@ -148,7 +148,7 @@ func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, orga
 		session := accountSession{id: request.SessionID, memberID: request.SelectedMemberID, verified: *request.Verification}
 		member, _, err := service.accountMember(r, session, r.PostForm.Get("member"))
 		if err != nil || member.OrganizationID != organizationID {
-			http.Error(w, "Member identity is unavailable", http.StatusForbidden)
+			service.loginFailure(w, http.StatusForbidden, "Member identity is unavailable")
 			return
 		}
 		http.Redirect(w, r, "/account?memberId="+url.QueryEscape(member.ID), http.StatusSeeOther)
@@ -164,13 +164,13 @@ func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, orga
 func (service *Service) startDirectAuthentication(w http.ResponseWriter, r *http.Request, request *authorizationRequest, transactionID string, formDeadline time.Time) {
 	if !service.directStarts.allow(accountBrowser(r), service.now()) {
 		w.Header().Set("Retry-After", "60")
-		http.Error(w, "Too many new login attempts. Try again later.", http.StatusTooManyRequests)
+		service.loginFailure(w, http.StatusTooManyRequests, "Too many new login attempts. Try again later.")
 		return
 	}
 	request.ID, request.InteractionID, request.Revision = transactionID, newID(), 1
 	data, err := json.Marshal(request)
 	if err != nil {
-		http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+		service.loginFailure(w, http.StatusServiceUnavailable, "Login temporarily unavailable")
 		return
 	}
 	// One form can start only one authentication, including across replicas.
@@ -181,7 +181,7 @@ func (service *Service) startDirectAuthentication(w http.ResponseWriter, r *http
 	}
 	result, err := service.store.Database().Exec(r.Context(), "INSERT INTO authentication_requests(id,data,expires_at) VALUES($1,$2,$3) ON CONFLICT (id) DO NOTHING", identity.ParseRuntimeUUID(request.ID), data, deadline)
 	if err != nil {
-		http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+		service.loginFailure(w, http.StatusServiceUnavailable, "Login temporarily unavailable")
 		return
 	}
 	if result.RowsAffected() == 0 {
