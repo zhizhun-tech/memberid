@@ -3,6 +3,7 @@ package oidcprovider
 import (
 	"cmp"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -15,22 +16,43 @@ import (
 )
 
 const signInsPath = "/account/sign-ins"
+const permissionsPath = "/account/permissions"
 
-type signInGrant struct{ ID, Name, APIAccess string }
+type signInGrant struct {
+	ID, Name, APIAccess string
+	Offline             bool
+}
 type memberSignIn struct {
-	ID, Time                 string
-	Current, Expired, CanEnd bool
-	Apps                     []signInGrant
+	ID, Time                                  string
+	Current, Here, Expired, SignedOut, CanEnd bool
+	Apps                                      []signInGrant
+}
+type applicationApprovals struct {
+	ClientID, Name string
+	Permissions    []identity.PersonalConsent
 }
 type signInsView struct {
-	Footer                                             []config.FooterItem
-	MemberID, Name, OrgID, OrgName, CSRF, Nonce, Login string
-	Result                                             string
-	EndedCurrent                                       bool
-	RemoteGrant, RevokedAll                            bool
-	Sessions                                           []memberSignIn
-	OtherMembers                                       []identity.AccountSessionMember
-	Consents                                           []identity.PersonalConsent
+	accountNavigation
+	Footer                     []config.FooterItem
+	CSRF, Nonce, Login, Result string
+	EndedCurrent, RevokedAll   bool
+	Sessions                   []memberSignIn
+	OtherMembers               []identity.AccountSessionMember
+	Applications               []applicationApprovals
+}
+
+// PersonalConsents orders permissions by application name and client ID.
+// Two applications with the same display name have independent approvals.
+func groupApprovals(consents []identity.PersonalConsent) []applicationApprovals {
+	var groups []applicationApprovals
+	for _, consent := range consents {
+		if len(groups) == 0 || groups[len(groups)-1].ClientID != consent.ClientID {
+			groups = append(groups, applicationApprovals{ClientID: consent.ClientID, Name: consent.Name})
+		}
+		app := &groups[len(groups)-1]
+		app.Permissions = append(app.Permissions, consent)
+	}
+	return groups
 }
 
 // A factor-level or another Member's grant prevents account-wide revocation
@@ -44,21 +66,24 @@ const memberCanEndSession = `(s.account_member_id=$1 OR
 
 func (service *Service) memberSignIns(r *http.Request, member identity.Member, current string) ([]memberSignIn, error) {
 	const query = `WITH owned AS (
-		SELECT id FROM authentication_sessions WHERE account_member_id=$1
+		SELECT id FROM authentication_sessions WHERE account_member_id=$1 OR id=$4
 		UNION SELECT session_id FROM oidc_grants WHERE member_id=$1 AND organization_id=$2
 	)
-	SELECT s.id,(s.verification->>'authenticatedAt')::timestamptz,(s.expires_at<=$3 OR $1=ANY(s.browser_signed_out_members)),
+	SELECT s.id,(s.verification->>'authenticatedAt')::timestamptz,s.expires_at<=$3,$1=ANY(s.browser_signed_out_members),
 		coalesce((` + memberCanEndSession + `),false),g.id,g.client_id,coalesce(c.display_name,g.data->>'clientName',''),
-		CASE WHEN g.data ? 'apiAccess' THEN g.data END
+		CASE WHEN g.data ? 'apiAccess' THEN g.data END,` + offlineGrant + `,
+		coalesce(s.secret_hash=ANY($5),false) OR EXISTS (
+			SELECT 1 FROM browser_sign_ins b WHERE b.session_id=s.id AND b.inventory_hash=ANY($6) AND b.expires_at>$3)
 	FROM owned JOIN authentication_sessions s ON s.id=owned.id
 	LEFT JOIN oidc_grants g ON g.session_id=s.id AND g.member_id=$1 AND g.organization_id=$2
 		AND g.revoked_at IS NULL AND least(g.expires_at,g.absolute_expires_at)>$3
 		AND (s.expires_at>$3 OR EXISTS (SELECT 1 FROM oidc_refresh_tokens t WHERE t.grant_id=g.id AND t.expires_at>$3))
 	LEFT JOIN oidc_clients c ON c.client_id=g.client_id
 	WHERE s.sign_in_order >= (SELECT sign_in_floor FROM members WHERE id=$1)
- AND s.revoked_at IS NULL AND s.absolute_expires_at>$3 AND ((s.account_member_id=$1 AND s.expires_at>$3 AND NOT $1=ANY(s.browser_signed_out_members)) OR g.id IS NOT NULL)
+ AND s.revoked_at IS NULL AND s.absolute_expires_at>$3 AND (s.id=$4 OR (s.account_member_id=$1 AND s.expires_at>$3 AND NOT $1=ANY(s.browser_signed_out_members)) OR g.id IS NOT NULL)
 	ORDER BY (s.id=$4) DESC,2 DESC,s.id,g.id`
-	rows, err := service.store.Database().Query(r.Context(), query, identity.ParseKey[identity.Member](member.ID), identity.ParseKey[identity.Organization](member.OrganizationID), service.now(), identity.ParseRuntimeUUID(current))
+	proof := service.browserProof(r)
+	rows, err := service.store.Database().Query(r.Context(), query, identity.ParseKey[identity.Member](member.ID), identity.ParseKey[identity.Organization](member.OrganizationID), service.now(), identity.ParseRuntimeUUID(current), slices.Collect(maps.Keys(proof.direct)), slices.Collect(maps.Keys(proof.inventories)))
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +95,8 @@ func (service *Service) memberSignIns(r *http.Request, member identity.Member, c
 		var grantID *string
 		var clientID, name string
 		var access *signInAccess
-		if err := rows.Scan(&item.ID, &at, &item.Expired, &item.CanEnd, &grantID, identity.ScanOptionalKey[identity.OIDCApplication](&clientID), &name, &access); err != nil {
+		var offline bool
+		if err := rows.Scan(&item.ID, &at, &item.Expired, &item.SignedOut, &item.CanEnd, &grantID, identity.ScanOptionalKey[identity.OIDCApplication](&clientID), &name, &access, &offline, &item.Here); err != nil {
 			return nil, err
 		}
 		if len(sessions) == 0 || sessions[len(sessions)-1].ID != item.ID {
@@ -79,7 +105,7 @@ func (service *Service) memberSignIns(r *http.Request, member identity.Member, c
 		}
 		if grantID != nil {
 			last := &sessions[len(sessions)-1]
-			last.Apps = append(last.Apps, signInGrant{*grantID, cmp.Or(name, clientID), access.summary(clientID)})
+			last.Apps = append(last.Apps, signInGrant{ID: *grantID, Name: cmp.Or(name, clientID), APIAccess: access.summary(clientID), Offline: offline})
 		}
 	}
 	for _, session := range sessions {
@@ -108,6 +134,11 @@ func (access *signInAccess) summary(clientID string) string {
 }
 
 func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == permissionsPath && r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		http.Error(w, "Method not allowed", 405)
+		return
+	}
 	fields := []string{"memberId"}
 	switch r.Method {
 	case http.MethodGet:
@@ -123,7 +154,11 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid account request", 400)
 		return
 	}
-	view := signInsView{Nonce: config.RandomSecret(), MemberID: id, Footer: service.configuration.Footer.Items}
+	view := signInsView{Nonce: config.RandomSecret(), Footer: service.configuration.Footer.Items}
+	view.Current = "activity"
+	if r.URL.Path == permissionsPath || r.PostForm.Has("consentId") {
+		view.Current = "permissions"
+	}
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+view.Nonce+"'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 	session, err := service.accountSession(r, service.store.Database(), false)
 	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, identity.ErrIneligible) || err == nil && session.memberID != id {
@@ -155,18 +190,23 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Sign-ins temporarily unavailable", 503)
 		return
 	}
-	view.Name, view.OrgID, view.OrgName = member.DisplayName, org.ID, org.DisplayName
+	view.MemberID, view.Name, view.OrgID, view.OrgName = member.ID, member.DisplayName, org.ID, org.DisplayName
 	principal := identity.AccountPrincipal(session.id, member.ID, session.verified.Factor.ID, binding)
-	view.OtherMembers, err = service.store.OtherAccountSessionMembers(r.Context(), principal, org.ID)
-	if err != nil {
-		http.Error(w, "Sign-ins temporarily unavailable", 503)
-		return
+	if view.Current == "activity" {
+		view.OtherMembers, err = service.store.OtherAccountSessionMembers(r.Context(), principal, org.ID)
+		if err != nil {
+			http.Error(w, "Sign-ins temporarily unavailable", 503)
+			return
+		}
 	}
 	view.CSRF = service.accountCSRF("account-sign-ins", r, session, id, binding)
 	if r.Method == http.MethodGet {
-		view.Sessions, err = service.memberSignIns(r, member, session.id)
-		if err == nil {
-			view.Consents, err = service.store.PersonalConsents(r.Context(), principal, org.ID)
+		if view.Current == "permissions" {
+			var consents []identity.PersonalConsent
+			consents, err = service.store.PersonalConsents(r.Context(), principal, org.ID)
+			view.Applications = groupApprovals(consents)
+		} else {
+			view.Sessions, err = service.memberSignIns(r, member, session.id)
 		}
 		if err != nil {
 			http.Error(w, "Sign-ins temporarily unavailable", 503)
@@ -188,11 +228,11 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 		err := service.store.WithdrawOwnConsent(r.Context(), principal, org.ID, target)
 		switch {
 		case errors.Is(err, identity.ErrForbidden), errors.Is(err, identity.ErrIneligible), errors.Is(err, identity.ErrNotFound):
-			http.Error(w, "Approval unavailable. Reopen My sign-ins.", 403)
+			http.Error(w, "Approval unavailable. Reopen Application permissions.", 403)
 		case err != nil:
-			http.Error(w, "Withdrawal could not be confirmed. Reopen My sign-ins.", 503)
+			http.Error(w, "Withdrawal could not be confirmed. Reopen Application permissions.", 503)
 		default:
-			view.Result = "Personal approval withdrawn. Independent organization approvals still apply."
+			view.Result = "Personal approval withdrawn on all devices. Independent organization approvals still apply."
 			writeHTMLPage(w, signInsPage, view)
 		}
 		return
@@ -233,7 +273,6 @@ func (service *Service) accountSignIns(w http.ResponseWriter, r *http.Request) {
 	default:
 		if grantID != "" {
 			view.Result = "Revoked the app grant for " + appName + ". Other grants are unaffected."
-			view.RemoteGrant = target != session.id
 		} else {
 			view.Result = "Ended the selected sign-in and its app grants."
 		}

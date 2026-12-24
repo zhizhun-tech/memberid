@@ -21,6 +21,54 @@ func (f *fixture) grantTarget(refresh string) (sessionID, grantID string) {
 	return sessionID, grantID
 }
 
+func TestAccountAccessAfterBrowserLogout(t *testing.T) {
+	f := newConfiguredFixture(t, true)
+	office, _, _ := f.officeAndPhoneGrants()
+	session, _ := f.grantTarget(office)
+	if _, err := f.store.Database().Exec(t.Context(), "UPDATE authentication_sessions SET browser_signed_out_members=ARRAY[$1::uuid] WHERE id=$2", f.member.ID, session); err != nil {
+		t.Fatal(err)
+	}
+	page := f.signIns()
+	f.status(page, 200)
+	if !strings.Contains(page.body, "Signed out of this account. Offline access continues.") || strings.Contains(page.body, "Browser sign-in expired.") {
+		t.Fatal("browser logout should be distinct from an expired session")
+	}
+}
+
+func TestAccountAccessViews(t *testing.T) {
+	f := newConfiguredFixture(t, true)
+	f.officeAndPhoneGrants()
+	activity, access := f.signIns(), f.permissions()
+	f.status(activity, 200)
+	f.status(access, 200)
+	if !strings.Contains(activity.body, "Other sign-in") || !strings.Contains(activity.body, "Offline access") ||
+		strings.Contains(activity.body, "Withdraw my approval") || !strings.Contains(activity.body, permissionsPath+"?memberId="+f.member.ID) {
+		t.Fatal("expected two devices and a separate permissions destination")
+	}
+	if strings.Contains(access.body, "Revoke this app grant") || !strings.Contains(access.body, "Withdraw my approval") ||
+		strings.Count(access.body, `<section class="panel">`) != 2 {
+		t.Fatal("expected approvals grouped by application")
+	}
+	wrong := f.call(f.browser, "GET", permissionsPath+"?memberId="+f.otherMember.ID, nil, nil)
+	f.status(wrong, 401)
+	if strings.Contains(wrong.body, f.otherMember.ID) || strings.Contains(wrong.body, "consentId") {
+		t.Fatal("permissions exposed another Member or their approvals")
+	}
+}
+
+func TestAccountAccessRepeatedSignIn(t *testing.T) {
+	f := newFixture(t)
+	f.tokens()
+	eventSQL(t, f, "UPDATE phone_challenges SET created_at=created_at-interval '2 minutes' WHERE consumed_at IS NOT NULL")
+	another, _ := f.loginPage(exampleClientID, "openid")
+	f.verifyPhone(f.submit(another.body, "cancel", nil))
+	page := f.signIns()
+	f.status(page, 200)
+	if strings.Count(page.body, "Current browser") != 1 || !strings.Contains(page.body, "Another sign-in in this browser") {
+		t.Fatal("another local verification should not be labeled as remote")
+	}
+}
+
 func (f *fixture) signIns() reply {
 	f.t.Helper()
 	return f.call(f.browser, "GET", signInsPath+"?memberId="+f.member.ID, nil, nil)
@@ -55,7 +103,7 @@ func TestAccountSignInRevocation(t *testing.T) {
 					t.Fatalf("missing sign-in detail %q", label)
 				}
 			}
-			if strings.Count(page.body, "Current browser") != 1 || strings.Count(page.body, "<section>") != 2 ||
+			if strings.Count(page.body, "Current browser") != 1 || strings.Count(page.body, `<section class="panel">`) != 2 ||
 				strings.Contains(page.body, "Browser sign-in expired.") != (mode == "expired-office") {
 				t.Fatal("incorrect session grouping, current browser or expiry state")
 			}

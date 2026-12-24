@@ -30,7 +30,7 @@ Other sign-ins, including ones on other devices, keep their original lifetimes. 
 
 ## My sign-ins
 
-Open **My sign-ins** on the personal account page to see this Member’s app grants grouped by sign-in time. The page marks the current browser. A signed-out or expired browser sign-in stays visible while one of its grants has a valid Refresh Token.
+Open **Sign-ins** in the account center to view **My sign-ins** at `/account/sign-ins` with the active `+"`memberId`"+`. Each sign-in lists its own app grants and distinguishes online and offline access. The page marks the current sign-in and other sign-ins held in this browser. A signed-out or expired browser sign-in stays visible while one of its grants has a valid Refresh Token.
 
 The page and its action receipts identify the organization and Member by name and ID. A receipt says whether this browser stayed signed in. Other Members are named only when the caller holds the original live browser session, that session actually granted access for those Members, and their original bindings are still eligible. Remote sessions do not disclose other identities or applications.
 
@@ -39,6 +39,12 @@ The page and its action receipts identify the organization and Member by name an
 Managing this Member’s sign-ins through **My sign-ins** requires a fresh authentication within five minutes for this Member in their organization. **End this sign-in** ends the selected browser session and all its OIDC grants atomically. **Revoke this app grant** stops renewal for one grant. Other devices keep their own sessions. Ending the session queues [back-channel logout](oidc.md#back-channel-logout) for participating apps. Apps manage their local sessions, and services validating issued access tokens offline may accept them until expiry.
 
 One SSO session can hold grants for independent Members or a factor-only application. In those cases the page shows only the selected Member’s grants and offers individual revocation. Schema 41 and earlier did not record the originating Member. After upgrading, authenticate again to use this view. Historical grants remain individually manageable; an expired historical session can also be ended when all its grants belong to this Member. Existing sessions with no recorded Member or Member grant cannot be attributed to an account.
+
+## Application permissions
+
+Choose **Access** in the account center to review `/account/permissions?memberId=<member-id>` after recent authentication. Each application lists its permissions and recipients. Personal approval and any independent organization approval show their own online or offline scope.
+
+Withdrawing personal approval affects all devices. An independent organization approval can continue to cover an API permission. Withdrawing required identity or delegation permissions ends dependent grants. To end a single grant while preserving approvals, use **Sign-ins**. See [OIDC consent](oidc.md) for the effects on issued tokens and renewal.
 
 ## Choose a login username
 
