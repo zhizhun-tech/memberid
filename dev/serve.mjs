@@ -147,7 +147,7 @@ async function packaged() {
     await ready(origin + "/api/v1/me", 404);
   }
   const workstation = read("workstation.json");
-  console.log("Management CLI: memberid login --profile local --issuer", issuer,
+  console.log("Management CLI: memberid login --alias local --issuer", issuer,
     "--api", management, "--client-id", workstation.clientId);
   return { url: cluster.url, workstation };
 }

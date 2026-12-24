@@ -60,7 +60,7 @@ func TestAccountMigration(t *testing.T) {
 
 	// Interrupt after the private replacement is visible but before unlink.
 	partial := catalog{Accounts: map[string]session{"alice": a}}
-	if err := partial.save(filepath.Join(c.ProfileDir, "accounts.json")); err != nil {
+	if err := replacePrivate(filepath.Join(c.ProfileDir, "accounts.json"), partial); err != nil {
 		t.Fatal(err)
 	}
 	items := localAccounts(t, c)
@@ -71,6 +71,13 @@ func TestAccountMigration(t *testing.T) {
 		t.Fatal("legacy credentials left behind")
 	}
 	book, err := c.accounts()
+	for alias, s := range book.Accounts {
+		if !validID(s.LocalID) {
+			t.Fatal("missing local registration")
+		}
+		s.LocalID = ""
+		book.Accounts[alias] = s
+	}
 	if err != nil || book.Accounts["old"] != duplicate || book.Accounts["alice"] != a || book.Accounts["remote"] != other {
 		t.Fatal("import changed authorization", err)
 	}
@@ -113,7 +120,7 @@ func TestAccountAliasAndBinding(t *testing.T) {
 			t.Fatal("alias accepted a different " + field)
 		}
 	}
-	updated := original
+	updated := before.Accounts["alice"]
 	updated.AccessToken = "another-credential"
 	if name, err := c.remember(before, "new-name", updated); err != nil || name != "alice" {
 		t.Fatal(name, err)

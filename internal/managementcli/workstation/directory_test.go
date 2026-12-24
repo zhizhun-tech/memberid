@@ -54,7 +54,7 @@ func TestDirectoryCommands(t *testing.T) {
 				}
 				fmt.Fprint(w, `{"revision":2,"pending":{"decisions":["revoke","grant"],"memberRead":{"reason":"withdrawn"}},"signInPolicy":"allow"}`)
 			})
-			output := invoke(t, c, 0, "", strings.Fields("--profile team directory "+tc.args+target)...)
+			output := invoke(t, c, 0, "", strings.Fields("directory "+tc.args+target)...)
 			if calls.Load() != 1 || !strings.Contains(output, `"requestId"`) {
 				t.Fatal(output)
 			}
@@ -77,10 +77,10 @@ func TestDirectoryRequiresExplicitChoices(t *testing.T) {
 		"resolve --revision 1 --decision enroll --member-access lookup", "resolve --revision 1 --decision enroll --member-access read --sign-in-policy allow",
 		"resolve --revision 1 --decision grant --member-access lookup --sign-in-policy block", "resolve --revision 1 --decision grant",
 	} {
-		invoke(t, c, 2, "", strings.Fields("--profile team directory "+args+" --organization "+org+" --client "+client)...)
+		invoke(t, c, 2, "", strings.Fields("directory "+args+" --organization "+org+" --client "+client)...)
 	}
-	invoke(t, c, 2, "", "--profile", "team", "directory", "list", "--organization", "invalid")
-	invoke(t, c, 2, "", "--profile", "team", "directory", "inspect", "--organization", org)
+	invoke(t, c, 2, "", "directory", "list", "--organization", "invalid")
+	invoke(t, c, 2, "", "directory", "inspect", "--organization", org)
 	if calls.Load() != 0 {
 		t.Fatal("an incomplete command reached the API")
 	}
@@ -114,7 +114,7 @@ func TestDirectoryDecisionIsNeverReplayed(t *testing.T) {
 				w.WriteHeader(tc.status)
 				fmt.Fprintf(w, `{"status":%d,"code":%q}`, tc.status, code)
 			})
-			output := invoke(t, c, tc.exit, "", "--profile", "team", "directory", "resolve", "--organization", org, "--client", client, "--revision", "2", "--decision", "revoke")
+			output := invoke(t, c, tc.exit, "", "directory", "resolve", "--organization", org, "--client", client, "--revision", "2", "--decision", "revoke")
 			if submissions.Load() != 1 || !strings.Contains(output, tc.message) {
 				t.Fatal("unexpected response or replay", output, submissions.Load())
 			}

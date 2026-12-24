@@ -80,11 +80,13 @@ On first start the Operator creates a private PostgreSQL cluster installation an
 
 The proxy serves discovery and sign-in at the issuer. The management origin accepts only `/api/v1/` and `/healthz`. The optional portal serves its own static files. It routes `/auth/` and `/bff/` to the BFF before resolving browser deep links. Startup checks that `/api/v1/me` returns 404 at the issuer and portal and 401 at management without credentials. Management documentation is enabled on its loopback origin. The CLI and BFF resolve names ending in `.memberid.localhost` on IPv4 loopback while verifying the original HTTPS name and trust chain ([RFC 6761 §6.3](https://www.rfc-editor.org/rfc/rfc6761.html#section-6.3)).
 
-In another terminal, put `dist/memberid-example/components/memberid/` first on PATH. Run the printed `memberid login` command with an unused [workstation profile](management-cli.md#sign-in). On Linux you can set `SSL_CERT_FILE` for the CLI to the development CA certificate. Sign in as `root@system` in the browser. Check the printed profile and end the session with these commands.
+In another terminal, put `dist/memberid-example/components/memberid/` first on PATH. Initialize a [terminal session](management-cli.md#terminal-sessions) and run the printed `memberid login` command with an unused alias. On Linux you can set `SSL_CERT_FILE` for the CLI to the development CA certificate. Sign in as `root@system` in the browser. Check the returned alias and end the session with these commands.
 
 ```sh
-memberid --profile local me
-memberid --profile local logout
+memberid switch local || exit 1
+memberid me
+memberid logout local
+memberid session end
 ```
 
 When the portal is present, open its printed origin, sign in and check the same-origin `/bff/v1/session` response. Use the same `check`, `renew`, `operator`, `stop` and `clean` commands as above. Restart with the same package and topology. Use a separate temporary instance for a different topology. The package options never apply to the persistent preview.

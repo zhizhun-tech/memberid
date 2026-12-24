@@ -68,7 +68,7 @@ func TestCancelledLoginReturnsToTerminalWithoutSaving(t *testing.T) {
 		response.Body.Close()
 		return nil
 	}
-	message := invoke(t, c, 1, "", "login", "--profile", "selected", "--client-id", client, "--api", server.URL, "--issuer", server.URL)
+	message := invoke(t, c, 1, "", "login", "--alias", "selected", "--client-id", client, "--api", server.URL, "--issuer", server.URL)
 	book, err := c.accounts()
 	if err != nil || !strings.Contains(message, "sign-in denied") {
 		t.Fatal("cancellation did not reach the terminal", err, message)
@@ -120,7 +120,7 @@ func TestForeignDiscoveryCannotRedirectSignIn(t *testing.T) {
 				address, address+"/oauth/authorize", foreign.URL+"/oauth/token", address+"/.well-known/jwks.json")
 		}))
 		c.RootCAs.AddCert(server.Certificate())
-		invoke(t, c, 1, "", "login", "--profile", "selected", "--client-id", client, "--api", foreign.URL, "--issuer", server.URL)
+		invoke(t, c, 1, "", "login", "--alias", "selected", "--client-id", client, "--api", foreign.URL, "--issuer", server.URL)
 		server.Close()
 		if escaped.Load() {
 			t.Fatal("contacted another origin or started browser before validation")

@@ -9,9 +9,12 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 type catalog struct {
+	active   string             // Resolved for this terminal only.
 	Accounts map[string]session `json:"accounts"`
 }
 
@@ -36,13 +39,13 @@ func readPrivate(path string, dest any) error {
 	return nil
 }
 
-func (book catalog) save(path string) error {
+func replacePrivate(path string, value any) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".accounts-*")
 	if err != nil {
 		return errStore
 	}
 	defer os.Remove(f.Name())
-	err = json.NewEncoder(f).Encode(book)
+	err = json.NewEncoder(f).Encode(value)
 	if err == nil {
 		err = f.Sync()
 	}
@@ -67,8 +70,14 @@ func openCatalog(root, path string) (catalog, error) {
 	if book.Accounts == nil {
 		return catalog{}, errSession
 	}
+	upgrade := false
 	for name, s := range book.Accounts {
-		if !profileName.MatchString(name) || !s.valid() {
+		if s.LocalID == "" {
+			s.LocalID = uuid.NewString()
+			book.Accounts[name] = s
+			upgrade = true
+		}
+		if !profileName.MatchString(name) || !validID(s.LocalID) || !s.valid() {
 			return catalog{}, errSession
 		}
 	}
@@ -88,14 +97,19 @@ func openCatalog(root, path string) (catalog, error) {
 		if readPrivate(file, &s) != nil || !s.valid() {
 			return catalog{}, errors.New("check private legacy CLI profile " + name + " before importing accounts")
 		}
-		if old, exists := book.Accounts[name]; exists && old != s {
-			return catalog{}, errCollision
+		if old, exists := book.Accounts[name]; exists {
+			s.LocalID = old.LocalID
+			if old != s {
+				return catalog{}, errCollision
+			}
+		} else {
+			s.LocalID = uuid.NewString()
 		}
 		book.Accounts[name] = s
 		imported = append(imported, file)
 	}
-	if len(imported) > 0 {
-		if err := book.save(path); err != nil {
+	if upgrade || len(imported) > 0 {
+		if err := replacePrivate(path, book); err != nil {
 			return catalog{}, err
 		}
 		for _, file := range imported {
@@ -124,10 +138,37 @@ func (cli CLI) withAccounts(write bool, visit func(*catalog) error) error {
 	if err != nil {
 		return err
 	}
-	if err = visit(&book); err != nil || !write {
+	var terminal string
+	if cli.Terminal != "" {
+		if !validID(cli.Terminal) {
+			return errTerminal
+		}
+		terminal = filepath.Join(root, "terminal-"+cli.Terminal+".json")
+		var id string
+		if err := readPrivate(terminal, &id); err == nil {
+			for alias, s := range book.Accounts {
+				if s.LocalID == id {
+					book.active = alias
+					break
+				}
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return errTerminal
+		}
+	}
+	previous := book.active
+	if err = visit(&book); err != nil {
 		return err
 	}
-	return book.save(path)
+	if write {
+		if err = replacePrivate(path, book); err != nil {
+			return err
+		}
+	}
+	if book.active != previous {
+		return replacePrivate(terminal, book.Accounts[book.active].LocalID)
+	}
+	return nil
 }
 
 func (cli CLI) accounts() (catalog, error) {
@@ -172,13 +213,21 @@ func (cli CLI) remember(before catalog, name string, s session) (string, error) 
 		if current != alias || book.Accounts[alias] != before.Accounts[alias] {
 			return errChanged
 		}
+		s.LocalID = book.Accounts[alias].LocalID
+		if s.LocalID == "" {
+			s.LocalID = uuid.NewString()
+		}
 		book.Accounts[alias] = s
+		if cli.Terminal != "" && before.active == "" && book.active == "" {
+			book.active = alias
+		}
 		return nil
 	})
 	return alias, err
 }
 
 type authorization struct {
+	Active    bool      `json:"active"`
 	Alias     string    `json:"alias"`
 	API       string    `json:"api"`
 	ClientID  string    `json:"clientId"`
@@ -187,6 +236,7 @@ type authorization struct {
 }
 
 type account struct {
+	Active         bool            `json:"active"`
 	Issuer         string          `json:"issuer"`
 	MemberID       string          `json:"memberId"`
 	OrganizationID string          `json:"organizationId"`
@@ -211,7 +261,9 @@ func (book catalog) list() []account {
 		if !s.ExpiresAt.After(now) {
 			status = "expired"
 		}
-		items[i].Authorizations = append(items[i].Authorizations, authorization{name, s.API, s.ClientID, s.ExpiresAt, status})
+		active := name == book.active
+		items[i].Active = items[i].Active || active
+		items[i].Authorizations = append(items[i].Authorizations, authorization{active, name, s.API, s.ClientID, s.ExpiresAt, status})
 	}
 	return items
 }

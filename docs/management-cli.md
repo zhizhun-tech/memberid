@@ -6,6 +6,43 @@ installation keys and database credentials on the protected installation host.
 
 Build the [workstation binary](../CONTRIBUTING.md#setup) from `cmd/memberid` or use the verified CLI component of a [distribution](distribution.md).
 
+## Terminal sessions
+
+Initialize each top-level terminal once. In PowerShell, run the following
+command or add it to the startup profile for new interactive terminals.
+
+```powershell
+$env:MEMBERID_SESSION = memberid session start
+```
+
+For a POSIX shell or an independent script, initialize a fresh session
+before selecting the account. Stop on failure in automation.
+
+```sh
+set -e
+MEMBERID_SESSION=$(memberid session start)
+export MEMBERID_SESSION
+trap 'memberid session end' EXIT
+memberid switch team
+memberid me
+```
+
+`session start` prints a random reference with no credentials. Each
+reference has its own private selection file. Children inherit the same
+selection unless they initialize a new session. Give parallel scripts
+separate references. Avoid setting a persistent machine or user default.
+`session end` forgets this terminal's selection without signing out.
+Unset the variable when done. An abandoned file contains only a local ID.
+
+`accounts` marks the selected account and authorization with `active`.
+`switch ALIAS` changes subsequent commands in this terminal. An already
+started command keeps its original actor. There is no automatic fallback
+when access expires or a command fails. Logout invalidates the selection
+in every terminal using the removed account, even if the alias is reused.
+A login initializes an empty terminal. Adding another account leaves the
+selection in place. You can list or add accounts without a terminal session,
+but management commands require a selected account.
+
 ## Sign in
 
 An operator [registers a public native client](operations.md#register-clients-by-stable-reference)
@@ -14,11 +51,12 @@ origins with the operator before entering them. A public registration needs
 no shared secret and grants no administrator role.
 
 ```sh
-memberid login --profile team --issuer https://id.example.test \
+memberid login --alias team --issuer https://id.example.test \
   --api https://management.example.test --client-id CLIENT_ID
-memberid --profile team me
-memberid --profile team identities
-memberid --profile team request GET '/api/v1/organizations?limit=10'
+memberid switch team
+memberid me
+memberid identities
+memberid request GET '/api/v1/organizations?limit=10'
 ```
 
 Sign in with the intended Member in the system browser. The CLI waits
@@ -49,7 +87,7 @@ Use a local alias of 1–63 lowercase ASCII letters, digits, hyphens or
 underscores starting with a letter or digit. The CLI asks the issuer to
 let you select an account. Signing in under a new name for an existing
 issuer, Member, organization, API and client updates the existing
-authorization. Use the alias returned in `profile`. An alias already in
+authorization. Use the alias returned in `alias`. An alias already in
 use cannot be redirected to a different Member or installation.
 
 ```sh
@@ -80,7 +118,7 @@ files. If interrupted, rerun the command. An unreadable or conflicting
 profile stops import without overwriting the existing authorization.
 Older CLI versions cannot read the new file.
 
-`logout ALIAS` removes all local authorizations for that issuer and Member,
+`logout` uses the current selection. `logout ALIAS` removes all local authorizations for that issuer and Member,
 including expired ones. `logout --all` clears this OS user's CLI accounts.
 Browser sessions, other users and issued grants are unaffected. If a
 credential may have been copied, revoke the grant in MemberID under
@@ -88,8 +126,13 @@ credential may have been copied, revoke the grant in MemberID under
 
 ## Command migration
 
-Select `--profile team` instead of `--session FILE`. Sign in again when moving
-from the older launcher. Its `--session FILE` format predates workstation profiles and cannot be imported.
+The per-command `--profile` flag has been removed. Old commands fail
+before contacting management. Use `login --alias team` to enroll a new
+account. Existing profiles are imported automatically. Initialize a
+[terminal session](#terminal-sessions), run `memberid switch team` once
+and remove the flag from every business command. Check `memberid me`
+before making changes. The older launcher's `--session FILE` format
+predates workstation profiles and cannot be imported.
 
 | Old command after `memberid remote` | Standalone command after `memberid` | Management operation |
 | --- | --- | --- |
@@ -112,9 +155,9 @@ permissions. The SDK rejects foreign URLs, redirects and unregistered
 method/path combinations. It cannot reach browser, SCIM or operator functions.
 
 ```sh
-memberid --profile team member create --organization ORG --name "Example Member"
-memberid --profile team request POST /api/v1/organization-enrollments < enrollment.json
-memberid --profile team request GET "/api/v1/organizations/$ORG/members?limit=20"
+memberid member create --organization ORG --name "Example Member"
+memberid request POST /api/v1/organization-enrollments < enrollment.json
+memberid request GET "/api/v1/organizations/$ORG/members?limit=20"
 ```
 
 ## Directory grant review
@@ -124,11 +167,11 @@ identifies historical rights requiring a decision. Keep the report on the
 installation. Give each responsible administrator only the affected
 organization and client IDs through a protected channel. They can also find
 their pending decisions without the report. Sign in as an administrator with
-a workstation profile and check `me` before proceeding. No portal is needed.
+a terminal session and check `me` before proceeding. No portal is needed.
 
 ```sh
-memberid --profile team directory list --organization "$ORG" --status pendingReview
-memberid --profile team directory inspect --organization "$ORG" --client "$CLIENT"
+memberid directory list --organization "$ORG" --status pendingReview
+memberid directory inspect --organization "$ORG" --client "$CLIENT"
 ```
 
 `list` returns one page under `result.items`. Pass `--after` the returned
@@ -164,13 +207,13 @@ well. Neither choice restores a group selection or grants enrollment read.
 These are alternatives for different reviewed states.
 
 ```sh
-memberid --profile team directory resolve --organization "$ORG" --client "$CLIENT" \
+memberid directory resolve --organization "$ORG" --client "$CLIENT" \
   --revision "$REV" --decision revoke
 
-memberid --profile team directory resolve --organization "$ORG" --client "$CLIENT" \
+memberid directory resolve --organization "$ORG" --client "$CLIENT" \
   --revision "$REV" --decision enroll --member-access lookup --sign-in-policy block
 
-memberid --profile team directory resolve --organization "$ORG" --client "$CLIENT" \
+memberid directory resolve --organization "$ORG" --client "$CLIENT" \
   --revision "$REV" --decision grant --member-access read
 ```
 
@@ -182,7 +225,7 @@ For example, restrict an enrolled consumer with a positive revision to
 lookup only, with group reads off.
 
 ```sh
-memberid --profile team directory replace --organization "$ORG" --client "$CLIENT" \
+memberid directory replace --organization "$ORG" --client "$CLIENT" \
   --revision "$REV" --member-access lookup --group-read=false
 ```
 
@@ -206,17 +249,17 @@ when required. The commands below use the same management API as the portal.
 Generate a new UUIDv4 creation key per intended account and keep it for retries.
 
 ```sh
-memberid --profile team service create --organization "$ORG" --name Importer --creation-key "$REQUEST"
-memberid --profile team service inspect --organization "$ORG" --subject "$ACCOUNT"
+memberid service create --organization "$ORG" --name Importer --creation-key "$REQUEST"
+memberid service inspect --organization "$ORG" --subject "$ACCOUNT"
 O="/api/v1/organizations/$ORG"
-memberid --profile team request GET "$O/service-accounts/$ACCOUNT"
-memberid --profile team request GET "$O/service-accounts/$ACCOUNT/hosts/$APP"
-memberid --profile team request PUT "$O/service-accounts/$ACCOUNT/hosts/$APP" < trust.json
-memberid --profile team request GET "$O/service-grants/$CLIENT/$API"
-memberid --profile team request PUT "$O/service-grants/$CLIENT/$API" < decision.json
-memberid --profile team request GET "$O/service-grants/$ACCOUNT/$API"
-memberid --profile team request PUT "$O/service-grants/$ACCOUNT/$API" < subject.json
-memberid --profile team request GET "/api/v1/events?organizationId=$ORG"
+memberid request GET "$O/service-accounts/$ACCOUNT"
+memberid request GET "$O/service-accounts/$ACCOUNT/hosts/$APP"
+memberid request PUT "$O/service-accounts/$ACCOUNT/hosts/$APP" < trust.json
+memberid request GET "$O/service-grants/$CLIENT/$API"
+memberid request PUT "$O/service-grants/$CLIENT/$API" < decision.json
+memberid request GET "$O/service-grants/$ACCOUNT/$API"
+memberid request PUT "$O/service-grants/$ACCOUNT/$API" < subject.json
+memberid request GET "/api/v1/events?organizationId=$ORG"
 ```
 
 Read each review from `result`. For [trust](management-api.md#service-access-and-hosting-trust)
@@ -242,9 +285,9 @@ client IDs to their `result.rows[].review` values. Retain the new UUIDv4
 
 ```sh
 P="$O/service-grant-batches/$API"
-memberid --profile team request POST "$P" < list.json
-memberid --profile team request PUT "$P/$BATCH" < approval.json
-memberid --profile team request GET "$P/$BATCH"
+memberid request POST "$P" < list.json
+memberid request PUT "$P/$BATCH" < approval.json
+memberid request GET "$P/$BATCH"
 ```
 
 For [rotation](management-api.md#service-keys) use GET and POST on
@@ -258,7 +301,7 @@ retirement, send `request PATCH` to the account with the current
 ### Continuing delegation
 
 Review [policy responsibilities](management-api.md#continuing-delegation-policies)
-and use a Member administrator profile for each organization. The proposal
+and use a Member administrator account for each organization. The proposal
 and each decision are separate operations.
 
 ```sh
@@ -289,7 +332,7 @@ instructions separately. The CLI never repeats an operation automatically.
 
 | Exit | Action |
 | --- | --- |
-| 1 | Check the profile, login or reported API failure. |
+| 1 | Check the account, login or reported API failure. |
 | 2 | Correct command syntax, IDs, method, path or JSON. Use `--help` on a command. |
 | 3 | Sign in again. For `insufficient_user_authentication`, use `login --fresh` with the trusted origins, client ID and the existing alias. Check `me` and review the target and current state before resubmitting. |
 | 4 | Stop. The authenticated Member lacks authority. Never retry under installation authority. |
