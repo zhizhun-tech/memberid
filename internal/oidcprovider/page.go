@@ -24,7 +24,7 @@ var (
 	accountHomePage   = accountTemplate("account_home.html")
 	phoneAccountPage  = accountTemplate("account_phone.html")
 	signInsPage       = accountTemplate("account_sign_ins.html")
-	logoutPage        = pagefooter.Parse(pageFiles, "logout.html")
+	logoutPage        = accountTemplate("logout.html")
 )
 
 type accountNavigation struct {
