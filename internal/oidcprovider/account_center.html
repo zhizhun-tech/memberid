@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Accounts · MemberID</title>
+<style nonce="{{.Nonce}}">{{template "brand.css"}}{{template "account.css"}}{{template "login_entry.css"}}
+.account-layout:has(> main:only-child) { grid-template-columns: minmax(0, 720px); justify-content: center; }
+#account-list { display: grid; gap: 12px; grid-template-columns: minmax(0,1fr); }
+.sign-in, .add-account[open] { background: white; border: 1px solid var(--line); border-radius: 8px; padding: 16px 20px; }
+.active { color: var(--action); font-size: 14px; }
+.sign-in-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 8px; }
+.sign-in-row p { flex: 1 1 220px; }
+.sign-in-row a { padding-block: 6px; }
+.sign-in details { margin-top: 8px; font-size: 13px; }
+.sign-in details p { margin-top: 6px; }
+.sign-in details button { margin-top: 12px; }
+#account-list > button { justify-self: start; }
+#account-search { display: grid; grid-template-columns: minmax(0,384px) auto; gap: 4px 12px; align-items: center; }
+#account-search[hidden] { display: none; }
+#account-search label { grid-column: 1 / -1; }
+#matches { color: var(--muted-foreground); }
+.add-account summary { font-weight: 500; }
+.add-account #entry { margin-top: 16px; max-width: 384px; }
+.add-account #entry button { width: 100%; margin-top: 16px; }
+.add-account #entry .choices button { margin: 0; width: 50%; }
+.add-account .feedback { display: flex; align-items: center; color: var(--danger); }
+.add-account label { display: block; margin-bottom: 8px; }
+@media (max-width: 560px) {
+  .sign-in, .add-account[open] { padding: 16px; }
+  .sign-in-row p { flex-basis: 100%; }
+  button, input { min-height: 40px; }
+  input { font-size: 16px; }
+}
+{{if .Footer}}{{template "footer-style"}}{{end}}</style></head>
+<body>
+{{template "account-header"}}
+<div class="account-layout">
+{{if .ActiveMember}}{{template "account-nav" .ActiveMember}}{{end}}
+<main class="account-main">
+<h1>Accounts</h1>
+<details class="add-account"{{if .Message}} open{{end}}><summary>Add account</summary>
+{{template "entry" .}}
+</details>
+{{template "account-list" .}}
+</main></div>
+{{template "footer" .Footer}}
+{{template "entry-script" .}}
+</body></html>

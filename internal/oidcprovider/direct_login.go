@@ -47,6 +47,15 @@ func (quota *directLoginQuota) allow(browser string, now time.Time) bool {
 	return true
 }
 
+func (service *Service) activeMember(r *http.Request) (identity.Member, bool) {
+	session, err := service.accountSession(r, service.store.Database(), false)
+	if err != nil || session.memberID == "" {
+		return identity.Member{}, false
+	}
+	member, _, err := service.accountMember(r, session, session.memberID)
+	return member, err == nil
+}
+
 func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, organizationID string) {
 	browser := accountBrowser(r)
 	id := r.PostForm.Get("request")
@@ -61,9 +70,18 @@ func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, orga
 	// Bind the unpersisted form to its browser, organization page and deadline.
 	mac := hmac.New(sha256.New, []byte(service.configuration.Secrets.ProtocolKey))
 	fmt.Fprintf(mac, "memberid/direct-login\x00%s\x00%s\x00%s\x00%s", service.configuration.Issuer, browser, organizationID, id)
+	// A fresh check from personal settings is scoped to the selected Member.
+	// Recompute this binding on POST so a tab switch invalidates the old form.
+	var target string
+	if fresh && organizationID != "" {
+		if active, ok := service.activeMember(r); ok && active.OrganizationID == organizationID {
+			target = active.ID
+			fmt.Fprintf(mac, "\x00%s", target)
+		}
+	}
 	request := &authorizationRequest{
 		ID:          id,
-		Interaction: browserauth.Interaction{BrowserHash: config.SecretHash(browser), CSRF: base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), ProviderOrganizationID: organizationID},
+		Interaction: browserauth.Interaction{SelectedMemberID: target, Fresh: fresh, BrowserHash: config.SecretHash(browser), CSRF: base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), ProviderOrganizationID: organizationID},
 	}
 	if r.Method == http.MethodPost && !validLoginSubmission(r, service.configuration.Issuer, request.CSRF) {
 		service.loginRecovery(w, http.StatusForbidden, "/login")

@@ -22,7 +22,7 @@ func (service *Service) verifyPhoneLogin(w http.ResponseWriter, r *http.Request,
 		var err error
 		expires, err = service.persistVerifiedSession(r.Context(), tx, &completed, verified, "", secret)
 		if err == nil {
-			next, err = service.issueInventory(r, tx, service.browserProof(r), secret, request.ClientID == "")
+			next, err = service.verifiedInventory(r, tx, request, secret)
 		}
 		return err
 	})

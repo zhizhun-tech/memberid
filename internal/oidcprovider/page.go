@@ -18,16 +18,21 @@ import (
 var pageFiles embed.FS
 
 var (
-	loginPage        = template.Must(pagefooter.Parse(pageFiles, "login.html").ParseFS(pageFiles, "brand.css", "login_entry.html"))
-	accountPage      = pagefooter.Parse(pageFiles, "account.html")
-	accountHomePage  = accountTemplate("account_home.html")
-	phoneAccountPage = pagefooter.Parse(pageFiles, "account_phone.html")
-	signInsPage      = pagefooter.Parse(pageFiles, "account_sign_ins.html")
-	logoutPage       = pagefooter.Parse(pageFiles, "logout.html")
+	loginPage         = withSignInForms(pagefooter.Parse(pageFiles, "login.html"))
+	accountCenterPage = withSignInForms(accountTemplate("account_center.html"))
+	accountPage       = pagefooter.Parse(pageFiles, "account.html")
+	accountHomePage   = accountTemplate("account_home.html")
+	phoneAccountPage  = pagefooter.Parse(pageFiles, "account_phone.html")
+	signInsPage       = pagefooter.Parse(pageFiles, "account_sign_ins.html")
+	logoutPage        = pagefooter.Parse(pageFiles, "logout.html")
 )
 
 type accountNavigation struct {
 	Current, MemberID, Name, OrgID, OrgName string
+}
+
+func withSignInForms(page *template.Template) *template.Template {
+	return template.Must(page.ParseFS(pageFiles, "brand.css", "login_entry.css", "login_entry.html", "account_list.html"))
 }
 
 func accountTemplate(name string) *template.Template {
@@ -50,12 +55,15 @@ func writeHTMLPageStatus(w http.ResponseWriter, page *template.Template, data an
 }
 
 type memberChoice struct{ ID, Label string }
-type methodChoice struct{ Key, Method, Account, Time string }
+type methodChoice struct {
+	Key, Method, Account, Time string
+	Selected                   bool
+}
 type signInGroup struct {
-	Active    bool
-	MemberKey string
-	Label     string
-	Methods   []methodChoice
+	Active, Stale              bool
+	MemberID, OrgID, MemberKey string
+	Label                      string
+	Methods                    []methodChoice
 }
 
 func (service *Service) signInLabel(r *http.Request, verified identity.Verification) (method, account string, err error) {
@@ -84,6 +92,8 @@ func (service *Service) signInLabel(r *http.Request, verified identity.Verificat
 }
 
 type pageData struct {
+	ActiveMember                                                   *accountNavigation
+	Recheck                                                        string
 	SignIns                                                        []signInGroup
 	Footer                                                         []config.FooterItem
 	Request                                                        *authorizationRequest
@@ -173,7 +183,16 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 	}
-	var active string
+	if data.Direct && request.SelectedMemberID != "" && request.Fresh {
+		active, ok := service.activeMember(r)
+		if !ok || active.ID != request.SelectedMemberID {
+			service.loginFailure(w, http.StatusForbidden, errAccountChanged.Error())
+			return
+		}
+		data.Recheck = active.DisplayName + " · " + active.ID
+	}
+	var active, activeFactor string
+	var stale bool
 	if data.Direct {
 		selected := service.selection(r)
 		for _, o := range options {
@@ -185,7 +204,8 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 				current = o.session.memberID
 			}
 			if o.member.ID == current {
-				active = current
+				active, activeFactor = current, o.session.verified.Factor.ID
+				stale = !service.freshAccountSession(accountSession{verified: o.session.verified})
 				break
 			}
 		}
@@ -208,10 +228,13 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 					return
 				}
 				label = org.DisplayName + " — " + m.DisplayName
+				if active == m.ID {
+					data.ActiveMember = &accountNavigation{Current: "accounts", MemberID: m.ID}
+				}
 			}
 			index = len(data.SignIns)
 			groups[subject] = index
-			data.SignIns = append(data.SignIns, signInGroup{Label: label, Active: data.Direct && active != "" && active == m.ID})
+			data.SignIns = append(data.SignIns, signInGroup{Label: label, MemberID: m.ID, OrgID: m.OrganizationID, Active: active != "" && active == m.ID, Stale: stale})
 		}
 		verified := option.session.verified
 		method, account, err := service.signInLabel(r, verified)
@@ -223,7 +246,7 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 		if m.ID != "" && group.MemberKey == "" {
 			group.MemberKey = option.key
 		}
-		group.Methods = append(group.Methods, methodChoice{option.key, method, account, verified.AuthenticatedAt.UTC().Format("2006-01-02 15:04:05 UTC")})
+		group.Methods = append(group.Methods, methodChoice{Key: option.key, Method: method, Account: account, Time: verified.AuthenticatedAt.UTC().Format("2006-01-02 15:04:05 UTC"), Selected: group.Active && verified.Factor.ID == activeFactor})
 	}
 	if org := loginOrganizationID(request, client); request.SAML != nil && org != "" {
 		sp := identity.SAMLServiceProvider{ID: request.SAML.ServiceProviderID}
@@ -330,5 +353,17 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 		formTargets = append(formTargets, "https://login.dingtalk.com")
 	}
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+data.Nonce+"'; script-src 'nonce-"+data.Nonce+"'; connect-src 'self'; form-action "+strings.Join(formTargets, " ")+"; base-uri 'none'; frame-ancestors 'none'")
+	if data.Direct && len(data.SignIns) != 0 {
+		// Keep the selected account visible on the first page of long lists.
+		for i, group := range data.SignIns {
+			if group.Active {
+				copy(data.SignIns[1:i+1], data.SignIns[:i])
+				data.SignIns[0] = group
+				break
+			}
+		}
+		writeHTMLPage(w, accountCenterPage, data)
+		return
+	}
 	writeHTMLPage(w, loginPage, data)
 }

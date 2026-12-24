@@ -1,0 +1,14 @@
+#entry form + form { margin-top: 12px; }
+body.auth:has(#entry) { align-items: start; grid-template-rows: auto 1fr; padding-top: clamp(16px, 8vh, 80px); }
+.choices:not([hidden]) { display: flex; padding: 3px; border-radius: 6px; background: #f0f0f0; }
+.choices button { margin: 0; width: 50%; background: transparent; border-color: transparent; font-size: 14px; }
+.choices button[aria-pressed=true] { background: white; color: var(--action); box-shadow: 0 1px 2px #0001; }
+#entry .feedback { min-height: 42px; font-size: 13px; }
+#login-feedback[data-sent] { color: var(--muted-foreground); }
+#sms-cancel { min-height: 56px; }
+#sms[aria-busy=true] button { cursor: progress; }
+.providers { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px; }
+.providers p { font-size: 13px; }
+.providers form + form { margin: 0; }
+#entry label { margin-top: 0; }
+#entry input + label { margin-top: 16px; }

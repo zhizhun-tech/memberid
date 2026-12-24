@@ -64,8 +64,16 @@ func TestBrowserInventorySize(t *testing.T) {
 			t.Fatalf("cookie bytes grew from %d to %d", initial, n)
 		}
 	}
-	f.checkInventory(original, 1)
 	r := f.inventoryRequest(f.browser)
+	list := f.openDirectLogin("/login")
+	if strings.Count(list.body, `<section class="sign-in">`) != 13 || !strings.Contains(list.body, `id="more-accounts"`) {
+		t.Fatal("missing the complete account list or progressive navigation")
+	}
+	f.status(f.submit(list.body, "choose-sign-in", f.accountChoice(list, "browser13", "Password verified")), 303)
+	if active, ok := f.service.activeMember(f.inventoryRequest(f.browser)); !ok || active.DisplayName != "browser13" {
+		t.Fatal("the thirteenth Member could not be selected")
+	}
+	f.checkInventory(original, 1)
 	proof := f.service.browserProof(r)
 	if len(proof.inventories) != 1 {
 		t.Fatal("missing compact inventory")

@@ -589,7 +589,9 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 				return
 			}
 			if err := service.verifyPhoneLogin(w, r, request, r.PostForm.Get("code")); err != nil {
-				if errors.Is(err, identity.ErrPhoneChallenge) {
+				if errors.Is(err, errAccountChanged) {
+					service.loginFailure(w, http.StatusForbidden, errAccountChanged.Error())
+				} else if errors.Is(err, identity.ErrPhoneChallenge) {
 					service.renderLogin(w, r, request, registered, "Check the code or select Resend code.")
 				} else {
 					service.loginRecovery(w, http.StatusBadRequest, "/login")
@@ -603,7 +605,10 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 			request.Verification = nil
 			request.ChallengeID = ""
 			request.PhoneNumber = ""
-			request.SessionID, request.SelectedMemberID = "", ""
+			request.SessionID = ""
+			if request.ClientID != "" {
+				request.SelectedMemberID = ""
+			}
 			request.Fresh = true
 			request.FactorID, request.MemberID, request.OrganizationID, request.BindingID = "", "", "", ""
 			if registered.registration.OrganizationID == "" {
