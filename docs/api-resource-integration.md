@@ -1,6 +1,6 @@
 # Connect two APIs and change their identifiers
 
-This walkthrough covers the source tree targeting schema 61. Check the
+This walkthrough covers the [current core schema](database-upgrades.md#support-matrix). Check the
 installed version before using its management endpoints. Use an isolated
 installation and synthetic organizations for rehearsal.
 

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 	"github.com/zitadel/oidc/v3/pkg/oidc"
 	"github.com/zitadel/oidc/v3/pkg/op"
@@ -29,7 +30,7 @@ func (service *Service) loadSession(r *http.Request, request *authorizationReque
 		return false
 	}
 	for _, s := range sessions {
-		if request.SessionID != "" && s.id == request.SessionID || request.SessionID == "" && s.secret == service.cookieValue(r, "session") {
+		if request.SessionID != "" && s.id == request.SessionID || request.SessionID == "" && s.hash == config.SecretHash(service.cookieValue(r, "session")) {
 			return service.reuseSignIn(r, request, client, s)
 		}
 	}
@@ -378,6 +379,17 @@ func (service *Service) login(w http.ResponseWriter, r *http.Request, pathOrgani
 		return
 	}
 	id := r.Form.Get("request")
+	if r.Method == http.MethodGet {
+		p := service.browserProof(r)
+		if len(p.slots) > 1 || len(p.slots) > len(p.inventories) {
+			next, err := service.issueInventory(r, service.store.Database(), p, "")
+			if err != nil {
+				http.Error(w, "Login temporarily unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			service.publishInventory(w, next)
+		}
+	}
 	if r.Method == http.MethodGet && id == "" || r.Method == http.MethodPost && strings.HasPrefix(id, "direct.") {
 		service.directLogin(w, r, pathOrganizationID)
 		return
@@ -467,9 +479,6 @@ func (service *Service) loginTransaction(w http.ResponseWriter, r *http.Request,
 		action := r.PostForm.Get("action")
 		if action == "choose-sign-in" {
 			service.chooseSignIn(w, r, request, registered)
-			return
-		}
-		if (action == "send" || action == "resend" || action == "password" || action == "dingtalk" || action == "feishu") && !service.canAddSignIn(w, r) {
 			return
 		}
 		if request.entry != nil && request.SessionID != "" {

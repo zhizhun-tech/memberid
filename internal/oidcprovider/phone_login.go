@@ -16,10 +16,14 @@ func (service *Service) verifyPhoneLogin(w http.ResponseWriter, r *http.Request,
 	id, secret := newID(), config.RandomSecret()
 	completed := *request
 	var expires time.Time
+	var next browserInventory
 	verified, err := service.phone.VerifyAndApply(r.Context(), request.ID, request.ChallengeID, code, func(tx pgx.Tx, verified identity.Verification) error {
 		completed.SessionID = id
 		var err error
 		expires, err = service.persistVerifiedSession(r.Context(), tx, &completed, verified, "", secret)
+		if err == nil {
+			next, err = service.issueInventory(r, tx, service.browserProof(r), secret)
+		}
 		return err
 	})
 	event := service.loginEvent(r.Context(), request)
@@ -32,6 +36,6 @@ func (service *Service) verifyPhoneLogin(w http.ResponseWriter, r *http.Request,
 		return err
 	}
 	*request = completed
-	service.rememberSignIn(w, r, secret, expires)
+	service.rememberSignIn(w, secret, expires, next)
 	return nil
 }

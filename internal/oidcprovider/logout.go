@@ -77,7 +77,7 @@ func (service *Service) logout(w http.ResponseWriter, r *http.Request) {
 	}
 	var current browserSignIn
 	for _, s := range sessions {
-		if s.secret == service.cookieValue(r, "session") {
+		if s.hash == config.SecretHash(service.cookieValue(r, "session")) {
 			current = s
 		}
 		if hint != nil {
@@ -96,7 +96,7 @@ func (service *Service) logout(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if matches {
-				service.completeLogout(w, r, s.id, s.secret, validated.RedirectURI)
+				service.completeLogout(w, r, s.id, s.hash, validated.RedirectURI)
 				return
 			}
 		}
@@ -114,7 +114,7 @@ func (service *Service) reviewLogout(w http.ResponseWriter, r *http.Request, ses
 			return
 		}
 	}
-	confirmation := logoutConfirmation{FromChooser: fromChooser, SessionID: session.id, SessionHash: config.SecretHash(session.secret), BrowserHash: config.SecretHash(accountBrowser(r)), RedirectURI: redirectURI, ExpiresAt: service.now().Add(10 * time.Minute)}
+	confirmation := logoutConfirmation{FromChooser: fromChooser, SessionID: session.id, SessionHash: session.hash, BrowserHash: config.SecretHash(accountBrowser(r)), RedirectURI: redirectURI, ExpiresAt: service.now().Add(10 * time.Minute)}
 	data, err := json.Marshal(confirmation)
 	if err != nil {
 		op.RequestError(w, r, oidc.ErrServerError(), nil)
@@ -162,7 +162,7 @@ func (service *Service) confirmLogout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid or expired logout confirmation. Start a new logout request.", http.StatusForbidden)
 		return
 	}
-	var secret string
+	var sessionHash string
 	if confirmation.SessionID != "" {
 		sessions, err := service.browserSignIns(r)
 		if err != nil {
@@ -171,18 +171,18 @@ func (service *Service) confirmLogout(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, s := range sessions {
 			if s.id == confirmation.SessionID {
-				secret = s.secret
+				sessionHash = s.hash
 				break
 			}
 		}
 	}
-	if !sameSecret(confirmation.SessionHash, config.SecretHash(secret)) || (confirmation.SessionID != "" && secret == "") {
+	if confirmation.SessionID != "" && (sessionHash == "" || !sameSecret(confirmation.SessionHash, sessionHash)) {
 		http.Error(w, "This sign-in is no longer available.", http.StatusForbidden)
 		return
 	}
 	switch r.PostForm.Get("action") {
 	case "confirm":
-		service.completeLogout(w, r, confirmation.SessionID, secret, confirmation.RedirectURI)
+		service.completeLogout(w, r, confirmation.SessionID, sessionHash, confirmation.RedirectURI)
 	case "cancel":
 		if confirmation.FromChooser {
 			http.Redirect(w, r, confirmation.RedirectURI, http.StatusSeeOther)
@@ -194,13 +194,15 @@ func (service *Service) confirmLogout(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (service *Service) completeLogout(w http.ResponseWriter, r *http.Request, sessionID, secret, redirectURI string) {
+func (service *Service) completeLogout(w http.ResponseWriter, r *http.Request, sessionID, sessionHash, redirectURI string) {
 	if sessionID != "" {
-		if err := service.storage.endSession(r.Context(), sessionID, secret); err != nil {
+		if err := service.storage.endSession(r.Context(), sessionID, sessionHash); err != nil {
 			op.RequestError(w, r, err, nil)
 			return
 		}
 	}
-	service.forgetSignIn(w, r, secret)
+	if secret := service.browserProof(r).direct[sessionHash]; secret != "" {
+		service.forgetSignIn(w, r, secret)
+	}
 	http.Redirect(w, r, redirectURI, http.StatusFound)
 }

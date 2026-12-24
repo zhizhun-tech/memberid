@@ -44,7 +44,7 @@ GRANT DELETE ON oauth_api_verifier_policies, oauth_api_decisions TO :"management
 GRANT INSERT, UPDATE (withdrawn_order) ON oauth_organization_consents TO :"management_role";
 
 -- Only Identity creates authentication requests, sessions, grants and tokens.
-GRANT SELECT, INSERT, UPDATE, DELETE ON authentication_requests, authentication_sessions,
+GRANT SELECT, INSERT, UPDATE, DELETE ON authentication_requests, authentication_sessions, browser_sign_ins,
     account_link_requests, oidc_grants, oidc_logout_sessions, phone_challenges,
     password_attempt_windows TO :"identity_role";
 GRANT SELECT, INSERT, DELETE ON oidc_access_tokens, management_application_tokens,

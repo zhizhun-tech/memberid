@@ -488,7 +488,7 @@ func (service *Service) rejectAuthorization(w http.ResponseWriter, r *http.Reque
 }
 
 func (service *Service) Cleanup(ctx context.Context) error {
-	for _, table := range []string{"account_link_requests", "oidc_refresh_tokens", "oidc_access_tokens", "oidc_grants", "management_application_tokens", "password_attempt_windows"} {
+	for _, table := range []string{"browser_sign_ins", "account_link_requests", "oidc_refresh_tokens", "oidc_access_tokens", "oidc_grants", "management_application_tokens", "password_attempt_windows"} {
 		if _, err := service.store.Database().Exec(ctx, "DELETE FROM "+table+" WHERE expires_at<=$1", service.now()); err != nil {
 			return err
 		}
