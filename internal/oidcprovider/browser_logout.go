@@ -2,9 +2,12 @@ package oidcprovider
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/zhizhun-tech/memberid/internal/config"
 	"github.com/zhizhun-tech/memberid/internal/identity"
 )
 
@@ -22,57 +25,165 @@ type logoutGrants struct {
 	Count                 int
 }
 
-// Resolve effects exclusively from a live session held by this browser.
+// A sealed review identifies the exact sign-ins presented by this browser.
+// A later login changes the digest and needs a new review.
+type logoutScope struct {
+	MemberID string `json:"memberId,omitempty"`
+	FactorID string `json:"factorId,omitempty"`
+	Digest   string `json:"digest"`
+}
+
+func (service *Service) logoutTargets(r *http.Request, scope logoutScope) ([]browserSignIn, string, error) {
+	sessions, err := service.browserSignIns(r)
+	if err != nil {
+		return nil, "", err
+	}
+	var targets []browserSignIn
+	var hashes []string
+	for _, s := range sessions {
+		if scope.FactorID != "" && s.verified.Factor.ID != scope.FactorID {
+			continue
+		}
+		if scope.MemberID != "" {
+			members, err := service.store.SessionMembers(r.Context(), s.verified.Factor.ID, s.id)
+			if err != nil {
+				return nil, "", err
+			}
+			if !slices.ContainsFunc(members, func(m identity.Member) bool { return m.ID == scope.MemberID }) {
+				continue
+			}
+		}
+		targets = append(targets, s)
+		hashes = append(hashes, s.hash)
+	}
+	slices.Sort(hashes)
+	return targets, config.SecretHash(strings.Join(hashes, ":")), nil
+}
+
+func (service *Service) reviewBrowserLogout(w http.ResponseWriter, r *http.Request, scope logoutScope) {
+	targets, digest, err := service.logoutTargets(r, scope)
+	if err != nil {
+		http.Error(w, "Sign-out temporarily unavailable", 503)
+		return
+	}
+	if len(targets) == 0 {
+		http.Error(w, "This sign-in is no longer available.", 403)
+		return
+	}
+	scope.Digest = digest
+	confirmation := logoutConfirmation{Scope: &scope, FromChooser: true, RedirectURI: "/login"}
+	service.renderLogoutReview(w, r, confirmation, targets, "")
+}
+
+func (service *Service) confirmBrowserLogout(w http.ResponseWriter, r *http.Request, scope logoutScope) {
+	targets, digest, err := service.logoutTargets(r, scope)
+	if err != nil {
+		http.Error(w, "Sign-out temporarily unavailable", 503)
+		return
+	}
+	if len(targets) == 0 || !sameSecret(scope.Digest, digest) {
+		http.Error(w, "The signed-in accounts changed. Review sign-out again.", 403)
+		return
+	}
+	if err := service.storage.endBrowserSessions(r.Context(), targets, scope.MemberID); err != nil {
+		http.Error(w, "Sign-out could not be confirmed. Reopen the account list.", 503)
+		return
+	}
+	selected := service.selection(r)
+	proof := service.browserProof(r)
+	for _, s := range targets {
+		if scope.MemberID == "" {
+			if secret := proof.direct[s.hash]; secret != "" && service.cookieValue(r, signInSlot(secret)) == secret {
+				service.cookie(w, signInSlot(secret), "", -time.Second)
+			}
+		}
+		if selected.hash != s.hash {
+			continue
+		}
+		active := selected.memberID
+		if active == "" {
+			active = s.memberID
+		}
+		if scope.MemberID == "" || scope.MemberID == active {
+			service.cookie(w, "session", "", -time.Second)
+		}
+	}
+	if scope.MemberID == "" && scope.FactorID == "" {
+		for _, value := range proof.inventories {
+			service.cookie(w, inventorySlot(value), "", -time.Second)
+		}
+	}
+	http.Redirect(w, r, "/login", http.StatusFound)
+}
+
 // Application-specific reviews keep the same organization boundary as the chooser.
-func (service *Service) logoutImpact(r *http.Request, selected browserSignIn, org string) (*logoutImpact, error) {
+func (service *Service) logoutImpact(r *http.Request, targets []browserSignIn, org string, scope *logoutScope) (*logoutImpact, error) {
+	selected := targets[0]
 	method, account, err := service.signInLabel(r, selected.verified)
 	if err != nil {
 		return nil, err
 	}
 	impact := &logoutImpact{Method: method, Account: account, Time: selected.verified.AuthenticatedAt.UTC().Format("2006-01-02 15:04:05 UTC"), Scoped: org != ""}
+	memberID := ""
+	if scope != nil && scope.FactorID == "" {
+		memberID = scope.MemberID
+		impact.Method = "All accounts in this browser"
+		if memberID != "" {
+			impact.Method = "This account in this browser"
+		}
+		impact.Account = ""
+		impact.Time = ""
+	}
+	ids := make([]pgtype.UUID, 0, len(targets))
+	ending := map[string]bool{}
+	for _, s := range targets {
+		ids = append(ids, identity.ParseRuntimeUUID(s.id))
+		ending[s.id] = true
+	}
 	sessions, err := service.browserSignIns(r)
 	if err != nil {
 		return nil, err
 	}
+	labels := map[string]string{}
 	alternatives := map[string][]string{}
+	var order []string
 	for _, session := range sessions {
-		if session.id == selected.id {
-			continue
-		}
 		members, err := service.store.SessionMembers(r.Context(), session.verified.Factor.ID, session.id)
 		if err != nil {
 			return nil, err
 		}
-		label, _, err := service.signInLabel(r, session.verified)
-		if err != nil {
-			return nil, err
-		}
 		for _, m := range members {
-			alternatives[m.ID] = append(alternatives[m.ID], label)
+			if org != "" && m.OrganizationID != org || memberID != "" && m.ID != memberID {
+				continue
+			}
+			if !ending[session.id] {
+				label, _, err := service.signInLabel(r, session.verified)
+				if err != nil {
+					return nil, err
+				}
+				alternatives[m.ID] = append(alternatives[m.ID], label)
+				continue
+			}
+			if _, ok := labels[m.ID]; ok {
+				continue
+			}
+			organization, err := service.store.Organization(r.Context(), identity.ParseKey[identity.Organization](m.OrganizationID))
+			if err != nil {
+				return nil, err
+			}
+			labels[m.ID] = organization.DisplayName + " — " + m.DisplayName
+			order = append(order, m.ID)
 		}
 	}
-	members, err := service.store.SessionMembers(r.Context(), selected.verified.Factor.ID, selected.id)
-	if err != nil {
-		return nil, err
-	}
-	labels := map[string]string{}
-	for _, m := range members {
-		if org != "" && m.OrganizationID != org {
-			continue
-		}
-		organization, err := service.store.Organization(r.Context(), identity.ParseKey[identity.Organization](m.OrganizationID))
-		if err != nil {
-			return nil, err
-		}
-		labels[m.ID] = organization.DisplayName + " — " + m.DisplayName
-		impact.Members = append(impact.Members, logoutMember{labels[m.ID], strings.Join(alternatives[m.ID], ", ")})
+	for _, id := range order {
+		impact.Members = append(impact.Members, logoutMember{labels[id], strings.Join(alternatives[id], ", ")})
 	}
 	rows, err := service.store.Database().Query(r.Context(), `SELECT coalesce(c.display_name,g.data->>'clientName',''),
   g.client_id,g.member_id,`+offlineGrant+`,count(*)
   FROM oidc_grants g LEFT JOIN oidc_clients c ON c.client_id=g.client_id
-  WHERE g.session_id=$1 AND g.revoked_at IS NULL AND least(g.expires_at,g.absolute_expires_at)>$2
+  WHERE g.session_id=ANY($1) AND ($4::uuid IS NULL OR g.member_id=$4) AND g.revoked_at IS NULL AND least(g.expires_at,g.absolute_expires_at)>$2
   AND ($3::uuid IS NULL OR g.organization_id=$3)
-  GROUP BY 1,2,3,4 ORDER BY 1,2,3,4`, identity.ParseRuntimeUUID(selected.id), service.now(), identity.OptionalKey[identity.Organization](org))
+  GROUP BY 1,2,3,4 ORDER BY 1,2,3,4`, ids, service.now(), identity.OptionalKey[identity.Organization](org), identity.OptionalKey[identity.Member](memberID))
 	if err != nil {
 		return nil, err
 	}

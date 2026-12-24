@@ -29,7 +29,7 @@ func accountOrganization(ctx context.Context, db queryer, principal Principal) (
 	var organizationID string
 	err := db.QueryRow(ctx, "SELECT m.organization_id"+eligibleBindings+`
  AND m.id=$1 AND f.id=$2 AND b.id=$3
- AND EXISTS(SELECT 1 FROM authentication_sessions s WHERE s.id=$4 AND s.sign_in_order>=m.sign_in_floor
+ AND EXISTS(SELECT 1 FROM authentication_sessions s WHERE s.id=$4 AND s.sign_in_order>=m.sign_in_floor AND NOT m.id=ANY(s.browser_signed_out_members)
  AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()
  AND s.absolute_expires_at>clock_timestamp()
  AND s.authentication_factor_id=f.id)`, principal.memberID, principal.factorID, principal.bindingID, ParseRuntimeUUID(principal.sessionID)).Scan(ScanKey[Organization](&organizationID))
@@ -63,7 +63,7 @@ func (store *Store) OtherAccountSessionMembers(ctx context.Context, principal Pr
 			SELECT 1 FROM authentication_sessions s JOIN oidc_grants g ON g.session_id=s.id
 			WHERE s.id=$3 AND s.account_member_id=$2 AND s.revoked_at IS NULL
 			AND least(s.expires_at,s.absolute_expires_at)>clock_timestamp()
-			AND s.sign_in_order>=m.sign_in_floor AND g.member_id=m.id AND g.organization_id=o.id
+			AND s.sign_in_order>=m.sign_in_floor AND NOT m.id=ANY(s.browser_signed_out_members) AND g.member_id=m.id AND g.organization_id=o.id
 			AND g.binding_id=b.id)
 		ORDER BY o.display_name,m.display_name,m.id`, principal.factorID, principal.memberID, ParseRuntimeUUID(principal.sessionID))
 	if err != nil {

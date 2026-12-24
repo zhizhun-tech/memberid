@@ -95,19 +95,27 @@ func (service *Service) directLogin(w http.ResponseWriter, r *http.Request, orga
 	}
 	action := r.PostForm.Get("action")
 	if organizationID == "" {
-		if action == "choose-sign-in" && r.PostForm.Has("signOut") != r.PostForm.Has("choice") {
+		if action == "choose-sign-in" {
+			if r.PostForm.Has("signOutAll") {
+				service.reviewBrowserLogout(w, r, logoutScope{})
+				return
+			}
 			options, err := service.personalOptions(r, request.CSRF)
 			if err != nil {
 				http.Error(w, "Sign-ins temporarily unavailable", http.StatusServiceUnavailable)
 				return
 			}
 			for _, option := range options {
+				if option.member.ID != "" && sameSecret(option.key, r.PostForm.Get("signOutAccount")) {
+					service.reviewBrowserLogout(w, r, logoutScope{MemberID: option.member.ID})
+					return
+				}
 				if option.member.ID != "" && sameSecret(option.key, r.PostForm.Get("choice")) {
 					service.selectAccount(w, r, option)
 					return
 				}
 				if sameSecret(option.key, r.PostForm.Get("signOut")) {
-					service.reviewLogout(w, r, option.session, "/login", true, "")
+					service.reviewBrowserLogout(w, r, logoutScope{FactorID: option.session.verified.Factor.ID})
 					return
 				}
 			}

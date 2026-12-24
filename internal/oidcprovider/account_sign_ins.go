@@ -47,7 +47,7 @@ func (service *Service) memberSignIns(r *http.Request, member identity.Member, c
 		SELECT id FROM authentication_sessions WHERE account_member_id=$1
 		UNION SELECT session_id FROM oidc_grants WHERE member_id=$1 AND organization_id=$2
 	)
-	SELECT s.id,(s.verification->>'authenticatedAt')::timestamptz,s.expires_at<=$3,
+	SELECT s.id,(s.verification->>'authenticatedAt')::timestamptz,(s.expires_at<=$3 OR $1=ANY(s.browser_signed_out_members)),
 		coalesce((` + memberCanEndSession + `),false),g.id,g.client_id,coalesce(c.display_name,g.data->>'clientName',''),
 		CASE WHEN g.data ? 'apiAccess' THEN g.data END
 	FROM owned JOIN authentication_sessions s ON s.id=owned.id
@@ -56,7 +56,7 @@ func (service *Service) memberSignIns(r *http.Request, member identity.Member, c
 		AND (s.expires_at>$3 OR EXISTS (SELECT 1 FROM oidc_refresh_tokens t WHERE t.grant_id=g.id AND t.expires_at>$3))
 	LEFT JOIN oidc_clients c ON c.client_id=g.client_id
 	WHERE s.sign_in_order >= (SELECT sign_in_floor FROM members WHERE id=$1)
- AND s.revoked_at IS NULL AND s.absolute_expires_at>$3 AND ((s.account_member_id=$1 AND s.expires_at>$3) OR g.id IS NOT NULL)
+ AND s.revoked_at IS NULL AND s.absolute_expires_at>$3 AND ((s.account_member_id=$1 AND s.expires_at>$3 AND NOT $1=ANY(s.browser_signed_out_members)) OR g.id IS NOT NULL)
 	ORDER BY (s.id=$4) DESC,2 DESC,s.id,g.id`
 	rows, err := service.store.Database().Query(r.Context(), query, identity.ParseKey[identity.Member](member.ID), identity.ParseKey[identity.Organization](member.OrganizationID), service.now(), identity.ParseRuntimeUUID(current))
 	if err != nil {

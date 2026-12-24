@@ -29,7 +29,8 @@ func (store *Store) eligibleMembers(ctx context.Context, factorID, sessionID str
 	args := []any{ParseKey[Factor](factorID)}
 	if sessionID != "" {
 		query += ` AND EXISTS (SELECT 1 FROM authentication_sessions s
-			WHERE s.id=$2 AND s.authentication_factor_id=f.id AND s.sign_in_order>=m.sign_in_floor)`
+			WHERE s.id=$2 AND s.authentication_factor_id=f.id AND s.sign_in_order>=m.sign_in_floor
+			AND NOT m.id=ANY(s.browser_signed_out_members))`
 		args = append(args, ParseRuntimeUUID(sessionID))
 	}
 	rows, err := store.pool.Query(ctx, query+" ORDER BY m.organization_id,m.id", args...)

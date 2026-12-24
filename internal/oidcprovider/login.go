@@ -77,7 +77,7 @@ func (service *Service) reuseSignIn(r *http.Request, request *authorizationReque
 			SELECT FROM authentication_sessions s
 			JOIN member_auth_factor_bindings b ON b.authentication_factor_id=s.authentication_factor_id
 			JOIN members m ON m.id=b.member_id
-			WHERE s.id=$1 AND b.organization_id=$2 AND b.status='active' AND s.sign_in_order<m.sign_in_floor)`,
+			WHERE s.id=$1 AND b.organization_id=$2 AND b.status='active' AND (s.sign_in_order<m.sign_in_floor OR m.id=ANY(s.browser_signed_out_members)))`,
 			identity.ParseRuntimeUUID(session.id), identity.ParseKey[identity.Organization](organizationID)).Scan(&stale)
 		if err != nil || stale {
 			return false

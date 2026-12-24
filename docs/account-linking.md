@@ -8,9 +8,15 @@ Open `/login` to see the accounts held by this browser. Each Member appears once
 
 ## Sign out of one browser sign-in
 
-Open `/login` and choose **Sign out** next to the verified account and time. This view covers live sign-ins held in this browser. The confirmation lists affected Member choices, alternative verifications and active MemberID grants grouped by application and Member. Application policies determine which alternatives are usable. An organization-specific chooser shows the effects for that organization and links to the full browser view.
+Open `/login` to review live sign-ins in this browser.
 
-Confirming ends this browser sign-in, its pending sign-ins and dependent grants across organizations. It also covers grants added between review and confirmation. The review distinguishes access that ends from approved offline access that continues. MemberID queues back-channel logout where configured. Each application manages its own sessions and can revoke its interactive grants on receipt. Delivery can fail. To end independent offline access use **My sign-ins**. Offline token validators can accept previously issued tokens until expiry.
+- **Sign out** next to a method ends this factor's repeated verifications in the browser, including any shared use by other Members. Other verified methods remain available.
+- **Sign out of this account** removes the selected Member from every applicable sign-in held here. A shared phone still works for other Members and for independent factor-only sessions. The removed Member must verify again.
+- **Sign out of all accounts** ends every sign-in held here. No action chooses a replacement for an account that has been signed out.
+
+If the reviewed set changes, reopen the list and review it again. A relying party logout hint still addresses only the associated sign-in. The confirmation lists affected Member choices, alternative verifications and active MemberID grants grouped by application and Member. Application policies determine which alternatives are usable. An organization-specific chooser shows the effects for that organization and links to the full browser view.
+
+Confirmation ends the reviewed browser access, pending authorizations and dependent online grants within that scope. It also covers grants added between review and confirmation. The review distinguishes access that ends from approved offline access that continues. MemberID queues back-channel logout where configured. Each application manages its own sessions and can revoke its interactive grants on receipt. Delivery can fail. To end independent offline access use **My sign-ins**. Offline token validators can accept previously issued tokens until expiry.
 
 Other sign-ins, including ones on other devices, keep their original lifetimes. The credential stays linked and the upstream provider keeps its own session. After sign-out, the chooser recalculates which methods can still represent each Member. A pending authorization tied to the ended sign-in cannot switch to another method.
 

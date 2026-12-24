@@ -44,10 +44,10 @@ func writeHTMLPageStatus(w http.ResponseWriter, page *template.Template, data an
 type memberChoice struct{ ID, Label string }
 type methodChoice struct{ Key, Method, Account, Time string }
 type signInGroup struct {
-	Active  bool
-	Member  bool
-	Label   string
-	Methods []methodChoice
+	Active    bool
+	MemberKey string
+	Label     string
+	Methods   []methodChoice
 }
 
 func (service *Service) signInLabel(r *http.Request, verified identity.Verification) (method, account string, err error) {
@@ -197,7 +197,7 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 			}
 			index = len(data.SignIns)
 			groups[subject] = index
-			data.SignIns = append(data.SignIns, signInGroup{Label: label, Member: m.ID != "", Active: data.Direct && active != "" && active == m.ID})
+			data.SignIns = append(data.SignIns, signInGroup{Label: label, Active: data.Direct && active != "" && active == m.ID})
 		}
 		verified := option.session.verified
 		method, account, err := service.signInLabel(r, verified)
@@ -206,6 +206,9 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		group := &data.SignIns[index]
+		if m.ID != "" && group.MemberKey == "" {
+			group.MemberKey = option.key
+		}
 		group.Methods = append(group.Methods, methodChoice{option.key, method, account, verified.AuthenticatedAt.UTC().Format("2006-01-02 15:04:05 UTC")})
 	}
 	if org := loginOrganizationID(request, client); request.SAML != nil && org != "" {

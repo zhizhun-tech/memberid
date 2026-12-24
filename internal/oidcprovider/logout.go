@@ -21,12 +21,13 @@ type logoutPageData struct {
 }
 
 type logoutConfirmation struct {
-	FromChooser bool      `json:"fromChooser,omitempty"`
-	SessionID   string    `json:"sessionId"`
-	SessionHash string    `json:"sessionHash"`
-	BrowserHash string    `json:"browserHash"`
-	RedirectURI string    `json:"redirectUri"`
-	ExpiresAt   time.Time `json:"expiresAt"`
+	Scope       *logoutScope `json:"scope,omitempty"`
+	FromChooser bool         `json:"fromChooser,omitempty"`
+	SessionID   string       `json:"sessionId"`
+	SessionHash string       `json:"sessionHash"`
+	BrowserHash string       `json:"browserHash"`
+	RedirectURI string       `json:"redirectUri"`
+	ExpiresAt   time.Time    `json:"expiresAt"`
 }
 
 func (service *Service) logout(w http.ResponseWriter, r *http.Request) {
@@ -106,16 +107,25 @@ func (service *Service) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (service *Service) reviewLogout(w http.ResponseWriter, r *http.Request, session browserSignIn, redirectURI string, fromChooser bool, org string) {
+	var targets []browserSignIn
+	if session.id != "" {
+		targets = []browserSignIn{session}
+	}
+	service.renderLogoutReview(w, r, logoutConfirmation{FromChooser: fromChooser, SessionID: session.id, SessionHash: session.hash, RedirectURI: redirectURI}, targets, org)
+}
+
+func (service *Service) renderLogoutReview(w http.ResponseWriter, r *http.Request, confirmation logoutConfirmation, targets []browserSignIn, org string) {
 	var impact *logoutImpact
 	var err error
-	if session.id != "" {
-		impact, err = service.logoutImpact(r, session, org)
+	if len(targets) > 0 {
+		impact, err = service.logoutImpact(r, targets, org, confirmation.Scope)
 		if err != nil {
 			http.Error(w, "Sign-out temporarily unavailable", http.StatusServiceUnavailable)
 			return
 		}
 	}
-	confirmation := logoutConfirmation{FromChooser: fromChooser, SessionID: session.id, SessionHash: session.hash, BrowserHash: config.SecretHash(accountBrowser(r)), RedirectURI: redirectURI, ExpiresAt: service.now().Add(10 * time.Minute)}
+	confirmation.BrowserHash = config.SecretHash(accountBrowser(r))
+	confirmation.ExpiresAt = service.now().Add(10 * time.Minute)
 	data, err := json.Marshal(confirmation)
 	if err != nil {
 		op.RequestError(w, r, oidc.ErrServerError(), nil)
@@ -128,7 +138,7 @@ func (service *Service) reviewLogout(w http.ResponseWriter, r *http.Request, ses
 	}
 	nonce := config.RandomSecret()
 	formTargets := "'self'"
-	if target, err := url.Parse(redirectURI); err == nil && target.Host != "" {
+	if target, err := url.Parse(confirmation.RedirectURI); err == nil && target.Host != "" {
 		formTargets += " " + target.Scheme + "://" + target.Host
 	}
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+nonce+"'; form-action "+formTargets+"; base-uri 'none'; frame-ancestors 'none'")
@@ -183,6 +193,10 @@ func (service *Service) confirmLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.PostForm.Get("action") {
 	case "confirm":
+		if confirmation.Scope != nil {
+			service.confirmBrowserLogout(w, r, *confirmation.Scope)
+			return
+		}
 		service.completeLogout(w, r, confirmation.SessionID, sessionHash, confirmation.RedirectURI)
 	case "cancel":
 		if confirmation.FromChooser {
