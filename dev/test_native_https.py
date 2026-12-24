@@ -95,8 +95,10 @@ def browser_login(origin, password, env, *, authorization=None, expect_consent=F
 
 def workstation_login(package, state, password, env, *, expect_consent):
     registration = json.loads((state / "workstation.json").read_text())
-    cli = [package / "components/memberid/memberid", "--profile", "local"]
-    login = subprocess.Popen([*cli, "login", "--manual", "--issuer", registration["issuer"],
+    cli = [package / "components/memberid/memberid"]
+    terminal = subprocess.check_output([*cli, "session", "start"], text=True, env=env).strip()
+    env = {**env, "MEMBERID_SESSION": terminal}
+    login = subprocess.Popen([*cli, "login", "--alias", "local", "--manual", "--issuer", registration["issuer"],
                               "--api", registration["api"], "--client-id", registration["clientId"]],
                              env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
@@ -113,6 +115,7 @@ def workstation_login(package, state, password, env, *, expect_consent):
         assert signed["memberId"] == me["memberId"] and me["platform"]
         assert signed["clientId"] == registration["clientId"] and "accessToken" not in signed
         subprocess.run([*cli, "logout"], env=env, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([*cli, "session", "end"], env=env, check=True)
     finally:
         if login.poll() is None:
             login.kill()

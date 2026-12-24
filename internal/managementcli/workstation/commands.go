@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -20,6 +21,7 @@ import (
 type CLI struct {
 	Version     string
 	ProfileDir  string
+	Terminal    string
 	RootCAs     *x509.CertPool
 	OpenBrowser func(string) error
 }
@@ -96,9 +98,8 @@ func respondWithReview(out io.Writer, r *http.Response, body []byte, review []st
 }
 
 type invocation struct {
-	cli     CLI
-	profile string
-	sdk     *managementsdk.Client
+	cli CLI
+	sdk *managementsdk.Client
 }
 
 // Run executes one explicit action. Neither sign-in nor confirmation repeats it.
@@ -110,7 +111,7 @@ func (cli CLI) Run(ctx context.Context, args []string, in io.Reader, out, errOut
 	root.SetIn(in)
 	root.SetOut(out)
 	root.SetErr(errOut)
-	root.PersistentFlags().StringVar(&run.profile, "profile", "", "workstation profile for this installation and Member")
+	root.Long = "Manage MemberID with a signed-in Member. Initialize MEMBERID_SESSION once per terminal with memberid session start, then use memberid switch ALIAS."
 	root.AddCommand(&cobra.Command{Use: "version", Short: "Print the program version", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
 		return json.NewEncoder(out).Encode(map[string]string{"version": cli.Version})
 	}})
@@ -126,7 +127,14 @@ func (cli CLI) Run(ctx context.Context, args []string, in io.Reader, out, errOut
 		return 0
 	}
 	if !started {
-		_ = json.NewEncoder(errOut).Encode(failure{Error: "invalid command, use memberid --help"})
+		message := "invalid command, use memberid --help"
+		for _, arg := range args {
+			if arg == "--profile" || strings.HasPrefix(arg, "--profile=") {
+				message = "--profile was removed. Use login --alias NAME to add an account. Initialize MEMBERID_SESSION with memberid session start and run memberid switch NAME once per terminal"
+				break
+			}
+		}
+		_ = json.NewEncoder(errOut).Encode(failure{Error: message})
 		return 2
 	}
 	return report(errOut, err)
@@ -134,10 +142,12 @@ func (cli CLI) Run(ctx context.Context, args []string, in io.Reader, out, errOut
 
 func (run *invocation) sessionCommands(root *cobra.Command, ctx context.Context, out, errOut io.Writer) {
 	cli := run.cli
+	cli.terminalCommands(root, out)
+	var alias string
 	var settings session
 	var fresh, manual bool
 	login := &cobra.Command{Use: "login", Short: "Sign in with a public workstation client", Args: cobra.NoArgs, RunE: func(*cobra.Command, []string) error {
-		if !profileName.MatchString(run.profile) {
+		if !profileName.MatchString(alias) {
 			return errProfile
 		}
 		before, err := cli.accounts()
@@ -148,12 +158,13 @@ func (run *invocation) sessionCommands(root *cobra.Command, ctx context.Context,
 		if err != nil {
 			return err
 		}
-		name, err := cli.remember(before, run.profile, s)
+		name, err := cli.remember(before, alias, s)
 		if err != nil {
 			return err
 		}
-		return json.NewEncoder(out).Encode(map[string]any{"profile": name, "issuer": s.Issuer, "api": s.API, "clientId": s.ClientID, "memberId": s.MemberID, "organizationId": s.OrganizationID, "expiresAt": s.ExpiresAt})
+		return json.NewEncoder(out).Encode(map[string]any{"alias": name, "issuer": s.Issuer, "api": s.API, "clientId": s.ClientID, "memberId": s.MemberID, "organizationId": s.OrganizationID, "expiresAt": s.ExpiresAt})
 	}}
+	login.Flags().StringVar(&alias, "alias", "", "local account name")
 	login.Flags().StringVar(&settings.Issuer, "issuer", "", "issuer HTTPS origin")
 	login.Flags().StringVar(&settings.API, "api", "", "management HTTPS origin")
 	login.Flags().StringVar(&settings.ClientID, "client-id", "", "public workstation client ID")
@@ -169,20 +180,21 @@ func (run *invocation) sessionCommands(root *cobra.Command, ctx context.Context,
 	}})
 	var all bool
 	logout := &cobra.Command{Use: "logout [alias]", Short: "Remove local CLI authorizations only", Args: cobra.MaximumNArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
-		name := run.profile
-		if len(args) > 0 {
-			if name != "" {
-				return errProfile
-			}
-			name = args[0]
-		}
-		if all && (len(args) != 0 || run.profile != "") || !all && !profileName.MatchString(name) {
+		if all && len(args) != 0 {
 			return errProfile
 		}
+		var name string
 		err := cli.update(func(book *catalog) error {
 			if all {
 				clear(book.Accounts)
 				return nil
+			}
+			name = book.active
+			if len(args) > 0 {
+				name = args[0]
+			}
+			if name == "" {
+				return errSelection
 			}
 			s, ok := book.Accounts[name]
 			if !ok {
@@ -208,13 +220,16 @@ func (run *invocation) sessionCommands(root *cobra.Command, ctx context.Context,
 }
 
 func (run *invocation) connect(*cobra.Command, []string) error {
+	if run.cli.Terminal == "" {
+		return errTerminal
+	}
 	book, err := run.cli.accounts()
 	if err != nil {
 		return err
 	}
-	s, ok := book.Accounts[run.profile]
+	s, ok := book.Accounts[book.active]
 	if !ok {
-		return errSession
+		return errSelection
 	}
 	run.sdk, err = run.cli.client(s)
 	return err

@@ -2222,13 +2222,14 @@ See [Member authority and employment](member-lifecycle.md#administration) for th
 
 ## Private logout destinations
 
-Platform administrators can use the Admin Portal or the same management API through a [remote CLI session](administration.md). Member writes require recent authentication. Use `remote login --fresh` if prompted. Changes are audited in the system organization. Registration administrators manage the [endpoint and session requirement](oidc.md#register-a-destination) independently.
+Platform administrators can use the Admin Portal or the same management API through a [terminal session](management-cli.md#terminal-sessions). Member writes require recent authentication. Use `memberid login --fresh` if prompted. Changes are audited in the system organization. Registration administrators manage the [endpoint and session requirement](oidc.md#register-a-destination) independently.
 
 ```sh
+memberid switch team || exit 1
 route=/api/v1/oidc-private-logout-destinations
-memberid --profile team request GET "$route"
+memberid request GET "$route"
 echo '{"hostname":"rp.example.org","networks":["10.20.30.5","fd12:3456::/64"],"enabled":true,"note":"RP gateway"}' |
-  memberid --profile team request POST "$route"
+  memberid request POST "$route"
 ```
 
 GET returns `items`. POST creates a unique host and port pair and returns the stored record with its `id` and `revision`. Supply 1–64 private IP addresses or CIDRs, an exact hostname and explicit `enabled`. The port defaults to 443. The optional note allows 256 characters. GET returns individual addresses as host prefixes.

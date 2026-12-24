@@ -17,6 +17,7 @@ import (
 )
 
 type session struct {
+	LocalID        string    `json:"localId"`
 	Issuer         string    `json:"issuer"`
 	API            string    `json:"api"`
 	ClientID       string    `json:"clientId"`

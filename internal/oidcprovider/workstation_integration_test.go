@@ -90,7 +90,7 @@ func loginWorkstation(t *testing.T, f *fixture, api *httptest.Server, alterNonce
 	roots := x509.NewCertPool()
 	roots.AddCert(f.server.Certificate())
 	roots.AddCert(api.Certificate())
-	cli := workstation.CLI{ProfileDir: filepath.Join(t.TempDir(), "sessions"), RootCAs: roots}
+	cli := workstation.CLI{Terminal: reg.ClientID, ProfileDir: filepath.Join(t.TempDir(), "sessions"), RootCAs: roots}
 	cli.OpenBrowser = func(address string) error {
 		u, err := url.Parse(address)
 		if err != nil {
@@ -121,7 +121,7 @@ func loginWorkstation(t *testing.T, f *fixture, api *httptest.Server, alterNonce
 	invoke := func(want int, input string, args ...string) map[string]any {
 		t.Helper()
 		var output, diagnostic bytes.Buffer
-		status := cli.Run(ctx, append([]string{"--profile", "work"}, args...), strings.NewReader(input), &output, &diagnostic)
+		status := cli.Run(ctx, args, strings.NewReader(input), &output, &diagnostic)
 		if status != want {
 			t.Fatalf("%s exit %d, want %d: %s", args[0], status, want, diagnostic.String())
 		}
@@ -134,7 +134,7 @@ func loginWorkstation(t *testing.T, f *fixture, api *httptest.Server, alterNonce
 		}
 		return result
 	}
-	login := []string{"login", "--fresh", "--issuer", installation.Issuer, "--api", api.URL, "--client-id", reg.ClientID}
+	login := []string{"login", "--alias", "work", "--fresh", "--issuer", installation.Issuer, "--api", api.URL, "--client-id", reg.ClientID}
 	if alterNonce {
 		if failure := invoke(1, "", login...); failure["error"] != "could not verify the sign-in response" {
 			t.Fatal("expected a signed response from the wrong transaction")

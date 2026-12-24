@@ -25,7 +25,7 @@ const (
 
 func workstation(t *testing.T) CLI {
 	t.Helper()
-	return CLI{Version: "1.2.3", ProfileDir: filepath.Join(t.TempDir(), "profiles"), RootCAs: x509.NewCertPool()}
+	return CLI{Terminal: client, Version: "1.2.3", ProfileDir: filepath.Join(t.TempDir(), "profiles"), RootCAs: x509.NewCertPool()}
 }
 func setup(t *testing.T, c CLI, name string, expiry time.Time, handler http.HandlerFunc) string {
 	t.Helper()
@@ -41,6 +41,9 @@ func setup(t *testing.T, c CLI, name string, expiry time.Time, handler http.Hand
 	c.RootCAs.AddCert(server.Certificate())
 	s := session{Issuer: "https://" + name + ".example.test", API: server.URL, MemberID: member, OrganizationID: org, ClientID: client, AccessToken: name + "-credential", ExpiresAt: expiry}
 	writeLegacy(t, c, name, s)
+	if expiry.After(time.Now()) {
+		invoke(t, c, 0, "", "switch", name)
+	}
 	return filepath.Join(c.ProfileDir, "accounts.json")
 }
 
@@ -86,23 +89,24 @@ func TestProfileIsolationAndExpiry(t *testing.T) {
 	file := setup(t, c, "first", expires, read)
 	setup(t, c, "second", expires, read)
 	setup(t, c, "old", time.Now().Add(-time.Minute), read)
-	invoke(t, c, 1, "", "me")
-	invoke(t, c, 1, "", "me", "--profile", "../first")
-	invoke(t, c, 3, "", "me", "--profile", "old")
-	invoke(t, c, 0, "", "logout", "--profile", "old")
+	invoke(t, c, 2, "", "me", "--profile", "../first")
+	invoke(t, c, 3, "", "switch", "old")
+	invoke(t, c, 0, "", "logout", "old")
+	invoke(t, c, 0, "", "switch", "first")
 	if runtime.GOOS != "windows" {
 		if err := os.Chmod(file, 0644); err != nil {
 			t.Fatal(err)
 		}
-		invoke(t, c, 1, "", "me", "--profile", "first")
+		invoke(t, c, 1, "", "me")
 		if err := os.Chmod(file, 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	invoke(t, c, 0, "", "--profile", "first", "me")
-	invoke(t, c, 0, "", "--profile", "first", "logout")
-	invoke(t, c, 1, "", "--profile", "first", "me")
-	invoke(t, c, 0, "", "--profile", "second", "me")
+	invoke(t, c, 0, "", "me")
+	invoke(t, c, 0, "", "logout")
+	invoke(t, c, 1, "", "me")
+	invoke(t, c, 0, "", "switch", "second")
+	invoke(t, c, 0, "", "me")
 	if called.Load() != 2 {
 		t.Fatal("unexpected network activity")
 	}
@@ -138,7 +142,7 @@ func TestMemberCommands(t *testing.T) {
 				}
 				fmt.Fprintln(w, `{"id":"ok"}`)
 			})
-			invoke(t, c, 0, "", append(args, "--profile", name)...)
+			invoke(t, c, 0, "", args...)
 		})
 	}
 }
@@ -170,7 +174,7 @@ func TestReviewAndUncertainOutcomes(t *testing.T) {
 				w.WriteHeader(test.status)
 				fmt.Fprintf(w, `{"status":%d,"code":%q,"impact":{"confirmation":"confirm-this"}}`, test.status, test.code)
 			})
-			result := invoke(t, c, test.exit, `{"manualBlocked":true}`, "request", "PATCH", "/api/v1/organizations/"+org+"/members/"+member, "--profile", "selected")
+			result := invoke(t, c, test.exit, `{"manualBlocked":true}`, "request", "PATCH", "/api/v1/organizations/"+org+"/members/"+member)
 			if !strings.Contains(result, test.message) || n.Load() != 1 {
 				t.Fatal("unexpected error or automatic replay", result, n.Load())
 			}
@@ -193,11 +197,11 @@ func TestReceiptAndBodylessRequest(t *testing.T) {
 		w.WriteHeader(201)
 		fmt.Fprint(w, `{"id":"receipt"}`)
 	})
-	result := invoke(t, c, 0, `{"manualBlocked":true}`, "--profile", "signed", "request", "PUT", receipt, "--confirm-impact", "reviewed")
+	result := invoke(t, c, 0, `{"manualBlocked":true}`, "request", "PUT", receipt, "--confirm-impact", "reviewed")
 	if !strings.Contains(result, receipt) || !strings.Contains(result, `"status":201`) || !strings.Contains(result, `"requestId"`) {
 		t.Fatal(result)
 	}
-	result = invoke(t, c, 0, "", "--profile", "signed", "request", "DELETE", "/api/v1/organizations/"+org+"/members/"+member+"/bindings/"+client, "--no-body")
+	result = invoke(t, c, 0, "", "request", "DELETE", "/api/v1/organizations/"+org+"/members/"+member+"/bindings/"+client, "--no-body")
 	if !strings.Contains(result, `"status":204`) {
 		t.Fatal(result)
 	}
