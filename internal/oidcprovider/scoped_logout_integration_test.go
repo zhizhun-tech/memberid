@@ -65,8 +65,15 @@ func TestEndOneBrowserMember(t *testing.T) {
 	f.status(f.refresh(exampleClientID, offline["refresh_token"].(string), ""), 200)
 	f.status(f.exchange(exampleClientID, code, proof), 400)
 	page := f.openDirectLogin("/login")
-	if strings.Contains(page.body, "Example Team") || !strings.Contains(page.body, "Second Team") || strings.Contains(page.body, " · Active") {
-		t.Fatal("shared phone restored a signed-out Member or selected another")
+	// Recent organizations can still include the signed-out Member's organization.
+	_, accounts, found := strings.Cut(page.body, `id="account-list"`)
+	accounts, _, closed := strings.Cut(accounts, "</form>")
+	if !found || !closed || strings.Count(accounts, `<section class="sign-in">`) != 1 ||
+		strings.Contains(accounts, f.member.ID) || !strings.Contains(accounts, f.otherMember.ID) {
+		t.Fatal("expected only the other Member in the signed-in account list")
+	}
+	if _, active := f.service.activeMember(f.inventoryRequest(f.browser)); active || strings.Contains(accounts, " · Active") {
+		t.Fatal("sign-out selected another Member")
 	}
 	login, _ := f.loginPage(exampleClientID, "openid")
 	if strings.Contains(login.body, `value="continue"`) {
