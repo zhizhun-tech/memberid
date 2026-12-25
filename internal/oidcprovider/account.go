@@ -479,6 +479,7 @@ type linkView struct {
 	Navigation                accountNavigation
 	Request                   accountRequest
 	Message, Nonce, ReopenURI string
+	Username                  string
 	VerifyAgain, CanCancel    bool
 }
 
@@ -492,8 +493,23 @@ func (service *Service) accountLinkView(r *http.Request, member identity.Member,
 		request.ClientID, request.ReturnURI = "", ""
 	}
 	available := clientOK && request.ExpiresAt.After(service.now())
+	var username string
+	if fresh {
+		principal := identity.AccountPrincipal(request.SessionID, member.ID, request.FactorID, request.BindingID)
+		name, err := service.store.AccountLoginName(r.Context(), principal, member.OrganizationID)
+		if err != nil {
+			return linkView{}, false, err
+		}
+		if name.Username != "" {
+			suffix, err := service.store.OrganizationLoginSuffix(r.Context(), member.OrganizationID)
+			if err != nil {
+				return linkView{}, false, err
+			}
+			username = name.Username + "@" + suffix
+		}
+	}
 	return linkView{
-		Footer: service.configuration.Footer.Items, Navigation: methodsNavigation(member, org),
+		Footer: service.configuration.Footer.Items, Navigation: methodsNavigation(member, org), Username: username,
 		Request: request, Message: message, Nonce: config.RandomSecret(), ReopenURI: accountAddress(request.accountDetails),
 		VerifyAgain: !fresh && request.State != "completed", CanCancel: available && (request.State == "pending" || request.State == "consumed"),
 	}, available, nil

@@ -24,7 +24,7 @@
 {{if not $single}}{{template "account-method" .}}{{end}}
 {{if .Selected}}
 {{if $group.Stale}}<a href="/login/{{$group.OrgID}}?reauth=1">Verify again</a>
-{{else}}<a href="/account?memberId={{$group.MemberID}}">Manage account</a>{{end}}
+{{else}}<a href="/account?memberId={{$group.MemberID}}">Manage sign-in methods</a>{{end}}
 {{else if $group.MemberKey}}<button class="secondary" name="choice" value="{{.Key}}" aria-describedby="account-{{$index}}">{{if $group.Active}}Use this method{{else}}Switch account{{end}}</button>{{end}}
 <details><summary>{{if $single}}Account details{{else}}Method details{{end}}</summary>
 {{if $single}}{{template "account-method" .}}{{end}}

@@ -60,7 +60,6 @@
 {{template "sign-out-notice"}}
 <header class="accounts-heading"><h1>Accounts</h1>
 <details class="add-account"{{if .Message}} open{{end}}><summary>Add account</summary>
-{{if .ActiveMember}}<p>To link a method to the active account, open <a href="/account?memberId={{.ActiveMember.MemberID}}">Methods</a>.</p>{{end}}
 {{template "entry" .}}
 </details></header>
 {{template "account-list" .}}

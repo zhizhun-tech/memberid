@@ -118,6 +118,7 @@ type pageData struct {
 	RecentOrganizations                                            []recentOrganization
 	EntryPanel                                                     string
 	OrganizationChooser                                            string
+	LinkIntent                                                     bool
 	SMSRetry                                                       int
 	PasswordUsername, PasswordSuffix                               string
 	ProviderOrganizationID, ProviderOrganizationName               string
@@ -357,6 +358,13 @@ func (service *Service) renderLoginPage(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		data.ProviderOrganizationName = organization.DisplayName
+		if data.Direct && !verified && !data.Pending && !request.Fresh {
+			if active, ok := service.activeMember(r); ok {
+				data.ActiveMember = &accountNavigation{MemberID: active.ID, Name: active.DisplayName, OrgID: active.OrganizationID}
+			} else {
+				data.LinkIntent = r.URL.Query().Get("link") == "1"
+			}
+		}
 		if !verified && data.ProviderEnabled && organization.Status == "enabled" {
 			providers, err := service.store.Providers(ctx, organization.ID)
 			if err != nil {

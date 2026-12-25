@@ -78,7 +78,7 @@ func TestPersonalReauthenticationKeepsMember(t *testing.T) {
 	f.checkInventory(f.inventoryRequest(f.browser), 1)
 	f.status(f.submitDirect(failed, path, "password", right), 303)
 	list := f.openDirectLogin("/login")
-	if !strings.Contains(list.body, "Manage account") || len(accountHeadings(list, f.member.DisplayName, "Example Team")) != 1 {
+	if !strings.Contains(list.body, "Manage sign-in methods") || len(accountHeadings(list, f.member.DisplayName, "Example Team")) != 1 {
 		t.Fatal("reverification lost or duplicated the current Member")
 	}
 	stale := fresh()

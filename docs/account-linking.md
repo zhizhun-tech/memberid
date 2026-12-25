@@ -8,7 +8,11 @@ Open `/login` to see the accounts held by this browser. Each Member appears once
 
 ## Manage sign-in methods
 
-Use **Add account** to sign in to another Member. To add a sign-in method to an existing Member, sign in with a method that already belongs to that Member. Choose **Continue to account** or open **Methods** for the active Member. Check the Member and organization, then choose a linking action. If several applications are available, select the configured application by name.
+Use **Add account** to sign in to another Member. The current account stays active until you choose **Switch account**. Repeating a sign-in for the same Member keeps a single row.
+
+Choose **Manage sign-in methods** on the active account or open **Methods**. From an organization's personal sign-in page, **Link a sign-in method** prompts you to sign in with an existing method first. If the intended account is already active, follow the link with its name. For another account, choose it in **Accounts** first. Ordinary provider sign-in still follows the organization's provisioning policy.
+
+Check the Member, organization and login username, when set, before choosing **Verify and link**. If several applications are available, select the configured application by name. Cancel before verification to return to the same Member's settings.
 
 **Methods** shows the login username, whether a password has been set, and the existing bindings. **Used for this sign-in** identifies the original verification. Phone numbers are masked after submission. Completing a link keeps the same account selected. Choose **View sign-in methods** to check the result.
 

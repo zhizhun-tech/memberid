@@ -11,6 +11,7 @@ form + form { margin-top: 12px; }
 .consent input { flex: 0 0 auto; width: 1rem; height: 1rem; min-height: 1rem; margin: 0.2rem 0 0; padding: 0; accent-color: var(--primary); }
 form.section, div.section { border-top: 1px solid var(--border); padding-top: 0.25rem; margin-top: 1.25rem; }
 .identity-note { margin: 1.5rem 0 0; padding-top: 16px; border-top: 1px solid var(--line); text-align: center; }
+.identity-note a { display: block; padding-block: 6px; }
 .organization-name { margin-top: 4px; font-size: 14px; }
 .auth .brand { align-items: flex-start; }
 .auth .brand p { margin-top: 4px; }
@@ -49,7 +50,7 @@ summary { margin-top: 16px; font-weight: 500; }
 <header class="brand">
 <div class="brand-mark" aria-hidden="true">M</div>
 <div>
-<h1>{{if and .Direct (not .Verified) (not .Recheck)}}Sign in to MemberID{{else}}MemberID{{end}}</h1>
+<h1>{{if .LinkIntent}}Sign in with an existing method{{else if and .Direct (not .Verified) (not .Recheck)}}Sign in to MemberID{{else}}MemberID{{end}}</h1>
 {{if not .Direct}}<p>Sign in to <strong>{{.ApplicationName}}</strong></p>{{end}}
 {{if and .Verified (not .SelectedMemberID) .ProviderOrganizationName}}<small class="organization-name"><bdi>{{.ProviderOrganizationName}}</bdi></small>{{end}}
 {{if .PublisherDomain}}<small>Verified publisher domain: <bdi>{{.PublisherDomain}}</bdi></small>{{end}}
@@ -103,5 +104,13 @@ summary { margin-top: 16px; font-weight: 500; }
 </form>
 {{end}}
 {{if and (not .Direct) .Verified}}<p class="identity-note"><a href="/login" target="_blank" rel="noopener">Manage sign-ins in this browser</a></p>{{end}}
-{{if and .Direct (not .Recheck) (not .Verified) (not .OrganizationRequired)}}<details><summary>Link a sign-in method</summary><p>Sign in with an existing method. Open <strong>Methods</strong> in your account to link another one.</p></details>{{end}}
+{{if and .Direct (not .Request.Fresh) (not .Verified) (not .OrganizationRequired) (not .Pending)}}
+<p class="identity-note">
+{{if .ActiveMember}}
+{{if eq .ActiveMember.OrgID .ProviderOrganizationID}}<a href="/account?memberId={{.ActiveMember.MemberID}}">Link a method to <bdi>{{.ActiveMember.Name}}</bdi> · <bdi>{{.ProviderOrganizationName}}</bdi></a>{{end}}
+<a href="/login">Choose an account</a>
+{{else if .LinkIntent}}<a href="{{.Action}}">Cancel</a>
+{{else}}<a href="{{.Action}}?link=1">Link a sign-in method</a>{{end}}
+</p>
+{{end}}
 </main>{{template "footer" .Footer}}</body></html>
